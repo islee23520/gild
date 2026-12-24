@@ -132,7 +132,7 @@ class UnifiedBottomStatusBar extends StatelessWidget {
             ],
             if (st != null && st.swarmSummary.isNotEmpty) ...[
               const SizedBox(width: 6),
-              pill(st.swarmSummary, fg: p.purple, onTap: () => onOpenInspectorTab(InspectorTab.swarm)),
+              pill(st.swarmSummary, fg: p.purple, onTap: () => onOpenInspectorTab(InspectorTab.dag)),
             ],
             if (st != null && st.memText.isNotEmpty) ...[
               const SizedBox(width: 6),

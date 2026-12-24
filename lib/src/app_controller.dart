@@ -6,7 +6,7 @@ import 'models.dart';
 import 'prefs_store.dart';
 
 enum ChatViewMode { chat, terminal }
-enum InspectorTab { overview, dag, git, config, diff, todos, subagents, swarm, artifacts }
+enum InspectorTab { overview, dag, git, config, diff, todos, subagents, artifacts }
 
 class HerdrAppController extends ChangeNotifier {
   HerdrAppController({HerdrTransport? liveTransport, HerdrTransport? demoTransport, bool initialDemoMode = true})

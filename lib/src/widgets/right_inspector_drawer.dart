@@ -33,12 +33,11 @@ class RightInspectorDrawer extends StatelessWidget {
                     child: Row(
                       children: [
                         _tabBtn(p, InspectorTab.overview, '홈'),
-                        _tabBtn(p, InspectorTab.dag, controller.dagState.activeCount > 0 ? 'DAG ${controller.dagState.activeCount}' : 'DAG'),
+                        _tabBtn(p, InspectorTab.dag, controller.dagState.activeCount > 0 ? 'DAG ${controller.dagState.activeCount}' : (controller.inspector?.swarmMembers.isNotEmpty == true ? 'DAG·Sw' : 'DAG')),
                         _tabBtn(p, InspectorTab.git, 'Git'),
                         _tabBtn(p, InspectorTab.diff, 'Diff ${controller.diffFiles.length}'),
                         _tabBtn(p, InspectorTab.todos, 'Todo ${controller.inspector?.todoDone ?? 0}/${controller.inspector?.todoTotal ?? 0}'),
                         _tabBtn(p, InspectorTab.subagents, 'Sub ${controller.inspector?.subagents.length ?? 0}'),
-                        _tabBtn(p, InspectorTab.swarm, 'Swarm'),
                         _tabBtn(p, InspectorTab.artifacts, 'Art ${controller.inspector?.artifacts.length ?? 0}'),
                         _tabBtn(p, InspectorTab.config, '⚙'),
                       ],
@@ -88,8 +87,12 @@ class RightInspectorDrawer extends StatelessWidget {
             _overviewCard(p, '⚙ 모델 & TUI 설정', st?.model.isNotEmpty == true ? '${st!.model} · ${st.cycleMode}' : '설정 탭에서 모델/모드 변경', InspectorTab.config),
             _overviewCard(p, '☑ 목표 · 플랜 · TODO (${st?.todoDone ?? 0}/${st?.todoTotal ?? 0})', st?.activeTodoPreview.isNotEmpty == true ? '▸ ${st!.activeTodoPreview}' : '활성 Todo 항목 없음', InspectorTab.todos),
             _overviewCard(p, '◈ 서브에이전트 & HC 레인 (${st?.subagents.length ?? 0})', st != null && st.subagents.isNotEmpty ? st.subagents.map((s) => '${s['name']}').join(', ') : '활성 서브에이전트 없음', InspectorTab.subagents),
-            _overviewCard(p, '◈ SWARM × DAG 다이나믹 워크플로', controller.dagState.headline, InspectorTab.dag),
-            _overviewCard(p, '✦ SWARM', st?.swarmSummary.isNotEmpty == true ? st!.swarmSummary : '활성 Swarm 없음', InspectorTab.swarm),
+            _overviewCard(
+              p,
+              '◈ SWARM × DAG 다이나믹 워크플로',
+              [controller.dagState.headline, if (st?.swarmSummary.isNotEmpty == true) st!.swarmSummary].join(' · '),
+              InspectorTab.dag,
+            ),
             _overviewCard(
               p,
               '⎇ GIT · 워크트리 · PR · 이슈',
@@ -140,16 +143,6 @@ class RightInspectorDrawer extends StatelessWidget {
                 title: Text('${sb['name'] ?? sb['role'] ?? 'Subagent'}', style: TextStyle(color: p.fg, fontWeight: FontWeight.w600)),
                 subtitle: Text('${sb['model'] ?? ''} · ${sb['status'] ?? ''}', style: TextStyle(color: p.muted, fontSize: 11.5)),
               ),
-          ],
-        );
-      case InspectorTab.swarm:
-        final members = st?.swarmMembers ?? const [];
-        return ListView(
-          padding: const EdgeInsets.all(12),
-          children: [
-            if (members.isEmpty) Text('활성 Swarm 멤버가 없습니다.', style: TextStyle(color: p.dim)),
-            for (final m in members)
-              ListTile(dense: true, title: Text('${m['name'] ?? ''}', style: TextStyle(color: p.fg)), subtitle: Text('${m['state'] ?? ''} · ${m['model'] ?? ''}', style: TextStyle(color: p.muted, fontSize: 11.5))),
           ],
         );
       case InspectorTab.artifacts:
