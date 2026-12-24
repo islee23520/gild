@@ -104,7 +104,7 @@ export const createHcBridge = (execFn = defaultExec) => {
 
   const runPy = async (machine, src, pyArgs = [], timeout = 15000) => {
     const key = machine || '__local__';
-    const isWin = machine ? /win/i.test(machine) : process.platform === 'win32';
+    const isWin = machine ? /(?:^|[-_.])win(?:dows|\d*|$)/i.test(machine) : process.platform === 'win32';
     const baseBins = isWin ? ['python', 'python3'] : ['python3', 'python'];
     const order = pyBinCache.has(key) ? [pyBinCache.get(key), ...baseBins] : baseBins;
     const payload = isWin
