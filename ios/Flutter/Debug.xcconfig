@@ -1,3 +1,5 @@
 #include? "Pods/Target Support Files/Pods-Runner/Pods-Runner.debug.xcconfig"
 #include "Generated.xcconfig"
+HERDR_BUNDLE_ID = dev.herdr.chatmobile.herdrChatMobile
+#include? "Signing.local.xcconfig"
 EXCLUDED_ARCHS[sdk=iphonesimulator*] = i386 x86_64

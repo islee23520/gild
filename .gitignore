@@ -8,8 +8,17 @@ pubspec.lock
 ios/Podfile.lock
 coverage/
 
-# Release artifacts
+# Release artifacts & local signing credentials (never commit)
 dist/
+*.ipa
+*.apk
+*.aab
+*.jks
+*.keystore
+*.p8
+android/key.properties
+ios/Flutter/Signing.local.xcconfig
+ios/ExportOptions.local.plist
 
 # Local agent / IDE metadata
 .omo/

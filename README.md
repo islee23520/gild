@@ -54,7 +54,50 @@ flutter pub get
 flutter analyze
 flutter test
 
-# Release Android APK & iOS simulator bundle
+# Local debug/simulator builds
 flutter build apk --release
 flutter build ios --simulator --no-codesign
+```
+
+## Release Distribution
+
+### Android (Signed APK via GitHub Releases + Obtainium)
+
+1. Generate a persistent release keystore once and back it up securely outside Git (never commit `.jks`, `.keystore`, or `android/key.properties`).
+2. Create an untracked `android/key.properties` file:
+
+```properties
+storeFile=release-keystore.jks
+keyAlias=herdr-release
+storePassword=<store-password>
+keyPassword=<key-password>
+applicationId=<your.application.id>
+```
+
+3. Build signed ABI-split (`arm64-v8a`, `armeabi-v7a`, `x86_64`) and `universal` APKs plus `SHA256SUMS.txt`:
+
+```bash
+bash scripts/release_android.sh
+```
+
+4. Attach `dist/v<VERSION>/herdr-chat-mobile-v<VERSION>-arm64-v8a.apk`, `herdr-chat-mobile-v<VERSION>-universal.apk`, and `herdr-chat-mobile-v<VERSION>-SHA256SUMS.txt` to the corresponding versioned GitHub Release (`v<VERSION>`). Android users can install directly or track updates automatically with [Obtainium](https://obtainium.imranr.dev/) pointed at the GitHub Releases feed.
+
+### iOS (TestFlight via App Store Connect API)
+
+1. Copy your personal Apple Developer signing metadata into an untracked local env file (`~/.omo/herdr-chat-mobile-ios.env`, `chmod 600`):
+
+```bash
+APPLE_TEAM_ID=<personal-team-id>
+FORBIDDEN_APPLE_TEAM_ID=<optional-org-team-id-guard>
+IOS_BUNDLE_ID=<your.ios.bundle.id>
+ASC_KEY_ID=<app-store-connect-key-id>
+ASC_ISSUER_ID=<app-store-connect-issuer-uuid>
+ASC_KEY_PATH="$HOME/.appstoreconnect/private_keys/AuthKey_<key-id>.p8"
+```
+
+2. Ensure the App record matching `IOS_BUNDLE_ID` exists once in App Store Connect (`Apps -> + New App`).
+3. Archive, export with automatic App Store Connect signing, and upload to TestFlight:
+
+```bash
+bash scripts/release_ios_testflight.sh
 ```
