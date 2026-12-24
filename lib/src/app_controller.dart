@@ -27,7 +27,7 @@ class HerdrAppController extends ChangeNotifier {
   final Map<String, String> _drafts = {};
   List<ChatTurn> turns = const [];
   List<DoriSlackThread> doriThreads = const [];
-  String doriSourceFilter = 'direct', rawScreen = '', selectedArtifactTitle = '', selectedArtifactContent = '', selectedCommitSha = '';
+  String doriSourceFilter = 'direct', rawScreen = '', selectedArtifactTitle = '', selectedArtifactPath = '', selectedArtifactContent = '', selectedCommitSha = '';
   PendingPrompt? pendingPrompt;
   NativeInspectorState? inspector;
   GitRepoState gitState = const GitRepoState();
@@ -223,6 +223,7 @@ class HerdrAppController extends ChangeNotifier {
 
   Future<void> loadArtifact(String title, String path) async {
     selectedArtifactTitle = title;
+    selectedArtifactPath = path;
     selectedArtifactContent = '불러오는 중...';
     inspectorTab = InspectorTab.artifacts;
     notifyListeners();

@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import '../app_controller.dart';
 import '../theme.dart';
 import 'dag_inspector_tab.dart';
@@ -44,7 +45,7 @@ class RightInspectorDrawer extends StatelessWidget {
                     ),
                   ),
                 ),
-                Expanded(child: _buildTabContent(p, closeIfOverlay)),
+                Expanded(child: _buildTabContent(context, p, closeIfOverlay)),
               ],
             ),
     );
@@ -77,7 +78,7 @@ class RightInspectorDrawer extends StatelessWidget {
     );
   }
 
-  Widget _buildTabContent(HerdrPalette p, VoidCallback closeIfOverlay) {
+  Widget _buildTabContent(BuildContext context, HerdrPalette p, VoidCallback closeIfOverlay) {
     final st = controller.inspector;
     switch (controller.inspectorTab) {
       case InspectorTab.overview:
@@ -153,11 +154,34 @@ class RightInspectorDrawer extends StatelessWidget {
         );
       case InspectorTab.artifacts:
         final arts = st?.artifacts ?? const [];
+        void copyAddr(String path) {
+          if (path.trim().isEmpty) return;
+          Clipboard.setData(ClipboardData(text: path.trim()));
+          ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('아티팩트 주소 복사됨: ${path.trim()}'), duration: const Duration(seconds: 2)));
+        }
         return ListView(
           padding: const EdgeInsets.all(12),
           children: [
             if (controller.selectedArtifactContent.isNotEmpty) ...[
-              Text(controller.selectedArtifactTitle, style: TextStyle(color: p.accent, fontWeight: FontWeight.w700)),
+              Row(
+                children: [
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(controller.selectedArtifactTitle, style: TextStyle(color: p.accent, fontWeight: FontWeight.w700)),
+                        if (controller.selectedArtifactPath.isNotEmpty)
+                          Text(controller.selectedArtifactPath, maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(color: p.dim, fontSize: 10.5)),
+                      ],
+                    ),
+                  ),
+                  if (controller.selectedArtifactPath.isNotEmpty)
+                    InkWell(
+                      onTap: () => copyAddr(controller.selectedArtifactPath),
+                      child: Padding(padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 4), child: Text('주소 복사', style: TextStyle(color: p.accent, fontSize: 11, fontWeight: FontWeight.w700))),
+                    ),
+                ],
+              ),
               const SizedBox(height: 6),
               Container(padding: const EdgeInsets.all(10), decoration: BoxDecoration(color: p.raised, borderRadius: BorderRadius.circular(8)), child: MarkdownBlockView(text: controller.selectedArtifactContent)),
               const Divider(height: 20),
@@ -167,6 +191,10 @@ class RightInspectorDrawer extends StatelessWidget {
                 dense: true,
                 leading: Icon(a['kind'] == 'image' ? Icons.image_outlined : Icons.description_outlined, color: p.accent, size: 18),
                 title: Text('${a['name'] ?? ''}', style: TextStyle(color: p.fg, fontSize: 12.5)),
+                subtitle: '${a['path'] ?? ''}'.isNotEmpty ? Text('${a['path']}', maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(color: p.dim, fontSize: 10)) : null,
+                trailing: '${a['path'] ?? ''}'.isNotEmpty
+                    ? IconButton(icon: Icon(Icons.content_copy_rounded, size: 15, color: p.muted), tooltip: '주소 복사', onPressed: () => copyAddr('${a['path']}'))
+                    : null,
                 onTap: () => controller.loadArtifact('${a['name'] ?? ''}', '${a['path'] ?? ''}'),
               ),
           ],
