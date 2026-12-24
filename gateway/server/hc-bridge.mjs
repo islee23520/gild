@@ -2,6 +2,7 @@ import { execFile } from 'node:child_process';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import zlib from 'node:zlib';
 import { createDoriHelper } from './dori-bridge.mjs';
 import { createFileIoHelper } from './file-io.mjs';
 
@@ -103,11 +104,16 @@ export const createHcBridge = (execFn = defaultExec) => {
 
   const runPy = async (machine, src, pyArgs = [], timeout = 15000) => {
     const key = machine || '__local__';
-    const order = pyBinCache.has(key) ? [pyBinCache.get(key), 'python3', 'python'] : ['python3', 'python'];
+    const isWin = machine ? /win/i.test(machine) : process.platform === 'win32';
+    const baseBins = isWin ? ['python', 'python3'] : ['python3', 'python'];
+    const order = pyBinCache.has(key) ? [pyBinCache.get(key), ...baseBins] : baseBins;
+    const payload = isWin
+      ? `import base64,zlib;exec(compile(zlib.decompress(base64.b64decode('${zlib.deflateSync(Buffer.from(src, 'utf8')).toString('base64')}')).decode('utf-8'),'<probe>','exec'))`
+      : src;
     for (const py of [...new Set(order)]) {
       const args = machine
-        ? ['exec', '--on', machine, '--', py, '-B', '-X', 'utf8', '-c', src, ...pyArgs]
-        : ['-B', '-X', 'utf8', '-c', src, ...pyArgs];
+        ? ['exec', '--on', machine, '--', py, '-B', '-X', 'utf8', '-c', payload, ...pyArgs]
+        : ['-B', '-X', 'utf8', '-c', payload, ...pyArgs];
       const res = await execFn(machine ? 'hc' : py, args, { timeout });
       if (res.code === 0) {
         pyBinCache.set(key, py);
