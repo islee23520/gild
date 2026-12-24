@@ -175,6 +175,14 @@ class RightInspectorDrawer extends StatelessWidget {
                       ],
                     ),
                   ),
+                  if (controller.selectedArtifactTitle.isNotEmpty)
+                    InkWell(
+                      onTap: () {
+                        controller.sendMessage('[Approved] ${controller.selectedArtifactTitle}');
+                        ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('아티팩트 승인 전송: [Approved] ${controller.selectedArtifactTitle}'), duration: const Duration(seconds: 2)));
+                      },
+                      child: Padding(padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 4), child: Text('✓ 승인', style: TextStyle(color: p.green, fontSize: 11, fontWeight: FontWeight.w700))),
+                    ),
                   if (controller.selectedArtifactPath.isNotEmpty)
                     InkWell(
                       onTap: () => copyAddr(controller.selectedArtifactPath),
