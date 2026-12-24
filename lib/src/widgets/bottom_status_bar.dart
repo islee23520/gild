@@ -121,6 +121,15 @@ class UnifiedBottomStatusBar extends StatelessWidget {
               const SizedBox(width: 6),
               pill(st.planText, fg: p.muted, onTap: () => onOpenInspectorTab(InspectorTab.todos)),
             ],
+            if (controller.dagState.activeCount > 0) ...[
+              const SizedBox(width: 6),
+              pill(
+                'dag ${controller.dagState.activeCount}',
+                key: const Key('status-dag-pill'),
+                fg: p.accent,
+                onTap: () => onOpenInspectorTab(InspectorTab.dag),
+              ),
+            ],
             if (st != null && st.swarmSummary.isNotEmpty) ...[
               const SizedBox(width: 6),
               pill(st.swarmSummary, fg: p.purple, onTap: () => onOpenInspectorTab(InspectorTab.swarm)),

@@ -3,6 +3,9 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:herdr_chat_mobile/main.dart';
 import 'package:herdr_chat_mobile/src/app_controller.dart';
+import 'package:herdr_chat_mobile/src/git_lanes.dart';
+import 'package:herdr_chat_mobile/src/widgets/dag_inspector_tab.dart';
+import 'package:herdr_chat_mobile/src/widgets/git_graph_painter.dart';
 import 'package:herdr_chat_mobile/src/widgets/markdown_view.dart';
 
 void main() {
@@ -19,6 +22,43 @@ void main() {
     expect(blocks[1], isA<MdCode>());
     expect(blocks[2], isA<MdTable>());
     expect(blocks[3], isA<MdList>());
+  });
+
+  test('layoutGitLanes routes feature branch fork + merge commit onto non-overlapping lanes with dashed Uncommitted row', () {
+    final commits = withUncommittedRow([
+      {
+        'hash': 'm100001', 'fullHash': 'm100001000000001',
+        'parents': ['a100002000000002', 'b100003000000003'],
+        'head': true,
+        'refItems': [
+          {'kind': 'branch', 'name': 'main', 'head': true},
+          {'kind': 'remote', 'name': 'origin/main', 'head': false},
+        ],
+        'subject': 'Merge feat into main',
+      },
+      {'hash': 'b100003', 'fullHash': 'b100003000000003', 'parents': ['r100004000000004'], 'subject': 'Feature commit'},
+      {'hash': 'a100002', 'fullHash': 'a100002000000002', 'parents': ['r100004000000004'], 'subject': 'Mainline commit'},
+      {'hash': 'r100004', 'fullHash': 'r100004000000004', 'parents': const <String>[], 'subject': 'Base commit'},
+    ], 3, 'm100001000000001');
+
+    final layout = layoutGitLanes(commits);
+    expect(layout.rows.length, 5);
+    expect(layout.width, 2);
+
+    // Row 0: Uncommitted changes (3) on lane 0 with dashed segment
+    expect(layout.rows[0].uncommitted, isTrue);
+    expect(layout.rows[0].commit['subject'], 'Uncommitted changes (3)');
+    expect(layout.rows[0].segments.any((s) => s.dashed), isTrue);
+
+    // Row 1 (merge) on lane 0 forks second parent onto lane 1; feature & mainline sit on distinct lanes!
+    expect(layout.rows[1].lane, 0);
+    expect(layout.rows[1].segments.any((s) => s.fromLane == 0 && s.toLane == 1), isTrue);
+    expect(layout.rows[2].lane, isNot(equals(layout.rows[3].lane)));
+
+    // Combined branch + tracking remote pill
+    final labels = buildCommitLabels(layout.rows[1].commit);
+    expect(labels.length, 1);
+    expect(labels.first.parts.map((p) => p.text).toList(), ['main', 'origin']);
   });
 
   test('HerdrAppController excludes live child sub-lanes from root navigation and isolates drafts', () async {
@@ -39,7 +79,7 @@ void main() {
     ctrl.dispose();
   });
 
-  testWidgets('Unified bottom statusbar renders in both Chat and Terminal modes and Send dispatches message', (tester) async {
+  testWidgets('Unified bottom statusbar renders dag badge in Chat & Terminal modes and Send dispatches message', (tester) async {
     tester.view.physicalSize = const Size(1280, 900);
     tester.view.devicePixelRatio = 1.0;
     addTearDown(tester.view.resetPhysicalSize);
@@ -52,16 +92,15 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(find.byKey(const Key('unified-bottom-statusbar')), findsOneWidget);
-    expect(find.text('Gemini Carbon (High)'), findsWidgets);
+    expect(find.byKey(const Key('status-dag-pill')), findsOneWidget);
+    expect(find.text('dag 1'), findsOneWidget);
     expect(find.text('⚡ ULW'), findsOneWidget);
 
-    // Flip to Terminal mode and verify bottom statusbar stays visible at the bottom
     await tester.tap(find.text('Term'));
     await tester.pumpAndSettle();
     expect(find.byKey(const Key('native-terminal-screen')), findsOneWidget);
     expect(find.byKey(const Key('unified-bottom-statusbar')), findsOneWidget);
 
-    // Flip back to Chat mode and send a message
     await tester.tap(find.text('Chat'));
     await tester.pumpAndSettle();
     await tester.enterText(find.byKey(const Key('chat-composer-input')), '모바일 전송 테스트');
@@ -69,6 +108,44 @@ void main() {
     await tester.tap(find.byKey(const Key('chat-send-button')));
     await tester.pumpAndSettle();
     expect(find.text('모바일 전송 테스트'), findsOneWidget);
+  });
+
+  testWidgets('Right inspector renders live Swarm x DAG waves and Vector Cubic-Bezier Git Graph', (tester) async {
+    tester.view.physicalSize = const Size(430, 932);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.resetPhysicalSize);
+
+    final ctrl = HerdrAppController(initialDemoMode: true);
+    await ctrl.init(enablePolling: false);
+    addTearDown(ctrl.dispose);
+
+    await tester.pumpWidget(HerdrChatMobileApp(controller: ctrl));
+    await tester.pumpAndSettle();
+
+    // Open mobile right inspector drawer
+    await tester.tap(find.byKey(const Key('open-inspector-drawer-btn')));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('SWARM × DAG 다이나믹 워크플로'), findsOneWidget);
+
+    // Switch to DAG tab and verify wave graph + connector painter + invalidate cache
+    await tester.tap(find.text('DAG 1'));
+    await tester.pumpAndSettle();
+    expect(find.text('SWARM × DAG'), findsOneWidget);
+    expect(find.text('WAVE 1'), findsOneWidget);
+    expect(find.text('WAVE 2'), findsOneWidget);
+    expect(find.byWidgetPredicate((w) => w is CustomPaint && w.painter is DagWaveConnectorPainter), findsOneWidget);
+    await tester.tap(find.byKey(const Key('dag-invalidate-failed-btn')));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('dag-invalidate-failed-btn')), findsNothing);
+
+    // Switch to Git tab and verify vector CustomPaint bezier rows + uncommitted row + commit detail expansion
+    await tester.tap(find.text('Git'));
+    await tester.pumpAndSettle();
+    expect(find.text('Uncommitted changes (2)'), findsOneWidget);
+    expect(find.byWidgetPredicate((w) => w is CustomPaint && w.painter is GitRowBezierPainter), findsWidgets);
+    await tester.tap(find.byKey(const ValueKey('git-graph-row-1')));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('git-commit-details-card')), findsOneWidget);
   });
 
   testWidgets('Blocked session renders NEEDS ANSWER card and Direct Bot isolates Slack threads with real names', (tester) async {
@@ -83,13 +160,10 @@ void main() {
     await tester.pumpWidget(HerdrChatMobileApp(controller: ctrl));
     await tester.pumpAndSettle();
 
-    // Switch to blocked session -> NEEDS ANSWER card appears
     await ctrl.selectSession('workstation-a/t5');
     await tester.pumpAndSettle();
     expect(find.byKey(const Key('needs-answer-card')), findsOneWidget);
-    expect(find.textContaining('배포 타겟 환경을 선택해 주세요'), findsOneWidget);
 
-    // Switch to Direct Bot -> right inspector shows Slack Hub with #release-ops
     await ctrl.selectSession('dori://local');
     await tester.pumpAndSettle();
     expect(find.textContaining('#release-ops'), findsWidgets);

@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import '../app_controller.dart';
 import '../theme.dart';
+import 'dag_inspector_tab.dart';
 import 'dori_slack_hub.dart';
 import 'git_diff_config_tabs.dart';
 import 'markdown_view.dart';
@@ -31,12 +32,13 @@ class RightInspectorDrawer extends StatelessWidget {
                     child: Row(
                       children: [
                         _tabBtn(p, InspectorTab.overview, '홈'),
-                        _tabBtn(p, InspectorTab.artifacts, 'Art ${controller.inspector?.artifacts.length ?? 0}'),
+                        _tabBtn(p, InspectorTab.dag, controller.dagState.activeCount > 0 ? 'DAG ${controller.dagState.activeCount}' : 'DAG'),
+                        _tabBtn(p, InspectorTab.git, 'Git'),
+                        _tabBtn(p, InspectorTab.diff, 'Diff ${controller.diffFiles.length}'),
                         _tabBtn(p, InspectorTab.todos, 'Todo ${controller.inspector?.todoDone ?? 0}/${controller.inspector?.todoTotal ?? 0}'),
                         _tabBtn(p, InspectorTab.subagents, 'Sub ${controller.inspector?.subagents.length ?? 0}'),
                         _tabBtn(p, InspectorTab.swarm, 'Swarm'),
-                        _tabBtn(p, InspectorTab.diff, 'Diff ${controller.diffFiles.length}'),
-                        _tabBtn(p, InspectorTab.git, 'Git'),
+                        _tabBtn(p, InspectorTab.artifacts, 'Art ${controller.inspector?.artifacts.length ?? 0}'),
                         _tabBtn(p, InspectorTab.config, '⚙'),
                       ],
                     ),
@@ -85,6 +87,7 @@ class RightInspectorDrawer extends StatelessWidget {
             _overviewCard(p, '⚙ 모델 & TUI 설정', st?.model.isNotEmpty == true ? '${st!.model} · ${st.cycleMode}' : '설정 탭에서 모델/모드 변경', InspectorTab.config),
             _overviewCard(p, '☑ 목표 · 플랜 · TODO (${st?.todoDone ?? 0}/${st?.todoTotal ?? 0})', st?.activeTodoPreview.isNotEmpty == true ? '▸ ${st!.activeTodoPreview}' : '활성 Todo 항목 없음', InspectorTab.todos),
             _overviewCard(p, '◈ 서브에이전트 & HC 레인 (${st?.subagents.length ?? 0})', st != null && st.subagents.isNotEmpty ? st.subagents.map((s) => '${s['name']}').join(', ') : '활성 서브에이전트 없음', InspectorTab.subagents),
+            _overviewCard(p, '◈ SWARM × DAG 다이나믹 워크플로', controller.dagState.headline, InspectorTab.dag),
             _overviewCard(p, '✦ SWARM', st?.swarmSummary.isNotEmpty == true ? st!.swarmSummary : '활성 Swarm 없음', InspectorTab.swarm),
             _overviewCard(
               p,
@@ -97,6 +100,8 @@ class RightInspectorDrawer extends StatelessWidget {
             _overviewCard(p, '아티팩트 & 이미지 (${st?.artifacts.length ?? 0})', st != null && st.artifacts.isNotEmpty ? st.artifacts.take(3).map((a) => '${a['name']}').join(', ') : '저장된 아티팩트 없음', InspectorTab.artifacts),
           ],
         );
+      case InspectorTab.dag:
+        return DagInspectorTab(controller: controller, onCloseDrawer: closeIfOverlay);
       case InspectorTab.git:
         return GitInspectorTab(controller: controller, onCloseDrawer: closeIfOverlay);
       case InspectorTab.diff:

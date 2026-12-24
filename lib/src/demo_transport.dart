@@ -4,7 +4,7 @@ import 'models.dart';
 
 class DemoHerdrTransport implements HerdrTransport {
   final List<Map<String, dynamic>> _agentTurns = [
-    {'role': 'user', 'text': '모바일 네이티브 앱에서 멀티머신 세션, 하단 스테이터스 바, Git 그래프를 보여줘', 'at': '16:00'},
+    {'role': 'user', 'text': '모바일 네이티브 앱에서 멀티머신 세션, 벡터 베지어 Git 그래프, 실시간 DAG 탭을 보여줘', 'at': '16:00'},
     {
       'role': 'agent', 'model': 'Gemini Carbon (High)', 'at': '16:01', 'workSummary': '3 reads · 2 edits · 1 command',
       'work': [
@@ -12,32 +12,33 @@ class DemoHerdrTransport implements HerdrTransport {
         {'name': 'edit_file', 'summary': 'lib/src/home_screen.dart', 'category': 'edit'},
         {'name': 'run_command', 'summary': 'flutter test', 'category': 'command'},
       ],
-      'text': '### 준비 완료 (`v0.0.1`)\n\n상단 **게이트웨이 연결** 버튼을 눌러 Tailscale 또는 로컬 `herdr-chat-mobile` 게이트웨이(`4178`)에 연결하면 실시간 `herdr-core (hc)` 머신과 즉시 동기화됩니다.\n\n| 영역 | 상태 |\n| --- | --- |\n| 통합 하단 스테이터스 바 | Chat · Term 공통 하단 |\n| 우측 인스펙터 | 홈 · Git · Config · Diff · Slack |\n',
+      'text': '### 준비 완료 (`v0.0.2`)\n\n상단 **게이트웨이 연결** 버튼을 눌러 Tailscale 또는 로컬 `herdr-chat-mobile` 게이트웨이(`4178`)에 연결하면 실시간 `herdr-core (hc)` 머신과 즉시 동기화됩니다.\n\n| 영역 | 상태 |\n| --- | --- |\n| 통합 하단 스테이터스 바 | Chat · Term 공통 하단 (`dag 1`) |\n| 우측 인스펙터 | 홈 · DAG · Git 베지어 · Config · Diff · Slack |\n',
     },
   ];
 
   final List<Map<String, dynamic>> _doriTurns = [
     {'role': 'user', 'source': 'direct', 'sender': 'You', 'text': '오늘 배포 체크리스트 요약해줘', 'at': '2026-12-24T07:00:00Z'},
-    {'role': 'agent', 'source': 'direct', 'sender': 'Direct Bot', 'text': 'v0.0.1 태그 및 모바일 게이트웨이 테스트가 모두 그린입니다.', 'at': '2026-12-24T07:00:10Z'},
+    {'role': 'agent', 'source': 'direct', 'sender': 'Direct Bot', 'text': 'v0.0.2 태그 및 모바일 게이트웨이 테스트가 모두 그린입니다.', 'at': '2026-12-24T07:00:10Z'},
     {
       'role': 'user', 'source': 'slack', 'channel': 'C001REL', 'channelName': '#release-ops', 'thread': '1735023600.100',
-      'threadTime': '12/24 16:00', 'threadRootText': 'v0.0.1 모바일 릴리스 점검 스레드', 'sender': 'Alex',
+      'threadTime': '12/24 16:00', 'threadRootText': 'v0.0.2 모바일 릴리스 점검 스레드', 'sender': 'Alex',
       'threadKey': 'slack|C001REL|1735023600.100', 'external': true, 'at': '2026-12-24T07:01:00Z',
       'text': '@DirectBot Android APK와 iOS 빌드 상태 공유 부탁드립니다.',
     },
   ];
 
   String _selectedModel = 'Gemini Carbon (High)';
+  bool _failedCleared = false;
 
   @override
   Future<Map<String, dynamic>> getJson(GatewayProfile profile, String pathWithQuery) async {
     final uri = Uri.parse('http://demo.local$pathWithQuery');
     switch (uri.path) {
       case '/api/health':
-        return {'ok': true, 'version': '0.0.1', 'demo': true};
+        return {'ok': true, 'version': '0.0.2', 'demo': true};
       case '/api/state':
         return {
-          'version': '0.0.1',
+          'version': '0.0.2',
           'machines': [
             {'name': null, 'label': 'This machine (demo)', 'status': 'ready'},
             {'name': 'workstation-a', 'label': 'workstation-a', 'status': 'ready'},
@@ -45,50 +46,14 @@ class DemoHerdrTransport implements HerdrTransport {
           'dori': {'detected': true, 'address': 'dori://local', 'label': 'Direct Bot'},
           'terminals': [
             {
-              'address': 't1',
-              'name': 'Antigravity',
-              'workspace': 'herdr-chat-mobile',
-              'cwd': '~/workspace/herdr-chat-mobile',
-              'provider': 'agy',
-              'status': 'working',
-              'isAgent': true,
-              'isSubAgent': false,
+              'address': 't1', 'name': 'Antigravity', 'workspace': 'herdr-chat-mobile', 'cwd': '~/workspace/herdr-chat-mobile',
+              'provider': 'agy', 'status': 'working', 'isAgent': true, 'isSubAgent': false,
               'children': [
-                {
-                  'address': 't2',
-                  'name': 'Codex Reviewer',
-                  'workspace': 'herdr-chat-mobile',
-                  'provider': 'codex',
-                  'status': 'idle',
-                  'parent': 't1',
-                  'isAgent': true,
-                  'isSubAgent': true,
-                },
+                {'address': 't2', 'name': 'Codex Reviewer', 'workspace': 'herdr-chat-mobile', 'provider': 'codex', 'status': 'idle', 'parent': 't1', 'isAgent': true, 'isSubAgent': true},
               ],
             },
-            {
-              'address': 'workstation-a/t5',
-              'machine': 'workstation-a',
-              'name': 'OmO Worker',
-              'workspace': 'core-service',
-              'cwd': '~/workspace/core-service',
-              'provider': 'omo',
-              'status': 'blocked',
-              'isAgent': true,
-              'isSubAgent': false,
-              'children': [],
-            },
-            {
-              'address': 't9',
-              'name': 'bash',
-              'workspace': 'ops-shell',
-              'cwd': '~/workspace/ops-shell',
-              'provider': 'generic',
-              'status': 'idle',
-              'isAgent': false,
-              'isSubAgent': false,
-              'children': [],
-            },
+            {'address': 'workstation-a/t5', 'machine': 'workstation-a', 'name': 'OmO Worker', 'workspace': 'core-service', 'cwd': '~/workspace/core-service', 'provider': 'omo', 'status': 'blocked', 'isAgent': true, 'isSubAgent': false, 'children': []},
+            {'address': 't9', 'name': 'bash', 'workspace': 'ops-shell', 'cwd': '~/workspace/ops-shell', 'provider': 'generic', 'status': 'idle', 'isAgent': false, 'isSubAgent': false, 'children': []},
           ],
           'prefs': {'theme': 'system', 'verbose': true},
         };
@@ -100,17 +65,9 @@ class DemoHerdrTransport implements HerdrTransport {
             'turns': _doriTurns,
             'threads': [
               {
-                'key': 'slack|C001REL|1735023600.100',
-                'source': 'slack',
-                'channel': 'C001REL',
-                'channelName': '#release-ops',
-                'thread': '1735023600.100',
-                'threadTime': '12/24 16:00',
-                'topic': 'v0.0.1 모바일 릴리스 점검 스레드',
-                'rootAuthor': 'Alex',
-                'participants': ['Alex', 'Direct Bot'],
-                'externalCount': 1,
-                'followupCount': 0,
+                'key': 'slack|C001REL|1735023600.100', 'source': 'slack', 'channel': 'C001REL', 'channelName': '#release-ops',
+                'thread': '1735023600.100', 'threadTime': '12/24 16:00', 'topic': 'v0.0.2 모바일 릴리스 점검 스레드',
+                'rootAuthor': 'Alex', 'participants': ['Alex', 'Direct Bot'], 'externalCount': 1, 'followupCount': 0,
                 'lastPreview': 'Android APK와 iOS 빌드 상태 공유 부탁드립니다.',
               },
             ],
@@ -124,8 +81,7 @@ class DemoHerdrTransport implements HerdrTransport {
           'rawScreen': r'$ flutter test' '\n00:02 +8: All tests passed!\n> ',
           'pendingPrompt': addr.contains('t5')
               ? {
-                  'kind': 'questions',
-                  'title': '배포 타겟 환경을 선택해 주세요',
+                  'kind': 'questions', 'title': '배포 타겟 환경을 선택해 주세요',
                   'options': [
                     {'index': 1, 'label': '(Recommended) Tailscale 프라이빗 게이트웨이', 'recommended': true, 'keys': ['1', 'enter']},
                     {'index': 2, 'label': '로컬 LAN 직접 연결', 'recommended': false, 'keys': ['2', 'enter']},
@@ -133,72 +89,106 @@ class DemoHerdrTransport implements HerdrTransport {
                 }
               : null,
           'native': {
-            'provider': 'agy',
-            'model': _selectedModel,
-            'cycleMode': 'accept-edits',
-            'ctxPct': 34.2,
-            'ulwArmed': true,
-            'keywords': ['ULW'],
-            'quotas': [
-              {'label': 'G5h', 'pct': 86, 'reset': '41m'},
-              {'label': 'G7d', 'pct': 74, 'reset': '4d12h'},
-              {'label': 'codex 7d', 'pct': 81, 'reset': '3d20h'},
-            ],
-            'goal': {'id': 'G001', 'done': 3, 'total': 5},
-            'mem': {'name': 'herdr-chat-mobile', 'age': '2m'},
+            'provider': 'agy', 'model': _selectedModel, 'cycleMode': 'accept-edits', 'ctxPct': 34.2, 'ulwArmed': true, 'keywords': ['ULW'],
+            'quotas': [{'label': 'G5h', 'pct': 86, 'reset': '41m'}, {'label': 'G7d', 'pct': 74, 'reset': '4d12h'}, {'label': 'codex 7d', 'pct': 81, 'reset': '3d20h'}],
+            'goal': {'id': 'G001', 'done': 3, 'total': 5}, 'mem': {'name': 'herdr-chat-mobile', 'age': '2m'},
             'activeTodoPreview': 'Verify Android APK & iOS native build',
-            'todos': [
-              {'title': '모바일 전용 hc 게이트웨이 구현', 'status': 'done'},
-              {'title': 'Flutter 네이티브 iOS·Android UI 구현', 'status': 'in_progress'},
-            ],
-            'todoDone': 1,
-            'todoTotal': 2,
-            'hcLanes': [
-              {'name': 'Codex Reviewer', 'address': 't2', 'model': 'gpt-6.2-sol', 'status': 'idle'},
-            ],
-            'artifacts': [
-              {'name': 'CHANGELOG.md', 'path': '/demo/CHANGELOG.md', 'kind': 'markdown'},
-            ],
+            'todos': [{'title': '모바일 전용 hc 게이트웨이 구현', 'status': 'done'}, {'title': '벡터 베지어 Git 그래프 & DAG 탭 연동', 'status': 'in_progress'}],
+            'todoDone': 1, 'todoTotal': 2,
+            'hcLanes': [{'name': 'Codex Reviewer', 'address': 't2', 'model': 'gpt-6.2-sol', 'status': 'idle'}],
+            'artifacts': [{'name': 'CHANGELOG.md', 'path': '/demo/CHANGELOG.md', 'kind': 'markdown'}],
           },
         };
       case '/api/git':
+        final curOnly = uri.queryParameters['scope'] == 'current';
+        final showRem = uri.queryParameters['remotes'] != '0';
+        List<Map<String, dynamic>> filterRem(List<Map<String, dynamic>> items) =>
+            showRem ? items : items.where((r) => r['kind'] != 'remote').toList();
         return {
-          'isRepo': true,
-          'branch': 'main',
-          'ahead': 0,
-          'behind': 0,
+          'isRepo': true, 'branch': 'main', 'headHash': 'a2847d2f10900001', 'dirtyCount': 2, 'ahead': 1, 'behind': 0,
           'commits': [
-            {'hash': 'a2847d2', 'graph': '●', 'subject': 'release: v0.0.1 unified bottom statusline & mobile parity', 'author': 'dev', 'relTime': '2m ago', 'refs': 'HEAD -> main, tag: v0.0.1'},
-            {'hash': '5b98709', 'graph': '│ ●', 'subject': 'feat(overview): right-sidebar home tab & Slack hub', 'author': 'dev', 'relTime': '25m ago', 'refs': ''},
+            {
+              'hash': 'a2847d2', 'fullHash': 'a2847d2f10900001', 'parents': ['5b98709e10900002', 'c41e90ab10900003'],
+              'head': true, 'time': 1766559600, 'date': '2026-12-24', 'author': 'dev',
+              'subject': 'release: v0.0.2 vector cubic-bezier Git graph & Swarm x DAG tab',
+              'refItems': filterRem([
+                {'kind': 'branch', 'name': 'main', 'head': true},
+                {'kind': 'remote', 'name': 'origin/main', 'head': false},
+                {'kind': 'tag', 'name': 'v0.0.2', 'head': false},
+              ]),
+            },
+            if (!curOnly)
+              {
+                'hash': 'e9014bc', 'fullHash': 'e9014bcd10900005', 'parents': ['c41e90ab10900003'],
+                'head': false, 'time': 1766558800, 'date': '2026-12-24', 'author': 'dev',
+                'subject': 'wip(dag): wave connector bezier preview',
+                'refItems': filterRem([{'kind': 'branch', 'name': 'feat/dag-preview', 'head': false}]),
+              },
+            {
+              'hash': 'c41e90a', 'fullHash': 'c41e90ab10900003', 'parents': ['1f03b77d10900004'],
+              'head': false, 'time': 1766557900, 'date': '2026-12-24', 'author': 'dev',
+              'subject': 'feat(git): topological multi-lane layout & ref pills',
+              'refItems': filterRem([
+                {'kind': 'branch', 'name': 'feat/git-graph', 'head': false},
+                {'kind': 'remote', 'name': 'origin/feat/git-graph', 'head': false},
+              ]),
+            },
+            {
+              'hash': '5b98709', 'fullHash': '5b98709e10900002', 'parents': ['1f03b77d10900004'],
+              'head': false, 'time': 1766556400, 'date': '2026-12-24', 'author': 'dev',
+              'subject': 'feat(overview): right-sidebar home tab & Slack hub', 'refItems': const <Map<String, dynamic>>[],
+            },
+            {
+              'hash': '1f03b77', 'fullHash': '1f03b77d10900004', 'parents': const <String>[],
+              'head': false, 'time': 1766552000, 'date': '2026-12-24', 'author': 'dev',
+              'subject': 'release: v0.0.1 initial mobile client & gateway',
+              'refItems': const [
+                {'kind': 'tag', 'name': 'v0.0.1', 'head': false},
+              ],
+            },
           ],
-          'worktrees': [
-            {'path': '~/workspace/herdr-chat-mobile', 'branch': 'main', 'head': 'a2847d2'},
+          'worktrees': [{'path': '~/workspace/herdr-chat-mobile', 'branch': 'main', 'head': 'a2847d2'}],
+          'prs': [{'number': 14, 'title': 'feat(mobile): vector Git graph & Swarm x DAG tab', 'state': 'OPEN', 'author': 'dev', 'headRefName': 'feat/git-graph'}],
+          'issues': [{'number': 5, 'title': 'Support offline preview before pairing', 'state': 'OPEN', 'author': 'dev'}],
+        };
+      case '/api/git/commit':
+        final sha = uri.queryParameters['sha'] ?? 'a2847d2';
+        return {
+          'hash': sha, 'author': 'dev', 'date': '2026-12-24',
+          'message': 'release: v0.0.2 vector cubic-bezier Git graph & Swarm x DAG tab',
+          'statLines': [' lib/src/git_lanes.dart | 136 ++++', ' lib/src/widgets/git_graph_painter.dart | 182 ++++', ' lib/src/widgets/dag_inspector_tab.dart | 178 ++++'],
+        };
+      case '/api/dags':
+        final nodes = <Map<String, dynamic>>[
+          {'id': 'gateway-probes', 'wave': 1, 'status': 'completed', 'route': 'deep-low', 'model': 'gpt-6.2-sol', 'mode': 'hc_lane', 'laneAddress': 't2', 'deps': const <String>[], 'elapsedSec': 18.4, 'preview': 'gateway 4/4 tests passed'},
+          {'id': 'flutter-vector-ui', 'wave': 1, 'status': 'completed', 'route': 'visual-engineering', 'model': 'Gemini Carbon (High)', 'mode': 'agent', 'deps': const <String>[], 'cached': true, 'elapsedSec': 24.1, 'preview': 'CustomPainter cubic-bezier Git & DAG ready'},
+          {'id': 'native-release-verify', 'wave': 2, 'status': 'running', 'route': 'omo-native-qa-executor', 'model': 'Gemini Neon (High)', 'mode': 'swarm', 'channel': 'release-qa', 'deps': const ['gateway-probes', 'flutter-vector-ui'], 'elapsedSec': 9.2, 'preview': 'Running flutter test & APK build'},
+          if (!_failedCleared)
+            {'id': 'optional-bench', 'wave': 2, 'status': 'failed', 'route': 'quick', 'model': 'Gemini Neon (Medium)', 'mode': 'agent', 'deps': const ['gateway-probes'], 'elapsedSec': 3.1, 'error': 'Cached benchmark timeout (retryable)'},
+        ];
+        return {
+          'root': '~/workspace/herdr-chat-mobile', 'activeCount': 1,
+          'runs': [
+            {
+              'key': 'herdr-wave2-parity', 'name': 'Swarm × DAG Wave 2 Parity', 'kind': 'dag', 'status': 'running',
+              'updatedAt': '2026-12-24 16:45:00', 'total': nodes.length,
+              'counts': {'running': 1, 'completed': 2, 'failed': _failedCleared ? 0 : 1, 'pending': 0, 'skipped': 0},
+              'nodes': nodes,
+            },
           ],
-          'prs': [
-            {'number': 12, 'title': 'feat(mobile): native Flutter iOS & Android app', 'state': 'OPEN', 'author': 'dev', 'headRefName': 'feat/mobile'},
-          ],
-          'issues': [
-            {'number': 5, 'title': 'Support offline preview before pairing', 'state': 'OPEN', 'author': 'dev'},
+          'library': [
+            {'name': 'mobile-release-verify', 'description': 'Gateway tests + Flutter analyze/test + APK/iOS build', 'nodeCount': 3, 'scriptPath': ''},
           ],
         };
       case '/api/diff':
         return {
           'isRepo': true,
-          'files': [
-            {'path': 'lib/src/home_screen.dart', 'status': 'M', 'additions': 42, 'deletions': 4, 'patch': '@@ -1,4 +1,8 @@\n+import \'widgets/bottom_status_bar.dart\';\n // Unified bottom statusline'},
-          ],
+          'files': [{'path': 'lib/src/home_screen.dart', 'status': 'M', 'additions': 42, 'deletions': 4, 'patch': '@@ -1,4 +1,8 @@\n+import \'widgets/bottom_status_bar.dart\';\n // Unified bottom statusline'}],
         };
       case '/api/files':
-        return {'files': ['lib/main.dart', 'lib/src/home_screen.dart', 'gateway/server/index.mjs', 'pubspec.yaml']};
+        return {'files': ['lib/main.dart', 'lib/src/git_lanes.dart', 'lib/src/widgets/dag_inspector_tab.dart', 'pubspec.yaml']};
       case '/api/slash':
-        return {
-          'commands': [
-            {'name': '/goal', 'description': 'Run durable goal loop'},
-            {'name': '/plan', 'description': 'Create structured implementation plan'},
-            {'name': '/swarm', 'description': 'Coordinate multi-agent swarm'},
-            {'name': '/compact', 'description': 'Compact conversation context'},
-          ],
-        };
+        return {'commands': [{'name': '/goal', 'description': 'Run durable goal loop'}, {'name': '/plan', 'description': 'Create implementation plan'}, {'name': '/swarm', 'description': 'Coordinate multi-agent swarm'}, {'name': '/run-workflow', 'description': 'Execute dynamic DAG workflow'}]};
       case '/api/config':
         return {
           'provider': 'agy',
@@ -208,7 +198,7 @@ class DemoHerdrTransport implements HerdrTransport {
           ],
         };
       case '/api/artifact':
-        return {'ok': true, 'content': '# herdr-chat-mobile v0.0.1\n\n- Unified bottom statusline\n- Git graph & Slack hub\n'};
+        return {'ok': true, 'content': '# herdr-chat-mobile v0.0.2\n\n- Vector cubic-bezier Git graph\n- Live Swarm × DAG inspector tab\n'};
       default:
         return {'ok': true};
     }
@@ -217,8 +207,7 @@ class DemoHerdrTransport implements HerdrTransport {
   @override
   Future<Map<String, dynamic>> postJson(GatewayProfile profile, String path, Map<String, dynamic> body) async {
     if (path == '/api/send') {
-      final addr = '${body['address'] ?? ''}';
-      final txt = '${body['text'] ?? ''}';
+      final addr = '${body['address'] ?? ''}', txt = '${body['text'] ?? ''}';
       if (addr.startsWith('dori://')) {
         _doriTurns.add({'role': 'user', 'source': 'direct', 'sender': 'You', 'text': txt, 'at': DateTime.now().toIso8601String()});
       } else {
@@ -226,6 +215,9 @@ class DemoHerdrTransport implements HerdrTransport {
       }
     } else if (path == '/api/config' && body['key'] == 'model') {
       _selectedModel = '${body['value']}';
+    } else if (path == '/api/dags/invalidate') {
+      _failedCleared = true;
+      return {'ok': true, 'removed': const ['optional-bench']};
     }
     return {'ok': true};
   }

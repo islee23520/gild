@@ -2,6 +2,19 @@
 
 All notable changes to `herdr-chat-mobile` are documented in this file.
 
+## [0.0.2] - 2026-12-24
+
+### Added
+- **Vector Cubic-Bezier `Git Graph` (`lib/src/git_lanes.dart`, `lib/src/widgets/git_graph_painter.dart`)**:
+  - Pure Dart topological multi-lane layout (`layoutGitLanes`, `withUncommittedRow`, `buildCommitLabels`) matching `herdr-chat-layout`'s vector Git Graph (`[fromLane, fromY, toLane, toY, colorLane, dashed]`, dashed `Uncommitted changes (N)` top row, and combined branch + tracking remote pills).
+  - Flutter `CustomPainter` drawing smooth `Path.cubicTo(...)` multi-lane fork/merge curves, ring/solid commit nodes, `[All branches | Current]` and `[✓] Remotes` toolbar toggles, and tap-to-expand commit details & changed file stats (`SHA 복사`, `↩ 인용`).
+- **Live `Swarm × DAG` Dynamic Workflow Tab (`lib/src/widgets/dag_inspector_tab.dart`)**:
+  - Dedicated `DAG` inspector tab (`실행 그래프` + `라이브러리`), Overview `SWARM × DAG` summary card, and unified bottom statusline `dag N` live indicator.
+  - Wave-ordered (`WAVE 1`, `WAVE 2`, ...) node cards with `CustomPainter` cubic-bezier dependency connectors between waves, `RUNNING`/`DONE`/`FAILED` status badges, route/model/`hc` lane/`#channel` chips, `↻ 실패 캐시 초기화` action, and `↩ 인용`.
+- **Mobile Gateway `v0.0.2` Endpoints (`gateway/`)**:
+  - Added `gateway/probes/dag_probe.py` and upgraded `gateway/probes/git_probe.py` (`parents`, `dirtyCount`, `headHash`, `refItems`, `scope`, `remotes`, `commit <sha>`).
+  - Added `GET /api/dags`, `POST /api/dags/invalidate`, `GET /api/git?scope=all|current&remotes=1|0`, and `GET /api/git/commit?address=...&sha=...`.
+
 ## [0.0.1] - 2026-12-24
 
 ### Added

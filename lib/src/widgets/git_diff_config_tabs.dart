@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import '../app_controller.dart';
 import '../theme.dart';
+import 'git_graph_painter.dart';
 
 class GitInspectorTab extends StatefulWidget {
   const GitInspectorTab({super.key, required this.controller, required this.onCloseDrawer});
@@ -38,60 +39,32 @@ class _GitInspectorTabState extends State<GitInspectorTab> {
           ),
         ),
         Expanded(
-          child: ListView(
-            padding: const EdgeInsets.all(12),
-            children: [
-              if (_subTab == 'graph')
-                for (final cm in g.commits)
-                  Container(
-                    margin: const EdgeInsets.only(bottom: 6),
-                    padding: const EdgeInsets.all(9),
-                    decoration: BoxDecoration(color: p.raised, borderRadius: BorderRadius.circular(8), border: Border.all(color: p.border)),
-                    child: Row(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text('${cm['graph'] ?? '●'} ', style: TextStyle(color: p.accent, fontFamily: 'monospace', fontWeight: FontWeight.w700)),
-                        Expanded(
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              Text('${cm['subject'] ?? ''}', style: TextStyle(color: p.fg, fontSize: 12.5, fontWeight: FontWeight.w600)),
-                              const SizedBox(height: 2),
-                              Text('${cm['hash'] ?? ''} · ${cm['author'] ?? ''} · ${cm['relTime'] ?? ''}', style: TextStyle(color: p.muted, fontSize: 11, fontFamily: 'monospace')),
-                            ],
+          child: _subTab == 'graph'
+              ? VectorGitGraphView(controller: widget.controller, onCloseDrawer: widget.onCloseDrawer)
+              : ListView(
+                  padding: const EdgeInsets.all(12),
+                  children: [
+                    if (_subTab == 'wt')
+                      for (final wt in g.worktrees)
+                        ListTile(
+                          dense: true,
+                          tileColor: p.raised,
+                          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
+                          title: Text('${wt['branch'] ?? 'detached'}', style: TextStyle(color: p.accent, fontWeight: FontWeight.w700)),
+                          subtitle: Text('${wt['path'] ?? ''}', style: TextStyle(color: p.muted, fontSize: 11.5, fontFamily: 'monospace')),
+                          trailing: FilledButton.tonal(
+                            onPressed: () => widget.controller.launchSession(machine: widget.controller.activeSession?.machine, cwd: '${wt['path'] ?? ''}'),
+                            child: const Text('열기', style: TextStyle(fontSize: 11)),
                           ),
                         ),
-                        TextButton(
-                          onPressed: () {
-                            widget.controller.quoteIntoComposer('commit ${cm['hash']}: ${cm['subject']}');
-                            widget.onCloseDrawer();
-                          },
-                          child: const Text('↩ 인용', style: TextStyle(fontSize: 11)),
-                        ),
-                      ],
-                    ),
-                  ),
-              if (_subTab == 'wt')
-                for (final wt in g.worktrees)
-                  ListTile(
-                    dense: true,
-                    tileColor: p.raised,
-                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
-                    title: Text('${wt['branch'] ?? 'detached'}', style: TextStyle(color: p.accent, fontWeight: FontWeight.w700)),
-                    subtitle: Text('${wt['path'] ?? ''}', style: TextStyle(color: p.muted, fontSize: 11.5, fontFamily: 'monospace')),
-                    trailing: FilledButton.tonal(
-                      onPressed: () => widget.controller.launchSession(machine: widget.controller.activeSession?.machine, cwd: '${wt['path'] ?? ''}'),
-                      child: const Text('열기', style: TextStyle(fontSize: 11)),
-                    ),
-                  ),
-              if (_subTab == 'prs')
-                for (final pr in g.prs)
-                  _prIssueTile(p, '#${pr['number']} ${pr['title']}', '${pr['state']} · ${pr['headRefName'] ?? ''}', 'PR #${pr['number']} (${pr['title']})'),
-              if (_subTab == 'issues')
-                for (final iss in g.issues)
-                  _prIssueTile(p, '#${iss['number']} ${iss['title']}', '${iss['state']} · ${iss['author'] ?? ''}', 'Issue #${iss['number']} (${iss['title']})'),
-            ],
-          ),
+                    if (_subTab == 'prs')
+                      for (final pr in g.prs)
+                        _prIssueTile(p, '#${pr['number']} ${pr['title']}', '${pr['state']} · ${pr['headRefName'] ?? pr['headRef'] ?? ''}', 'PR #${pr['number']} (${pr['title']})'),
+                    if (_subTab == 'issues')
+                      for (final iss in g.issues)
+                        _prIssueTile(p, '#${iss['number']} ${iss['title']}', '${iss['state']} · ${iss['author'] ?? ''}', 'Issue #${iss['number']} (${iss['title']})'),
+                  ],
+                ),
         ),
       ],
     );

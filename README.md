@@ -7,7 +7,7 @@ Native Flutter iOS & Android client and self-hosted `herdr-core (hc)` gateway pr
 - **Chat + Terminal Parity**: Switch seamlessly between structured Markdown/GFM chat feeds and live terminal screens while keeping the unified bottom statusline anchored in both modes.
 - **Multi-Machine `hc` Mesh Support**: Browse machines and root coding agents (AGY, Codex, OmO), inspect folded child sub-lanes, launch new sessions, and answer blocked prompts (`NEEDS ANSWER`) from mobile.
 - **Direct Bot & Slack Thread Hub**: Keep direct conversations isolated from external Slack threads while viewing real channel/participant names and choosing external reply or internal discussion mode per thread.
-- **Deep Workspace Inspector**: Inspect Git commit graphs, worktrees, pull requests, issues, unified diffs, live model/mode config, todos, subagents, swarms, and markdown artifacts.
+- **Deep Workspace Inspector**: Inspect vector cubic-bezier Git commit graphs (`All branches` / `Current` / `Remotes` / commit file stats), live `Swarm × DAG` dynamic workflow waves, worktrees, pull requests, issues, unified diffs, live model/mode config, todos, subagents, swarms, and markdown artifacts.
 - **Offline Preview Mode**: Starts in built-in demo mode out of the box and connects to any reachable `herdr-chat-mobile` gateway over localhost, LAN, or private mesh HTTPS (e.g., Tailscale Serve).
 
 ## Repository Layout
@@ -22,7 +22,7 @@ Native Flutter iOS & Android client and self-hosted `herdr-core (hc)` gateway pr
 │   ├── server/             # Node.js HTTP + SSE gateway over herdr-core (hc)
 │   ├── probes/             # Bytecode-free Python 3 session/git/diff/config probes
 │   └── tests/              # Node built-in gateway test suite
-├── VERSION                 # Release version (0.0.1)
+├── VERSION                 # Release version (0.0.2)
 └── CHANGELOG.md            # Release history
 ```
 

@@ -40,6 +40,7 @@ class ChatFeedSnapshot {
 class SidePanelsSnapshot {
   const SidePanelsSnapshot({
     required this.gitState,
+    required this.dagState,
     required this.diffFiles,
     required this.configFields,
     required this.slashCommands,
@@ -47,6 +48,7 @@ class SidePanelsSnapshot {
   });
 
   final GitRepoState gitState;
+  final DagWorkspaceState dagState;
   final List<Map<String, dynamic>> diffFiles;
   final List<Map<String, dynamic>> configFields;
   final List<Map<String, dynamic>> slashCommands;
@@ -114,15 +116,23 @@ Future<ChatFeedSnapshot> fetchChatFeedSnapshot(
 Future<SidePanelsSnapshot> fetchSidePanelsSnapshot(
   HerdrTransport transport,
   GatewayProfile profile,
-  String address,
-) async {
+  String address, {
+  bool allBranches = true,
+  bool showRemotes = true,
+}) async {
   final qp = Uri(queryParameters: {'address': address}).query;
+  final gitQp = Uri(queryParameters: {
+    'address': address,
+    'scope': allBranches ? 'all' : 'current',
+    'remotes': showRemotes ? '1' : '0',
+  }).query;
   final r = await Future.wait([
-    transport.getJson(profile, '/api/git?$qp').catchError((_) => <String, dynamic>{}),
+    transport.getJson(profile, '/api/git?$gitQp').catchError((_) => <String, dynamic>{}),
     transport.getJson(profile, '/api/diff?$qp').catchError((_) => <String, dynamic>{}),
     transport.getJson(profile, '/api/config?$qp').catchError((_) => <String, dynamic>{}),
     transport.getJson(profile, '/api/slash?$qp').catchError((_) => <String, dynamic>{}),
     transport.getJson(profile, '/api/files?$qp').catchError((_) => <String, dynamic>{}),
+    transport.getJson(profile, '/api/dags?$qp').catchError((_) => <String, dynamic>{}),
   ]);
   return SidePanelsSnapshot(
     gitState: GitRepoState.fromJson(r[0]),
@@ -130,8 +140,28 @@ Future<SidePanelsSnapshot> fetchSidePanelsSnapshot(
     configFields: asListVal(r[2]['fields']),
     slashCommands: asListVal(r[3]['commands']),
     workspaceFiles: ((r[4]['files'] as List?) ?? const []).map((e) => '$e').toList(),
+    dagState: DagWorkspaceState.fromJson(r[5]),
   );
 }
+
+Future<Map<String, dynamic>> fetchGitCommitDetail(
+  HerdrTransport transport,
+  GatewayProfile profile, {
+  required String address,
+  required String sha,
+}) {
+  final qp = Uri(queryParameters: {'address': address, 'sha': sha}).query;
+  return transport.getJson(profile, '/api/git/commit?$qp');
+}
+
+Future<Map<String, dynamic>> dispatchDagInvalidate(
+  HerdrTransport transport,
+  GatewayProfile profile, {
+  required String address,
+  required String runKey,
+  String target = 'failed',
+}) =>
+    transport.postJson(profile, '/api/dags/invalidate', {'address': address, 'key': runKey, 'target': target});
 
 Future<void> dispatchChatMessage(
   HerdrTransport transport,

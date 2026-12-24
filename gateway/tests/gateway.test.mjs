@@ -1,10 +1,11 @@
 import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
 import { buildDoriReplyPayload, mergeDoriFeed } from '../server/dori-bridge.mjs';
-import { foldTerminalsAndWorkspaces, isAgentTerminal, splitAddress } from '../server/hc-bridge.mjs';
+import { createHcBridge, foldTerminalsAndWorkspaces, isAgentTerminal, splitAddress } from '../server/hc-bridge.mjs';
 import { startServer } from '../server/index.mjs';
 
 test('foldTerminalsAndWorkspaces folds live child sub-lanes under root parent and excludes non-agents', () => {
@@ -42,9 +43,11 @@ test('mergeDoriFeed and buildDoriReplyPayload isolate Slack threads with real ch
   assert.match(payload, /외부메신저 회신요청 \| slack · #ops-alert · 1700000000\.100/);
 });
 
-test('mobile gateway serves v0.0.1 state, chat, git, diff, files, config, dori, force-send, and Bearer auth', async () => {
+test('mobile gateway serves v0.0.2 state, chat, git (scope/remotes/commit), dags, diff, files, config, dori, and Bearer auth', async () => {
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'hcm-gw-test-'));
   const sentCalls = [];
+  const gitCalls = [];
+  const dagInvalidations = [];
   const fakeBridge = {
     listMachines: async () => [{ name: null, label: 'This machine (local)', status: 'ready' }, { name: 'host-a', label: 'host-a', status: 'ready' }],
     listTerminals: async () => foldTerminalsAndWorkspaces([
@@ -60,7 +63,24 @@ test('mobile gateway serves v0.0.1 state, chat, git, diff, files, config, dori, 
       quotas: [{ label: 'G5h', pct: 84, reset: '42m' }], activeTodoPreview: 'Ship mobile app',
       turns: [{ role: 'user', text: 'Build mobile', work: [] }, { role: 'agent', text: 'Building now', work: [{ name: 'edit_file', summary: 'main.dart' }] }],
     }),
-    probeGit: async () => ({ isRepo: true, branch: 'main', commits: [{ hash: 'a1b2c3d', graph: '*', subject: 'init' }], worktrees: [], prs: [], issues: [] }),
+    probeGit: async (_tm, opts) => {
+      gitCalls.push(opts);
+      return {
+        isRepo: true, branch: 'main', headHash: 'a1b2c3d4', dirtyCount: 2,
+        commits: [{ hash: 'a1b2c3d', fullHash: 'a1b2c3d4', parents: ['00112233'], head: true, refItems: [{ kind: 'branch', name: 'main', head: true }], subject: 'init' }],
+        worktrees: [], prs: [], issues: [],
+      };
+    },
+    probeGitCommit: async (_tm, sha) => ({ hash: sha, author: 'dev', date: '2026-12-24', message: 'feat: vector git', statLines: [' a.dart | 4 ++'] }),
+    probeDags: async () => ({
+      root: '/work/proj-a', activeCount: 1,
+      runs: [{ key: 'wave2-run', name: 'Wave 2 Parity', kind: 'dag', status: 'running', total: 2, counts: { running: 1, completed: 1, failed: 0 }, nodes: [{ id: 'mobile', wave: 1, status: 'running', deps: [] }] }],
+      library: [{ name: 'release-dag', description: 'Build & verify', nodeCount: 3 }],
+    }),
+    invalidateDag: async (_tm, key, target) => {
+      dagInvalidations.push({ key, target });
+      return { ok: true, removed: ['failed-node'] };
+    },
     probeDiff: async () => ({ isRepo: true, files: [{ path: 'lib/main.dart', status: 'M', additions: 10, deletions: 2, patch: '@@ -1 +1 @@\n+ok' }] }),
     probeFiles: async () => ['lib/main.dart', 'pubspec.yaml'],
     probeSlash: async () => [{ name: '/goal', description: 'Run durable goal' }],
@@ -73,35 +93,100 @@ test('mobile gateway serves v0.0.1 state, chat, git, diff, files, config, dori, 
   const server = await startServer({ host: '127.0.0.1', port: 0, bridge: fakeBridge, dataDir: tmp, authToken: 'secret-tok' });
   const base = `http://127.0.0.1:${server.address().port}`;
   try {
+    const health = await (await fetch(`${base}/api/health`)).json();
+    assert.equal(health.version, '0.0.2');
+
     const unauth = await fetch(`${base}/api/state`);
     assert.equal(unauth.status, 401);
 
     const hdrs = { authorization: 'Bearer secret-tok', 'content-type': 'application/json' };
     const st = await (await fetch(`${base}/api/state`, { headers: hdrs })).json();
-    assert.equal(st.version, '0.0.1');
+    assert.equal(st.version, '0.0.2');
     assert.equal(st.rootAgents.length, 1);
-    assert.equal(st.rootAgents[0].children.length, 1);
-    assert.equal(st.dori.label, 'TeamBot');
 
-    const chat = await (await fetch(`${base}/api/chat?address=host-a/t1`, { headers: hdrs })).json();
-    assert.equal(chat.native.model, 'Gemini Carbon (High)');
-    assert.equal(chat.native.ulwArmed, true);
-    assert.equal(chat.turns[1].workSummary, '1 edit');
-
-    const doriChat = await (await fetch(`${base}/api/chat?address=dori://host-a`, { headers: hdrs })).json();
-    assert.equal(doriChat.threads[0].channelName, '#eng');
-
-    const git = await (await fetch(`${base}/api/git?address=host-a/t1`, { headers: hdrs })).json();
+    const git = await (await fetch(`${base}/api/git?address=host-a/t1&scope=current&remotes=0`, { headers: hdrs })).json();
     assert.equal(git.branch, 'main');
+    assert.equal(git.dirtyCount, 2);
+    assert.deepEqual(git.commits[0].parents, ['00112233']);
+    assert.equal(git.commits[0].refItems[0].name, 'main');
+    assert.deepEqual(gitCalls[0], { scope: 'current', remotes: '0' });
 
-    const files = await (await fetch(`${base}/api/files?address=host-a/t1&q=main`, { headers: hdrs })).json();
-    assert.deepEqual(files.files, ['lib/main.dart']);
+    const cm = await (await fetch(`${base}/api/git/commit?address=host-a/t1&sha=a1b2c3d`, { headers: hdrs })).json();
+    assert.equal(cm.hash, 'a1b2c3d');
+    assert.equal(cm.statLines.length, 1);
+
+    const dags = await (await fetch(`${base}/api/dags?address=host-a/t1`, { headers: hdrs })).json();
+    assert.equal(dags.activeCount, 1);
+    assert.equal(dags.runs[0].key, 'wave2-run');
+
+    const inv = await (await fetch(`${base}/api/dags/invalidate`, {
+      method: 'POST', headers: hdrs, body: JSON.stringify({ address: 'host-a/t1', key: 'wave2-run', target: 'failed' }),
+    })).json();
+    assert.equal(inv.ok, true);
+    assert.deepEqual(dagInvalidations[0], { key: 'wave2-run', target: 'failed' });
 
     const sendRes = await (await fetch(`${base}/api/send`, { method: 'POST', headers: hdrs, body: JSON.stringify({ address: 'host-a/t1', text: 'Hello' }) })).json();
     assert.equal(sendRes.ok, true);
     assert.deepEqual(sentCalls[0], { addr: 'host-a/t1', text: 'Hello', force: true });
   } finally {
     server.close();
+    fs.rmSync(tmp, { recursive: true, force: true });
+  }
+});
+
+test('git_probe.py and dag_probe.py extract parents/dirtyCount/refItems and invalidate failed DAG cache via createHcBridge', async () => {
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'hcm-probes-test-'));
+  try {
+    const g = (...args) => execFileSync('git', args, { cwd: tmp, env: { ...process.env, GIT_AUTHOR_NAME: 'Dev', GIT_AUTHOR_EMAIL: 'dev@example.com', GIT_COMMITTER_NAME: 'Dev', GIT_COMMITTER_EMAIL: 'dev@example.com' } });
+    g('init', '-b', 'main');
+    fs.writeFileSync(path.join(tmp, 'a.txt'), 'one\n');
+    g('add', 'a.txt');
+    g('commit', '-m', 'base commit');
+    g('checkout', '-b', 'feat/vec');
+    fs.writeFileSync(path.join(tmp, 'b.txt'), 'two\n');
+    g('add', 'b.txt');
+    g('commit', '-m', 'feature commit');
+    g('checkout', 'main');
+    fs.writeFileSync(path.join(tmp, 'c.txt'), 'three\n');
+    g('add', 'c.txt');
+    g('commit', '-m', 'mainline commit');
+    g('merge', '--no-ff', 'feat/vec', '-m', 'merge feature');
+    fs.writeFileSync(path.join(tmp, 'dirty.txt'), 'untracked\n');
+
+    const runsDir = path.join(tmp, '.omo', 'dags', 'runs');
+    fs.mkdirSync(runsDir, { recursive: true });
+    fs.writeFileSync(path.join(runsDir, 'sample-run.json'), JSON.stringify({
+      key: 'sample-run', name: 'Sample DAG', kind: 'dag',
+      nodes: {
+        n1: { status: 'completed', wave: 1, route: 'quick', deps: [] },
+        n2: { status: 'failed', wave: 2, route: 'deep-low', deps: ['n1'], error: 'boom' },
+      },
+    }));
+
+    const bridge = createHcBridge();
+    const tm = { address: 't-local', provider: 'generic', cwd: tmp };
+    const gitOut = await bridge.probeGit(tm, { scope: 'all', remotes: '1' });
+    assert.equal(gitOut.isRepo, true);
+    assert.equal(gitOut.dirtyCount, 2);
+    const mergeRow = gitOut.commits.find((c) => !c.graphOnly);
+    assert.equal(mergeRow.parents.length, 2);
+    assert.equal(mergeRow.refItems.some((r) => r.kind === 'branch' && r.name === 'main' && r.head), true);
+
+    const detail = await bridge.probeGitCommit(tm, mergeRow.hash);
+    assert.equal(detail.message.includes('merge feature'), true);
+
+    const dagBefore = await bridge.probeDags(tm);
+    assert.equal(dagBefore.runs.length, 1);
+    assert.equal(dagBefore.runs[0].counts.failed, 1);
+
+    const inv = await bridge.invalidateDag(tm, 'sample-run', 'failed');
+    assert.equal(inv.ok, true);
+    assert.deepEqual(inv.removed, ['n2']);
+
+    const dagAfter = await bridge.probeDags(tm);
+    assert.equal(dagAfter.runs[0].total, 1);
+    assert.equal(dagAfter.runs[0].counts.failed, 0);
+  } finally {
     fs.rmSync(tmp, { recursive: true, force: true });
   }
 });

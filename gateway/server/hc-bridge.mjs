@@ -82,7 +82,7 @@ const PROBE_BUNDLES = {
 const stripLocalImports = (code) =>
   code
     .replace(/^sys\.path\.insert\(.*$/gm, '')
-    .replace(/^from (?:agy_transcript|agy_swarm|codex_transcript|omo_transcript|config_helpers) import [\s\S]*?(?:\)|\n)/gm, '');
+    .replace(/^from (?:agy_transcript|agy_swarm|codex_transcript|omo_transcript|config_helpers|git_manygit) import [\s\S]*?(?:\)|\n)/gm, '');
 
 export const createHcBridge = (execFn = defaultExec) => {
   const scriptCache = new Map(), pyBinCache = new Map();
@@ -200,14 +200,16 @@ export const createHcBridge = (execFn = defaultExec) => {
     return parseJsonSafe(await runPy(machine, await loadProbe(`${tm.provider}_probe`), [tm.cwd || '', bare, String(tm.fgPid || ''), String(tm.createdMs || ''), tm.workspace || '']), null);
   };
 
-  const resolveEffectiveCwd = async (tm) => {
-    if (!tm) return '';
+  const resolveContext = async (tm) => {
+    if (!tm) return { cwd: '', convId: '' };
     if (tm.provider === 'agy') {
       const nat = await probeNative(tm);
-      if (nat?.resolvedCwd) return nat.resolvedCwd;
+      return { cwd: nat?.resolvedCwd || tm.cwd || '', convId: String(nat?.convId || '') };
     }
-    return tm.cwd || '';
+    return { cwd: tm.cwd || '', convId: '' };
   };
+
+  const resolveEffectiveCwd = async (tm) => (await resolveContext(tm)).cwd;
 
   const probeSlash = async (tm) => {
     if (!tm || tm.provider === 'generic') return [];
@@ -215,7 +217,22 @@ export const createHcBridge = (execFn = defaultExec) => {
     return Array.isArray(parsed) ? parsed : (Array.isArray(parsed?.commands) ? parsed.commands : []);
   };
 
-  const probeGit = async (tm) => parseJsonSafe(await runPy(splitAddress(tm?.address).machine, await loadProbe('git_probe'), [await resolveEffectiveCwd(tm)], 20000), { isRepo: false, commits: [], worktrees: [], prs: [], issues: [] });
+  const probeGit = async (tm, opts = {}) => {
+    const scope = opts.scope === 'current' ? 'current' : 'all';
+    const remotes = String(opts.remotes ?? '1') === '0' || opts.remotes === false ? '0' : '1';
+    return parseJsonSafe(
+      await runPy(splitAddress(tm?.address).machine, await loadProbe('git_probe'), [await resolveEffectiveCwd(tm), 'overview', scope, remotes], 20000),
+      { isRepo: false, dirtyCount: 0, commits: [], worktrees: [], prs: [], issues: [] },
+    );
+  };
+  const probeGitCommit = async (tm, sha) =>
+    parseJsonSafe(await runPy(splitAddress(tm?.address).machine, await loadProbe('git_probe'), [await resolveEffectiveCwd(tm), 'commit', String(sha || '')], 12000), { error: 'commit not found' });
+  const probeDags = async (tm) => {
+    const { cwd, convId } = await resolveContext(tm);
+    return parseJsonSafe(await runPy(splitAddress(tm?.address).machine, await loadProbe('dag_probe'), [cwd, 'list', convId], 15000), { root: '', activeCount: 0, runs: [], library: [] });
+  };
+  const invalidateDag = async (tm, runKey, target = 'failed') =>
+    parseJsonSafe(await runPy(splitAddress(tm?.address).machine, await loadProbe('dag_probe'), [await resolveEffectiveCwd(tm), 'invalidate', String(runKey || ''), String(target || 'failed')], 12000), { ok: false, error: 'failed to invalidate' });
   const probeDiff = async (tm) => parseJsonSafe(await runPy(splitAddress(tm?.address).machine, await loadProbe('diff_probe'), [await resolveEffectiveCwd(tm)], 18000), { isRepo: false, files: [] });
   const probeFiles = async (tm) => {
     const parsed = parseJsonSafe(await runPy(splitAddress(tm?.address).machine, await loadProbe('file_probe'), [await resolveEffectiveCwd(tm)], 15000), {});
@@ -226,7 +243,8 @@ export const createHcBridge = (execFn = defaultExec) => {
 
   return {
     listMachines, listTerminals, getDori, fetchDoriFeed: dori.fetchDoriFeed, sendDori: dori.sendDori,
-    readScreen, sendText, sendKeys, launchAgent, probeNative, probeSlash, probeGit, probeDiff, probeFiles, readConfig, writeConfig,
+    readScreen, sendText, sendKeys, launchAgent, probeNative, probeSlash,
+    probeGit, probeGitCommit, probeDags, invalidateDag, probeDiff, probeFiles, readConfig, writeConfig,
     ...fileIo,
   };
 };

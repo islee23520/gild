@@ -81,7 +81,7 @@ export const createRouter = ({ bridge, dataDir, authToken = '' }) => {
     const p = url.pathname;
 
     if (p === '/api/health' && req.method === 'GET') {
-      return sendJson(res, 200, { ok: true, version: '0.0.1', authRequired: Boolean(authToken), authorized: checkAuth(req, url) });
+      return sendJson(res, 200, { ok: true, version: '0.0.2', authRequired: Boolean(authToken), authorized: checkAuth(req, url) });
     }
 
     if (!p.startsWith('/api/')) return sendJson(res, 404, { error: 'Not found' });
@@ -94,7 +94,7 @@ export const createRouter = ({ bridge, dataDir, authToken = '' }) => {
         const agents = terminals.filter((t) => t.isAgent);
         const rootAgents = agents.filter((t) => !t.isSubAgent);
         const blocked = agents.filter((t) => t.status === 'blocked');
-        return sendJson(res, 200, { version: '0.0.1', machines, terminals, agents, rootAgents, blocked, dori, prefs, ts: Date.now() });
+        return sendJson(res, 200, { version: '0.0.2', machines, terminals, agents, rootAgents, blocked, dori, prefs, ts: Date.now() });
       }
 
       if (p === '/api/chat' && req.method === 'GET') {
@@ -125,7 +125,28 @@ export const createRouter = ({ bridge, dataDir, authToken = '' }) => {
 
       if (p === '/api/git' && req.method === 'GET') {
         const address = String(url.searchParams.get('address') || '').trim();
-        return sendJson(res, 200, await bridge.probeGit(await resolveTerminal(address)));
+        const scope = url.searchParams.get('scope') === 'current' ? 'current' : 'all';
+        const remotes = url.searchParams.get('remotes') === '0' ? '0' : '1';
+        return sendJson(res, 200, await bridge.probeGit(await resolveTerminal(address), { scope, remotes }));
+      }
+
+      if (p === '/api/git/commit' && req.method === 'GET') {
+        const address = String(url.searchParams.get('address') || '').trim();
+        const sha = String(url.searchParams.get('sha') || '').trim();
+        if (!sha) return sendJson(res, 400, { error: 'sha required' });
+        return sendJson(res, 200, await bridge.probeGitCommit(await resolveTerminal(address), sha));
+      }
+
+      if (p === '/api/dags' && req.method === 'GET') {
+        const address = String(url.searchParams.get('address') || '').trim();
+        return sendJson(res, 200, await bridge.probeDags(await resolveTerminal(address)));
+      }
+
+      if (p === '/api/dags/invalidate' && req.method === 'POST') {
+        const body = await readBodyJson(req);
+        if (!body.key) return sendJson(res, 400, { error: 'key required' });
+        const out = await bridge.invalidateDag(await resolveTerminal(String(body.address || '')), String(body.key), String(body.target || 'failed'));
+        return sendJson(res, out?.ok === false ? 502 : 200, out);
       }
 
       if (p === '/api/diff' && req.method === 'GET') {

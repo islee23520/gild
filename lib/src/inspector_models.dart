@@ -97,6 +97,8 @@ class GitRepoState {
   const GitRepoState({
     this.isRepo = false,
     this.branch = '',
+    this.headHash = '',
+    this.dirtyCount = 0,
     this.ahead = 0,
     this.behind = 0,
     this.commits = const [],
@@ -107,6 +109,8 @@ class GitRepoState {
 
   final bool isRepo;
   final String branch;
+  final String headHash;
+  final int dirtyCount;
   final int ahead;
   final int behind;
   final List<Map<String, dynamic>> commits;
@@ -117,6 +121,8 @@ class GitRepoState {
   factory GitRepoState.fromJson(Map<String, dynamic> j) => GitRepoState(
         isRepo: j['isRepo'] == true,
         branch: '${j['branch'] ?? ''}',
+        headHash: '${j['headHash'] ?? ''}',
+        dirtyCount: asIntVal(j['dirtyCount']),
         ahead: asIntVal(j['ahead']),
         behind: asIntVal(j['behind']),
         commits: asListVal(j['commits']),
@@ -124,4 +130,100 @@ class GitRepoState {
         prs: asListVal(j['prs']),
         issues: asListVal(j['issues']),
       );
+}
+
+typedef DagEdge = ({int fromWaveIndex, int toWaveIndex, int fromColIndex, int fromColCount, int toColIndex, int toColCount, String status});
+typedef DagWave = ({int waveNum, int waveIndex, List<Map<String, dynamic>> nodes});
+
+class DagWorkspaceState {
+  const DagWorkspaceState({this.activeCount = 0, this.runs = const [], this.library = const []});
+  final int activeCount;
+  final List<Map<String, dynamic>> runs;
+  final List<Map<String, dynamic>> library;
+
+  Map<String, dynamic>? get primaryRun {
+    for (final r in runs) {
+      if (r['status'] == 'running') return r;
+    }
+    return runs.isNotEmpty ? runs.first : null;
+  }
+
+  String get headline {
+    final p = primaryRun;
+    if (p != null) {
+      final c = asMapVal(p['counts']);
+      final runN = asIntVal(c['running']);
+      return '${p['name'] ?? p['key'] ?? 'DAG'} · ${asIntVal(c['completed'])}/${asIntVal(p['total'])} 완료${runN > 0 ? ' · $runN 실행 중' : ''}';
+    }
+    return library.isNotEmpty ? '저장된 워크플로 ${library.length}개' : '실행 중인 DAG 워크플로가 없습니다.';
+  }
+
+  factory DagWorkspaceState.fromJson(Map<String, dynamic> j) {
+    final runs = asListVal(j['runs']);
+    return DagWorkspaceState(
+      activeCount: j.containsKey('activeCount') ? asIntVal(j['activeCount']) : runs.where((r) => r['status'] == 'running').length,
+      runs: runs,
+      library: asListVal(j['library']),
+    );
+  }
+}
+
+({List<DagWave> waves, List<DagEdge> edges}) layoutDagWaves(List<Map<String, dynamic>> nodes) {
+  final list = nodes.where((n) => '${n['id'] ?? ''}'.isNotEmpty).toList();
+  if (list.isEmpty) return (waves: const [], edges: const []);
+  final byId = {for (final n in list) '${n['id']}': n};
+  final memo = <String, int>{};
+  final visiting = <String>{};
+
+  int resolveWave(String id) {
+    if (memo.containsKey(id)) return memo[id]!;
+    final n = byId[id];
+    if (n == null) return 1;
+    final baseW = asIntVal(n['wave'], 1) > 0 ? asIntVal(n['wave'], 1) : 1;
+    if (!visiting.add(id)) return baseW;
+    var w = baseW;
+    for (final rawDep in (n['deps'] is List ? (n['deps'] as List) : const [])) {
+      final dep = '$rawDep';
+      if (byId.containsKey(dep)) {
+        final next = resolveWave(dep) + 1;
+        if (next > w) w = next;
+      }
+    }
+    visiting.remove(id);
+    return memo[id] = w;
+  }
+
+  final buckets = <int, List<Map<String, dynamic>>>{};
+  for (final n in list) {
+    final w = resolveWave('${n['id']}');
+    (buckets[w] ??= []).add(n);
+  }
+  final sortedNums = buckets.keys.toList()..sort();
+  final pos = <String, ({int waveIndex, int colIndex, int colCount})>{};
+  final waves = <DagWave>[];
+  for (var wIdx = 0; wIdx < sortedNums.length; wIdx++) {
+    final wNum = sortedNums[wIdx];
+    final items = buckets[wNum]!;
+    for (var cIdx = 0; cIdx < items.length; cIdx++) {
+      pos['${items[cIdx]['id']}'] = (waveIndex: wIdx, colIndex: cIdx, colCount: items.length);
+    }
+    waves.add((waveNum: wNum, waveIndex: wIdx, nodes: items));
+  }
+  final edges = <DagEdge>[];
+  for (final n in list) {
+    final toP = pos['${n['id']}'];
+    if (toP == null) continue;
+    for (final rawDep in (n['deps'] is List ? (n['deps'] as List) : const [])) {
+      final depId = '$rawDep';
+      final fromP = pos[depId], fromN = byId[depId];
+      if (fromP == null || fromN == null) continue;
+      final st = n['status'] == 'running' ? 'running' : (n['status'] == 'failed' ? 'failed' : '${fromN['status'] ?? 'pending'}');
+      edges.add((
+        fromWaveIndex: fromP.waveIndex, toWaveIndex: toP.waveIndex,
+        fromColIndex: fromP.colIndex, fromColCount: fromP.colCount,
+        toColIndex: toP.colIndex, toColCount: toP.colCount, status: st,
+      ));
+    }
+  }
+  return (waves: waves, edges: edges);
 }
