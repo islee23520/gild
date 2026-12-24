@@ -1,0 +1,30 @@
+import http from 'node:http';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { createHcBridge } from './hc-bridge.mjs';
+import { createRouter } from './routes.mjs';
+
+const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+const HOST = process.env.HOST || '127.0.0.1';
+const PORT = Number(process.env.PORT || 4178);
+const TOKEN = process.env.HERDR_MOBILE_TOKEN || process.env.HERDR_WEB_TOKEN || '';
+const DATA_DIR = process.env.HERDR_MOBILE_DATA || path.join(ROOT, 'data');
+
+export const startServer = ({ host = HOST, port = PORT, bridge = createHcBridge(), dataDir = DATA_DIR, authToken = TOKEN } = {}) => {
+  const router = createRouter({ bridge, dataDir, authToken });
+  const server = http.createServer(router);
+  return new Promise((resolve) => {
+    server.listen(port, host, () => resolve(server));
+  });
+};
+
+if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+  startServer().then((server) => {
+    const addr = server.address();
+    console.log(`herdr-chat-mobile gateway v0.0.1 listening on http://${addr.address}:${addr.port}`);
+    console.log(`Tip: expose privately over Tailscale with: tailscale serve --bg ${addr.port}`);
+    const stop = () => server.close(() => process.exit(0));
+    process.on('SIGINT', stop);
+    process.on('SIGTERM', stop);
+  });
+}

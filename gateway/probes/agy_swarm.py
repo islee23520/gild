@@ -1,0 +1,147 @@
+import json
+import os
+import re
+
+_MENTION_RE = re.compile(r"@([a-z0-9][a-z0-9_-]{0,31})", re.I)
+_SHOT_RE = re.compile(r"^Screenshot:\s*([^\s|]+)\s*\|\s*(.+)$", re.M)
+
+
+def _read_swarm_json(p):
+    try:
+        with open(p, "r", encoding="utf-8", errors="replace") as f:
+            v = json.load(f)
+        return v if isinstance(v, dict) else None
+    except (OSError, ValueError, TypeError):
+        return None
+
+
+def _read_board_tail(p, max_bytes=262144, limit=40):
+    if not os.path.isfile(p):
+        return [], 0, []
+    try:
+        sz = os.path.getsize(p)
+        with open(p, "rb") as f:
+            if sz > max_bytes:
+                f.seek(sz - max_bytes)
+                f.readline()
+            lines = f.read().splitlines()
+    except OSError:
+        return [], 0, []
+    posts, shots, total = [], [], 0
+    for raw in lines:
+        s = raw.strip()
+        if not s.startswith(b"{"):
+            continue
+        try:
+            obj = json.loads(s.decode("utf-8", "replace"))
+        except (ValueError, UnicodeDecodeError):
+            continue
+        if not isinstance(obj, dict):
+            continue
+        full_txt = str(obj.get("text") or "").strip()
+        if not full_txt:
+            continue
+        total += 1
+        seq = obj.get("seq") if isinstance(obj.get("seq"), int) else total
+        agent = str(obj.get("agent") or "worker")
+        one_line = " ".join(full_txt.split())
+        mentions = []
+        seen_m = set()
+        for m in _MENTION_RE.findall(full_txt):
+            low = m.lower()
+            if low not in seen_m:
+                seen_m.add(low)
+                mentions.append(m)
+        posts.append({
+            "seq": seq,
+            "agent": agent,
+            "time": str(obj.get("time") or ""),
+            "preview": one_line[:180],
+            "text": full_txt[:4000],
+            "mentions": mentions[:12],
+        })
+        for sm in _SHOT_RE.finditer(full_txt):
+            shots.append({
+                "seq": seq,
+                "agent": agent,
+                "path": sm.group(1).strip(),
+                "caption": sm.group(2).strip()[:160],
+            })
+    return posts[-limit:], total, shots[-24:]
+
+
+def collect_swarm(brain_dir):
+    if not brain_dir:
+        return None
+    sdir = os.path.join(brain_dir, ".system_generated", "swarm")
+    if not os.path.isdir(sdir):
+        return None
+    meta = _read_swarm_json(os.path.join(sdir, "swarm.json")) or {}
+    plan = _read_swarm_json(os.path.join(sdir, "plan.json")) or {}
+    mem_doc = _read_swarm_json(os.path.join(sdir, "members.json")) or {}
+    if not (meta or plan or mem_doc):
+        return None
+
+    goal_raw = plan.get("goal") if isinstance(plan.get("goal"), dict) else {}
+    title = str(mem_doc.get("title") or goal_raw.get("title") or "Swarm").strip()
+    goal = {
+        "title": str(goal_raw.get("title") or title).strip()[:160],
+        "line": str(goal_raw.get("line") or "").strip()[:240],
+    }
+    tasks_map = plan.get("tasks") if isinstance(plan.get("tasks"), dict) else {}
+    threads = []
+    for th in (plan.get("threads") if isinstance(plan.get("threads"), list) else [])[:12]:
+        if not isinstance(th, dict):
+            continue
+        t_list = [str(x) for x in (th.get("tasks") if isinstance(th.get("tasks"), list) else []) if x]
+        threads.append({
+            "id": str(th.get("id") or ""),
+            "title": str(th.get("title") or th.get("id") or "Thread")[:120],
+            "goal": str(th.get("goal") or "")[:200],
+            "tasks": t_list[:20],
+        })
+
+    order = {"working": 0, "waiting": 1, "stopped": 2, "killed": 3}
+    counts = {"total": 0, "live": 0, "working": 0, "waiting": 0, "stopped": 0, "killed": 0}
+    members = []
+    raw_members = mem_doc.get("members") if isinstance(mem_doc.get("members"), dict) else {}
+    for name, info in raw_members.items():
+        if not isinstance(info, dict):
+            continue
+        killed = bool(info.get("killed")) or str(info.get("phase") or "").upper() == "KILLED"
+        phase = "killed" if killed else str(info.get("phase") or info.get("wake_mode") or "waiting").strip().lower()
+        if phase not in ("working", "waiting", "stopped", "killed"):
+            phase = "working" if phase == "running" else "waiting"
+        counts["total"] += 1
+        if killed:
+            counts["killed"] += 1
+        else:
+            counts["live"] += 1
+            counts[phase] = counts.get(phase, 0) + 1
+        members.append({
+            "name": str(name),
+            "conversationId": str(info.get("conversation_id") or ""),
+            "role": str(info.get("role") or "worker"),
+            "phase": phase,
+            "model": str(info.get("model") or info.get("applied_model") or ""),
+            "workspaceMode": str(info.get("workspace_mode") or "inherit"),
+            "killed": killed,
+            "task": str(tasks_map.get(name) or "")[:140],
+            "lastReadSeq": info.get("last_read_seq") if isinstance(info.get("last_read_seq"), int) else 0,
+        })
+
+    members.sort(key=lambda m: (order.get(m["phase"], 4), m["name"]))
+    live_members = [m for m in members if not m["killed"]][:24]
+    recent_board, board_total, screenshots = _read_board_tail(os.path.join(sdir, "board.jsonl"), 262144, 40)
+    return {
+        "swarmId": str(meta.get("swarm_id") or ""),
+        "title": title[:160],
+        "goal": goal,
+        "threads": threads,
+        "counts": counts,
+        "members": live_members,
+        "allMembers": members[:60],
+        "recentBoard": recent_board,
+        "boardTotal": board_total,
+        "screenshots": screenshots,
+    }

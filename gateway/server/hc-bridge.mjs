@@ -1,0 +1,232 @@
+import { execFile } from 'node:child_process';
+import fs from 'node:fs/promises';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { createDoriHelper } from './dori-bridge.mjs';
+import { createFileIoHelper } from './file-io.mjs';
+
+const PROBES_DIR = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../probes');
+const NON_AGENT_KEYS = new Set(['mole', 'mo', 'bash', 'zsh', 'fish', 'sh', 'pwsh', 'powershell', 'cmd', 'nvim', 'vim', 'tmux', 'htop', 'btop']);
+
+export const defaultExec = (cmd, args, opts = {}) =>
+  new Promise((resolve) => {
+    const child = execFile(
+      cmd,
+      args,
+      { timeout: opts.timeout || 18000, maxBuffer: 14 * 1024 * 1024, env: { ...process.env, PYTHONDONTWRITEBYTECODE: '1' } },
+      (err, stdout, stderr) => {
+        resolve({ code: err ? (typeof err.code === 'number' ? err.code : 1) : 0, stdout: String(stdout || ''), stderr: String(stderr || '') });
+      },
+    );
+    if (opts.input && child.stdin) child.stdin.end(opts.input);
+  });
+
+export const splitAddress = (addr) => {
+  const s = String(addr || '').trim();
+  if (s.startsWith('dori://')) return { machine: s.slice(7) === 'local' ? null : s.slice(7), bare: s, isDori: true };
+  const idx = s.indexOf('/');
+  return idx >= 0 ? { machine: s.slice(0, idx), bare: s.slice(idx + 1), isDori: false } : { machine: null, bare: s, isDori: false };
+};
+
+export const detectProvider = (tm) => {
+  const fg = String(tm?.foreground?.name || tm?.program?.key || '').toLowerCase();
+  const argv = Array.isArray(tm?.foreground?.argv) ? tm.foreground.argv.join(' ').toLowerCase() : '';
+  const hay = `${fg} ${argv} ${String(tm?.title || '').toLowerCase()} ${String(tm?.agent || tm?.template || '').toLowerCase()}`;
+  if (/\bagy\b|antigravity/.test(hay)) return 'agy';
+  if (/\bcodex\b/.test(hay)) return 'codex';
+  if (/\bomo\b/.test(hay)) return 'omo';
+  if (/\bclaude\b/.test(hay)) return 'claude';
+  return 'generic';
+};
+
+export const isAgentTerminal = (tm) => {
+  if (tm?.program && typeof tm.program.agent === 'boolean') return tm.program.agent;
+  if (detectProvider(tm) !== 'generic') return true;
+  const key = String(tm?.foreground?.name || '').toLowerCase();
+  return NON_AGENT_KEYS.has(key) ? false : Boolean(tm?.status);
+};
+
+export const foldTerminalsAndWorkspaces = (terminals) => {
+  const byAddr = new Map(terminals.map((t) => [t.address, t]));
+  const hasLiveParent = (addr) => {
+    const cur = byAddr.get(addr)?.parent || null;
+    return Boolean(cur && cur !== addr && byAddr.has(cur));
+  };
+  const childrenMap = new Map();
+  for (const tm of terminals) {
+    if (!hasLiveParent(tm.address)) continue;
+    let root = tm.parent;
+    const seen = new Set([tm.address]);
+    while (root && byAddr.get(root)?.parent && byAddr.has(byAddr.get(root).parent) && !seen.has(root)) {
+      seen.add(root);
+      root = byAddr.get(root).parent;
+    }
+    if (!childrenMap.has(root)) childrenMap.set(root, []);
+    childrenMap.get(root).push({ ...tm, isSubAgent: true, rootParent: root });
+  }
+  return terminals.map((tm) => ({
+    ...tm,
+    isSubAgent: hasLiveParent(tm.address),
+    workspace: path.basename(String(tm.cwd || '').replace(/[\\/]+$/, '')) || tm.name || tm.address,
+    children: childrenMap.get(tm.address) || [],
+  }));
+};
+
+const PROBE_BUNDLES = {
+  agy_probe: ['agy_transcript.py', 'agy_swarm.py', 'agy_probe.py'],
+  codex_probe: ['codex_transcript.py', 'codex_probe.py'],
+  omo_probe: ['omo_transcript.py', 'omo_probe.py'],
+  config_probe: ['config_helpers.py', 'config_probe.py'],
+};
+
+const stripLocalImports = (code) =>
+  code
+    .replace(/^sys\.path\.insert\(.*$/gm, '')
+    .replace(/^from (?:agy_transcript|agy_swarm|codex_transcript|omo_transcript|config_helpers) import [\s\S]*?(?:\)|\n)/gm, '');
+
+export const createHcBridge = (execFn = defaultExec) => {
+  const scriptCache = new Map(), pyBinCache = new Map();
+  let cachedDori = { ts: 0, info: null };
+
+  const loadProbe = async (name) => {
+    if (scriptCache.has(name)) return scriptCache.get(name);
+    const files = PROBE_BUNDLES[name] || [`${name}.py`];
+    const parts = [];
+    for (let i = 0; i < files.length; i += 1) {
+      const raw = await fs.readFile(path.join(PROBES_DIR, files[i]), 'utf8');
+      parts.push(i === files.length - 1 && files.length > 1 ? stripLocalImports(raw) : raw);
+    }
+    const combined = parts.join('\n\n');
+    scriptCache.set(name, combined);
+    return combined;
+  };
+
+  const runPy = async (machine, src, pyArgs = [], timeout = 15000) => {
+    const key = machine || '__local__';
+    const order = pyBinCache.has(key) ? [pyBinCache.get(key), 'python3', 'python'] : ['python3', 'python'];
+    for (const py of [...new Set(order)]) {
+      const args = machine
+        ? ['exec', '--on', machine, '--', py, '-B', '-X', 'utf8', '-c', src, ...pyArgs]
+        : ['-B', '-X', 'utf8', '-c', src, ...pyArgs];
+      const res = await execFn(machine ? 'hc' : py, args, { timeout });
+      if (res.code === 0) {
+        pyBinCache.set(key, py);
+        return res.stdout.trim();
+      }
+    }
+    return '';
+  };
+
+  const dori = createDoriHelper(runPy);
+  const fileIo = createFileIoHelper({ execFn, runPy, splitAddress });
+
+  const listMachines = async () => {
+    const res = await execFn('hc', ['machine', 'ls', '--json']);
+    const list = [{ name: null, label: 'This machine (local)', status: 'ready' }];
+    if (res.code === 0 && res.stdout.trim()) {
+      try {
+        const parsed = JSON.parse(res.stdout);
+        for (const m of (Array.isArray(parsed) ? parsed : (parsed.machines || []))) {
+          const nm = String(m.name || m.id || '').trim();
+          if (nm) list.push({ name: nm, label: nm, status: String(m.state || m.status || 'ready') });
+        }
+      } catch (err) {
+        if (!(err instanceof SyntaxError)) throw err;
+      }
+    }
+    return list;
+  };
+
+  const listTerminals = async () => {
+    const res = await execFn('hc', ['ls', '--json']);
+    if (res.code !== 0 || !res.stdout.trim()) return [];
+    try {
+      const parsed = JSON.parse(res.stdout);
+      const raw = Array.isArray(parsed) ? parsed : (parsed.terminals || []);
+      const base = raw
+        .filter((tm) => tm && tm.address && tm.finished_ms == null)
+        .map((tm) => {
+          const { machine } = splitAddress(tm.address);
+          const provider = detectProvider(tm);
+          return {
+            address: tm.address,
+            machine,
+            name: tm.name || tm.foreground?.name || provider || tm.address,
+            title: String(tm.title || '').trim(),
+            cwd: tm.foreground?.cwd || tm.cwd || '',
+            fgPid: tm.foreground?.pid || 0,
+            createdMs: tm.created_ms || 0,
+            parent: tm.parent || null,
+            provider,
+            status: typeof tm.status === 'string' ? tm.status : (tm.status?.state || null),
+            isAgent: isAgentTerminal(tm),
+          };
+        });
+      return foldTerminalsAndWorkspaces(base);
+    } catch (err) {
+      if (err instanceof SyntaxError) return [];
+      throw err;
+    }
+  };
+
+  const getDori = async (machines, force = false) => {
+    if (!force && Date.now() - cachedDori.ts < 30000) return cachedDori.info;
+    cachedDori = { ts: Date.now(), info: await dori.detectDori(machines) };
+    return cachedDori.info;
+  };
+
+  const readScreen = async (address, lines = 140) => {
+    const res = await execFn('hc', ['read', '--lines', String(lines), address]);
+    return res.code === 0 ? res.stdout : '';
+  };
+
+  const sendText = (address, text, force = true) => execFn('hc', force ? ['send', '--force', address, text] : ['send', address, text]);
+  const sendKeys = (address, keys) => execFn('hc', ['keys', address, ...keys]);
+
+  const launchAgent = ({ machine, cwd, argv }) => {
+    const cmd = Array.isArray(argv) && argv.length > 0 ? argv : [process.platform === 'win32' ? 'pwsh' : 'bash'];
+    const args = ['run', '--bg', ...(machine ? ['--on', machine] : []), ...(cwd ? ['--cwd', cwd] : []), '--', ...cmd];
+    return execFn('hc', args);
+  };
+
+  const parseJsonSafe = (out, fb = null) => {
+    if (!out || out === 'null') return fb;
+    try { return JSON.parse(out); } catch { return fb; }
+  };
+
+  const probeNative = async (tm) => {
+    if (!tm || !['agy', 'codex', 'omo'].includes(tm.provider)) return null;
+    const { machine, bare } = splitAddress(tm.address);
+    return parseJsonSafe(await runPy(machine, await loadProbe(`${tm.provider}_probe`), [tm.cwd || '', bare, String(tm.fgPid || ''), String(tm.createdMs || ''), tm.workspace || '']), null);
+  };
+
+  const resolveEffectiveCwd = async (tm) => {
+    if (!tm) return '';
+    if (tm.provider === 'agy') {
+      const nat = await probeNative(tm);
+      if (nat?.resolvedCwd) return nat.resolvedCwd;
+    }
+    return tm.cwd || '';
+  };
+
+  const probeSlash = async (tm) => {
+    if (!tm || tm.provider === 'generic') return [];
+    const parsed = parseJsonSafe(await runPy(splitAddress(tm.address).machine, await loadProbe('slash_probe'), [tm.provider, await resolveEffectiveCwd(tm)]), {});
+    return Array.isArray(parsed) ? parsed : (Array.isArray(parsed?.commands) ? parsed.commands : []);
+  };
+
+  const probeGit = async (tm) => parseJsonSafe(await runPy(splitAddress(tm?.address).machine, await loadProbe('git_probe'), [await resolveEffectiveCwd(tm)], 20000), { isRepo: false, commits: [], worktrees: [], prs: [], issues: [] });
+  const probeDiff = async (tm) => parseJsonSafe(await runPy(splitAddress(tm?.address).machine, await loadProbe('diff_probe'), [await resolveEffectiveCwd(tm)], 18000), { isRepo: false, files: [] });
+  const probeFiles = async (tm) => {
+    const parsed = parseJsonSafe(await runPy(splitAddress(tm?.address).machine, await loadProbe('file_probe'), [await resolveEffectiveCwd(tm)], 15000), {});
+    return Array.isArray(parsed?.files) ? parsed.files : [];
+  };
+  const readConfig = async (tm) => parseJsonSafe(await runPy(splitAddress(tm?.address).machine, await loadProbe('config_probe'), [await resolveEffectiveCwd(tm), tm?.provider || 'agy', 'read']), { fields: [] });
+  const writeConfig = async (tm, key, value, scope = 'user') => parseJsonSafe(await runPy(splitAddress(tm?.address).machine, await loadProbe('config_probe'), [await resolveEffectiveCwd(tm), tm?.provider || 'agy', 'write', String(key), JSON.stringify(value), scope]), { ok: false });
+
+  return {
+    listMachines, listTerminals, getDori, fetchDoriFeed: dori.fetchDoriFeed, sendDori: dori.sendDori,
+    readScreen, sendText, sendKeys, launchAgent, probeNative, probeSlash, probeGit, probeDiff, probeFiles, readConfig, writeConfig,
+    ...fileIo,
+  };
+};

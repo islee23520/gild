@@ -1,0 +1,170 @@
+import 'package:flutter/material.dart';
+import '../app_controller.dart';
+import '../models.dart';
+import '../theme.dart';
+import 'feed_chrome.dart';
+import 'markdown_view.dart';
+
+class ChatFeedView extends StatefulWidget {
+  const ChatFeedView({super.key, required this.controller});
+  final HerdrAppController controller;
+
+  @override
+  State<ChatFeedView> createState() => _ChatFeedViewState();
+}
+
+class _ChatFeedViewState extends State<ChatFeedView> {
+  final ScrollController _scroll = ScrollController();
+  final Set<int> _expandedWork = {};
+  bool _stickToBottom = true;
+  int _lastTurnCount = 0;
+
+  @override
+  void initState() {
+    super.initState();
+    _scroll.addListener(_onScroll);
+    widget.controller.addListener(_onDataChanged);
+  }
+
+  void _onScroll() {
+    if (!_scroll.hasClients) return;
+    final nearBottom = (_scroll.position.maxScrollExtent - _scroll.offset) <= 48;
+    if (nearBottom != _stickToBottom) setState(() => _stickToBottom = nearBottom);
+  }
+
+  void _onDataChanged() {
+    final count = widget.controller.turns.length;
+    if (count != _lastTurnCount) {
+      _lastTurnCount = count;
+      if (_stickToBottom) WidgetsBinding.instance.addPostFrameCallback((_) => _jumpBottom());
+    }
+  }
+
+  void _jumpBottom() {
+    if (!_scroll.hasClients) return;
+    _scroll.animateTo(_scroll.position.maxScrollExtent, duration: const Duration(milliseconds: 180), curve: Curves.easeOut);
+    setState(() => _stickToBottom = true);
+  }
+
+  @override
+  void dispose() {
+    widget.controller.removeListener(_onDataChanged);
+    _scroll.dispose();
+    super.dispose();
+  }
+
+  List<ChatTurn> _visibleTurns() {
+    final c = widget.controller, s = c.activeSession;
+    if (s?.isDori != true) return c.turns;
+    if (c.doriThreadKey != null) return c.turns.where((t) => t.threadKey == c.doriThreadKey).toList();
+    if (c.doriSourceFilter == 'direct') return c.turns.where((t) => !t.external && t.threadKey.isEmpty).toList();
+    return c.turns;
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final p = HerdrPalette.of(context), c = widget.controller, session = c.activeSession, list = _visibleTurns();
+    return Stack(
+      children: [
+        Column(
+          children: [
+            if (session?.isDori == true) DoriThreadFilterBar(controller: c),
+            Expanded(
+              child: list.isEmpty
+                  ? Center(child: Text(session == null ? '좌측 메뉴에서 세션을 선택하세요' : '${session.name} 대화가 아직 없습니다', style: TextStyle(color: p.dim, fontSize: 13.5)))
+                  : ListView.builder(
+                      controller: _scroll,
+                      padding: const EdgeInsets.fromLTRB(12, 12, 12, 18),
+                      itemCount: list.length + (session?.status == 'working' ? 1 : 0),
+                      itemBuilder: (ctx, idx) => idx >= list.length
+                          ? LiveWorkingActivityBox(controller: c, session: session!)
+                          : _buildTurnCard(ctx, p, c, list[idx], idx),
+                    ),
+            ),
+          ],
+        ),
+        if (!_stickToBottom)
+          Positioned(
+            right: 14,
+            bottom: 12,
+            child: FilledButton.tonalIcon(
+              onPressed: _jumpBottom,
+              icon: const Icon(Icons.arrow_downward_rounded, size: 15),
+              label: const Text('최신', style: TextStyle(fontSize: 12)),
+            ),
+          ),
+      ],
+    );
+  }
+
+  Widget _buildTurnCard(BuildContext context, HerdrPalette p, HerdrAppController c, ChatTurn turn, int idx) {
+    final isUser = turn.role == 'user', workOpen = _expandedWork.contains(idx);
+    return Container(
+      width: double.infinity,
+      margin: const EdgeInsets.only(bottom: 10),
+      padding: const EdgeInsets.all(12),
+      decoration: BoxDecoration(
+        color: isUser && !turn.external ? p.accent.withValues(alpha: 0.14) : p.raised,
+        borderRadius: BorderRadius.circular(12),
+        border: Border.all(color: turn.external ? p.purple.withValues(alpha: 0.65) : (isUser ? p.accent.withValues(alpha: 0.45) : p.border)),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Text(
+                turn.external ? '${turn.channelName} · @${turn.sender}' : (isUser ? 'You' : (c.activeSession?.name ?? 'Agent')),
+                style: TextStyle(color: turn.external ? p.purple : (isUser ? p.accent : p.fg), fontWeight: FontWeight.w700, fontSize: 12),
+              ),
+              if (turn.model.isNotEmpty) ...[const SizedBox(width: 6), Text(turn.model, style: TextStyle(color: p.dim, fontSize: 11))],
+              if (turn.threadTime.isNotEmpty) ...[const SizedBox(width: 6), Text('${turn.threadTime} 스레드', style: TextStyle(color: p.muted, fontSize: 11))],
+              const Spacer(),
+              if (turn.external && turn.threadKey.isNotEmpty && c.doriThreadKey != turn.threadKey)
+                InkWell(
+                  onTap: () => c.setDoriThreadIsolation(turn.threadKey, replyExternal: true),
+                  child: Text('스레드 열기 →', style: TextStyle(color: p.accent, fontSize: 11, fontWeight: FontWeight.w600)),
+                ),
+            ],
+          ),
+          if (turn.threadRootText.isNotEmpty && turn.external) ...[
+            const SizedBox(height: 4),
+            Text('원본: ${turn.threadRootText}', maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(color: p.muted, fontSize: 11.5)),
+          ],
+          if (turn.work.isNotEmpty) ...[
+            const SizedBox(height: 6),
+            InkWell(
+              onTap: () => setState(() => workOpen ? _expandedWork.remove(idx) : _expandedWork.add(idx)),
+              child: Container(
+                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 5),
+                decoration: BoxDecoration(color: p.chrome, borderRadius: BorderRadius.circular(6)),
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Icon(workOpen ? Icons.expand_more : Icons.chevron_right, size: 15, color: p.muted),
+                    const SizedBox(width: 4),
+                    Text(turn.workSummary.isNotEmpty ? turn.workSummary : '${turn.work.length} tools', style: TextStyle(color: p.muted, fontSize: 11.5)),
+                  ],
+                ),
+              ),
+            ),
+            if (workOpen)
+              Container(
+                margin: const EdgeInsets.only(top: 6),
+                padding: const EdgeInsets.all(8),
+                decoration: BoxDecoration(color: p.chrome, borderRadius: BorderRadius.circular(6)),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    for (final w in turn.work)
+                      Padding(padding: const EdgeInsets.symmetric(vertical: 2), child: Text('• ${w.name} ${w.summary}', style: TextStyle(color: p.muted, fontSize: 11.5, fontFamily: 'monospace'))),
+                  ],
+                ),
+              ),
+          ],
+          if (turn.text.isNotEmpty) ...[const SizedBox(height: 6), MarkdownBlockView(text: turn.text)],
+        ],
+      ),
+    );
+  }
+}

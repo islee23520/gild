@@ -1,0 +1,274 @@
+import 'dart:async';
+import 'package:flutter/material.dart';
+import 'api_client.dart';
+import 'gateway_rpc.dart';
+import 'models.dart';
+import 'prefs_store.dart';
+
+enum ChatViewMode { chat, terminal }
+
+enum InspectorTab { overview, git, config, diff, todos, subagents, swarm, artifacts }
+
+class HerdrAppController extends ChangeNotifier {
+  HerdrAppController({HerdrTransport? liveTransport, HerdrTransport? demoTransport, bool initialDemoMode = true})
+      : _liveTransport = liveTransport ?? HttpHerdrTransport(),
+        _demoTransport = demoTransport ?? DemoHerdrTransport(),
+        demoMode = initialDemoMode;
+
+  final HerdrTransport _liveTransport, _demoTransport;
+  bool demoMode, connecting = false, sending = false, verbose = true, doriReplyExternal = true;
+  String? connectionError, activeAddress, doriThreadKey;
+  List<GatewayProfile> profiles = const [GatewayProfile(name: 'Local / Tailscale Gateway', baseUrl: 'http://127.0.0.1:4178')];
+  GatewayProfile activeProfile = const GatewayProfile(name: 'Local / Tailscale Gateway', baseUrl: 'http://127.0.0.1:4178');
+  ThemeMode themeMode = ThemeMode.system;
+  InspectorTab inspectorTab = InspectorTab.overview;
+
+  List<MachineInfo> machines = const [];
+  List<TerminalSession> terminals = const [];
+  DoriInfo? doriInfo;
+  final Map<String, ChatViewMode> _viewOverrides = {};
+  final Map<String, String> _drafts = {};
+
+  List<ChatTurn> turns = const [];
+  List<DoriSlackThread> doriThreads = const [];
+  String doriSourceFilter = 'direct', rawScreen = '', selectedArtifactTitle = '', selectedArtifactContent = '';
+  PendingPrompt? pendingPrompt;
+  NativeInspectorState? inspector;
+  GitRepoState gitState = const GitRepoState();
+  List<Map<String, dynamic>> diffFiles = const [], configFields = const [], slashCommands = const [];
+  List<String> workspaceFiles = const [];
+
+  Timer? _pollTimer;
+  StreamSubscription<Map<String, dynamic>>? _sseSub;
+
+  HerdrTransport get _transport => demoMode ? _demoTransport : _liveTransport;
+  List<TerminalSession> get rootSessions => terminals.where((t) => !t.isSubAgent).toList();
+  List<TerminalSession> get navigableRootAgents => [if (doriInfo != null) doriInfo!.toSession(), ...terminals.where((t) => t.isAgent && !t.isSubAgent)];
+  List<TerminalSession> get blockedAgents => terminals.where((t) => t.isAgent && t.status == 'blocked').toList();
+  TerminalSession? get activeSession => locateSessionByAddress(activeAddress, doriInfo, terminals);
+  String get currentDraft => _drafts[activeAddress ?? ''] ?? '';
+
+  ChatViewMode get activeViewMode {
+    final cur = activeSession;
+    if (cur == null || cur.isDori || cur.isSubAgent) return ChatViewMode.chat;
+    return _viewOverrides[cur.address] ?? (cur.isAgent ? ChatViewMode.chat : ChatViewMode.terminal);
+  }
+
+  Future<void> _save() => persistLocalState(
+      profiles: profiles, activeProfile: activeProfile, demoMode: demoMode, themeMode: themeMode, verbose: verbose, drafts: _drafts);
+
+  Future<void> init({bool enablePolling = true}) async {
+    final saved = await loadSavedLocalState(demoMode);
+    if (saved != null) {
+      profiles = saved.profiles;
+      activeProfile = saved.activeProfile;
+      demoMode = saved.demoMode;
+      themeMode = saved.themeMode;
+      verbose = saved.verbose;
+      _drafts
+        ..clear()
+        ..addAll(saved.drafts);
+    }
+    await refreshAll();
+    if (enablePolling) {
+      _pollTimer?.cancel();
+      _pollTimer = Timer.periodic(const Duration(seconds: 3), (_) => refreshActiveChat());
+      _restartSse();
+    }
+  }
+
+  void _restartSse() {
+    _sseSub?.cancel();
+    if (!demoMode) {
+      _sseSub = _transport.subscribeEvents(activeProfile).listen((evt) {
+        if (evt['type'] == 'state') refreshStateOnly();
+      });
+    }
+  }
+
+  Future<bool> connectGateway(GatewayProfile profile, {bool useDemo = false}) async {
+    connecting = true;
+    connectionError = null;
+    notifyListeners();
+    try {
+      if (!useDemo) await _liveTransport.getJson(profile, '/api/health');
+      demoMode = useDemo;
+      activeProfile = profile;
+      final idx = profiles.indexWhere((p) => p.cleanBaseUrl == profile.cleanBaseUrl);
+      profiles = idx >= 0 ? ([...profiles]..[idx] = profile) : [profile, ...profiles];
+      await _save();
+      _restartSse();
+      await refreshAll();
+      return true;
+    } catch (err) {
+      connectionError = '$err';
+      return false;
+    } finally {
+      connecting = false;
+      notifyListeners();
+    }
+  }
+
+  Future<void> refreshAll() async {
+    await refreshStateOnly();
+    await refreshActiveChat();
+    await refreshSidePanels();
+  }
+
+  Future<void> refreshStateOnly() async {
+    try {
+      final snap = await fetchMeshStateSnapshot(_transport, activeProfile);
+      machines = snap.machines;
+      terminals = snap.terminals;
+      doriInfo = snap.doriInfo;
+      activeAddress = snap.resolveActiveAddress(activeAddress, activeSession);
+      connectionError = null;
+      notifyListeners();
+    } catch (err) {
+      connectionError = '$err';
+      notifyListeners();
+    }
+  }
+
+  Future<void> refreshActiveChat() async {
+    final addr = activeAddress;
+    if (addr == null || addr.isEmpty) return;
+    try {
+      final snap = await fetchChatFeedSnapshot(_transport, activeProfile,
+          address: addr, fallbackProvider: activeSession?.provider ?? 'generic', previousDoriThreads: doriThreads);
+      turns = snap.turns;
+      rawScreen = snap.rawScreen;
+      pendingPrompt = snap.pendingPrompt;
+      doriThreads = snap.doriThreads;
+      inspector = snap.inspector;
+      notifyListeners();
+    } catch (_) {}
+  }
+
+  Future<void> refreshSidePanels() async {
+    final cur = activeSession;
+    if (cur == null || cur.isDori) return;
+    try {
+      final snap = await fetchSidePanelsSnapshot(_transport, activeProfile, cur.address);
+      gitState = snap.gitState;
+      diffFiles = snap.diffFiles;
+      configFields = snap.configFields;
+      slashCommands = snap.slashCommands;
+      workspaceFiles = snap.workspaceFiles;
+      notifyListeners();
+    } catch (_) {}
+  }
+
+  Future<void> selectSession(String address, {ChatViewMode? forceMode}) async {
+    activeAddress = address;
+    if (forceMode != null) _viewOverrides[address] = forceMode;
+    notifyListeners();
+    await refreshActiveChat();
+    await refreshSidePanels();
+  }
+
+  void setViewMode(ChatViewMode mode) {
+    if (activeAddress != null) {
+      _viewOverrides[activeAddress!] = mode;
+      notifyListeners();
+    }
+  }
+
+  Future<void> stepRootAgent(int delta) async {
+    final list = navigableRootAgents;
+    if (list.isEmpty) return;
+    final curIdx = list.indexWhere((t) => t.address == activeAddress);
+    await selectSession(list[curIdx < 0 ? 0 : (curIdx + delta + list.length) % list.length].address);
+  }
+
+  void updateDraft(String text) {
+    if (activeAddress == null) return;
+    _drafts[activeAddress!] = text;
+    _save();
+    notifyListeners();
+  }
+
+  void quoteIntoComposer(String snippet) {
+    final cur = currentDraft.trim();
+    updateDraft(cur.isEmpty ? '$snippet ' : '$cur\n$snippet ');
+  }
+
+  Future<bool> sendMessage([String? explicitText]) async {
+    final addr = activeAddress, text = (explicitText ?? currentDraft).trim();
+    if (addr == null || text.isEmpty || sending) return false;
+    sending = true;
+    notifyListeners();
+    try {
+      final th = (addr.startsWith('dori://') && doriThreadKey != null) ? doriThreads.where((t) => t.key == doriThreadKey).firstOrNull : null;
+      await dispatchChatMessage(_transport, activeProfile, address: addr, text: text, threadTarget: th, replyExternal: doriReplyExternal);
+      if (explicitText == null) {
+        _drafts.remove(addr);
+        await _save();
+      }
+      await refreshActiveChat();
+      return true;
+    } finally {
+      sending = false;
+      notifyListeners();
+    }
+  }
+
+  Future<void> sendKeys(List<String> keys) async {
+    if (activeAddress == null || activeAddress!.startsWith('dori://') || keys.isEmpty) return;
+    await dispatchTerminalKeys(_transport, activeProfile, activeAddress!, keys);
+    await refreshActiveChat();
+  }
+
+  Future<void> updateConfigField(String key, dynamic value) async {
+    if (activeAddress == null) return;
+    await dispatchConfigField(_transport, activeProfile, activeAddress!, key, value);
+    await refreshActiveChat();
+    await refreshSidePanels();
+  }
+
+  Future<void> loadArtifact(String title, String path) async {
+    selectedArtifactTitle = title;
+    selectedArtifactContent = '불러오는 중...';
+    inspectorTab = InspectorTab.artifacts;
+    notifyListeners();
+    try {
+      selectedArtifactContent = await fetchArtifactContent(_transport, activeProfile, path: path, machine: activeSession?.machine);
+    } catch (err) {
+      selectedArtifactContent = '오류: $err';
+    }
+    notifyListeners();
+  }
+
+  Future<void> launchSession({String? machine, String cwd = '', List<String>? argv}) async {
+    await dispatchLaunchSession(_transport, activeProfile, machine: machine, cwd: cwd, argv: argv);
+    await refreshAll();
+  }
+
+  void setThemeMode(ThemeMode mode) {
+    themeMode = mode;
+    _save();
+    _transport.postJson(activeProfile, '/api/prefs', {'theme': mode == ThemeMode.dark ? 'dark' : (mode == ThemeMode.light ? 'light' : 'system')}).ignore();
+    notifyListeners();
+  }
+
+  void toggleVerbose() {
+    verbose = !verbose;
+    _save();
+    _transport.postJson(activeProfile, '/api/prefs', {'verbose': verbose}).ignore();
+    notifyListeners();
+  }
+
+  void setDoriThreadIsolation(String? threadKey, {bool? replyExternal}) {
+    doriThreadKey = threadKey;
+    doriSourceFilter = threadKey == null ? 'direct' : 'thread';
+    if (replyExternal != null) doriReplyExternal = replyExternal;
+    notifyListeners();
+  }
+
+  @override
+  void dispose() {
+    _pollTimer?.cancel();
+    _sseSub?.cancel();
+    super.dispose();
+  }
+}

@@ -1,0 +1,119 @@
+sealed class MdBlock {
+  const MdBlock();
+}
+
+class MdHeading extends MdBlock {
+  const MdHeading(this.level, this.text);
+  final int level;
+  final String text;
+}
+
+class MdCode extends MdBlock {
+  const MdCode(this.lang, this.code);
+  final String lang;
+  final String code;
+}
+
+class MdTable extends MdBlock {
+  const MdTable(this.headers, this.rows);
+  final List<String> headers;
+  final List<List<String>> rows;
+}
+
+class MdList extends MdBlock {
+  const MdList(this.items);
+  final List<String> items;
+}
+
+class MdQuote extends MdBlock {
+  const MdQuote(this.text);
+  final String text;
+}
+
+class MdParagraph extends MdBlock {
+  const MdParagraph(this.text);
+  final String text;
+}
+
+List<String> _splitTableRow(String line) {
+  var s = line.trim();
+  if (s.startsWith('|')) s = s.substring(1);
+  if (s.endsWith('|')) s = s.substring(0, s.length - 1);
+  return s.split('|').map((c) => c.trim()).toList();
+}
+
+bool _isTableDivider(String line) {
+  final s = line.trim();
+  return s.contains('|') && RegExp(r'^\|?[\s:\-|]+\|?$').hasMatch(s) && s.contains('-');
+}
+
+List<MdBlock> parseMarkdownBlocks(String raw) {
+  if (raw.trim().isEmpty) return const [];
+  final lines = raw.replaceAll('\r\n', '\n').split('\n');
+  final blocks = <MdBlock>[];
+  var i = 0;
+  while (i < lines.length) {
+    final line = lines[i], trimmed = line.trim();
+    if (trimmed.isEmpty) {
+      i += 1;
+      continue;
+    }
+    if (trimmed.startsWith('```')) {
+      final lang = trimmed.substring(3).trim();
+      final buf = <String>[];
+      i += 1;
+      while (i < lines.length && !lines[i].trim().startsWith('```')) {
+        if (buf.length < 180) buf.add(lines[i]);
+        i += 1;
+      }
+      if (i < lines.length) i += 1;
+      blocks.add(MdCode(lang, buf.join('\n')));
+      continue;
+    }
+    final hm = RegExp(r'^(#{1,4})\s+(.+)$').firstMatch(trimmed);
+    if (hm != null) {
+      blocks.add(MdHeading(hm.group(1)!.length, hm.group(2)!.trim()));
+      i += 1;
+      continue;
+    }
+    if (trimmed.contains('|') && i + 1 < lines.length && _isTableDivider(lines[i + 1])) {
+      final headers = _splitTableRow(line);
+      final rows = <List<String>>[];
+      i += 2;
+      while (i < lines.length && lines[i].trim().contains('|') && rows.length < 40) {
+        rows.add(_splitTableRow(lines[i]));
+        i += 1;
+      }
+      blocks.add(MdTable(headers, rows));
+      continue;
+    }
+    if (trimmed.startsWith('>')) {
+      final q = <String>[];
+      while (i < lines.length && lines[i].trim().startsWith('>')) {
+        q.add(lines[i].trim().replaceFirst(RegExp(r'^>\s?'), ''));
+        i += 1;
+      }
+      blocks.add(MdQuote(q.join('\n')));
+      continue;
+    }
+    if (RegExp(r'^([-*•]|\d+\.)\s+').hasMatch(trimmed)) {
+      final items = <String>[];
+      while (i < lines.length && RegExp(r'^\s*([-*•]|\d+\.)\s+').hasMatch(lines[i])) {
+        items.add(lines[i].trim().replaceFirst(RegExp(r'^([-*•]|\d+\.)\s+'), ''));
+        i += 1;
+      }
+      blocks.add(MdList(items));
+      continue;
+    }
+    final para = <String>[];
+    while (i < lines.length) {
+      final s = lines[i].trim();
+      if (s.isEmpty || s.startsWith('```') || s.startsWith('#') || s.startsWith('>') || RegExp(r'^([-*•]|\d+\.)\s+').hasMatch(s)) break;
+      if (s.contains('|') && i + 1 < lines.length && _isTableDivider(lines[i + 1])) break;
+      para.add(lines[i]);
+      i += 1;
+    }
+    if (para.isNotEmpty) blocks.add(MdParagraph(para.join('\n')));
+  }
+  return blocks;
+}

@@ -1,0 +1,196 @@
+import 'api_client.dart';
+import 'models.dart';
+
+class MeshStateSnapshot {
+  const MeshStateSnapshot({
+    required this.machines,
+    required this.terminals,
+    required this.doriInfo,
+  });
+
+  final List<MachineInfo> machines;
+  final List<TerminalSession> terminals;
+  final DoriInfo? doriInfo;
+
+  String? resolveActiveAddress(String? currentAddress, TerminalSession? currentSession) {
+    if (currentAddress != null && (currentSession != null || terminals.isEmpty)) {
+      return currentAddress;
+    }
+    final firstAgent = terminals.where((t) => t.isAgent && !t.isSubAgent).firstOrNull;
+    return (firstAgent ?? (terminals.isNotEmpty ? terminals.first : doriInfo?.toSession()))?.address;
+  }
+}
+
+class ChatFeedSnapshot {
+  const ChatFeedSnapshot({
+    required this.turns,
+    required this.rawScreen,
+    required this.pendingPrompt,
+    required this.doriThreads,
+    required this.inspector,
+  });
+
+  final List<ChatTurn> turns;
+  final String rawScreen;
+  final PendingPrompt? pendingPrompt;
+  final List<DoriSlackThread> doriThreads;
+  final NativeInspectorState? inspector;
+}
+
+class SidePanelsSnapshot {
+  const SidePanelsSnapshot({
+    required this.gitState,
+    required this.diffFiles,
+    required this.configFields,
+    required this.slashCommands,
+    required this.workspaceFiles,
+  });
+
+  final GitRepoState gitState;
+  final List<Map<String, dynamic>> diffFiles;
+  final List<Map<String, dynamic>> configFields;
+  final List<Map<String, dynamic>> slashCommands;
+  final List<String> workspaceFiles;
+}
+
+Future<MeshStateSnapshot> fetchMeshStateSnapshot(
+  HerdrTransport transport,
+  GatewayProfile profile,
+) async {
+  final st = await transport.getJson(profile, '/api/state');
+  final machines = ((st['machines'] as List?) ?? const [])
+      .map((e) => MachineInfo.fromJson(Map<String, dynamic>.from(e as Map)))
+      .toList();
+  final terminals = ((st['terminals'] as List?) ?? const [])
+      .map((e) => TerminalSession.fromJson(Map<String, dynamic>.from(e as Map)))
+      .toList();
+  final doriRaw = st['dori'];
+  final doriInfo = (doriRaw is Map && doriRaw['detected'] == true)
+      ? DoriInfo.fromJson(Map<String, dynamic>.from(doriRaw))
+      : null;
+  return MeshStateSnapshot(machines: machines, terminals: terminals, doriInfo: doriInfo);
+}
+
+Future<ChatFeedSnapshot> fetchChatFeedSnapshot(
+  HerdrTransport transport,
+  GatewayProfile profile, {
+  required String address,
+  required String fallbackProvider,
+  required List<DoriSlackThread> previousDoriThreads,
+}) async {
+  final qp = Uri(queryParameters: {'address': address}).query;
+  final res = await transport.getJson(profile, '/api/chat?$qp');
+  final turns = ((res['turns'] as List?) ?? const [])
+      .map((e) => ChatTurn.fromJson(Map<String, dynamic>.from(e as Map)))
+      .toList();
+  final rawScreen = '${res['rawScreen'] ?? ''}';
+  final pp = res['pendingPrompt'];
+  final pendingPrompt = pp is Map ? PendingPrompt.fromJson(Map<String, dynamic>.from(pp)) : null;
+  if (address.startsWith('dori://')) {
+    final threads = ((res['threads'] as List?) ?? const [])
+        .map((e) => DoriSlackThread.fromJson(Map<String, dynamic>.from(e as Map)))
+        .toList();
+    return ChatFeedSnapshot(
+      turns: turns,
+      rawScreen: rawScreen,
+      pendingPrompt: pendingPrompt,
+      doriThreads: threads,
+      inspector: null,
+    );
+  }
+  final nat = res['native'];
+  final inspector = nat is Map
+      ? NativeInspectorState.fromJson(Map<String, dynamic>.from(nat), fallbackProvider)
+      : null;
+  return ChatFeedSnapshot(
+    turns: turns,
+    rawScreen: rawScreen,
+    pendingPrompt: pendingPrompt,
+    doriThreads: previousDoriThreads,
+    inspector: inspector,
+  );
+}
+
+Future<SidePanelsSnapshot> fetchSidePanelsSnapshot(
+  HerdrTransport transport,
+  GatewayProfile profile,
+  String address,
+) async {
+  final qp = Uri(queryParameters: {'address': address}).query;
+  final r = await Future.wait([
+    transport.getJson(profile, '/api/git?$qp').catchError((_) => <String, dynamic>{}),
+    transport.getJson(profile, '/api/diff?$qp').catchError((_) => <String, dynamic>{}),
+    transport.getJson(profile, '/api/config?$qp').catchError((_) => <String, dynamic>{}),
+    transport.getJson(profile, '/api/slash?$qp').catchError((_) => <String, dynamic>{}),
+    transport.getJson(profile, '/api/files?$qp').catchError((_) => <String, dynamic>{}),
+  ]);
+  return SidePanelsSnapshot(
+    gitState: GitRepoState.fromJson(r[0]),
+    diffFiles: asListVal(r[1]['files']),
+    configFields: asListVal(r[2]['fields']),
+    slashCommands: asListVal(r[3]['commands']),
+    workspaceFiles: ((r[4]['files'] as List?) ?? const []).map((e) => '$e').toList(),
+  );
+}
+
+Future<void> dispatchChatMessage(
+  HerdrTransport transport,
+  GatewayProfile profile, {
+  required String address,
+  required String text,
+  required DoriSlackThread? threadTarget,
+  required bool replyExternal,
+}) async {
+  await transport.postJson(profile, '/api/send', {
+    'address': address,
+    'text': text,
+    'force': true,
+    if (threadTarget != null)
+      'replyTarget': {
+        'source': threadTarget.source,
+        'channel': threadTarget.channel,
+        'channelName': threadTarget.channelName,
+        'thread': threadTarget.thread,
+        'mode': replyExternal ? 'external' : 'discuss',
+      },
+  });
+}
+
+Future<String> fetchArtifactContent(
+  HerdrTransport transport,
+  GatewayProfile profile, {
+  required String path,
+  String? machine,
+}) async {
+  final qp = Uri(queryParameters: {'path': path, 'machine': ?machine}).query;
+  final res = await transport.getJson(profile, '/api/artifact?$qp');
+  return '${res['content'] ?? res['error'] ?? ''}';
+}
+
+Future<void> dispatchTerminalKeys(HerdrTransport t, GatewayProfile p, String address, List<String> keys) async {
+  await t.postJson(p, '/api/keys', {'address': address, 'keys': keys});
+  await Future<void>.delayed(const Duration(milliseconds: 220));
+}
+
+Future<void> dispatchConfigField(HerdrTransport t, GatewayProfile p, String address, String key, dynamic value) =>
+    t.postJson(p, '/api/config', {'address': address, 'key': key, 'value': value});
+
+Future<void> dispatchLaunchSession(HerdrTransport t, GatewayProfile p, {String? machine, String cwd = '', List<String>? argv}) =>
+    t.postJson(p, '/api/launch', {
+      if (machine != null && machine.isNotEmpty) 'machine': machine,
+      if (cwd.trim().isNotEmpty) 'cwd': cwd.trim(),
+      if (argv != null && argv.isNotEmpty) 'argv': argv,
+    });
+
+TerminalSession? locateSessionByAddress(String? address, DoriInfo? doriInfo, List<TerminalSession> terminals) {
+  if (address == null) return null;
+  if (address.startsWith('dori://') && doriInfo != null) return doriInfo.toSession();
+  for (final t in terminals) {
+    if (t.address == address) return t;
+    for (final ch in t.children) {
+      if (ch.address == address) return ch;
+    }
+  }
+  return null;
+}
+

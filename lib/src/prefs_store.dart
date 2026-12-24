@@ -1,0 +1,69 @@
+import 'dart:convert';
+import 'package:flutter/material.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+import 'models.dart';
+
+class SavedLocalState {
+  const SavedLocalState({
+    required this.profiles,
+    required this.activeProfile,
+    required this.demoMode,
+    required this.themeMode,
+    required this.verbose,
+    required this.drafts,
+  });
+
+  final List<GatewayProfile> profiles;
+  final GatewayProfile activeProfile;
+  final bool demoMode;
+  final ThemeMode themeMode;
+  final bool verbose;
+  final Map<String, String> drafts;
+}
+
+Future<SavedLocalState?> loadSavedLocalState(bool defaultDemoMode) async {
+  try {
+    final sp = await SharedPreferences.getInstance();
+    var profiles = const [GatewayProfile(name: 'Local / Tailscale Gateway', baseUrl: 'http://127.0.0.1:4178')];
+    final rawProfiles = sp.getString('herdr.profiles');
+    if (rawProfiles != null && rawProfiles.isNotEmpty) {
+      final parsed = (jsonDecode(rawProfiles) as List).map((e) => GatewayProfile.fromJson(Map<String, dynamic>.from(e as Map))).toList();
+      if (parsed.isNotEmpty) profiles = parsed;
+    }
+    final idx = sp.getInt('herdr.activeProfileIdx') ?? 0;
+    final active = (idx >= 0 && idx < profiles.length) ? profiles[idx] : profiles.first;
+    final demo = sp.containsKey('herdr.demoMode') ? (sp.getBool('herdr.demoMode') ?? defaultDemoMode) : defaultDemoMode;
+    final tm = sp.getString('herdr.theme') ?? 'system';
+    final theme = tm == 'dark' ? ThemeMode.dark : (tm == 'light' ? ThemeMode.light : ThemeMode.system);
+    final verbose = sp.getBool('herdr.verbose') ?? true;
+    final drafts = <String, String>{};
+    final rawDrafts = sp.getString('herdr.drafts');
+    if (rawDrafts != null) {
+      final map = Map<String, dynamic>.from(jsonDecode(rawDrafts) as Map);
+      drafts.addAll(map.map((k, v) => MapEntry(k, '$v')));
+    }
+    return SavedLocalState(profiles: profiles, activeProfile: active, demoMode: demo, themeMode: theme, verbose: verbose, drafts: drafts);
+  } catch (_) {
+    return null;
+  }
+}
+
+Future<void> persistLocalState({
+  required List<GatewayProfile> profiles,
+  required GatewayProfile activeProfile,
+  required bool demoMode,
+  required ThemeMode themeMode,
+  required bool verbose,
+  required Map<String, String> drafts,
+}) async {
+  try {
+    final sp = await SharedPreferences.getInstance();
+    await sp.setString('herdr.profiles', jsonEncode(profiles.map((p) => p.toJson()).toList()));
+    final idx = profiles.indexWhere((p) => p.cleanBaseUrl == activeProfile.cleanBaseUrl && p.name == activeProfile.name);
+    await sp.setInt('herdr.activeProfileIdx', idx >= 0 ? idx : 0);
+    await sp.setBool('herdr.demoMode', demoMode);
+    await sp.setString('herdr.theme', themeMode == ThemeMode.dark ? 'dark' : (themeMode == ThemeMode.light ? 'light' : 'system'));
+    await sp.setBool('herdr.verbose', verbose);
+    await sp.setString('herdr.drafts', jsonEncode(drafts));
+  } catch (_) {}
+}
