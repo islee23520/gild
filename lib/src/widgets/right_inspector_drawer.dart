@@ -32,14 +32,14 @@ class RightInspectorDrawer extends StatelessWidget {
                     scrollDirection: Axis.horizontal,
                     child: Row(
                       children: [
-                        _tabBtn(p, InspectorTab.overview, '홈'),
-                        _tabBtn(p, InspectorTab.dag, controller.dagState.activeCount > 0 ? 'DAG ${controller.dagState.activeCount}' : (controller.inspector?.swarmMembers.isNotEmpty == true ? 'DAG·Sw' : 'DAG')),
-                        _tabBtn(p, InspectorTab.git, 'Git'),
-                        _tabBtn(p, InspectorTab.diff, 'Diff ${controller.diffFiles.length}'),
-                        _tabBtn(p, InspectorTab.todos, 'Todo ${controller.inspector?.todoDone ?? 0}/${controller.inspector?.todoTotal ?? 0}'),
-                        _tabBtn(p, InspectorTab.subagents, 'Sub ${controller.inspector?.subagents.length ?? 0}'),
-                        _tabBtn(p, InspectorTab.artifacts, 'Art ${controller.inspector?.artifacts.length ?? 0}'),
-                        _tabBtn(p, InspectorTab.config, '⚙'),
+                        _tabBtn(p, InspectorTab.overview, '홈', Icons.dashboard_outlined),
+                        _tabBtn(p, InspectorTab.dag, controller.dagState.activeCount > 0 ? 'DAG ${controller.dagState.activeCount}' : (controller.inspector?.swarmMembers.isNotEmpty == true ? 'DAG·Sw' : 'DAG'), Icons.auto_awesome_outlined),
+                        _tabBtn(p, InspectorTab.git, 'Git', Icons.account_tree_outlined),
+                        _tabBtn(p, InspectorTab.diff, 'Diff ${controller.diffFiles.length}', Icons.difference_outlined),
+                        _tabBtn(p, InspectorTab.todos, 'Todo ${controller.inspector?.todoDone ?? 0}/${controller.inspector?.todoTotal ?? 0}', Icons.checklist_rounded),
+                        _tabBtn(p, InspectorTab.subagents, 'Sub ${controller.inspector?.subagents.length ?? 0}', Icons.memory_rounded),
+                        _tabBtn(p, InspectorTab.artifacts, 'Art ${controller.inspector?.artifacts.length ?? 0}', Icons.description_outlined),
+                        _tabBtn(p, InspectorTab.config, '', Icons.tune_rounded),
                       ],
                     ),
                   ),
@@ -54,7 +54,7 @@ class RightInspectorDrawer extends StatelessWidget {
         : Drawer(width: 340, child: body);
   }
 
-  Widget _tabBtn(HerdrPalette p, InspectorTab tab, String label) {
+  Widget _tabBtn(HerdrPalette p, InspectorTab tab, String label, [IconData? icon]) {
     final active = controller.inspectorTab == tab;
     return Padding(
       padding: const EdgeInsets.only(right: 5),
@@ -65,13 +65,20 @@ class RightInspectorDrawer extends StatelessWidget {
         },
         borderRadius: BorderRadius.circular(6),
         child: Container(
-          padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 5),
+          padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 5),
           decoration: BoxDecoration(
             color: active ? p.accent.withValues(alpha: 0.2) : p.raised,
             borderRadius: BorderRadius.circular(6),
             border: Border.all(color: active ? p.accent : p.border),
           ),
-          child: Text(label, style: TextStyle(color: active ? p.accent : p.fg, fontSize: 11.5, fontWeight: FontWeight.w700)),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              if (icon != null) Icon(icon, size: 13, color: active ? p.accent : p.muted),
+              if (icon != null && label.isNotEmpty) const SizedBox(width: 4),
+              if (label.isNotEmpty) Text(label, style: TextStyle(color: active ? p.accent : p.fg, fontSize: 11.5, fontWeight: FontWeight.w700)),
+            ],
+          ),
         ),
       ),
     );
@@ -84,24 +91,26 @@ class RightInspectorDrawer extends StatelessWidget {
         return ListView(
           padding: const EdgeInsets.all(12),
           children: [
-            _overviewCard(p, '⚙ 모델 & TUI 설정', st?.model.isNotEmpty == true ? '${st!.model} · ${st.cycleMode}' : '설정 탭에서 모델/모드 변경', InspectorTab.config),
-            _overviewCard(p, '☑ 목표 · 플랜 · TODO (${st?.todoDone ?? 0}/${st?.todoTotal ?? 0})', st?.activeTodoPreview.isNotEmpty == true ? '▸ ${st!.activeTodoPreview}' : '활성 Todo 항목 없음', InspectorTab.todos),
-            _overviewCard(p, '◈ 서브에이전트 & HC 레인 (${st?.subagents.length ?? 0})', st != null && st.subagents.isNotEmpty ? st.subagents.map((s) => '${s['name']}').join(', ') : '활성 서브에이전트 없음', InspectorTab.subagents),
+            _overviewCard(p, '모델 & TUI 설정', st?.model.isNotEmpty == true ? '${st!.model} · ${st.cycleMode}' : '설정 탭에서 모델/모드 변경', InspectorTab.config, Icons.tune_rounded),
+            _overviewCard(p, '목표 · 플랜 · TODO (${st?.todoDone ?? 0}/${st?.todoTotal ?? 0})', st?.activeTodoPreview.isNotEmpty == true ? '▸ ${st!.activeTodoPreview}' : '활성 Todo 항목 없음', InspectorTab.todos, Icons.checklist_rounded),
+            _overviewCard(p, '서브에이전트 & HC 레인 (${st?.subagents.length ?? 0})', st != null && st.subagents.isNotEmpty ? st.subagents.map((s) => '${s['name']}').join(', ') : '활성 서브에이전트 없음', InspectorTab.subagents, Icons.memory_rounded),
             _overviewCard(
               p,
-              '◈ SWARM × DAG 다이나믹 워크플로',
+              'SWARM × DAG 다이나믹 워크플로',
               [controller.dagState.headline, if (st?.swarmSummary.isNotEmpty == true) st!.swarmSummary].join(' · '),
               InspectorTab.dag,
+              Icons.auto_awesome_outlined,
             ),
             _overviewCard(
               p,
-              '⎇ GIT · 워크트리 · PR · 이슈',
+              'GIT · 워크트리 · PR · 이슈',
               controller.gitState.isRepo
                   ? '${controller.gitState.branch} · 커밋 ${controller.gitState.commits.length} · 워크트리 ${controller.gitState.worktrees.length} · PR ${controller.gitState.prs.length} · 이슈 ${controller.gitState.issues.length}'
                   : 'Git 저장소 정보 없음',
               InspectorTab.git,
+              Icons.account_tree_outlined,
             ),
-            _overviewCard(p, '아티팩트 & 이미지 (${st?.artifacts.length ?? 0})', st != null && st.artifacts.isNotEmpty ? st.artifacts.take(3).map((a) => '${a['name']}').join(', ') : '저장된 아티팩트 없음', InspectorTab.artifacts),
+            _overviewCard(p, '아티팩트 & 이미지 (${st?.artifacts.length ?? 0})', st != null && st.artifacts.isNotEmpty ? st.artifacts.take(3).map((a) => '${a['name']}').join(', ') : '저장된 아티팩트 없음', InspectorTab.artifacts, Icons.description_outlined),
           ],
         );
       case InspectorTab.dag:
@@ -203,7 +212,7 @@ class RightInspectorDrawer extends StatelessWidget {
     }
   }
 
-  Widget _overviewCard(HerdrPalette p, String title, String summary, InspectorTab target) => Container(
+  Widget _overviewCard(HerdrPalette p, String title, String summary, InspectorTab target, [IconData? icon]) => Container(
         margin: const EdgeInsets.only(bottom: 10),
         padding: const EdgeInsets.all(11),
         decoration: BoxDecoration(color: p.raised, borderRadius: BorderRadius.circular(10), border: Border.all(color: p.border)),
@@ -212,6 +221,7 @@ class RightInspectorDrawer extends StatelessWidget {
           children: [
             Row(
               children: [
+                if (icon != null) ...[Icon(icon, size: 14, color: p.accent), const SizedBox(width: 6)],
                 Expanded(child: Text(title, style: TextStyle(color: p.fg, fontSize: 12.5, fontWeight: FontWeight.w700))),
                 InkWell(
                   onTap: () {

@@ -1,0 +1,10 @@
+# Third-Party Notices
+
+## xterm (`xterm` Dart/Flutter package)
+
+License: MIT License (https://github.com/TerminalStudio/xterm.dart)
+Used for ANSI/VT terminal emulation in `NativeTerminalView`.
+
+## Flutter & Material Icons / Cupertino Icons
+
+License: BSD-3-Clause / MIT (Flutter SDK & official packages).
