@@ -1,12 +1,17 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:herdr_chat_mobile/main.dart';
+import 'package:herdr_chat_mobile/src/api_client.dart';
 import 'package:herdr_chat_mobile/src/app_controller.dart';
 import 'package:herdr_chat_mobile/src/composer_tokens.dart';
 import 'package:herdr_chat_mobile/src/git_lanes.dart';
+import 'package:herdr_chat_mobile/src/github_auth_client.dart';
+import 'package:herdr_chat_mobile/src/models.dart';
 import 'package:herdr_chat_mobile/src/widgets/dag_inspector_tab.dart';
 import 'package:herdr_chat_mobile/src/widgets/git_graph_painter.dart';
+import 'package:herdr_chat_mobile/src/widgets/github_auth_sheet.dart';
 import 'package:herdr_chat_mobile/src/widgets/markdown_view.dart';
 
 void main() {
@@ -195,4 +200,74 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.textContaining('#release-ops'), findsWidgets);
   });
+
+  testWidgets('GitHub App Device Flow sheet issues code, polls to authorized, and saves live Bearer token', (tester) async {
+    final mock = _MockGithubAuthTransport();
+    final ctrl = HerdrAppController(liveTransport: mock, initialDemoMode: true);
+    await ctrl.init(enablePolling: false);
+    addTearDown(ctrl.dispose);
+
+    // Unauthenticated connectGateway must fail closed when authRequired=true
+    final rejected = await ctrl.connectGateway(const GatewayProfile(name: 'Hub', baseUrl: 'https://hub.example.test'), useDemo: false);
+    expect(rejected, isFalse);
+    expect(ctrl.connectionError, contains('GitHub 로그인'));
+
+    String? copiedText;
+    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger.setMockMethodCallHandler(SystemChannels.platform, (call) async {
+      if (call.method == 'Clipboard.setData') copiedText = (call.arguments as Map?)?['text']?.toString();
+      return null;
+    });
+    addTearDown(() => TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger.setMockMethodCallHandler(SystemChannels.platform, null));
+
+    String? openedUrl;
+    final authClient = GithubAuthClient(mock, urlOpener: (u) async { openedUrl = u; return true; });
+    await tester.pumpWidget(MaterialApp(
+      home: Builder(
+        builder: (ctx) => Scaffold(
+          body: ElevatedButton(
+            onPressed: () => showGithubAuthSheet(ctx, ctrl, profile: const GatewayProfile(name: 'Hub', baseUrl: 'https://hub.example.test'), client: authClient),
+            child: const Text('open-gh'),
+          ),
+        ),
+      ),
+    ));
+
+    await tester.tap(find.text('open-gh'));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('github-user-code')), findsOneWidget);
+    expect(find.text('ABCD-5678'), findsOneWidget);
+
+    await tester.tap(find.byKey(const Key('github-open-browser-btn')));
+    await tester.pumpAndSettle();
+    expect(copiedText, 'ABCD-5678');
+    expect(openedUrl, 'https://github.com/login/device');
+
+    // Trigger manual poll -> authorized -> saves token & switches to live mode
+    await tester.tap(find.text('지금 확인'));
+    await tester.pumpAndSettle();
+    expect(ctrl.demoMode, isFalse);
+    expect(ctrl.activeProfile.token, 'hcm_device_tok_1');
+  });
+}
+
+class _MockGithubAuthTransport extends DemoHerdrTransport {
+  @override
+  Future<Map<String, dynamic>> getJson(GatewayProfile profile, String pathWithQuery) async {
+    if (pathWithQuery == '/api/health') {
+      final ok = profile.token == 'hcm_device_tok_1';
+      return {'ok': true, 'version': '0.0.3', 'authRequired': true, 'authorized': ok, 'githubAuthEnabled': true};
+    }
+    return super.getJson(profile, pathWithQuery);
+  }
+
+  @override
+  Future<Map<String, dynamic>> postJson(GatewayProfile profile, String path, Map<String, dynamic> body) async {
+    if (path == '/api/auth/github/start') {
+      return {'ok': true, 'flowId': 'f1', 'verifier': 'v1', 'userCode': 'ABCD-5678', 'verificationUri': 'https://github.com/login/device', 'interval': 60};
+    }
+    if (path == '/api/auth/github/poll') {
+      return {'ok': true, 'status': 'authorized', 'token': 'hcm_device_tok_1', 'login': 'owner-dev', 'deviceId': 'dev_1'};
+    }
+    return super.postJson(profile, path, body);
+  }
 }

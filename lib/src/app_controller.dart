@@ -2,6 +2,7 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'api_client.dart';
 import 'gateway_rpc.dart';
+import 'github_auth_client.dart';
 import 'models.dart';
 import 'prefs_store.dart';
 
@@ -42,6 +43,7 @@ class HerdrAppController extends ChangeNotifier {
   void _emit() { if (!_disposed) notifyListeners(); }
 
   HerdrTransport get _transport => demoMode ? _demoTransport : _liveTransport;
+  HerdrTransport get liveTransport => _liveTransport;
   List<TerminalSession> get rootSessions => terminals.where((t) => !t.isSubAgent).toList();
   List<TerminalSession> get navigableRootAgents => [if (doriInfo != null) doriInfo!.toSession(), ...terminals.where((t) => t.isAgent && !t.isSubAgent)];
   List<TerminalSession> get blockedAgents => terminals.where((t) => t.isAgent && t.status == 'blocked').toList();
@@ -86,7 +88,10 @@ class HerdrAppController extends ChangeNotifier {
     connectionError = null;
     notifyListeners();
     try {
-      if (!useDemo) await _liveTransport.getJson(profile, '/api/health');
+      if (!useDemo) {
+        final authErr = await verifyGatewayAccess(_liveTransport, profile);
+        if (authErr != null) { connectionError = authErr; return false; }
+      }
       demoMode = useDemo;
       activeProfile = profile;
       final idx = profiles.indexWhere((p) => p.cleanBaseUrl == profile.cleanBaseUrl);
@@ -152,25 +157,17 @@ class HerdrAppController extends ChangeNotifier {
 
   Future<void> inspectGitCommit(String sha) async {
     if (sha.isEmpty || sha == '*' || selectedCommitSha == sha) {
-      selectedCommitSha = '';
-      selectedCommitDetail = null;
-      notifyListeners();
-      return;
+      selectedCommitSha = ''; selectedCommitDetail = null; notifyListeners(); return;
     }
     final addr = activeSession?.address;
     if (addr == null) return;
-    selectedCommitSha = sha;
-    loadingCommit = true;
-    notifyListeners();
+    selectedCommitSha = sha; loadingCommit = true; notifyListeners();
     try {
       final detail = await fetchGitCommitDetail(_transport, activeProfile, address: addr, sha: sha);
       if (!_disposed && activeAddress == addr && selectedCommitSha == sha) selectedCommitDetail = detail;
     } catch (err) {
       if (!_disposed && activeAddress == addr && selectedCommitSha == sha) selectedCommitDetail = {'hash': sha, 'error': '$err'};
-    } finally {
-      loadingCommit = false;
-      _emit();
-    }
+    } finally { loadingCommit = false; _emit(); }
   }
 
   Future<void> invalidateDagRun(String runKey, {String target = 'failed'}) async {
@@ -181,9 +178,7 @@ class HerdrAppController extends ChangeNotifier {
   }
 
   Future<void> selectSession(String address, {ChatViewMode? forceMode}) async {
-    activeAddress = address;
-    selectedCommitSha = '';
-    selectedCommitDetail = null;
+    activeAddress = address; selectedCommitSha = ''; selectedCommitDetail = null;
     if (forceMode != null) _viewOverrides[address] = forceMode;
     _emit();
     await Future.wait([refreshActiveChat(force: true), refreshSidePanels()]);
@@ -238,9 +233,7 @@ class HerdrAppController extends ChangeNotifier {
   }
 
   Future<void> loadArtifact(String title, String path) async {
-    selectedArtifactTitle = title;
-    selectedArtifactPath = path;
-    selectedArtifactContent = '불러오는 중...';
+    selectedArtifactTitle = title; selectedArtifactPath = path; selectedArtifactContent = '불러오는 중...';
     inspectorTab = InspectorTab.artifacts;
     notifyListeners();
     try { selectedArtifactContent = await fetchArtifactContent(_transport, activeProfile, path: path, machine: activeSession?.machine); }
@@ -254,22 +247,19 @@ class HerdrAppController extends ChangeNotifier {
   }
 
   void setThemeMode(ThemeMode mode) {
-    themeMode = mode;
-    _save();
+    themeMode = mode; _save();
     _transport.postJson(activeProfile, '/api/prefs', {'theme': mode == ThemeMode.dark ? 'dark' : (mode == ThemeMode.light ? 'light' : 'system')}).ignore();
     notifyListeners();
   }
 
   void toggleVerbose() {
-    verbose = !verbose;
-    _save();
+    verbose = !verbose; _save();
     _transport.postJson(activeProfile, '/api/prefs', {'verbose': verbose}).ignore();
     notifyListeners();
   }
 
   void setDoriThreadIsolation(String? threadKey, {bool? replyExternal}) {
-    doriThreadKey = threadKey;
-    doriSourceFilter = threadKey == null ? 'direct' : 'thread';
+    doriThreadKey = threadKey; doriSourceFilter = threadKey == null ? 'direct' : 'thread';
     if (replyExternal != null) doriReplyExternal = replyExternal;
     notifyListeners();
   }

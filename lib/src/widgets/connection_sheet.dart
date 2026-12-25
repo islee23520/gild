@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import '../app_controller.dart';
 import '../models.dart';
 import '../theme.dart';
+import 'github_auth_sheet.dart';
 
 Future<void> showConnectionSheet(BuildContext context, HerdrAppController controller) async {
   final nameCtrl = TextEditingController(text: controller.activeProfile.name);
@@ -73,7 +74,26 @@ Future<void> showConnectionSheet(BuildContext context, HerdrAppController contro
                 const SizedBox(height: 8),
                 Text(controller.connectionError!, style: TextStyle(color: p.red, fontSize: 12)),
               ],
-              const SizedBox(height: 14),
+              const SizedBox(height: 12),
+              SizedBox(
+                width: double.infinity,
+                child: FilledButton.icon(
+                  key: const Key('gateway-github-login-btn'),
+                  onPressed: controller.connecting
+                      ? null
+                      : () async {
+                          final prof = GatewayProfile(
+                            name: nameCtrl.text.trim().isEmpty ? 'GitHub Relay' : nameCtrl.text.trim(),
+                            baseUrl: urlCtrl.text.trim(),
+                          );
+                          final ok = await showGithubAuthSheet(ctx, controller, profile: prof);
+                          if (ok && ctx.mounted) Navigator.of(ctx).pop();
+                        },
+                  icon: const Icon(Icons.verified_user_outlined, size: 18),
+                  label: const Text('GitHub 로그인 (Ovis 방식)'),
+                ),
+              ),
+              const SizedBox(height: 8),
               Row(
                 children: [
                   OutlinedButton(
@@ -84,10 +104,17 @@ Future<void> showConnectionSheet(BuildContext context, HerdrAppController contro
                             await controller.connectGateway(prof, useDemo: true);
                             if (ctx.mounted) Navigator.of(ctx).pop();
                           },
-                    child: const Text('오프라인 데모 모드'),
+                    child: const Text('오프라인 데모'),
                   ),
+                  if (!controller.demoMode && controller.activeProfile.token.isNotEmpty) ...[
+                    const SizedBox(width: 8),
+                    TextButton(
+                      onPressed: () => showAuthDevicesSheet(ctx, controller),
+                      child: const Text('기기 관리'),
+                    ),
+                  ],
                   const Spacer(),
-                  FilledButton.icon(
+                  FilledButton.tonalIcon(
                     onPressed: controller.connecting
                         ? null
                         : () async {
@@ -100,7 +127,7 @@ Future<void> showConnectionSheet(BuildContext context, HerdrAppController contro
                             if (ok && ctx.mounted) Navigator.of(ctx).pop();
                           },
                     icon: const Icon(Icons.link_rounded, size: 18),
-                    label: Text(controller.connecting ? '연결 중...' : '실시간 연결'),
+                    label: Text(controller.connecting ? '연결 중...' : '직접 연결'),
                   ),
                 ],
               ),

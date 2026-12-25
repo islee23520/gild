@@ -1,30 +1,9 @@
 import fs from 'node:fs/promises';
 import path from 'node:path';
+import { CORS_HEADERS, extractBearer, handleAuthAndSetupRoutes, readBodyJson, sendJson } from './auth-routes.mjs';
+import { createGithubAuth } from './github-auth.mjs';
 import { detectPendingPrompt } from './prompt-detect.mjs';
 import { groupTurnParts, parseScreenTranscript, summarizeWorkBlock } from './transcript.mjs';
-
-const CORS_HEADERS = {
-  'access-control-allow-origin': '*',
-  'access-control-allow-methods': 'GET, POST, OPTIONS',
-  'access-control-allow-headers': 'authorization, content-type',
-};
-
-const sendJson = (res, status, data) => {
-  res.writeHead(status, { ...CORS_HEADERS, 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store' });
-  res.end(JSON.stringify(data));
-};
-
-const readBodyJson = async (req, limit = 16 * 1024 * 1024) => {
-  const chunks = [];
-  let total = 0;
-  for await (const chunk of req) {
-    total += chunk.length;
-    if (total > limit) throw new Error('Payload too large');
-    chunks.push(chunk);
-  }
-  const raw = Buffer.concat(chunks).toString('utf8').trim();
-  return raw ? JSON.parse(raw) : {};
-};
 
 const enrichTurns = (turns) =>
   (Array.isArray(turns) ? turns : []).map((tn) => {
@@ -41,8 +20,9 @@ const enrichTurns = (turns) =>
     };
   });
 
-export const createRouter = ({ bridge, dataDir, authToken = '' }) => {
+export const createRouter = ({ bridge, dataDir, authToken = '', githubAuth = null }) => {
   const prefsPath = path.join(dataDir, 'prefs.json');
+  const ghAuth = githubAuth || createGithubAuth({ dataDir });
 
   const loadPrefs = async () => {
     try {
@@ -61,10 +41,12 @@ export const createRouter = ({ bridge, dataDir, authToken = '' }) => {
     return next;
   };
 
-  const checkAuth = (req, url) => {
-    if (!authToken) return true;
-    const hdr = String(req.headers.authorization || '');
-    return hdr === `Bearer ${authToken}` || url.searchParams.get('token') === authToken;
+  const checkAuth = async (req, url) => {
+    const tok = extractBearer(req, url);
+    if (authToken && tok === authToken) return true;
+    const ghEnabled = await ghAuth.isConfigured();
+    if (ghEnabled && tok && (await ghAuth.verifyDeviceToken(tok))) return true;
+    return !authToken && !ghEnabled;
   };
 
   const resolveTerminal = async (address) => {
@@ -81,11 +63,25 @@ export const createRouter = ({ bridge, dataDir, authToken = '' }) => {
     const p = url.pathname;
 
     if (p === '/api/health' && req.method === 'GET') {
-      return sendJson(res, 200, { ok: true, version: '0.0.2', authRequired: Boolean(authToken), authorized: checkAuth(req, url) });
+      const ghEnabled = await ghAuth.isConfigured();
+      return sendJson(res, 200, {
+        ok: true, version: '0.0.3',
+        authRequired: Boolean(authToken) || ghEnabled,
+        authorized: await checkAuth(req, url),
+        githubAuthEnabled: ghEnabled,
+      });
+    }
+
+    try {
+      if (await handleAuthAndSetupRoutes({ req, res, url, githubAuth: ghAuth, isAuthorized: checkAuth, sendJson, readBodyJson })) {
+        return undefined;
+      }
+    } catch (err) {
+      return sendJson(res, 400, { error: String(err?.message || err) });
     }
 
     if (!p.startsWith('/api/')) return sendJson(res, 404, { error: 'Not found' });
-    if (!checkAuth(req, url)) return sendJson(res, 401, { error: 'Unauthorized' });
+    if (!(await checkAuth(req, url))) return sendJson(res, 401, { error: 'Unauthorized' });
 
     try {
       if (p === '/api/state' && req.method === 'GET') {
@@ -94,7 +90,7 @@ export const createRouter = ({ bridge, dataDir, authToken = '' }) => {
         const agents = terminals.filter((t) => t.isAgent);
         const rootAgents = agents.filter((t) => !t.isSubAgent);
         const blocked = agents.filter((t) => t.status === 'blocked');
-        return sendJson(res, 200, { version: '0.0.2', machines, terminals, agents, rootAgents, blocked, dori, prefs, ts: Date.now() });
+        return sendJson(res, 200, { version: '0.0.3', machines, terminals, agents, rootAgents, blocked, dori, prefs, ts: Date.now() });
       }
 
       if (p === '/api/chat' && req.method === 'GET') {

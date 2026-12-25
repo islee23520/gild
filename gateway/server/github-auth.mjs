@@ -1,0 +1,264 @@
+import { execFile } from 'node:child_process';
+import crypto from 'node:crypto';
+import fs from 'node:fs/promises';
+import path from 'node:path';
+
+const DEVICE_GRANT = 'urn:ietf:params:oauth:grant-type:device_code';
+const CLIENT_ID_RE = /^(?:Iv|Ov)[A-Za-z0-9._-]{8,64}$/;
+const MAX_PENDING_FLOWS = 32;
+
+const sha256Hex = (val) => crypto.createHash('sha256').update(String(val || ''), 'utf8').digest('hex');
+
+const safeEqual = (a, b) => {
+  const ba = Buffer.from(String(a || ''), 'utf8');
+  const bb = Buffer.from(String(b || ''), 'utf8');
+  return ba.length > 0 && ba.length === bb.length && crypto.timingSafeEqual(ba, bb);
+};
+
+const writeJsonSecure = async (filePath, obj) => {
+  await fs.mkdir(path.dirname(filePath), { recursive: true });
+  const tmp = `${filePath}.${crypto.randomBytes(6).toString('hex')}.tmp`;
+  await fs.writeFile(tmp, `${JSON.stringify(obj, null, 2)}\n`, { encoding: 'utf8', mode: 0o600 });
+  await fs.rename(tmp, filePath);
+};
+
+const readJsonSafe = async (filePath, fallback) => {
+  try {
+    const parsed = JSON.parse(await fs.readFile(filePath, 'utf8'));
+    return parsed && typeof parsed === 'object' ? parsed : fallback;
+  } catch (err) {
+    if (err && (err.code === 'ENOENT' || err instanceof SyntaxError)) return fallback;
+    throw err;
+  }
+};
+
+const defaultDetectOwner = () => new Promise((resolve) => {
+  const ghBin = process.env.HERDR_GH_BIN || 'gh';
+  execFile(ghBin, ['api', 'user', '--jq', '.login'], { timeout: 6000 }, (err, stdout) => {
+    const login = !err ? String(stdout || '').trim().toLowerCase() : '';
+    resolve(/^[a-z0-9](?:[a-z0-9-]{0,38})$/i.test(login) ? login : '');
+  });
+});
+
+export const createGithubAuth = ({
+  dataDir,
+  clientId = process.env.HERDR_GITHUB_CLIENT_ID || '',
+  allowedUsers = process.env.HERDR_GITHUB_ALLOWED_USERS || '',
+  fetchFn = globalThis.fetch,
+  detectOwnerFn = defaultDetectOwner,
+} = {}) => {
+  const cfgPath = path.join(dataDir, 'github-auth.json');
+  const devPath = path.join(dataDir, 'devices.json');
+  const pending = new Map();
+  let loaded = false;
+  let diskCfg = { clientId: '', appUrl: '', allowedUsers: [] };
+  let devices = [];
+  let detectedOwner = null;
+
+  const parseAllowed = (raw) => (Array.isArray(raw) ? raw : String(raw || '').split(','))
+    .map((s) => String(s || '').trim().toLowerCase()).filter(Boolean);
+
+  const ensureLoaded = async () => {
+    if (loaded) return;
+    diskCfg = await readJsonSafe(cfgPath, { clientId: '', appUrl: '', allowedUsers: [] });
+    const devDoc = await readJsonSafe(devPath, { devices: [] });
+    devices = Array.isArray(devDoc.devices) ? devDoc.devices : [];
+    loaded = true;
+  };
+
+  const getClientId = async () => {
+    await ensureLoaded();
+    return String(clientId || diskCfg.clientId || '').trim();
+  };
+
+  const getAllowedUsers = async () => {
+    await ensureLoaded();
+    const explicit = parseAllowed(allowedUsers);
+    if (explicit.length > 0) return explicit;
+    const saved = parseAllowed(diskCfg.allowedUsers);
+    if (saved.length > 0) return saved;
+    if (detectedOwner === null) detectedOwner = await detectOwnerFn();
+    return detectedOwner ? [detectedOwner] : [];
+  };
+
+  const isConfigured = async () => Boolean(await getClientId());
+
+  const getInfo = async () => {
+    const cid = await getClientId();
+    const allowed = await getAllowedUsers();
+    return {
+      githubEnabled: Boolean(cid),
+      clientIdPrefix: cid ? `${cid.slice(0, 6)}…` : '',
+      appUrl: String(diskCfg.appUrl || ''),
+      allowedCount: allowed.length,
+      deviceCount: devices.filter((d) => !d.revoked).length,
+    };
+  };
+
+  const verifyDeviceToken = async (rawToken) => {
+    await ensureLoaded();
+    if (!rawToken || typeof rawToken !== 'string') return null;
+    const hash = sha256Hex(rawToken.trim());
+    const hit = devices.find((d) => !d.revoked && safeEqual(d.tokenHash, hash));
+    if (!hit) return null;
+    hit.lastUsedAt = new Date().toISOString();
+    return { id: hit.id, login: hit.login, deviceName: hit.deviceName };
+  };
+
+  const prunePending = () => {
+    const now = Date.now();
+    for (const [k, v] of pending.entries()) {
+      if (v.expiresAt <= now) pending.delete(k);
+    }
+    while (pending.size >= MAX_PENDING_FLOWS) {
+      pending.delete(pending.keys().next().value);
+    }
+  };
+
+  const startDeviceFlow = async ({ deviceName = 'Mobile Device' } = {}) => {
+    const cid = await getClientId();
+    if (!cid) return { ok: false, code: 'github_not_configured', status: 503, error: 'GitHub App Client ID가 설정되지 않았습니다.' };
+    const allowed = await getAllowedUsers();
+    if (allowed.length === 0) return { ok: false, code: 'no_allowed_users', status: 503, error: '허용된 GitHub 계정이 설정되지 않았습니다.' };
+    prunePending();
+    const body = new URLSearchParams({ client_id: cid, scope: 'read:user' });
+    const res = await fetchFn('https://github.com/login/device/code', {
+      method: 'POST',
+      headers: { accept: 'application/json', 'content-type': 'application/x-www-form-urlencoded', 'user-agent': 'herdr-chat-mobile' },
+      body: body.toString(),
+    });
+    const data = await res.json();
+    if (!res.ok || !data.device_code || !data.user_code) {
+      return { ok: false, code: data.error || 'device_code_failed', status: 502, error: data.error_description || data.error || 'GitHub Device Flow 시작 실패 (GitHub App 설정에서 Enable Device Flow 확인 필요)' };
+    }
+    const flowId = crypto.randomBytes(16).toString('hex');
+    const verifier = crypto.randomBytes(32).toString('base64url');
+    const interval = Math.max(5, Number(data.interval) || 5);
+    const expiresIn = Math.max(60, Number(data.expires_in) || 900);
+    pending.set(flowId, {
+      deviceCode: data.device_code,
+      userCode: data.user_code,
+      verifier,
+      clientId: cid,
+      deviceName: String(deviceName || 'Mobile Device').slice(0, 64),
+      interval,
+      expiresAt: Date.now() + expiresIn * 1000,
+    });
+    return {
+      ok: true,
+      flowId,
+      verifier,
+      userCode: data.user_code,
+      verificationUri: 'https://github.com/login/device',
+      interval,
+      expiresIn,
+    };
+  };
+
+  const pollDeviceFlow = async ({ flowId, verifier, deviceName } = {}) => {
+    const flow = pending.get(String(flowId || ''));
+    if (!flow || flow.expiresAt <= Date.now()) {
+      pending.delete(String(flowId || ''));
+      return { ok: false, status: 'expired', httpStatus: 410, error: '인증 코드가 만료되었습니다. 다시 시도하세요.' };
+    }
+    if (!safeEqual(flow.verifier, verifier)) {
+      return { ok: false, status: 'invalid_verifier', httpStatus: 403, error: '세션 검증자(verifier)가 일치하지 않습니다.' };
+    }
+    const body = new URLSearchParams({ client_id: flow.clientId, device_code: flow.deviceCode, grant_type: DEVICE_GRANT });
+    const res = await fetchFn('https://github.com/login/oauth/access_token', {
+      method: 'POST',
+      headers: { accept: 'application/json', 'content-type': 'application/x-www-form-urlencoded', 'user-agent': 'herdr-chat-mobile' },
+      body: body.toString(),
+    });
+    const data = await res.json();
+    if (data.error === 'authorization_pending') return { ok: true, status: 'pending', interval: flow.interval };
+    if (data.error === 'slow_down') {
+      flow.interval += 5;
+      return { ok: true, status: 'pending', interval: flow.interval };
+    }
+    if (data.error || !data.access_token) {
+      pending.delete(flowId);
+      return { ok: false, status: data.error || 'denied', httpStatus: 401, error: data.error_description || data.error || 'GitHub 인증이 거부되었습니다.' };
+    }
+    const userRes = await fetchFn('https://api.github.com/user', {
+      headers: { accept: 'application/vnd.github+json', authorization: `Bearer ${data.access_token}`, 'user-agent': 'herdr-chat-mobile' },
+    });
+    const user = await userRes.json();
+    const login = String(user?.login || '').trim().toLowerCase();
+    const allowed = await getAllowedUsers();
+    pending.delete(flowId);
+    if (!userRes.ok || !login || !allowed.includes(login)) {
+      return { ok: false, status: 'user_not_allowed', httpStatus: 403, error: `허용되지 않은 GitHub 계정입니다 (${login || 'unknown'}).` };
+    }
+    await ensureLoaded();
+    const token = `hcm_${crypto.randomBytes(32).toString('hex')}`;
+    const dev = {
+      id: `dev_${crypto.randomBytes(6).toString('hex')}`,
+      tokenHash: sha256Hex(token),
+      login,
+      deviceName: String(deviceName || flow.deviceName || 'Mobile Device').slice(0, 64),
+      createdAt: new Date().toISOString(),
+      lastUsedAt: new Date().toISOString(),
+      revoked: false,
+    };
+    devices.push(dev);
+    await writeJsonSecure(devPath, { devices });
+    return { ok: true, status: 'authorized', token, login, deviceId: dev.id, deviceName: dev.deviceName };
+  };
+
+  const listDevices = async (currentToken = '') => {
+    await ensureLoaded();
+    const curHash = currentToken ? sha256Hex(currentToken.trim()) : '';
+    return devices.filter((d) => !d.revoked).map((d) => ({
+      id: d.id, login: d.login, deviceName: d.deviceName,
+      createdAt: d.createdAt, lastUsedAt: d.lastUsedAt,
+      current: Boolean(curHash && safeEqual(d.tokenHash, curHash)),
+    }));
+  };
+
+  const revokeDevice = async (id) => {
+    await ensureLoaded();
+    const hit = devices.find((d) => d.id === id && !d.revoked);
+    if (!hit) return { ok: false, error: 'device not found' };
+    hit.revoked = true;
+    await writeJsonSecure(devPath, { devices });
+    return { ok: true, id };
+  };
+
+  const revokeToken = async (rawToken) => {
+    await ensureLoaded();
+    const hash = sha256Hex(String(rawToken || '').trim());
+    const hit = devices.find((d) => !d.revoked && safeEqual(d.tokenHash, hash));
+    if (!hit) return { ok: false };
+    hit.revoked = true;
+    await writeJsonSecure(devPath, { devices });
+    return { ok: true, id: hit.id };
+  };
+
+  const saveClientId = async (newClientId, appUrl = '') => {
+    const clean = String(newClientId || '').trim();
+    if (!CLIENT_ID_RE.test(clean)) return { ok: false, error: '올바른 GitHub App / OAuth App Client ID 형식이 아닙니다 (Iv23li... 또는 Ov23li...).' };
+    await ensureLoaded();
+    diskCfg = { ...diskCfg, clientId: clean, appUrl: String(appUrl || diskCfg.appUrl || '') };
+    await writeJsonSecure(cfgPath, diskCfg);
+    return { ok: true, clientIdPrefix: `${clean.slice(0, 6)}…`, appUrl: diskCfg.appUrl };
+  };
+
+  const exchangeManifestCode = async (code) => {
+    const clean = String(code || '').trim();
+    if (!clean) return { ok: false, error: 'manifest code required' };
+    const res = await fetchFn(`https://api.github.com/app-manifests/${encodeURIComponent(clean)}/conversions`, {
+      method: 'POST',
+      headers: { accept: 'application/vnd.github+json', 'user-agent': 'herdr-chat-mobile' },
+    });
+    const data = await res.json();
+    if (!res.ok || !data.client_id) return { ok: false, error: data.message || 'GitHub App Manifest 변환 실패' };
+    const settingsUrl = data.slug ? `https://github.com/settings/apps/${data.slug}` : (data.html_url || 'https://github.com/settings/apps');
+    return saveClientId(data.client_id, settingsUrl);
+  };
+
+  return {
+    isConfigured, getInfo, verifyDeviceToken, startDeviceFlow, pollDeviceFlow,
+    listDevices, revokeDevice, revokeToken, saveClientId, exchangeManifestCode,
+  };
+};

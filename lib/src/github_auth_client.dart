@@ -1,0 +1,104 @@
+import 'dart:convert';
+import 'dart:io';
+import 'package:flutter/services.dart';
+import 'api_client.dart';
+import 'models.dart';
+
+const MethodChannel _launcherChannel = MethodChannel('herdr_chat_mobile/launcher');
+
+Map<String, dynamic> _extractErrorMap(Object err) {
+  final msg = '$err';
+  final idx = msg.indexOf('{');
+  if (idx >= 0) {
+    try {
+      final parsed = jsonDecode(msg.substring(idx));
+      if (parsed is Map<String, dynamic>) return {'ok': false, ...parsed};
+    } catch (_) {}
+  }
+  return {'ok': false, 'error': msg};
+}
+
+Future<String?> verifyGatewayAccess(HerdrTransport transport, GatewayProfile profile) async {
+  final health = await transport.getJson(profile, '/api/health');
+  if (health['authRequired'] == true && health['authorized'] != true) {
+    return health['githubAuthEnabled'] == true
+        ? 'GitHub 로그인이 필요합니다. 아래 "GitHub 로그인 (Ovis)" 버튼을 눌러 인증하세요.'
+        : 'Bearer Token 인증이 필요합니다 (401).';
+  }
+  return null;
+}
+
+class GithubAuthClient {
+  GithubAuthClient(this.transport, {Future<bool> Function(String url)? urlOpener})
+      : _urlOpener = urlOpener ?? _defaultOpenUrl;
+
+  final HerdrTransport transport;
+  final Future<bool> Function(String url) _urlOpener;
+
+  static Future<bool> _defaultOpenUrl(String url) async {
+    try {
+      final ok = await _launcherChannel.invokeMethod<bool>('openUrl', <String, dynamic>{'url': url});
+      return ok == true;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  static String defaultDeviceName() {
+    if (Platform.isAndroid) return 'Herdr Android';
+    if (Platform.isIOS) return 'Herdr iOS';
+    return 'Herdr Mobile';
+  }
+
+  Future<bool> openExternalUrl(String url) => _urlOpener(url);
+
+  Future<Map<String, dynamic>> getAuthInfo(GatewayProfile profile) async {
+    try {
+      return await transport.getJson(profile, '/api/auth/info');
+    } catch (err) {
+      return _extractErrorMap(err);
+    }
+  }
+
+  Future<Map<String, dynamic>> startDeviceFlow(GatewayProfile profile, {String? deviceName}) async {
+    try {
+      return await transport.postJson(profile, '/api/auth/github/start', <String, dynamic>{
+        'deviceName': (deviceName == null || deviceName.trim().isEmpty) ? defaultDeviceName() : deviceName.trim(),
+      });
+    } catch (err) {
+      return _extractErrorMap(err);
+    }
+  }
+
+  Future<Map<String, dynamic>> pollDeviceFlow(
+    GatewayProfile profile, {
+    required String flowId,
+    required String verifier,
+    String? deviceName,
+  }) async {
+    try {
+      return await transport.postJson(profile, '/api/auth/github/poll', <String, dynamic>{
+        'flowId': flowId,
+        'verifier': verifier,
+        'deviceName': (deviceName == null || deviceName.trim().isEmpty) ? defaultDeviceName() : deviceName.trim(),
+      });
+    } catch (err) {
+      return _extractErrorMap(err);
+    }
+  }
+
+  Future<List<Map<String, dynamic>>> listDevices(GatewayProfile profile) async {
+    final res = await transport.getJson(profile, '/api/auth/devices');
+    return asListVal(res['devices']);
+  }
+
+  Future<bool> revokeDevice(GatewayProfile profile, String id) async {
+    final res = await transport.postJson(profile, '/api/auth/devices/revoke', <String, dynamic>{'id': id});
+    return res['ok'] == true;
+  }
+
+  Future<bool> logout(GatewayProfile profile) async {
+    final res = await transport.postJson(profile, '/api/auth/logout', const <String, dynamic>{});
+    return res['ok'] == true;
+  }
+}

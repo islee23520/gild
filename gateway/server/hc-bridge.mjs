@@ -7,6 +7,7 @@ import { createDoriHelper } from './dori-bridge.mjs';
 import { createFileIoHelper } from './file-io.mjs';
 
 const PROBES_DIR = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../probes');
+const HC_BIN = process.env.HERDR_HC_BIN || 'hc';
 const NON_AGENT_KEYS = new Set(['mole', 'mo', 'bash', 'zsh', 'fish', 'sh', 'pwsh', 'powershell', 'cmd', 'nvim', 'vim', 'tmux', 'htop', 'btop']);
 
 export const defaultExec = (cmd, args, opts = {}) =>
@@ -120,7 +121,7 @@ export const createHcBridge = (execFn = defaultExec) => {
       const args = machine
         ? ['exec', '--on', machine, '--', py, '-B', '-X', 'utf8', '-c', payload, ...pyArgs]
         : ['-B', '-X', 'utf8', '-c', payload, ...pyArgs];
-      const res = await execFn(machine ? 'hc' : py, args, { timeout });
+      const res = await execFn(machine ? HC_BIN : py, args, { timeout });
       if (res.code === 0) {
         pyBinCache.set(key, py);
         return res.stdout.trim();
@@ -133,7 +134,7 @@ export const createHcBridge = (execFn = defaultExec) => {
   const fileIo = createFileIoHelper({ execFn, runPy, splitAddress });
 
   const listMachines = async () => {
-    const res = await execFn('hc', ['machine', 'ls', '--json']);
+    const res = await execFn(HC_BIN, ['machine', 'ls', '--json']);
     const list = [{ name: null, label: 'This machine (local)', status: 'ready' }];
     if (res.code === 0 && res.stdout.trim()) {
       try {
@@ -153,7 +154,7 @@ export const createHcBridge = (execFn = defaultExec) => {
     if (!force && termCache.data && Date.now() - termCache.ts < 1500) return termCache.data;
     if (termInFlight) return termInFlight;
     termInFlight = (async () => {
-      const res = await execFn('hc', ['ls', '--json']);
+      const res = await execFn(HC_BIN, ['ls', '--json']);
       if (res.code !== 0 || !res.stdout.trim()) return [];
       try {
         const parsed = JSON.parse(res.stdout);
@@ -185,17 +186,17 @@ export const createHcBridge = (execFn = defaultExec) => {
   };
 
   const readScreen = async (address, lines = 140) => {
-    const res = await execFn('hc', ['read', '--lines', String(lines), address]);
+    const res = await execFn(HC_BIN, ['read', '--lines', String(lines), address]);
     return res.code === 0 ? res.stdout : '';
   };
 
-  const sendText = (address, text, force = true) => execFn('hc', force ? ['send', '--force', address, text] : ['send', address, text]);
-  const sendKeys = (address, keys) => execFn('hc', ['keys', address, ...keys]);
+  const sendText = (address, text, force = true) => execFn(HC_BIN, force ? ['send', '--force', address, text] : ['send', address, text]);
+  const sendKeys = (address, keys) => execFn(HC_BIN, ['keys', address, ...keys]);
 
   const launchAgent = ({ machine, cwd, argv }) => {
     const cmd = Array.isArray(argv) && argv.length > 0 ? argv : [process.platform === 'win32' ? 'pwsh' : 'bash'];
     const args = ['run', '--bg', ...(machine ? ['--on', machine] : []), ...(cwd ? ['--cwd', cwd] : []), '--', ...cmd];
-    return execFn('hc', args);
+    return execFn(HC_BIN, args);
   };
 
   const parseJsonSafe = (out, fb = null) => {

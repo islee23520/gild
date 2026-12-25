@@ -5,6 +5,7 @@ import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
 import { buildDoriReplyPayload, mergeDoriFeed } from '../server/dori-bridge.mjs';
+import { createGithubAuth } from '../server/github-auth.mjs';
 import { createHcBridge, foldTerminalsAndWorkspaces, isAgentTerminal, splitAddress } from '../server/hc-bridge.mjs';
 import { startServer } from '../server/index.mjs';
 
@@ -94,14 +95,14 @@ test('mobile gateway serves v0.0.2 state, chat, git (scope/remotes/commit), dags
   const base = `http://127.0.0.1:${server.address().port}`;
   try {
     const health = await (await fetch(`${base}/api/health`)).json();
-    assert.equal(health.version, '0.0.2');
+    assert.equal(health.version, '0.0.3');
 
     const unauth = await fetch(`${base}/api/state`);
     assert.equal(unauth.status, 401);
 
     const hdrs = { authorization: 'Bearer secret-tok', 'content-type': 'application/json' };
     const st = await (await fetch(`${base}/api/state`, { headers: hdrs })).json();
-    assert.equal(st.version, '0.0.2');
+    assert.equal(st.version, '0.0.3');
     assert.equal(st.rootAgents.length, 1);
 
     const git = await (await fetch(`${base}/api/git?address=host-a/t1&scope=current&remotes=0`, { headers: hdrs })).json();
@@ -216,4 +217,76 @@ test('createHcBridge coalesces concurrent listTerminals and probeNative calls wi
   assert.equal(p1.convId, 'c1');
   assert.equal(p2.convId, 'c1');
   assert.equal(p3.convId, 'c1');
+});
+
+test('Ovis-style GitHub App Device Flow enforces manifest setup, verifier, slow_down, allowlist, and per-device revocation', async () => {
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'hcm-gh-auth-'));
+  let pollStep = 0;
+  let userLogin = 'owner-dev';
+  const mockFetch = async (url) => {
+    const s = String(url);
+    if (s.includes('/app-manifests/')) return { ok: true, json: async () => ({ client_id: 'Iv23liTestApp0001', slug: 'herdr-test-app' }) };
+    if (s.includes('/login/device/code')) return { ok: true, json: async () => ({ device_code: 'dc_1', user_code: 'ABCD-1234', interval: 5, expires_in: 600 }) };
+    if (s.includes('/login/oauth/access_token')) {
+      pollStep += 1;
+      if (pollStep === 1) return { ok: true, json: async () => ({ error: 'authorization_pending' }) };
+      if (pollStep === 2) return { ok: true, json: async () => ({ error: 'slow_down' }) };
+      return { ok: true, json: async () => ({ access_token: 'ghu_mock_tok' }) };
+    }
+    if (s.includes('api.github.com/user')) return { ok: true, json: async () => ({ login: userLogin }) };
+    return { ok: false, json: async () => ({ error: 'unexpected' }) };
+  };
+  const githubAuth = createGithubAuth({ dataDir: tmp, allowedUsers: ['owner-dev'], fetchFn: mockFetch, detectOwnerFn: async () => 'owner-dev' });
+  const stubBridge = { listMachines: async () => [], listTerminals: async () => [], getDori: async () => null };
+  const server = await startServer({ host: '127.0.0.1', port: 0, bridge: stubBridge, dataDir: tmp, authToken: '', githubAuth });
+  const base = `http://127.0.0.1:${server.address().port}`;
+  try {
+    const startBefore = await fetch(`${base}/api/auth/github/start`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: '{}' });
+    assert.equal(startBefore.status, 503);
+
+    const setupHtml = await (await fetch(`${base}/setup/github-app`)).text();
+    assert.match(setupHtml, /github\.com\/settings\/apps\/new/);
+
+    const cbRes = await fetch(`${base}/setup/github-app/callback?code=man_code_1`);
+    assert.equal(cbRes.status, 200);
+    assert.equal((await (await fetch(`${base}/api/health`)).json()).githubAuthEnabled, true);
+    assert.equal((await fetch(`${base}/api/state`)).status, 401);
+
+    const hijack = await fetch(`${base}/setup/github-app/client-id`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ client_id: 'Iv23liHijack9999' }) });
+    assert.equal(hijack.status, 403);
+
+    const started = await (await fetch(`${base}/api/auth/github/start`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ deviceName: 'Test Flip' }) })).json();
+    assert.equal(started.ok, true);
+    assert.equal(started.userCode, 'ABCD-1234');
+
+    const badVer = await fetch(`${base}/api/auth/github/poll`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ flowId: started.flowId, verifier: 'wrong' }) });
+    assert.equal(badVer.status, 403);
+
+    const p1 = await (await fetch(`${base}/api/auth/github/poll`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ flowId: started.flowId, verifier: started.verifier }) })).json();
+    assert.equal(p1.status, 'pending');
+    const p2 = await (await fetch(`${base}/api/auth/github/poll`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ flowId: started.flowId, verifier: started.verifier }) })).json();
+    assert.equal(p2.interval, 10);
+    const p3 = await (await fetch(`${base}/api/auth/github/poll`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ flowId: started.flowId, verifier: started.verifier }) })).json();
+    assert.equal(p3.status, 'authorized');
+    assert.equal(p3.login, 'owner-dev');
+    assert.match(p3.token, /^hcm_/);
+
+    const authed = { authorization: `Bearer ${p3.token}`, 'content-type': 'application/json' };
+    assert.equal((await fetch(`${base}/api/state`, { headers: authed })).status, 200);
+    const devs = await (await fetch(`${base}/api/auth/devices`, { headers: authed })).json();
+    assert.equal(devs.devices.length, 1);
+    assert.equal(devs.devices[0].current, true);
+
+    assert.equal((await fetch(`${base}/api/auth/devices/revoke`, { method: 'POST', headers: authed, body: JSON.stringify({ id: p3.deviceId }) })).status, 200);
+    assert.equal((await fetch(`${base}/api/state`, { headers: authed })).status, 401);
+
+    userLogin = 'intruder-user';
+    pollStep = 3;
+    const s2 = await (await fetch(`${base}/api/auth/github/start`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: '{}' })).json();
+    const denied = await fetch(`${base}/api/auth/github/poll`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ flowId: s2.flowId, verifier: s2.verifier }) });
+    assert.equal(denied.status, 403);
+  } finally {
+    server.close();
+    fs.rmSync(tmp, { recursive: true, force: true });
+  }
 });
