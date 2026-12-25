@@ -155,28 +155,21 @@ class _ComposerBarState extends State<ComposerBar> {
                 },
               ),
             ),
-          Row(
-            crossAxisAlignment: CrossAxisAlignment.end,
-            children: [
-              IconButton(
-                tooltip: '@ 파일 멘션',
-                visualDensity: VisualDensity.compact,
-                onPressed: () => setState(() { _showFiles = !_showFiles; _showSlash = false; }),
-                icon: Text('@', style: TextStyle(color: p.muted, fontSize: 16, fontWeight: FontWeight.w700)),
-              ),
-              IconButton(
-                tooltip: '/ 슬래시 커맨드',
-                visualDensity: VisualDensity.compact,
-                onPressed: () => setState(() { _showSlash = !_showSlash; _showFiles = false; }),
-                icon: Text('/', style: TextStyle(color: p.muted, fontSize: 16, fontWeight: FontWeight.w700)),
-              ),
-              Expanded(
-                child: Focus(
+          Container(
+            padding: const EdgeInsets.fromLTRB(12, 8, 8, 6),
+            decoration: BoxDecoration(
+              color: p.raised,
+              borderRadius: BorderRadius.circular(16),
+              border: Border.all(color: p.border),
+            ),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Focus(
                   onKeyEvent: (_, event) {
                     if (event is KeyDownEvent &&
                         (event.logicalKey == LogicalKeyboardKey.enter || event.logicalKey == LogicalKeyboardKey.numpadEnter)) {
-                      final shift = HardwareKeyboard.instance.isShiftPressed;
-                      if (!shift) {
+                      if (!HardwareKeyboard.instance.isShiftPressed) {
                         _submit();
                         return KeyEventResult.handled;
                       }
@@ -189,34 +182,57 @@ class _ComposerBarState extends State<ComposerBar> {
                     minLines: 1,
                     maxLines: 5,
                     onChanged: _onChanged,
-                    style: TextStyle(color: p.fg, fontSize: 14),
+                    style: TextStyle(color: p.fg, fontSize: 14.5, height: 1.4),
                     decoration: InputDecoration(
-                      hintText: session == null ? '세션을 선택하세요' : '${session.name}에 메시지 입력... (/ 커맨드, @ 파일)',
-                      hintStyle: TextStyle(color: p.dim, fontSize: 13),
-                      filled: true,
-                      fillColor: p.bg,
-                      contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
-                      border: OutlineInputBorder(borderRadius: BorderRadius.circular(12), borderSide: BorderSide(color: p.border)),
-                      enabledBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(12), borderSide: BorderSide(color: p.border)),
+                      hintText: session == null ? '메시지 또는 /명령 입력' : '${session.name}에게 지시하거나 @파일, /명령 입력',
+                      hintStyle: TextStyle(color: p.dim, fontSize: 14),
+                      isDense: true,
+                      border: InputBorder.none,
+                      contentPadding: const EdgeInsets.symmetric(horizontal: 2, vertical: 4),
                     ),
                   ),
                 ),
-              ),
-              const SizedBox(width: 8),
-              FilledButton(
-                key: const Key('chat-send-button'),
-                style: FilledButton.styleFrom(
-                  backgroundColor: p.accent,
-                  foregroundColor: Colors.white,
-                  padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
-                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                const SizedBox(height: 6),
+                Row(
+                  children: [
+                    InkWell(
+                      onTap: () => setState(() { _showFiles = !_showFiles; _showSlash = false; }),
+                      borderRadius: BorderRadius.circular(8),
+                      child: Padding(
+                        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 5),
+                        child: Text('@ 파일', style: TextStyle(color: _showFiles ? p.fg : p.muted, fontSize: 12, fontWeight: FontWeight.w500)),
+                      ),
+                    ),
+                    const SizedBox(width: 4),
+                    InkWell(
+                      onTap: () => setState(() { _showSlash = !_showSlash; _showFiles = false; }),
+                      borderRadius: BorderRadius.circular(8),
+                      child: Padding(
+                        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 5),
+                        child: Text('/ 명령', style: TextStyle(color: _showSlash ? p.fg : p.muted, fontSize: 12, fontWeight: FontWeight.w500)),
+                      ),
+                    ),
+                    const Spacer(),
+                    Material(
+                      color: c.sending ? p.hover : p.fg,
+                      shape: const CircleBorder(),
+                      child: InkWell(
+                        key: const Key('chat-send-button'),
+                        customBorder: const CircleBorder(),
+                        onTap: c.sending ? null : _submit,
+                        child: SizedBox(
+                          width: 34,
+                          height: 34,
+                          child: c.sending
+                              ? Padding(padding: const EdgeInsets.all(9), child: CircularProgressIndicator(strokeWidth: 2, color: p.bg))
+                              : Icon(Icons.arrow_upward_rounded, size: 18, color: p.bg),
+                        ),
+                      ),
+                    ),
+                  ],
                 ),
-                onPressed: c.sending ? null : _submit,
-                child: c.sending
-                    ? const SizedBox(width: 16, height: 16, child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white))
-                    : const Icon(Icons.send_rounded, size: 18),
-              ),
-            ],
+              ],
+            ),
           ),
         ],
       ),

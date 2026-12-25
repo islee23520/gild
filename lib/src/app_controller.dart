@@ -3,25 +3,32 @@ import 'package:flutter/material.dart';
 import 'api_client.dart';
 import 'gateway_rpc.dart';
 import 'github_auth_client.dart';
+import 'main_agent_icon.dart';
 import 'models.dart';
 import 'prefs_store.dart';
 import 'state_diff.dart';
 import 'ui_channels.dart';
 
+const String kDefaultRelayUrl = String.fromEnvironment('GONOW_DEFAULT_RELAY_URL', defaultValue: 'http://127.0.0.1:4178');
+const String _kDefaultRelayName = kDefaultRelayUrl == 'http://127.0.0.1:4178' ? 'Local / Tailscale Gateway' : 'HTTPS Relay Hub';
+
 enum ChatViewMode { chat, terminal }
 enum InspectorTab { overview, dag, git, config, diff, todos, subagents, artifacts }
 
 class HerdrAppController extends ChangeNotifier {
-  HerdrAppController({HerdrTransport? liveTransport, HerdrTransport? demoTransport, bool initialDemoMode = true})
-      : _liveTransport = liveTransport ?? HttpHerdrTransport(), _demoTransport = demoTransport ?? DemoHerdrTransport(), demoMode = initialDemoMode;
+  HerdrAppController({HerdrTransport? liveTransport, HerdrTransport? demoTransport, AppIconChannel? appIconChannel, bool initialDemoMode = true})
+      : _liveTransport = liveTransport ?? HttpHerdrTransport(), _demoTransport = demoTransport ?? DemoHerdrTransport(), _appIconChannel = appIconChannel ?? const AppIconChannel(), demoMode = initialDemoMode;
 
   final HerdrTransport _liveTransport, _demoTransport;
+  final AppIconChannel _appIconChannel;
   final UiChannels channels = UiChannels();
   bool demoMode, connecting = false, sending = false, verbose = true, doriReplyExternal = true;
   bool gitAllBranches = true, gitShowRemotes = true, loadingCommit = false;
   String? connectionError, activeAddress, doriThreadKey;
-  List<GatewayProfile> profiles = const [GatewayProfile(name: 'Local / Tailscale Gateway', baseUrl: 'http://127.0.0.1:4178')];
-  GatewayProfile activeProfile = const GatewayProfile(name: 'Local / Tailscale Gateway', baseUrl: 'http://127.0.0.1:4178');
+  String mainAgentIcon = kDefaultMainAgentIcon;
+  AppIconSyncResult? lastAppIconSync;
+  List<GatewayProfile> profiles = const [GatewayProfile(name: _kDefaultRelayName, baseUrl: kDefaultRelayUrl)];
+  GatewayProfile activeProfile = const GatewayProfile(name: _kDefaultRelayName, baseUrl: kDefaultRelayUrl);
   ThemeMode themeMode = ThemeMode.system;
   InspectorTab inspectorTab = InspectorTab.overview;
   List<MachineInfo> machines = const [];
@@ -60,13 +67,14 @@ class HerdrAppController extends ChangeNotifier {
     return _viewOverrides[cur.address] ?? (cur.isAgent ? ChatViewMode.chat : ChatViewMode.terminal);
   }
 
-  Future<void> _save() => persistLocalState(profiles: profiles, activeProfile: activeProfile, demoMode: demoMode, themeMode: themeMode, verbose: verbose, drafts: _drafts);
+  Future<void> _save() => persistLocalState(profiles: profiles, activeProfile: activeProfile, demoMode: demoMode, themeMode: themeMode, verbose: verbose, mainAgentIcon: mainAgentIcon, drafts: _drafts);
 
   Future<void> init({bool enablePolling = true}) async {
     final saved = await loadSavedLocalState(demoMode);
     if (saved != null) {
       profiles = saved.profiles; activeProfile = saved.activeProfile; demoMode = saved.demoMode;
-      themeMode = saved.themeMode; verbose = saved.verbose; _drafts..clear()..addAll(saved.drafts);
+      themeMode = saved.themeMode; verbose = saved.verbose; mainAgentIcon = saved.mainAgentIcon; _drafts..clear()..addAll(saved.drafts);
+      if (kDefaultRelayUrl.startsWith('https://') && activeProfile.token.isEmpty && !activeProfile.cleanBaseUrl.startsWith('https://')) activeProfile = const GatewayProfile(name: _kDefaultRelayName, baseUrl: kDefaultRelayUrl);
     }
     await refreshAll();
     _pollingEnabled = enablePolling;
@@ -227,29 +235,24 @@ class HerdrAppController extends ChangeNotifier {
 
   Future<void> sendKeys(List<String> keys) async {
     if (activeAddress == null || activeAddress!.startsWith('dori://') || keys.isEmpty) return;
-    await dispatchTerminalKeys(_transport, activeProfile, activeAddress!, keys);
-    await refreshActiveChat();
+    await dispatchTerminalKeys(_transport, activeProfile, activeAddress!, keys); await refreshActiveChat();
   }
 
   Future<void> updateConfigField(String key, dynamic value) async {
     if (activeAddress == null) return;
-    await dispatchConfigField(_transport, activeProfile, activeAddress!, key, value);
-    await refreshActiveChat();
-    await refreshSidePanels();
+    await dispatchConfigField(_transport, activeProfile, activeAddress!, key, value); await refreshActiveChat(); await refreshSidePanels();
   }
 
   Future<void> loadArtifact(String title, String path) async {
     selectedArtifactTitle = title; selectedArtifactPath = path; selectedArtifactContent = '불러오는 중...';
-    inspectorTab = InspectorTab.artifacts;
-    channels.bump(channels.inspector);
+    inspectorTab = InspectorTab.artifacts; channels.bump(channels.inspector);
     try { selectedArtifactContent = await fetchArtifactContent(_transport, activeProfile, path: path, machine: activeSession?.machine); }
     catch (err) { selectedArtifactContent = '오류: $err'; }
     channels.bump(channels.inspector);
   }
 
   Future<void> launchSession({String? machine, String cwd = '', List<String>? argv}) async {
-    await dispatchLaunchSession(_transport, activeProfile, machine: machine, cwd: cwd, argv: argv);
-    await refreshAll();
+    await dispatchLaunchSession(_transport, activeProfile, machine: machine, cwd: cwd, argv: argv); await refreshAll();
   }
 
   void setThemeMode(ThemeMode mode) {
@@ -259,15 +262,20 @@ class HerdrAppController extends ChangeNotifier {
   }
 
   void toggleVerbose() {
-    verbose = !verbose; _save();
-    _transport.postJson(activeProfile, '/api/prefs', {'verbose': verbose}).ignore();
-    channels.onViewMode();
+    verbose = !verbose; _save(); _transport.postJson(activeProfile, '/api/prefs', {'verbose': verbose}).ignore(); channels.onViewMode();
+  }
+
+  Future<AppIconSyncResult> setMainAgentIcon(String presetId) async {
+    mainAgentIcon = normalizeMainAgentIconId(presetId); await _save();
+    _transport.postJson(activeProfile, '/api/prefs', {'mainAgentIcon': mainAgentIcon}).ignore();
+    final res = await _appIconChannel.applyPreset(mainAgentIcon);
+    if (!_disposed) { lastAppIconSync = res; channels.onState(); channels.bump(channels.inspector); _emit(); }
+    return res;
   }
 
   void setDoriThreadIsolation(String? threadKey, {bool? replyExternal}) {
     doriThreadKey = threadKey; doriSourceFilter = threadKey == null ? 'direct' : 'thread';
-    if (replyExternal != null) doriReplyExternal = replyExternal;
-    channels.onDoriThread();
+    if (replyExternal != null) doriReplyExternal = replyExternal; channels.onDoriThread();
   }
 
   @override

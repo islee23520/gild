@@ -38,23 +38,25 @@ class _GithubAuthSheet extends StatefulWidget {
   State<_GithubAuthSheet> createState() => _GithubAuthSheetState();
 }
 
-class _GithubAuthSheetState extends State<_GithubAuthSheet> {
-  bool _loading = true, _polling = false, _needsSetup = false;
+class _GithubAuthSheetState extends State<_GithubAuthSheet> with WidgetsBindingObserver {
+  bool _loading = true, _polling = false, _needsSetup = false, _reconnecting = false;
   String? _error, _flowId, _verifier, _userCode;
   String _verificationUri = 'https://github.com/login/device';
   int _intervalSec = 5;
   Timer? _pollTimer;
 
   @override
-  void initState() {
-    super.initState();
-    _startFlow();
-  }
+  void initState() { super.initState(); WidgetsBinding.instance.addObserver(this); _startFlow(); }
 
   @override
-  void dispose() {
-    _pollTimer?.cancel();
-    super.dispose();
+  void dispose() { WidgetsBinding.instance.removeObserver(this); _pollTimer?.cancel(); super.dispose(); }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed && _userCode != null && _flowId != null && !_polling) {
+      _pollTimer?.cancel();
+      _pollTimer = Timer(const Duration(milliseconds: 300), _pollOnce);
+    }
   }
 
   Future<void> _startFlow() async {
@@ -106,11 +108,17 @@ class _GithubAuthSheetState extends State<_GithubAuthSheet> {
       return;
     }
     if (res['ok'] == true && st == 'pending') {
+      if (_reconnecting) setState(() => _reconnecting = false);
       if (res['interval'] is num) _intervalSec = (res['interval'] as num).toInt().clamp(1, 60);
       _schedulePoll();
       return;
     }
-    setState(() { _error = '${res['error'] ?? 'GitHub 인증에 실패했습니다.'}'; _userCode = null; });
+    if (res['transient'] == true && _userCode != null) {
+      if (!_reconnecting) setState(() => _reconnecting = true);
+      _schedulePoll();
+      return;
+    }
+    setState(() { _reconnecting = false; _error = '${res['error'] ?? 'GitHub 인증에 실패했습니다.'}'; _userCode = null; });
   }
 
   Future<void> _copyAndOpen(String url, {String? copyText}) async {
@@ -159,19 +167,19 @@ class _GithubAuthSheetState extends State<_GithubAuthSheet> {
             Row(
               children: [
                 Container(
-                  width: 28,
-                  height: 28,
-                  decoration: BoxDecoration(color: p.accent, borderRadius: BorderRadius.circular(8)),
+                  width: 26,
+                  height: 26,
+                  decoration: BoxDecoration(color: p.raised, borderRadius: BorderRadius.circular(7), border: Border.all(color: p.border)),
                   alignment: Alignment.center,
-                  child: const Icon(Icons.verified_user_outlined, color: Colors.white, size: 16),
+                  child: Icon(Icons.verified_user_outlined, color: p.fg, size: 15),
                 ),
                 const SizedBox(width: 10),
                 Expanded(child: Text('GitHub 계정으로 계속', style: TextStyle(color: p.fg, fontSize: 17, fontWeight: FontWeight.w800))),
                 if (_userCode != null)
                   Container(
                     padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-                    decoration: BoxDecoration(color: p.green.withValues(alpha: 0.14), borderRadius: BorderRadius.circular(999)),
-                    child: Text('자동 확인 중', style: TextStyle(color: p.green, fontSize: 11, fontWeight: FontWeight.w700)),
+                    decoration: BoxDecoration(color: (_reconnecting ? p.yellow : p.green).withValues(alpha: 0.14), borderRadius: BorderRadius.circular(999)),
+                    child: Text(_reconnecting ? '네트워크 재연결 중' : '자동 확인 중', style: TextStyle(color: _reconnecting ? p.yellow : p.green, fontSize: 11, fontWeight: FontWeight.w700)),
                   ),
                 IconButton(onPressed: () => Navigator.of(context).pop(false), icon: Icon(Icons.close, color: p.muted, size: 20)),
               ],
@@ -203,9 +211,10 @@ class _GithubAuthSheetState extends State<_GithubAuthSheet> {
                 child: FilledButton.icon(
                   key: const Key('github-open-browser-btn'),
                   style: FilledButton.styleFrom(
-                    backgroundColor: p.accent,
-                    foregroundColor: Colors.white,
-                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+                    backgroundColor: p.fg,
+                    foregroundColor: p.bg,
+                    elevation: 0,
+                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(11)),
                   ),
                   onPressed: () => _copyAndOpen(_verificationUri, copyText: _userCode),
                   icon: const Icon(Icons.open_in_new_rounded, size: 18),

@@ -1,10 +1,14 @@
+import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:herdr_chat_mobile/main.dart';
+import 'package:herdr_chat_mobile/src/api_client.dart';
 import 'package:herdr_chat_mobile/src/app_controller.dart';
+import 'package:herdr_chat_mobile/src/github_auth_client.dart';
 import 'package:herdr_chat_mobile/src/inbox_model.dart';
 import 'package:herdr_chat_mobile/src/models.dart';
+import 'package:herdr_chat_mobile/src/widgets/github_auth_sheet.dart';
 
 void main() {
   setUp(() {
@@ -94,4 +98,66 @@ void main() {
     expect(find.byKey(const ValueKey('inbox-thread-workstation-a/t5')), findsOneWidget);
     expect(find.byKey(const ValueKey('inbox-thread-t1')), findsNothing);
   });
+
+  testWidgets('GitHub Device Flow survives transient SocketException (Android background abort) and authorizes on retry', (tester) async {
+    final mock = _FlakySocketAuthTransport();
+    final ctrl = HerdrAppController(liveTransport: mock, initialDemoMode: true);
+    await ctrl.init(enablePolling: false);
+    addTearDown(ctrl.dispose);
+
+    final authClient = GithubAuthClient(mock, urlOpener: (_) async => true);
+    await tester.pumpWidget(MaterialApp(
+      home: Builder(
+        builder: (ctx) => Scaffold(
+          body: ElevatedButton(
+            onPressed: () => showGithubAuthSheet(ctx, ctrl, profile: const GatewayProfile(name: 'Relay', baseUrl: 'https://relay.example.test/sub'), client: authClient),
+            child: const Text('open-flaky'),
+          ),
+        ),
+      ),
+    ));
+
+    await tester.tap(find.text('open-flaky'));
+    await tester.pumpAndSettle();
+    expect(find.text('ABCD-5678'), findsOneWidget);
+
+    // First poll hits Android errno=103 SocketException -> MUST keep code alive and show reconnecting pill!
+    await tester.tap(find.text('지금 확인'));
+    await tester.pumpAndSettle();
+    expect(find.text('ABCD-5678'), findsOneWidget);
+    expect(find.text('네트워크 재연결 중'), findsOneWidget);
+
+    // Second poll succeeds -> closes sheet and switches to live mode!
+    await tester.tap(find.text('지금 확인'));
+    await tester.pumpAndSettle();
+    expect(ctrl.demoMode, isFalse);
+    expect(ctrl.activeProfile.token, 'hcm_recovered_tok');
+  });
+}
+
+class _FlakySocketAuthTransport extends DemoHerdrTransport {
+  int pollCount = 0;
+
+  @override
+  Future<Map<String, dynamic>> getJson(GatewayProfile profile, String pathWithQuery) async {
+    if (pathWithQuery == '/api/health') {
+      return {'ok': true, 'version': '0.0.3', 'authRequired': true, 'authorized': profile.token == 'hcm_recovered_tok', 'githubAuthEnabled': true};
+    }
+    return super.getJson(profile, pathWithQuery);
+  }
+
+  @override
+  Future<Map<String, dynamic>> postJson(GatewayProfile profile, String path, Map<String, dynamic> body) async {
+    if (path == '/api/auth/github/start') {
+      return {'ok': true, 'flowId': 'f1', 'verifier': 'v1', 'userCode': 'ABCD-5678', 'verificationUri': 'https://github.com/login/device', 'interval': 60};
+    }
+    if (path == '/api/auth/github/poll') {
+      pollCount += 1;
+      if (pollCount == 1) {
+        throw const SocketException('Software caused connection abort', osError: OSError('Software caused connection abort', 103));
+      }
+      return {'ok': true, 'status': 'authorized', 'token': 'hcm_recovered_tok', 'login': 'owner-dev', 'deviceId': 'dev_2'};
+    }
+    return super.postJson(profile, path, body);
+  }
 }

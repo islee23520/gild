@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 import 'package:flutter/services.dart';
@@ -6,16 +7,30 @@ import 'models.dart';
 
 const MethodChannel _launcherChannel = MethodChannel('herdr_chat_mobile/launcher');
 
+bool isTransientNetworkError(Object err) {
+  if (err is SocketException || err is HandshakeException || err is TimeoutException || err is TlsException) {
+    return true;
+  }
+  final msg = '$err'.toLowerCase();
+  return msg.contains('socketexception') ||
+      msg.contains('connection abort') ||
+      msg.contains('connection closed') ||
+      msg.contains('broken pipe') ||
+      msg.contains('failed host lookup') ||
+      msg.contains('timed out');
+}
+
 Map<String, dynamic> _extractErrorMap(Object err) {
+  final transient = isTransientNetworkError(err);
   final msg = '$err';
   final idx = msg.indexOf('{');
   if (idx >= 0) {
     try {
       final parsed = jsonDecode(msg.substring(idx));
-      if (parsed is Map<String, dynamic>) return {'ok': false, ...parsed};
+      if (parsed is Map<String, dynamic>) return {'ok': false, 'transient': transient, ...parsed};
     } catch (_) {}
   }
-  return {'ok': false, 'error': msg};
+  return {'ok': false, 'transient': transient, 'error': msg};
 }
 
 Future<String?> verifyGatewayAccess(HerdrTransport transport, GatewayProfile profile) async {

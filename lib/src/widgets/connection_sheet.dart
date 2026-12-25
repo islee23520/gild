@@ -3,6 +3,7 @@ import '../app_controller.dart';
 import '../models.dart';
 import '../theme.dart';
 import 'github_auth_sheet.dart';
+import 'main_agent_icon_picker.dart';
 
 /// Agent-native Connection Hub sheet: prioritizes 1-tap GitHub Device Flow and
 /// connected mesh overview while tucking manual URL/token inputs under an
@@ -37,13 +38,7 @@ Future<void> showConnectionSheet(BuildContext context, HerdrAppController contro
                     ),
                     Row(
                       children: [
-                        Container(
-                          width: 30,
-                          height: 30,
-                          decoration: BoxDecoration(color: p.accent, borderRadius: BorderRadius.circular(9)),
-                          alignment: Alignment.center,
-                          child: const Text('G', style: TextStyle(color: Colors.white, fontSize: 15, fontWeight: FontWeight.w800)),
-                        ),
+                        MainAgentIconBadge(presetId: controller.mainAgentIcon, size: 30),
                         const SizedBox(width: 10),
                         Expanded(
                           child: Column(
@@ -56,7 +51,7 @@ Future<void> showConnectionSheet(BuildContext context, HerdrAppController contro
                         ),
                         Builder(builder: (_) {
                           final needsAuth = !controller.demoMode && (controller.connectionError != null || controller.activeProfile.token.isEmpty);
-                          final badgeColor = controller.demoMode ? p.yellow : (needsAuth ? p.accent : p.green);
+                          final badgeColor = controller.demoMode ? p.muted : (needsAuth ? p.yellow : p.green);
                           final badgeText = controller.demoMode ? 'DEMO' : (needsAuth ? '인증 필요' : '연결됨');
                           return Container(
                             padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
@@ -102,6 +97,8 @@ Future<void> showConnectionSheet(BuildContext context, HerdrAppController contro
                         ),
                       ),
                     ],
+                    const SizedBox(height: 12),
+                    MainAgentIconPickerSection(controller: controller, compact: true),
                     const SizedBox(height: 14),
                     SizedBox(
                       width: double.infinity,
@@ -109,9 +106,10 @@ Future<void> showConnectionSheet(BuildContext context, HerdrAppController contro
                       child: FilledButton.icon(
                         key: const Key('gateway-github-login-btn'),
                         style: FilledButton.styleFrom(
-                          backgroundColor: p.accent,
-                          foregroundColor: Colors.white,
-                          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+                          backgroundColor: p.fg,
+                          foregroundColor: p.bg,
+                          elevation: 0,
+                          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(11)),
                         ),
                         onPressed: controller.connecting
                             ? null

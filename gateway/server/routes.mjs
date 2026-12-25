@@ -20,18 +20,25 @@ const enrichTurns = (turns) =>
     };
   });
 
-export const createRouter = ({ bridge, dataDir, authToken = '', githubAuth = null }) => {
+const DEFAULT_PREFS = { theme: 'system', defaultAgent: null, verbose: true, mainAgentIcon: 'default' };
+const VALID_MAIN_ICONS = new Set(['default', 'agy', 'codex', 'claude', 'omo']);
+const buildPrefsPatch = (b) => {
+  const patch = {}, icon = typeof b?.mainAgentIcon === 'string' ? b.mainAgentIcon.trim().toLowerCase() : '';
+  if (['system', 'dark', 'light'].includes(b?.theme)) patch.theme = b.theme;
+  if (b && 'defaultAgent' in b) patch.defaultAgent = b.defaultAgent;
+  if (typeof b?.verbose === 'boolean') patch.verbose = b.verbose;
+  if (VALID_MAIN_ICONS.has(icon)) patch.mainAgentIcon = icon;
+  return patch;
+};
+
+export const createRouter = ({ bridge, dataDir, authToken = '', githubAuth = null, basePath = process.env.HERDR_BASE_PATH || '' }) => {
+  const normBase = String(basePath || '').trim().replace(/\/+$/, '');
+  const prefix = normBase ? (normBase.startsWith('/') ? normBase : `/${normBase}`) : '';
   const prefsPath = path.join(dataDir, 'prefs.json');
   const ghAuth = githubAuth || createGithubAuth({ dataDir });
-
   const loadPrefs = async () => {
-    try {
-      const parsed = JSON.parse(await fs.readFile(prefsPath, 'utf8'));
-      return { theme: 'system', defaultAgent: null, verbose: true, ...(parsed && typeof parsed === 'object' ? parsed : {}) };
-    } catch (err) {
-      if (err && (err.code === 'ENOENT' || err instanceof SyntaxError)) return { theme: 'system', defaultAgent: null, verbose: true };
-      throw err;
-    }
+    try { const parsed = JSON.parse(await fs.readFile(prefsPath, 'utf8')); return { ...DEFAULT_PREFS, ...(parsed && typeof parsed === 'object' ? parsed : {}) }; }
+    catch (err) { if (err && (err.code === 'ENOENT' || err instanceof SyntaxError)) return { ...DEFAULT_PREFS }; throw err; }
   };
 
   const savePrefs = async (patch) => {
@@ -60,6 +67,7 @@ export const createRouter = ({ bridge, dataDir, authToken = '', githubAuth = nul
       return res.end();
     }
     const url = new URL(req.url || '/', 'http://127.0.0.1');
+    if (prefix && (url.pathname === prefix || url.pathname.startsWith(`${prefix}/`))) url.pathname = url.pathname.slice(prefix.length) || '/';
     const p = url.pathname;
 
     if (p === '/api/health' && req.method === 'GET') {
@@ -224,14 +232,7 @@ export const createRouter = ({ bridge, dataDir, authToken = '', githubAuth = nul
 
       if (p === '/api/prefs') {
         if (req.method === 'GET') return sendJson(res, 200, await loadPrefs());
-        if (req.method === 'POST') {
-          const body = await readBodyJson(req);
-          const patch = {};
-          if (['system', 'dark', 'light'].includes(body.theme)) patch.theme = body.theme;
-          if ('defaultAgent' in body) patch.defaultAgent = body.defaultAgent;
-          if (typeof body.verbose === 'boolean') patch.verbose = body.verbose;
-          return sendJson(res, 200, await savePrefs(patch));
-        }
+        if (req.method === 'POST') return sendJson(res, 200, await savePrefs(buildPrefsPatch(await readBodyJson(req))));
       }
 
       if (p === '/api/events' && req.method === 'GET') {

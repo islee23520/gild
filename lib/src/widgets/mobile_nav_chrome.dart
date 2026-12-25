@@ -13,27 +13,27 @@ class TopbarGithubPill extends StatelessWidget {
   Widget build(BuildContext context) {
     final p = HerdrPalette.of(context);
     final isLive = !controller.demoMode && controller.activeProfile.token.isNotEmpty && controller.connectionError == null;
-    final tone = isLive ? p.green : p.accent;
+    final dotColor = isLive ? p.green : p.yellow;
     return Padding(
-      padding: const EdgeInsets.only(right: 2),
+      padding: const EdgeInsets.only(right: 4),
       child: Center(
         child: InkWell(
           key: const Key('topbar-github-pill'),
           onTap: () => showConnectionSheet(context, controller),
-          borderRadius: BorderRadius.circular(999),
+          borderRadius: BorderRadius.circular(8),
           child: Container(
             padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 5),
             decoration: BoxDecoration(
-              color: tone.withValues(alpha: 0.14),
-              borderRadius: BorderRadius.circular(999),
-              border: Border.all(color: tone.withValues(alpha: 0.42)),
+              color: p.raised,
+              borderRadius: BorderRadius.circular(8),
+              border: Border.all(color: p.border),
             ),
             child: Row(
               mainAxisSize: MainAxisSize.min,
               children: [
-                Container(width: 6, height: 6, decoration: BoxDecoration(color: tone, shape: BoxShape.circle)),
-                const SizedBox(width: 5),
-                Text(isLive ? 'Live' : 'GitHub', style: TextStyle(color: tone, fontSize: 11, fontWeight: FontWeight.w700)),
+                Container(width: 6, height: 6, decoration: BoxDecoration(color: dotColor, shape: BoxShape.circle)),
+                const SizedBox(width: 6),
+                Text(isLive ? 'Live' : 'GitHub', style: TextStyle(color: p.fg, fontSize: 11.5, fontWeight: FontWeight.w500)),
               ],
             ),
           ),
