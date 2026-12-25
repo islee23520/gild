@@ -117,8 +117,6 @@ class HerdrAppController extends ChangeNotifier {
     syncSources = syn.sources;
     if (syn.syncedAt <= _lastDesktopSyncAt || syn.syncedAt <= _localPrefTouchAt) return;
     _lastDesktopSyncAt = syn.syncedAt;
-    final nt = syn.theme == 'dark' ? ThemeMode.dark : (syn.theme == 'light' ? ThemeMode.light : ThemeMode.system);
-    if (nt != themeMode) { themeMode = nt; channels.onTheme(); }
     if (syn.verbose != null && syn.verbose != verbose) { verbose = syn.verbose!; channels.onViewMode(); }
     final ni = syn.mainAgentIcon.isNotEmpty ? normalizeMainAgentIconId(syn.mainAgentIcon) : mainAgentIcon;
     if (ni != mainAgentIcon) { mainAgentIcon = ni; channels.onMainAgentIcon(); }
@@ -221,6 +219,7 @@ class HerdrAppController extends ChangeNotifier {
   Future<void> updateConfigField(String key, dynamic value) async { if (activeAddress == null) return; await dispatchConfigField(_transport, activeProfile, activeAddress!, key, value); await refreshActiveChat(); await refreshSidePanels(); }
 
   Future<String> readArtifactPreview(String path, {String? machine}) => fetchArtifactContent(_transport, activeProfile, path: path, machine: machine ?? activeSession?.machine);
+  Future<Map<String, dynamic>> fetchMachinesStatus({bool force = false}) => _transport.getJson(activeProfile, force ? '/api/machines/status?force=1' : '/api/machines/status');
   Future<void> setSessionTitle(String address, String title) async { if (address.isEmpty || address.startsWith('dori://')) return; await _transport.postJson(activeProfile, '/api/session/title', {'address': address, 'title': title.trim()}); await refreshStateOnly(forceSync: true); }
 
   Future<void> _syncSidebar(DesktopSidebarState next, Map<String, dynamic> body) async {
@@ -256,7 +255,7 @@ class HerdrAppController extends ChangeNotifier {
     channels.bump(channels.inspector);
   }
   Future<void> launchSession({String? machine, String cwd = '', List<String>? argv}) async { await dispatchLaunchSession(_transport, activeProfile, machine: machine, cwd: cwd, argv: argv); await refreshAll(); }
-  void setThemeMode(ThemeMode mode) { _localPrefTouchAt = DateTime.now().millisecondsSinceEpoch; themeMode = mode; _save(); _transport.postJson(activeProfile, '/api/prefs', {'theme': mode == ThemeMode.dark ? 'dark' : (mode == ThemeMode.light ? 'light' : 'system')}).ignore(); channels.onTheme(); _emit(); }
+  void setThemeMode(ThemeMode mode) { _localPrefTouchAt = DateTime.now().millisecondsSinceEpoch; themeMode = mode; _save(); channels.onTheme(); _emit(); }
   void toggleVerbose() { _localPrefTouchAt = DateTime.now().millisecondsSinceEpoch; verbose = !verbose; _save(); _transport.postJson(activeProfile, '/api/prefs', {'verbose': verbose}).ignore(); channels.onViewMode(); }
   void dismissAlert() { if (latestAlert != null) { latestAlert = null; channels.bump(channels.chrome); } }
   Future<void> toggleAlerts() async { alertsEnabled = !alertsEnabled; if (alertsEnabled) await _alertChannel.requestPermission(); channels.bump(channels.chrome); _emit(); }

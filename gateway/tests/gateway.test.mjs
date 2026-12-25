@@ -28,10 +28,7 @@ test('mergeDoriFeed and buildDoriReplyPayload isolate Slack threads with real ch
 });
 
 test('mobile gateway serves v0.0.2 state, chat, git (scope/remotes/commit), dags, diff, files, config, dori, and Bearer auth', async () => {
-  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'hcm-gw-test-'));
-  const sentCalls = [];
-  const gitCalls = [];
-  const dagInvalidations = [];
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'hcm-gw-test-')), sentCalls = [], gitCalls = [], dagInvalidations = [];
   const fakeBridge = {
     listMachines: async () => [{ name: null, label: 'This machine (local)', status: 'ready' }, { name: 'host-a', label: 'host-a', status: 'ready' }],
     listTerminals: async () => foldTerminalsAndWorkspaces([
@@ -42,29 +39,11 @@ test('mobile gateway serves v0.0.2 state, chat, git (scope/remotes/commit), dags
     fetchDoriFeed: async () => ({ turns: [{ role: 'user', source: 'slack', channelName: '#eng', sender: 'Alice', text: 'Ping', at: '2026-01-01T00:00:00Z' }], threads: [{ key: 'slack|C1|1.0', channelName: '#eng', topic: 'Ping', externalCount: 1, followupCount: 0 }], waiting: false }),
     sendDori: async (_d, text, rt) => ({ ok: true, echoed: text, rt }),
     readScreen: async () => '> hi\nworking...',
-    probeNative: async () => ({
-      provider: 'agy', model: 'Gemini Carbon (High)', cycleMode: 'accept-edits', ctxPct: 38.5, ulwArmed: true, keywords: ['ULW'],
-      quotas: [{ label: 'G5h', pct: 84, reset: '42m' }], activeTodoPreview: 'Ship mobile app',
-      turns: [{ role: 'user', text: 'Build mobile', work: [] }, { role: 'agent', text: 'Building now', work: [{ name: 'edit_file', summary: 'main.dart' }] }],
-    }),
-    probeGit: async (_tm, opts) => {
-      gitCalls.push(opts);
-      return {
-        isRepo: true, branch: 'main', headHash: 'a1b2c3d4', dirtyCount: 2,
-        commits: [{ hash: 'a1b2c3d', fullHash: 'a1b2c3d4', parents: ['00112233'], head: true, refItems: [{ kind: 'branch', name: 'main', head: true }], subject: 'init' }],
-        worktrees: [], prs: [], issues: [],
-      };
-    },
+    probeNative: async () => ({ provider: 'agy', model: 'Gemini Carbon (High)', cycleMode: 'accept-edits', ctxPct: 38.5, ulwArmed: true, keywords: ['ULW'], quotas: [{ label: 'G5h', pct: 84, reset: '42m' }], activeTodoPreview: 'Ship mobile app', turns: [{ role: 'user', text: 'Build mobile', work: [] }, { role: 'agent', text: 'Building now', work: [{ name: 'edit_file', summary: 'main.dart' }] }] }),
+    probeGit: async (_tm, opts) => { gitCalls.push(opts); return { isRepo: true, branch: 'main', headHash: 'a1b2c3d4', dirtyCount: 2, commits: [{ hash: 'a1b2c3d', fullHash: 'a1b2c3d4', parents: ['00112233'], head: true, refItems: [{ kind: 'branch', name: 'main', head: true }], subject: 'init' }], worktrees: [], prs: [], issues: [] }; },
     probeGitCommit: async (_tm, sha) => ({ hash: sha, author: 'dev', date: '2026-12-24', message: 'feat: vector git', statLines: [' a.dart | 4 ++'] }),
-    probeDags: async () => ({
-      root: '/work/proj-a', activeCount: 1,
-      runs: [{ key: 'wave2-run', name: 'Wave 2 Parity', kind: 'dag', status: 'running', total: 2, counts: { running: 1, completed: 1, failed: 0 }, nodes: [{ id: 'mobile', wave: 1, status: 'running', deps: [] }] }],
-      library: [{ name: 'release-dag', description: 'Build & verify', nodeCount: 3 }],
-    }),
-    invalidateDag: async (_tm, key, target) => {
-      dagInvalidations.push({ key, target });
-      return { ok: true, removed: ['failed-node'] };
-    },
+    probeDags: async () => ({ root: '/work/proj-a', activeCount: 1, runs: [{ key: 'wave2-run', name: 'Wave 2 Parity', kind: 'dag', status: 'running', total: 2, counts: { running: 1, completed: 1, failed: 0 }, nodes: [{ id: 'mobile', wave: 1, status: 'running', deps: [] }] }], library: [{ name: 'release-dag', description: 'Build & verify', nodeCount: 3 }] }),
+    invalidateDag: async (_tm, key, target) => { dagInvalidations.push({ key, target }); return { ok: true, removed: ['failed-node'] }; },
     probeDiff: async () => ({ isRepo: true, files: [{ path: 'lib/main.dart', status: 'M', additions: 10, deletions: 2, patch: '@@ -1 +1 @@\n+ok' }] }),
     probeFiles: async () => ['lib/main.dart', 'pubspec.yaml'],
     probeSlash: async () => [{ name: '/goal', description: 'Run durable goal' }],
@@ -73,21 +52,26 @@ test('mobile gateway serves v0.0.2 state, chat, git (scope/remotes/commit), dags
     sendText: async (addr, text, force) => { sentCalls.push({ addr, text, force }); return { code: 0, stdout: 'ok', stderr: '' }; },
     sendKeys: async () => ({ code: 0, stdout: '', stderr: '' }),
     fetchDoriAvatar: async () => ({ ok: true, mime: 'image/jpeg', data: Buffer.from([0xff, 0xd8, 0xff, 0xe0, 0x00, 0x10]) }),
+    probeMachinesStatus: async () => ({ ok: true, hostAvailable: true, meshAvailable: true, summary: { total: 2, connected: 2, issues: 0, activeAgents: 1 }, machines: [{ key: '__local__', label: 'local', line: 'self', isSelf: true, transport: 'Local' }], devices: [], revoked: [] }),
   };
 
   const server = await startServer({ host: '127.0.0.1', port: 0, bridge: fakeBridge, dataDir: tmp, authToken: 'secret-tok' });
   const base = `http://127.0.0.1:${server.address().port}`;
   try {
     const health = await (await fetch(`${base}/api/health`)).json();
-    assert.equal(health.version, '0.2.3');
+    assert.equal(health.version, '0.2.4');
 
     const unauth = await fetch(`${base}/api/state`);
     assert.equal(unauth.status, 401);
 
     const hdrs = { authorization: 'Bearer secret-tok', 'content-type': 'application/json' };
     const st = await (await fetch(`${base}/api/state`, { headers: hdrs })).json();
-    assert.equal(st.version, '0.2.3');
+    assert.equal(st.version, '0.2.4');
     assert.equal(st.rootAgents.length, 1);
+
+    const ms = await (await fetch(`${base}/api/machines/status`, { headers: hdrs })).json();
+    assert.equal(ms.ok, true);
+    assert.equal(ms.summary.connected, 2);
 
     const avRes = await fetch(`${base}/api/dori-avatar`, { headers: hdrs });
     assert.equal(avRes.status, 200);

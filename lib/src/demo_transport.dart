@@ -201,6 +201,20 @@ class DemoHerdrTransport implements HerdrTransport {
         };
       case '/api/artifact':
         return {'ok': true, 'content': '# herdr-chat-mobile v0.0.2\n\n- Vector cubic-bezier Git graph\n- Live Swarm × DAG inspector tab\n'};
+      case '/api/machines/status':
+        return {
+          'ok': true, 'hcVersion': 'hc 0.1.23', 'hostVersion': 'doriface-host 0.1.109',
+          'hostAvailable': true, 'meshAvailable': true, 'relayUrl': 'wss://relay.example.test',
+          'uplink': {'state': 'up', 'since': DateTime.now().subtract(const Duration(hours: 4)).toIso8601String()},
+          'todayTraffic': {'received': 125000000, 'sent': 24000000},
+          'summary': {'total': 2, 'connected': 2, 'issues': 0, 'activeAgents': 2},
+          'machines': [
+            {'key': '__local__', 'label': 'local', 'isSelf': true, 'line': 'self', 'transport': 'Local', 'hcVersion': '0.1.23', 'spaces': ['herdr-chat-mobile'], 'agents': {'total': 1}},
+            {'key': 'workstation-a', 'label': 'workstation-a', 'isSelf': false, 'line': 'connected', 'transport': 'Mesh E2EE', 'hcVersion': '0.1.23', 'received': 84000000, 'sent': 12000000, 'spaces': ['herdr-chat-layout'], 'agents': {'total': 1}},
+          ],
+          'devices': [{'id': 'DEV01', 'pairedAt': '2026-12-20T00:00:00Z', 'name': 'Mobile Browser'}],
+          'revoked': const [],
+        };
       default:
         return {'ok': true};
     }

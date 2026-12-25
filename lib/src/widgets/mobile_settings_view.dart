@@ -3,6 +3,7 @@ import '../app_controller.dart';
 import '../theme.dart';
 import 'connection_sheet.dart';
 import 'dori_avatar_badge.dart';
+import 'machines_status_page.dart';
 import 'main_agent_icon_picker.dart';
 
 /// Dedicated bottom-nav Settings view for app-wide theme, typography, connection,
@@ -62,7 +63,31 @@ class MobileSettingsView extends StatelessWidget {
       padding: const EdgeInsets.fromLTRB(14, 14, 14, 24),
       children: [
         section(
-          '화면 테마',
+          '머신 · 메시 연결 상태 (Doriterm)',
+          InkWell(
+            key: const Key('settings-machines-status-btn'),
+            onTap: () => openMachinesStatusPage(context, c),
+            borderRadius: BorderRadius.circular(10),
+            child: Row(
+              children: [
+                Icon(Icons.hub_outlined, size: 20, color: p.accent),
+                const SizedBox(width: 10),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text('연결된 머신 ${c.machines.length}대 · 릴레이/메시 점검', style: TextStyle(color: p.fg, fontSize: 13, fontWeight: FontWeight.w700)),
+                      Text('doriface-host uplink, 피어 상태, 트래픽 및 페어링 기기 보기', style: TextStyle(color: p.muted, fontSize: 11.5)),
+                    ],
+                  ),
+                ),
+                Icon(Icons.chevron_right_rounded, color: p.dim),
+              ],
+            ),
+          ),
+        ),
+        section(
+          '화면 테마 (기기별 독립 설정)',
           Row(
             children: [
               modeChip('system', '시스템', Icons.brightness_auto_rounded, ThemeMode.system),

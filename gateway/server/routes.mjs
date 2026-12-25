@@ -80,7 +80,7 @@ export const createRouter = ({ bridge, dataDir, authToken = '', githubAuth = nul
       const ghEnabled = await ghAuth.isConfigured();
       const user = await resolveAuthUser(req, url);
       return sendJson(res, 200, {
-        ok: true, version: '0.2.3',
+        ok: true, version: '0.2.4',
         authRequired: Boolean(authToken) || ghEnabled,
         authorized: Boolean(user),
         githubAuthEnabled: ghEnabled,
@@ -123,7 +123,7 @@ export const createRouter = ({ bridge, dataDir, authToken = '', githubAuth = nul
         const doriOut = dori ? { ...dori, hcCount: doriHcSessions.length } : null;
         const login = authUser.login && authUser.login !== '__local__' ? authUser.login : '';
         return sendJson(res, 200, {
-          version: '0.2.3', machines, terminals, agents, rootAgents, blocked,
+          version: '0.2.4', machines, terminals, agents, rootAgents, blocked,
           dori: doriOut, doriHcSessions, prefs: syncedSettings, syncedSettings,
           sidebarState: syncedSettings.sidebarState,
           accountLogin: login, multiTenant, hostConnected: true, hosts: login && relayHub ? relayHub.listHosts(login) : [], ts: Date.now(),
@@ -211,6 +211,11 @@ export const createRouter = ({ bridge, dataDir, authToken = '', githubAuth = nul
       if (p === '/api/sidebar/archive' && req.method === 'POST') { const r = await handleSidebarArchive({ body: await readBodyJson(req), bridge, loadPrefs, savePrefs }); return sendJson(res, r.status, r.payload); }
       if (p === '/api/session/close' && req.method === 'POST') { const r = await handleSessionClose({ body: await readBodyJson(req), bridge }); return sendJson(res, r.status, r.payload); }
 
+      if (p === '/api/machines/status' && req.method === 'GET') {
+        const force = url.searchParams.get('force') === '1';
+        const out = bridge.probeMachinesStatus ? await bridge.probeMachinesStatus(force) : { ok: true, machines: [], devices: [], revoked: [], summary: { total: 0, connected: 0, issues: 0, activeAgents: 0 } };
+        return sendJson(res, 200, out);
+      }
       if (p === '/api/dori-avatar' && req.method === 'GET') {
         const out = bridge.fetchDoriAvatar ? await bridge.fetchDoriAvatar(await bridge.getDori(await bridge.listMachines())) : { ok: false, error: 'not supported' };
         if (!out?.ok) return sendJson(res, 404, { error: out?.error || 'avatar not found' });
@@ -241,7 +246,8 @@ export const createRouter = ({ bridge, dataDir, authToken = '', githubAuth = nul
         if (req.method === 'GET') return sendJson(res, 200, await loadPrefs());
         if (req.method === 'POST') {
           const patch = buildPrefsPatch(await readBodyJson(req)), saved = await savePrefs(patch);
-          if (bridge.pushPrefsToDesktop) bridge.pushPrefsToDesktop(await bridge.listMachines(), patch).catch(() => {});
+          const { theme: _deviceOnlyTheme, ...syncPatch } = patch;
+          if (bridge.pushPrefsToDesktop && Object.keys(syncPatch).length > 0) bridge.pushPrefsToDesktop(await bridge.listMachines(), syncPatch).catch(() => {});
           return sendJson(res, 200, saved);
         }
       }

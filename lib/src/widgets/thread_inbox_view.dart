@@ -6,6 +6,7 @@ import '../theme.dart';
 import '../ui_regions.dart';
 import 'dori_avatar_badge.dart';
 import 'inline_github_card.dart';
+import 'machines_status_page.dart';
 import 'session_actions_sheet.dart';
 
 /// Amp-inspired priority Thread Inbox (Needs You -> Working -> Direct & Recent).
@@ -60,6 +61,25 @@ class ThreadInboxView extends StatelessWidget {
                   child: Text('${groups.total}', style: TextStyle(color: p.muted, fontSize: 11, fontWeight: FontWeight.w700)),
                 ),
                 const Spacer(),
+                InkWell(
+                  key: const Key('inbox-machines-status-btn'),
+                  onTap: () => openMachinesStatusPage(context, c),
+                  borderRadius: BorderRadius.circular(9),
+                  child: Container(
+                    height: 36,
+                    padding: EdgeInsets.symmetric(horizontal: isPad ? 8 : 10),
+                    decoration: BoxDecoration(color: p.raised, borderRadius: BorderRadius.circular(9), border: Border.all(color: p.border)),
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Icon(Icons.hub_outlined, size: 15, color: p.accent),
+                        const SizedBox(width: 4),
+                        Text(isPad ? '${c.machines.length}' : '머신 ${c.machines.length}', style: TextStyle(color: p.fg, fontSize: 12, fontWeight: FontWeight.w600)),
+                      ],
+                    ),
+                  ),
+                ),
+                const SizedBox(width: 6),
                 SizedBox(
                   height: 36,
                   child: OutlinedButton.icon(

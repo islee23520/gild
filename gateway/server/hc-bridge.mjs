@@ -9,6 +9,7 @@ import { createDesktopSync } from './desktop-sync.mjs';
 import { createDoriAvatarHelper } from './dori-avatar.mjs';
 import { createDoriHelper } from './dori-bridge.mjs';
 import { createFileIoHelper } from './file-io.mjs';
+import { createMachinesStatusHelper } from './machines-status.mjs';
 import { createProbeCache } from './probe-cache.mjs';
 import { foldTerminalsAndWorkspaces } from './terminal-rules.mjs';
 
@@ -253,8 +254,11 @@ export const createHcBridge = (execFn = defaultExec) => {
     return parseJsonSafe(await runPy(splitAddress(tm?.address).machine, await loadProbe('config_probe'), [await resolveEffectiveCwd(tm), tm?.provider || 'agy', 'write', String(key), JSON.stringify(value), scope]), { ok: false });
   };
 
+  const machinesStatus = createMachinesStatusHelper({ runPy, loadProbe, cache, listMachines, listTerminals });
+
   return {
     listMachines, listTerminals, getDori, fetchDoriFeed: dori.fetchDoriFeed, sendDori: dori.sendDori, fetchDoriAvatar: doriAvatar.fetchDoriAvatar,
+    probeMachinesStatus: machinesStatus.probeMachinesStatus,
     collectDesktopSnapshots: desktopSync.collectDesktopSnapshots, pushPrefsToDesktop: desktopSync.pushPrefsToDesktop,
     readScreen, sendText, sendKeys, closeSession, launchAgent, probeNative, probeSlash,
     probeGit, probeGitCommit, probeDags, invalidateDag, probeDiff, probeFiles, readConfig, writeConfig,

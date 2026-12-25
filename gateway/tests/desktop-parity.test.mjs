@@ -110,7 +110,8 @@ test('desktop-sync merges settings across machines and /api/state excludes Dori 
     })).json();
     assert.equal(postRes.theme, 'light');
     assert.equal(pushed.length, 1);
-    assert.equal(pushed[0].theme, 'light');
+    assert.equal(pushed[0].theme, undefined);
+    assert.equal(pushed[0].verbose, true);
 
     const titleRes = await (await fetch(`http://127.0.0.1:${port}/api/session/title`, {
       method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ address: 'desk-a/t5s', title: '릴레이 안정화' }),
