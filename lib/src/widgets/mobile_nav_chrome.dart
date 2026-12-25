@@ -12,7 +12,7 @@ class TopbarGithubPill extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final p = HerdrPalette.of(context);
-    final isLive = !controller.demoMode && controller.activeProfile.token.isNotEmpty;
+    final isLive = !controller.demoMode && controller.activeProfile.token.isNotEmpty && controller.connectionError == null;
     final tone = isLive ? p.green : p.accent;
     return Padding(
       padding: const EdgeInsets.only(right: 2),

@@ -54,17 +54,19 @@ Future<void> showConnectionSheet(BuildContext context, HerdrAppController contro
                             ],
                           ),
                         ),
-                        Container(
-                          padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-                          decoration: BoxDecoration(
-                            color: (controller.demoMode ? p.yellow : p.green).withValues(alpha: 0.16),
-                            borderRadius: BorderRadius.circular(999),
-                          ),
-                          child: Text(
-                            controller.demoMode ? 'DEMO' : '연결됨',
-                            style: TextStyle(color: controller.demoMode ? p.yellow : p.green, fontSize: 11, fontWeight: FontWeight.w700),
-                          ),
-                        ),
+                        Builder(builder: (_) {
+                          final needsAuth = !controller.demoMode && (controller.connectionError != null || controller.activeProfile.token.isEmpty);
+                          final badgeColor = controller.demoMode ? p.yellow : (needsAuth ? p.accent : p.green);
+                          final badgeText = controller.demoMode ? 'DEMO' : (needsAuth ? '인증 필요' : '연결됨');
+                          return Container(
+                            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+                            decoration: BoxDecoration(
+                              color: badgeColor.withValues(alpha: 0.16),
+                              borderRadius: BorderRadius.circular(999),
+                            ),
+                            child: Text(badgeText, style: TextStyle(color: badgeColor, fontSize: 11, fontWeight: FontWeight.w700)),
+                          );
+                        }),
                       ],
                     ),
                     if (controller.machines.isNotEmpty) ...[
@@ -92,7 +94,12 @@ Future<void> showConnectionSheet(BuildContext context, HerdrAppController contro
                         width: double.infinity,
                         padding: const EdgeInsets.all(10),
                         decoration: BoxDecoration(color: p.red.withValues(alpha: 0.12), borderRadius: BorderRadius.circular(10)),
-                        child: Text(controller.connectionError!, style: TextStyle(color: p.red, fontSize: 12)),
+                        child: Text(
+                          controller.connectionError!.contains('401') || controller.connectionError!.contains('Unauthorized')
+                              ? 'GitHub 계정 인증이 필요합니다. 아래 버튼으로 바로 연결하세요.'
+                              : controller.connectionError!,
+                          style: TextStyle(color: p.red, fontSize: 12),
+                        ),
                       ),
                     ],
                     const SizedBox(height: 14),

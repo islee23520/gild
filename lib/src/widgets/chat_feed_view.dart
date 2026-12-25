@@ -3,6 +3,7 @@ import '../app_controller.dart';
 import '../models.dart';
 import '../theme.dart';
 import 'feed_chrome.dart';
+import 'inline_github_card.dart';
 import 'markdown_view.dart';
 
 class ChatFeedView extends StatefulWidget {
@@ -81,7 +82,9 @@ class _ChatFeedViewState extends State<ChatFeedView> {
             if (session?.isDori == true) DoriThreadFilterBar(controller: c),
             Expanded(
               child: list.isEmpty
-                  ? Center(child: Text(session == null ? '좌측 메뉴에서 세션을 선택하세요' : '${session.name} 대화가 아직 없습니다', style: TextStyle(color: p.dim, fontSize: 13.5)))
+                  ? (c.connectionError != null || (session == null && !c.demoMode))
+                      ? Center(child: SingleChildScrollView(child: InlineGithubCard(controller: c)))
+                      : Center(child: Text(session == null ? '좌측 메뉴에서 세션을 선택하세요' : '${session.name} 대화가 아직 없습니다', style: TextStyle(color: p.dim, fontSize: 13.5)))
                   : ListView.builder(
                       controller: _scroll,
                       padding: const EdgeInsets.fromLTRB(12, 12, 12, 18),

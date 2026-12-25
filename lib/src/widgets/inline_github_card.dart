@@ -71,7 +71,9 @@ class InlineGithubCard extends StatelessWidget {
           ),
           const SizedBox(height: 8),
           Text(
-            c.connectionError ?? 'GitHub 계정으로 한 번 승인하면 연결된 머신의 스레드와 변경점을 바로 이어서 조작합니다.',
+            c.connectionError != null && (c.connectionError!.contains('401') || c.connectionError!.contains('Unauthorized'))
+                ? '세션 인증이 만료되었거나 연결 전입니다. GitHub 승인 한 번으로 연결된 머신 스레드를 바로 이어서 조작합니다.'
+                : (c.connectionError ?? 'GitHub 계정으로 한 번 승인하면 연결된 머신의 스레드와 변경점을 바로 이어서 조작합니다.'),
             style: TextStyle(color: sub, fontSize: 12.5, height: 1.45),
           ),
           const SizedBox(height: 12),
