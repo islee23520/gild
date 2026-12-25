@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import '../app_controller.dart';
+import '../composer_tokens.dart';
 import '../theme.dart';
 
 class ComposerBar extends StatefulWidget {
@@ -61,27 +62,21 @@ class _ComposerBarState extends State<ComposerBar> {
 
   void _onChanged(String val) {
     widget.controller.updateDraft(val);
-    final startsSlash = val.startsWith('/') && !val.contains(' ');
-    final hasAt = RegExp(r'(?:^|\s)@([^\s]*)$').hasMatch(val);
-    if (startsSlash != _showSlash || hasAt != _showFiles) {
+    final off = _textCtrl.selection.baseOffset;
+    final hasSlash = matchComposerToken(val, '/', off) != null;
+    final hasAt = !hasSlash && matchComposerToken(val, '@', off) != null;
+    if (hasSlash != _showSlash || hasAt != _showFiles) {
       setState(() {
-        _showSlash = startsSlash;
-        _showFiles = hasAt && !startsSlash;
+        _showSlash = hasSlash;
+        _showFiles = hasAt;
       });
     }
   }
 
   void _insertToken(String token, {bool replaceSlash = false}) {
-    final cur = _textCtrl.text;
-    String next;
-    if (replaceSlash) {
-      next = '$token ';
-    } else {
-      final replaced = cur.replaceFirst(RegExp(r'@([^\s]*)$'), '@$token ');
-      next = replaced == cur ? '${cur.trimRight()} @$token '.trimLeft() : replaced;
-    }
-    _textCtrl.value = TextEditingValue(text: next, selection: TextSelection.collapsed(offset: next.length));
-    widget.controller.updateDraft(next);
+    final res = spliceComposerToken(_textCtrl.text, token, replaceSlash ? '/' : '@', _textCtrl.selection.baseOffset);
+    _textCtrl.value = TextEditingValue(text: res.text, selection: TextSelection.collapsed(offset: res.cursor));
+    widget.controller.updateDraft(res.text);
     setState(() {
       _showSlash = false;
       _showFiles = false;
@@ -97,14 +92,14 @@ class _ComposerBarState extends State<ComposerBar> {
         ? c.doriThreads.where((t) => t.key == c.doriThreadKey).firstOrNull
         : null;
 
-    final slashQuery = _textCtrl.text.startsWith('/') ? _textCtrl.text.substring(1).toLowerCase() : '';
+    final off = _textCtrl.selection.baseOffset;
+    final slashQuery = (matchComposerToken(_textCtrl.text, '/', off)?.query ?? '').toLowerCase();
     final filteredSlash = c.slashCommands
         .where((cmd) => '${cmd['name']}'.toLowerCase().contains(slashQuery))
         .take(8)
         .toList();
 
-    final atMatch = RegExp(r'@([^\s]*)$').firstMatch(_textCtrl.text);
-    final fileQuery = (atMatch?.group(1) ?? '').toLowerCase();
+    final fileQuery = (matchComposerToken(_textCtrl.text, '@', off)?.query ?? '').toLowerCase();
     final filteredFiles = c.workspaceFiles
         .where((f) => f.toLowerCase().contains(fileQuery))
         .take(8)

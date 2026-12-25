@@ -3,6 +3,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:herdr_chat_mobile/main.dart';
 import 'package:herdr_chat_mobile/src/app_controller.dart';
+import 'package:herdr_chat_mobile/src/composer_tokens.dart';
 import 'package:herdr_chat_mobile/src/git_lanes.dart';
 import 'package:herdr_chat_mobile/src/widgets/dag_inspector_tab.dart';
 import 'package:herdr_chat_mobile/src/widgets/git_graph_painter.dart';
@@ -11,6 +12,20 @@ import 'package:herdr_chat_mobile/src/widgets/markdown_view.dart';
 void main() {
   setUp(() {
     SharedPreferences.setMockInitialValues(<String, Object>{});
+  });
+
+  test('matchComposerToken and spliceComposerToken support mid-sentence and mid-cursor / and @ tokens', () {
+    final sl = matchComposerToken('이거 /pl 확인해줘', '/', 6);
+    expect(sl, isNotNull);
+    expect(sl!.query, 'pl');
+    expect(spliceComposerToken('이거 /pl 확인해줘', 'plan', '/', 6), (text: '이거 /plan 확인해줘', cursor: 9));
+    expect(matchComposerToken('open src/app.js', '/'), isNull);
+    expect(matchComposerToken('이거/ulw', '/')?.query, 'ulw');
+
+    final at = matchComposerToken('이파일@src/app 확인', '@', 11);
+    expect(at?.query, 'src/app');
+    expect(spliceComposerToken('이파일@src/app 확인', 'src/app.dart', '@', 11), (text: '이파일@src/app.dart 확인', cursor: 17));
+    expect(matchComposerToken('user@example.com', '@'), isNull);
   });
 
   test('parseMarkdownBlocks parses headings, code fences, GFM tables, and bullet lists', () {
