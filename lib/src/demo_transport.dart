@@ -227,4 +227,7 @@ class DemoHerdrTransport implements HerdrTransport {
 
   @override
   String resolveImageUrl(GatewayProfile profile, String filePath, String? machine) => '';
+
+  @override
+  void close() {}
 }

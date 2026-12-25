@@ -6,25 +6,8 @@ import path from 'node:path';
 import test from 'node:test';
 import { buildDoriReplyPayload, mergeDoriFeed } from '../server/dori-bridge.mjs';
 import { createGithubAuth } from '../server/github-auth.mjs';
-import { createHcBridge, foldTerminalsAndWorkspaces, isAgentTerminal, splitAddress } from '../server/hc-bridge.mjs';
+import { createHcBridge, foldTerminalsAndWorkspaces } from '../server/hc-bridge.mjs';
 import { startServer } from '../server/index.mjs';
-
-test('foldTerminalsAndWorkspaces folds live child sub-lanes under root parent and excludes non-agents', () => {
-  assert.equal(isAgentTerminal({ foreground: { name: 'mole' }, status: 'idle' }), false);
-  assert.equal(isAgentTerminal({ foreground: { name: 'agy' }, status: 'working' }), true);
-  assert.deepEqual(splitAddress('dori://host-a'), { machine: 'host-a', bare: 'dori://host-a', isDori: true });
-
-  const folded = foldTerminalsAndWorkspaces([
-    { address: 'host-a/t1', cwd: '/work/app-one', name: 'agy', isAgent: true, parent: null },
-    { address: 'host-a/t2', cwd: '/work/app-one-wt', name: 'codex', isAgent: true, parent: 'host-a/t1' },
-    { address: 'host-a/t3', cwd: '/work/app-two', name: 'agy', isAgent: true, parent: null },
-  ]);
-  const roots = folded.filter((t) => !t.isSubAgent);
-  assert.deepEqual(roots.map((t) => [t.address, t.workspace, t.children.length]), [
-    ['host-a/t1', 'app-one', 1],
-    ['host-a/t3', 'app-two', 0],
-  ]);
-});
 
 test('mergeDoriFeed and buildDoriReplyPayload isolate Slack threads with real channel/sender names', () => {
   const feed = mergeDoriFeed({

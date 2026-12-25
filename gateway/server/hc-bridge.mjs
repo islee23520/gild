@@ -1,10 +1,12 @@
 import { execFile } from 'node:child_process';
 import fs from 'node:fs/promises';
+import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import zlib from 'node:zlib';
 import { createDoriHelper } from './dori-bridge.mjs';
 import { createFileIoHelper } from './file-io.mjs';
+import { createProbeCache } from './probe-cache.mjs';
 
 const PROBES_DIR = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../probes');
 const HC_BIN = process.env.HERDR_HC_BIN || 'hc';
@@ -88,8 +90,8 @@ const stripLocalImports = (code) =>
 
 export const createHcBridge = (execFn = defaultExec) => {
   const scriptCache = new Map(), zipCache = new Map(), pyBinCache = new Map();
-  const nativeCache = new Map(), nativeInFlight = new Map();
-  let cachedDori = { ts: 0, info: null }, termCache = { ts: 0, data: null }, termInFlight = null;
+  const cache = createProbeCache({ maxEntries: 96 });
+  let cachedDori = { ts: 0, info: null };
 
   const loadProbe = async (name) => {
     if (scriptCache.has(name)) return scriptCache.get(name);
@@ -133,33 +135,33 @@ export const createHcBridge = (execFn = defaultExec) => {
   const dori = createDoriHelper(runPy);
   const fileIo = createFileIoHelper({ execFn, runPy, splitAddress });
 
-  const listMachines = async () => {
-    const res = await execFn(HC_BIN, ['machine', 'ls', '--json']);
-    const list = [{ name: null, label: 'This machine (local)', status: 'ready' }];
-    if (res.code === 0 && res.stdout.trim()) {
-      try {
-        const parsed = JSON.parse(res.stdout);
-        for (const m of (Array.isArray(parsed) ? parsed : (parsed.machines || []))) {
-          const nm = String(m.name || m.id || '').trim();
-          if (nm) list.push({ name: nm, label: nm, status: String(m.state || m.status || 'ready') });
+  const listMachines = (force = false) =>
+    cache.getOrLoad('machines', 5000, async () => {
+      const res = await execFn(HC_BIN, ['machine', 'ls', '--json']);
+      const hostName = (process.env.HERDR_HOST_LABEL || os.hostname() || '').trim().replace(/\.local$/i, '') || null;
+      const list = [{ name: null, hostName, label: hostName ? `${hostName} (local)` : 'This machine (local)', status: 'ready' }];
+      if (res.code === 0 && res.stdout.trim()) {
+        try {
+          const parsed = JSON.parse(res.stdout);
+          for (const m of (Array.isArray(parsed) ? parsed : (parsed.machines || []))) {
+            const nm = String(m.name || m.id || '').trim();
+            if (nm) list.push({ name: nm, label: nm, status: String(m.state || m.status || 'ready') });
+          }
+        } catch (err) {
+          if (!(err instanceof SyntaxError)) throw err;
         }
-      } catch (err) {
-        if (!(err instanceof SyntaxError)) throw err;
       }
-    }
-    return list;
-  };
+      return list;
+    }, { force });
 
-  const listTerminals = async (force = false) => {
-    if (!force && termCache.data && Date.now() - termCache.ts < 1500) return termCache.data;
-    if (termInFlight) return termInFlight;
-    termInFlight = (async () => {
+  const listTerminals = (force = false) =>
+    cache.getOrLoad('terminals', 1500, async () => {
       const res = await execFn(HC_BIN, ['ls', '--json']);
       if (res.code !== 0 || !res.stdout.trim()) return [];
       try {
         const parsed = JSON.parse(res.stdout);
         const raw = Array.isArray(parsed) ? parsed : (parsed.terminals || []);
-        const out = foldTerminalsAndWorkspaces(raw.filter((tm) => tm?.address && tm.finished_ms == null).map((tm) => {
+        return foldTerminalsAndWorkspaces(raw.filter((tm) => tm?.address && tm.finished_ms == null).map((tm) => {
           const provider = detectProvider(tm);
           return {
             address: tm.address, machine: splitAddress(tm.address).machine,
@@ -169,15 +171,11 @@ export const createHcBridge = (execFn = defaultExec) => {
             isAgent: isAgentTerminal(tm),
           };
         }));
-        termCache = { ts: Date.now(), data: out };
-        return out;
       } catch (err) {
         if (err instanceof SyntaxError) return [];
         throw err;
       }
-    })().finally(() => { termInFlight = null; });
-    return termInFlight;
-  };
+    }, { force });
 
   const getDori = async (machines, force = false) => {
     if (!force && Date.now() - cachedDori.ts < 30000) return cachedDori.info;
@@ -196,6 +194,7 @@ export const createHcBridge = (execFn = defaultExec) => {
   const launchAgent = ({ machine, cwd, argv }) => {
     const cmd = Array.isArray(argv) && argv.length > 0 ? argv : [process.platform === 'win32' ? 'pwsh' : 'bash'];
     const args = ['run', '--bg', ...(machine ? ['--on', machine] : []), ...(cwd ? ['--cwd', cwd] : []), '--', ...cmd];
+    cache.invalidatePrefix('terminals');
     return execFn(HC_BIN, args);
   };
 
@@ -204,21 +203,14 @@ export const createHcBridge = (execFn = defaultExec) => {
     try { return JSON.parse(out); } catch { return fb; }
   };
 
-  const probeNative = async (tm, force = false) => {
-    if (!tm || !['agy', 'codex', 'omo'].includes(tm.provider)) return null;
-    const ck = `${tm.address}|${tm.provider}`;
-    const hit = nativeCache.get(ck);
-    if (!force && hit && Date.now() - hit.ts < 2000) return hit.data;
-    if (nativeInFlight.has(ck)) return nativeInFlight.get(ck);
+  const probeNative = (tm, force = false) => {
+    if (!tm || !['agy', 'codex', 'omo'].includes(tm.provider)) return Promise.resolve(null);
     const { machine, bare } = splitAddress(tm.address);
-    const p = (async () => {
-      const data = parseJsonSafe(await runPy(machine, await loadProbe(`${tm.provider}_probe`), [tm.cwd || '', bare, String(tm.fgPid || ''), String(tm.createdMs || ''), tm.workspace || '']), null);
-      nativeCache.set(ck, { ts: Date.now(), data });
-      if (nativeCache.size > 48) nativeCache.delete(nativeCache.keys().next().value);
-      return data;
-    })().finally(() => { nativeInFlight.delete(ck); });
-    nativeInFlight.set(ck, p);
-    return p;
+    return cache.getOrLoad(
+      `native:${tm.address}|${tm.provider}`, 2000,
+      async () => parseJsonSafe(await runPy(machine, await loadProbe(`${tm.provider}_probe`), [tm.cwd || '', bare, String(tm.fgPid || ''), String(tm.createdMs || ''), tm.workspace || '']), null),
+      { force },
+    );
   };
 
   const resolveContext = async (tm) => {
@@ -232,35 +224,45 @@ export const createHcBridge = (execFn = defaultExec) => {
 
   const resolveEffectiveCwd = async (tm) => (await resolveContext(tm)).cwd;
 
-  const probeSlash = async (tm) => {
-    if (!tm || tm.provider === 'generic') return [];
-    const parsed = parseJsonSafe(await runPy(splitAddress(tm.address).machine, await loadProbe('slash_probe'), [tm.provider, await resolveEffectiveCwd(tm)]), {});
-    return Array.isArray(parsed) ? parsed : (Array.isArray(parsed?.commands) ? parsed.commands : []);
-  };
+  const probeSlash = (tm) => (!tm || tm.provider === 'generic')
+    ? Promise.resolve([])
+    : cache.getOrLoad(`slash:${tm.address}|${tm.provider}`, 30000, async () => {
+        const parsed = parseJsonSafe(await runPy(splitAddress(tm.address).machine, await loadProbe('slash_probe'), [tm.provider, await resolveEffectiveCwd(tm)]), {});
+        return Array.isArray(parsed) ? parsed : (Array.isArray(parsed?.commands) ? parsed.commands : []);
+      });
 
-  const probeGit = async (tm, opts = {}) => {
+  const probeGit = (tm, opts = {}) => {
     const scope = opts.scope === 'current' ? 'current' : 'all';
     const remotes = String(opts.remotes ?? '1') === '0' || opts.remotes === false ? '0' : '1';
-    return parseJsonSafe(
+    return cache.getOrLoad(`git:${tm?.address || ''}|${scope}|${remotes}`, 5000, async () => parseJsonSafe(
       await runPy(splitAddress(tm?.address).machine, await loadProbe('git_probe'), [await resolveEffectiveCwd(tm), 'overview', scope, remotes], 20000),
       { isRepo: false, dirtyCount: 0, commits: [], worktrees: [], prs: [], issues: [] },
-    );
+    ));
   };
-  const probeGitCommit = async (tm, sha) =>
-    parseJsonSafe(await runPy(splitAddress(tm?.address).machine, await loadProbe('git_probe'), [await resolveEffectiveCwd(tm), 'commit', String(sha || '')], 12000), { error: 'commit not found' });
-  const probeDags = async (tm) => {
+  const probeGitCommit = (tm, sha) =>
+    cache.getOrLoad(`gitc:${tm?.address || ''}|${sha}`, 60000, async () =>
+      parseJsonSafe(await runPy(splitAddress(tm?.address).machine, await loadProbe('git_probe'), [await resolveEffectiveCwd(tm), 'commit', String(sha || '')], 12000), { error: 'commit not found' }));
+  const probeDags = (tm) => cache.getOrLoad(`dags:${tm?.address || ''}`, 3000, async () => {
     const { cwd, convId } = await resolveContext(tm);
     return parseJsonSafe(await runPy(splitAddress(tm?.address).machine, await loadProbe('dag_probe'), [cwd, 'list', convId], 15000), { root: '', activeCount: 0, runs: [], library: [] });
+  });
+  const invalidateDag = async (tm, runKey, target = 'failed') => {
+    cache.invalidatePrefix(`dags:${tm?.address || ''}`);
+    return parseJsonSafe(await runPy(splitAddress(tm?.address).machine, await loadProbe('dag_probe'), [await resolveEffectiveCwd(tm), 'invalidate', String(runKey || ''), String(target || 'failed')], 12000), { ok: false, error: 'failed to invalidate' });
   };
-  const invalidateDag = async (tm, runKey, target = 'failed') =>
-    parseJsonSafe(await runPy(splitAddress(tm?.address).machine, await loadProbe('dag_probe'), [await resolveEffectiveCwd(tm), 'invalidate', String(runKey || ''), String(target || 'failed')], 12000), { ok: false, error: 'failed to invalidate' });
-  const probeDiff = async (tm) => parseJsonSafe(await runPy(splitAddress(tm?.address).machine, await loadProbe('diff_probe'), [await resolveEffectiveCwd(tm)], 18000), { isRepo: false, files: [] });
-  const probeFiles = async (tm) => {
+  const probeDiff = (tm) => cache.getOrLoad(`diff:${tm?.address || ''}`, 4000, async () =>
+    parseJsonSafe(await runPy(splitAddress(tm?.address).machine, await loadProbe('diff_probe'), [await resolveEffectiveCwd(tm)], 18000), { isRepo: false, files: [] }));
+  const probeFiles = (tm) => cache.getOrLoad(`files:${tm?.address || ''}`, 15000, async () => {
     const parsed = parseJsonSafe(await runPy(splitAddress(tm?.address).machine, await loadProbe('file_probe'), [await resolveEffectiveCwd(tm)], 15000), {});
     return Array.isArray(parsed?.files) ? parsed.files : [];
+  });
+  const readConfig = (tm) => cache.getOrLoad(`cfg:${tm?.address || ''}|${tm?.provider || 'agy'}`, 10000, async () =>
+    parseJsonSafe(await runPy(splitAddress(tm?.address).machine, await loadProbe('config_probe'), [await resolveEffectiveCwd(tm), tm?.provider || 'agy', 'read']), { fields: [] }));
+  const writeConfig = async (tm, key, value, scope = 'user') => {
+    cache.invalidatePrefix(`cfg:${tm?.address || ''}`);
+    cache.invalidatePrefix(`native:${tm?.address || ''}`);
+    return parseJsonSafe(await runPy(splitAddress(tm?.address).machine, await loadProbe('config_probe'), [await resolveEffectiveCwd(tm), tm?.provider || 'agy', 'write', String(key), JSON.stringify(value), scope]), { ok: false });
   };
-  const readConfig = async (tm) => parseJsonSafe(await runPy(splitAddress(tm?.address).machine, await loadProbe('config_probe'), [await resolveEffectiveCwd(tm), tm?.provider || 'agy', 'read']), { fields: [] });
-  const writeConfig = async (tm, key, value, scope = 'user') => parseJsonSafe(await runPy(splitAddress(tm?.address).machine, await loadProbe('config_probe'), [await resolveEffectiveCwd(tm), tm?.provider || 'agy', 'write', String(key), JSON.stringify(value), scope]), { ok: false });
 
   return {
     listMachines, listTerminals, getDori, fetchDoriFeed: dori.fetchDoriFeed, sendDori: dori.sendDori,

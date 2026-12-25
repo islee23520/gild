@@ -3,6 +3,7 @@ import 'package:flutter/services.dart';
 import '../app_controller.dart';
 import '../composer_tokens.dart';
 import '../theme.dart';
+import 'composer_banners.dart';
 
 class ComposerBar extends StatefulWidget {
   const ComposerBar({super.key, required this.controller});
@@ -23,7 +24,7 @@ class _ComposerBarState extends State<ComposerBar> {
     super.initState();
     _textCtrl = TextEditingController(text: widget.controller.currentDraft);
     _lastSyncedAddr = widget.controller.activeAddress;
-    widget.controller.addListener(_syncFromController);
+    widget.controller.channels.composer.addListener(_syncFromController);
   }
 
   void _syncFromController() {
@@ -42,7 +43,7 @@ class _ComposerBarState extends State<ComposerBar> {
 
   @override
   void dispose() {
-    widget.controller.removeListener(_syncFromController);
+    widget.controller.channels.composer.removeListener(_syncFromController);
     _textCtrl.dispose();
     super.dispose();
   }
@@ -114,37 +115,7 @@ class _ComposerBarState extends State<ComposerBar> {
       child: Column(
         mainAxisSize: MainAxisSize.min,
         children: [
-          if (lockedThread != null)
-            Container(
-              margin: const EdgeInsets.only(bottom: 6),
-              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
-              decoration: BoxDecoration(
-                color: p.raised,
-                borderRadius: BorderRadius.circular(8),
-                border: Border.all(color: p.accent.withValues(alpha: 0.6)),
-              ),
-              child: Row(
-                children: [
-                  Expanded(
-                    child: Text(
-                      '${c.doriReplyExternal ? '↗ Slack 스레드 직접 회신' : '💬 스레드 기반 내부 대화'} · ${lockedThread.channelName}',
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: TextStyle(color: p.accent, fontSize: 12, fontWeight: FontWeight.w600),
-                    ),
-                  ),
-                  TextButton(
-                    onPressed: () => c.setDoriThreadIsolation(lockedThread.key, replyExternal: !c.doriReplyExternal),
-                    child: Text(c.doriReplyExternal ? '내부모드로' : 'Slack회신으로', style: const TextStyle(fontSize: 11.5)),
-                  ),
-                  IconButton(
-                    visualDensity: VisualDensity.compact,
-                    icon: Icon(Icons.close, size: 16, color: p.muted),
-                    onPressed: () => c.setDoriThreadIsolation(null),
-                  ),
-                ],
-              ),
-            ),
+          ComposerRoutingBanner(controller: c, session: session, lockedThread: lockedThread),
           if (_showSlash && filteredSlash.isNotEmpty)
             Container(
               constraints: const BoxConstraints(maxHeight: 170),

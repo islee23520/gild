@@ -39,7 +39,7 @@ class RightInspectorDrawer extends StatelessWidget {
                         _tabBtn(p, InspectorTab.todos, 'Todo ${controller.inspector?.todoDone ?? 0}/${controller.inspector?.todoTotal ?? 0}', Icons.checklist_rounded),
                         _tabBtn(p, InspectorTab.subagents, 'Sub ${controller.inspector?.subagents.length ?? 0}', Icons.memory_rounded),
                         _tabBtn(p, InspectorTab.artifacts, 'Art ${controller.inspector?.artifacts.length ?? 0}', Icons.description_outlined),
-                        _tabBtn(p, InspectorTab.config, '', Icons.tune_rounded),
+                        _tabBtn(p, InspectorTab.config, '설정', Icons.tune_rounded),
                       ],
                     ),
                   ),
@@ -60,7 +60,7 @@ class RightInspectorDrawer extends StatelessWidget {
       padding: const EdgeInsets.only(right: 5),
       child: InkWell(
         onTap: () {
-          controller.inspectorTab = tab;
+          controller.setInspectorTab(tab);
           controller.refreshSidePanels();
         },
         borderRadius: BorderRadius.circular(6),
@@ -225,7 +225,7 @@ class RightInspectorDrawer extends StatelessWidget {
                 Expanded(child: Text(title, style: TextStyle(color: p.fg, fontSize: 12.5, fontWeight: FontWeight.w700))),
                 InkWell(
                   onTap: () {
-                    controller.inspectorTab = target;
+                    controller.setInspectorTab(target);
                     controller.refreshSidePanels();
                   },
                   child: Text('열기 →', style: TextStyle(color: p.accent, fontSize: 11.5, fontWeight: FontWeight.w600)),

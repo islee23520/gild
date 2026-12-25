@@ -236,8 +236,7 @@ export const createRouter = ({ bridge, dataDir, authToken = '', githubAuth = nul
 
       if (p === '/api/events' && req.method === 'GET') {
         res.writeHead(200, { ...CORS_HEADERS, 'content-type': 'text/event-stream', 'cache-control': 'no-cache', connection: 'keep-alive' });
-        let running = false;
-        let timer = null;
+        let running = false, timer = null, lastSig = '', lastKeepalive = Date.now();
         const stop = () => { if (timer) { clearInterval(timer); timer = null; } };
         const emit = async () => {
           if (running || res.writableEnded || res.destroyed || res.writableLength > 65536) return;
@@ -246,9 +245,18 @@ export const createRouter = ({ bridge, dataDir, authToken = '', githubAuth = nul
             const terminals = await bridge.listTerminals();
             if (res.writableEnded || res.destroyed) return;
             const blocked = terminals.filter((t) => t.isAgent && t.status === 'blocked').map((t) => ({ address: t.address, name: t.name, workspace: t.workspace }));
-            res.write(`data: ${JSON.stringify({ type: 'state', count: terminals.length, blockedCount: blocked.length, blocked, ts: Date.now() })}\n\n`);
+            const sig = `${terminals.length}|${terminals.map((t) => `${t.address}:${t.status || ''}:${t.name || ''}:${t.parent || ''}`).join(',')}`;
+            const now = Date.now();
+            if (sig !== lastSig) {
+              lastSig = sig;
+              lastKeepalive = now;
+              res.write(`data: ${JSON.stringify({ type: 'state', count: terminals.length, blockedCount: blocked.length, blocked, ts: now })}\n\n`);
+            } else if (now - lastKeepalive >= 15000) {
+              lastKeepalive = now;
+              res.write(': keepalive\n\n');
+            }
           } catch {
-            if (!res.writableEnded && !res.destroyed) res.write(`data: ${JSON.stringify({ type: 'ping', ts: Date.now() })}\n\n`);
+            if (!res.writableEnded && !res.destroyed) res.write(': ping\n\n');
           } finally {
             running = false;
           }

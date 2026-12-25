@@ -16,10 +16,10 @@ class HerdrChatMobileApp extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return AnimatedBuilder(
-      animation: controller,
-      builder: (_, _) => MaterialApp(
-        title: 'Herdr Chat',
+    return ValueListenableBuilder<int>(
+      valueListenable: controller.channels.theme,
+      builder: (_, _, _) => MaterialApp(
+        title: 'Direct Bot',
         debugShowCheckedModeBanner: false,
         themeMode: controller.themeMode,
         theme: buildHerdrTheme(Brightness.light),

@@ -5,6 +5,8 @@ import 'gateway_rpc.dart';
 import 'github_auth_client.dart';
 import 'models.dart';
 import 'prefs_store.dart';
+import 'state_diff.dart';
+import 'ui_channels.dart';
 
 enum ChatViewMode { chat, terminal }
 enum InspectorTab { overview, dag, git, config, diff, todos, subagents, artifacts }
@@ -14,6 +16,7 @@ class HerdrAppController extends ChangeNotifier {
       : _liveTransport = liveTransport ?? HttpHerdrTransport(), _demoTransport = demoTransport ?? DemoHerdrTransport(), demoMode = initialDemoMode;
 
   final HerdrTransport _liveTransport, _demoTransport;
+  final UiChannels channels = UiChannels();
   bool demoMode, connecting = false, sending = false, verbose = true, doriReplyExternal = true;
   bool gitAllBranches = true, gitShowRemotes = true, loadingCommit = false;
   String? connectionError, activeAddress, doriThreadKey;
@@ -38,7 +41,8 @@ class HerdrAppController extends ChangeNotifier {
   List<String> workspaceFiles = const [];
   Timer? _pollTimer, _draftSaveTimer;
   StreamSubscription<Map<String, dynamic>>? _sseSub;
-  bool _disposed = false, _stateBusy = false, _chatBusy = false;
+  bool _disposed = false, _stateBusy = false, _chatBusy = false, _pollingEnabled = false, _appActive = true;
+  String _lastStateSig = '', _lastChatSig = '', _lastSideSig = '';
 
   void _emit() { if (!_disposed) notifyListeners(); }
 
@@ -61,52 +65,48 @@ class HerdrAppController extends ChangeNotifier {
   Future<void> init({bool enablePolling = true}) async {
     final saved = await loadSavedLocalState(demoMode);
     if (saved != null) {
-      profiles = saved.profiles;
-      activeProfile = saved.activeProfile;
-      demoMode = saved.demoMode;
-      themeMode = saved.themeMode;
-      verbose = saved.verbose;
-      _drafts..clear()..addAll(saved.drafts);
+      profiles = saved.profiles; activeProfile = saved.activeProfile; demoMode = saved.demoMode;
+      themeMode = saved.themeMode; verbose = saved.verbose; _drafts..clear()..addAll(saved.drafts);
     }
     await refreshAll();
-    if (enablePolling) {
-      _pollTimer?.cancel();
-      _pollTimer = Timer.periodic(const Duration(seconds: 3), (_) => refreshActiveChat());
-      _restartSse();
-    }
+    _pollingEnabled = enablePolling;
+    if (enablePolling && _appActive) _startLoops();
+  }
+
+  void _startLoops() {
+    _pollTimer?.cancel();
+    _pollTimer = Timer.periodic(const Duration(seconds: 3), (_) => refreshActiveChat());
+    _restartSse();
+  }
+
+  void setAppActive(bool active) {
+    if (_appActive == active || _disposed) return;
+    _appActive = active;
+    if (!active) { _pollTimer?.cancel(); _pollTimer = null; _sseSub?.cancel(); _sseSub = null; }
+    else if (_pollingEnabled) { _startLoops(); refreshAll(); }
   }
 
   void _restartSse() {
     _sseSub?.cancel();
-    if (!demoMode) {
+    if (!demoMode && _appActive && _pollingEnabled) {
       _sseSub = _transport.subscribeEvents(activeProfile).listen((evt) { if (evt['type'] == 'state') refreshStateOnly(); });
     }
   }
 
   Future<bool> connectGateway(GatewayProfile profile, {bool useDemo = false}) async {
-    connecting = true;
-    connectionError = null;
-    notifyListeners();
+    connecting = true; connectionError = null; _emit();
     try {
       if (!useDemo) {
         final authErr = await verifyGatewayAccess(_liveTransport, profile);
         if (authErr != null) { connectionError = authErr; return false; }
       }
-      demoMode = useDemo;
-      activeProfile = profile;
+      demoMode = useDemo; activeProfile = profile;
       final idx = profiles.indexWhere((p) => p.cleanBaseUrl == profile.cleanBaseUrl);
       profiles = idx >= 0 ? ([...profiles]..[idx] = profile) : [profile, ...profiles];
-      await _save();
-      _restartSse();
-      await refreshAll();
+      await _save(); _restartSse(); await refreshAll();
       return true;
-    } catch (err) {
-      connectionError = '$err';
-      return false;
-    } finally {
-      connecting = false;
-      notifyListeners();
-    }
+    } catch (err) { connectionError = '$err'; return false; }
+    finally { connecting = false; channels.bumpAll(); _emit(); }
   }
 
   Future<void> refreshAll() async { await refreshStateOnly(); await refreshActiveChat(); await refreshSidePanels(); }
@@ -121,7 +121,8 @@ class HerdrAppController extends ChangeNotifier {
       activeAddress = snap.resolveActiveAddress(activeAddress, activeSession);
       connectionError = null;
     } catch (err) { connectionError = '$err'; } finally { _stateBusy = false; }
-    _emit();
+    final sig = meshStateSignature(machines, terminals, doriInfo, activeAddress, connectionError);
+    if (sig != _lastStateSig) { _lastStateSig = sig; channels.onState(); _emit(); }
   }
 
   Future<void> refreshActiveChat({bool force = false}) async {
@@ -131,8 +132,12 @@ class HerdrAppController extends ChangeNotifier {
     try {
       final snap = await fetchChatFeedSnapshot(_transport, activeProfile, address: addr, fallbackProvider: activeSession?.provider ?? 'generic', previousDoriThreads: doriThreads);
       if (_disposed || activeAddress != addr) return;
+      final sig = '$addr|${chatFeedSignature(turns: snap.turns, rawScreen: snap.rawScreen, pendingPrompt: snap.pendingPrompt, doriThreads: snap.doriThreads, inspector: snap.inspector)}';
+      if (sig == _lastChatSig) return;
+      final threadsChanged = snap.doriThreads.length != doriThreads.length;
+      _lastChatSig = sig;
       turns = snap.turns; rawScreen = snap.rawScreen; pendingPrompt = snap.pendingPrompt; doriThreads = snap.doriThreads; inspector = snap.inspector;
-      _emit();
+      channels.onChat(threadsChanged: threadsChanged); _emit();
     } catch (_) {} finally { _chatBusy = false; }
   }
 
@@ -143,31 +148,35 @@ class HerdrAppController extends ChangeNotifier {
     try {
       final snap = await fetchSidePanelsSnapshot(_transport, activeProfile, addr, allBranches: gitAllBranches, showRemotes: gitShowRemotes);
       if (_disposed || activeAddress != addr) return;
+      final sig = '$addr|${sidePanelsSignature(gitState: snap.gitState, dagState: snap.dagState, diffFiles: snap.diffFiles, configFields: snap.configFields, slashCommands: snap.slashCommands, workspaceFiles: snap.workspaceFiles)}';
+      if (sig == _lastSideSig) return;
+      final compChanged = snap.slashCommands.length != slashCommands.length || snap.workspaceFiles.length != workspaceFiles.length;
+      _lastSideSig = sig;
       gitState = snap.gitState; dagState = snap.dagState; diffFiles = snap.diffFiles; configFields = snap.configFields; slashCommands = snap.slashCommands; workspaceFiles = snap.workspaceFiles;
-      _emit();
+      channels.onSide(composerChanged: compChanged); _emit();
     } catch (_) {}
   }
 
   Future<void> setGitGraphFilter({bool? allBranches, bool? showRemotes}) async {
     if (allBranches != null) gitAllBranches = allBranches;
     if (showRemotes != null) gitShowRemotes = showRemotes;
-    notifyListeners();
+    channels.bump(channels.inspector);
     await refreshSidePanels();
   }
 
   Future<void> inspectGitCommit(String sha) async {
     if (sha.isEmpty || sha == '*' || selectedCommitSha == sha) {
-      selectedCommitSha = ''; selectedCommitDetail = null; notifyListeners(); return;
+      selectedCommitSha = ''; selectedCommitDetail = null; channels.bump(channels.inspector); return;
     }
     final addr = activeSession?.address;
     if (addr == null) return;
-    selectedCommitSha = sha; loadingCommit = true; notifyListeners();
+    selectedCommitSha = sha; loadingCommit = true; channels.bump(channels.inspector);
     try {
       final detail = await fetchGitCommitDetail(_transport, activeProfile, address: addr, sha: sha);
       if (!_disposed && activeAddress == addr && selectedCommitSha == sha) selectedCommitDetail = detail;
     } catch (err) {
       if (!_disposed && activeAddress == addr && selectedCommitSha == sha) selectedCommitDetail = {'hash': sha, 'error': '$err'};
-    } finally { loadingCommit = false; _emit(); }
+    } finally { loadingCommit = false; channels.bump(channels.inspector); }
   }
 
   Future<void> invalidateDagRun(String runKey, {String target = 'failed'}) async {
@@ -180,11 +189,12 @@ class HerdrAppController extends ChangeNotifier {
   Future<void> selectSession(String address, {ChatViewMode? forceMode}) async {
     activeAddress = address; selectedCommitSha = ''; selectedCommitDetail = null;
     if (forceMode != null) _viewOverrides[address] = forceMode;
-    _emit();
+    channels.bumpAll(); _emit();
     await Future.wait([refreshActiveChat(force: true), refreshSidePanels()]);
   }
 
-  void setViewMode(ChatViewMode mode) { if (activeAddress != null) { _viewOverrides[activeAddress!] = mode; notifyListeners(); } }
+  void setViewMode(ChatViewMode mode) { if (activeAddress != null) { _viewOverrides[activeAddress!] = mode; channels.onViewMode(); } }
+  void setInspectorTab(InspectorTab tab) { if (inspectorTab != tab) { inspectorTab = tab; channels.bump(channels.inspector); } }
 
   Future<void> stepRootAgent(int delta) async {
     final list = navigableRootAgents;
@@ -198,25 +208,21 @@ class HerdrAppController extends ChangeNotifier {
     _drafts[activeAddress!] = text;
     _draftSaveTimer?.cancel();
     _draftSaveTimer = Timer(const Duration(milliseconds: 400), () { if (!_disposed) _save(); });
-    _emit();
+    channels.bump(channels.composer);
   }
   void quoteIntoComposer(String snippet) => updateDraft(currentDraft.trim().isEmpty ? '$snippet ' : '${currentDraft.trim()}\n$snippet ');
 
   Future<bool> sendMessage([String? explicitText]) async {
     final addr = activeAddress, text = (explicitText ?? currentDraft).trim();
     if (addr == null || text.isEmpty || sending) return false;
-    sending = true;
-    notifyListeners();
+    sending = true; channels.bump(channels.composer);
     try {
       final th = (addr.startsWith('dori://') && doriThreadKey != null) ? doriThreads.where((t) => t.key == doriThreadKey).firstOrNull : null;
       await dispatchChatMessage(_transport, activeProfile, address: addr, text: text, threadTarget: th, replyExternal: doriReplyExternal);
       if (explicitText == null) { _drafts.remove(addr); await _save(); }
       await refreshActiveChat();
       return true;
-    } finally {
-      sending = false;
-      notifyListeners();
-    }
+    } finally { sending = false; channels.bump(channels.composer); }
   }
 
   Future<void> sendKeys(List<String> keys) async {
@@ -235,10 +241,10 @@ class HerdrAppController extends ChangeNotifier {
   Future<void> loadArtifact(String title, String path) async {
     selectedArtifactTitle = title; selectedArtifactPath = path; selectedArtifactContent = '불러오는 중...';
     inspectorTab = InspectorTab.artifacts;
-    notifyListeners();
+    channels.bump(channels.inspector);
     try { selectedArtifactContent = await fetchArtifactContent(_transport, activeProfile, path: path, machine: activeSession?.machine); }
     catch (err) { selectedArtifactContent = '오류: $err'; }
-    notifyListeners();
+    channels.bump(channels.inspector);
   }
 
   Future<void> launchSession({String? machine, String cwd = '', List<String>? argv}) async {
@@ -249,21 +255,21 @@ class HerdrAppController extends ChangeNotifier {
   void setThemeMode(ThemeMode mode) {
     themeMode = mode; _save();
     _transport.postJson(activeProfile, '/api/prefs', {'theme': mode == ThemeMode.dark ? 'dark' : (mode == ThemeMode.light ? 'light' : 'system')}).ignore();
-    notifyListeners();
+    channels.onTheme();
   }
 
   void toggleVerbose() {
     verbose = !verbose; _save();
     _transport.postJson(activeProfile, '/api/prefs', {'verbose': verbose}).ignore();
-    notifyListeners();
+    channels.onViewMode();
   }
 
   void setDoriThreadIsolation(String? threadKey, {bool? replyExternal}) {
     doriThreadKey = threadKey; doriSourceFilter = threadKey == null ? 'direct' : 'thread';
     if (replyExternal != null) doriReplyExternal = replyExternal;
-    notifyListeners();
+    channels.onDoriThread();
   }
 
   @override
-  void dispose() { _disposed = true; _pollTimer?.cancel(); _draftSaveTimer?.cancel(); _sseSub?.cancel(); super.dispose(); }
+  void dispose() { _disposed = true; _pollTimer?.cancel(); _draftSaveTimer?.cancel(); _sseSub?.cancel(); _liveTransport.close(); channels.dispose(); super.dispose(); }
 }

@@ -10,11 +10,18 @@ abstract class HerdrTransport {
   Future<Map<String, dynamic>> postJson(GatewayProfile profile, String path, Map<String, dynamic> body);
   Stream<Map<String, dynamic>> subscribeEvents(GatewayProfile profile);
   String resolveImageUrl(GatewayProfile profile, String filePath, String? machine);
+  void close() {}
 }
 
 class HttpHerdrTransport implements HerdrTransport {
   HttpHerdrTransport({Duration timeout = const Duration(seconds: 15)}) : _timeout = timeout;
   final Duration _timeout;
+  HttpClient? _sharedClient;
+
+  HttpClient get _client => _sharedClient ??= (HttpClient()
+    ..connectionTimeout = _timeout
+    ..idleTimeout = const Duration(seconds: 30)
+    ..maxConnectionsPerHost = 6);
 
   Uri _buildUri(GatewayProfile profile, String pathWithQuery) =>
       Uri.parse('${profile.cleanBaseUrl}$pathWithQuery');
@@ -28,39 +35,35 @@ class HttpHerdrTransport implements HerdrTransport {
 
   @override
   Future<Map<String, dynamic>> getJson(GatewayProfile profile, String pathWithQuery) async {
-    final client = HttpClient()..connectionTimeout = _timeout;
-    try {
-      final req = await client.getUrl(_buildUri(profile, pathWithQuery)).timeout(_timeout);
-      _applyHeaders(req, profile);
-      final res = await req.close().timeout(_timeout);
-      final raw = await utf8.decoder.bind(res).join();
-      if (res.statusCode < 200 || res.statusCode >= 300) {
-        throw HttpException('HTTP ${res.statusCode}: $raw');
-      }
-      final decoded = jsonDecode(raw);
-      return decoded is Map<String, dynamic> ? decoded : <String, dynamic>{'data': decoded};
-    } finally {
-      client.close(force: false);
+    final req = await _client.getUrl(_buildUri(profile, pathWithQuery)).timeout(_timeout);
+    _applyHeaders(req, profile);
+    final res = await req.close().timeout(_timeout);
+    final raw = await utf8.decoder.bind(res).join();
+    if (res.statusCode < 200 || res.statusCode >= 300) {
+      throw HttpException('HTTP ${res.statusCode}: $raw');
     }
+    final decoded = jsonDecode(raw);
+    return decoded is Map<String, dynamic> ? decoded : <String, dynamic>{'data': decoded};
   }
 
   @override
   Future<Map<String, dynamic>> postJson(GatewayProfile profile, String path, Map<String, dynamic> body) async {
-    final client = HttpClient()..connectionTimeout = _timeout;
-    try {
-      final req = await client.postUrl(_buildUri(profile, path)).timeout(_timeout);
-      _applyHeaders(req, profile, jsonBody: true);
-      req.add(utf8.encode(jsonEncode(body)));
-      final res = await req.close().timeout(_timeout);
-      final raw = await utf8.decoder.bind(res).join();
-      if (res.statusCode < 200 || res.statusCode >= 300) {
-        throw HttpException('HTTP ${res.statusCode}: $raw');
-      }
-      final decoded = jsonDecode(raw);
-      return decoded is Map<String, dynamic> ? decoded : <String, dynamic>{'ok': true};
-    } finally {
-      client.close(force: false);
+    final req = await _client.postUrl(_buildUri(profile, path)).timeout(_timeout);
+    _applyHeaders(req, profile, jsonBody: true);
+    req.add(utf8.encode(jsonEncode(body)));
+    final res = await req.close().timeout(_timeout);
+    final raw = await utf8.decoder.bind(res).join();
+    if (res.statusCode < 200 || res.statusCode >= 300) {
+      throw HttpException('HTTP ${res.statusCode}: $raw');
     }
+    final decoded = jsonDecode(raw);
+    return decoded is Map<String, dynamic> ? decoded : <String, dynamic>{'ok': true};
+  }
+
+  @override
+  void close() {
+    _sharedClient?.close(force: false);
+    _sharedClient = null;
   }
 
   @override

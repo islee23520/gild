@@ -18,21 +18,31 @@ class _ChatFeedViewState extends State<ChatFeedView> {
   final Set<int> _expandedWork = {};
   bool _stickToBottom = true;
   int _lastTurnCount = 0;
+  String? _lastAddress;
 
   @override
   void initState() {
     super.initState();
+    _lastAddress = widget.controller.activeAddress;
     _scroll.addListener(_onScroll);
-    widget.controller.addListener(_onDataChanged);
+    widget.controller.channels.feed.addListener(_onDataChanged);
   }
 
   void _onScroll() {
-    if (!_scroll.hasClients) return;
+    if (!mounted || !_scroll.hasClients) return;
     final nearBottom = (_scroll.position.maxScrollExtent - _scroll.offset) <= 48;
     if (nearBottom != _stickToBottom) setState(() => _stickToBottom = nearBottom);
   }
 
   void _onDataChanged() {
+    if (!mounted) return;
+    final addr = widget.controller.activeAddress;
+    if (addr != _lastAddress) {
+      _lastAddress = addr;
+      _expandedWork.clear();
+      _stickToBottom = true;
+      _lastTurnCount = -1;
+    }
     final count = widget.controller.turns.length;
     if (count != _lastTurnCount) {
       _lastTurnCount = count;
@@ -41,14 +51,14 @@ class _ChatFeedViewState extends State<ChatFeedView> {
   }
 
   void _jumpBottom() {
-    if (!_scroll.hasClients) return;
+    if (!mounted || !_scroll.hasClients) return;
     _scroll.animateTo(_scroll.position.maxScrollExtent, duration: const Duration(milliseconds: 180), curve: Curves.easeOut);
     setState(() => _stickToBottom = true);
   }
 
   @override
   void dispose() {
-    widget.controller.removeListener(_onDataChanged);
+    widget.controller.channels.feed.removeListener(_onDataChanged);
     _scroll.dispose();
     super.dispose();
   }
@@ -113,18 +123,37 @@ class _ChatFeedViewState extends State<ChatFeedView> {
         children: [
           Row(
             children: [
-              Text(
-                turn.external ? '${turn.channelName} · @${turn.sender}' : (isUser ? 'You' : (c.activeSession?.name ?? 'Agent')),
-                style: TextStyle(color: turn.external ? p.purple : (isUser ? p.accent : p.fg), fontWeight: FontWeight.w700, fontSize: 12),
+              Expanded(
+                child: Row(
+                  children: [
+                    Flexible(
+                      child: Text(
+                        turn.external ? '${turn.channelName} · @${turn.sender}' : (isUser ? 'You' : (c.activeSession?.name ?? 'Agent')),
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(color: turn.external ? p.purple : (isUser ? p.accent : p.fg), fontWeight: FontWeight.w700, fontSize: 12),
+                      ),
+                    ),
+                    if (turn.model.isNotEmpty) ...[
+                      const SizedBox(width: 6),
+                      Flexible(
+                        child: Text(turn.model, maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(color: p.dim, fontSize: 11)),
+                      ),
+                    ],
+                    if (turn.threadTime.isNotEmpty) ...[
+                      const SizedBox(width: 6),
+                      Text('${turn.threadTime} 스레드', style: TextStyle(color: p.muted, fontSize: 11)),
+                    ],
+                  ],
+                ),
               ),
-              if (turn.model.isNotEmpty) ...[const SizedBox(width: 6), Text(turn.model, style: TextStyle(color: p.dim, fontSize: 11))],
-              if (turn.threadTime.isNotEmpty) ...[const SizedBox(width: 6), Text('${turn.threadTime} 스레드', style: TextStyle(color: p.muted, fontSize: 11))],
-              const Spacer(),
-              if (turn.external && turn.threadKey.isNotEmpty && c.doriThreadKey != turn.threadKey)
+              if (turn.external && turn.threadKey.isNotEmpty && c.doriThreadKey != turn.threadKey) ...[
+                const SizedBox(width: 8),
                 InkWell(
                   onTap: () => c.setDoriThreadIsolation(turn.threadKey, replyExternal: true),
                   child: Text('스레드 열기 →', style: TextStyle(color: p.accent, fontSize: 11, fontWeight: FontWeight.w600)),
                 ),
+              ],
             ],
           ),
           if (turn.threadRootText.isNotEmpty && turn.external) ...[
