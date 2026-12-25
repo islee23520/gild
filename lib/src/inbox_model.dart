@@ -1,0 +1,77 @@
+import 'models.dart';
+
+class PriorityThreadGroups {
+  const PriorityThreadGroups({
+    required this.needsYou,
+    required this.working,
+    required this.recent,
+  });
+
+  final List<TerminalSession> needsYou;
+  final List<TerminalSession> working;
+  final List<TerminalSession> recent;
+
+  int get total => needsYou.length + working.length + recent.length;
+}
+
+/// Splits an 8-char GitHub Device Flow user code (e.g. "ABCD-5678") into two
+/// scannable 4-char tiles for thumb-zone OTP display.
+(String, String) splitDeviceCodeTiles(String rawCode) {
+  final clean = rawCode.trim().toUpperCase();
+  if (clean.contains('-')) {
+    final parts = clean.split('-').where((p) => p.isNotEmpty).toList();
+    if (parts.length >= 2) return (parts[0], parts.sublist(1).join('-'));
+  }
+  if (clean.length >= 6) {
+    final mid = clean.length ~/ 2;
+    return (clean.substring(0, mid), clean.substring(mid));
+  }
+  return (clean, '');
+}
+
+/// Short 2-3 character monogram for the Pad Machine/Orb rail.
+String machineMonogram(MachineInfo m) {
+  final raw = (m.name ?? m.hostName ?? m.label).trim();
+  if (raw.isEmpty) return 'LOC';
+  final cleaned = raw.replaceAll(RegExp(r'[^A-Za-z0-9]'), '').toUpperCase();
+  if (cleaned.length <= 3) return cleaned.isEmpty ? 'LOC' : cleaned;
+  if (raw.toLowerCase().contains('mac')) return 'MAC';
+  if (raw.toLowerCase().contains('win')) return 'WIN';
+  if (raw.toLowerCase().contains('omarchy') || raw.toLowerCase().contains('linux')) return 'LIN';
+  return cleaned.substring(0, 3);
+}
+
+bool _matchesMachine(TerminalSession s, String? machineFilter) {
+  if (machineFilter == null || machineFilter.isEmpty) return true;
+  if (machineFilter == '__local__') return s.machine == null || s.machine!.isEmpty;
+  return s.machine == machineFilter;
+}
+
+/// Groups root sessions into Amp-style priority buckets:
+/// Needs You (blocked) -> Working -> Direct & Recent.
+PriorityThreadGroups groupPriorityThreads({
+  required List<TerminalSession> rootSessions,
+  required DoriInfo? doriInfo,
+  String? machineFilter,
+}) {
+  final needsYou = <TerminalSession>[];
+  final working = <TerminalSession>[];
+  final recent = <TerminalSession>[];
+
+  if (doriInfo != null && (machineFilter == null || machineFilter.isEmpty || machineFilter == '__local__')) {
+    recent.add(doriInfo.toSession());
+  }
+
+  for (final s in rootSessions) {
+    if (s.isSubAgent || !_matchesMachine(s, machineFilter)) continue;
+    if (s.status == 'blocked') {
+      needsYou.add(s);
+    } else if (s.status == 'working') {
+      working.add(s);
+    } else {
+      recent.add(s);
+    }
+  }
+
+  return PriorityThreadGroups(needsYou: needsYou, working: working, recent: recent);
+}

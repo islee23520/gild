@@ -3,8 +3,10 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import '../app_controller.dart';
 import '../github_auth_client.dart';
+import '../inbox_model.dart';
 import '../models.dart';
 import '../theme.dart';
+export 'auth_devices_sheet.dart';
 
 Future<bool> showGithubAuthSheet(
   BuildContext context,
@@ -16,7 +18,7 @@ Future<bool> showGithubAuthSheet(
     context: context,
     isScrollControlled: true,
     backgroundColor: HerdrPalette.of(context).chrome,
-    shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(18))),
+    shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(24))),
     builder: (_) => _GithubAuthSheet(
       controller: controller,
       profile: profile,
@@ -74,7 +76,7 @@ class _GithubAuthSheetState extends State<_GithubAuthSheet> {
       setState(() {
         _loading = false;
         _needsSetup = res['code'] == 'github_not_configured';
-        _error = '${res['error'] ?? 'GitHub Device Flow를 시작할 수 없습니다.'}';
+        _error = '${res['error'] ?? 'GitHub 기기 인증을 시작할 수 없습니다.'}';
       });
     }
   }
@@ -115,141 +117,134 @@ class _GithubAuthSheetState extends State<_GithubAuthSheet> {
     if (copyText != null && copyText.isNotEmpty) {
       try { await Clipboard.setData(ClipboardData(text: copyText)).timeout(const Duration(seconds: 2)); } catch (_) {}
     }
+    HapticFeedback.lightImpact();
     final opened = await widget.client.openExternalUrl(url);
     if (!mounted) return;
     ScaffoldMessenger.of(context).showSnackBar(SnackBar(
-      content: Text(opened ? '코드 복사 완료! 브라우저에서 코드를 붙여넣고 승인하세요.' : '코드 복사 완료 ($copyText) — 브라우저에서 $url 을 열어주세요.'),
+      content: Text(opened ? '코드 복사 완료! 브라우저에서 붙여넣고 승인하면 자동 연결됩니다.' : '코드 복사 완료 ($copyText) — $url 에서 승인하세요.'),
       duration: const Duration(seconds: 3),
     ));
   }
+
+  Widget _otpTile(HerdrPalette p, String chunk) => Expanded(
+        child: Container(
+          padding: const EdgeInsets.symmetric(vertical: 14, horizontal: 10),
+          decoration: BoxDecoration(
+            color: p.bg,
+            borderRadius: BorderRadius.circular(14),
+            border: Border.all(color: p.border),
+          ),
+          alignment: Alignment.center,
+          child: Text(chunk, style: TextStyle(color: p.fg, fontSize: 26, fontWeight: FontWeight.w800, letterSpacing: 4, fontFamily: 'monospace')),
+        ),
+      );
 
   @override
   Widget build(BuildContext context) {
     final p = HerdrPalette.of(context);
     final setupUrl = '${widget.profile.cleanBaseUrl}/setup/github-app';
-    return Padding(
-      padding: EdgeInsets.fromLTRB(16, 16, 16, MediaQuery.of(context).viewInsets.bottom + 24),
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Row(
-            children: [
-              Icon(Icons.verified_user_outlined, color: p.green, size: 20),
-              const SizedBox(width: 8),
-              Expanded(child: Text('GitHub App 로그인 (Ovis 방식)', style: TextStyle(color: p.fg, fontSize: 16, fontWeight: FontWeight.w700))),
-              IconButton(onPressed: () => Navigator.of(context).pop(false), icon: Icon(Icons.close, color: p.muted, size: 20)),
-            ],
-          ),
-          Text(widget.profile.cleanBaseUrl, style: TextStyle(color: p.muted, fontSize: 12, fontFamily: 'monospace')),
-          const SizedBox(height: 14),
-          if (_loading)
-            const Center(child: Padding(padding: EdgeInsets.all(20), child: CircularProgressIndicator()))
-          else if (_userCode != null) ...[
-            Container(
-              width: double.infinity,
-              padding: const EdgeInsets.symmetric(vertical: 16, horizontal: 14),
-              decoration: BoxDecoration(color: p.raised, borderRadius: BorderRadius.circular(12), border: Border.all(color: p.border)),
-              child: Column(
-                children: [
-                  Text('GitHub 기기 인증 코드', style: TextStyle(color: p.muted, fontSize: 12)),
-                  const SizedBox(height: 6),
-                  SelectableText(_userCode!, key: const Key('github-user-code'), style: TextStyle(color: p.accent, fontSize: 28, fontWeight: FontWeight.w800, letterSpacing: 3, fontFamily: 'monospace')),
-                  const SizedBox(height: 6),
-                  Text('$_verificationUri 에서 승인 대기 중 ($_intervalSec초 간격)', style: TextStyle(color: p.muted, fontSize: 11.5)),
-                ],
-              ),
+    final tiles = _userCode != null ? splitDeviceCodeTiles(_userCode!) : ('', '');
+
+    return SafeArea(
+      top: false,
+      child: Padding(
+        padding: EdgeInsets.fromLTRB(18, 10, 18, MediaQuery.of(context).viewInsets.bottom + 20),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Center(
+              child: Container(width: 38, height: 4, margin: const EdgeInsets.only(bottom: 14), decoration: BoxDecoration(color: p.border, borderRadius: BorderRadius.circular(99))),
             ),
-            const SizedBox(height: 12),
-            SizedBox(
-              width: double.infinity,
-              child: FilledButton.icon(
-                key: const Key('github-open-browser-btn'),
-                onPressed: () => _copyAndOpen(_verificationUri, copyText: _userCode),
-                icon: const Icon(Icons.open_in_new_rounded, size: 18),
-                label: const Text('코드 복사 & GitHub 열기'),
-              ),
-            ),
-            const SizedBox(height: 8),
             Row(
               children: [
-                OutlinedButton(onPressed: () => _copyAndOpen(_verificationUri, copyText: _userCode), child: const Text('코드 복사')),
-                const Spacer(),
-                TextButton.icon(onPressed: _pollOnce, icon: const Icon(Icons.refresh_rounded, size: 16), label: const Text('지금 확인')),
+                Container(
+                  width: 28,
+                  height: 28,
+                  decoration: BoxDecoration(color: p.accent, borderRadius: BorderRadius.circular(8)),
+                  alignment: Alignment.center,
+                  child: const Icon(Icons.verified_user_outlined, color: Colors.white, size: 16),
+                ),
+                const SizedBox(width: 10),
+                Expanded(child: Text('GitHub 계정으로 계속', style: TextStyle(color: p.fg, fontSize: 17, fontWeight: FontWeight.w800))),
+                if (_userCode != null)
+                  Container(
+                    padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+                    decoration: BoxDecoration(color: p.green.withValues(alpha: 0.14), borderRadius: BorderRadius.circular(999)),
+                    child: Text('자동 확인 중', style: TextStyle(color: p.green, fontSize: 11, fontWeight: FontWeight.w700)),
+                  ),
+                IconButton(onPressed: () => Navigator.of(context).pop(false), icon: Icon(Icons.close, color: p.muted, size: 20)),
               ],
             ),
-          ] else ...[
-            Container(
-              width: double.infinity,
-              padding: const EdgeInsets.all(12),
-              decoration: BoxDecoration(color: p.red.withValues(alpha: 0.12), borderRadius: BorderRadius.circular(10), border: Border.all(color: p.red.withValues(alpha: 0.4))),
-              child: Text(_error ?? '오류가 발생했습니다.', style: TextStyle(color: p.fg, fontSize: 12.5)),
-            ),
-            const SizedBox(height: 12),
-            if (_needsSetup)
-              SizedBox(
-                width: double.infinity,
-                child: FilledButton.icon(
-                  key: const Key('github-open-setup-btn'),
-                  onPressed: () => _copyAndOpen(setupUrl),
-                  icon: const Icon(Icons.settings_rounded, size: 18),
-                  label: const Text('릴레이 허브 GitHub App 1클릭 설정 열기'),
+            Text(widget.profile.cleanBaseUrl, style: TextStyle(color: p.muted, fontSize: 12, fontFamily: 'monospace')),
+            const SizedBox(height: 16),
+            if (_loading)
+              const Center(child: Padding(padding: EdgeInsets.all(24), child: CircularProgressIndicator()))
+            else if (_userCode != null) ...[
+              Row(
+                key: const Key('github-otp-tiles'),
+                children: [
+                  _otpTile(p, tiles.$1),
+                  if (tiles.$2.isNotEmpty) ...[const SizedBox(width: 10), _otpTile(p, tiles.$2)],
+                ],
+              ),
+              const SizedBox(height: 8),
+              Center(
+                child: SelectableText(
+                  _userCode!,
+                  key: const Key('github-user-code'),
+                  style: TextStyle(color: p.muted, fontSize: 12.5, fontFamily: 'monospace', letterSpacing: 1.5),
                 ),
               ),
-            const SizedBox(height: 8),
-            Align(alignment: Alignment.centerRight, child: OutlinedButton(onPressed: _startFlow, child: const Text('다시 시도'))),
+              const SizedBox(height: 14),
+              SizedBox(
+                width: double.infinity,
+                height: 50,
+                child: FilledButton.icon(
+                  key: const Key('github-open-browser-btn'),
+                  style: FilledButton.styleFrom(
+                    backgroundColor: p.accent,
+                    foregroundColor: Colors.white,
+                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+                  ),
+                  onPressed: () => _copyAndOpen(_verificationUri, copyText: _userCode),
+                  icon: const Icon(Icons.open_in_new_rounded, size: 18),
+                  label: const Text('코드 복사하고 GitHub 승인', style: TextStyle(fontSize: 14.5, fontWeight: FontWeight.w700)),
+                ),
+              ),
+              const SizedBox(height: 10),
+              Row(
+                children: [
+                  Text('$_verificationUri · $_intervalSec초 간격', style: TextStyle(color: p.dim, fontSize: 11.5)),
+                  const Spacer(),
+                  TextButton.icon(onPressed: _pollOnce, icon: const Icon(Icons.refresh_rounded, size: 16), label: const Text('지금 확인')),
+                ],
+              ),
+            ] else ...[
+              Container(
+                width: double.infinity,
+                padding: const EdgeInsets.all(14),
+                decoration: BoxDecoration(color: p.red.withValues(alpha: 0.12), borderRadius: BorderRadius.circular(12), border: Border.all(color: p.red.withValues(alpha: 0.4))),
+                child: Text(_error ?? '오류가 발생했습니다.', style: TextStyle(color: p.fg, fontSize: 13)),
+              ),
+              const SizedBox(height: 12),
+              if (_needsSetup)
+                SizedBox(
+                  width: double.infinity,
+                  height: 48,
+                  child: FilledButton.icon(
+                    key: const Key('github-open-setup-btn'),
+                    onPressed: () => _copyAndOpen(setupUrl),
+                    icon: const Icon(Icons.settings_rounded, size: 18),
+                    label: const Text('릴레이 허브 GitHub App 1클릭 설정 열기'),
+                  ),
+                ),
+              const SizedBox(height: 8),
+              Align(alignment: Alignment.centerRight, child: OutlinedButton(onPressed: _startFlow, child: const Text('다시 시도'))),
+            ],
           ],
-        ],
+        ),
       ),
     );
   }
-}
-
-Future<void> showAuthDevicesSheet(BuildContext context, HerdrAppController controller, {GithubAuthClient? client}) async {
-  final auth = client ?? GithubAuthClient(controller.liveTransport);
-  List<Map<String, dynamic>> devices = const [];
-  String? err;
-  try {
-    devices = await auth.listDevices(controller.activeProfile);
-  } catch (e) {
-    err = '$e';
-  }
-  if (!context.mounted) return;
-  await showModalBottomSheet<void>(
-    context: context,
-    backgroundColor: HerdrPalette.of(context).chrome,
-    shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(18))),
-    builder: (ctx) {
-      final p = HerdrPalette.of(ctx);
-      return StatefulBuilder(
-        builder: (ctx, setModalState) => Padding(
-          padding: const EdgeInsets.fromLTRB(16, 16, 16, 24),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Text('인증된 모바일 기기 관리', style: TextStyle(color: p.fg, fontSize: 16, fontWeight: FontWeight.w700)),
-              const SizedBox(height: 10),
-              if (err != null) Text(err, style: TextStyle(color: p.red, fontSize: 12))
-              else if (devices.isEmpty) Text('등록된 기기가 없습니다.', style: TextStyle(color: p.muted, fontSize: 13))
-              else
-                ...devices.map((d) => ListTile(
-                  dense: true,
-                  contentPadding: EdgeInsets.zero,
-                  title: Text('${d['deviceName'] ?? 'Device'}${d['current'] == true ? ' (현재 기기)' : ''}', style: TextStyle(color: p.fg, fontSize: 13.5, fontWeight: FontWeight.w600)),
-                  subtitle: Text('@${d['login'] ?? ''} · ${d['id'] ?? ''}', style: TextStyle(color: p.muted, fontSize: 11.5)),
-                  trailing: TextButton(
-                    onPressed: () async {
-                      final ok = await auth.revokeDevice(controller.activeProfile, '${d['id'] ?? ''}');
-                      if (ok) setModalState(() => devices = devices.where((x) => x['id'] != d['id']).toList());
-                    },
-                    child: Text('해제', style: TextStyle(color: p.red)),
-                  ),
-                )),
-            ],
-          ),
-        ),
-      );
-    },
-  );
 }
