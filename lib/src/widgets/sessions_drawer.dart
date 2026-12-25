@@ -159,8 +159,8 @@ class _SessionsDrawerState extends State<SessionsDrawer> {
                         ]),
                       ),
                       for (final s in pg.sessions) ...[
-                        _sessionTile(p, c, s, () => pick(s.address), localLabel: localLabel, onArchive: () => c.toggleArchiveSession(s)),
-                        for (final sub in s.children) Padding(padding: const EdgeInsets.only(left: 18), child: _sessionTile(p, c, sub, () => pick(sub.address), isChild: true, localLabel: localLabel)),
+                        _sessionTile(p, c, s, () => pick(s.address), localLabel: localLabel, onArchive: () => c.toggleArchiveSession(s), onClose: () => c.closeSession(s.address, mode: 'tab')),
+                        for (final sub in s.children) Padding(padding: const EdgeInsets.only(left: 18), child: _sessionTile(p, c, sub, () => pick(sub.address), isChild: true, localLabel: localLabel, onClose: () => c.closeSession(sub.address, mode: 'kill'))),
                       ],
                     ],
                 ] else
@@ -170,8 +170,8 @@ class _SessionsDrawerState extends State<SessionsDrawer> {
                       Padding(padding: const EdgeInsets.only(left: 8, bottom: 8), child: Text('활성 세션 없음', style: TextStyle(color: p.dim, fontSize: 11.5)))
                     else
                       for (final s in entry.value) ...[
-                        _sessionTile(p, c, s, () => pick(s.address), localLabel: localLabel, onArchive: () => c.toggleArchiveSession(s)),
-                        for (final sub in s.children) Padding(padding: const EdgeInsets.only(left: 18), child: _sessionTile(p, c, sub, () => pick(sub.address), isChild: true, localLabel: localLabel)),
+                        _sessionTile(p, c, s, () => pick(s.address), localLabel: localLabel, onArchive: () => c.toggleArchiveSession(s), onClose: () => c.closeSession(s.address, mode: 'tab')),
+                        for (final sub in s.children) Padding(padding: const EdgeInsets.only(left: 18), child: _sessionTile(p, c, sub, () => pick(sub.address), isChild: true, localLabel: localLabel, onClose: () => c.closeSession(sub.address, mode: 'kill'))),
                       ],
                     const SizedBox(height: 6),
                   ],
@@ -217,6 +217,6 @@ class _SessionsDrawerState extends State<SessionsDrawer> {
         child: Text(title, style: TextStyle(color: color ?? p.dim, fontSize: 10.5, fontWeight: FontWeight.w800, letterSpacing: 0.5)),
       );
 
-  Widget _sessionTile(HerdrPalette p, HerdrAppController c, TerminalSession s, VoidCallback onTap, {bool isChild = false, bool showMachineChip = false, String localLabel = kLocalMachineLabel, VoidCallback? onArchive}) =>
-      buildDrawerSessionTile(p: p, c: c, s: s, onTap: onTap, isChild: isChild, showMachineChip: showMachineChip, localLabel: localLabel, onArchive: onArchive);
+  Widget _sessionTile(HerdrPalette p, HerdrAppController c, TerminalSession s, VoidCallback onTap, {bool isChild = false, bool showMachineChip = false, String localLabel = kLocalMachineLabel, VoidCallback? onArchive, VoidCallback? onClose}) =>
+      buildDrawerSessionTile(p: p, c: c, s: s, onTap: onTap, isChild: isChild, showMachineChip: showMachineChip, localLabel: localLabel, onArchive: onArchive, onClose: onClose);
 }

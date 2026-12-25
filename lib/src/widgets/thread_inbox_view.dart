@@ -6,6 +6,7 @@ import '../theme.dart';
 import '../ui_regions.dart';
 import 'inline_github_card.dart';
 import 'main_agent_icon_badge.dart';
+import 'session_actions_sheet.dart';
 
 /// Amp-inspired priority Thread Inbox (Needs You -> Working -> Direct & Recent).
 /// Used as the full-screen Inbox tab on Phone and the 280px split pane on Pad.
@@ -34,6 +35,7 @@ class ThreadInboxView extends StatelessWidget {
       rootSessions: c.rootSessions,
       doriInfo: c.doriInfo,
       machineFilter: machineFilter,
+      archivedKeys: c.sidebarState.archivedKeys,
     );
 
     return Container(
@@ -168,6 +170,7 @@ class ThreadInboxView extends StatelessWidget {
             controller.selectSession(s.address);
             onSelectThread?.call(s);
           },
+          onLongPress: s.isDori ? null : () => showSessionActionsSheet(context, controller, s),
           child: Container(
             constraints: const BoxConstraints(minHeight: 58),
             padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
@@ -200,6 +203,14 @@ class ThreadInboxView extends StatelessWidget {
                   )
                 else
                   Text(bareAddress(s.address), style: TextStyle(color: p.dim, fontSize: 11, fontFamily: 'monospace')),
+                if (!s.isDori) ...[
+                  const SizedBox(width: 4),
+                  ConfirmCloseButton(
+                    key: ValueKey('inbox-close-${s.address}'),
+                    onConfirm: () => controller.closeSession(s.address, mode: 'tab'),
+                    tooltip: '탭 닫기 (2회 탭 확인)',
+                  ),
+                ],
               ],
             ),
           ),

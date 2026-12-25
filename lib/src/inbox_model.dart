@@ -1,4 +1,5 @@
 import 'models.dart';
+import 'sidebar_state.dart';
 
 class PriorityThreadGroups {
   const PriorityThreadGroups({
@@ -55,6 +56,7 @@ PriorityThreadGroups groupPriorityThreads({
   required List<TerminalSession> rootSessions,
   required DoriInfo? doriInfo,
   String? machineFilter,
+  Set<String> archivedKeys = const {},
 }) {
   final pinned = <TerminalSession>[];
   final needsYou = <TerminalSession>[];
@@ -67,6 +69,7 @@ PriorityThreadGroups groupPriorityThreads({
 
   for (final s in rootSessions) {
     if (s.isSubAgent || s.isDoriInternal || !_matchesMachine(s, machineFilter)) continue;
+    if (isSessionArchived(s, archivedKeys)) continue;
     if (s.status == 'blocked') {
       needsYou.add(s);
     } else if (s.isPinned) {

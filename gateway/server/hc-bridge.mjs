@@ -4,6 +4,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import zlib from 'node:zlib';
+import { closeHerdrSession } from './artifact-review.mjs';
 import { createDesktopSync } from './desktop-sync.mjs';
 import { createDoriHelper } from './dori-bridge.mjs';
 import { createFileIoHelper } from './file-io.mjs';
@@ -172,6 +173,10 @@ export const createHcBridge = (execFn = defaultExec) => {
 
   const sendText = (address, text, force = true) => execFn(HC_BIN, force ? ['send', '--force', address, text] : ['send', address, text]);
   const sendKeys = (address, keys) => execFn(HC_BIN, ['keys', address, ...keys]);
+  const closeSession = async ({ address, mode = 'tab' }) => {
+    cache.invalidatePrefix('terminals');
+    return closeHerdrSession({ address, mode, execFn, hcBin: HC_BIN, splitAddress });
+  };
 
   const launchAgent = ({ machine, cwd, argv }) => {
     const cmd = Array.isArray(argv) && argv.length > 0 ? argv : [process.platform === 'win32' ? 'pwsh' : 'bash'];
@@ -249,7 +254,7 @@ export const createHcBridge = (execFn = defaultExec) => {
   return {
     listMachines, listTerminals, getDori, fetchDoriFeed: dori.fetchDoriFeed, sendDori: dori.sendDori,
     collectDesktopSnapshots: desktopSync.collectDesktopSnapshots, pushPrefsToDesktop: desktopSync.pushPrefsToDesktop,
-    readScreen, sendText, sendKeys, launchAgent, probeNative, probeSlash,
+    readScreen, sendText, sendKeys, closeSession, launchAgent, probeNative, probeSlash,
     probeGit, probeGitCommit, probeDags, invalidateDag, probeDiff, probeFiles, readConfig, writeConfig,
     ...fileIo,
   };

@@ -84,3 +84,67 @@ export const handleSidebarArchive = async ({ body, bridge, loadPrefs, savePrefs 
   if (bridge.pushPrefsToDesktop) bridge.pushPrefsToDesktop(await bridge.listMachines(), { sidebarState: nextSidebar }).catch(() => {});
   return { status: 200, payload: { ok: true, sidebarState: nextSidebar } };
 };
+
+export const findHerdrTabForAddress = (lsJson, address) => {
+  const addr = String(address || '').trim();
+  const slash = addr.indexOf('/');
+  const mach = slash >= 0 ? addr.slice(0, slash) : null;
+  const bare = slash >= 0 ? addr.slice(slash + 1) : addr;
+  for (const sp of Array.isArray(lsJson?.spaces) ? lsJson.spaces : []) {
+    const spMach = sp?.machine || null;
+    for (const tab of Array.isArray(sp?.tabs) ? sp.tabs : []) {
+      const terms = Array.isArray(tab?.terminals) ? tab.terminals : [];
+      for (const tm of terms) {
+        const tAddr = String(tm?.terminal || '').trim();
+        if (tAddr === addr || (spMach === mach && (tAddr === bare || tAddr === `${mach}/${bare}`))) {
+          return { tabId: tab.id || '', paneId: tm.pane || '', tabPaneCount: terms.length, spaceId: sp.id || '' };
+        }
+      }
+    }
+  }
+  return null;
+};
+
+const parseJson = (raw) => { try { return raw ? JSON.parse(raw) : null; } catch { return null; } };
+
+export const closeHerdrSession = async ({ address, mode = 'tab', execFn, hcBin = 'hc', splitAddress }) => {
+  const addr = String(address || '').trim();
+  if (!addr || addr.startsWith('dori://')) return { ok: false, error: 'invalid session address' };
+  if (mode === 'tab') {
+    const mach = splitAddress ? splitAddress(addr).machine : (addr.includes('/') ? addr.slice(0, addr.indexOf('/')) : null);
+    const tryHost = async (host) => {
+      const runApp = (args, timeout = 6000) => host
+        ? execFn(hcBin, ['exec', '--on', host, '--', 'herdr-app', ...args], { timeout })
+        : execFn('herdr-app', args, { timeout });
+      const lsRes = await runApp(['ls'], 5000).catch(() => null);
+      const hit = lsRes?.code === 0 ? findHerdrTabForAddress(parseJson(lsRes.stdout), addr) : null;
+      if (!hit) return null;
+      if (hit.tabId && hit.tabPaneCount <= 1) {
+        const r = await runApp(['do', 'tab.close', '--id', hit.tabId, '--confirmed', 'true']);
+        if (r?.code === 0) return { ok: true, via: 'tab.close', address: addr, tabId: hit.tabId };
+      } else if (hit.paneId) {
+        const r = await runApp(['do', 'pane.close', '--pane', hit.paneId]);
+        if (r?.code === 0) return { ok: true, via: 'pane.close', address: addr, paneId: hit.paneId };
+      }
+      return null;
+    };
+    const localHit = await tryHost(null);
+    if (localHit) return localHit;
+    if (mach) {
+      const remoteHit = await tryHost(mach);
+      if (remoteHit) return remoteHit;
+    }
+  }
+  const k = await execFn(hcBin, ['kill', addr], { timeout: 8000 });
+  return { ok: k.code === 0, via: 'hc-kill', address: addr, stdout: k.stdout, stderr: k.stderr };
+};
+
+export const handleSessionClose = async ({ body, bridge }) => {
+  const address = String(body?.address || '').trim();
+  if (!address || address.startsWith('dori://')) return { status: 400, payload: { error: 'valid session address required' } };
+  const mode = body?.mode === 'kill' ? 'kill' : 'tab';
+  const out = bridge.closeSession
+    ? await bridge.closeSession({ address, mode })
+    : { ok: false, error: 'closeSession unavailable' };
+  return { status: out?.ok ? 200 : 502, payload: out };
+};

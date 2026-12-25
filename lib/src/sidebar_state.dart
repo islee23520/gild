@@ -178,3 +178,11 @@ Future<Map<String, dynamic>> dispatchArtifactReview(
       'artifactPath': artifactPath,
       if (comment.trim().isNotEmpty) 'comment': comment.trim(),
     });
+
+Future<Map<String, dynamic>> dispatchSessionClose(
+  HerdrTransport t,
+  GatewayProfile p, {
+  required String address,
+  String mode = 'tab',
+}) =>
+    t.postJson(p, '/api/session/close', {'address': address, 'mode': mode});

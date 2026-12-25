@@ -5,6 +5,7 @@ import '../notifications.dart';
 import '../theme.dart';
 import '../ui_regions.dart';
 import 'main_agent_icon_badge.dart';
+import 'session_actions_sheet.dart';
 
 Widget buildDrawerSessionTile({
   required HerdrPalette p,
@@ -15,6 +16,7 @@ Widget buildDrawerSessionTile({
   bool showMachineChip = false,
   String localLabel = kLocalMachineLabel,
   VoidCallback? onArchive,
+  VoidCallback? onClose,
 }) {
   final selected = c.activeAddress == s.address;
   final machLabel = showMachineChip ? formatFlatListMachine(s, localLabel: localLabel) : '';
@@ -78,6 +80,8 @@ Widget buildDrawerSessionTile({
               onPressed: onArchive,
               icon: Icon(Icons.visibility_off_outlined, size: 14, color: p.dim),
             ),
+          if (onClose != null && !s.isDori)
+            ConfirmCloseButton(onConfirm: onClose, tooltip: isChild ? '서브에이전트 종료' : '탭 닫기', confirmLabel: isChild ? '종료?' : '닫기?'),
         ],
       ),
     ),

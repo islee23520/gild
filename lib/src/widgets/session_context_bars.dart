@@ -3,6 +3,7 @@ import '../app_controller.dart';
 import '../theme.dart';
 import '../ui_regions.dart';
 import 'main_agent_icon_picker.dart';
+import 'session_actions_sheet.dart';
 
 class SessionFeedBar extends StatelessWidget {
   const SessionFeedBar({super.key, required this.controller});
@@ -120,6 +121,15 @@ class SessionFeedBar extends StatelessWidget {
               ],
               selected: {controller.activeViewMode},
               onSelectionChanged: (s) => controller.setViewMode(s.first),
+            ),
+            IconButton(
+              key: const Key('session-actions-more-btn'),
+              tooltip: '세션 작업 (아카이브 · 종료 · 탭 닫기)',
+              visualDensity: VisualDensity.compact,
+              constraints: const BoxConstraints(minWidth: 28, minHeight: 28),
+              padding: EdgeInsets.zero,
+              onPressed: () => showSessionActionsSheet(context, controller, session),
+              icon: Icon(Icons.more_horiz_rounded, size: 18, color: p.muted),
             ),
           ],
         ],

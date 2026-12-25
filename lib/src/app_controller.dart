@@ -226,6 +226,16 @@ class HerdrAppController extends ChangeNotifier {
     final res = await dispatchArtifactReview(_transport, activeProfile, address: addr, action: action, artifactName: artifactName, artifactPath: artifactPath, comment: comment);
     await refreshActiveChat(force: true); return res['ok'] == true;
   }
+  Future<bool> closeSession(String address, {String mode = 'tab'}) async {
+    if (address.isEmpty || address.startsWith('dori://')) return false;
+    final res = demoMode ? {'ok': true, 'via': 'demo'} : await dispatchSessionClose(_transport, activeProfile, address: address, mode: mode).catchError((_) => {'ok': false});
+    if (res['ok'] != true) return false;
+    terminals = terminals.where((t) => t.address != address).map((t) => t.children.any((c) => c.address == address) ? TerminalSession(address: t.address, machine: t.machine, name: t.name, workspace: t.workspace, tabLabel: t.tabLabel, displayName: t.displayName, role: t.role, sessionTitle: t.sessionTitle, isCustomTitle: t.isCustomTitle, title: t.title, cwd: t.cwd, provider: t.provider, status: t.status, parent: t.parent, isAgent: t.isAgent, isSubAgent: t.isSubAgent, isDori: t.isDori, isDoriInternal: t.isDoriInternal, isPinned: t.isPinned, children: t.children.where((c) => c.address != address).toList()) : t).toList();
+    if (activeAddress == address) { final next = navigableRootAgents.firstOrNull; activeAddress = next?.address; }
+    channels.bumpAll(); _emit();
+    if (!demoMode) unawaited(refreshStateOnly(forceSync: true));
+    return true;
+  }
 
   Future<void> loadArtifact(String title, String path) async {
     selectedArtifactTitle = title; selectedArtifactPath = path; selectedArtifactContent = '불러오는 중...'; inspectorTab = InspectorTab.artifacts; channels.bump(channels.inspector);

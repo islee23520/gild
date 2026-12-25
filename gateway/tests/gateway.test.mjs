@@ -78,14 +78,14 @@ test('mobile gateway serves v0.0.2 state, chat, git (scope/remotes/commit), dags
   const base = `http://127.0.0.1:${server.address().port}`;
   try {
     const health = await (await fetch(`${base}/api/health`)).json();
-    assert.equal(health.version, '0.2.0');
+    assert.equal(health.version, '0.2.1');
 
     const unauth = await fetch(`${base}/api/state`);
     assert.equal(unauth.status, 401);
 
     const hdrs = { authorization: 'Bearer secret-tok', 'content-type': 'application/json' };
     const st = await (await fetch(`${base}/api/state`, { headers: hdrs })).json();
-    assert.equal(st.version, '0.2.0');
+    assert.equal(st.version, '0.2.1');
     assert.equal(st.rootAgents.length, 1);
 
     const git = await (await fetch(`${base}/api/git?address=host-a/t1&scope=current&remotes=0`, { headers: hdrs })).json();
