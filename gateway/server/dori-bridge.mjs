@@ -26,7 +26,30 @@ const DETECT_DORI_PY = [
   '   m = re.match(r"^(?:export\\s+)?(?:DORI_BOT_NAME|BOT_NAME)=(.+)$", ln.strip())',
   '   if m: label = m.group(1).strip().strip("\'\\""); break',
   'out_f = os.path.join(st, "gemini-mcp-outbox.jsonl")',
-  'sys.stdout.write(json.dumps({"detected": True, "label": label or "Direct Bot", "inbox": in_f, "outbox": out_f}))',
+  'roles, lane_ids, lane_keys = {}, [], []',
+  'rp = os.path.join(dori, "roles.json")',
+  'if os.path.isfile(rp):',
+  ' try:',
+  '  rd = json.load(open(rp, encoding="utf-8", errors="replace"))',
+  '  if isinstance(rd, dict):',
+  '   for rk, rv in rd.items():',
+  '    s = str(rv or "").strip()',
+  '    roles[str(rk).strip()] = s.split(":", 1)[1].strip() if ":" in s else s',
+  ' except Exception: pass',
+  'ld = os.path.join(st, "lanes")',
+  'if os.path.isdir(ld):',
+  ' for lp in sorted(glob.glob(os.path.join(ld, "*.json"))):',
+  '  try:',
+  '   lx = json.load(open(lp, encoding="utf-8", errors="replace"))',
+  '   if not isinstance(lx, dict) or str(lx.get("status") or "").lower() in ("closed", "done"): continue',
+  '   lk = str(lx.get("key") or os.path.basename(lp)[:-5]).strip()',
+  '   if lk: lane_keys.append(lk)',
+  '   sr = lx.get("sessionRef") if isinstance(lx.get("sessionRef"), dict) else {}',
+  '   rid = str(sr.get("id") or lx.get("pane") or lx.get("paneId") or "").strip()',
+  '   if ":" in rid: rid = rid.split(":", 1)[1].strip()',
+  '   if rid: lane_ids.append(rid)',
+  '  except Exception: pass',
+  'sys.stdout.write(json.dumps({"detected": True, "label": label or "Direct Bot", "inbox": in_f, "outbox": out_f, "roles": roles, "laneIds": lane_ids, "laneKeys": lane_keys}))',
 ].join('\n');
 
 const SEND_DORI_PY = [
@@ -64,15 +87,19 @@ export const mergeDoriFeed = (payload, botLabel = 'Direct Bot') => {
   for (const raw of (payload?.inbound || [])) {
     try {
       const m = typeof raw === 'string' ? JSON.parse(raw) : raw;
-      if (!m?.text) continue;
+      const hasAtt = Boolean(m?.artifacts?.length || m?.media?.length || m?.attachments?.length);
+      if (!m?.text && !hasAtt) continue;
       const tn = {
         id: m.id || '',
         role: 'user',
         source: 'direct',
         sender: 'You',
-        text: String(m.text),
+        text: String(m.text || ''),
         at: String(m.at || ''),
         replyContext: m.replyContext || null,
+        ...(Array.isArray(m.artifacts) ? { artifacts: m.artifacts } : {}),
+        ...(Array.isArray(m.media) ? { media: m.media } : {}),
+        ...(Array.isArray(m.attachments) ? { attachments: m.attachments } : {}),
       };
       if (m.id) inboundIds.set(m.id, tn);
       turns.push(tn);
@@ -82,17 +109,21 @@ export const mergeDoriFeed = (payload, botLabel = 'Direct Bot') => {
   for (const raw of (payload?.outbox || [])) {
     try {
       const m = typeof raw === 'string' ? JSON.parse(raw) : raw;
-      if (!m?.text) continue;
+      const hasAtt = Boolean(m?.artifacts?.length || m?.media?.length || m?.attachments?.length);
+      if (!m?.text && !hasAtt) continue;
       if (m.replyTo) repliedIds.add(m.replyTo);
       const req = m.replyTo ? inboundIds.get(m.replyTo) : null;
       turns.push({
         role: 'agent',
         source: 'direct',
         sender: botLabel,
-        text: String(m.text),
+        text: String(m.text || ''),
         at: String(m.at || ''),
         replyTo: m.replyTo || '',
         replyContext: req?.replyContext || null,
+        ...(Array.isArray(m.artifacts) ? { artifacts: m.artifacts } : {}),
+        ...(Array.isArray(m.media) ? { media: m.media } : {}),
+        ...(Array.isArray(m.attachments) ? { attachments: m.attachments } : {}),
       });
     } catch {}
   }

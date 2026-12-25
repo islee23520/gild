@@ -40,12 +40,19 @@ class TerminalSession {
     required this.provider,
     required this.isAgent,
     this.machine,
+    this.tabLabel = '',
+    this.displayName = '',
+    this.role = '',
+    this.sessionTitle = '',
+    this.isCustomTitle = false,
     this.title = '',
     this.cwd = '',
     this.status,
     this.parent,
     this.isSubAgent = false,
     this.isDori = false,
+    this.isDoriInternal = false,
+    this.isPinned = false,
     this.children = const [],
   });
 
@@ -53,6 +60,11 @@ class TerminalSession {
   final String? machine;
   final String name;
   final String workspace;
+  final String tabLabel;
+  final String displayName;
+  final String role;
+  final String sessionTitle;
+  final bool isCustomTitle;
   final String title;
   final String cwd;
   final String provider;
@@ -61,7 +73,12 @@ class TerminalSession {
   final bool isAgent;
   final bool isSubAgent;
   final bool isDori;
+  final bool isDoriInternal;
+  final bool isPinned;
   final List<TerminalSession> children;
+
+  String get effectiveName => displayName.trim().isNotEmpty ? displayName.trim() : name;
+  String get effectiveTitle => sessionTitle.trim().isNotEmpty ? sessionTitle.trim() : title.trim();
 
   String get monogram {
     final clean = workspace.replaceAll(RegExp(r'^[^A-Za-z0-9가-힣]+'), '');
@@ -77,6 +94,11 @@ class TerminalSession {
         machine: j['machine'] == null || '${j['machine']}'.isEmpty ? null : '${j['machine']}',
         name: '${j['name'] ?? j['address'] ?? 'Session'}',
         workspace: '${j['workspace'] ?? j['name'] ?? ''}',
+        tabLabel: '${j['tabLabel'] ?? ''}',
+        displayName: '${j['displayName'] ?? ''}',
+        role: '${j['role'] ?? ''}',
+        sessionTitle: '${j['sessionTitle'] ?? ''}',
+        isCustomTitle: j['isCustomTitle'] == true,
         title: '${j['title'] ?? ''}',
         cwd: '${j['cwd'] ?? ''}',
         provider: '${j['provider'] ?? 'generic'}',
@@ -85,15 +107,18 @@ class TerminalSession {
         isAgent: j['isAgent'] == true,
         isSubAgent: j['isSubAgent'] == true,
         isDori: j['isDori'] == true || '${j['address']}'.startsWith('dori://'),
+        isDoriInternal: j['isDoriInternal'] == true,
+        isPinned: j['isPinned'] == true,
         children: asListVal(j['children']).map(TerminalSession.fromJson).toList(),
       );
 }
 
 class DoriInfo {
-  const DoriInfo({required this.address, required this.label, this.machine});
+  const DoriInfo({required this.address, required this.label, this.machine, this.hcCount = 0});
   final String address;
   final String label;
   final String? machine;
+  final int hcCount;
 
   TerminalSession toSession({bool waiting = false}) => TerminalSession(
         address: address,
@@ -110,6 +135,7 @@ class DoriInfo {
         address: '${j['address'] ?? 'dori://local'}',
         label: '${j['label'] ?? 'Direct Bot'}',
         machine: j['machine'] == null ? null : '${j['machine']}',
+        hcCount: asIntVal(j['hcCount']),
       );
 }
 
@@ -169,6 +195,7 @@ class ChatTurn {
     this.work = const [],
     this.workSummary = '',
     this.media = const [],
+    this.artifacts = const [],
     this.source = 'direct',
     this.channel = '',
     this.channelName = '',
@@ -183,6 +210,7 @@ class ChatTurn {
   final String role, text, at, model, workSummary, source, channel, channelName, thread, threadTime, threadRootText, sender, threadKey;
   final List<WorkItem> work;
   final List<Map<String, dynamic>> media;
+  final List<Map<String, dynamic>> artifacts;
   final bool external;
 
   factory ChatTurn.fromJson(Map<String, dynamic> j) => ChatTurn(
@@ -193,6 +221,7 @@ class ChatTurn {
         work: asListVal(j['work']).map(WorkItem.fromJson).toList(),
         workSummary: '${j['workSummary'] ?? ''}',
         media: asListVal(j['media']),
+        artifacts: asListVal(j['artifacts']),
         source: '${j['source'] ?? 'direct'}',
         channel: '${j['channel'] ?? ''}',
         channelName: '${j['channelName'] ?? j['channel'] ?? ''}',

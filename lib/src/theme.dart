@@ -173,6 +173,13 @@ ThemeData buildHerdrTheme(Brightness brightness) {
       centerTitle: false,
     ),
     drawerTheme: DrawerThemeData(backgroundColor: p.chrome),
+    pageTransitionsTheme: const PageTransitionsTheme(
+      builders: <TargetPlatform, PageTransitionsBuilder>{
+        TargetPlatform.android: PredictiveBackPageTransitionsBuilder(),
+        TargetPlatform.iOS: CupertinoPageTransitionsBuilder(),
+        TargetPlatform.macOS: CupertinoPageTransitionsBuilder(),
+      },
+    ),
     extensions: <ThemeExtension<dynamic>>[p],
   );
 }

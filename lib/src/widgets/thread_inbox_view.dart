@@ -5,6 +5,7 @@ import '../models.dart';
 import '../theme.dart';
 import '../ui_regions.dart';
 import 'inline_github_card.dart';
+import 'main_agent_icon_badge.dart';
 
 /// Amp-inspired priority Thread Inbox (Needs You -> Working -> Direct & Recent).
 /// Used as the full-screen Inbox tab on Phone and the 280px split pane on Pad.
@@ -94,20 +95,25 @@ class ThreadInboxView extends StatelessWidget {
             ),
           Expanded(
             child: ListView(
+              keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
               padding: const EdgeInsets.only(bottom: 16),
               children: [
                 InlineGithubCard(controller: c, compact: isPad),
                 if (groups.needsYou.isNotEmpty) ...[
-                  _sectionHeader(p, '응답 필요 (${groups.needsYou.length})', p.accent),
-                  for (final s in groups.needsYou) _threadRow(context, p, s, localLabel, p.accent),
+                  _sectionHeader(p, '응답 필요 (${groups.needsYou.length})', p.yellow),
+                  for (final s in groups.needsYou) _threadRow(context, p, s, localLabel, p.yellow),
+                ],
+                if (groups.pinned.isNotEmpty) ...[
+                  _sectionHeader(p, '고정됨 (${groups.pinned.length})', p.fg),
+                  for (final s in groups.pinned) _threadRow(context, p, s, localLabel, p.statusColor(s.status)),
                 ],
                 if (groups.working.isNotEmpty) ...[
-                  _sectionHeader(p, '실행 중 (${groups.working.length})', p.green),
-                  for (final s in groups.working) _threadRow(context, p, s, localLabel, p.green),
+                  _sectionHeader(p, '실행 중 (${groups.working.length})', p.accent),
+                  for (final s in groups.working) _threadRow(context, p, s, localLabel, p.accent),
                 ],
                 if (groups.recent.isNotEmpty) ...[
                   _sectionHeader(p, '다이렉트 · 최근 (${groups.recent.length})', p.dim),
-                  for (final s in groups.recent) _threadRow(context, p, s, localLabel, s.isDori ? p.purple : p.dim),
+                  for (final s in groups.recent) _threadRow(context, p, s, localLabel, s.isDori ? p.fg : p.dim),
                 ],
                 if (groups.total == 0)
                   Padding(
@@ -125,11 +131,11 @@ class ThreadInboxView extends StatelessWidget {
   Widget _filterChip(HerdrPalette p, String label, bool selected, VoidCallback onTap) => Padding(
         padding: const EdgeInsets.only(right: 6, bottom: 4),
         child: ChoiceChip(
-          label: Text(label, style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: selected ? Colors.white : p.muted)),
+          label: Text(label, style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: selected ? p.bg : p.muted)),
           selected: selected,
-          selectedColor: p.accent,
+          selectedColor: p.fg,
           backgroundColor: p.raised,
-          side: BorderSide(color: selected ? p.accent : p.border),
+          side: BorderSide(color: selected ? p.fg : p.border),
           onSelected: (_) => onTap(),
           visualDensity: VisualDensity.compact,
         ),
@@ -143,8 +149,12 @@ class ThreadInboxView extends StatelessWidget {
   Widget _threadRow(BuildContext context, HerdrPalette p, TerminalSession s, String localLabel, Color dotColor) {
     final active = controller.activeAddress == s.address;
     final machineLabel = formatFlatListMachine(s, localLabel: localLabel);
-    final space = s.workspace.replaceFirst(RegExp(r'^#+'), '');
-    final subtitle = s.isDori ? '직접 메시지 · $machineLabel' : '${space.isEmpty ? s.provider : space} · $machineLabel';
+    final space = cleanSpaceName(s.workspace);
+    final headline = s.isDori ? s.name : (space.isNotEmpty ? '#$space' : s.effectiveName);
+    final titleBit = !s.isDori && s.effectiveTitle.isNotEmpty ? '${s.effectiveTitle} · ' : '';
+    final subtitle = s.isDori
+        ? (controller.doriInfo != null && controller.doriInfo!.hcCount > 0 ? '직접 메시지 · HC ${controller.doriInfo!.hcCount} · $machineLabel' : '직접 메시지 · $machineLabel')
+        : '$titleBit${s.effectiveName} · $machineLabel';
 
     return Padding(
       padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 2),
@@ -167,13 +177,16 @@ class ThreadInboxView extends StatelessWidget {
             ),
             child: Row(
               children: [
-                Container(width: 9, height: 9, decoration: BoxDecoration(color: dotColor, shape: BoxShape.circle)),
+                if (s.isDori)
+                  MainAgentIconBadge(presetId: controller.mainAgentIcon, size: 22)
+                else
+                  Container(width: 9, height: 9, decoration: BoxDecoration(color: dotColor, shape: BoxShape.circle)),
                 const SizedBox(width: 10),
                 Expanded(
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      Text(s.name, maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(color: p.fg, fontSize: 13.5, fontWeight: FontWeight.w700)),
+                      Text(headline, maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(color: p.fg, fontSize: 13.5, fontWeight: FontWeight.w700)),
                       const SizedBox(height: 3),
                       Text(subtitle, maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(color: p.muted, fontSize: 12)),
                     ],

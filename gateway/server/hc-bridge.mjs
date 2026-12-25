@@ -4,9 +4,13 @@ import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import zlib from 'node:zlib';
+import { createDesktopSync } from './desktop-sync.mjs';
 import { createDoriHelper } from './dori-bridge.mjs';
 import { createFileIoHelper } from './file-io.mjs';
 import { createProbeCache } from './probe-cache.mjs';
+import { foldTerminalsAndWorkspaces } from './terminal-rules.mjs';
+
+export { foldTerminalsAndWorkspaces };
 
 const PROBES_DIR = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../probes');
 const HC_BIN = process.env.HERDR_HC_BIN || 'hc';
@@ -48,32 +52,6 @@ export const isAgentTerminal = (tm) => {
   if (detectProvider(tm) !== 'generic') return true;
   const key = String(tm?.foreground?.name || '').toLowerCase();
   return NON_AGENT_KEYS.has(key) ? false : Boolean(tm?.status);
-};
-
-export const foldTerminalsAndWorkspaces = (terminals) => {
-  const byAddr = new Map(terminals.map((t) => [t.address, t]));
-  const hasLiveParent = (addr) => {
-    const cur = byAddr.get(addr)?.parent || null;
-    return Boolean(cur && cur !== addr && byAddr.has(cur));
-  };
-  const childrenMap = new Map();
-  for (const tm of terminals) {
-    if (!hasLiveParent(tm.address)) continue;
-    let root = tm.parent;
-    const seen = new Set([tm.address]);
-    while (root && byAddr.get(root)?.parent && byAddr.has(byAddr.get(root).parent) && !seen.has(root)) {
-      seen.add(root);
-      root = byAddr.get(root).parent;
-    }
-    if (!childrenMap.has(root)) childrenMap.set(root, []);
-    childrenMap.get(root).push({ ...tm, isSubAgent: true, rootParent: root });
-  }
-  return terminals.map((tm) => ({
-    ...tm,
-    isSubAgent: hasLiveParent(tm.address),
-    workspace: path.basename(String(tm.cwd || '').replace(/[\\/]+$/, '')) || tm.name || tm.address,
-    children: childrenMap.get(tm.address) || [],
-  }));
 };
 
 const PROBE_BUNDLES = {
@@ -133,6 +111,7 @@ export const createHcBridge = (execFn = defaultExec) => {
   };
 
   const dori = createDoriHelper(runPy);
+  const desktopSync = createDesktopSync(runPy);
   const fileIo = createFileIoHelper({ execFn, runPy, splitAddress });
 
   const listMachines = (force = false) =>
@@ -166,6 +145,9 @@ export const createHcBridge = (execFn = defaultExec) => {
           return {
             address: tm.address, machine: splitAddress(tm.address).machine,
             name: tm.name || tm.foreground?.name || provider || tm.address, title: String(tm.title || '').trim(),
+            where: String(tm.where || '').trim(),
+            doriRole: String(tm.labels?.['dori.role'] || '').trim(),
+            doriLane: String(tm.labels?.['dori.lane'] || '').trim(),
             cwd: tm.foreground?.cwd || tm.cwd || '', fgPid: tm.foreground?.pid || 0, createdMs: tm.created_ms || 0,
             parent: tm.parent || null, provider, status: typeof tm.status === 'string' ? tm.status : (tm.status?.state || null),
             isAgent: isAgentTerminal(tm),
@@ -266,6 +248,7 @@ export const createHcBridge = (execFn = defaultExec) => {
 
   return {
     listMachines, listTerminals, getDori, fetchDoriFeed: dori.fetchDoriFeed, sendDori: dori.sendDori,
+    collectDesktopSnapshots: desktopSync.collectDesktopSnapshots, pushPrefsToDesktop: desktopSync.pushPrefsToDesktop,
     readScreen, sendText, sendKeys, launchAgent, probeNative, probeSlash,
     probeGit, probeGitCommit, probeDags, invalidateDag, probeDiff, probeFiles, readConfig, writeConfig,
     ...fileIo,

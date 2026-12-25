@@ -1,23 +1,19 @@
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { CORS_HEADERS, extractBearer, handleAuthAndSetupRoutes, readBodyJson, sendJson } from './auth-routes.mjs';
+import { mergeDesktopSnapshots } from './desktop-sync.mjs';
 import { createGithubAuth } from './github-auth.mjs';
 import { detectPendingPrompt } from './prompt-detect.mjs';
+import { handleSseEvents } from './sse-events.mjs';
+import { foldTerminalsAndWorkspaces } from './terminal-rules.mjs';
 import { groupTurnParts, parseScreenTranscript, summarizeWorkBlock } from './transcript.mjs';
+import { extractTurnAttachments } from './turn-artifacts.mjs';
 
-const enrichTurns = (turns) =>
+const enrichTurns = (turns, defaultMachine = null) =>
   (Array.isArray(turns) ? turns : []).map((tn) => {
     const { work, text } = groupTurnParts(tn);
-    return {
-      ...tn,
-      role: tn.role,
-      text,
-      at: tn.at || '',
-      model: tn.model || '',
-      media: Array.isArray(tn.media) ? tn.media : [],
-      work,
-      workSummary: summarizeWorkBlock(work),
-    };
+    const { media, artifacts } = extractTurnAttachments({ ...tn, text }, defaultMachine);
+    return { ...tn, role: tn.role, text, at: tn.at || '', model: tn.model || '', media, artifacts, work, workSummary: summarizeWorkBlock(work) };
   });
 
 const DEFAULT_PREFS = { theme: 'system', defaultAgent: null, verbose: true, mainAgentIcon: 'default' };
@@ -28,6 +24,7 @@ const buildPrefsPatch = (b) => {
   if (b && 'defaultAgent' in b) patch.defaultAgent = b.defaultAgent;
   if (typeof b?.verbose === 'boolean') patch.verbose = b.verbose;
   if (VALID_MAIN_ICONS.has(icon)) patch.mainAgentIcon = icon;
+  if (Array.isArray(b?.pins)) patch.pins = b.pins.slice(0, 30);
   return patch;
 };
 
@@ -42,7 +39,7 @@ export const createRouter = ({ bridge, dataDir, authToken = '', githubAuth = nul
   };
 
   const savePrefs = async (patch) => {
-    const next = { ...(await loadPrefs()), ...patch };
+    const next = { ...(await loadPrefs()), ...patch, updatedAt: Date.now() };
     await fs.mkdir(dataDir, { recursive: true });
     await fs.writeFile(prefsPath, JSON.stringify(next, null, 2), 'utf8');
     return next;
@@ -93,12 +90,24 @@ export const createRouter = ({ bridge, dataDir, authToken = '', githubAuth = nul
 
     try {
       if (p === '/api/state' && req.method === 'GET') {
-        const [machines, terminals, prefs] = await Promise.all([bridge.listMachines(), bridge.listTerminals(), loadPrefs()]);
-        const dori = await bridge.getDori(machines);
+        const forceSync = url.searchParams.get('forceSync') === '1';
+        const [machines, rawTerminals, localPrefs] = await Promise.all([bridge.listMachines(forceSync), bridge.listTerminals(forceSync), loadPrefs()]);
+        const [dori, desktopSnaps] = await Promise.all([
+          bridge.getDori(machines, forceSync),
+          bridge.collectDesktopSnapshots ? bridge.collectDesktopSnapshots(machines, forceSync) : Promise.resolve([]),
+        ]);
+        const syncedSettings = mergeDesktopSnapshots(desktopSnaps, localPrefs);
+        const allFolded = foldTerminalsAndWorkspaces(rawTerminals, { doriInfo: dori, personas: syncedSettings.personas, pins: syncedSettings.pins });
+        const doriHcSessions = allFolded.filter((t) => t.isDoriInternal);
+        const terminals = allFolded.filter((t) => !t.isDoriInternal);
         const agents = terminals.filter((t) => t.isAgent);
         const rootAgents = agents.filter((t) => !t.isSubAgent);
         const blocked = agents.filter((t) => t.status === 'blocked');
-        return sendJson(res, 200, { version: '0.0.3', machines, terminals, agents, rootAgents, blocked, dori, prefs, ts: Date.now() });
+        const doriOut = dori ? { ...dori, hcCount: doriHcSessions.length } : null;
+        return sendJson(res, 200, {
+          version: '0.0.3', machines, terminals, agents, rootAgents, blocked,
+          dori: doriOut, doriHcSessions, prefs: syncedSettings, syncedSettings, ts: Date.now(),
+        });
       }
 
       if (p === '/api/chat' && req.method === 'GET') {
@@ -110,7 +119,7 @@ export const createRouter = ({ bridge, dataDir, authToken = '', githubAuth = nul
           return sendJson(res, 200, {
             terminal: { address, name: dori?.label || 'Direct Bot', isDori: true, isAgent: true, status: feed.waiting ? 'working' : 'idle', machine: dori?.machine || null },
             dori,
-            turns: enrichTurns(feed.turns),
+            turns: enrichTurns(feed.turns, dori?.machine || null),
             threads: feed.threads,
             waiting: feed.waiting,
             usingNative: true,
@@ -122,7 +131,7 @@ export const createRouter = ({ bridge, dataDir, authToken = '', githubAuth = nul
         const tm = await resolveTerminal(address);
         const [rawScreen, native] = await Promise.all([bridge.readScreen(address, 140), bridge.probeNative(tm)]);
         const usingNative = Boolean(native?.turns?.length);
-        const turns = enrichTurns(usingNative ? native.turns : parseScreenTranscript(rawScreen));
+        const turns = enrichTurns(usingNative ? native.turns : parseScreenTranscript(rawScreen), tm.machine || null);
         const pendingPrompt = detectPendingPrompt({ status: tm.status, nativePrompt: native?.pendingPrompt, rawScreen });
         return sendJson(res, 200, { terminal: tm, native, turns, usingNative, rawScreen, pendingPrompt, ts: Date.now() });
       }
@@ -230,45 +239,29 @@ export const createRouter = ({ bridge, dataDir, authToken = '', githubAuth = nul
         return sendJson(res, out.code === 0 ? 200 : 502, { ok: out.code === 0, stdout: out.stdout, stderr: out.stderr });
       }
 
-      if (p === '/api/prefs') {
-        if (req.method === 'GET') return sendJson(res, 200, await loadPrefs());
-        if (req.method === 'POST') return sendJson(res, 200, await savePrefs(buildPrefsPatch(await readBodyJson(req))));
+      if (p === '/api/session/title' && req.method === 'POST') {
+        const body = await readBodyJson(req);
+        const addr = String(body?.address || '').trim();
+        if (!addr) return sendJson(res, 400, { error: 'address required' });
+        const title = String(body?.title ?? '').trim().slice(0, 84);
+        const now = Date.now(), cur = await loadPrefs();
+        const personas = { ...(cur.personas || {}), [addr]: { ...(cur.personas?.[addr] || {}), sessionTitle: title, bio: title, updatedAt: now } };
+        await savePrefs({ personas });
+        if (bridge.pushPrefsToDesktop) bridge.pushPrefsToDesktop(await bridge.listMachines(), { personaTitle: { address: addr, title, updatedAt: now } }).catch(() => {});
+        return sendJson(res, 200, { ok: true, address: addr, sessionTitle: title, isCustomTitle: Boolean(title) });
       }
 
-      if (p === '/api/events' && req.method === 'GET') {
-        res.writeHead(200, { ...CORS_HEADERS, 'content-type': 'text/event-stream', 'cache-control': 'no-cache', connection: 'keep-alive' });
-        let running = false, timer = null, lastSig = '', lastKeepalive = Date.now();
-        const stop = () => { if (timer) { clearInterval(timer); timer = null; } };
-        const emit = async () => {
-          if (running || res.writableEnded || res.destroyed || res.writableLength > 65536) return;
-          running = true;
-          try {
-            const terminals = await bridge.listTerminals();
-            if (res.writableEnded || res.destroyed) return;
-            const blocked = terminals.filter((t) => t.isAgent && t.status === 'blocked').map((t) => ({ address: t.address, name: t.name, workspace: t.workspace }));
-            const sig = `${terminals.length}|${terminals.map((t) => `${t.address}:${t.status || ''}:${t.name || ''}:${t.parent || ''}`).join(',')}`;
-            const now = Date.now();
-            if (sig !== lastSig) {
-              lastSig = sig;
-              lastKeepalive = now;
-              res.write(`data: ${JSON.stringify({ type: 'state', count: terminals.length, blockedCount: blocked.length, blocked, ts: now })}\n\n`);
-            } else if (now - lastKeepalive >= 15000) {
-              lastKeepalive = now;
-              res.write(': keepalive\n\n');
-            }
-          } catch {
-            if (!res.writableEnded && !res.destroyed) res.write(': ping\n\n');
-          } finally {
-            running = false;
-          }
-        };
-        emit();
-        timer = setInterval(emit, 3000);
-        req.on('close', stop);
-        res.on('close', stop);
-        res.on('error', stop);
-        return undefined;
+      if (p === '/api/prefs') {
+        if (req.method === 'GET') return sendJson(res, 200, await loadPrefs());
+        if (req.method === 'POST') {
+          const patch = buildPrefsPatch(await readBodyJson(req));
+          const saved = await savePrefs(patch);
+          if (bridge.pushPrefsToDesktop) bridge.pushPrefsToDesktop(await bridge.listMachines(), patch).catch(() => {});
+          return sendJson(res, 200, saved);
+        }
       }
+
+      if (p === '/api/events' && req.method === 'GET') return handleSseEvents(req, res, bridge);
 
       return sendJson(res, 404, { error: 'Not found' });
     } catch (err) {

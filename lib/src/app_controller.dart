@@ -5,6 +5,7 @@ import 'gateway_rpc.dart';
 import 'github_auth_client.dart';
 import 'main_agent_icon.dart';
 import 'models.dart';
+import 'notifications.dart';
 import 'prefs_store.dart';
 import 'state_diff.dart';
 import 'ui_channels.dart';
@@ -16,13 +17,16 @@ enum ChatViewMode { chat, terminal }
 enum InspectorTab { overview, dag, git, config, diff, todos, subagents, artifacts }
 
 class HerdrAppController extends ChangeNotifier {
-  HerdrAppController({HerdrTransport? liveTransport, HerdrTransport? demoTransport, AppIconChannel? appIconChannel, bool initialDemoMode = true})
-      : _liveTransport = liveTransport ?? HttpHerdrTransport(), _demoTransport = demoTransport ?? DemoHerdrTransport(), _appIconChannel = appIconChannel ?? const AppIconChannel(), demoMode = initialDemoMode;
+  HerdrAppController({HerdrTransport? liveTransport, HerdrTransport? demoTransport, AppIconChannel? appIconChannel, AgentAlertChannel? alertChannel, bool initialDemoMode = true})
+      : _liveTransport = liveTransport ?? HttpHerdrTransport(), _demoTransport = demoTransport ?? DemoHerdrTransport(), _appIconChannel = appIconChannel ?? const AppIconChannel(), _alertChannel = alertChannel ?? const AgentAlertChannel(), demoMode = initialDemoMode;
 
   final HerdrTransport _liveTransport, _demoTransport;
   final AppIconChannel _appIconChannel;
+  final AgentAlertChannel _alertChannel;
+  final AgentAlertTracker _alertTracker = AgentAlertTracker();
   final UiChannels channels = UiChannels();
-  bool demoMode, connecting = false, sending = false, verbose = true, doriReplyExternal = true;
+  bool demoMode, connecting = false, sending = false, verbose = true, doriReplyExternal = true, alertsEnabled = true;
+  AgentAlertEvent? latestAlert;
   bool gitAllBranches = true, gitShowRemotes = true, loadingCommit = false;
   String? connectionError, activeAddress, doriThreadKey;
   String mainAgentIcon = kDefaultMainAgentIcon;
@@ -33,6 +37,8 @@ class HerdrAppController extends ChangeNotifier {
   InspectorTab inspectorTab = InspectorTab.overview;
   List<MachineInfo> machines = const [];
   List<TerminalSession> terminals = const [];
+  List<String> syncSources = const [];
+  int _lastDesktopSyncAt = 0, _localPrefTouchAt = 0;
   DoriInfo? doriInfo;
   final Map<String, ChatViewMode> _viewOverrides = {};
   final Map<String, String> _drafts = {};
@@ -49,15 +55,16 @@ class HerdrAppController extends ChangeNotifier {
   Timer? _pollTimer, _draftSaveTimer;
   StreamSubscription<Map<String, dynamic>>? _sseSub;
   bool _disposed = false, _stateBusy = false, _chatBusy = false, _pollingEnabled = false, _appActive = true;
+  int _iconSyncSeq = 0;
   String _lastStateSig = '', _lastChatSig = '', _lastSideSig = '';
 
   void _emit() { if (!_disposed) notifyListeners(); }
 
   HerdrTransport get _transport => demoMode ? _demoTransport : _liveTransport;
   HerdrTransport get liveTransport => _liveTransport;
-  List<TerminalSession> get rootSessions => terminals.where((t) => !t.isSubAgent).toList();
-  List<TerminalSession> get navigableRootAgents => [if (doriInfo != null) doriInfo!.toSession(), ...terminals.where((t) => t.isAgent && !t.isSubAgent)];
-  List<TerminalSession> get blockedAgents => terminals.where((t) => t.isAgent && t.status == 'blocked').toList();
+  List<TerminalSession> get rootSessions => terminals.where((t) => !t.isSubAgent && !t.isDoriInternal).toList();
+  List<TerminalSession> get navigableRootAgents => [if (doriInfo != null) doriInfo!.toSession(), ...terminals.where((t) => t.isAgent && !t.isSubAgent && !t.isDoriInternal)];
+  List<TerminalSession> get blockedAgents => terminals.where((t) => t.isAgent && !t.isDoriInternal && t.status == 'blocked').toList();
   TerminalSession? get activeSession => locateSessionByAddress(activeAddress, doriInfo, terminals);
   String get currentDraft => _drafts[activeAddress ?? ''] ?? '';
 
@@ -76,16 +83,14 @@ class HerdrAppController extends ChangeNotifier {
       themeMode = saved.themeMode; verbose = saved.verbose; mainAgentIcon = saved.mainAgentIcon; _drafts..clear()..addAll(saved.drafts);
       if (kDefaultRelayUrl.startsWith('https://') && activeProfile.token.isEmpty && !activeProfile.cleanBaseUrl.startsWith('https://')) activeProfile = const GatewayProfile(name: _kDefaultRelayName, baseUrl: kDefaultRelayUrl);
     }
+    if (saved == null || !saved.hasSavedMainAgentIcon) unawaited(_appIconChannel.getCurrentIcon().then((nat) { if (nat != null && !_disposed && _iconSyncSeq == 0 && nat != mainAgentIcon) { mainAgentIcon = nat; channels.onMainAgentIcon(); _emit(); } }));
+    if (alertsEnabled && !demoMode) _alertChannel.requestPermission().ignore();
     await refreshAll();
     _pollingEnabled = enablePolling;
     if (enablePolling && _appActive) _startLoops();
   }
 
-  void _startLoops() {
-    _pollTimer?.cancel();
-    _pollTimer = Timer.periodic(const Duration(seconds: 3), (_) => refreshActiveChat());
-    _restartSse();
-  }
+  void _startLoops() { _pollTimer?.cancel(); _pollTimer = Timer.periodic(const Duration(seconds: 3), (_) => refreshActiveChat()); _restartSse(); }
 
   void setAppActive(bool active) {
     if (_appActive == active || _disposed) return;
@@ -96,9 +101,7 @@ class HerdrAppController extends ChangeNotifier {
 
   void _restartSse() {
     _sseSub?.cancel();
-    if (!demoMode && _appActive && _pollingEnabled) {
-      _sseSub = _transport.subscribeEvents(activeProfile).listen((evt) { if (evt['type'] == 'state') refreshStateOnly(); });
-    }
+    if (!demoMode && _appActive && _pollingEnabled) _sseSub = _transport.subscribeEvents(activeProfile).listen((evt) { if (evt['type'] == 'state') refreshStateOnly(); });
   }
 
   Future<bool> connectGateway(GatewayProfile profile, {bool useDemo = false}) async {
@@ -119,17 +122,36 @@ class HerdrAppController extends ChangeNotifier {
 
   Future<void> refreshAll() async { await refreshStateOnly(); await refreshActiveChat(); await refreshSidePanels(); }
 
-  Future<void> refreshStateOnly() async {
+  Future<void> syncDesktopSettingsNow() => refreshStateOnly(forceSync: true);
+
+  void _applySyncedDesktop(SyncedDesktopSettings? syn) {
+    if (syn == null) return;
+    syncSources = syn.sources;
+    if (syn.syncedAt <= _lastDesktopSyncAt || syn.syncedAt <= _localPrefTouchAt) return;
+    _lastDesktopSyncAt = syn.syncedAt;
+    final nt = syn.theme == 'dark' ? ThemeMode.dark : (syn.theme == 'light' ? ThemeMode.light : ThemeMode.system);
+    if (nt != themeMode) { themeMode = nt; channels.onTheme(); }
+    if (syn.verbose != null && syn.verbose != verbose) { verbose = syn.verbose!; channels.onViewMode(); }
+    final ni = syn.mainAgentIcon.isNotEmpty ? normalizeMainAgentIconId(syn.mainAgentIcon) : mainAgentIcon;
+    if (ni != mainAgentIcon) { mainAgentIcon = ni; channels.onMainAgentIcon(); }
+    _save().ignore();
+  }
+
+  Future<void> refreshStateOnly({bool forceSync = false}) async {
     if (_stateBusy || _disposed) return;
     _stateBusy = true;
     try {
-      final snap = await fetchMeshStateSnapshot(_transport, activeProfile);
+      final snap = await fetchMeshStateSnapshot(_transport, activeProfile, forceSync: forceSync);
       if (_disposed) return;
       machines = snap.machines; terminals = snap.terminals; doriInfo = snap.doriInfo;
       activeAddress = snap.resolveActiveAddress(activeAddress, activeSession);
+      _applySyncedDesktop(snap.syncedSettings);
+      if (alertsEnabled && !demoMode) {
+        for (final ev in _alertTracker.inspect(terminals)) { latestAlert = ev; _alertChannel.notify(ev).ignore(); channels.bump(channels.chrome); }
+      }
       connectionError = null;
     } catch (err) { connectionError = '$err'; } finally { _stateBusy = false; }
-    final sig = meshStateSignature(machines, terminals, doriInfo, activeAddress, connectionError);
+    final sig = '${meshStateSignature(machines, terminals, doriInfo, activeAddress, connectionError)}|${syncSources.join(",")}|$_lastDesktopSyncAt';
     if (sig != _lastStateSig) { _lastStateSig = sig; channels.onState(); _emit(); }
   }
 
@@ -168,37 +190,29 @@ class HerdrAppController extends ChangeNotifier {
   Future<void> setGitGraphFilter({bool? allBranches, bool? showRemotes}) async {
     if (allBranches != null) gitAllBranches = allBranches;
     if (showRemotes != null) gitShowRemotes = showRemotes;
-    channels.bump(channels.inspector);
-    await refreshSidePanels();
+    channels.bump(channels.inspector); await refreshSidePanels();
   }
 
   Future<void> inspectGitCommit(String sha) async {
-    if (sha.isEmpty || sha == '*' || selectedCommitSha == sha) {
-      selectedCommitSha = ''; selectedCommitDetail = null; channels.bump(channels.inspector); return;
-    }
+    if (sha.isEmpty || sha == '*' || selectedCommitSha == sha) { selectedCommitSha = ''; selectedCommitDetail = null; channels.bump(channels.inspector); return; }
     final addr = activeSession?.address;
     if (addr == null) return;
     selectedCommitSha = sha; loadingCommit = true; channels.bump(channels.inspector);
-    try {
-      final detail = await fetchGitCommitDetail(_transport, activeProfile, address: addr, sha: sha);
-      if (!_disposed && activeAddress == addr && selectedCommitSha == sha) selectedCommitDetail = detail;
-    } catch (err) {
-      if (!_disposed && activeAddress == addr && selectedCommitSha == sha) selectedCommitDetail = {'hash': sha, 'error': '$err'};
-    } finally { loadingCommit = false; channels.bump(channels.inspector); }
+    try { final detail = await fetchGitCommitDetail(_transport, activeProfile, address: addr, sha: sha); if (!_disposed && activeAddress == addr && selectedCommitSha == sha) selectedCommitDetail = detail; }
+    catch (err) { if (!_disposed && activeAddress == addr && selectedCommitSha == sha) selectedCommitDetail = {'hash': sha, 'error': '$err'}; }
+    finally { loadingCommit = false; channels.bump(channels.inspector); }
   }
 
   Future<void> invalidateDagRun(String runKey, {String target = 'failed'}) async {
     final addr = activeSession?.address;
     if (addr == null || runKey.isEmpty) return;
-    await dispatchDagInvalidate(_transport, activeProfile, address: addr, runKey: runKey, target: target);
-    await refreshSidePanels();
+    await dispatchDagInvalidate(_transport, activeProfile, address: addr, runKey: runKey, target: target); await refreshSidePanels();
   }
 
   Future<void> selectSession(String address, {ChatViewMode? forceMode}) async {
     activeAddress = address; selectedCommitSha = ''; selectedCommitDetail = null;
     if (forceMode != null) _viewOverrides[address] = forceMode;
-    channels.bumpAll(); _emit();
-    await Future.wait([refreshActiveChat(force: true), refreshSidePanels()]);
+    channels.bumpAll(); _emit(); await Future.wait([refreshActiveChat(force: true), refreshSidePanels()]);
   }
 
   void setViewMode(ChatViewMode mode) { if (activeAddress != null) { _viewOverrides[activeAddress!] = mode; channels.onViewMode(); } }
@@ -213,10 +227,8 @@ class HerdrAppController extends ChangeNotifier {
 
   void updateDraft(String text) {
     if (activeAddress == null) return;
-    _drafts[activeAddress!] = text;
-    _draftSaveTimer?.cancel();
-    _draftSaveTimer = Timer(const Duration(milliseconds: 400), () { if (!_disposed) _save(); });
-    channels.bump(channels.composer);
+    _drafts[activeAddress!] = text; _draftSaveTimer?.cancel();
+    _draftSaveTimer = Timer(const Duration(milliseconds: 400), () { if (!_disposed) _save(); }); channels.bump(channels.composer);
   }
   void quoteIntoComposer(String snippet) => updateDraft(currentDraft.trim().isEmpty ? '$snippet ' : '${currentDraft.trim()}\n$snippet ');
 
@@ -228,55 +240,42 @@ class HerdrAppController extends ChangeNotifier {
       final th = (addr.startsWith('dori://') && doriThreadKey != null) ? doriThreads.where((t) => t.key == doriThreadKey).firstOrNull : null;
       await dispatchChatMessage(_transport, activeProfile, address: addr, text: text, threadTarget: th, replyExternal: doriReplyExternal);
       if (explicitText == null) { _drafts.remove(addr); await _save(); }
-      await refreshActiveChat();
-      return true;
+      await refreshActiveChat(); return true;
     } finally { sending = false; channels.bump(channels.composer); }
   }
 
-  Future<void> sendKeys(List<String> keys) async {
-    if (activeAddress == null || activeAddress!.startsWith('dori://') || keys.isEmpty) return;
-    await dispatchTerminalKeys(_transport, activeProfile, activeAddress!, keys); await refreshActiveChat();
-  }
+  Future<void> sendKeys(List<String> keys) async { if (activeAddress == null || activeAddress!.startsWith('dori://') || keys.isEmpty) return; await dispatchTerminalKeys(_transport, activeProfile, activeAddress!, keys); await refreshActiveChat(); }
+  Future<void> updateConfigField(String key, dynamic value) async { if (activeAddress == null) return; await dispatchConfigField(_transport, activeProfile, activeAddress!, key, value); await refreshActiveChat(); await refreshSidePanels(); }
 
-  Future<void> updateConfigField(String key, dynamic value) async {
-    if (activeAddress == null) return;
-    await dispatchConfigField(_transport, activeProfile, activeAddress!, key, value); await refreshActiveChat(); await refreshSidePanels();
+  Future<String> readArtifactPreview(String path, {String? machine}) =>
+      fetchArtifactContent(_transport, activeProfile, path: path, machine: machine ?? activeSession?.machine);
+
+  Future<void> setSessionTitle(String address, String title) async {
+    if (address.isEmpty || address.startsWith('dori://')) return;
+    final clean = title.trim();
+    await _transport.postJson(activeProfile, '/api/session/title', {'address': address, 'title': clean});
+    await refreshStateOnly(forceSync: true);
   }
 
   Future<void> loadArtifact(String title, String path) async {
-    selectedArtifactTitle = title; selectedArtifactPath = path; selectedArtifactContent = '불러오는 중...';
-    inspectorTab = InspectorTab.artifacts; channels.bump(channels.inspector);
-    try { selectedArtifactContent = await fetchArtifactContent(_transport, activeProfile, path: path, machine: activeSession?.machine); }
-    catch (err) { selectedArtifactContent = '오류: $err'; }
+    selectedArtifactTitle = title; selectedArtifactPath = path; selectedArtifactContent = '불러오는 중...'; inspectorTab = InspectorTab.artifacts; channels.bump(channels.inspector);
+    try { selectedArtifactContent = await fetchArtifactContent(_transport, activeProfile, path: path, machine: activeSession?.machine); } catch (err) { selectedArtifactContent = '오류: $err'; }
     channels.bump(channels.inspector);
   }
-
-  Future<void> launchSession({String? machine, String cwd = '', List<String>? argv}) async {
-    await dispatchLaunchSession(_transport, activeProfile, machine: machine, cwd: cwd, argv: argv); await refreshAll();
-  }
-
-  void setThemeMode(ThemeMode mode) {
-    themeMode = mode; _save();
-    _transport.postJson(activeProfile, '/api/prefs', {'theme': mode == ThemeMode.dark ? 'dark' : (mode == ThemeMode.light ? 'light' : 'system')}).ignore();
-    channels.onTheme();
-  }
-
-  void toggleVerbose() {
-    verbose = !verbose; _save(); _transport.postJson(activeProfile, '/api/prefs', {'verbose': verbose}).ignore(); channels.onViewMode();
-  }
-
+  Future<void> launchSession({String? machine, String cwd = '', List<String>? argv}) async { await dispatchLaunchSession(_transport, activeProfile, machine: machine, cwd: cwd, argv: argv); await refreshAll(); }
+  void setThemeMode(ThemeMode mode) { _localPrefTouchAt = DateTime.now().millisecondsSinceEpoch; themeMode = mode; _save(); _transport.postJson(activeProfile, '/api/prefs', {'theme': mode == ThemeMode.dark ? 'dark' : (mode == ThemeMode.light ? 'light' : 'system')}).ignore(); channels.onTheme(); }
+  void toggleVerbose() { _localPrefTouchAt = DateTime.now().millisecondsSinceEpoch; verbose = !verbose; _save(); _transport.postJson(activeProfile, '/api/prefs', {'verbose': verbose}).ignore(); channels.onViewMode(); }
+  void dismissAlert() { if (latestAlert != null) { latestAlert = null; channels.bump(channels.chrome); } }
+  Future<void> toggleAlerts() async { alertsEnabled = !alertsEnabled; if (alertsEnabled) await _alertChannel.requestPermission(); channels.bump(channels.chrome); _emit(); }
   Future<AppIconSyncResult> setMainAgentIcon(String presetId) async {
-    mainAgentIcon = normalizeMainAgentIconId(presetId); await _save();
-    _transport.postJson(activeProfile, '/api/prefs', {'mainAgentIcon': mainAgentIcon}).ignore();
-    final res = await _appIconChannel.applyPreset(mainAgentIcon);
-    if (!_disposed) { lastAppIconSync = res; channels.onState(); channels.bump(channels.inspector); _emit(); }
+    _localPrefTouchAt = DateTime.now().millisecondsSinceEpoch; final seq = ++_iconSyncSeq, target = normalizeMainAgentIconId(presetId);
+    mainAgentIcon = target; channels.onMainAgentIcon(); _emit(); await _save(); _transport.postJson(activeProfile, '/api/prefs', {'mainAgentIcon': target}).ignore();
+    final res = await _appIconChannel.applyPreset(target);
+    if (!_disposed && seq == _iconSyncSeq) { lastAppIconSync = res; channels.onMainAgentIcon(); _emit(); }
     return res;
   }
 
-  void setDoriThreadIsolation(String? threadKey, {bool? replyExternal}) {
-    doriThreadKey = threadKey; doriSourceFilter = threadKey == null ? 'direct' : 'thread';
-    if (replyExternal != null) doriReplyExternal = replyExternal; channels.onDoriThread();
-  }
+  void setDoriThreadIsolation(String? threadKey, {bool? replyExternal}) { doriThreadKey = threadKey; doriSourceFilter = threadKey == null ? 'direct' : 'thread'; if (replyExternal != null) doriReplyExternal = replyExternal; channels.onDoriThread(); }
 
   @override
   void dispose() { _disposed = true; _pollTimer?.cancel(); _draftSaveTimer?.cancel(); _sseSub?.cancel(); _liveTransport.close(); channels.dispose(); super.dispose(); }

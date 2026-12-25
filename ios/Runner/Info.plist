@@ -19,6 +19,68 @@
 	</dict>
 	<key>CFBundleExecutable</key>
 	<string>$(EXECUTABLE_NAME)</string>
+	<key>CFBundleIcons</key>
+	<dict>
+		<key>CFBundlePrimaryIcon</key>
+		<dict>
+			<key>CFBundleIconName</key>
+			<string>AppIcon</string>
+		</dict>
+		<key>CFBundleAlternateIcons</key>
+		<dict>
+			<key>AppIconAgy</key>
+			<dict>
+				<key>CFBundleIconName</key>
+				<string>AppIconAgy</string>
+			</dict>
+			<key>AppIconCodex</key>
+			<dict>
+				<key>CFBundleIconName</key>
+				<string>AppIconCodex</string>
+			</dict>
+			<key>AppIconClaude</key>
+			<dict>
+				<key>CFBundleIconName</key>
+				<string>AppIconClaude</string>
+			</dict>
+			<key>AppIconOmo</key>
+			<dict>
+				<key>CFBundleIconName</key>
+				<string>AppIconOmo</string>
+			</dict>
+		</dict>
+	</dict>
+	<key>CFBundleIcons~ipad</key>
+	<dict>
+		<key>CFBundlePrimaryIcon</key>
+		<dict>
+			<key>CFBundleIconName</key>
+			<string>AppIcon</string>
+		</dict>
+		<key>CFBundleAlternateIcons</key>
+		<dict>
+			<key>AppIconAgy</key>
+			<dict>
+				<key>CFBundleIconName</key>
+				<string>AppIconAgy</string>
+			</dict>
+			<key>AppIconCodex</key>
+			<dict>
+				<key>CFBundleIconName</key>
+				<string>AppIconCodex</string>
+			</dict>
+			<key>AppIconClaude</key>
+			<dict>
+				<key>CFBundleIconName</key>
+				<string>AppIconClaude</string>
+			</dict>
+			<key>AppIconOmo</key>
+			<dict>
+				<key>CFBundleIconName</key>
+				<string>AppIconOmo</string>
+			</dict>
+		</dict>
+	</dict>
 	<key>CFBundleIdentifier</key>
 	<string>$(PRODUCT_BUNDLE_IDENTIFIER)</string>
 	<key>CFBundleInfoDictionaryVersion</key>

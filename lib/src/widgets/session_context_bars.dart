@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import '../app_controller.dart';
 import '../theme.dart';
 import '../ui_regions.dart';
+import 'main_agent_icon_picker.dart';
 
 class SessionFeedBar extends StatelessWidget {
   const SessionFeedBar({super.key, required this.controller});
@@ -31,14 +32,21 @@ class SessionFeedBar extends StatelessWidget {
       ),
       child: Row(
         children: [
-          Container(
-            width: 8,
-            height: 8,
-            decoration: BoxDecoration(
-              color: isDori ? p.purple : p.statusColor(session.status),
-              shape: BoxShape.circle,
+          if (isDori)
+            InkWell(
+              onTap: () => showMainAgentIconSheet(context, controller),
+              borderRadius: BorderRadius.circular(5),
+              child: MainAgentIconBadge(presetId: controller.mainAgentIcon, size: 18),
+            )
+          else
+            Container(
+              width: 8,
+              height: 8,
+              decoration: BoxDecoration(
+                color: p.statusColor(session.status),
+                shape: BoxShape.circle,
+              ),
             ),
-          ),
           const SizedBox(width: 6),
           Expanded(
             child: Row(
@@ -50,7 +58,7 @@ class SessionFeedBar extends StatelessWidget {
                   ),
                 Flexible(
                   child: Text(
-                    isDori ? doriSubView : session.name,
+                    isDori ? doriSubView : (session.effectiveTitle.isNotEmpty ? session.effectiveTitle : session.effectiveName),
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
                     style: TextStyle(color: p.fg, fontSize: 12.5, fontWeight: FontWeight.w700),
@@ -62,6 +70,18 @@ class SessionFeedBar extends StatelessWidget {
                     shortId,
                     key: const Key('feed-bar-short-id'),
                     style: TextStyle(color: p.muted, fontSize: 11, fontFamily: 'monospace'),
+                  ),
+                ],
+                if (!isDori) ...[
+                  const SizedBox(width: 2),
+                  InkWell(
+                    key: const Key('edit-session-title-btn'),
+                    onTap: () => _showEditTitleDialog(context, p, session.address, session.effectiveTitle, session.isCustomTitle),
+                    borderRadius: BorderRadius.circular(5),
+                    child: Padding(
+                      padding: const EdgeInsets.all(3),
+                      child: Icon(Icons.edit_outlined, size: 13, color: p.dim),
+                    ),
                   ),
                 ],
               ],
@@ -102,6 +122,39 @@ class SessionFeedBar extends StatelessWidget {
               onSelectionChanged: (s) => controller.setViewMode(s.first),
             ),
           ],
+        ],
+      ),
+    );
+  }
+
+  void _showEditTitleDialog(BuildContext context, HerdrPalette p, String address, String current, bool isCustom) {
+    final tc = TextEditingController(text: current);
+    showDialog<void>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        backgroundColor: p.chrome,
+        title: Text('세션 타이틀', style: TextStyle(color: p.fg, fontSize: 15, fontWeight: FontWeight.w700)),
+        content: TextField(
+          controller: tc,
+          autofocus: true,
+          style: TextStyle(color: p.fg, fontSize: 13.5),
+          decoration: InputDecoration(
+            hintText: '비워두면 에이전트 자동 타이틀 사용',
+            hintStyle: TextStyle(color: p.dim, fontSize: 12.5),
+          ),
+        ),
+        actions: [
+          if (isCustom)
+            TextButton(
+              onPressed: () { Navigator.of(ctx).pop(); controller.setSessionTitle(address, ''); },
+              child: Text('자동으로 되돌리기', style: TextStyle(color: p.muted)),
+            ),
+          TextButton(onPressed: () => Navigator.of(ctx).pop(), child: Text('취소', style: TextStyle(color: p.muted))),
+          FilledButton(
+            style: FilledButton.styleFrom(backgroundColor: p.fg, foregroundColor: p.bg),
+            onPressed: () { Navigator.of(ctx).pop(); controller.setSessionTitle(address, tc.text); },
+            child: const Text('저장'),
+          ),
         ],
       ),
     );

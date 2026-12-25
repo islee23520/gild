@@ -1,6 +1,7 @@
 import 'dart:convert';
 import 'package:flutter/material.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import 'main_agent_icon.dart';
 import 'models.dart';
 
 class SavedLocalState {
@@ -10,6 +11,8 @@ class SavedLocalState {
     required this.demoMode,
     required this.themeMode,
     required this.verbose,
+    required this.mainAgentIcon,
+    required this.hasSavedMainAgentIcon,
     required this.drafts,
   });
 
@@ -18,6 +21,8 @@ class SavedLocalState {
   final bool demoMode;
   final ThemeMode themeMode;
   final bool verbose;
+  final String mainAgentIcon;
+  final bool hasSavedMainAgentIcon;
   final Map<String, String> drafts;
 }
 
@@ -36,13 +41,15 @@ Future<SavedLocalState?> loadSavedLocalState(bool defaultDemoMode) async {
     final tm = sp.getString('herdr.theme') ?? 'system';
     final theme = tm == 'dark' ? ThemeMode.dark : (tm == 'light' ? ThemeMode.light : ThemeMode.system);
     final verbose = sp.getBool('herdr.verbose') ?? true;
+    final hasSavedMainAgentIcon = sp.containsKey('herdr.mainAgentIcon');
+    final mainAgentIcon = normalizeMainAgentIconId(sp.getString('herdr.mainAgentIcon'));
     final drafts = <String, String>{};
     final rawDrafts = sp.getString('herdr.drafts');
     if (rawDrafts != null) {
       final map = Map<String, dynamic>.from(jsonDecode(rawDrafts) as Map);
       drafts.addAll(map.map((k, v) => MapEntry(k, '$v')));
     }
-    return SavedLocalState(profiles: profiles, activeProfile: active, demoMode: demo, themeMode: theme, verbose: verbose, drafts: drafts);
+    return SavedLocalState(profiles: profiles, activeProfile: active, demoMode: demo, themeMode: theme, verbose: verbose, mainAgentIcon: mainAgentIcon, hasSavedMainAgentIcon: hasSavedMainAgentIcon, drafts: drafts);
   } catch (_) {
     return null;
   }
@@ -54,6 +61,7 @@ Future<void> persistLocalState({
   required bool demoMode,
   required ThemeMode themeMode,
   required bool verbose,
+  required String mainAgentIcon,
   required Map<String, String> drafts,
 }) async {
   try {
@@ -64,6 +72,7 @@ Future<void> persistLocalState({
     await sp.setBool('herdr.demoMode', demoMode);
     await sp.setString('herdr.theme', themeMode == ThemeMode.dark ? 'dark' : (themeMode == ThemeMode.light ? 'light' : 'system'));
     await sp.setBool('herdr.verbose', verbose);
+    await sp.setString('herdr.mainAgentIcon', normalizeMainAgentIconId(mainAgentIcon));
     await sp.setString('herdr.drafts', jsonEncode(drafts));
   } catch (_) {}
 }

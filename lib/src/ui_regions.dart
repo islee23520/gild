@@ -139,7 +139,8 @@ TopBarLocation resolveTopBarLocation({
 
 String formatSessionSubLabel(TerminalSession session) {
   final shortId = bareAddress(session.address);
-  return shortId.isEmpty ? session.name : '${session.name} · $shortId';
+  final nm = session.effectiveName;
+  return shortId.isEmpty ? nm : '$nm · $shortId';
 }
 
 SessionGoalSummary? resolveSessionGoalBar({

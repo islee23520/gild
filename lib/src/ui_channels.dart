@@ -58,6 +58,13 @@ class UiChannels {
     bump(inspector);
   }
 
+  void onMainAgentIcon() {
+    bump(chrome);
+    bump(feed);
+    bump(composer);
+    bump(inspector);
+  }
+
   void dispose() {
     _disposed = true;
     theme.dispose();

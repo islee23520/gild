@@ -1,11 +1,14 @@
 import 'package:flutter/material.dart';
 import 'app_controller.dart';
+import 'back_nav.dart';
 import 'ui_regions.dart';
 import 'widgets/answer_card.dart';
 import 'widgets/bottom_status_bar.dart';
 import 'widgets/chat_feed_view.dart';
 import 'widgets/composer_bar.dart';
 import 'widgets/connection_sheet.dart';
+import 'widgets/drawer_tiles.dart';
+import 'widgets/main_agent_icon_picker.dart';
 import 'widgets/mobile_nav_chrome.dart';
 import 'widgets/pad_machine_rail.dart';
 import 'widgets/right_inspector_drawer.dart';
@@ -58,56 +61,40 @@ class _HerdrHomeScreenState extends State<HerdrHomeScreen> with WidgetsBindingOb
 
   Widget _buildThreadCanvas(HerdrAppController c, bool isPad, bool isWideDesktop) {
     final ch = c.channels;
-    return Column(
-      children: [
-        ValueListenableBuilder<int>(
-          valueListenable: ch.chrome,
-          builder: (_, _, _) => Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              SessionFeedBar(controller: c),
-              if (!isPad && c.navigableRootAgents.length > 1)
-                QuickWorkspaceStrip(controller: c, localMachineLabel: resolveLocalMachineLabel(c.machines)),
-            ],
-          ),
-        ),
-        ValueListenableBuilder<int>(
-          valueListenable: ch.status,
-          builder: (_, _, _) {
-            final goalSummary = resolveSessionGoalBar(session: c.activeSession, inspector: c.inspector);
-            return goalSummary == null
-                ? const SizedBox.shrink()
-                : SessionGoalBar(summary: goalSummary, onOpenTab: (tab) => _openInspector(tab, isPad, isWideDesktop));
-          },
-        ),
-        Expanded(
-          child: RepaintBoundary(
-            child: ValueListenableBuilder<int>(
-              valueListenable: ch.feed,
-              builder: (_, _, _) => c.activeViewMode == ChatViewMode.terminal
-                  ? NativeTerminalView(controller: c)
-                  : ChatFeedView(controller: c),
-            ),
-          ),
-        ),
-        ValueListenableBuilder<int>(
-          valueListenable: ch.feed,
-          builder: (_, _, _) => NeedsAnswerCard(controller: c),
-        ),
-        ValueListenableBuilder<int>(
-          valueListenable: ch.composer,
-          builder: (_, _, _) => ComposerBar(controller: c),
-        ),
-        ValueListenableBuilder<int>(
-          valueListenable: ch.status,
-          builder: (_, _, _) => UnifiedBottomStatusBar(
-            controller: c,
-            onOpenInspectorTab: (tab) => _openInspector(tab, isPad, isWideDesktop),
-          ),
-        ),
-      ],
-    );
+    return Column(children: [
+      ValueListenableBuilder<int>(valueListenable: ch.chrome, builder: (_, _, _) => Column(mainAxisSize: MainAxisSize.min, children: [
+        SessionFeedBar(controller: c),
+        if (!isPad && c.navigableRootAgents.length > 1) QuickWorkspaceStrip(controller: c, localMachineLabel: resolveLocalMachineLabel(c.machines)),
+      ])),
+      ValueListenableBuilder<int>(valueListenable: ch.status, builder: (_, _, _) {
+        final g = resolveSessionGoalBar(session: c.activeSession, inspector: c.inspector);
+        return g == null ? const SizedBox.shrink() : SessionGoalBar(summary: g, onOpenTab: (tab) => _openInspector(tab, isPad, isWideDesktop));
+      }),
+      Expanded(child: RepaintBoundary(child: ValueListenableBuilder<int>(valueListenable: ch.feed, builder: (_, _, _) => c.activeViewMode == ChatViewMode.terminal ? NativeTerminalView(controller: c) : ChatFeedView(controller: c)))),
+      ValueListenableBuilder<int>(valueListenable: ch.feed, builder: (_, _, _) => NeedsAnswerCard(controller: c)),
+      ValueListenableBuilder<int>(valueListenable: ch.composer, builder: (_, _, _) => ComposerBar(controller: c)),
+      ValueListenableBuilder<int>(valueListenable: ch.status, builder: (_, _, _) => UnifiedBottomStatusBar(controller: c, onOpenInspectorTab: (tab) => _openInspector(tab, isPad, isWideDesktop))),
+    ]);
   }
+
+  BackAction _nextBackAction(bool isPad) => resolveInAppBackAction(
+        isPad: isPad,
+        drawerOpen: _scaffoldKey.currentState?.isDrawerOpen ?? false,
+        endDrawerOpen: _scaffoldKey.currentState?.isEndDrawerOpen ?? false,
+        padInspectorOpen: _padInspectorOpen,
+        mobileTab: _mobileTab,
+        machineFilter: _machineFilter,
+        controller: widget.controller,
+      );
+
+  void _runBack(bool isPad) => executeInAppBackAction(
+        action: _nextBackAction(isPad),
+        context: context,
+        controller: widget.controller,
+        closePadInspector: () => setState(() => _padInspectorOpen = false),
+        setMobileTab: (t) => setState(() => _mobileTab = t),
+        clearMachineFilter: () => setState(() => _machineFilter = null),
+      );
 
   @override
   Widget build(BuildContext context) {
@@ -117,10 +104,22 @@ class _HerdrHomeScreenState extends State<HerdrHomeScreen> with WidgetsBindingOb
     final isPad = width >= 720;
     final isWideDesktop = width >= 1120;
     final showPadInspector = isWideDesktop || (isPad && _padInspectorOpen);
+    final isApple = Theme.of(context).platform == TargetPlatform.iOS || Theme.of(context).platform == TargetPlatform.macOS;
 
-    return Scaffold(
-      key: _scaffoldKey,
-      drawer: isPad
+    return ListenableBuilder(
+      listenable: Listenable.merge([ch.feed, ch.inspector, ch.chrome]),
+      builder: (context, _) {
+        final canInAppBack = _nextBackAction(isPad) != BackAction.none;
+        return PopScope(
+          canPop: !canInAppBack,
+          onPopInvokedWithResult: (didPop, _) { if (!didPop) _runBack(isPad); },
+          child: GestureDetector(
+            behavior: HitTestBehavior.translucent,
+            onTap: () => FocusManager.instance.primaryFocus?.unfocus(),
+            child: Scaffold(
+              key: _scaffoldKey,
+              drawerEnableOpenDragGesture: !isPad && !(isApple && canInAppBack),
+              drawer: isPad
           ? null
           : ValueListenableBuilder<int>(valueListenable: ch.chrome, builder: (_, _, _) => SessionsDrawer(controller: c)),
       endDrawer: isPad
@@ -146,11 +145,20 @@ class _HerdrHomeScreenState extends State<HerdrHomeScreen> with WidgetsBindingOb
             return InkWell(
               onTap: () => showConnectionSheet(context, c),
               borderRadius: BorderRadius.circular(8),
-              child: Padding(padding: const EdgeInsets.symmetric(vertical: 4), child: TopLocationChip(location: loc)),
+              child: Padding(padding: const EdgeInsets.symmetric(vertical: 4), child: TopLocationChip(location: loc, mainAgentIcon: c.mainAgentIcon)),
             );
           },
         ),
         actions: [
+          ValueListenableBuilder<int>(
+            valueListenable: ch.chrome,
+            builder: (_, _, _) => IconButton(
+              key: const Key('topbar-main-agent-icon-btn'),
+              tooltip: '메인 에이전트 · 앱 아이콘 프리셋',
+              onPressed: () => showMainAgentIconSheet(context, c),
+              icon: MainAgentIconBadge(presetId: c.mainAgentIcon, size: 22),
+            ),
+          ),
           ValueListenableBuilder<int>(
             valueListenable: ch.chrome,
             builder: (_, _, _) => TopbarGithubPill(controller: c),
@@ -193,41 +201,60 @@ class _HerdrHomeScreenState extends State<HerdrHomeScreen> with WidgetsBindingOb
                     ),
                 ],
               )
-            : Column(
+            : IosEdgeBackWrapper(
+                enabled: canInAppBack,
+                onBack: () => _runBack(false),
+                child: Column(
                 children: [
-                  Expanded(
-                    child: _mobileTab == MobileShellTab.inbox
-                        ? ValueListenableBuilder<int>(
-                            valueListenable: ch.chrome,
-                            builder: (_, _, _) => ThreadInboxView(
-                              controller: c,
-                              isPad: false,
-                              machineFilter: _machineFilter,
-                              onMachineFilterChanged: (m) => setState(() => _machineFilter = m),
-                              onSelectThread: (_) => setState(() => _mobileTab = MobileShellTab.thread),
-                            ),
-                          )
-                        : _mobileTab == MobileShellTab.changes
-                            ? ValueListenableBuilder<int>(
-                                valueListenable: ch.inspector,
-                                builder: (_, _, _) => RightInspectorDrawer(controller: c, isPermanent: true),
-                              )
-                            : _buildThreadCanvas(c, false, false),
-                  ),
-                  ValueListenableBuilder<int>(
+          Expanded(
+            child: _mobileTab == MobileShellTab.inbox
+                ? ValueListenableBuilder<int>(
                     valueListenable: ch.chrome,
-                    builder: (_, _, _) => MobileBottomDock(
-                      activeTab: _mobileTab,
-                      blockedCount: c.blockedAgents.length,
-                      onSelectTab: (tab) {
-                        if (tab == MobileShellTab.changes) c.refreshSidePanels();
-                        setState(() => _mobileTab = tab);
-                      },
+                    builder: (_, _, _) => ThreadInboxView(
+                      controller: c,
+                      isPad: false,
+                      machineFilter: _machineFilter,
+                      onMachineFilterChanged: (m) => setState(() => _machineFilter = m),
+                      onSelectThread: (_) => setState(() => _mobileTab = MobileShellTab.thread),
                     ),
+                  )
+                : _mobileTab == MobileShellTab.changes
+                    ? ValueListenableBuilder<int>(
+                        valueListenable: ch.inspector,
+                        builder: (_, _, _) => RightInspectorDrawer(controller: c, isPermanent: true),
+                      )
+                    : _buildThreadCanvas(c, false, false),
+          ),
+          ValueListenableBuilder<int>(
+            valueListenable: ch.chrome,
+            builder: (_, _, _) => c.latestAlert == null
+                ? const SizedBox.shrink()
+                : buildForegroundAlertBanner(
+                    context: context,
+                    alert: c.latestAlert!,
+                    onOpen: () { final a = c.latestAlert!.address; c.dismissAlert(); c.selectSession(a); setState(() => _mobileTab = MobileShellTab.thread); },
+                    onDismiss: c.dismissAlert,
                   ),
-                ],
-              ),
+          ),
+          ValueListenableBuilder<int>(
+            valueListenable: ch.chrome,
+            builder: (_, _, _) => MobileBottomDock(
+              activeTab: _mobileTab,
+              blockedCount: c.blockedAgents.length,
+              onSelectTab: (tab) {
+                if (tab == MobileShellTab.changes) c.refreshSidePanels();
+                setState(() => _mobileTab = tab);
+              },
+            ),
+          ),
+        ],
       ),
-    );
+    ),
+  ),
+  ),
+  ),
+  );
+  },
+);
   }
 }

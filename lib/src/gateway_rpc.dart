@@ -1,23 +1,41 @@
 import 'api_client.dart';
 import 'models.dart';
 
+class SyncedDesktopSettings {
+  const SyncedDesktopSettings({this.theme = 'system', this.verbose, this.mainAgentIcon = '', this.sources = const [], this.syncedAt = 0});
+  final String theme, mainAgentIcon;
+  final bool? verbose;
+  final List<String> sources;
+  final int syncedAt;
+  factory SyncedDesktopSettings.fromJson(Map<String, dynamic> j) => SyncedDesktopSettings(
+        theme: '${j['theme'] ?? 'system'}',
+        verbose: j['verbose'] is bool ? j['verbose'] as bool : null,
+        mainAgentIcon: '${j['mainAgentIcon'] ?? ''}',
+        sources: (j['sources'] is List) ? (j['sources'] as List).map((e) => '$e').where((e) => e.isNotEmpty).toList() : const [],
+        syncedAt: asIntVal(j['syncedAt']),
+      );
+}
+
 class MeshStateSnapshot {
   const MeshStateSnapshot({
     required this.machines,
     required this.terminals,
     required this.doriInfo,
+    this.syncedSettings,
   });
 
   final List<MachineInfo> machines;
   final List<TerminalSession> terminals;
   final DoriInfo? doriInfo;
+  final SyncedDesktopSettings? syncedSettings;
 
   String? resolveActiveAddress(String? currentAddress, TerminalSession? currentSession) {
     if (currentAddress != null && (currentSession != null || terminals.isEmpty)) {
       return currentAddress;
     }
-    final firstAgent = terminals.where((t) => t.isAgent && !t.isSubAgent).firstOrNull;
-    return (firstAgent ?? (terminals.isNotEmpty ? terminals.first : doriInfo?.toSession()))?.address;
+    final visible = terminals.where((t) => !t.isDoriInternal).toList();
+    final firstAgent = visible.where((t) => t.isAgent && !t.isSubAgent).firstOrNull;
+    return (firstAgent ?? (visible.isNotEmpty ? visible.first : doriInfo?.toSession()))?.address;
   }
 }
 
@@ -57,20 +75,24 @@ class SidePanelsSnapshot {
 
 Future<MeshStateSnapshot> fetchMeshStateSnapshot(
   HerdrTransport transport,
-  GatewayProfile profile,
-) async {
-  final st = await transport.getJson(profile, '/api/state');
+  GatewayProfile profile, {
+  bool forceSync = false,
+}) async {
+  final st = await transport.getJson(profile, forceSync ? '/api/state?forceSync=1' : '/api/state');
   final machines = ((st['machines'] as List?) ?? const [])
       .map((e) => MachineInfo.fromJson(Map<String, dynamic>.from(e as Map)))
       .toList();
   final terminals = ((st['terminals'] as List?) ?? const [])
       .map((e) => TerminalSession.fromJson(Map<String, dynamic>.from(e as Map)))
+      .where((t) => !t.isDoriInternal)
       .toList();
   final doriRaw = st['dori'];
   final doriInfo = (doriRaw is Map && doriRaw['detected'] == true)
       ? DoriInfo.fromJson(Map<String, dynamic>.from(doriRaw))
       : null;
-  return MeshStateSnapshot(machines: machines, terminals: terminals, doriInfo: doriInfo);
+  final syncRaw = st['syncedSettings'] ?? st['prefs'];
+  final syncedSettings = syncRaw is Map ? SyncedDesktopSettings.fromJson(Map<String, dynamic>.from(syncRaw)) : null;
+  return MeshStateSnapshot(machines: machines, terminals: terminals, doriInfo: doriInfo, syncedSettings: syncedSettings);
 }
 
 Future<ChatFeedSnapshot> fetchChatFeedSnapshot(

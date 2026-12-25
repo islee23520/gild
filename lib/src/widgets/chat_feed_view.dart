@@ -4,7 +4,9 @@ import '../models.dart';
 import '../theme.dart';
 import 'feed_chrome.dart';
 import 'inline_github_card.dart';
+import 'main_agent_icon_badge.dart';
 import 'markdown_view.dart';
+import 'turn_attachments.dart';
 
 class ChatFeedView extends StatefulWidget {
   const ChatFeedView({super.key, required this.controller});
@@ -87,6 +89,7 @@ class _ChatFeedViewState extends State<ChatFeedView> {
                       : Center(child: Text(session == null ? '좌측 메뉴에서 세션을 선택하세요' : '${session.name} 대화가 아직 없습니다', style: TextStyle(color: p.dim, fontSize: 13.5)))
                   : ListView.builder(
                       controller: _scroll,
+                      keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
                       padding: const EdgeInsets.fromLTRB(12, 12, 12, 18),
                       itemCount: list.length + (session?.status == 'working' ? 1 : 0),
                       itemBuilder: (ctx, idx) => idx >= list.length
@@ -117,9 +120,9 @@ class _ChatFeedViewState extends State<ChatFeedView> {
       margin: const EdgeInsets.only(bottom: 10),
       padding: const EdgeInsets.all(12),
       decoration: BoxDecoration(
-        color: isUser && !turn.external ? p.accent.withValues(alpha: 0.14) : p.raised,
+        color: turn.external ? p.raised : (isUser ? p.raised : Colors.transparent),
         borderRadius: BorderRadius.circular(12),
-        border: Border.all(color: turn.external ? p.purple.withValues(alpha: 0.65) : (isUser ? p.accent.withValues(alpha: 0.45) : p.border)),
+        border: Border.all(color: turn.external ? p.purple.withValues(alpha: 0.55) : (isUser ? p.border : Colors.transparent)),
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -129,12 +132,16 @@ class _ChatFeedViewState extends State<ChatFeedView> {
               Expanded(
                 child: Row(
                   children: [
+                    if (c.activeSession?.isDori == true && !isUser && !turn.external) ...[
+                      MainAgentIconBadge(presetId: c.mainAgentIcon, size: 16),
+                      const SizedBox(width: 6),
+                    ],
                     Flexible(
                       child: Text(
-                        turn.external ? '${turn.channelName} · @${turn.sender}' : (isUser ? 'You' : (c.activeSession?.name ?? 'Agent')),
+                        turn.external ? '${turn.channelName} · @${turn.sender}' : (isUser ? 'You' : (c.activeSession?.effectiveName ?? 'Agent')),
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
-                        style: TextStyle(color: turn.external ? p.purple : (isUser ? p.accent : p.fg), fontWeight: FontWeight.w700, fontSize: 12),
+                        style: TextStyle(color: turn.external ? p.purple : (isUser ? p.muted : p.fg), fontWeight: FontWeight.w700, fontSize: 12),
                       ),
                     ),
                     if (turn.model.isNotEmpty) ...[
@@ -195,6 +202,7 @@ class _ChatFeedViewState extends State<ChatFeedView> {
               ),
           ],
           if (turn.text.isNotEmpty) ...[const SizedBox(height: 6), MarkdownBlockView(text: turn.text)],
+          TurnAttachmentsStrip(controller: c, turn: turn),
         ],
       ),
     );

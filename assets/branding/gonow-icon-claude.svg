@@ -1,0 +1,41 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024" width="1024" height="1024">
+  <defs>
+    <radialGradient id="bgRad" cx="38%" cy="30%" r="78%">
+      <stop offset="0%" stop-color="#472417"/>
+      <stop offset="50%" stop-color="#26130D"/>
+      <stop offset="100%" stop-color="#120906"/>
+    </radialGradient>
+    <radialGradient id="glowA" cx="65%" cy="38%" r="45%">
+      <stop offset="0%" stop-color="#F59E6C" stop-opacity="0.28"/>
+      <stop offset="100%" stop-color="#F59E6C" stop-opacity="0"/>
+    </radialGradient>
+    <radialGradient id="glowB" cx="30%" cy="70%" r="46%">
+      <stop offset="0%" stop-color="#E87B4A" stop-opacity="0.20"/>
+      <stop offset="100%" stop-color="#120906" stop-opacity="0"/>
+    </radialGradient>
+  </defs>
+  <rect width="1024" height="1024" fill="url(#bgRad)"/>
+  <rect width="1024" height="1024" fill="url(#glowA)"/>
+  <rect width="1024" height="1024" fill="url(#glowB)"/>
+  
+  <defs>
+    <linearGradient id="gMain" gradientUnits="userSpaceOnUse" x1="250" y1="240" x2="774" y2="784">
+      <stop offset="0%" stop-color="#FFF1E6"/>
+      <stop offset="48%" stop-color="#F59E6C"/>
+      <stop offset="100%" stop-color="#D95D39"/>
+    </linearGradient>
+    <filter id="drop" x="-25%" y="-25%" width="150%" height="150%">
+      <feDropShadow dx="0" dy="14" stdDeviation="20" flood-color="#0E0503" flood-opacity="0.62"/>
+    </filter>
+  </defs>
+  <g filter="url(#drop)">
+    <g stroke="url(#gMain)" stroke-width="68" stroke-linecap="round">
+      <line x1="512" y1="214" x2="512" y2="810"/>
+      <line x1="214" y1="512" x2="810" y2="512"/>
+      <line x1="301" y1="301" x2="723" y2="723"/>
+      <line x1="723" y1="301" x2="301" y2="723"/>
+    </g>
+    <circle cx="512" cy="512" r="74" fill="#FFF4EC"/>
+  </g>
+
+</svg>

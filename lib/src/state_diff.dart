@@ -23,10 +23,11 @@ String meshStateSignature(
   for (final t in terminals) {
     sb
       ..write(t.address)..write(':')
-      ..write(t.name)..write(':')
+      ..write(t.effectiveName)..write(':')
       ..write(t.status ?? '')..write(':')
       ..write(t.workspace)..write(':')
       ..write(t.isSubAgent ? '1' : '0')..write(':')
+      ..write(t.isPinned ? '1' : '0')..write(':')
       ..write(t.children.length)..write(',');
   }
   return sb.toString();

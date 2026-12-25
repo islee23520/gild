@@ -3,6 +3,7 @@ import '../app_controller.dart';
 import '../models.dart';
 import '../theme.dart';
 import '../ui_regions.dart';
+import 'main_agent_icon_badge.dart';
 
 class ComposerRoutingBanner extends StatelessWidget {
   const ComposerRoutingBanner({
@@ -75,6 +76,10 @@ class ComposerRoutingBanner extends StatelessWidget {
         children: [
           Text('To', style: TextStyle(color: p.muted, fontSize: 11, fontWeight: FontWeight.w700)),
           const SizedBox(width: 6),
+          if (session?.isDori == true) ...[
+            MainAgentIconBadge(presetId: controller.mainAgentIcon, size: 15),
+            const SizedBox(width: 5),
+          ],
           Expanded(
             child: Text(
               session == null

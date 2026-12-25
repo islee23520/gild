@@ -4,6 +4,7 @@ import '../models.dart';
 import '../theme.dart';
 import '../ui_regions.dart';
 import 'connection_sheet.dart';
+import 'drawer_tiles.dart';
 import 'launch_sheet.dart';
 
 class SessionsDrawer extends StatefulWidget {
@@ -25,11 +26,13 @@ class _SessionsDrawerState extends State<SessionsDrawer> {
     final q = _search.trim().toLowerCase();
     final roots = c.rootSessions.where((t) {
       if (q.isEmpty) return true;
-      return t.name.toLowerCase().contains(q) ||
+      return t.effectiveName.toLowerCase().contains(q) ||
+          t.name.toLowerCase().contains(q) ||
           t.workspace.toLowerCase().contains(q) ||
           t.address.toLowerCase().contains(q) ||
           (t.machine ?? '').toLowerCase().contains(q);
     }).toList();
+    final pinnedRoots = roots.where((t) => t.isPinned).toList();
 
     final localLabel = resolveLocalMachineLabel(c.machines);
     final byMachine = <String, List<TerminalSession>>{for (final m in c.machines) (m.name ?? '__local__'): []};
@@ -108,8 +111,13 @@ class _SessionsDrawerState extends State<SessionsDrawer> {
                   _sessionTile(p, c, c.doriInfo!.toSession(), () => pick(c.doriInfo!.address), showMachineChip: true, localLabel: localLabel),
                   const SizedBox(height: 8),
                 ],
+                if (pinnedRoots.isNotEmpty) ...[
+                  _sectionHeader(p, 'PINNED (${pinnedRoots.length})'),
+                  for (final pin in pinnedRoots) _sessionTile(p, c, pin, () => pick(pin.address), showMachineChip: true, localLabel: localLabel),
+                  const SizedBox(height: 8),
+                ],
                 if (c.blockedAgents.isNotEmpty) ...[
-                  _sectionHeader(p, 'NEEDS ANSWER (${c.blockedAgents.length})', color: p.red),
+                  _sectionHeader(p, 'NEEDS ANSWER (${c.blockedAgents.length})', color: p.yellow),
                   for (final b in c.blockedAgents)
                     _sessionTile(p, c, b, () => pick(b.address), showMachineChip: true, localLabel: localLabel),
                   const SizedBox(height: 8),
@@ -136,41 +144,7 @@ class _SessionsDrawerState extends State<SessionsDrawer> {
               ],
             ),
           ),
-          Container(
-            width: double.infinity,
-            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
-            decoration: BoxDecoration(border: Border(top: BorderSide(color: p.border))),
-            child: Wrap(
-              spacing: 6,
-              runSpacing: 6,
-              alignment: WrapAlignment.spaceBetween,
-              crossAxisAlignment: WrapCrossAlignment.center,
-              children: [
-                SegmentedButton<ThemeMode>(
-                  showSelectedIcon: false,
-                  style: const ButtonStyle(
-                    visualDensity: VisualDensity.compact,
-                    tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                    padding: WidgetStatePropertyAll(EdgeInsets.symmetric(horizontal: 8, vertical: 4)),
-                  ),
-                  segments: const [
-                    ButtonSegment(value: ThemeMode.system, label: Text('Auto', style: TextStyle(fontSize: 11))),
-                    ButtonSegment(value: ThemeMode.dark, label: Text('Dark', style: TextStyle(fontSize: 11))),
-                    ButtonSegment(value: ThemeMode.light, label: Text('Light', style: TextStyle(fontSize: 11))),
-                  ],
-                  selected: {c.themeMode},
-                  onSelectionChanged: (s) => c.setThemeMode(s.first),
-                ),
-                FilterChip(
-                  visualDensity: VisualDensity.compact,
-                  materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                  label: const Text('Verbose', style: TextStyle(fontSize: 11)),
-                  selected: c.verbose,
-                  onSelected: (_) => c.toggleVerbose(),
-                ),
-              ],
-            ),
-          ),
+          buildDrawerFooter(p, c),
         ],
       ),
     );
@@ -185,66 +159,6 @@ class _SessionsDrawerState extends State<SessionsDrawer> {
         child: Text(title, style: TextStyle(color: color ?? p.dim, fontSize: 10.5, fontWeight: FontWeight.w800, letterSpacing: 0.5)),
       );
 
-  Widget _sessionTile(
-    HerdrPalette p,
-    HerdrAppController c,
-    TerminalSession s,
-    VoidCallback onTap, {
-    bool isChild = false,
-    bool showMachineChip = false,
-    String localLabel = kLocalMachineLabel,
-  }) {
-    final selected = c.activeAddress == s.address;
-    final machLabel = showMachineChip ? formatFlatListMachine(s, localLabel: localLabel) : '';
-    final remote = showMachineChip && isRemoteSession(s);
-    final ws = cleanSpaceName(s.workspace);
-    return InkWell(
-      onTap: onTap,
-      borderRadius: BorderRadius.circular(8),
-      child: Container(
-        margin: const EdgeInsets.symmetric(vertical: 2),
-        padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 7),
-        decoration: BoxDecoration(
-          color: selected ? p.accent.withValues(alpha: 0.18) : Colors.transparent,
-          borderRadius: BorderRadius.circular(8),
-          border: Border.all(color: selected ? p.accent.withValues(alpha: 0.55) : Colors.transparent),
-        ),
-        child: Row(
-          children: [
-            if (isChild) Text('↳ ', style: TextStyle(color: p.dim, fontSize: 12)),
-            Container(width: 8, height: 8, decoration: BoxDecoration(color: s.isDori ? p.purple : p.statusColor(s.status), shape: BoxShape.circle)),
-            const SizedBox(width: 8),
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(s.isDori ? s.name : '#${ws.isEmpty ? s.name : ws}', maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(color: p.fg, fontSize: 12.5, fontWeight: selected ? FontWeight.w700 : FontWeight.w600)),
-                  Text(s.isDori ? 'Direct · Slack 스레드 허브' : formatSessionSubLabel(s), maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(color: p.muted, fontSize: 11)),
-                ],
-              ),
-            ),
-            if (showMachineChip && machLabel.isNotEmpty) ...[
-              const SizedBox(width: 6),
-              Container(
-                constraints: const BoxConstraints(maxWidth: 84),
-                padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 2),
-                decoration: BoxDecoration(
-                  color: remote ? p.accent.withValues(alpha: 0.16) : p.raised,
-                  borderRadius: BorderRadius.circular(4),
-                ),
-                child: Text(machLabel, maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(color: remote ? p.accent : p.muted, fontSize: 9.5, fontWeight: FontWeight.w700)),
-              ),
-            ],
-            if (s.children.isNotEmpty)
-              Container(
-                margin: const EdgeInsets.only(left: 5),
-                padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 1),
-                decoration: BoxDecoration(color: p.raised, borderRadius: BorderRadius.circular(4)),
-                child: Text('↳${s.children.length}', style: TextStyle(color: p.muted, fontSize: 10.5)),
-              ),
-          ],
-        ),
-      ),
-    );
-  }
+  Widget _sessionTile(HerdrPalette p, HerdrAppController c, TerminalSession s, VoidCallback onTap, {bool isChild = false, bool showMachineChip = false, String localLabel = kLocalMachineLabel}) =>
+      buildDrawerSessionTile(p: p, c: c, s: s, onTap: onTap, isChild: isChild, showMachineChip: showMachineChip, localLabel: localLabel);
 }

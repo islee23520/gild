@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'api_client.dart';
+import 'main_agent_icon.dart';
 import 'models.dart';
 
 class DemoHerdrTransport implements HerdrTransport {
@@ -28,6 +29,7 @@ class DemoHerdrTransport implements HerdrTransport {
   ];
 
   String _selectedModel = 'Gemini Carbon (High)';
+  String _mainAgentIcon = kDefaultMainAgentIcon;
   bool _failedCleared = false;
 
   @override
@@ -55,7 +57,7 @@ class DemoHerdrTransport implements HerdrTransport {
             {'address': 'workstation-a/t5', 'machine': 'workstation-a', 'name': 'OmO Worker', 'workspace': 'core-service', 'cwd': '~/workspace/core-service', 'provider': 'omo', 'status': 'blocked', 'isAgent': true, 'isSubAgent': false, 'children': []},
             {'address': 't9', 'name': 'bash', 'workspace': 'ops-shell', 'cwd': '~/workspace/ops-shell', 'provider': 'generic', 'status': 'idle', 'isAgent': false, 'isSubAgent': false, 'children': []},
           ],
-          'prefs': {'theme': 'system', 'verbose': true},
+          'prefs': {'theme': 'system', 'verbose': true, 'mainAgentIcon': _mainAgentIcon},
         };
       case '/api/chat':
         final addr = uri.queryParameters['address'] ?? 't1';
@@ -215,6 +217,8 @@ class DemoHerdrTransport implements HerdrTransport {
       }
     } else if (path == '/api/config' && body['key'] == 'model') {
       _selectedModel = '${body['value']}';
+    } else if (path == '/api/prefs' && body['mainAgentIcon'] is String) {
+      _mainAgentIcon = normalizeMainAgentIconId('${body['mainAgentIcon']}');
     } else if (path == '/api/dags/invalidate') {
       _failedCleared = true;
       return {'ok': true, 'removed': const ['optional-bench']};

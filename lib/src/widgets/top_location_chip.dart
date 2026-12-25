@@ -1,12 +1,15 @@
 import 'package:flutter/material.dart';
 import '../app_controller.dart';
+import '../main_agent_icon.dart';
 import '../models.dart';
 import '../theme.dart';
 import '../ui_regions.dart';
+import 'main_agent_icon_badge.dart';
 
 class TopLocationChip extends StatelessWidget {
-  const TopLocationChip({super.key, required this.location});
+  const TopLocationChip({super.key, required this.location, this.mainAgentIcon = kDefaultMainAgentIcon});
   final TopBarLocation location;
+  final String mainAgentIcon;
 
   @override
   Widget build(BuildContext context) {
@@ -23,7 +26,7 @@ class TopLocationChip extends StatelessWidget {
         child: Row(
           mainAxisSize: MainAxisSize.min,
           children: [
-            Icon(Icons.smart_toy_outlined, size: 14, color: p.purple),
+            MainAgentIconBadge(presetId: mainAgentIcon, size: 17),
             const SizedBox(width: 6),
             Flexible(
               child: Text(
@@ -160,14 +163,17 @@ class QuickWorkspaceStrip extends StatelessWidget {
           child: Row(
             mainAxisSize: MainAxisSize.min,
             children: [
-              Container(
-                width: 7,
-                height: 7,
-                decoration: BoxDecoration(
-                  color: agent.isDori ? p.purple : p.statusColor(agent.status),
-                  shape: BoxShape.circle,
+              if (agent.isDori)
+                MainAgentIconBadge(presetId: controller.mainAgentIcon, size: 15)
+              else
+                Container(
+                  width: 7,
+                  height: 7,
+                  decoration: BoxDecoration(
+                    color: p.statusColor(agent.status),
+                    shape: BoxShape.circle,
+                  ),
                 ),
-              ),
               const SizedBox(width: 5),
               Text(
                 label.isEmpty ? agent.name : label,

@@ -2,16 +2,18 @@ import 'models.dart';
 
 class PriorityThreadGroups {
   const PriorityThreadGroups({
+    required this.pinned,
     required this.needsYou,
     required this.working,
     required this.recent,
   });
 
+  final List<TerminalSession> pinned;
   final List<TerminalSession> needsYou;
   final List<TerminalSession> working;
   final List<TerminalSession> recent;
 
-  int get total => needsYou.length + working.length + recent.length;
+  int get total => pinned.length + needsYou.length + working.length + recent.length;
 }
 
 /// Splits an 8-char GitHub Device Flow user code (e.g. "ABCD-5678") into two
@@ -54,6 +56,7 @@ PriorityThreadGroups groupPriorityThreads({
   required DoriInfo? doriInfo,
   String? machineFilter,
 }) {
+  final pinned = <TerminalSession>[];
   final needsYou = <TerminalSession>[];
   final working = <TerminalSession>[];
   final recent = <TerminalSession>[];
@@ -63,9 +66,11 @@ PriorityThreadGroups groupPriorityThreads({
   }
 
   for (final s in rootSessions) {
-    if (s.isSubAgent || !_matchesMachine(s, machineFilter)) continue;
+    if (s.isSubAgent || s.isDoriInternal || !_matchesMachine(s, machineFilter)) continue;
     if (s.status == 'blocked') {
       needsYou.add(s);
+    } else if (s.isPinned) {
+      pinned.add(s);
     } else if (s.status == 'working') {
       working.add(s);
     } else {
@@ -73,5 +78,5 @@ PriorityThreadGroups groupPriorityThreads({
     }
   }
 
-  return PriorityThreadGroups(needsYou: needsYou, working: working, recent: recent);
+  return PriorityThreadGroups(pinned: pinned, needsYou: needsYou, working: working, recent: recent);
 }
