@@ -8,28 +8,16 @@ const CLIENT_ID_RE = /^(?:Iv|Ov)[A-Za-z0-9._-]{8,64}$/;
 const MAX_PENDING_FLOWS = 32;
 
 const sha256Hex = (val) => crypto.createHash('sha256').update(String(val || ''), 'utf8').digest('hex');
-
-const safeEqual = (a, b) => {
-  const ba = Buffer.from(String(a || ''), 'utf8');
-  const bb = Buffer.from(String(b || ''), 'utf8');
-  return ba.length > 0 && ba.length === bb.length && crypto.timingSafeEqual(ba, bb);
-};
-
+const safeEqual = (a, b) => { const ba = Buffer.from(String(a || ''), 'utf8'), bb = Buffer.from(String(b || ''), 'utf8'); return ba.length > 0 && ba.length === bb.length && crypto.timingSafeEqual(ba, bb); };
 const writeJsonSecure = async (filePath, obj) => {
   await fs.mkdir(path.dirname(filePath), { recursive: true });
   const tmp = `${filePath}.${crypto.randomBytes(6).toString('hex')}.tmp`;
   await fs.writeFile(tmp, `${JSON.stringify(obj, null, 2)}\n`, { encoding: 'utf8', mode: 0o600 });
   await fs.rename(tmp, filePath);
 };
-
 const readJsonSafe = async (filePath, fallback) => {
-  try {
-    const parsed = JSON.parse(await fs.readFile(filePath, 'utf8'));
-    return parsed && typeof parsed === 'object' ? parsed : fallback;
-  } catch (err) {
-    if (err && (err.code === 'ENOENT' || err instanceof SyntaxError)) return fallback;
-    throw err;
-  }
+  try { const parsed = JSON.parse(await fs.readFile(filePath, 'utf8')); return parsed && typeof parsed === 'object' ? parsed : fallback; }
+  catch (err) { if (err && (err.code === 'ENOENT' || err instanceof SyntaxError)) return fallback; throw err; }
 };
 
 const defaultDetectOwner = () => new Promise((resolve) => {
@@ -44,6 +32,8 @@ export const createGithubAuth = ({
   dataDir,
   clientId = process.env.HERDR_GITHUB_CLIENT_ID || '',
   allowedUsers = process.env.HERDR_GITHUB_ALLOWED_USERS || '',
+  multiTenant = process.env.HERDR_MULTI_TENANT === '1',
+  localOwners = process.env.HERDR_LOCAL_OWNER_LOGIN || '',
   fetchFn = globalThis.fetch,
   detectOwnerFn = defaultDetectOwner,
 } = {}) => {
@@ -81,6 +71,21 @@ export const createGithubAuth = ({
     return detectedOwner ? [detectedOwner] : [];
   };
 
+  const getLocalOwners = async () => {
+    await ensureLoaded();
+    const explicit = parseAllowed(localOwners);
+    if (explicit.length > 0) return explicit;
+    return getAllowedUsers();
+  };
+
+  const isLocalOwner = async (login) => {
+    const clean = String(login || '').trim().toLowerCase();
+    if (!clean) return false;
+    return (await getLocalOwners()).includes(clean);
+  };
+
+  const isMultiTenant = () => Boolean(multiTenant);
+
   const isConfigured = async () => Boolean(await getClientId());
 
   const getInfo = async () => {
@@ -88,6 +93,7 @@ export const createGithubAuth = ({
     const allowed = await getAllowedUsers();
     return {
       githubEnabled: Boolean(cid),
+      multiTenant: Boolean(multiTenant),
       clientIdPrefix: cid ? `${cid.slice(0, 6)}…` : '',
       appUrl: String(diskCfg.appUrl || ''),
       allowedCount: allowed.length,
@@ -102,7 +108,7 @@ export const createGithubAuth = ({
     const hit = devices.find((d) => !d.revoked && safeEqual(d.tokenHash, hash));
     if (!hit) return null;
     hit.lastUsedAt = new Date().toISOString();
-    return { id: hit.id, login: hit.login, deviceName: hit.deviceName };
+    return { id: hit.id, login: hit.login, deviceName: hit.deviceName, kind: hit.kind || 'client' };
   };
 
   const prunePending = () => {
@@ -115,11 +121,11 @@ export const createGithubAuth = ({
     }
   };
 
-  const startDeviceFlow = async ({ deviceName = 'Mobile Device' } = {}) => {
+  const startDeviceFlow = async ({ deviceName = 'Mobile Device', kind = 'client' } = {}) => {
     const cid = await getClientId();
     if (!cid) return { ok: false, code: 'github_not_configured', status: 503, error: 'GitHub App Client ID가 설정되지 않았습니다.' };
     const allowed = await getAllowedUsers();
-    if (allowed.length === 0) return { ok: false, code: 'no_allowed_users', status: 503, error: '허용된 GitHub 계정이 설정되지 않았습니다.' };
+    if (!multiTenant && allowed.length === 0) return { ok: false, code: 'no_allowed_users', status: 503, error: '허용된 GitHub 계정이 설정되지 않았습니다.' };
     prunePending();
     const body = new URLSearchParams({ client_id: cid, scope: 'read:user' });
     const res = await fetchFn('https://github.com/login/device/code', {
@@ -141,6 +147,7 @@ export const createGithubAuth = ({
       verifier,
       clientId: cid,
       deviceName: String(deviceName || 'Mobile Device').slice(0, 64),
+      kind: kind === 'host' ? 'host' : 'client',
       interval,
       expiresAt: Date.now() + expiresIn * 1000,
     });
@@ -187,7 +194,7 @@ export const createGithubAuth = ({
     const login = String(user?.login || '').trim().toLowerCase();
     const allowed = await getAllowedUsers();
     pending.delete(flowId);
-    if (!userRes.ok || !login || !allowed.includes(login)) {
+    if (!userRes.ok || !login || (!multiTenant && !allowed.includes(login))) {
       return { ok: false, status: 'user_not_allowed', httpStatus: 403, error: `허용되지 않은 GitHub 계정입니다 (${login || 'unknown'}).` };
     }
     await ensureLoaded();
@@ -196,6 +203,7 @@ export const createGithubAuth = ({
       id: `dev_${crypto.randomBytes(6).toString('hex')}`,
       tokenHash: sha256Hex(token),
       login,
+      kind: flow.kind || 'client',
       deviceName: String(deviceName || flow.deviceName || 'Mobile Device').slice(0, 64),
       createdAt: new Date().toISOString(),
       lastUsedAt: new Date().toISOString(),
@@ -203,28 +211,31 @@ export const createGithubAuth = ({
     };
     devices.push(dev);
     await writeJsonSecure(devPath, { devices });
-    return { ok: true, status: 'authorized', token, login, deviceId: dev.id, deviceName: dev.deviceName };
+    return { ok: true, status: 'authorized', token, login, kind: dev.kind, deviceId: dev.id, deviceName: dev.deviceName };
   };
 
-  const listDevices = async (currentToken = '') => {
+  const listDevices = async (currentToken = '', filterLogin = '') => {
     await ensureLoaded();
     const curHash = currentToken ? sha256Hex(currentToken.trim()) : '';
-    return devices.filter((d) => !d.revoked).map((d) => ({
-      id: d.id, login: d.login, deviceName: d.deviceName,
-      createdAt: d.createdAt, lastUsedAt: d.lastUsedAt,
-      current: Boolean(curHash && safeEqual(d.tokenHash, curHash)),
-    }));
+    const wantLogin = String(filterLogin || '').trim().toLowerCase();
+    return devices
+      .filter((d) => !d.revoked && (!wantLogin || d.login === wantLogin))
+      .map((d) => ({
+        id: d.id, login: d.login, kind: d.kind || 'client', deviceName: d.deviceName,
+        createdAt: d.createdAt, lastUsedAt: d.lastUsedAt,
+        current: Boolean(curHash && safeEqual(d.tokenHash, curHash)),
+      }));
   };
 
-  const revokeDevice = async (id) => {
+  const revokeDevice = async (id, ownerLogin = '') => {
     await ensureLoaded();
-    const hit = devices.find((d) => d.id === id && !d.revoked);
+    const wantLogin = String(ownerLogin || '').trim().toLowerCase();
+    const hit = devices.find((d) => d.id === id && !d.revoked && (!wantLogin || d.login === wantLogin));
     if (!hit) return { ok: false, error: 'device not found' };
     hit.revoked = true;
     await writeJsonSecure(devPath, { devices });
     return { ok: true, id };
   };
-
   const revokeToken = async (rawToken) => {
     await ensureLoaded();
     const hash = sha256Hex(String(rawToken || '').trim());
@@ -234,7 +245,6 @@ export const createGithubAuth = ({
     await writeJsonSecure(devPath, { devices });
     return { ok: true, id: hit.id };
   };
-
   const saveClientId = async (newClientId, appUrl = '') => {
     const clean = String(newClientId || '').trim();
     if (!CLIENT_ID_RE.test(clean)) return { ok: false, error: '올바른 GitHub App / OAuth App Client ID 형식이 아닙니다 (Iv23li... 또는 Ov23li...).' };
@@ -243,22 +253,17 @@ export const createGithubAuth = ({
     await writeJsonSecure(cfgPath, diskCfg);
     return { ok: true, clientIdPrefix: `${clean.slice(0, 6)}…`, appUrl: diskCfg.appUrl };
   };
-
   const exchangeManifestCode = async (code) => {
     const clean = String(code || '').trim();
     if (!clean) return { ok: false, error: 'manifest code required' };
-    const res = await fetchFn(`https://api.github.com/app-manifests/${encodeURIComponent(clean)}/conversions`, {
-      method: 'POST',
-      headers: { accept: 'application/vnd.github+json', 'user-agent': 'herdr-chat-mobile' },
-    });
+    const res = await fetchFn(`https://api.github.com/app-manifests/${encodeURIComponent(clean)}/conversions`, { method: 'POST', headers: { accept: 'application/vnd.github+json', 'user-agent': 'herdr-chat-mobile' } });
     const data = await res.json();
     if (!res.ok || !data.client_id) return { ok: false, error: data.message || 'GitHub App Manifest 변환 실패' };
-    const settingsUrl = data.slug ? `https://github.com/settings/apps/${data.slug}` : (data.html_url || 'https://github.com/settings/apps');
-    return saveClientId(data.client_id, settingsUrl);
+    return saveClientId(data.client_id, data.slug ? `https://github.com/settings/apps/${data.slug}` : (data.html_url || 'https://github.com/settings/apps'));
   };
 
   return {
-    isConfigured, getInfo, verifyDeviceToken, startDeviceFlow, pollDeviceFlow,
+    isConfigured, isMultiTenant, isLocalOwner, getInfo, verifyDeviceToken, startDeviceFlow, pollDeviceFlow,
     listDevices, revokeDevice, revokeToken, saveClientId, exchangeManifestCode,
   };
 };

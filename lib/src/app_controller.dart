@@ -38,7 +38,10 @@ class HerdrAppController extends ChangeNotifier {
   List<MachineInfo> machines = const [];
   List<TerminalSession> terminals = const [];
   List<String> syncSources = const [];
-  int _lastDesktopSyncAt = 0, _localPrefTouchAt = 0;
+  List<RelayHostInfo> relayHosts = const [];
+  String accountLogin = '';
+  bool multiTenant = false, hostConnected = true;
+  int _lastDesktopSyncAt = 0, _localPrefTouchAt = 0, _iconSyncSeq = 0;
   DoriInfo? doriInfo;
   final Map<String, ChatViewMode> _viewOverrides = {};
   final Map<String, String> _drafts = {};
@@ -55,7 +58,6 @@ class HerdrAppController extends ChangeNotifier {
   Timer? _pollTimer, _draftSaveTimer;
   StreamSubscription<Map<String, dynamic>>? _sseSub;
   bool _disposed = false, _stateBusy = false, _chatBusy = false, _pollingEnabled = false, _appActive = true;
-  int _iconSyncSeq = 0;
   String _lastStateSig = '', _lastChatSig = '', _lastSideSig = '';
 
   void _emit() { if (!_disposed) notifyListeners(); }
@@ -144,6 +146,7 @@ class HerdrAppController extends ChangeNotifier {
       final snap = await fetchMeshStateSnapshot(_transport, activeProfile, forceSync: forceSync);
       if (_disposed) return;
       machines = snap.machines; terminals = snap.terminals; doriInfo = snap.doriInfo;
+      accountLogin = snap.accountLogin; multiTenant = snap.multiTenant; hostConnected = snap.hostConnected; relayHosts = snap.hosts;
       activeAddress = snap.resolveActiveAddress(activeAddress, activeSession);
       _applySyncedDesktop(snap.syncedSettings);
       if (alertsEnabled && !demoMode) {
@@ -247,15 +250,8 @@ class HerdrAppController extends ChangeNotifier {
   Future<void> sendKeys(List<String> keys) async { if (activeAddress == null || activeAddress!.startsWith('dori://') || keys.isEmpty) return; await dispatchTerminalKeys(_transport, activeProfile, activeAddress!, keys); await refreshActiveChat(); }
   Future<void> updateConfigField(String key, dynamic value) async { if (activeAddress == null) return; await dispatchConfigField(_transport, activeProfile, activeAddress!, key, value); await refreshActiveChat(); await refreshSidePanels(); }
 
-  Future<String> readArtifactPreview(String path, {String? machine}) =>
-      fetchArtifactContent(_transport, activeProfile, path: path, machine: machine ?? activeSession?.machine);
-
-  Future<void> setSessionTitle(String address, String title) async {
-    if (address.isEmpty || address.startsWith('dori://')) return;
-    final clean = title.trim();
-    await _transport.postJson(activeProfile, '/api/session/title', {'address': address, 'title': clean});
-    await refreshStateOnly(forceSync: true);
-  }
+  Future<String> readArtifactPreview(String path, {String? machine}) => fetchArtifactContent(_transport, activeProfile, path: path, machine: machine ?? activeSession?.machine);
+  Future<void> setSessionTitle(String address, String title) async { if (address.isEmpty || address.startsWith('dori://')) return; await _transport.postJson(activeProfile, '/api/session/title', {'address': address, 'title': title.trim()}); await refreshStateOnly(forceSync: true); }
 
   Future<void> loadArtifact(String title, String path) async {
     selectedArtifactTitle = title; selectedArtifactPath = path; selectedArtifactContent = '불러오는 중...'; inspectorTab = InspectorTab.artifacts; channels.bump(channels.inspector);

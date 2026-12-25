@@ -3,7 +3,7 @@ import { renderGithubSetupPage } from './github-setup-html.mjs';
 export const CORS_HEADERS = {
   'access-control-allow-origin': '*',
   'access-control-allow-methods': 'GET, POST, OPTIONS',
-  'access-control-allow-headers': 'authorization, content-type',
+  'access-control-allow-headers': 'authorization, content-type, x-gonow-host',
 };
 
 export const sendJson = (res, status, data) => {
@@ -56,7 +56,7 @@ const readBodyMixed = async (req, limit = 64 * 1024) => {
   return JSON.parse(raw);
 };
 
-export const handleAuthAndSetupRoutes = async ({ req, res, url, githubAuth, isAuthorized, sendJson, readBodyJson }) => {
+export const handleAuthAndSetupRoutes = async ({ req, res, url, githubAuth, isAuthorized, resolveAuthUser, sendJson, readBodyJson }) => {
   const p = url.pathname;
 
   if (p === '/setup/github-app' && req.method === 'GET') {
@@ -113,7 +113,7 @@ export const handleAuthAndSetupRoutes = async ({ req, res, url, githubAuth, isAu
 
   if (p === '/api/auth/github/start' && req.method === 'POST') {
     const body = await readBodyJson(req);
-    const out = await githubAuth.startDeviceFlow({ deviceName: body.deviceName });
+    const out = await githubAuth.startDeviceFlow({ deviceName: body.deviceName, kind: body.kind });
     sendJson(res, out.ok ? 200 : (out.status || 400), out);
     return true;
   }
@@ -126,15 +126,19 @@ export const handleAuthAndSetupRoutes = async ({ req, res, url, githubAuth, isAu
   }
 
   if (p === '/api/auth/devices' && req.method === 'GET') {
-    if (!(await isAuthorized(req, url))) { sendJson(res, 401, { error: 'Unauthorized' }); return true; }
-    sendJson(res, 200, { devices: await githubAuth.listDevices(extractBearer(req, url)) });
+    const user = resolveAuthUser ? await resolveAuthUser(req, url) : (await isAuthorized(req, url) ? { login: '' } : null);
+    if (!user) { sendJson(res, 401, { error: 'Unauthorized' }); return true; }
+    const filterLogin = user.login && user.login !== '__local__' ? user.login : '';
+    sendJson(res, 200, { devices: await githubAuth.listDevices(extractBearer(req, url), filterLogin), accountLogin: filterLogin });
     return true;
   }
 
   if (p === '/api/auth/devices/revoke' && req.method === 'POST') {
-    if (!(await isAuthorized(req, url))) { sendJson(res, 401, { error: 'Unauthorized' }); return true; }
+    const user = resolveAuthUser ? await resolveAuthUser(req, url) : (await isAuthorized(req, url) ? { login: '' } : null);
+    if (!user) { sendJson(res, 401, { error: 'Unauthorized' }); return true; }
     const body = await readBodyJson(req);
-    const out = await githubAuth.revokeDevice(String(body.id || ''));
+    const ownerLogin = user.login && user.login !== '__local__' ? user.login : '';
+    const out = await githubAuth.revokeDevice(String(body.id || ''), ownerLogin);
     sendJson(res, out.ok ? 200 : 404, out);
     return true;
   }

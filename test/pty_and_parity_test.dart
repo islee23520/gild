@@ -9,6 +9,7 @@ import 'package:herdr_chat_mobile/src/models.dart';
 import 'package:herdr_chat_mobile/src/notifications.dart';
 import 'package:herdr_chat_mobile/src/pty_socket.dart';
 import 'package:herdr_chat_mobile/src/theme.dart';
+import 'package:herdr_chat_mobile/src/widgets/inline_github_card.dart';
 import 'package:herdr_chat_mobile/src/widgets/mobile_nav_chrome.dart';
 import 'package:herdr_chat_mobile/src/widgets/session_context_bars.dart';
 import 'package:herdr_chat_mobile/src/widgets/terminal_view.dart';
@@ -160,5 +161,23 @@ void main() {
     await tester.tap(find.byKey(const Key('edit-session-title-btn')));
     await tester.pumpAndSettle();
     expect(find.text('세션 타이틀'), findsOneWidget);
+  });
+
+  testWidgets('InlineGithubCard renders multi-tenant gonow-host onboarding card when signed in without a linked host', (tester) async {
+    final c = HerdrAppController(initialDemoMode: false);
+    c.activeProfile = const GatewayProfile(name: 'Relay', baseUrl: 'https://relay.example.com/gonow-relay', token: 'hcm_test_tok');
+    c.accountLogin = 'alice';
+    c.multiTenant = true;
+    c.hostConnected = false;
+    addTearDown(c.dispose);
+
+    await tester.pumpWidget(MaterialApp(
+      theme: buildHerdrTheme(Brightness.dark),
+      home: Scaffold(body: InlineGithubCard(controller: c)),
+    ));
+    await tester.pump();
+    expect(find.byKey(const Key('inline-host-onboarding-card')), findsOneWidget);
+    expect(find.textContaining('@alice'), findsOneWidget);
+    expect(find.text('연결 명령 복사'), findsOneWidget);
   });
 }

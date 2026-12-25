@@ -1,8 +1,10 @@
 import http from 'node:http';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { createGithubAuth } from './github-auth.mjs';
 import { createHcBridge } from './hc-bridge.mjs';
 import { attachPtyUpgrade } from './pty-ws.mjs';
+import { createRelayHub } from './relay-hub.mjs';
 import { createRouter } from './routes.mjs';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
@@ -11,10 +13,11 @@ const PORT = Number(process.env.PORT || 4178);
 const TOKEN = process.env.HERDR_MOBILE_TOKEN || process.env.HERDR_WEB_TOKEN || '';
 const DATA_DIR = process.env.HERDR_MOBILE_DATA || path.join(ROOT, 'data');
 
-export const startServer = ({ host = HOST, port = PORT, bridge = createHcBridge(), dataDir = DATA_DIR, authToken = TOKEN, githubAuth = null, basePath = process.env.HERDR_BASE_PATH || '' } = {}) => {
-  const router = createRouter({ bridge, dataDir, authToken, githubAuth, basePath });
+export const startServer = ({ host = HOST, port = PORT, bridge = createHcBridge(), dataDir = DATA_DIR, authToken = TOKEN, githubAuth = null, relayHub = createRelayHub(), basePath = process.env.HERDR_BASE_PATH || '' } = {}) => {
+  const ghAuth = githubAuth || createGithubAuth({ dataDir });
+  const router = createRouter({ bridge, dataDir, authToken, githubAuth: ghAuth, relayHub, basePath });
   const server = http.createServer(router);
-  attachPtyUpgrade(server, { dataDir, authToken, githubAuth, basePath });
+  attachPtyUpgrade(server, { dataDir, authToken, githubAuth: ghAuth, relayHub, basePath });
   return new Promise((resolve) => {
     server.listen(port, host, () => resolve(server));
   });

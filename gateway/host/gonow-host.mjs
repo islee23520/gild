@@ -1,0 +1,245 @@
+#!/usr/bin/env node
+import crypto from 'node:crypto';
+import fs from 'node:fs/promises';
+import http from 'node:http';
+import net from 'node:net';
+import os from 'node:os';
+import path from 'node:path';
+import tls from 'node:tls';
+import { fileURLToPath } from 'node:url';
+import { createHcBridge, defaultExec } from '../server/hc-bridge.mjs';
+import { queryTerminalSize, spawnLocalPty } from '../server/pty-ws.mjs';
+import { createRouter } from '../server/routes.mjs';
+import { createWsFrameParser, encodeWsFrame } from '../server/ws-codec.mjs';
+
+const DEFAULT_CFG_DIR = path.join(os.homedir(), '.config', 'gonow-host');
+const cfgFile = (dir = DEFAULT_CFG_DIR) => path.join(dir, 'config.json');
+
+const readCfg = async (dir) => {
+  try { return JSON.parse(await fs.readFile(cfgFile(dir), 'utf8')); } catch { return null; }
+};
+
+const writeCfg = async (dir, obj) => {
+  await fs.mkdir(dir, { recursive: true });
+  await fs.writeFile(cfgFile(dir), `${JSON.stringify(obj, null, 2)}\n`, { encoding: 'utf8', mode: 0o600 });
+};
+
+const buildWsUpgrade = (hubUrl, { hostId, hostLabel, token }) => {
+  const u = new URL(hubUrl.replace(/\/+$/, ''));
+  const isTls = u.protocol === 'https:' || u.protocol === 'wss:';
+  const port = Number(u.port) || (isTls ? 443 : 80);
+  const basePath = u.pathname.replace(/\/+$/, '');
+  const qp = new URLSearchParams({ hostId, label: hostLabel, platform: process.platform });
+  const reqPath = `${basePath}/api/host/ws?${qp.toString()}`;
+  const wsKey = crypto.randomBytes(16).toString('base64');
+  const rawReq = [
+    `GET ${reqPath} HTTP/1.1`,
+    `Host: ${u.host}`,
+    `Authorization: Bearer ${token}`,
+    'Upgrade: websocket',
+    'Connection: Upgrade',
+    `Sec-WebSocket-Key: ${wsKey}`,
+    'Sec-WebSocket-Version: 13',
+    '', '',
+  ].join('\r\n');
+  return { host: u.hostname, port, isTls, rawReq };
+};
+
+export const startHostAgent = async ({
+  hubUrl,
+  token,
+  hostId = `host_${crypto.randomBytes(6).toString('hex')}`,
+  hostLabel = os.hostname().replace(/\.local$/i, ''),
+  bridge = createHcBridge(),
+  dataDir = path.join(DEFAULT_CFG_DIR, 'data'),
+  execFn = defaultExec,
+  spawnPty = spawnLocalPty,
+  onConnected = null,
+  autoReconnect = true,
+} = {}) => {
+  const localRouter = createRouter({ bridge, dataDir, authToken: '' });
+  const localServer = http.createServer(localRouter);
+  await new Promise((r) => localServer.listen(0, '127.0.0.1', r));
+  const localPort = localServer.address().port;
+
+  let stopped = false;
+  let activeSock = null;
+  let reconnectTimer = null;
+  const activePtys = new Map();
+
+  const killAllPtys = () => {
+    for (const [, ch] of activePtys) {
+      try { ch.stdin?.end(); } catch {}
+      try { ch.kill('SIGTERM'); } catch {}
+    }
+    activePtys.clear();
+  };
+
+  const dispatchLocalRpc = async (msg) => {
+    const res = await fetch(`http://127.0.0.1:${localPort}${msg.path}`, {
+      method: msg.method || 'GET',
+      headers: msg.body ? { 'content-type': 'application/json' } : undefined,
+      body: msg.body || undefined,
+    });
+    const ct = res.headers.get('content-type') || 'application/json; charset=utf-8';
+    const isBinary = ct.startsWith('image/') || ct.includes('octet-stream');
+    if (isBinary) {
+      const buf = Buffer.from(await res.arrayBuffer());
+      return { type: 'rpc_res', id: msg.id, status: res.status, contentType: ct, bodyBase64: buf.toString('base64') };
+    }
+    return { type: 'rpc_res', id: msg.id, status: res.status, contentType: ct, body: await res.text() };
+  };
+
+  const connectOnce = () => {
+    if (stopped) return;
+    const { host, port, isTls, rawReq } = buildWsUpgrade(hubUrl, { hostId, hostLabel, token });
+    const sock = isTls
+      ? tls.connect({ host, port, servername: host }, () => sock.write(rawReq))
+      : net.connect({ host, port }, () => sock.write(rawReq));
+    activeSock = sock;
+
+    const sendJson = (obj) => {
+      if (!sock.destroyed && sock.writable) sock.write(encodeWsFrame(JSON.stringify(obj), 0x1, true));
+    };
+
+    const handleFrame = createWsFrameParser((opcode, payload) => {
+      if (opcode === 0x8) { sock.end(); return; }
+      if (opcode === 0x9) { if (!sock.destroyed) sock.write(encodeWsFrame(payload, 0xa, true)); return; }
+      if (opcode !== 0x1) return;
+      let msg;
+      try { msg = JSON.parse(payload.toString('utf8')); } catch { return; }
+      if (msg.type === 'welcome') {
+        sendJson({ type: 'hello', hostId, hostLabel, platform: process.platform });
+        onConnected?.(msg);
+      } else if (msg.type === 'rpc_req' && msg.id) {
+        dispatchLocalRpc(msg).then(sendJson).catch((err) => sendJson({ type: 'rpc_res', id: msg.id, status: 500, body: JSON.stringify({ error: String(err) }) }));
+      } else if (msg.type === 'pty_open' && msg.sid && msg.address) {
+        queryTerminalSize(msg.address, execFn).then((desk) => {
+          const cols = msg.cols >= 40 && msg.cols <= 240 ? msg.cols : desk.cols;
+          const rows = msg.rows >= 12 && msg.rows <= 100 ? msg.rows : desk.rows;
+          sendJson({ type: 'pty_meta', sid: msg.sid, cols, rows, desktopCols: desk.cols, desktopRows: desk.rows });
+          const child = spawnPty({ address: msg.address, cols, rows, observe: Boolean(msg.observe) });
+          activePtys.set(msg.sid, child);
+          child.stdout?.on('data', (c) => sendJson({ type: 'pty_data', sid: msg.sid, b64: c.toString('base64') }));
+          child.stderr?.on('data', (c) => sendJson({ type: 'pty_data', sid: msg.sid, b64: c.toString('base64') }));
+          child.on('exit', (code) => { activePtys.delete(msg.sid); sendJson({ type: 'pty_exit', sid: msg.sid, code: code ?? 0 }); });
+        });
+      } else if (msg.type === 'pty_input' && msg.sid && activePtys.has(msg.sid)) {
+        const ch = activePtys.get(msg.sid);
+        if (ch?.stdin?.writable) ch.stdin.write(`${JSON.stringify(msg.b64 ? { type: 'b64', data: msg.b64 } : { type: 'input', data: msg.data || '' })}\n`);
+      } else if (msg.type === 'pty_resize' && msg.sid && activePtys.has(msg.sid)) {
+        const ch = activePtys.get(msg.sid);
+        if (ch?.stdin?.writable) ch.stdin.write(`${JSON.stringify({ type: 'resize', cols: msg.cols, rows: msg.rows })}\n`);
+      } else if (msg.type === 'pty_close' && msg.sid && activePtys.has(msg.sid)) {
+        const ch = activePtys.get(msg.sid);
+        activePtys.delete(msg.sid);
+        try { ch.stdin?.end(); } catch {}
+        try { ch.kill('SIGTERM'); } catch {}
+      }
+    });
+
+    let upgraded = false;
+    let raw = Buffer.alloc(0);
+    sock.on('data', (chunk) => {
+      if (upgraded) return handleFrame(chunk);
+      raw = Buffer.concat([raw, chunk]);
+      const idx = raw.indexOf('\r\n\r\n');
+      if (idx < 0) return;
+      const head = raw.subarray(0, idx).toString('utf8');
+      if (!head.startsWith('HTTP/1.1 101')) { sock.destroy(); return; }
+      upgraded = true;
+      const rest = raw.subarray(idx + 4);
+      if (rest.length) handleFrame(rest);
+    });
+
+    const onDisconnect = () => {
+      killAllPtys();
+      if (!stopped && autoReconnect) {
+        reconnectTimer = setTimeout(connectOnce, 2500);
+        reconnectTimer.unref?.();
+      }
+    };
+    sock.on('close', onDisconnect);
+    sock.on('error', () => {});
+  };
+
+  connectOnce();
+  return {
+    stop: async () => {
+      stopped = true;
+      if (reconnectTimer) clearTimeout(reconnectTimer);
+      killAllPtys();
+      try { activeSock?.destroy(); } catch {}
+      await new Promise((r) => localServer.close(r));
+    },
+  };
+};
+
+const runCli = async () => {
+  const args = process.argv.slice(2);
+  const cmd = args[0] || 'help';
+  const argVal = (flag, fb = '') => { const i = args.indexOf(flag); return i >= 0 && args[i + 1] ? args[i + 1] : fb; };
+  const dir = argVal('--config-dir', DEFAULT_CFG_DIR);
+
+  if (cmd === 'login') {
+    const hub = argVal('--hub').replace(/\/+$/, '');
+    const label = argVal('--name', os.hostname().replace(/\.local$/i, ''));
+    if (!hub) { console.error('Usage: gonow-host login --hub https://<relay-url> [--name <label>]'); process.exit(1); }
+    const start = await (await fetch(`${hub}/api/auth/github/start`, {
+      method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ deviceName: label, kind: 'host' }),
+    })).json();
+    if (!start.ok) { console.error('Login failed:', start.error); process.exit(1); }
+    console.log(`\n1) 브라우저에서 열기: ${start.verificationUri}\n2) 코드 입력: ${start.userCode}\n승인 대기 중...`);
+    let interval = (start.interval || 5) * 1000;
+    while (true) {
+      await new Promise((r) => setTimeout(r, interval));
+      const poll = await (await fetch(`${hub}/api/auth/github/poll`, {
+        method: 'POST', headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ flowId: start.flowId, verifier: start.verifier, deviceName: label }),
+      })).json();
+      if (poll.status === 'pending') { interval = (poll.interval || 5) * 1000; continue; }
+      if (poll.status === 'authorized' && poll.token) {
+        await writeCfg(dir, { hubUrl: hub, token: poll.token, login: poll.login, hostId: poll.deviceId, hostLabel: label });
+        console.log(`연결 완료! 계정: @${poll.login}, 호스트: ${label}\n실행: node gateway/host/gonow-host.mjs start`);
+        return;
+      }
+      console.error('인증 실패:', poll.error || poll.status);
+      process.exit(1);
+    }
+  }
+
+  if (cmd === 'start') {
+    const cfg = await readCfg(dir);
+    if (!cfg?.hubUrl || !cfg?.token) { console.error('먼저 로그인하세요: gonow-host login --hub https://<relay-url>'); process.exit(1); }
+    const agent = await startHostAgent({
+      hubUrl: cfg.hubUrl, token: cfg.token, hostId: cfg.hostId, hostLabel: argVal('--name', cfg.hostLabel),
+      onConnected: (m) => console.log(`[gonow-host] connected as @${m.login} (${cfg.hostLabel}) -> ${cfg.hubUrl}`),
+    });
+    const stop = () => agent.stop().then(() => process.exit(0));
+    process.on('SIGINT', stop);
+    process.on('SIGTERM', stop);
+    return;
+  }
+
+  if (cmd === 'status') {
+    const cfg = await readCfg(dir);
+    console.log(cfg ? JSON.stringify({ hubUrl: cfg.hubUrl, login: cfg.login, hostId: cfg.hostId, hostLabel: cfg.hostLabel }, null, 2) : 'Not logged in');
+    return;
+  }
+
+  if (cmd === 'logout') {
+    const cfg = await readCfg(dir);
+    if (cfg?.hubUrl && cfg?.token) {
+      await fetch(`${cfg.hubUrl}/api/auth/logout`, { method: 'POST', headers: { authorization: `Bearer ${cfg.token}` } }).catch(() => {});
+    }
+    await fs.rm(cfgFile(dir), { force: true });
+    console.log('Logged out');
+    return;
+  }
+
+  console.log('Usage: gonow-host <login|start|status|logout> [--hub URL] [--name LABEL]');
+};
+
+if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+  runCli();
+}

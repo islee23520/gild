@@ -1,13 +1,14 @@
 import { spawn } from 'node:child_process';
-import crypto from 'node:crypto';
 import { extractBearer } from './auth-routes.mjs';
 import { createGithubAuth } from './github-auth.mjs';
 import { defaultExec } from './hc-bridge.mjs';
+import { computeWsAccept, createWsFrameParser, encodeWsFrame } from './ws-codec.mjs';
 
-const WS_GUID = '258EAFA5-E914-47DA-95CA-C5AB0DC85B11';
+export { createWsFrameParser, encodeWsFrame };
+
 const HC_BIN = process.env.HERDR_HC_BIN || 'hc';
 
-const PTY_BRIDGE_PY = [
+export const PTY_BRIDGE_PY = [
   'import base64, fcntl, json, os, pty, select, signal, struct, subprocess, sys, termios',
   'addr, cols, rows, observe = sys.argv[1], int(sys.argv[2]), int(sys.argv[3]), sys.argv[4] == "1"',
   'm_fd, s_fd = pty.openpty()',
@@ -17,16 +18,13 @@ const PTY_BRIDGE_PY = [
   'cmd = [sys.argv[5], "attach", "--history", "200"] + (["--observe"] if observe else []) + [addr]',
   'p = subprocess.Popen(cmd, stdin=s_fd, stdout=s_fd, stderr=s_fd, close_fds=True, env=env, preexec_fn=os.setsid)',
   'os.close(s_fd)',
-  'in_fd = sys.stdin.fileno()',
-  'out_fd = sys.stdout.fileno()',
-  'os.set_blocking(m_fd, False)',
-  'os.set_blocking(in_fd, False)',
+  'in_fd, out_fd = sys.stdin.fileno(), sys.stdout.fileno()',
+  'os.set_blocking(m_fd, False); os.set_blocking(in_fd, False)',
   'in_buf = b""',
   'def cleanup(*_):',
   ' try: os.killpg(os.getpgid(p.pid), signal.SIGTERM)',
   ' except Exception: pass',
-  'signal.signal(signal.SIGTERM, cleanup)',
-  'signal.signal(signal.SIGINT, cleanup)',
+  'signal.signal(signal.SIGTERM, cleanup); signal.signal(signal.SIGINT, cleanup)',
   'try:',
   ' while True:',
   '  r, _, _ = select.select([m_fd, in_fd], [], [], 0.25)',
@@ -53,11 +51,8 @@ const PTY_BRIDGE_PY = [
   '     try: os.write(m_fd, base64.b64decode(msg["data"]))',
   '     except Exception: pass',
   '    elif msg.get("type") == "resize":',
-  '     c = max(30, min(240, int(msg.get("cols", cols))))',
-  '     rw = max(10, min(100, int(msg.get("rows", rows))))',
-  '     try:',
-  '      fcntl.ioctl(m_fd, termios.TIOCSWINSZ, struct.pack("HHHH", rw, c, 0, 0))',
-  '      os.killpg(os.getpgid(p.pid), signal.SIGWINCH)',
+  '     c, rw = max(30, min(240, int(msg.get("cols", cols)))), max(10, min(100, int(msg.get("rows", rows))))',
+  '     try: fcntl.ioctl(m_fd, termios.TIOCSWINSZ, struct.pack("HHHH", rw, c, 0, 0)); os.killpg(os.getpgid(p.pid), signal.SIGWINCH)',
   '     except Exception: pass',
   '  if p.poll() is not None:',
   '   try:',
@@ -71,73 +66,21 @@ const PTY_BRIDGE_PY = [
   ' except Exception: pass',
 ].join('\n');
 
-export const encodeWsFrame = (payload, opcode = 0x2) => {
-  const data = Buffer.isBuffer(payload) ? payload : Buffer.from(String(payload), 'utf8');
-  const len = data.length;
-  let hdr;
-  if (len < 126) {
-    hdr = Buffer.from([0x80 | opcode, len]);
-  } else if (len < 65536) {
-    hdr = Buffer.alloc(4);
-    hdr[0] = 0x80 | opcode;
-    hdr[1] = 126;
-    hdr.writeUInt16BE(len, 2);
-  } else {
-    hdr = Buffer.alloc(10);
-    hdr[0] = 0x80 | opcode;
-    hdr[1] = 127;
-    hdr.writeBigUInt64BE(BigInt(len), 2);
-  }
-  return Buffer.concat([hdr, data]);
-};
-
-export const createWsFrameParser = (onFrame) => {
-  let buf = Buffer.alloc(0);
-  return (chunk) => {
-    buf = Buffer.concat([buf, chunk]);
-    while (buf.length >= 2) {
-      const opcode = buf[0] & 0x0f;
-      const masked = (buf[1] & 0x80) !== 0;
-      let len = buf[1] & 0x7f;
-      let off = 2;
-      if (len === 126) {
-        if (buf.length < 4) return;
-        len = buf.readUInt16BE(2);
-        off = 4;
-      } else if (len === 127) {
-        if (buf.length < 10) return;
-        len = Number(buf.readBigUInt64BE(2));
-        off = 10;
-      }
-      const need = off + (masked ? 4 : 0) + len;
-      if (buf.length < need) return;
-      let payload = buf.subarray(off + (masked ? 4 : 0), need);
-      if (masked) {
-        const mask = buf.subarray(off, off + 4);
-        const out = Buffer.allocUnsafe(len);
-        for (let i = 0; i < len; i += 1) out[i] = payload[i] ^ mask[i & 3];
-        payload = out;
-      }
-      buf = buf.subarray(need);
-      onFrame(opcode, payload);
-    }
-  };
-};
-
-const queryTerminalSize = async (address, execFn = defaultExec) => {
+export const queryTerminalSize = async (address, execFn = defaultExec) => {
   try {
     const res = await execFn(HC_BIN, ['get', '--json', address], { timeout: 4000 });
     if (res.code === 0 && res.stdout.trim()) {
       const info = JSON.parse(res.stdout);
-      const cols = Math.max(40, Math.min(240, Number(info.cols) || 100));
-      const rows = Math.max(12, Math.min(100, Number(info.rows) || 32));
-      return { cols, rows };
+      return {
+        cols: Math.max(40, Math.min(240, Number(info.cols) || 100)),
+        rows: Math.max(12, Math.min(100, Number(info.rows) || 32)),
+      };
     }
   } catch {}
   return { cols: 100, rows: 32 };
 };
 
-const defaultSpawnPty = ({ address, cols, rows, observe }) => {
+export const spawnLocalPty = ({ address, cols, rows, observe }) => {
   const py = process.platform === 'win32' ? 'python' : 'python3';
   return spawn(py, ['-B', '-u', '-c', PTY_BRIDGE_PY, address, String(cols), String(rows), observe ? '1' : '0', HC_BIN], {
     stdio: ['pipe', 'pipe', 'pipe'],
@@ -149,20 +92,27 @@ export const attachPtyUpgrade = (server, {
   dataDir,
   authToken = '',
   githubAuth = null,
+  relayHub = null,
   basePath = process.env.HERDR_BASE_PATH || '',
   execFn = defaultExec,
-  spawnPty = defaultSpawnPty,
+  spawnPty = spawnLocalPty,
 } = {}) => {
   const normBase = String(basePath || '').trim().replace(/\/+$/, '');
   const prefix = normBase ? (normBase.startsWith('/') ? normBase : `/${normBase}`) : '';
   const ghAuth = githubAuth || (dataDir ? createGithubAuth({ dataDir }) : null);
 
-  const checkAuth = async (req, url) => {
+  const resolveAuthUser = async (req, url) => {
     const tok = extractBearer(req, url);
-    if (authToken && tok === authToken) return true;
+    if (authToken && tok === authToken) return { login: '__local__', id: 'static', kind: 'client', isLocalOwner: true };
     const ghEnabled = ghAuth ? await ghAuth.isConfigured() : false;
-    if (ghEnabled && tok && (await ghAuth.verifyDeviceToken(tok))) return true;
-    return !authToken && !ghEnabled;
+    if (ghEnabled && tok) {
+      const dev = await ghAuth.verifyDeviceToken(tok);
+      if (!dev) return null;
+      const owner = ghAuth.isLocalOwner ? await ghAuth.isLocalOwner(dev.login) : true;
+      return { ...dev, isLocalOwner: owner };
+    }
+    if (!authToken && !ghEnabled) return { login: '__local__', id: 'open', kind: 'client', isLocalOwner: true };
+    return null;
   };
 
   server.on('upgrade', async (req, socket) => {
@@ -174,23 +124,51 @@ export const attachPtyUpgrade = (server, {
     if (prefix && (url.pathname === prefix || url.pathname.startsWith(`${prefix}/`))) {
       url.pathname = url.pathname.slice(prefix.length) || '/';
     }
+
+    if (url.pathname === '/api/host/ws') {
+      if (!relayHub) return reject(404, 'Not Found');
+      const authUser = await resolveAuthUser(req, url);
+      if (!authUser || !authUser.login || authUser.login === '__local__') return reject(401, 'Unauthorized');
+      return relayHub.handleHostUpgrade(req, socket, authUser);
+    }
+
     if (url.pathname !== '/api/pty/ws') return reject(404, 'Not Found');
-    if (!(await checkAuth(req, url))) return reject(401, 'Unauthorized');
+    const authUser = await resolveAuthUser(req, url);
+    if (!authUser) return reject(401, 'Unauthorized');
     const address = String(url.searchParams.get('address') || '').trim();
     const key = String(req.headers['sec-websocket-key'] || '').trim();
     if (!address || address.startsWith('dori://') || !key) return reject(400, 'Bad Request');
 
     const observe = url.searchParams.get('observe') === '1';
-    const desktopSize = await queryTerminalSize(address, execFn);
-    if (socket.destroyed) return;
     const reqCols = Number(url.searchParams.get('cols') || 0);
     const reqRows = Number(url.searchParams.get('rows') || 0);
+    const hostId = String(req.headers['x-gonow-host'] || url.searchParams.get('hostId') || '').trim();
+
+    if (relayHub && authUser.login && authUser.login !== '__local__' && relayHub.pickHost(authUser.login, hostId)) {
+      socket.write(
+        `HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Accept: ${computeWsAccept(key)}\r\n\r\n`,
+      );
+      relayHub.proxyPtySocket({
+        login: authUser.login,
+        hostId,
+        address,
+        cols: reqCols >= 40 && reqCols <= 240 ? reqCols : 0,
+        rows: reqRows >= 12 && reqRows <= 100 ? reqRows : 0,
+        observe,
+        clientSocket: socket,
+      });
+      return undefined;
+    }
+
+    if (!authUser.isLocalOwner) return reject(503, 'Host Offline');
+
+    const desktopSize = await queryTerminalSize(address, execFn);
+    if (socket.destroyed) return undefined;
     const cols = reqCols >= 40 && reqCols <= 240 ? reqCols : desktopSize.cols;
     const rows = reqRows >= 12 && reqRows <= 100 ? reqRows : desktopSize.rows;
 
-    const accept = crypto.createHash('sha1').update(key + WS_GUID).digest('base64');
     socket.write(
-      `HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Accept: ${accept}\r\n\r\n`,
+      `HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Accept: ${computeWsAccept(key)}\r\n\r\n`,
     );
 
     const sendFrame = (payload, opcode) => {
@@ -231,9 +209,7 @@ export const attachPtyUpgrade = (server, {
       const txt = payload.toString('utf8');
       try {
         const msg = JSON.parse(txt);
-        if (msg && (msg.type === 'input' || msg.type === 'resize') && child.stdin?.writable) {
-          child.stdin.write(`${JSON.stringify(msg)}\n`);
-        }
+        if (msg && (msg.type === 'input' || msg.type === 'resize') && child.stdin?.writable) child.stdin.write(`${JSON.stringify(msg)}\n`);
       } catch {
         if (child.stdin?.writable) child.stdin.write(`${JSON.stringify({ type: 'input', data: txt })}\n`);
       }
@@ -243,5 +219,6 @@ export const attachPtyUpgrade = (server, {
     socket.on('end', () => { teardown(); socket.end(); });
     socket.on('close', teardown);
     socket.on('error', teardown);
+    return undefined;
   });
 };

@@ -5,6 +5,7 @@ import { mergeDesktopSnapshots } from './desktop-sync.mjs';
 import { createGithubAuth } from './github-auth.mjs';
 import { detectPendingPrompt } from './prompt-detect.mjs';
 import { handleSseEvents } from './sse-events.mjs';
+import { maybeRouteViaTenantHub } from './tenant-proxy.mjs';
 import { foldTerminalsAndWorkspaces } from './terminal-rules.mjs';
 import { groupTurnParts, parseScreenTranscript, summarizeWorkBlock } from './transcript.mjs';
 import { extractTurnAttachments } from './turn-artifacts.mjs';
@@ -28,7 +29,7 @@ const buildPrefsPatch = (b) => {
   return patch;
 };
 
-export const createRouter = ({ bridge, dataDir, authToken = '', githubAuth = null, basePath = process.env.HERDR_BASE_PATH || '' }) => {
+export const createRouter = ({ bridge, dataDir, authToken = '', githubAuth = null, relayHub = null, basePath = process.env.HERDR_BASE_PATH || '' }) => {
   const normBase = String(basePath || '').trim().replace(/\/+$/, '');
   const prefix = normBase ? (normBase.startsWith('/') ? normBase : `/${normBase}`) : '';
   const prefsPath = path.join(dataDir, 'prefs.json');
@@ -45,13 +46,20 @@ export const createRouter = ({ bridge, dataDir, authToken = '', githubAuth = nul
     return next;
   };
 
-  const checkAuth = async (req, url) => {
+  const resolveAuthUser = async (req, url) => {
     const tok = extractBearer(req, url);
-    if (authToken && tok === authToken) return true;
+    if (authToken && tok === authToken) return { login: '__local__', id: 'static', kind: 'client', isLocalOwner: true };
     const ghEnabled = await ghAuth.isConfigured();
-    if (ghEnabled && tok && (await ghAuth.verifyDeviceToken(tok))) return true;
-    return !authToken && !ghEnabled;
+    if (ghEnabled && tok) {
+      const dev = await ghAuth.verifyDeviceToken(tok);
+      if (!dev) return null;
+      const isLocalOwner = ghAuth.isLocalOwner ? await ghAuth.isLocalOwner(dev.login) : true;
+      return { ...dev, isLocalOwner };
+    }
+    if (!authToken && !ghEnabled) return { login: '__local__', id: 'open', kind: 'client', isLocalOwner: true };
+    return null;
   };
+  const checkAuth = async (req, url) => Boolean(await resolveAuthUser(req, url));
 
   const resolveTerminal = async (address) => {
     const list = await bridge.listTerminals();
@@ -69,16 +77,19 @@ export const createRouter = ({ bridge, dataDir, authToken = '', githubAuth = nul
 
     if (p === '/api/health' && req.method === 'GET') {
       const ghEnabled = await ghAuth.isConfigured();
+      const user = await resolveAuthUser(req, url);
       return sendJson(res, 200, {
         ok: true, version: '0.0.3',
         authRequired: Boolean(authToken) || ghEnabled,
-        authorized: await checkAuth(req, url),
+        authorized: Boolean(user),
         githubAuthEnabled: ghEnabled,
+        multiTenant: ghAuth.isMultiTenant ? ghAuth.isMultiTenant() : false,
+        accountLogin: user?.login && user.login !== '__local__' ? user.login : '',
       });
     }
 
     try {
-      if (await handleAuthAndSetupRoutes({ req, res, url, githubAuth: ghAuth, isAuthorized: checkAuth, sendJson, readBodyJson })) {
+      if (await handleAuthAndSetupRoutes({ req, res, url, githubAuth: ghAuth, isAuthorized: checkAuth, resolveAuthUser, sendJson, readBodyJson })) {
         return undefined;
       }
     } catch (err) {
@@ -86,9 +97,14 @@ export const createRouter = ({ bridge, dataDir, authToken = '', githubAuth = nul
     }
 
     if (!p.startsWith('/api/')) return sendJson(res, 404, { error: 'Not found' });
-    if (!(await checkAuth(req, url))) return sendJson(res, 401, { error: 'Unauthorized' });
+    const authUser = await resolveAuthUser(req, url);
+    if (!authUser) return sendJson(res, 401, { error: 'Unauthorized' });
 
     try {
+      const multiTenant = ghAuth.isMultiTenant ? ghAuth.isMultiTenant() : false;
+      if ((relayHub || !authUser.isLocalOwner) && await maybeRouteViaTenantHub({ req, res, url, pathName: p, authUser, relayHub, multiTenant })) {
+        return undefined;
+      }
       if (p === '/api/state' && req.method === 'GET') {
         const forceSync = url.searchParams.get('forceSync') === '1';
         const [machines, rawTerminals, localPrefs] = await Promise.all([bridge.listMachines(forceSync), bridge.listTerminals(forceSync), loadPrefs()]);
@@ -104,9 +120,11 @@ export const createRouter = ({ bridge, dataDir, authToken = '', githubAuth = nul
         const rootAgents = agents.filter((t) => !t.isSubAgent);
         const blocked = agents.filter((t) => t.status === 'blocked');
         const doriOut = dori ? { ...dori, hcCount: doriHcSessions.length } : null;
+        const login = authUser.login && authUser.login !== '__local__' ? authUser.login : '';
         return sendJson(res, 200, {
           version: '0.0.3', machines, terminals, agents, rootAgents, blocked,
-          dori: doriOut, doriHcSessions, prefs: syncedSettings, syncedSettings, ts: Date.now(),
+          dori: doriOut, doriHcSessions, prefs: syncedSettings, syncedSettings,
+          accountLogin: login, multiTenant, hostConnected: true, hosts: login && relayHub ? relayHub.listHosts(login) : [], ts: Date.now(),
         });
       }
 
@@ -138,47 +156,27 @@ export const createRouter = ({ bridge, dataDir, authToken = '', githubAuth = nul
 
       if (p === '/api/git' && req.method === 'GET') {
         const address = String(url.searchParams.get('address') || '').trim();
-        const scope = url.searchParams.get('scope') === 'current' ? 'current' : 'all';
-        const remotes = url.searchParams.get('remotes') === '0' ? '0' : '1';
-        return sendJson(res, 200, await bridge.probeGit(await resolveTerminal(address), { scope, remotes }));
+        return sendJson(res, 200, await bridge.probeGit(await resolveTerminal(address), { scope: url.searchParams.get('scope') === 'current' ? 'current' : 'all', remotes: url.searchParams.get('remotes') === '0' ? '0' : '1' }));
       }
-
       if (p === '/api/git/commit' && req.method === 'GET') {
-        const address = String(url.searchParams.get('address') || '').trim();
         const sha = String(url.searchParams.get('sha') || '').trim();
         if (!sha) return sendJson(res, 400, { error: 'sha required' });
-        return sendJson(res, 200, await bridge.probeGitCommit(await resolveTerminal(address), sha));
+        return sendJson(res, 200, await bridge.probeGitCommit(await resolveTerminal(String(url.searchParams.get('address') || '').trim()), sha));
       }
-
-      if (p === '/api/dags' && req.method === 'GET') {
-        const address = String(url.searchParams.get('address') || '').trim();
-        return sendJson(res, 200, await bridge.probeDags(await resolveTerminal(address)));
-      }
-
+      if (p === '/api/dags' && req.method === 'GET') return sendJson(res, 200, await bridge.probeDags(await resolveTerminal(String(url.searchParams.get('address') || '').trim())));
       if (p === '/api/dags/invalidate' && req.method === 'POST') {
         const body = await readBodyJson(req);
         if (!body.key) return sendJson(res, 400, { error: 'key required' });
         const out = await bridge.invalidateDag(await resolveTerminal(String(body.address || '')), String(body.key), String(body.target || 'failed'));
         return sendJson(res, out?.ok === false ? 502 : 200, out);
       }
-
-      if (p === '/api/diff' && req.method === 'GET') {
-        const address = String(url.searchParams.get('address') || '').trim();
-        return sendJson(res, 200, await bridge.probeDiff(await resolveTerminal(address)));
-      }
-
+      if (p === '/api/diff' && req.method === 'GET') return sendJson(res, 200, await bridge.probeDiff(await resolveTerminal(String(url.searchParams.get('address') || '').trim())));
       if (p === '/api/files' && req.method === 'GET') {
-        const address = String(url.searchParams.get('address') || '').trim();
         const q = String(url.searchParams.get('q') || '').trim().toLowerCase();
-        const all = await bridge.probeFiles(await resolveTerminal(address));
-        const files = q ? all.filter((f) => String(f).toLowerCase().includes(q)).slice(0, 60) : all.slice(0, 60);
-        return sendJson(res, 200, { files });
+        const all = await bridge.probeFiles(await resolveTerminal(String(url.searchParams.get('address') || '').trim()));
+        return sendJson(res, 200, { files: (q ? all.filter((f) => String(f).toLowerCase().includes(q)) : all).slice(0, 60) });
       }
-
-      if (p === '/api/slash' && req.method === 'GET') {
-        const address = String(url.searchParams.get('address') || '').trim();
-        return sendJson(res, 200, { commands: await bridge.probeSlash(await resolveTerminal(address)) });
-      }
+      if (p === '/api/slash' && req.method === 'GET') return sendJson(res, 200, { commands: await bridge.probeSlash(await resolveTerminal(String(url.searchParams.get('address') || '').trim())) });
 
       if (p === '/api/config') {
         if (req.method === 'GET') {

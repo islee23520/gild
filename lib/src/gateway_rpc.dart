@@ -16,18 +16,22 @@ class SyncedDesktopSettings {
       );
 }
 
-class MeshStateSnapshot {
-  const MeshStateSnapshot({
-    required this.machines,
-    required this.terminals,
-    required this.doriInfo,
-    this.syncedSettings,
-  });
+class RelayHostInfo {
+  const RelayHostInfo({required this.hostId, required this.hostLabel, required this.platform, required this.online});
+  final String hostId, hostLabel, platform;
+  final bool online;
+  factory RelayHostInfo.fromJson(Map<String, dynamic> j) => RelayHostInfo(hostId: '${j['hostId'] ?? ''}', hostLabel: '${j['hostLabel'] ?? j['hostId'] ?? 'Host'}', platform: '${j['platform'] ?? ''}', online: j['online'] != false);
+}
 
+class MeshStateSnapshot {
+  const MeshStateSnapshot({required this.machines, required this.terminals, required this.doriInfo, this.syncedSettings, this.accountLogin = '', this.multiTenant = false, this.hostConnected = true, this.hosts = const []});
   final List<MachineInfo> machines;
   final List<TerminalSession> terminals;
   final DoriInfo? doriInfo;
   final SyncedDesktopSettings? syncedSettings;
+  final String accountLogin;
+  final bool multiTenant, hostConnected;
+  final List<RelayHostInfo> hosts;
 
   String? resolveActiveAddress(String? currentAddress, TerminalSession? currentSession) {
     if (currentAddress != null && (currentSession != null || terminals.isEmpty)) {
@@ -92,7 +96,17 @@ Future<MeshStateSnapshot> fetchMeshStateSnapshot(
       : null;
   final syncRaw = st['syncedSettings'] ?? st['prefs'];
   final syncedSettings = syncRaw is Map ? SyncedDesktopSettings.fromJson(Map<String, dynamic>.from(syncRaw)) : null;
-  return MeshStateSnapshot(machines: machines, terminals: terminals, doriInfo: doriInfo, syncedSettings: syncedSettings);
+  final hosts = ((st['hosts'] as List?) ?? const []).map((e) => RelayHostInfo.fromJson(Map<String, dynamic>.from(e as Map))).toList();
+  return MeshStateSnapshot(
+    machines: machines,
+    terminals: terminals,
+    doriInfo: doriInfo,
+    syncedSettings: syncedSettings,
+    accountLogin: '${st['accountLogin'] ?? ''}',
+    multiTenant: st['multiTenant'] == true,
+    hostConnected: st['hostConnected'] != false,
+    hosts: hosts,
+  );
 }
 
 Future<ChatFeedSnapshot> fetchChatFeedSnapshot(
