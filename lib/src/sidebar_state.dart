@@ -186,3 +186,37 @@ Future<Map<String, dynamic>> dispatchSessionClose(
   String mode = 'tab',
 }) =>
     t.postJson(p, '/api/session/close', {'address': address, 'mode': mode});
+
+class OptimisticTurnEntry {
+  const OptimisticTurnEntry({required this.turn, required this.atMs});
+  final ChatTurn turn;
+  final int atMs;
+}
+
+String _normTurnText(String raw) => raw.replaceAll(RegExp(r'\s+'), ' ').trim();
+
+/// Merges server turns with locally-echoed optimistic user turns (45s TTL), dropping any
+/// optimistic turn once the server transcript reflects the same text so it never duplicates.
+List<ChatTurn> mergeOptimisticTurns(
+  List<ChatTurn> serverTurns,
+  List<OptimisticTurnEntry> pending, {
+  int? nowMs,
+}) {
+  if (pending.isEmpty) return serverTurns;
+  final now = nowMs ?? DateTime.now().millisecondsSinceEpoch;
+  final recentServerUserTexts = <String>{
+    for (final t in serverTurns.reversed.take(12))
+      if (t.role == 'user' && t.text.trim().isNotEmpty) _normTurnText(t.text),
+  };
+  final kept = <OptimisticTurnEntry>[];
+  for (final e in pending) {
+    if (now - e.atMs > 45000) continue;
+    if (recentServerUserTexts.contains(_normTurnText(e.turn.text))) continue;
+    kept.add(e);
+  }
+  pending
+    ..clear()
+    ..addAll(kept);
+  if (kept.isEmpty) return serverTurns;
+  return [...serverTurns, ...kept.map((e) => e.turn)];
+}

@@ -1,6 +1,8 @@
+import 'dart:async';
 import 'package:flutter/material.dart';
 import '../app_controller.dart';
 import '../models.dart';
+import '../terminal_viewport.dart';
 import '../theme.dart';
 import 'feed_chrome.dart';
 import 'inline_github_card.dart';
@@ -22,6 +24,10 @@ class _ChatFeedViewState extends State<ChatFeedView> {
   bool _stickToBottom = true;
   int _lastTurnCount = 0;
   String? _lastAddress;
+  final Map<int, Offset> _pointers = {};
+  double _pinchStartDist = 0, _pinchStartScale = 1.0;
+  bool _showZoomBadge = false;
+  Timer? _zoomBadgeTimer;
 
   @override
   void initState() {
@@ -61,9 +67,30 @@ class _ChatFeedViewState extends State<ChatFeedView> {
 
   @override
   void dispose() {
+    _zoomBadgeTimer?.cancel();
     widget.controller.channels.feed.removeListener(_onDataChanged);
     _scroll.dispose();
     super.dispose();
+  }
+
+  void _onPtrDown(PointerDownEvent e) {
+    _pointers[e.pointer] = e.position;
+    if (_pointers.length == 2) {
+      final pts = _pointers.values.toList(), d = (pts[0] - pts[1]).distance;
+      if (d > 8) { _zoomBadgeTimer?.cancel(); _pinchStartDist = d; _pinchStartScale = widget.controller.chatTextScale; setState(() => _showZoomBadge = true); }
+    }
+  }
+  void _onPtrMove(PointerMoveEvent e) {
+    if (!_pointers.containsKey(e.pointer)) return;
+    _pointers[e.pointer] = e.position;
+    if (_pointers.length == 2 && _pinchStartDist > 8) {
+      final pts = _pointers.values.toList();
+      widget.controller.setChatTextScale(computePinchTextScale(_pinchStartScale, (pts[0] - pts[1]).distance / _pinchStartDist));
+    }
+  }
+  void _onPtrEnd(int pointer) {
+    _pointers.remove(pointer);
+    if (_pointers.length < 2 && _showZoomBadge) { _pinchStartDist = 0; _zoomBadgeTimer?.cancel(); _zoomBadgeTimer = Timer(const Duration(milliseconds: 700), () { if (mounted) setState(() => _showZoomBadge = false); }); }
   }
 
   List<ChatTurn> _visibleTurns() {
@@ -77,39 +104,56 @@ class _ChatFeedViewState extends State<ChatFeedView> {
   @override
   Widget build(BuildContext context) {
     final p = HerdrPalette.of(context), c = widget.controller, session = c.activeSession, list = _visibleTurns();
-    return Stack(
-      children: [
-        Column(
+    final mq = MediaQuery.of(context);
+    final showTyping = session != null && (session.status == 'working' || c.sending || c.hasPendingReply(session.address));
+    return Listener(
+      key: const Key('chat-pinch-surface'),
+      behavior: HitTestBehavior.translucent,
+      onPointerDown: _onPtrDown,
+      onPointerMove: _onPtrMove,
+      onPointerUp: (e) => _onPtrEnd(e.pointer),
+      onPointerCancel: (e) => _onPtrEnd(e.pointer),
+      child: MediaQuery(
+        data: mq.copyWith(textScaler: TextScaler.linear(c.chatTextScale)),
+        child: Stack(
           children: [
-            if (session?.isDori == true) DoriThreadFilterBar(controller: c),
-            Expanded(
-              child: list.isEmpty
-                  ? (c.connectionError != null || (session == null && !c.demoMode))
-                      ? Center(child: SingleChildScrollView(child: InlineGithubCard(controller: c)))
-                      : Center(child: Text(session == null ? '좌측 메뉴에서 세션을 선택하세요' : '${session.name} 대화가 아직 없습니다', style: TextStyle(color: p.dim, fontSize: 13.5)))
-                  : ListView.builder(
-                      controller: _scroll,
-                      keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
-                      padding: const EdgeInsets.fromLTRB(12, 12, 12, 18),
-                      itemCount: list.length + (session?.status == 'working' ? 1 : 0),
-                      itemBuilder: (ctx, idx) => idx >= list.length
-                          ? LiveWorkingActivityBox(controller: c, session: session!)
-                          : _buildTurnCard(ctx, p, c, list[idx], idx),
-                    ),
+            Column(
+              children: [
+                if (session?.isDori == true) DoriThreadFilterBar(controller: c),
+                Expanded(
+                  child: list.isEmpty && !showTyping
+                      ? (c.connectionError != null || (session == null && !c.demoMode))
+                          ? Center(child: SingleChildScrollView(child: InlineGithubCard(controller: c)))
+                          : Center(child: Text(session == null ? '하단 세션 탭에서 대상을 선택하세요' : '${session.effectiveName} 대화가 아직 없습니다', style: TextStyle(color: p.dim, fontSize: 13.5)))
+                      : ListView.builder(
+                          controller: _scroll,
+                          keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
+                          padding: const EdgeInsets.fromLTRB(12, 12, 12, 18),
+                          itemCount: list.length + (showTyping ? 1 : 0),
+                          itemBuilder: (ctx, idx) => idx >= list.length
+                              ? LiveWorkingActivityBox(controller: c, session: session!)
+                              : _buildTurnCard(ctx, p, c, list[idx], idx),
+                        ),
+                ),
+              ],
             ),
+            if (_showZoomBadge)
+              Positioned(
+                top: 12, left: 0, right: 0,
+                child: Center(child: GestureDetector(
+                  onTap: () => c.setChatTextScale(1.0),
+                  child: Container(
+                    key: const Key('chat-pinch-badge'), padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 5),
+                    decoration: BoxDecoration(color: p.fg.withValues(alpha: 0.9), borderRadius: BorderRadius.circular(999)),
+                    child: Text('${(c.chatTextScale * 100).round()}%', style: TextStyle(color: p.bg, fontSize: 12, fontFamily: 'monospace', fontWeight: FontWeight.w800)),
+                  ),
+                )),
+              ),
+            if (!_stickToBottom)
+              Positioned(right: 14, bottom: 12, child: FilledButton.tonalIcon(onPressed: _jumpBottom, icon: const Icon(Icons.arrow_downward_rounded, size: 15), label: const Text('최신', style: TextStyle(fontSize: 12)))),
           ],
         ),
-        if (!_stickToBottom)
-          Positioned(
-            right: 14,
-            bottom: 12,
-            child: FilledButton.tonalIcon(
-              onPressed: _jumpBottom,
-              icon: const Icon(Icons.arrow_downward_rounded, size: 15),
-              label: const Text('최신', style: TextStyle(fontSize: 12)),
-            ),
-          ),
-      ],
+      ),
     );
   }
 

@@ -44,7 +44,7 @@ Future<void> showConnectionSheet(BuildContext context, HerdrAppController contro
                           child: Column(
                             crossAxisAlignment: CrossAxisAlignment.start,
                             children: [
-                              Text('Direct Bot 메시 연결', style: TextStyle(color: p.fg, fontSize: 16.5, fontWeight: FontWeight.w800)),
+                              Text('gonow 메시 연결', style: TextStyle(color: p.fg, fontSize: 16.5, fontWeight: FontWeight.w800)),
                               Text(urlCtrl.text.trim(), maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(color: p.muted, fontSize: 11.5, fontFamily: 'monospace')),
                             ],
                           ),

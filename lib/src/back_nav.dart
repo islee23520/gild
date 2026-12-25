@@ -30,8 +30,8 @@ BackAction resolveInAppBackAction({
   if (isPad && padInspectorOpen) return BackAction.closePadInspector;
   if (controller.selectedCommitSha.isNotEmpty) return BackAction.closeCommitDetail;
   if (controller.doriThreadKey != null && controller.activeSession?.isDori == true) return BackAction.exitDoriThread;
-  if (!isPad && mobileTab == MobileShellTab.changes) return BackAction.goThreadTab;
-  if (controller.activeSession?.isAgent == true && controller.activeViewMode == ChatViewMode.terminal) {
+  if (!isPad && (mobileTab == MobileShellTab.changes || mobileTab == MobileShellTab.terminal)) return BackAction.goThreadTab;
+  if (isPad && controller.activeSession?.isAgent == true && controller.activeViewMode == ChatViewMode.terminal) {
     return BackAction.exitTerminalMode;
   }
   if (!isPad && mobileTab == MobileShellTab.thread) return BackAction.goInboxTab;

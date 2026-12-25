@@ -14,6 +14,9 @@ class SavedLocalState {
     required this.mainAgentIcon,
     required this.hasSavedMainAgentIcon,
     required this.drafts,
+    this.terminalFontSize = 12.0,
+    this.chatTextScale = 1.0,
+    this.localPrefTouchAt = 0,
   });
 
   final List<GatewayProfile> profiles;
@@ -24,6 +27,9 @@ class SavedLocalState {
   final String mainAgentIcon;
   final bool hasSavedMainAgentIcon;
   final Map<String, String> drafts;
+  final double terminalFontSize;
+  final double chatTextScale;
+  final int localPrefTouchAt;
 }
 
 Future<SavedLocalState?> loadSavedLocalState(bool defaultDemoMode) async {
@@ -49,7 +55,10 @@ Future<SavedLocalState?> loadSavedLocalState(bool defaultDemoMode) async {
       final map = Map<String, dynamic>.from(jsonDecode(rawDrafts) as Map);
       drafts.addAll(map.map((k, v) => MapEntry(k, '$v')));
     }
-    return SavedLocalState(profiles: profiles, activeProfile: active, demoMode: demo, themeMode: theme, verbose: verbose, mainAgentIcon: mainAgentIcon, hasSavedMainAgentIcon: hasSavedMainAgentIcon, drafts: drafts);
+    final terminalFontSize = (sp.getDouble('herdr.terminalFontSize') ?? 12.0).clamp(8.0, 26.0);
+    final chatTextScale = (sp.getDouble('herdr.chatTextScale') ?? 1.0).clamp(0.8, 1.8);
+    final localPrefTouchAt = sp.getInt('herdr.localPrefTouchAt') ?? 0;
+    return SavedLocalState(profiles: profiles, activeProfile: active, demoMode: demo, themeMode: theme, verbose: verbose, mainAgentIcon: mainAgentIcon, hasSavedMainAgentIcon: hasSavedMainAgentIcon, drafts: drafts, terminalFontSize: terminalFontSize, chatTextScale: chatTextScale, localPrefTouchAt: localPrefTouchAt);
   } catch (_) {
     return null;
   }
@@ -63,6 +72,9 @@ Future<void> persistLocalState({
   required bool verbose,
   required String mainAgentIcon,
   required Map<String, String> drafts,
+  double terminalFontSize = 12.0,
+  double chatTextScale = 1.0,
+  int localPrefTouchAt = 0,
 }) async {
   try {
     final sp = await SharedPreferences.getInstance();
@@ -74,5 +86,8 @@ Future<void> persistLocalState({
     await sp.setBool('herdr.verbose', verbose);
     await sp.setString('herdr.mainAgentIcon', normalizeMainAgentIconId(mainAgentIcon));
     await sp.setString('herdr.drafts', jsonEncode(drafts));
+    await sp.setDouble('herdr.terminalFontSize', terminalFontSize.clamp(8.0, 26.0));
+    await sp.setDouble('herdr.chatTextScale', chatTextScale.clamp(0.8, 1.8));
+    if (localPrefTouchAt > 0) await sp.setInt('herdr.localPrefTouchAt', localPrefTouchAt);
   } catch (_) {}
 }

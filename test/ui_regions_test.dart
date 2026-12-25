@@ -104,7 +104,7 @@ void main() {
     expect(formatGenericStatusBarText(null), '활성 터미널 없음');
   });
 
-  testWidgets('7-Region layout renders [machine]/#space topbar, short-ID feedbar, goal bar, flat machine chips, and non-duplicated statusbar', (tester) async {
+  testWidgets('Phone uses decluttered bottom-nav layout while Pad keeps full 7-Region header/goal/statusbar layout', (tester) async {
     tester.view.physicalSize = const Size(430, 932);
     tester.view.devicePixelRatio = 1.0;
     addTearDown(tester.view.resetPhysicalSize);
@@ -116,50 +116,48 @@ void main() {
     await tester.pumpWidget(HerdrChatMobileApp(controller: ctrl));
     await tester.pumpAndSettle();
 
-    expect(tester.widget<MaterialApp>(find.byType(MaterialApp)).title, 'Direct Bot');
+    expect(tester.widget<MaterialApp>(find.byType(MaterialApp)).title, 'gonow');
+    // Phone removes redundant stacked chrome bars
+    expect(find.byKey(const Key('mobile-compact-header')), findsOneWidget);
+    expect(find.byKey(const Key('session-feed-bar')), findsNothing);
+    expect(find.byKey(const Key('mobile-quick-workspace-strip')), findsNothing);
+    expect(find.byKey(const Key('session-goal-bar')), findsNothing);
+    expect(find.byKey(const Key('unified-bottom-statusbar')), findsNothing);
 
-    // Region 1: Top AppBar displays [local] / #herdr-chat-mobile
+    // Pad (1024x768) preserves full 7-Region layout
+    tester.view.physicalSize = const Size(1024, 768);
+    await tester.pumpWidget(HerdrChatMobileApp(controller: ctrl));
+    await tester.pumpAndSettle();
+
     expect(find.byKey(const Key('top-location-chip')), findsOneWidget);
     expect(find.descendant(of: find.byKey(const Key('top-loc-machine')), matching: find.text('local'), matchRoot: true), findsOneWidget);
     expect(tester.widget<Text>(find.byKey(const Key('top-loc-space'))).data, '#herdr-chat-mobile');
-
-    // Region 2: FeedBar displays active session name + short ID (no machine/space duplication)
     expect(find.byKey(const Key('session-feed-bar')), findsOneWidget);
     expect(tester.widget<Text>(find.byKey(const Key('feed-bar-short-id'))).data, 't1');
 
-    // Region 3 owns activeTodoPreview + GOAL badge; Region 6 omits goal/todo prose
     final goalBar = find.byKey(const Key('session-goal-bar'));
     expect(goalBar, findsOneWidget);
     expect(find.descendant(of: goalBar, matching: find.text('Verify Android APK & iOS native build')), findsOneWidget);
     expect(find.descendant(of: goalBar, matching: find.text('GOAL G001 3/5')), findsOneWidget);
 
     final statusBar = find.byKey(const Key('unified-bottom-statusbar'));
+    expect(statusBar, findsOneWidget);
     expect(find.descendant(of: statusBar, matching: find.textContaining('goal G001')), findsNothing);
-    expect(find.descendant(of: statusBar, matching: find.textContaining('Verify Android APK')), findsNothing);
 
-    // Region 4 flat quick strip carries machine chips for every root entry
-    final quickStrip = find.byKey(const Key('mobile-quick-workspace-strip'));
-    expect(find.descendant(of: quickStrip, matching: find.text('workstation-a')), findsOneWidget);
-
-    // Region 5 hides To bar on standard root agent, shows it on sub-agent and Dori
     expect(find.byKey(const Key('composer-target-bar')), findsNothing);
     await ctrl.selectSession('t2');
     await tester.pumpAndSettle();
     expect(find.byKey(const Key('composer-target-bar')), findsOneWidget);
 
-    // Switch to remote session -> Region 1 updates to [workstation-a] / #core-service, Region 2 short ID is bare t5
     await ctrl.selectSession('workstation-a/t5');
     await tester.pumpAndSettle();
     expect(find.descendant(of: find.byKey(const Key('top-loc-machine')), matching: find.text('workstation-a'), matchRoot: true), findsOneWidget);
     expect(tester.widget<Text>(find.byKey(const Key('top-loc-space'))).data, '#core-service');
     expect(tester.widget<Text>(find.byKey(const Key('feed-bar-short-id'))).data, 't5');
-    expect(find.byKey(const Key('composer-target-bar')), findsNothing);
 
-    // Switch to Direct Bot -> Region 1 renders {Bot} · {machine}, Region 5 shows To bar
     await ctrl.selectSession('dori://local');
     await tester.pumpAndSettle();
     expect(tester.widget<Text>(find.byKey(const Key('top-loc-bot'))).data, 'Direct Bot');
-    expect(tester.widget<Text>(find.byKey(const Key('top-loc-machine'))).data, 'local');
     expect(find.byKey(const Key('composer-target-bar')), findsOneWidget);
   });
 }

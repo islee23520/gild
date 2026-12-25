@@ -4,6 +4,8 @@ import '../app_controller.dart';
 import '../models.dart';
 import '../sidebar_state.dart';
 import '../theme.dart';
+import 'connection_sheet.dart';
+import 'main_agent_icon_picker.dart';
 
 /// Desktop-identical two-step confirm close button (`×` -> `닫기?` for 4s -> close).
 class ConfirmCloseButton extends StatefulWidget {
@@ -75,9 +77,8 @@ class _ConfirmCloseButtonState extends State<ConfirmCloseButton> {
 }
 
 void showSessionActionsSheet(BuildContext context, HerdrAppController c, TerminalSession s) {
-  if (s.isDori) return;
   final p = HerdrPalette.of(context);
-  final archived = c.sidebarState.archivedKeys.contains(archiveKeyForSession(s));
+  final archived = !s.isDori && c.sidebarState.archivedKeys.contains(archiveKeyForSession(s));
   showModalBottomSheet<void>(
     context: context,
     backgroundColor: p.chrome,
@@ -92,7 +93,7 @@ void showSessionActionsSheet(BuildContext context, HerdrAppController c, Termina
               children: [
                 Expanded(
                   child: Text(
-                    '${s.workspace.isNotEmpty ? '#${s.workspace}' : s.effectiveName} · ${s.address}',
+                    s.isDori ? s.name : '${s.effectiveName} · ${s.address}',
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
                     style: TextStyle(color: p.fg, fontSize: 13.5, fontWeight: FontWeight.w700),
@@ -103,25 +104,35 @@ void showSessionActionsSheet(BuildContext context, HerdrAppController c, Termina
             ),
           ),
           Divider(height: 1, color: p.border),
+          if (!s.isDori) ...[
+            ListTile(
+              leading: Icon(archived ? Icons.visibility_outlined : Icons.visibility_off_outlined, size: 20, color: p.muted),
+              title: Text(archived ? '아카이브에서 복원' : '목록에서 아카이브 (세션 유지)', style: TextStyle(color: p.fg, fontSize: 13.5)),
+              onTap: () { Navigator.of(ctx).pop(); c.toggleArchiveSession(s); },
+            ),
+            ListTile(
+              leading: Icon(Icons.stop_circle_outlined, size: 20, color: p.yellow),
+              title: Text('프로세스 종료 (End)', style: TextStyle(color: p.fg, fontSize: 13.5)),
+              subtitle: Text('실행 중인 에이전트/터미널 프로세스만 종료', style: TextStyle(color: p.dim, fontSize: 11.5)),
+              onTap: () => _confirmAndClose(context, ctx, c, s, mode: 'kill', label: '프로세스 종료'),
+            ),
+            ListTile(
+              leading: Icon(Icons.tab_unselected_rounded, size: 20, color: p.red),
+              title: Text('탭 닫기 (Close tab)', style: TextStyle(color: p.red, fontSize: 13.5, fontWeight: FontWeight.w600)),
+              subtitle: Text('데스크톱 탭과 터미널을 함께 닫기', style: TextStyle(color: p.dim, fontSize: 11.5)),
+              onTap: () => _confirmAndClose(context, ctx, c, s, mode: 'tab', label: '탭 닫기'),
+            ),
+            Divider(height: 1, color: p.border),
+          ],
           ListTile(
-            leading: Icon(archived ? Icons.visibility_outlined : Icons.visibility_off_outlined, size: 20, color: p.muted),
-            title: Text(archived ? '아카이브에서 복원' : '목록에서 아카이브 (세션 유지)', style: TextStyle(color: p.fg, fontSize: 13.5)),
-            onTap: () {
-              Navigator.of(ctx).pop();
-              c.toggleArchiveSession(s);
-            },
+            leading: Icon(Icons.hub_outlined, size: 20, color: p.muted),
+            title: Text('연결 · 게이트웨이 설정', style: TextStyle(color: p.fg, fontSize: 13.5)),
+            onTap: () { Navigator.of(ctx).pop(); showConnectionSheet(context, c); },
           ),
           ListTile(
-            leading: Icon(Icons.stop_circle_outlined, size: 20, color: p.yellow),
-            title: Text('프로세스 종료 (End)', style: TextStyle(color: p.fg, fontSize: 13.5)),
-            subtitle: Text('실행 중인 에이전트/터미널 프로세스만 종료', style: TextStyle(color: p.dim, fontSize: 11.5)),
-            onTap: () => _confirmAndClose(context, ctx, c, s, mode: 'kill', label: '프로세스 종료'),
-          ),
-          ListTile(
-            leading: Icon(Icons.tab_unselected_rounded, size: 20, color: p.red),
-            title: Text('탭 닫기 (Close tab)', style: TextStyle(color: p.red, fontSize: 13.5, fontWeight: FontWeight.w600)),
-            subtitle: Text('데스크톱 탭과 터미널을 함께 닫기', style: TextStyle(color: p.dim, fontSize: 11.5)),
-            onTap: () => _confirmAndClose(context, ctx, c, s, mode: 'tab', label: '탭 닫기'),
+            leading: Icon(Icons.apps_rounded, size: 20, color: p.muted),
+            title: Text('앱 아이콘 프리셋', style: TextStyle(color: p.fg, fontSize: 13.5)),
+            onTap: () { Navigator.of(ctx).pop(); showMainAgentIconSheet(context, c); },
           ),
           const SizedBox(height: 6),
         ],

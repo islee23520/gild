@@ -38,6 +38,7 @@ class MainActivity : FlutterActivity() {
 
     private var pendingPreset: String? = null
     private var deferIconSwitchForExternalUrl: Boolean = false
+    private var voiceCallHandler: VoiceCallHandler? = null
 
     private fun iconPrefs() = getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
 
@@ -185,10 +186,18 @@ class MainActivity : FlutterActivity() {
         return true
     }
 
+    override fun onDestroy() {
+        voiceCallHandler?.dispose()
+        voiceCallHandler = null
+        super.onDestroy()
+    }
+
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
         pendingPreset = iconPrefs().getString(KEY_PENDING_PRESET, null)
         val messenger = flutterEngine.dartExecutor.binaryMessenger
+        voiceCallHandler?.dispose()
+        voiceCallHandler = VoiceCallHandler(this, messenger)
 
         MethodChannel(messenger, LAUNCHER_CHANNEL)
             .setMethodCallHandler { call, result ->
@@ -239,7 +248,7 @@ class MainActivity : FlutterActivity() {
                     "notify" -> result.success(
                         showAgentAlert(
                             call.argument<Int>("id") ?: 1,
-                            call.argument<String>("title") ?: "고나우",
+                            call.argument<String>("title") ?: "gonow",
                             call.argument<String>("body") ?: "",
                         )
                     )

@@ -111,7 +111,16 @@ export const foldTerminalsAndWorkspaces = (terminals, opts = {}) => {
     if (p) parentOf.set(tm.address, p);
   }
 
+  const usedNames = new Set();
+  const rootPersonaByAddr = new Map();
+  for (const tm of list) {
+    if (parentOf.has(tm.address)) continue;
+    const { workspace, tabLabel } = resolveTerminalWorkspace(tm);
+    rootPersonaByAddr.set(tm.address, resolveDesktopPersona({ ...tm, workspace, tabLabel }, personas, usedNames));
+  }
+
   const childrenMap = new Map();
+  const childPersonaByAddr = new Map();
   for (const tm of list) {
     if (!parentOf.has(tm.address)) continue;
     let root = parentOf.get(tm.address);
@@ -122,7 +131,8 @@ export const foldTerminalsAndWorkspaces = (terminals, opts = {}) => {
     }
     if (!childrenMap.has(root)) childrenMap.set(root, []);
     const { workspace, tabLabel } = resolveTerminalWorkspace(tm);
-    const persona = resolveDesktopPersona({ ...tm, tabLabel }, personas);
+    const persona = resolveDesktopPersona({ ...tm, workspace, tabLabel }, personas, usedNames);
+    childPersonaByAddr.set(tm.address, persona);
     childrenMap.get(root).push({
       ...tm,
       workspace,
@@ -140,7 +150,7 @@ export const foldTerminalsAndWorkspaces = (terminals, opts = {}) => {
 
   return list.map((tm) => {
     const { workspace, tabLabel } = resolveTerminalWorkspace(tm);
-    const persona = resolveDesktopPersona({ ...tm, tabLabel }, personas);
+    const persona = rootPersonaByAddr.get(tm.address) || childPersonaByAddr.get(tm.address) || resolveDesktopPersona({ ...tm, workspace, tabLabel }, personas, usedNames);
     const enriched = {
       ...tm,
       workspace,

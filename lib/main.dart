@@ -19,7 +19,7 @@ class HerdrChatMobileApp extends StatelessWidget {
     return ValueListenableBuilder<int>(
       valueListenable: controller.channels.theme,
       builder: (_, _, _) => MaterialApp(
-        title: 'Direct Bot',
+        title: 'gonow',
         debugShowCheckedModeBanner: false,
         themeMode: controller.themeMode,
         theme: buildHerdrTheme(Brightness.light),

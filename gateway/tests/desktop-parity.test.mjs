@@ -54,9 +54,14 @@ test('terminal-rules matches desktop space where, hides Dori dedicated roles/chi
   assert.equal(macRoot.children[0].address, 't9n');
   assert.equal(byAddr.get('t9n').isSubAgent, true);
 
-  const autoPersona = resolveDesktopPersona({ address: 'mac-a/t150', provider: 'agy' }, {});
-  assert.ok(autoPersona.displayName.length > 0);
-  assert.equal(autoPersona.runtime, 'AGY');
+  const used = new Set();
+  const autoA = resolveDesktopPersona({ address: 'mac-a/t150', workspace: 'proj-a', provider: 'agy' }, {}, used);
+  const autoB = resolveDesktopPersona({ address: 'mac-a/t151', workspace: 'proj-a', provider: 'codex' }, {}, used);
+  const autoC = resolveDesktopPersona({ address: 'mac-a/t152', workspace: 'proj-a', provider: 'agy' }, {}, used);
+  assert.equal(autoA.displayName, 'proj-a');
+  assert.equal(autoB.displayName, 'proj-a · Codex');
+  assert.equal(autoC.displayName, 'proj-a · AGY');
+  assert.equal(autoA.runtime, 'AGY');
 });
 
 test('desktop-sync merges settings across machines and /api/state excludes Dori dedicated sessions while syncing prefs bi-directionally', async () => {

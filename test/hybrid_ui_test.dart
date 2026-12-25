@@ -35,7 +35,7 @@ void main() {
     expect(groups.recent.map((s) => s.address).toList(), ['dori://local']);
   });
 
-  testWidgets('Phone layout exposes 3-tab bottom dock, Priority Thread Inbox with Inline GitHub Card, and agent-native Connection Hub', (tester) async {
+  testWidgets('Phone layout exposes 4-tab bottom dock (Sessions/Chat/Terminal/Tools) with decluttered topbar and Connection Hub', (tester) async {
     tester.view.physicalSize = const Size(430, 932);
     tester.view.devicePixelRatio = 1.0;
     addTearDown(tester.view.resetPhysicalSize);
@@ -48,27 +48,39 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(find.byKey(const Key('mobile-bottom-nav')), findsOneWidget);
-    expect(find.byKey(const Key('topbar-github-pill')), findsOneWidget);
+    expect(find.byKey(const Key('mobile-nav-terminal')), findsOneWidget);
+    expect(find.byKey(const Key('session-actions-more-btn')), findsOneWidget);
 
-    // Switch to Inbox tab -> renders Inline GitHub Card + priority sections
+    // Switch to Terminal tab -> full-bleed Ovis PTY + KeyBar, no Chat Composer
+    await tester.tap(find.byKey(const Key('mobile-nav-terminal')));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('native-terminal-screen')), findsOneWidget);
+    expect(find.byKey(const Key('ovis-terminal-keybar')), findsOneWidget);
+    expect(find.byKey(const Key('chat-composer-input')), findsNothing);
+
+    // Switch to Inbox (Sessions) tab -> renders Inline GitHub Card + priority sections + Topbar GitHub Pill
     await tester.tap(find.byKey(const Key('mobile-nav-inbox')));
     await tester.pumpAndSettle();
     expect(find.byKey(const Key('mobile-thread-inbox')), findsOneWidget);
     expect(find.byKey(const Key('inline-github-handoff-card')), findsOneWidget);
+    expect(find.byKey(const Key('topbar-github-pill')), findsOneWidget);
     expect(find.textContaining('응답 필요'), findsOneWidget);
 
-    // Tapping a thread jumps straight back into the Thread tab
+    // Tapping a thread jumps straight back into the Chat tab
     await tester.tap(find.byKey(const ValueKey('inbox-thread-workstation-a/t5')));
     await tester.pumpAndSettle();
     expect(ctrl.activeAddress, 'workstation-a/t5');
     expect(find.byKey(const Key('needs-answer-card')), findsOneWidget);
 
-    // Tapping Changes tab opens inline inspector without drawer wrestling
+    // Tapping Tools tab opens inline inspector without duplicate statusbar
     await tester.tap(find.byKey(const Key('mobile-nav-changes')));
     await tester.pumpAndSettle();
     expect(find.textContaining('SWARM × DAG'), findsOneWidget);
+    expect(find.byKey(const Key('unified-bottom-statusbar')), findsNothing);
 
-    // Tapping topbar GitHub pill opens Agent-Native Connection Hub
+    // Tapping header opens Agent-Native Connection Hub
+    await tester.tap(find.byKey(const Key('mobile-nav-inbox')));
+    await tester.pumpAndSettle();
     await tester.tap(find.byKey(const Key('topbar-github-pill')));
     await tester.pumpAndSettle();
     expect(find.byKey(const Key('gateway-github-login-btn')), findsOneWidget);

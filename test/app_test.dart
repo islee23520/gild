@@ -154,8 +154,8 @@ void main() {
     await tester.pumpWidget(HerdrChatMobileApp(controller: ctrl));
     await tester.pumpAndSettle();
 
-    // Open mobile right inspector drawer
-    await tester.tap(find.byKey(const Key('open-inspector-drawer-btn')));
+    // Open mobile Tools tab (bottom main nav)
+    await tester.tap(find.byKey(const Key('mobile-nav-changes')));
     await tester.pumpAndSettle();
     expect(find.textContaining('SWARM × DAG 다이나믹 워크플로'), findsOneWidget);
 

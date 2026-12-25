@@ -169,7 +169,9 @@ void main() {
     await tester.pumpWidget(HerdrChatMobileApp(controller: ctrl));
     await tester.pumpAndSettle();
 
-    await tester.tap(find.byKey(const Key('topbar-main-agent-icon-btn')));
+    await tester.tap(find.byKey(const Key('session-actions-more-btn')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('앱 아이콘 프리셋'));
     await tester.pumpAndSettle();
     expect(find.byKey(const ValueKey('main-agent-icon-option-agy')), findsOneWidget);
     expect(find.byKey(const ValueKey('main-agent-icon-option-omo')), findsOneWidget);
@@ -185,12 +187,12 @@ void main() {
     await ctrl.selectSession('dori://local');
     await tester.pumpAndSettle();
 
-    // Direct Bot chat feed, topbar, quick strip, feedbar, and composer target bar all render codex badges
+    // Direct Bot header, chat feed, and composer target bar render codex badges
     final codexBadges = tester.widgetList<MainAgentIconBadge>(find.byType(MainAgentIconBadge));
-    expect(codexBadges.length, greaterThanOrEqualTo(5));
+    expect(codexBadges.length, greaterThanOrEqualTo(3));
     expect(codexBadges.every((b) => b.presetId == 'codex'), isTrue);
 
-    await tester.tap(find.byKey(const Key('open-inspector-drawer-btn')));
+    await tester.tap(find.byKey(const Key('mobile-nav-changes')));
     await tester.pumpAndSettle();
     expect(find.byKey(const Key('main-agent-icon-picker-section')), findsOneWidget);
     await tester.tap(find.byKey(const ValueKey('main-agent-icon-chip-omo')));

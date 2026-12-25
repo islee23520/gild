@@ -1,7 +1,64 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import '../app_controller.dart';
 import '../theme.dart';
 import 'markdown_view.dart';
+
+void showImagePreviewDialog(
+  BuildContext context,
+  HerdrAppController controller, {
+  required String path,
+  required String title,
+  String? machine,
+}) {
+  final p = HerdrPalette.of(context);
+  final qp = Uri(queryParameters: {'path': path, if (machine != null && machine.isNotEmpty) 'machine': machine}).query;
+  final url = '${controller.activeProfile.cleanBaseUrl}/api/image?$qp';
+  final tok = controller.activeProfile.token.trim();
+  final headers = tok.isNotEmpty ? {'Authorization': 'Bearer $tok'} : const <String, String>{};
+  showDialog<void>(
+    context: context,
+    builder: (ctx) => Dialog.fullscreen(
+      backgroundColor: Colors.black,
+      child: SafeArea(
+        child: Column(
+          children: [
+            Row(
+              children: [
+                const SizedBox(width: 14),
+                Expanded(child: Text(title, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(color: Colors.white, fontSize: 13.5, fontWeight: FontWeight.w600))),
+                IconButton(
+                  tooltip: '주소 복사',
+                  onPressed: () {
+                    Clipboard.setData(ClipboardData(text: path));
+                    ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('주소 복사됨: $path'), duration: const Duration(seconds: 2)));
+                  },
+                  icon: const Icon(Icons.content_copy_rounded, color: Colors.white70, size: 18),
+                ),
+                IconButton(onPressed: () => Navigator.of(ctx).pop(), icon: const Icon(Icons.close_rounded, color: Colors.white)),
+              ],
+            ),
+            Expanded(
+              child: controller.demoMode
+                  ? Center(child: Text(title, style: TextStyle(color: p.muted)))
+                  : InteractiveViewer(
+                      minScale: 0.5,
+                      maxScale: 5.0,
+                      child: Center(
+                        child: Image.network(
+                          url,
+                          headers: headers,
+                          errorBuilder: (_, _, _) => Text('이미지를 불러올 수 없습니다 (오프라인 또는 권한 확인)', style: TextStyle(color: p.red, fontSize: 12.5)),
+                        ),
+                      ),
+                    ),
+            ),
+          ],
+        ),
+      ),
+    ),
+  );
+}
 
 void showArtifactPreviewSheet(
   BuildContext context,

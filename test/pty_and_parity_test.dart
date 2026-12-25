@@ -8,6 +8,7 @@ import 'package:herdr_chat_mobile/src/inbox_model.dart';
 import 'package:herdr_chat_mobile/src/models.dart';
 import 'package:herdr_chat_mobile/src/notifications.dart';
 import 'package:herdr_chat_mobile/src/pty_socket.dart';
+import 'package:herdr_chat_mobile/src/terminal_viewport.dart';
 import 'package:herdr_chat_mobile/src/theme.dart';
 import 'package:herdr_chat_mobile/src/widgets/inline_github_card.dart';
 import 'package:herdr_chat_mobile/src/widgets/mobile_nav_chrome.dart';
@@ -44,7 +45,21 @@ void main() {
     expect([...g.pinned, ...g.working, ...g.needsYou, ...g.recent].any((e) => e.address == 't9p'), isFalse);
   });
 
-  testWidgets('NativeTerminalView exposes Fit/1:1 width toggle and sticky Ctrl modifier keybar', (tester) async {
+  test('Ovis terminal viewport helpers compute pinch font size, SGR wheel, sticky modifiers, and touch lines', () {
+    expect(computePinchFontSize(12.0, 1.5), 18.0);
+    expect(computePinchFontSize(12.0, 5.0), kTerminalFontMax);
+    expect(computePinchFontSize(12.0, 0.2), kTerminalFontMin);
+    expect(computePinchTextScale(1.0, 1.25), 1.25);
+    expect(encodeSgrWheel(-1, col: 5, row: 10), '\x1b[<64;5;10M');
+    expect(encodeSgrWheel(1, col: 5, row: 10), '\x1b[<65;5;10M');
+    expect(applyStickyModifiers('c', ctrl: true, alt: false), '\x03');
+    expect(applyStickyModifiers('x', ctrl: false, alt: true), '\x1bx');
+    final acc = TouchLineAccumulator();
+    expect(acc.consume(10, 15), 0);
+    expect(acc.consume(10, 15), 1);
+  });
+
+  testWidgets('NativeTerminalView exposes Ovis KeyBar, Fit/Zoom pill, and two-finger pinch-to-zoom badge', (tester) async {
     final c = HerdrAppController(initialDemoMode: true);
     await c.init(enablePolling: false);
     await tester.pumpWidget(MaterialApp(
@@ -53,16 +68,30 @@ void main() {
     ));
     await tester.pump();
     expect(find.byKey(const Key('native-terminal-screen')), findsOneWidget);
+    expect(find.byKey(const Key('ovis-terminal-keybar')), findsOneWidget);
     expect(find.text('폭 맞춤'), findsOneWidget);
     expect(find.text('Ctrl'), findsOneWidget);
-    await tester.tap(find.text('폭 맞춤'));
+    expect(find.text('Alt'), findsOneWidget);
+    expect(find.text('붙여넣기'), findsOneWidget);
+    expect(find.byKey(const Key('terminal-send-enter')), findsOneWidget);
+
+    // Two-finger pinch zoom-in shows live px badge and persists larger font size
+    final g1 = await tester.startGesture(const Offset(140, 220), pointer: 1);
+    final g2 = await tester.startGesture(const Offset(240, 220), pointer: 2);
     await tester.pump();
-    expect(find.text('1:1 스크롤'), findsOneWidget);
+    await g1.moveTo(const Offset(90, 220));
+    await g2.moveTo(const Offset(290, 220));
+    await tester.pump();
+    expect(find.byKey(const Key('terminal-pinch-badge')), findsOneWidget);
     expect(find.text('A+'), findsOneWidget);
+    await g1.up();
+    await g2.up();
+    await tester.pump(const Duration(seconds: 1));
+    expect(c.terminalFontSize, greaterThan(12.0));
     c.dispose();
   });
 
-  testWidgets('Android Predictive Back and iOS left-edge swipe step cleanly through Changes -> Thread -> Inbox', (tester) async {
+  testWidgets('Android Predictive Back and iOS left-edge swipe step cleanly through Tools -> Chat -> Sessions and Terminal -> Chat', (tester) async {
     tester.view.physicalSize = const Size(430, 932);
     tester.view.devicePixelRatio = 1.0;
     addTearDown(tester.view.resetPhysicalSize);
@@ -74,34 +103,39 @@ void main() {
     await tester.pumpWidget(HerdrChatMobileApp(controller: c));
     await tester.pumpAndSettle();
 
-    // Go to Changes tab
-    await tester.tap(find.byKey(const Key('mobile-nav-changes')));
+    // Go to Terminal tab -> system back returns to Chat tab
+    await tester.tap(find.byKey(const Key('mobile-nav-terminal')));
     await tester.pumpAndSettle();
-    expect(find.textContaining('SWARM × DAG'), findsOneWidget);
-
-    // System back #1: Changes -> Thread
+    expect(find.byKey(const Key('native-terminal-screen')), findsOneWidget);
     await tester.binding.handlePopRoute();
     await tester.pumpAndSettle();
     expect(find.byKey(const Key('chat-composer-input')), findsOneWidget);
 
-    // System back #2: Thread -> Inbox
+    // Go to Tools tab -> system back returns to Chat tab
+    await tester.tap(find.byKey(const Key('mobile-nav-changes')));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('SWARM × DAG'), findsOneWidget);
+    await tester.binding.handlePopRoute();
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('chat-composer-input')), findsOneWidget);
+
+    // System back from Chat tab -> Sessions (Inbox) tab
     await tester.binding.handlePopRoute();
     await tester.pumpAndSettle();
     expect(find.byKey(const Key('mobile-thread-inbox')), findsOneWidget);
 
-    // Pure resolver priority check for Terminal -> Chat and machineFilter reset
-    c.setViewMode(ChatViewMode.terminal);
+    // Pure resolver check for Terminal tab back action
     expect(
       resolveInAppBackAction(
         isPad: false,
         drawerOpen: false,
         endDrawerOpen: false,
         padInspectorOpen: false,
-        mobileTab: MobileShellTab.thread,
+        mobileTab: MobileShellTab.terminal,
         machineFilter: null,
         controller: c,
       ),
-      BackAction.exitTerminalMode,
+      BackAction.goThreadTab,
     );
   });
 

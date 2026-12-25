@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import '../app_controller.dart';
 import '../models.dart';
 import '../theme.dart';
+import 'main_agent_icon_badge.dart';
 
 class DoriThreadFilterBar extends StatelessWidget {
   const DoriThreadFilterBar({super.key, required this.controller});
@@ -48,6 +49,7 @@ class DoriThreadFilterBar extends StatelessWidget {
   }
 }
 
+/// Desktop-identical natural chat typing indicator (`응답하는 중…` with 3-dot bubble).
 class LiveWorkingActivityBox extends StatelessWidget {
   const LiveWorkingActivityBox({super.key, required this.controller, required this.session});
   final HerdrAppController controller;
@@ -56,28 +58,71 @@ class LiveWorkingActivityBox extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final p = HerdrPalette.of(context);
-    return Container(
-      padding: const EdgeInsets.all(10),
-      decoration: BoxDecoration(color: p.chrome, borderRadius: BorderRadius.circular(10), border: Border.all(color: p.yellow.withValues(alpha: 0.65))),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
+    final s = session;
+    final who = s.effectiveName.isNotEmpty ? s.effectiveName : (s.isDori ? '어시스턴트' : '에이전트');
+    final phase = controller.channels.feed.value % 3;
+    return Padding(
+      key: const Key('live-typing-bubble'),
+      padding: const EdgeInsets.only(top: 2, bottom: 8),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.center,
         children: [
-          Row(
-            children: [
-              Icon(Icons.bolt_rounded, size: 15, color: p.yellow),
-              const SizedBox(width: 6),
-              Expanded(child: Text('${session.name} (${session.address}) 작업 진행 중…', style: TextStyle(color: p.yellow, fontSize: 12, fontWeight: FontWeight.w700))),
-              TextButton(onPressed: controller.toggleVerbose, child: Text(controller.verbose ? 'VERBOSE ON' : 'VERBOSE OFF', style: TextStyle(color: p.accent, fontSize: 11))),
-              OutlinedButton(onPressed: () => controller.sendKeys(const ['esc']), child: Text('Esc 중단', style: TextStyle(color: p.red, fontSize: 11))),
-            ],
+          if (s.isDori) ...[
+            MainAgentIconBadge(presetId: controller.mainAgentIcon, size: 20),
+            const SizedBox(width: 8),
+          ],
+          Flexible(
+            child: Container(
+              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+              decoration: BoxDecoration(
+                color: p.raised,
+                borderRadius: BorderRadius.circular(14),
+                border: Border.all(color: p.border.withValues(alpha: 0.8)),
+              ),
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  for (var i = 0; i < 3; i++)
+                    AnimatedContainer(
+                      duration: const Duration(milliseconds: 240),
+                      width: 5,
+                      height: 5,
+                      margin: EdgeInsets.only(right: i < 2 ? 3.5 : 0),
+                      decoration: BoxDecoration(
+                        color: p.muted.withValues(alpha: i == phase ? 0.95 : (i == (phase + 1) % 3 ? 0.60 : 0.32)),
+                        shape: BoxShape.circle,
+                      ),
+                    ),
+                  const SizedBox(width: 8),
+                  Flexible(
+                    child: Text(
+                      '$who 응답하는 중…',
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(color: p.muted, fontSize: 12, fontWeight: FontWeight.w500),
+                    ),
+                  ),
+                ],
+              ),
+            ),
           ),
-          if (controller.verbose && controller.rawScreen.trim().isNotEmpty) ...[
-            const SizedBox(height: 6),
-            Text(
-              controller.rawScreen.split('\n').reversed.take(4).toList().reversed.join('\n'),
-              maxLines: 4,
-              overflow: TextOverflow.ellipsis,
-              style: TextStyle(color: p.muted, fontSize: 11.5, fontFamily: 'monospace'),
+          if (!s.isDori && s.address.isNotEmpty) ...[
+            const SizedBox(width: 6),
+            InkWell(
+              key: const Key('live-typing-stop-btn'),
+              onTap: () => controller.sendKeys(const ['esc']),
+              borderRadius: BorderRadius.circular(6),
+              child: Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 5),
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Icon(Icons.stop_rounded, size: 12, color: p.dim),
+                    const SizedBox(width: 2),
+                    Text('중단', style: TextStyle(color: p.dim, fontSize: 11, fontWeight: FontWeight.w600)),
+                  ],
+                ),
+              ),
             ),
           ],
         ],

@@ -1,0 +1,209 @@
+import 'dart:async';
+import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+import 'package:xterm/xterm.dart';
+import '../theme.dart';
+
+TerminalTheme buildOvisTerminalTheme(HerdrPalette p) => TerminalTheme(
+      cursor: p.fg, selection: p.accent.withValues(alpha: 0.30), foreground: p.fg, background: p.bg,
+      black: const Color(0xFF09090B), red: const Color(0xFFF87171), green: const Color(0xFF4ADE80), yellow: const Color(0xFFFACC15),
+      blue: const Color(0xFF60A5FA), magenta: const Color(0xFFC084FC), cyan: const Color(0xFF38BDF8), white: const Color(0xFFE4E4E7),
+      brightBlack: const Color(0xFF71717A), brightRed: const Color(0xFFFCA5A5), brightGreen: const Color(0xFF86EFAC), brightYellow: const Color(0xFFFDE047),
+      brightBlue: const Color(0xFF93C5FD), brightMagenta: const Color(0xFFD8B4FE), brightCyan: const Color(0xFF7DD3FC), brightWhite: const Color(0xFFFFFFFF),
+      searchHitBackground: p.yellow.withValues(alpha: 0.35), searchHitBackgroundCurrent: p.accent.withValues(alpha: 0.55), searchHitForeground: p.fg,
+    );
+
+class TerminalStatusPill extends StatelessWidget {
+  const TerminalStatusPill({super.key, required this.dotColor, required this.fitWidth, required this.fontSize, required this.showReconnect, required this.onToggleFit, required this.onStepZoom, required this.onReconnect});
+  final Color dotColor;
+  final bool fitWidth, showReconnect;
+  final double fontSize;
+  final VoidCallback onToggleFit, onReconnect;
+  final ValueChanged<double> onStepZoom;
+
+  @override
+  Widget build(BuildContext context) {
+    final p = HerdrPalette.of(context);
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+      decoration: BoxDecoration(color: p.chrome.withValues(alpha: 0.9), borderRadius: BorderRadius.circular(999), border: Border.all(color: p.border)),
+      child: Row(mainAxisSize: MainAxisSize.min, children: [
+        Container(width: 6, height: 6, decoration: BoxDecoration(color: dotColor, shape: BoxShape.circle)),
+        const SizedBox(width: 5),
+        InkWell(key: const Key('terminal-fit-toggle'), onTap: onToggleFit, child: Text(fitWidth ? '폭 맞춤' : '${fontSize.toStringAsFixed(0)}px', style: TextStyle(color: p.fg, fontSize: 10.5, fontFamily: 'monospace', fontWeight: FontWeight.w700))),
+        if (!fitWidth) ...[
+          const SizedBox(width: 6),
+          InkWell(onTap: () => onStepZoom(-1.0), child: Text('A-', style: TextStyle(color: p.muted, fontSize: 10.5, fontWeight: FontWeight.w700))),
+          const SizedBox(width: 6),
+          InkWell(onTap: () => onStepZoom(1.0), child: Text('A+', style: TextStyle(color: p.muted, fontSize: 10.5, fontWeight: FontWeight.w700))),
+        ],
+        if (showReconnect) ...[const SizedBox(width: 6), InkWell(onTap: onReconnect, child: Icon(Icons.refresh_rounded, size: 13, color: p.accent))],
+      ]),
+    );
+  }
+}
+
+/// Ovis-parity touch terminal key bar: sticky Ctrl/Alt (tap to arm, double-tap to lock),
+/// repeatable arrow keys, Clipboard Paste, soft keyboard toggle, and right-pinned Send (`⏎`).
+class OvisTerminalKeyBar extends StatelessWidget {
+  const OvisTerminalKeyBar({
+    super.key,
+    required this.ctrlArmed,
+    required this.ctrlLocked,
+    required this.altArmed,
+    required this.keyboardOpen,
+    required this.onToggleCtrl,
+    required this.onLockCtrl,
+    required this.onToggleAlt,
+    required this.onKey,
+    required this.onPaste,
+    required this.onToggleKeyboard,
+  });
+
+  final bool ctrlArmed;
+  final bool ctrlLocked;
+  final bool altArmed;
+  final bool keyboardOpen;
+  final VoidCallback onToggleCtrl;
+  final VoidCallback onLockCtrl;
+  final VoidCallback onToggleAlt;
+  final ValueChanged<String> onKey;
+  final VoidCallback onPaste;
+  final VoidCallback onToggleKeyboard;
+
+  static const _keys = <(String, String, bool)>[
+    ('Esc', '\x1b', false),
+    ('Tab', '\t', false),
+    ('⇧Tab', '\x1b[Z', false),
+    ('↑', '\x1b[A', true),
+    ('↓', '\x1b[B', true),
+    ('←', '\x1b[D', true),
+    ('→', '\x1b[C', true),
+    ('^C', '\x03', false),
+    ('PgUp', '\x1b[5~', true),
+    ('PgDn', '\x1b[6~', true),
+  ];
+
+  @override
+  Widget build(BuildContext context) {
+    final p = HerdrPalette.of(context);
+    return Container(
+      key: const Key('ovis-terminal-keybar'),
+      width: double.infinity,
+      padding: const EdgeInsets.fromLTRB(8, 5, 8, 6),
+      decoration: BoxDecoration(color: p.chrome, border: Border(top: BorderSide(color: p.border))),
+      child: Row(
+        children: [
+          Expanded(
+            child: SingleChildScrollView(
+              scrollDirection: Axis.horizontal,
+              child: Row(
+                children: [
+                  Padding(
+                    padding: const EdgeInsets.only(right: 5),
+                    child: GestureDetector(
+                      onDoubleTap: () { HapticFeedback.mediumImpact(); onLockCtrl(); },
+                      child: _KeyChip(
+                        label: ctrlLocked ? 'Ctrl•' : 'Ctrl',
+                        active: ctrlArmed || ctrlLocked,
+                        onTap: onToggleCtrl,
+                      ),
+                    ),
+                  ),
+                  Padding(
+                    padding: const EdgeInsets.only(right: 5),
+                    child: _KeyChip(label: 'Alt', active: altArmed, onTap: onToggleAlt),
+                  ),
+                  for (final (label, seq, repeatable) in _keys)
+                    Padding(
+                      padding: const EdgeInsets.only(right: 5),
+                      child: _KeyChip(label: label, repeatable: repeatable, onTap: () => onKey(seq)),
+                    ),
+                  Padding(
+                    padding: const EdgeInsets.only(right: 5),
+                    child: _KeyChip(label: '붙여넣기', icon: Icons.content_paste_rounded, onTap: onPaste),
+                  ),
+                  _KeyChip(
+                    key: const Key('terminal-kbd-toggle'),
+                    label: '',
+                    icon: keyboardOpen ? Icons.keyboard_hide_rounded : Icons.keyboard_rounded,
+                    active: keyboardOpen,
+                    onTap: onToggleKeyboard,
+                  ),
+                ],
+              ),
+            ),
+          ),
+          const SizedBox(width: 6),
+          _KeyChip(
+            key: const Key('terminal-send-enter'),
+            label: '⏎',
+            accent: true,
+            onTap: () => onKey('\r'),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _KeyChip extends StatefulWidget {
+  const _KeyChip({super.key, required this.label, this.icon, this.active = false, this.accent = false, this.repeatable = false, required this.onTap});
+  final String label;
+  final IconData? icon;
+  final bool active;
+  final bool accent;
+  final bool repeatable;
+  final VoidCallback onTap;
+
+  @override
+  State<_KeyChip> createState() => _KeyChipState();
+}
+
+class _KeyChipState extends State<_KeyChip> {
+  Timer? _repeat;
+
+  void _stopRepeat() { _repeat?.cancel(); _repeat = null; }
+
+  @override
+  void dispose() { _stopRepeat(); super.dispose(); }
+
+  @override
+  Widget build(BuildContext context) {
+    final p = HerdrPalette.of(context);
+    final bg = widget.accent ? p.accent : (widget.active ? p.fg : p.raised);
+    final fg = widget.accent ? Colors.white : (widget.active ? p.bg : p.fg);
+    final border = widget.accent ? p.accent : (widget.active ? p.fg : p.border);
+    return GestureDetector(
+      onLongPressStart: widget.repeatable
+          ? (_) {
+              HapticFeedback.selectionClick();
+              widget.onTap();
+              _repeat?.cancel();
+              _repeat = Timer.periodic(const Duration(milliseconds: 85), (_) => widget.onTap());
+            }
+          : null,
+      onLongPressEnd: widget.repeatable ? (_) => _stopRepeat() : null,
+      onLongPressCancel: widget.repeatable ? _stopRepeat : null,
+      child: InkWell(
+        onTap: () { HapticFeedback.selectionClick(); widget.onTap(); },
+        borderRadius: BorderRadius.circular(8),
+        child: Container(
+          constraints: const BoxConstraints(minWidth: 38, minHeight: 34),
+          alignment: Alignment.center,
+          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+          decoration: BoxDecoration(color: bg, borderRadius: BorderRadius.circular(8), border: Border.all(color: border)),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              if (widget.icon != null) Icon(widget.icon, size: 15, color: fg),
+              if (widget.icon != null && widget.label.isNotEmpty) const SizedBox(width: 4),
+              if (widget.label.isNotEmpty)
+                Text(widget.label, style: TextStyle(color: fg, fontSize: 11.5, fontFamily: 'monospace', fontWeight: FontWeight.w700)),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}

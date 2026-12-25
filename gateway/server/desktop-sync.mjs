@@ -68,13 +68,8 @@ const WRITE_DESKTOP_SETTINGS_PY = [
   'sys.stdout.write("ok")',
 ].join('\n');
 
+import path from 'node:path';
 import { normalizeSidebarState } from './artifact-review.mjs';
-
-const PERSONA_NAMES = [
-  'Nova', 'Sora', 'Kairo', 'Mina', 'Theo', 'Lina', 'Vega', 'Riku',
-  'Hana', 'Bora', 'Juni', 'Taro', 'Sera', 'Nori', 'Aira', 'Kodi',
-  'Yuna', 'Orin', 'Milo', 'Cora', 'Sion', 'Rina', 'Toby', 'Zara',
-];
 
 export const hashPersonaSeed = (str) => {
   const s = String(str ?? '');
@@ -83,7 +78,7 @@ export const hashPersonaSeed = (str) => {
   return h >>> 0;
 };
 
-const GENERIC_TITLE_RE = /^(?:antigravity|agy|codex|omo|claude|bash|zsh|fish|sh|pwsh|powershell|terminal|session|\d+|resume conversation [0-9a-f-]+)$/i;
+const GENERIC_TITLE_RE = /^(?:antigravity|agy|codex|omo|claude|bash|zsh|fish|sh|pwsh|powershell|terminal|session|\d+|tab\s*#\d+|resume conversation [0-9a-f-]+)$/i;
 
 export const deriveAutoSessionTitle = (tm) => {
   const raw = String(tm?.title || '').trim()
@@ -96,17 +91,30 @@ export const deriveAutoSessionTitle = (tm) => {
   return '';
 };
 
-export const resolveDesktopPersona = (tm, personasByAddress = {}) => {
+export const derivePlainProjectName = (tm, runtime = 'Session', usedNames = null) => {
+  const clean = (v) => String(v || '').trim().replace(/^#+/, '').trim();
+  const cwdBase = clean(path.basename(String(tm?.cwd || '').replace(/[\\/]+$/, '')));
+  const pick = (v) => (v && v !== '~' && v !== '/' && !GENERIC_TITLE_RE.test(v) ? v : '');
+  const base = (pick(clean(tm?.workspace || tm?.spaceName)) || pick(cwdBase) || pick(clean(tm?.tabLabel)) || pick(clean(tm?.name)) || runtime || 'Session').slice(0, 32);
+  const take = (cand) => {
+    if (usedNames instanceof Set) { if (usedNames.has(cand.toLowerCase())) return null; usedNames.add(cand.toLowerCase()); }
+    return cand;
+  };
+  const rt = String(runtime || '').trim();
+  return take(base) || (rt && rt.toLowerCase() !== base.toLowerCase() ? take(`${base} · ${rt}`.slice(0, 36)) : null) || (() => {
+    for (let k = 2; ; k += 1) { const c = take(`${base} #${k}`.slice(0, 36)); if (c) return c; }
+  })();
+};
+
+export const resolveDesktopPersona = (tm, personasByAddress = {}, usedNames = null) => {
   const addr = String(tm?.address || '').trim();
   const bare = addr.includes('/') ? addr.slice(addr.indexOf('/') + 1) : addr;
   const ov = personasByAddress?.[addr] || personasByAddress?.[bare] || null;
-  const seed = hashPersonaSeed(addr || tm?.name || '');
-  const offset = Number.isInteger(ov?.seedOffset) && ov.seedOffset >= 0 ? ov.seedOffset : 0;
-  const displayName = (typeof ov?.displayName === 'string' && ov.displayName.trim())
-    ? ov.displayName.trim().slice(0, 36)
-    : PERSONA_NAMES[(seed + offset) % PERSONA_NAMES.length];
   const prov = String(tm?.provider || 'generic').toLowerCase();
   const runtime = prov === 'agy' ? 'AGY' : prov === 'codex' ? 'Codex' : prov === 'claude' ? 'Claude' : prov === 'omo' ? 'OmO' : 'Session';
+  const customName = typeof ov?.displayName === 'string' && ov.displayName.trim() ? ov.displayName.trim().slice(0, 36) : '';
+  const displayName = customName || derivePlainProjectName(tm, runtime, usedNames);
+  if (customName && usedNames instanceof Set) usedNames.add(customName.toLowerCase());
   const role = (typeof ov?.role === 'string' && ov.role.trim()) ? ov.role.trim().slice(0, 32) : runtime;
   const customTitle = String(ov?.sessionTitle || ov?.bio || '').trim().slice(0, 84);
   const sessionTitle = customTitle || deriveAutoSessionTitle(tm);

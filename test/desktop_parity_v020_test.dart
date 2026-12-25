@@ -6,6 +6,9 @@ import 'package:herdr_chat_mobile/src/inbox_model.dart';
 import 'package:herdr_chat_mobile/src/models.dart';
 import 'package:herdr_chat_mobile/src/sidebar_state.dart';
 import 'package:herdr_chat_mobile/src/theme.dart';
+import 'package:herdr_chat_mobile/src/voice_call_controller.dart';
+import 'package:herdr_chat_mobile/src/widgets/feed_chrome.dart';
+import 'package:herdr_chat_mobile/src/widgets/right_inspector_drawer.dart';
 import 'package:herdr_chat_mobile/src/widgets/session_actions_sheet.dart';
 import 'package:herdr_chat_mobile/src/widgets/turn_attachments.dart';
 
@@ -64,5 +67,48 @@ void main() {
     await tester.pump();
     expect(closed, 1);
     ctrl.dispose();
+  });
+
+  test('mergeOptimisticTurns echoes instantly without duplicating after server sync, and artifacts sort newest-first with timestamps', () {
+    final pending = <OptimisticTurnEntry>[
+      const OptimisticTurnEntry(turn: ChatTurn(role: 'user', text: '바로 보여줘'), atMs: 10000),
+    ];
+    final echoed = mergeOptimisticTurns(const [ChatTurn(role: 'agent', text: 'hi')], pending, nowMs: 11000);
+    expect(echoed.length, 2);
+    expect(echoed.last.text, '바로 보여줘');
+    final synced = mergeOptimisticTurns(const [ChatTurn(role: 'agent', text: 'hi'), ChatTurn(role: 'user', text: '바로 보여줘')], pending, nowMs: 12000);
+    expect(synced.length, 2);
+    expect(pending, isEmpty);
+
+    final sorted = sortArtifactsNewestFirst([
+      {'name': 'old.md', 'path': '/tmp/old.md', 'mtime': 1700000000},
+      {'name': 'new.md', 'path': '/tmp/new.md', 'mtime': 1790000000},
+    ]);
+    expect(sorted.first['name'], 'new.md');
+    expect(formatArtifactTimestamp(1790000000 * 1000, now: DateTime.fromMillisecondsSinceEpoch(1790000180 * 1000)), '3분 전');
+    expect(sanitizeTextForSpeech('**안녕** ```dart\ncode\n``` [링크](https://example.com)'), contains('안녕'));
+  });
+
+  testWidgets('Theme preference persists across controller restart and LiveWorkingActivityBox renders natural typing bubble', (tester) async {
+    final c1 = HerdrAppController(initialDemoMode: true);
+    await c1.init(enablePolling: false);
+    c1.setThemeMode(ThemeMode.light);
+    await tester.pump(const Duration(milliseconds: 50));
+    c1.dispose();
+
+    final c2 = HerdrAppController(initialDemoMode: true);
+    await c2.init(enablePolling: false);
+    expect(c2.themeMode, ThemeMode.light);
+
+    const s = TerminalSession(address: 't1', name: 'agy', displayName: 'herdr-chat-layout', workspace: 'herdr-chat-layout', provider: 'agy', status: 'working', isAgent: true);
+    await tester.pumpWidget(MaterialApp(
+      theme: buildHerdrTheme(Brightness.dark),
+      home: Scaffold(body: LiveWorkingActivityBox(controller: c2, session: s)),
+    ));
+    await tester.pump();
+    expect(find.byKey(const Key('live-typing-bubble')), findsOneWidget);
+    expect(find.text('herdr-chat-layout 응답하는 중…'), findsOneWidget);
+    expect(find.textContaining('작업 진행 중'), findsNothing);
+    c2.dispose();
   });
 }

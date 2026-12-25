@@ -3,11 +3,14 @@ import 'package:flutter/services.dart';
 import '../app_controller.dart';
 import '../composer_tokens.dart';
 import '../theme.dart';
+import '../voice_call_controller.dart';
 import 'composer_banners.dart';
+import 'voice_call_overlay.dart';
 
 class ComposerBar extends StatefulWidget {
-  const ComposerBar({super.key, required this.controller});
+  const ComposerBar({super.key, required this.controller, this.voiceCall});
   final HerdrAppController controller;
+  final MobileVoiceCallController? voiceCall;
 
   @override
   State<ComposerBar> createState() => _ComposerBarState();
@@ -52,13 +55,21 @@ class _ComposerBarState extends State<ComposerBar> {
     final txt = _textCtrl.text.trim();
     if (txt.isEmpty || widget.controller.sending) return;
     HapticFeedback.lightImpact();
-    setState(() {
-      _showSlash = false;
-      _showFiles = false;
-    });
-    await widget.controller.sendMessage(txt);
+    setState(() { _showSlash = false; _showFiles = false; });
+    final low = txt.toLowerCase();
+    if (widget.voiceCall != null && (low == '/call' || low == '/voice live' || low == '/voice call')) {
+      _textCtrl.clear(); widget.controller.updateDraft('');
+      if (widget.voiceCall!.active) { await widget.voiceCall!.endCall(); } else { await widget.voiceCall!.startCall(); }
+      return;
+    }
+    if (widget.voiceCall != null && (low == '/hangup' || low == '/call stop' || low == '/call end')) {
+      _textCtrl.clear(); widget.controller.updateDraft('');
+      await widget.voiceCall!.endCall();
+      return;
+    }
     _textCtrl.clear();
     widget.controller.updateDraft('');
+    await widget.controller.sendMessage(txt);
   }
 
   void _onChanged(String val) {
@@ -212,6 +223,10 @@ class _ComposerBarState extends State<ComposerBar> {
                         child: Text('/ 명령', style: TextStyle(color: _showSlash ? p.fg : p.muted, fontSize: 12, fontWeight: FontWeight.w500)),
                       ),
                     ),
+                    if (widget.voiceCall != null) ...[
+                      const SizedBox(width: 4),
+                      VoiceCallToggleChip(voiceCall: widget.voiceCall!),
+                    ],
                     const Spacer(),
                     Material(
                       color: c.sending ? p.hover : p.fg,

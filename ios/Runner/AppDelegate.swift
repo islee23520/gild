@@ -77,7 +77,7 @@ import UserNotifications
       let args = call.arguments as? [String: Any]
       let id = "\(args?["id"] ?? 1)"
       let content = UNMutableNotificationContent()
-      content.title = (args?["title"] as? String) ?? "고나우"
+      content.title = (args?["title"] as? String) ?? "gonow"
       content.body = (args?["body"] as? String) ?? ""
       content.sound = .default
       let req = UNNotificationRequest(identifier: "gonow-\(id)", content: content, trigger: nil)
