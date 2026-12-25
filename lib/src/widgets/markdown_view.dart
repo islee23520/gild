@@ -5,11 +5,12 @@ import '../theme.dart';
 
 export '../markdown_parser.dart';
 
+final _inlineTokenRe = RegExp(r'(`[^`]+`|\*\*[^*]+\*\*|\[[^\]]+\]\([^)]+\))');
+
 List<InlineSpan> _buildInlineSpans(String text, TextStyle base, HerdrPalette p) {
   final spans = <InlineSpan>[];
-  final re = RegExp(r'(`[^`]+`|\*\*[^*]+\*\*|\[[^\]]+\]\([^)]+\))');
   var start = 0;
-  for (final m in re.allMatches(text)) {
+  for (final m in _inlineTokenRe.allMatches(text)) {
     if (m.start > start) spans.add(TextSpan(text: text.substring(start, m.start), style: base));
     final tok = m.group(0)!;
     if (tok.startsWith('`')) {
@@ -80,7 +81,9 @@ class MarkdownBlockView extends StatelessWidget {
                   ],
                 ),
               ),
-            MdTable(:final headers, :final rows) => Container(
+            MdTable(:final headers, :final rows) => headers.isEmpty
+                ? const SizedBox.shrink()
+                : Container(
                 margin: const EdgeInsets.symmetric(vertical: 6),
                 decoration: BoxDecoration(border: Border.all(color: p.border), borderRadius: BorderRadius.circular(8)),
                 child: SingleChildScrollView(

@@ -1,4 +1,6 @@
 import java.io.FileInputStream
+import java.io.InputStreamReader
+import java.nio.charset.StandardCharsets
 import java.util.Properties
 
 plugins {
@@ -11,7 +13,7 @@ val keystoreProperties = Properties()
 val keystorePropertiesFile = rootProject.file("key.properties")
 val hasReleaseKeystore = keystorePropertiesFile.isFile
 if (hasReleaseKeystore) {
-    FileInputStream(keystorePropertiesFile).use { keystoreProperties.load(it) }
+    InputStreamReader(FileInputStream(keystorePropertiesFile), StandardCharsets.UTF_8).use { keystoreProperties.load(it) }
 }
 
 android {
@@ -30,6 +32,7 @@ android {
 
     defaultConfig {
         applicationId = keystoreProperties.getProperty("applicationId") ?: "dev.herdr.chatmobile.herdr_chat_mobile"
+        manifestPlaceholders["appLabel"] = keystoreProperties.getProperty("appLabel") ?: "@string/app_name"
         minSdk = flutter.minSdkVersion
         targetSdk = flutter.targetSdkVersion
         versionCode = flutter.versionCode

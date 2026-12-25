@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import '../app_controller.dart';
 import '../models.dart';
 import '../theme.dart';
+import '../ui_regions.dart';
 import 'connection_sheet.dart';
 import 'launch_sheet.dart';
 
@@ -30,6 +31,7 @@ class _SessionsDrawerState extends State<SessionsDrawer> {
           (t.machine ?? '').toLowerCase().contains(q);
     }).toList();
 
+    final localLabel = resolveLocalMachineLabel(c.machines);
     final byMachine = <String, List<TerminalSession>>{for (final m in c.machines) (m.name ?? '__local__'): []};
     for (final t in roots) {
       byMachine.putIfAbsent(t.machine ?? '__local__', () => []).add(t);
@@ -103,23 +105,31 @@ class _SessionsDrawerState extends State<SessionsDrawer> {
               children: [
                 if (c.doriInfo != null) ...[
                   _sectionHeader(p, 'DIRECT BOT'),
-                  _sessionTile(p, c, c.doriInfo!.toSession(), () => pick(c.doriInfo!.address)),
+                  _sessionTile(p, c, c.doriInfo!.toSession(), () => pick(c.doriInfo!.address), showMachineChip: true, localLabel: localLabel),
                   const SizedBox(height: 8),
                 ],
                 if (c.blockedAgents.isNotEmpty) ...[
                   _sectionHeader(p, 'NEEDS ANSWER (${c.blockedAgents.length})', color: p.red),
-                  for (final b in c.blockedAgents) _sessionTile(p, c, b, () => pick(b.address)),
+                  for (final b in c.blockedAgents)
+                    _sessionTile(p, c, b, () => pick(b.address), showMachineChip: true, localLabel: localLabel),
                   const SizedBox(height: 8),
                 ],
                 for (final entry in byMachine.entries) ...[
-                  _sectionHeader(p, entry.key == '__local__' ? 'THIS MACHINE (${entry.value.length})' : '${entry.key.toUpperCase()} (${entry.value.length})'),
+                  _sectionHeader(
+                    p,
+                    entry.key == '__local__'
+                        ? (localLabel == kLocalMachineLabel
+                            ? 'THIS MACHINE (${entry.value.length})'
+                            : 'THIS MACHINE · ${localLabel.toUpperCase()} (${entry.value.length})')
+                        : '${entry.key.toUpperCase()} (${entry.value.length})',
+                  ),
                   if (entry.value.isEmpty)
                     Padding(padding: const EdgeInsets.only(left: 8, bottom: 8), child: Text('활성 세션 없음', style: TextStyle(color: p.dim, fontSize: 11.5)))
                   else
                     for (final s in entry.value) ...[
-                      _sessionTile(p, c, s, () => pick(s.address)),
+                      _sessionTile(p, c, s, () => pick(s.address), localLabel: localLabel),
                       for (final sub in s.children)
-                        Padding(padding: const EdgeInsets.only(left: 18), child: _sessionTile(p, c, sub, () => pick(sub.address), isChild: true)),
+                        Padding(padding: const EdgeInsets.only(left: 18), child: _sessionTile(p, c, sub, () => pick(sub.address), isChild: true, localLabel: localLabel)),
                     ],
                   const SizedBox(height: 6),
                 ],
@@ -175,8 +185,19 @@ class _SessionsDrawerState extends State<SessionsDrawer> {
         child: Text(title, style: TextStyle(color: color ?? p.dim, fontSize: 10.5, fontWeight: FontWeight.w800, letterSpacing: 0.5)),
       );
 
-  Widget _sessionTile(HerdrPalette p, HerdrAppController c, TerminalSession s, VoidCallback onTap, {bool isChild = false}) {
+  Widget _sessionTile(
+    HerdrPalette p,
+    HerdrAppController c,
+    TerminalSession s,
+    VoidCallback onTap, {
+    bool isChild = false,
+    bool showMachineChip = false,
+    String localLabel = kLocalMachineLabel,
+  }) {
     final selected = c.activeAddress == s.address;
+    final machLabel = showMachineChip ? formatFlatListMachine(s, localLabel: localLabel) : '';
+    final remote = showMachineChip && isRemoteSession(s);
+    final ws = cleanSpaceName(s.workspace);
     return InkWell(
       onTap: onTap,
       borderRadius: BorderRadius.circular(8),
@@ -197,13 +218,26 @@ class _SessionsDrawerState extends State<SessionsDrawer> {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Text(s.isDori ? s.name : '#${s.workspace}', maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(color: p.fg, fontSize: 12.5, fontWeight: selected ? FontWeight.w700 : FontWeight.w600)),
-                  Text(s.isDori ? 'Direct · Slack 스레드 허브' : '${s.name} · ${s.address}', maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(color: p.muted, fontSize: 11)),
+                  Text(s.isDori ? s.name : '#${ws.isEmpty ? s.name : ws}', maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(color: p.fg, fontSize: 12.5, fontWeight: selected ? FontWeight.w700 : FontWeight.w600)),
+                  Text(s.isDori ? 'Direct · Slack 스레드 허브' : formatSessionSubLabel(s), maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(color: p.muted, fontSize: 11)),
                 ],
               ),
             ),
+            if (showMachineChip && machLabel.isNotEmpty) ...[
+              const SizedBox(width: 6),
+              Container(
+                constraints: const BoxConstraints(maxWidth: 84),
+                padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 2),
+                decoration: BoxDecoration(
+                  color: remote ? p.accent.withValues(alpha: 0.16) : p.raised,
+                  borderRadius: BorderRadius.circular(4),
+                ),
+                child: Text(machLabel, maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(color: remote ? p.accent : p.muted, fontSize: 9.5, fontWeight: FontWeight.w700)),
+              ),
+            ],
             if (s.children.isNotEmpty)
               Container(
+                margin: const EdgeInsets.only(left: 5),
                 padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 1),
                 decoration: BoxDecoration(color: p.raised, borderRadius: BorderRadius.circular(4)),
                 child: Text('↳${s.children.length}', style: TextStyle(color: p.muted, fontSize: 10.5)),

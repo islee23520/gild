@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import '../app_controller.dart';
 import '../theme.dart';
+import '../ui_regions.dart';
 
 class UnifiedBottomStatusBar extends StatelessWidget {
   const UnifiedBottomStatusBar({
@@ -28,7 +29,7 @@ class UnifiedBottomStatusBar extends StatelessWidget {
           border: Border(top: BorderSide(color: p.border)),
         ),
         child: Text(
-          '${session.name} · ${session.address} · ${session.workspace}',
+          formatGenericStatusBarText(session),
           maxLines: 1,
           overflow: TextOverflow.ellipsis,
           style: TextStyle(color: p.dim, fontSize: 11, fontFamily: 'monospace'),
@@ -113,14 +114,6 @@ class UnifiedBottomStatusBar extends StatelessWidget {
               const SizedBox(width: 6),
               pill('⚡ ULW', fg: p.yellow, bg: p.yellow.withValues(alpha: 0.16)),
             ],
-            if (st != null && st.goalText.isNotEmpty) ...[
-              const SizedBox(width: 6),
-              pill(st.goalText, fg: p.accent, onTap: () => onOpenInspectorTab(InspectorTab.todos)),
-            ],
-            if (st != null && st.planText.isNotEmpty) ...[
-              const SizedBox(width: 6),
-              pill(st.planText, fg: p.muted, onTap: () => onOpenInspectorTab(InspectorTab.todos)),
-            ],
             if (controller.dagState.activeCount > 0) ...[
               const SizedBox(width: 6),
               pill(
@@ -137,13 +130,6 @@ class UnifiedBottomStatusBar extends StatelessWidget {
             if (st != null && st.memText.isNotEmpty) ...[
               const SizedBox(width: 6),
               pill(st.memText, fg: p.muted),
-            ],
-            if (st != null && st.activeTodoPreview.isNotEmpty) ...[
-              const SizedBox(width: 8),
-              Text(
-                '▸ ${st.activeTodoPreview}',
-                style: TextStyle(color: p.muted, fontSize: 11.5),
-              ),
             ],
           ],
         ),

@@ -43,16 +43,25 @@ List<String> _splitTableRow(String line) {
 }
 
 final _tableDivRe = RegExp(r'^\|?[\s:\-|]+\|?$');
-final _headingRe = RegExp(r'^(#{1,4})\s+(.+)$');
+final _headingRe = RegExp(r'^(#{1,6})\s+(.+)$');
 final _quotePrefixRe = RegExp(r'^>\s?');
 final _listStartRe = RegExp(r'^([-*•]|\d+\.)\s+');
-final _listLineRe = RegExp(r'^\s*([-*•]|\d+\.)\s+');
 final _mdLru = <String, List<MdBlock>>{};
 const int _mdCacheCap = 128;
+const int _mdMaxChars = 32000;
+const int _mdMaxBlocks = 160;
 
 bool _isTableDivider(String line) {
   final s = line.trim();
   return s.contains('|') && _tableDivRe.hasMatch(s) && s.contains('-');
+}
+
+String _safeTruncate(String raw, int limit) {
+  if (raw.length <= limit) return raw;
+  var end = limit;
+  final last = raw.codeUnitAt(end - 1);
+  if (last >= 0xD800 && last <= 0xDBFF) end -= 1;
+  return '${raw.substring(0, end)}\n\n… (긴 메시지 축약됨)';
 }
 
 List<MdBlock> parseMarkdownBlocks(String raw) {
@@ -65,10 +74,12 @@ List<MdBlock> parseMarkdownBlocks(String raw) {
       return hit;
     }
   }
-  final lines = raw.replaceAll('\r\n', '\n').split('\n');
+  final source = _safeTruncate(raw, _mdMaxChars);
+  final lines = source.replaceAll('\r\n', '\n').split('\n');
   final blocks = <MdBlock>[];
   var i = 0;
-  while (i < lines.length) {
+  while (i < lines.length && blocks.length < _mdMaxBlocks) {
+    final startIdx = i;
     final line = lines[i], trimmed = line.trim();
     if (trimmed.isEmpty) {
       i += 1;
@@ -114,8 +125,8 @@ List<MdBlock> parseMarkdownBlocks(String raw) {
     }
     if (_listStartRe.hasMatch(trimmed)) {
       final items = <String>[];
-      while (i < lines.length && _listLineRe.hasMatch(lines[i])) {
-        items.add(lines[i].trim().replaceFirst(_listStartRe, ''));
+      while (i < lines.length && _listStartRe.hasMatch(lines[i].trim())) {
+        if (items.length < 120) items.add(lines[i].trim().replaceFirst(_listStartRe, ''));
         i += 1;
       }
       blocks.add(MdList(items));
@@ -124,12 +135,20 @@ List<MdBlock> parseMarkdownBlocks(String raw) {
     final para = <String>[];
     while (i < lines.length) {
       final s = lines[i].trim();
-      if (s.isEmpty || s.startsWith('```') || s.startsWith('#') || s.startsWith('>') || _listStartRe.hasMatch(s)) break;
+      if (s.isEmpty || s.startsWith('```') || _headingRe.hasMatch(s) || s.startsWith('>') || _listStartRe.hasMatch(s)) break;
       if (s.contains('|') && i + 1 < lines.length && _isTableDivider(lines[i + 1])) break;
       para.add(lines[i]);
       i += 1;
     }
-    if (para.isNotEmpty) blocks.add(MdParagraph(para.join('\n')));
+    if (para.isNotEmpty) {
+      blocks.add(MdParagraph(para.join('\n')));
+    } else if (i == startIdx) {
+      blocks.add(MdParagraph(lines[i]));
+      i += 1;
+    }
+  }
+  if (i < lines.length) {
+    blocks.add(const MdParagraph('… (이하 내용 생략)'));
   }
   if (cacheable) {
     _mdLru[raw] = blocks;

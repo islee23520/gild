@@ -18,13 +18,15 @@ class GatewayProfile {
 }
 
 class MachineInfo {
-  const MachineInfo({required this.name, required this.label, required this.status});
+  const MachineInfo({required this.name, required this.label, required this.status, this.hostName});
   final String? name;
+  final String? hostName;
   final String label;
   final String status;
 
   factory MachineInfo.fromJson(Map<String, dynamic> j) => MachineInfo(
         name: j['name'] == null || '${j['name']}'.isEmpty ? null : '${j['name']}',
+        hostName: j['hostName'] == null || '${j['hostName']}'.trim().isEmpty ? null : '${j['hostName']}'.trim(),
         label: '${j['label'] ?? j['name'] ?? 'This machine'}',
         status: '${j['status'] ?? 'ready'}',
       );
