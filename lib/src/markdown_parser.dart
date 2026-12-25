@@ -42,13 +42,29 @@ List<String> _splitTableRow(String line) {
   return s.split('|').map((c) => c.trim()).toList();
 }
 
+final _tableDivRe = RegExp(r'^\|?[\s:\-|]+\|?$');
+final _headingRe = RegExp(r'^(#{1,4})\s+(.+)$');
+final _quotePrefixRe = RegExp(r'^>\s?');
+final _listStartRe = RegExp(r'^([-*•]|\d+\.)\s+');
+final _listLineRe = RegExp(r'^\s*([-*•]|\d+\.)\s+');
+final _mdLru = <String, List<MdBlock>>{};
+const int _mdCacheCap = 128;
+
 bool _isTableDivider(String line) {
   final s = line.trim();
-  return s.contains('|') && RegExp(r'^\|?[\s:\-|]+\|?$').hasMatch(s) && s.contains('-');
+  return s.contains('|') && _tableDivRe.hasMatch(s) && s.contains('-');
 }
 
 List<MdBlock> parseMarkdownBlocks(String raw) {
   if (raw.trim().isEmpty) return const [];
+  final cacheable = raw.length <= 12000;
+  if (cacheable) {
+    final hit = _mdLru.remove(raw);
+    if (hit != null) {
+      _mdLru[raw] = hit;
+      return hit;
+    }
+  }
   final lines = raw.replaceAll('\r\n', '\n').split('\n');
   final blocks = <MdBlock>[];
   var i = 0;
@@ -70,7 +86,7 @@ List<MdBlock> parseMarkdownBlocks(String raw) {
       blocks.add(MdCode(lang, buf.join('\n')));
       continue;
     }
-    final hm = RegExp(r'^(#{1,4})\s+(.+)$').firstMatch(trimmed);
+    final hm = _headingRe.firstMatch(trimmed);
     if (hm != null) {
       blocks.add(MdHeading(hm.group(1)!.length, hm.group(2)!.trim()));
       i += 1;
@@ -90,16 +106,16 @@ List<MdBlock> parseMarkdownBlocks(String raw) {
     if (trimmed.startsWith('>')) {
       final q = <String>[];
       while (i < lines.length && lines[i].trim().startsWith('>')) {
-        q.add(lines[i].trim().replaceFirst(RegExp(r'^>\s?'), ''));
+        q.add(lines[i].trim().replaceFirst(_quotePrefixRe, ''));
         i += 1;
       }
       blocks.add(MdQuote(q.join('\n')));
       continue;
     }
-    if (RegExp(r'^([-*•]|\d+\.)\s+').hasMatch(trimmed)) {
+    if (_listStartRe.hasMatch(trimmed)) {
       final items = <String>[];
-      while (i < lines.length && RegExp(r'^\s*([-*•]|\d+\.)\s+').hasMatch(lines[i])) {
-        items.add(lines[i].trim().replaceFirst(RegExp(r'^([-*•]|\d+\.)\s+'), ''));
+      while (i < lines.length && _listLineRe.hasMatch(lines[i])) {
+        items.add(lines[i].trim().replaceFirst(_listStartRe, ''));
         i += 1;
       }
       blocks.add(MdList(items));
@@ -108,12 +124,16 @@ List<MdBlock> parseMarkdownBlocks(String raw) {
     final para = <String>[];
     while (i < lines.length) {
       final s = lines[i].trim();
-      if (s.isEmpty || s.startsWith('```') || s.startsWith('#') || s.startsWith('>') || RegExp(r'^([-*•]|\d+\.)\s+').hasMatch(s)) break;
+      if (s.isEmpty || s.startsWith('```') || s.startsWith('#') || s.startsWith('>') || _listStartRe.hasMatch(s)) break;
       if (s.contains('|') && i + 1 < lines.length && _isTableDivider(lines[i + 1])) break;
       para.add(lines[i]);
       i += 1;
     }
     if (para.isNotEmpty) blocks.add(MdParagraph(para.join('\n')));
+  }
+  if (cacheable) {
+    _mdLru[raw] = blocks;
+    if (_mdLru.length > _mdCacheCap) _mdLru.remove(_mdLru.keys.first);
   }
   return blocks;
 }

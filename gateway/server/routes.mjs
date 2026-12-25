@@ -240,18 +240,28 @@ export const createRouter = ({ bridge, dataDir, authToken = '' }) => {
 
       if (p === '/api/events' && req.method === 'GET') {
         res.writeHead(200, { ...CORS_HEADERS, 'content-type': 'text/event-stream', 'cache-control': 'no-cache', connection: 'keep-alive' });
+        let running = false;
+        let timer = null;
+        const stop = () => { if (timer) { clearInterval(timer); timer = null; } };
         const emit = async () => {
+          if (running || res.writableEnded || res.destroyed || res.writableLength > 65536) return;
+          running = true;
           try {
             const terminals = await bridge.listTerminals();
+            if (res.writableEnded || res.destroyed) return;
             const blocked = terminals.filter((t) => t.isAgent && t.status === 'blocked').map((t) => ({ address: t.address, name: t.name, workspace: t.workspace }));
             res.write(`data: ${JSON.stringify({ type: 'state', count: terminals.length, blockedCount: blocked.length, blocked, ts: Date.now() })}\n\n`);
           } catch {
-            res.write(`data: ${JSON.stringify({ type: 'ping', ts: Date.now() })}\n\n`);
+            if (!res.writableEnded && !res.destroyed) res.write(`data: ${JSON.stringify({ type: 'ping', ts: Date.now() })}\n\n`);
+          } finally {
+            running = false;
           }
         };
         emit();
-        const timer = setInterval(emit, 3000);
-        req.on('close', () => clearInterval(timer));
+        timer = setInterval(emit, 3000);
+        req.on('close', stop);
+        res.on('close', stop);
+        res.on('error', stop);
         return undefined;
       }
 

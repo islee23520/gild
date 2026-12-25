@@ -28,15 +28,27 @@ void main() {
     expect(matchComposerToken('user@example.com', '@'), isNull);
   });
 
-  test('parseMarkdownBlocks parses headings, code fences, GFM tables, and bullet lists', () {
-    final blocks = parseMarkdownBlocks(
-      '### Title\n\n```dart\nfinal x = 1;\n```\n\n| Col A | Col B |\n| --- | --- |\n| 1 | 2 |\n\n- item one\n- item two\n',
-    );
+  test('parseMarkdownBlocks parses headings, code fences, GFM tables, and bullet lists with LRU memoization', () {
+    const sample = '### Title\n\n```dart\nfinal x = 1;\n```\n\n| Col A | Col B |\n| --- | --- |\n| 1 | 2 |\n\n- item one\n- item two\n';
+    final blocks = parseMarkdownBlocks(sample);
+    final cached = parseMarkdownBlocks(sample);
+    expect(identical(blocks, cached), isTrue);
     expect(blocks.length, 4);
     expect(blocks[0], isA<MdHeading>());
     expect(blocks[1], isA<MdCode>());
     expect(blocks[2], isA<MdTable>());
     expect(blocks[3], isA<MdList>());
+  });
+
+  test('layoutGitLanesCached returns identical layout instance when commit list reference and dirty count match', () {
+    final commits = [
+      {'hash': 'a100001', 'fullHash': 'a100001000000001', 'parents': const <String>[], 'head': true, 'subject': 'root'},
+    ];
+    final l1 = layoutGitLanesCached(commits, 1, 'a100001000000001');
+    final l2 = layoutGitLanesCached(commits, 1, 'a100001000000001');
+    final l3 = layoutGitLanesCached(commits, 2, 'a100001000000001');
+    expect(identical(l1, l2), isTrue);
+    expect(identical(l1, l3), isFalse);
   });
 
   test('layoutGitLanes routes feature branch fork + merge commit onto non-overlapping lanes with dashed Uncommitted row', () {

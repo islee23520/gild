@@ -98,6 +98,22 @@ GitLaneLayout layoutGitLanes(List<Map<String, dynamic>> commits) {
   return GitLaneLayout(rows: out, width: rows.isNotEmpty ? maxLane + 1 : 0);
 }
 
+List<Map<String, dynamic>>? _lastGitCommits;
+int _lastGitDirty = -1;
+String _lastGitHead = '';
+GitLaneLayout? _lastGitLayout;
+
+GitLaneLayout layoutGitLanesCached(List<Map<String, dynamic>> commits, int dirtyCount, String headHash) {
+  if (identical(_lastGitCommits, commits) && _lastGitDirty == dirtyCount && _lastGitHead == headHash && _lastGitLayout != null) {
+    return _lastGitLayout!;
+  }
+  _lastGitCommits = commits;
+  _lastGitDirty = dirtyCount;
+  _lastGitHead = headHash;
+  _lastGitLayout = layoutGitLanes(withUncommittedRow(commits, dirtyCount, headHash));
+  return _lastGitLayout!;
+}
+
 String _fit(String s, [int max = 20]) => s.length > max ? '${s.substring(0, max - 1)}…' : s;
 
 List<GitCommitLabel> buildCommitLabels(Map<String, dynamic> commit, {bool showRemotes = true, bool showTags = true}) {
@@ -134,9 +150,11 @@ List<GitCommitLabel> buildCommitLabels(Map<String, dynamic> commit, {bool showRe
   return labels;
 }
 
+final _headArrowRe = RegExp(r'^HEAD\s*(?:->|→)\s*');
+
 Map<String, dynamic> _fallbackRef(String raw) {
   final head = raw.startsWith('HEAD -> ') || raw.startsWith('HEAD → ');
-  final s = head ? raw.replaceFirst(RegExp(r'^HEAD\s*(?:->|→)\s*'), '').trim() : raw;
+  final s = head ? raw.replaceFirst(_headArrowRe, '').trim() : raw;
   return s == 'HEAD'
       ? {'kind': 'detached', 'name': 'HEAD', 'head': true}
       : (s.startsWith('tag:') ? {'kind': 'tag', 'name': s.substring(4).trim(), 'head': false} : {'kind': s.contains('/') && !head ? 'remote' : 'branch', 'name': s, 'head': head});

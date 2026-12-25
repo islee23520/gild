@@ -86,8 +86,9 @@ const stripLocalImports = (code) =>
     .replace(/^from (?:agy_transcript|agy_swarm|codex_transcript|omo_transcript|config_helpers|git_manygit) import [\s\S]*?(?:\)|\n)/gm, '');
 
 export const createHcBridge = (execFn = defaultExec) => {
-  const scriptCache = new Map(), pyBinCache = new Map();
-  let cachedDori = { ts: 0, info: null };
+  const scriptCache = new Map(), zipCache = new Map(), pyBinCache = new Map();
+  const nativeCache = new Map(), nativeInFlight = new Map();
+  let cachedDori = { ts: 0, info: null }, termCache = { ts: 0, data: null }, termInFlight = null;
 
   const loadProbe = async (name) => {
     if (scriptCache.has(name)) return scriptCache.get(name);
@@ -107,9 +108,14 @@ export const createHcBridge = (execFn = defaultExec) => {
     const isWin = machine ? /(?:^|[-_.])win(?:dows|\d*|$)/i.test(machine) : process.platform === 'win32';
     const baseBins = isWin ? ['python', 'python3'] : ['python3', 'python'];
     const order = pyBinCache.has(key) ? [pyBinCache.get(key), ...baseBins] : baseBins;
-    const payload = isWin
-      ? `import base64,zlib;exec(compile(zlib.decompress(base64.b64decode('${zlib.deflateSync(Buffer.from(src, 'utf8')).toString('base64')}')).decode('utf-8'),'<probe>','exec'))`
-      : src;
+    let payload = src;
+    if (isWin) {
+      payload = zipCache.get(src);
+      if (!payload) {
+        payload = `import base64,zlib;exec(compile(zlib.decompress(base64.b64decode('${zlib.deflateSync(Buffer.from(src, 'utf8')).toString('base64')}')).decode('utf-8'),'<probe>','exec'))`;
+        zipCache.set(src, payload);
+      }
+    }
     for (const py of [...new Set(order)]) {
       const args = machine
         ? ['exec', '--on', machine, '--', py, '-B', '-X', 'utf8', '-c', payload, ...pyArgs]
@@ -143,36 +149,33 @@ export const createHcBridge = (execFn = defaultExec) => {
     return list;
   };
 
-  const listTerminals = async () => {
-    const res = await execFn('hc', ['ls', '--json']);
-    if (res.code !== 0 || !res.stdout.trim()) return [];
-    try {
-      const parsed = JSON.parse(res.stdout);
-      const raw = Array.isArray(parsed) ? parsed : (parsed.terminals || []);
-      const base = raw
-        .filter((tm) => tm && tm.address && tm.finished_ms == null)
-        .map((tm) => {
-          const { machine } = splitAddress(tm.address);
+  const listTerminals = async (force = false) => {
+    if (!force && termCache.data && Date.now() - termCache.ts < 1500) return termCache.data;
+    if (termInFlight) return termInFlight;
+    termInFlight = (async () => {
+      const res = await execFn('hc', ['ls', '--json']);
+      if (res.code !== 0 || !res.stdout.trim()) return [];
+      try {
+        const parsed = JSON.parse(res.stdout);
+        const raw = Array.isArray(parsed) ? parsed : (parsed.terminals || []);
+        const out = foldTerminalsAndWorkspaces(raw.filter((tm) => tm?.address && tm.finished_ms == null).map((tm) => {
           const provider = detectProvider(tm);
           return {
-            address: tm.address,
-            machine,
-            name: tm.name || tm.foreground?.name || provider || tm.address,
-            title: String(tm.title || '').trim(),
-            cwd: tm.foreground?.cwd || tm.cwd || '',
-            fgPid: tm.foreground?.pid || 0,
-            createdMs: tm.created_ms || 0,
-            parent: tm.parent || null,
-            provider,
-            status: typeof tm.status === 'string' ? tm.status : (tm.status?.state || null),
+            address: tm.address, machine: splitAddress(tm.address).machine,
+            name: tm.name || tm.foreground?.name || provider || tm.address, title: String(tm.title || '').trim(),
+            cwd: tm.foreground?.cwd || tm.cwd || '', fgPid: tm.foreground?.pid || 0, createdMs: tm.created_ms || 0,
+            parent: tm.parent || null, provider, status: typeof tm.status === 'string' ? tm.status : (tm.status?.state || null),
             isAgent: isAgentTerminal(tm),
           };
-        });
-      return foldTerminalsAndWorkspaces(base);
-    } catch (err) {
-      if (err instanceof SyntaxError) return [];
-      throw err;
-    }
+        }));
+        termCache = { ts: Date.now(), data: out };
+        return out;
+      } catch (err) {
+        if (err instanceof SyntaxError) return [];
+        throw err;
+      }
+    })().finally(() => { termInFlight = null; });
+    return termInFlight;
   };
 
   const getDori = async (machines, force = false) => {
@@ -200,10 +203,21 @@ export const createHcBridge = (execFn = defaultExec) => {
     try { return JSON.parse(out); } catch { return fb; }
   };
 
-  const probeNative = async (tm) => {
+  const probeNative = async (tm, force = false) => {
     if (!tm || !['agy', 'codex', 'omo'].includes(tm.provider)) return null;
+    const ck = `${tm.address}|${tm.provider}`;
+    const hit = nativeCache.get(ck);
+    if (!force && hit && Date.now() - hit.ts < 2000) return hit.data;
+    if (nativeInFlight.has(ck)) return nativeInFlight.get(ck);
     const { machine, bare } = splitAddress(tm.address);
-    return parseJsonSafe(await runPy(machine, await loadProbe(`${tm.provider}_probe`), [tm.cwd || '', bare, String(tm.fgPid || ''), String(tm.createdMs || ''), tm.workspace || '']), null);
+    const p = (async () => {
+      const data = parseJsonSafe(await runPy(machine, await loadProbe(`${tm.provider}_probe`), [tm.cwd || '', bare, String(tm.fgPid || ''), String(tm.createdMs || ''), tm.workspace || '']), null);
+      nativeCache.set(ck, { ts: Date.now(), data });
+      if (nativeCache.size > 48) nativeCache.delete(nativeCache.keys().next().value);
+      return data;
+    })().finally(() => { nativeInFlight.delete(ck); });
+    nativeInFlight.set(ck, p);
+    return p;
   };
 
   const resolveContext = async (tm) => {

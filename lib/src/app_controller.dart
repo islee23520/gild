@@ -35,8 +35,11 @@ class HerdrAppController extends ChangeNotifier {
   Map<String, dynamic>? selectedCommitDetail;
   List<Map<String, dynamic>> diffFiles = const [], configFields = const [], slashCommands = const [];
   List<String> workspaceFiles = const [];
-  Timer? _pollTimer;
+  Timer? _pollTimer, _draftSaveTimer;
   StreamSubscription<Map<String, dynamic>>? _sseSub;
+  bool _disposed = false, _stateBusy = false, _chatBusy = false;
+
+  void _emit() { if (!_disposed) notifyListeners(); }
 
   HerdrTransport get _transport => demoMode ? _demoTransport : _liveTransport;
   List<TerminalSession> get rootSessions => terminals.where((t) => !t.isSubAgent).toList();
@@ -104,32 +107,39 @@ class HerdrAppController extends ChangeNotifier {
   Future<void> refreshAll() async { await refreshStateOnly(); await refreshActiveChat(); await refreshSidePanels(); }
 
   Future<void> refreshStateOnly() async {
+    if (_stateBusy || _disposed) return;
+    _stateBusy = true;
     try {
       final snap = await fetchMeshStateSnapshot(_transport, activeProfile);
+      if (_disposed) return;
       machines = snap.machines; terminals = snap.terminals; doriInfo = snap.doriInfo;
       activeAddress = snap.resolveActiveAddress(activeAddress, activeSession);
       connectionError = null;
-    } catch (err) { connectionError = '$err'; }
-    notifyListeners();
+    } catch (err) { connectionError = '$err'; } finally { _stateBusy = false; }
+    _emit();
   }
 
-  Future<void> refreshActiveChat() async {
+  Future<void> refreshActiveChat({bool force = false}) async {
     final addr = activeAddress;
-    if (addr == null || addr.isEmpty) return;
+    if (addr == null || addr.isEmpty || _disposed || (!force && _chatBusy)) return;
+    _chatBusy = true;
     try {
       final snap = await fetchChatFeedSnapshot(_transport, activeProfile, address: addr, fallbackProvider: activeSession?.provider ?? 'generic', previousDoriThreads: doriThreads);
+      if (_disposed || activeAddress != addr) return;
       turns = snap.turns; rawScreen = snap.rawScreen; pendingPrompt = snap.pendingPrompt; doriThreads = snap.doriThreads; inspector = snap.inspector;
-      notifyListeners();
-    } catch (_) {}
+      _emit();
+    } catch (_) {} finally { _chatBusy = false; }
   }
 
   Future<void> refreshSidePanels() async {
     final cur = activeSession;
-    if (cur == null || cur.isDori) return;
+    if (cur == null || cur.isDori || _disposed) return;
+    final addr = cur.address;
     try {
-      final snap = await fetchSidePanelsSnapshot(_transport, activeProfile, cur.address, allBranches: gitAllBranches, showRemotes: gitShowRemotes);
+      final snap = await fetchSidePanelsSnapshot(_transport, activeProfile, addr, allBranches: gitAllBranches, showRemotes: gitShowRemotes);
+      if (_disposed || activeAddress != addr) return;
       gitState = snap.gitState; dagState = snap.dagState; diffFiles = snap.diffFiles; configFields = snap.configFields; slashCommands = snap.slashCommands; workspaceFiles = snap.workspaceFiles;
-      notifyListeners();
+      _emit();
     } catch (_) {}
   }
 
@@ -153,12 +163,13 @@ class HerdrAppController extends ChangeNotifier {
     loadingCommit = true;
     notifyListeners();
     try {
-      selectedCommitDetail = await fetchGitCommitDetail(_transport, activeProfile, address: addr, sha: sha);
+      final detail = await fetchGitCommitDetail(_transport, activeProfile, address: addr, sha: sha);
+      if (!_disposed && activeAddress == addr && selectedCommitSha == sha) selectedCommitDetail = detail;
     } catch (err) {
-      selectedCommitDetail = {'hash': sha, 'error': '$err'};
+      if (!_disposed && activeAddress == addr && selectedCommitSha == sha) selectedCommitDetail = {'hash': sha, 'error': '$err'};
     } finally {
       loadingCommit = false;
-      notifyListeners();
+      _emit();
     }
   }
 
@@ -174,9 +185,8 @@ class HerdrAppController extends ChangeNotifier {
     selectedCommitSha = '';
     selectedCommitDetail = null;
     if (forceMode != null) _viewOverrides[address] = forceMode;
-    notifyListeners();
-    await refreshActiveChat();
-    await refreshSidePanels();
+    _emit();
+    await Future.wait([refreshActiveChat(force: true), refreshSidePanels()]);
   }
 
   void setViewMode(ChatViewMode mode) { if (activeAddress != null) { _viewOverrides[activeAddress!] = mode; notifyListeners(); } }
@@ -188,7 +198,13 @@ class HerdrAppController extends ChangeNotifier {
     await selectSession(list[curIdx < 0 ? 0 : (curIdx + delta + list.length) % list.length].address);
   }
 
-  void updateDraft(String text) { if (activeAddress != null) { _drafts[activeAddress!] = text; _save(); notifyListeners(); } }
+  void updateDraft(String text) {
+    if (activeAddress == null) return;
+    _drafts[activeAddress!] = text;
+    _draftSaveTimer?.cancel();
+    _draftSaveTimer = Timer(const Duration(milliseconds: 400), () { if (!_disposed) _save(); });
+    _emit();
+  }
   void quoteIntoComposer(String snippet) => updateDraft(currentDraft.trim().isEmpty ? '$snippet ' : '${currentDraft.trim()}\n$snippet ');
 
   Future<bool> sendMessage([String? explicitText]) async {
@@ -259,5 +275,5 @@ class HerdrAppController extends ChangeNotifier {
   }
 
   @override
-  void dispose() { _pollTimer?.cancel(); _sseSub?.cancel(); super.dispose(); }
+  void dispose() { _disposed = true; _pollTimer?.cancel(); _draftSaveTimer?.cancel(); _sseSub?.cancel(); super.dispose(); }
 }

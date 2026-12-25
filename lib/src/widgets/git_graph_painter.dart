@@ -66,7 +66,7 @@ class VectorGitGraphView extends StatelessWidget {
   Widget build(BuildContext context) {
     final p = HerdrPalette.of(context), g = controller.gitState;
     final head = g.headHash.isNotEmpty ? g.headHash : '${g.commits.firstOrNull?['fullHash'] ?? g.commits.firstOrNull?['hash'] ?? ''}';
-    final layout = layoutGitLanes(withUncommittedRow(g.commits, g.dirtyCount, head));
+    final layout = layoutGitLanesCached(g.commits, g.dirtyCount, head);
     final colors = gitLanePalette(p);
     final graphW = (GitRowBezierPainter.padX * 2 + layout.width * GitRowBezierPainter.laneW).clamp(40.0, 148.0);
 

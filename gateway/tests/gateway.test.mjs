@@ -190,3 +190,30 @@ test('git_probe.py and dag_probe.py extract parents/dirtyCount/refItems and inva
     fs.rmSync(tmp, { recursive: true, force: true });
   }
 });
+
+test('createHcBridge coalesces concurrent listTerminals and probeNative calls within TTL', async () => {
+  let lsCalls = 0;
+  let pyCalls = 0;
+  const mockExec = async (cmd, args) => {
+    await new Promise((r) => setTimeout(r, 15));
+    if (cmd === 'hc' && args[0] === 'ls') {
+      lsCalls += 1;
+      return { code: 0, stdout: JSON.stringify([{ address: 't1', name: 'agy', cwd: '/work/a', status: 'working', foreground: { name: 'agy', cwd: '/work/a', pid: 10 } }]), stderr: '' };
+    }
+    pyCalls += 1;
+    return { code: 0, stdout: JSON.stringify({ provider: 'agy', resolvedCwd: '/work/a', convId: 'c1', turns: [] }), stderr: '' };
+  };
+  const bridge = createHcBridge(mockExec);
+  const [l1, l2, l3] = await Promise.all([bridge.listTerminals(), bridge.listTerminals(), bridge.listTerminals()]);
+  assert.equal(lsCalls, 1);
+  assert.equal(l1.length, 1);
+  assert.equal(l2.length, 1);
+  assert.equal(l3.length, 1);
+
+  const tm = { address: 't1', provider: 'agy', cwd: '/work/a', fgPid: 10, createdMs: 1, workspace: 'a' };
+  const [p1, p2, p3] = await Promise.all([bridge.probeNative(tm), bridge.probeNative(tm), bridge.probeNative(tm)]);
+  assert.equal(pyCalls, 1);
+  assert.equal(p1.convId, 'c1');
+  assert.equal(p2.convId, 'c1');
+  assert.equal(p3.convId, 'c1');
+});
