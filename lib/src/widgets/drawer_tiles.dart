@@ -4,7 +4,7 @@ import '../models.dart';
 import '../notifications.dart';
 import '../theme.dart';
 import '../ui_regions.dart';
-import 'main_agent_icon_badge.dart';
+import 'dori_avatar_badge.dart';
 import 'session_actions_sheet.dart';
 
 Widget buildDrawerSessionTile({
@@ -38,7 +38,7 @@ Widget buildDrawerSessionTile({
         children: [
           if (isChild) Text('↳ ', style: TextStyle(color: p.dim, fontSize: 12)),
           if (s.isDori)
-            MainAgentIconBadge(presetId: c.mainAgentIcon, size: 18)
+            DoriAvatarBadge(controller: c, size: 18)
           else
             Container(width: 8, height: 8, decoration: BoxDecoration(color: p.statusColor(s.status), shape: BoxShape.circle)),
           const SizedBox(width: 8),

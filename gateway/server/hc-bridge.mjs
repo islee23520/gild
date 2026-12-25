@@ -6,6 +6,7 @@ import { fileURLToPath } from 'node:url';
 import zlib from 'node:zlib';
 import { closeHerdrSession } from './artifact-review.mjs';
 import { createDesktopSync } from './desktop-sync.mjs';
+import { createDoriAvatarHelper } from './dori-avatar.mjs';
 import { createDoriHelper } from './dori-bridge.mjs';
 import { createFileIoHelper } from './file-io.mjs';
 import { createProbeCache } from './probe-cache.mjs';
@@ -112,6 +113,7 @@ export const createHcBridge = (execFn = defaultExec) => {
   };
 
   const dori = createDoriHelper(runPy);
+  const doriAvatar = createDoriAvatarHelper(runPy);
   const desktopSync = createDesktopSync(runPy);
   const fileIo = createFileIoHelper({ execFn, runPy, splitAddress });
 
@@ -252,7 +254,7 @@ export const createHcBridge = (execFn = defaultExec) => {
   };
 
   return {
-    listMachines, listTerminals, getDori, fetchDoriFeed: dori.fetchDoriFeed, sendDori: dori.sendDori,
+    listMachines, listTerminals, getDori, fetchDoriFeed: dori.fetchDoriFeed, sendDori: dori.sendDori, fetchDoriAvatar: doriAvatar.fetchDoriAvatar,
     collectDesktopSnapshots: desktopSync.collectDesktopSnapshots, pushPrefsToDesktop: desktopSync.pushPrefsToDesktop,
     readScreen, sendText, sendKeys, closeSession, launchAgent, probeNative, probeSlash,
     probeGit, probeGitCommit, probeDags, invalidateDag, probeDiff, probeFiles, readConfig, writeConfig,

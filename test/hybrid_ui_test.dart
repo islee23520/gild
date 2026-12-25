@@ -35,7 +35,7 @@ void main() {
     expect(groups.recent.map((s) => s.address).toList(), ['dori://local']);
   });
 
-  testWidgets('Phone layout exposes 4-tab bottom dock (Sessions/Chat/Terminal/Tools) with decluttered topbar and Connection Hub', (tester) async {
+  testWidgets('Phone layout exposes 5-tab bottom dock (Direct/Sessions/Chat/Tools/Settings) and top Chat|Terminal toggle', (tester) async {
     tester.view.physicalSize = const Size(430, 932);
     tester.view.devicePixelRatio = 1.0;
     addTearDown(tester.view.resetPhysicalSize);
@@ -48,15 +48,35 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(find.byKey(const Key('mobile-bottom-nav')), findsOneWidget);
-    expect(find.byKey(const Key('mobile-nav-terminal')), findsOneWidget);
+    expect(find.byKey(const Key('mobile-nav-direct')), findsOneWidget);
+    expect(find.byKey(const Key('mobile-nav-settings')), findsOneWidget);
+    expect(find.byKey(const Key('topbar-chat-term-toggle')), findsOneWidget);
     expect(find.byKey(const Key('session-actions-more-btn')), findsOneWidget);
 
-    // Switch to Terminal tab -> full-bleed Ovis PTY + KeyBar, no Chat Composer
-    await tester.tap(find.byKey(const Key('mobile-nav-terminal')));
+    // Switch to Terminal via TOP AppBar toggle -> full-bleed Ovis PTY + KeyBar, no Chat Composer
+    await tester.tap(find.byKey(const Key('topbar-mode-term')));
     await tester.pumpAndSettle();
     expect(find.byKey(const Key('native-terminal-screen')), findsOneWidget);
     expect(find.byKey(const Key('ovis-terminal-keybar')), findsOneWidget);
     expect(find.byKey(const Key('chat-composer-input')), findsNothing);
+
+    // Switch back to Chat via TOP AppBar toggle
+    await tester.tap(find.byKey(const Key('topbar-mode-chat')));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('chat-composer-input')), findsOneWidget);
+
+    // Tap bottom Direct tab -> opens direct bot chat directly
+    await tester.tap(find.byKey(const Key('mobile-nav-direct')));
+    await tester.pumpAndSettle();
+    expect(ctrl.activeSession?.isDori, isTrue);
+
+    // Tap bottom Settings tab -> opens dedicated theme & global settings view
+    await tester.tap(find.byKey(const Key('mobile-nav-settings')));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('mobile-settings-view')), findsOneWidget);
+    await tester.tap(find.byKey(const Key('settings-theme-light')));
+    await tester.pumpAndSettle();
+    expect(ctrl.themeMode, ThemeMode.light);
 
     // Switch to Inbox (Sessions) tab -> renders Inline GitHub Card + priority sections + Topbar GitHub Pill
     await tester.tap(find.byKey(const Key('mobile-nav-inbox')));
@@ -72,7 +92,7 @@ void main() {
     expect(ctrl.activeAddress, 'workstation-a/t5');
     expect(find.byKey(const Key('needs-answer-card')), findsOneWidget);
 
-    // Tapping Tools tab opens inline inspector without duplicate statusbar
+    // Tapping Tools tab opens inline inspector with unified Git (Diff merged) and collapsible cards
     await tester.tap(find.byKey(const Key('mobile-nav-changes')));
     await tester.pumpAndSettle();
     expect(find.textContaining('SWARM × DAG'), findsOneWidget);

@@ -4,8 +4,8 @@ import '../inbox_model.dart';
 import '../models.dart';
 import '../theme.dart';
 import '../ui_regions.dart';
+import 'dori_avatar_badge.dart';
 import 'inline_github_card.dart';
-import 'main_agent_icon_badge.dart';
 import 'session_actions_sheet.dart';
 
 /// Amp-inspired priority Thread Inbox (Needs You -> Working -> Direct & Recent).
@@ -181,7 +181,7 @@ class ThreadInboxView extends StatelessWidget {
             child: Row(
               children: [
                 if (s.isDori)
-                  MainAgentIconBadge(presetId: controller.mainAgentIcon, size: 22)
+                  DoriAvatarBadge(controller: controller, size: 22)
                 else
                   Container(width: 9, height: 9, decoration: BoxDecoration(color: dotColor, shape: BoxShape.circle)),
                 const SizedBox(width: 10),

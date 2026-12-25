@@ -11,6 +11,7 @@ import 'widgets/connection_sheet.dart';
 import 'widgets/drawer_tiles.dart';
 import 'widgets/main_agent_icon_picker.dart';
 import 'widgets/mobile_nav_chrome.dart';
+import 'widgets/mobile_settings_view.dart';
 import 'widgets/pad_machine_rail.dart';
 import 'widgets/right_inspector_drawer.dart';
 import 'widgets/session_actions_sheet.dart';
@@ -33,6 +34,7 @@ class _HerdrHomeScreenState extends State<HerdrHomeScreen> with WidgetsBindingOb
   late final MobileVoiceCallController _voiceCall;
   MobileShellTab _mobileTab = MobileShellTab.thread;
   String? _machineFilter;
+  String? _lastNonDoriAddress;
   bool _padInspectorOpen = false;
 
   @override
@@ -62,6 +64,29 @@ class _HerdrHomeScreenState extends State<HerdrHomeScreen> with WidgetsBindingOb
     }
   }
 
+  void _handleMobileTabSelect(HerdrAppController c, MobileShellTab tab) {
+    if (tab == MobileShellTab.direct) {
+      final doriAddr = c.doriInfo?.address;
+      if (doriAddr != null && doriAddr.isNotEmpty) {
+        if (c.activeSession != null && !c.activeSession!.isDori) _lastNonDoriAddress = c.activeSession!.address;
+        c.setViewMode(ChatViewMode.chat);
+        c.selectSession(doriAddr);
+        setState(() => _mobileTab = MobileShellTab.direct);
+      }
+      return;
+    }
+    if (tab == MobileShellTab.thread) {
+      if (c.activeSession?.isDori == true) {
+        final target = _lastNonDoriAddress ?? (c.rootSessions.isNotEmpty ? c.rootSessions.first.address : null);
+        if (target != null && target.isNotEmpty) c.selectSession(target);
+      }
+      setState(() => _mobileTab = MobileShellTab.thread);
+      return;
+    }
+    if (tab == MobileShellTab.changes) c.refreshSidePanels();
+    setState(() => _mobileTab = tab);
+  }
+
   Widget _buildPadThreadCanvas(HerdrAppController c, bool isWideDesktop) {
     final ch = c.channels;
     return Column(children: [
@@ -84,14 +109,22 @@ class _HerdrHomeScreenState extends State<HerdrHomeScreen> with WidgetsBindingOb
       return ValueListenableBuilder<int>(valueListenable: ch.chrome, builder: (_, _, _) => ThreadInboxView(
         controller: c, isPad: false, machineFilter: _machineFilter,
         onMachineFilterChanged: (m) => setState(() => _machineFilter = m),
-        onSelectThread: (_) => setState(() => _mobileTab = MobileShellTab.thread),
+        onSelectThread: (s) {
+          if (!s.isDori) _lastNonDoriAddress = s.address;
+          c.setViewMode(ChatViewMode.chat);
+          setState(() => _mobileTab = s.isDori ? MobileShellTab.direct : MobileShellTab.thread);
+        },
       ));
-    }
-    if (_mobileTab == MobileShellTab.terminal) {
-      return RepaintBoundary(child: ValueListenableBuilder<int>(valueListenable: ch.feed, builder: (_, _, _) => NativeTerminalView(controller: c)));
     }
     if (_mobileTab == MobileShellTab.changes) {
       return ValueListenableBuilder<int>(valueListenable: ch.inspector, builder: (_, _, _) => RightInspectorDrawer(controller: c, isPermanent: true));
+    }
+    if (_mobileTab == MobileShellTab.settings) {
+      return ValueListenableBuilder<int>(valueListenable: ch.chrome, builder: (_, _, _) => MobileSettingsView(controller: c));
+    }
+    final showTerminal = _mobileTab == MobileShellTab.thread && c.activeSession != null && !c.activeSession!.isDori && c.activeViewMode == ChatViewMode.terminal;
+    if (showTerminal) {
+      return RepaintBoundary(child: ValueListenableBuilder<int>(valueListenable: ch.feed, builder: (_, _, _) => NativeTerminalView(controller: c)));
     }
     return Column(children: [
       VoiceCallBanner(call: _voiceCall),
@@ -124,8 +157,10 @@ class _HerdrHomeScreenState extends State<HerdrHomeScreen> with WidgetsBindingOb
       builder: (context, _) {
         final canInAppBack = _nextBackAction(isPad) != BackAction.none;
         final session = c.activeSession;
+        if (session != null && !session.isDori) _lastNonDoriAddress = session.address;
         final canTerminal = session != null && !session.isDori;
-        if (!isPad && _mobileTab == MobileShellTab.terminal && !canTerminal) _mobileTab = MobileShellTab.thread;
+        final hasDirect = c.doriInfo != null;
+        final directLabel = (c.doriInfo?.label.trim().isNotEmpty == true) ? c.doriInfo!.label.trim() : '다이렉트';
 
         return PopScope(
           canPop: !canInAppBack,
@@ -138,15 +173,18 @@ class _HerdrHomeScreenState extends State<HerdrHomeScreen> with WidgetsBindingOb
               appBar: AppBar(
                 toolbarHeight: isPad ? 52 : 50,
                 automaticallyImplyLeading: false,
-                leading: !isPad && _mobileTab != MobileShellTab.inbox
+                leading: !isPad && _mobileTab != MobileShellTab.inbox && _mobileTab != MobileShellTab.direct && _mobileTab != MobileShellTab.settings
                     ? IconButton(
                         key: const Key('mobile-back-to-inbox-btn'),
                         tooltip: '세션 목록',
                         icon: const Icon(Icons.chevron_left_rounded, size: 26),
-                        onPressed: () => setState(() => _mobileTab = MobileShellTab.inbox),
+                        onPressed: () {
+                          if (c.activeViewMode == ChatViewMode.terminal) { c.setViewMode(ChatViewMode.chat); return; }
+                          setState(() => _mobileTab = MobileShellTab.inbox);
+                        },
                       )
                     : null,
-                titleSpacing: !isPad && _mobileTab != MobileShellTab.inbox ? 0 : 14,
+                titleSpacing: !isPad && _mobileTab != MobileShellTab.inbox && _mobileTab != MobileShellTab.direct && _mobileTab != MobileShellTab.settings ? 0 : 14,
                 title: ValueListenableBuilder<int>(
                   valueListenable: ch.chrome,
                   builder: (_, _, _) {
@@ -173,7 +211,12 @@ class _HerdrHomeScreenState extends State<HerdrHomeScreen> with WidgetsBindingOb
                         IconButton(key: const Key('open-inspector-drawer-btn'), tooltip: '우측 인스펙터', onPressed: () => _openInspector(c.inspectorTab, true, isWideDesktop), icon: const Icon(Icons.vertical_split_rounded)),
                       ]
                     : [
-                        if (_mobileTab == MobileShellTab.inbox || session == null)
+                        if (_mobileTab == MobileShellTab.thread && canTerminal)
+                          Padding(
+                            padding: const EdgeInsets.only(right: 2),
+                            child: Center(child: TopChatTerminalToggle(mode: c.activeViewMode, onChanged: c.setViewMode)),
+                          ),
+                        if (_mobileTab == MobileShellTab.inbox || _mobileTab == MobileShellTab.settings || session == null)
                           ValueListenableBuilder<int>(valueListenable: ch.chrome, builder: (_, _, _) => TopbarGithubPill(controller: c))
                         else
                           IconButton(key: const Key('session-actions-more-btn'), tooltip: '세션 메뉴', onPressed: () => showSessionActionsSheet(context, c, session), icon: const Icon(Icons.more_horiz_rounded)),
@@ -200,20 +243,23 @@ class _HerdrHomeScreenState extends State<HerdrHomeScreen> with WidgetsBindingOb
                                 ? const SizedBox.shrink()
                                 : buildForegroundAlertBanner(
                                     context: context, alert: c.latestAlert!,
-                                    onOpen: () { final a = c.latestAlert!.address; c.dismissAlert(); c.selectSession(a); setState(() => _mobileTab = MobileShellTab.thread); },
+                                    onOpen: () {
+                                      final a = c.latestAlert!.address;
+                                      c.dismissAlert(); c.selectSession(a);
+                                      setState(() => _mobileTab = a.startsWith('dori://') ? MobileShellTab.direct : MobileShellTab.thread);
+                                    },
                                     onDismiss: c.dismissAlert,
                                   ),
                           ),
                           ValueListenableBuilder<int>(
                             valueListenable: ch.chrome,
                             builder: (_, _, _) => MobileBottomDock(
+                              controller: c,
                               activeTab: _mobileTab,
                               blockedCount: c.blockedAgents.length,
-                              canTerminal: canTerminal,
-                              onSelectTab: (tab) {
-                                if (tab == MobileShellTab.changes) c.refreshSidePanels();
-                                setState(() => _mobileTab = tab);
-                              },
+                              hasDirect: hasDirect,
+                              directLabel: directLabel,
+                              onSelectTab: (tab) => _handleMobileTabSelect(c, tab),
                             ),
                           ),
                         ]),

@@ -32,8 +32,8 @@ class _NativeTerminalViewState extends State<NativeTerminalView> {
   String _attachedAddr = '', _lastFallback = '';
   PtyLinkState _linkState = PtyLinkState.disconnected;
   int _cols = 100;
-  bool _fitWidth = true, _ctrlArmed = false, _ctrlLocked = false, _altArmed = false;
-  bool _scrolledUp = false, _pinching = false, _keyboardOpen = false;
+  bool _fitWidth = false, _ctrlArmed = false, _ctrlLocked = false, _altArmed = false;
+  bool _scrolledUp = false, _pinching = false, _keyboardOpen = false, _receivedPty = false;
   double _zoomFontSize = 12.0, _pinchStartSize = 12.0, _pinchStartDist = 0, _lastViewportW = 390.0;
   Timer? _badgeTimer;
 
@@ -46,7 +46,14 @@ class _NativeTerminalViewState extends State<NativeTerminalView> {
     _focusNode.addListener(() { if (mounted && _keyboardOpen != _focusNode.hasFocus) setState(() => _keyboardOpen = _focusNode.hasFocus); });
     _vScroll.addListener(_onVScroll);
     _pty = PtySocketClient(
-      onData: (chunk) { if (mounted) _terminal.write(chunk); },
+      onData: (chunk) {
+        if (!mounted) return;
+        if (!_receivedPty) {
+          _receivedPty = true;
+          _terminal.write('\x1b[2J\x1b[H');
+        }
+        _terminal.write(chunk);
+      },
       onMeta: (cols, rows, dCols, dRows) { if (!mounted) return; setState(() { _cols = cols; }); _terminal.resize(cols, rows); },
       onState: (st, err) { if (mounted) setState(() => _linkState = st); },
     );
@@ -76,7 +83,14 @@ class _NativeTerminalViewState extends State<NativeTerminalView> {
       if (raw != _lastFallback) { _lastFallback = raw; _terminal.write('\x1b[2J\x1b[H${raw.replaceAll('\r\n', '\n').replaceAll('\n', '\r\n')}'); }
       return;
     }
-    if (addr != _attachedAddr) { _attachedAddr = addr; _terminal.write('\x1b[2J\x1b[H'); _pty.connect(c.activeProfile, addr); }
+    if (addr != _attachedAddr) {
+      _attachedAddr = addr;
+      _receivedPty = false;
+      _terminal.write('\x1b[2J\x1b[H');
+      final seed = c.rawScreen.trim();
+      if (seed.isNotEmpty) _terminal.write(seed.replaceAll('\r\n', '\n').replaceAll('\n', '\r\n'));
+      _pty.connect(c.activeProfile, addr);
+    }
   }
 
   void _onTerminalOutput(String data) {
@@ -119,8 +133,7 @@ class _NativeTerminalViewState extends State<NativeTerminalView> {
       return;
     }
     if (_pointers.length != 1) return;
-    final dx = e.position.dx - prev.dx, dy = e.position.dy - prev.dy;
-    if (_hScroll.hasClients && dx.abs() > 0.5 && !_fitWidth) _hScroll.jumpTo((_hScroll.offset - dx).clamp(0.0, _hScroll.position.maxScrollExtent));
+    final dy = e.position.dy - prev.dy;
     if (dy.abs() > 0.5 && _terminal.isUsingAltBuffer && _linkState == PtyLinkState.live) {
       final steps = _lineAcc.consume(dy, _activeFontSize(_lastViewportW) * 1.24);
       if (steps != 0) {
@@ -164,13 +177,26 @@ class _NativeTerminalViewState extends State<NativeTerminalView> {
             final canvasW = computeTerminalCanvasWidth(constraints.maxWidth, _cols, fontSize, fitWidth: _fitWidth);
             final tv = SizedBox(
               width: canvasW, height: constraints.maxHeight,
-              child: TerminalView(_terminal, controller: _termCtrl, focusNode: _focusNode, scrollController: _vScroll, theme: buildOvisTerminalTheme(p), textStyle: TerminalStyle(fontSize: fontSize, height: 1.24), autofocus: false, hardwareKeyboardOnly: false, deleteDetection: true),
+              child: TerminalView(
+                _terminal, controller: _termCtrl, focusNode: _focusNode, scrollController: _vScroll,
+                theme: buildOvisTerminalTheme(p),
+                textStyle: TerminalStyle(fontSize: fontSize, height: 1.28, fontFamily: 'monospace'),
+                padding: const EdgeInsets.fromLTRB(8, 6, 8, 6),
+                autofocus: false, hardwareKeyboardOnly: false, deleteDetection: true,
+              ),
             );
             return Stack(children: [
               Listener(
                 key: const Key('terminal-pinch-surface'), behavior: HitTestBehavior.translucent,
                 onPointerDown: _onPtrDown, onPointerMove: _onPtrMove, onPointerUp: (e) => _onPtrEnd(e.pointer), onPointerCancel: (e) => _onPtrEnd(e.pointer),
-                child: _fitWidth ? tv : SingleChildScrollView(controller: _hScroll, scrollDirection: Axis.horizontal, physics: const NeverScrollableScrollPhysics(), child: tv),
+                child: _fitWidth
+                    ? tv
+                    : SingleChildScrollView(
+                        controller: _hScroll,
+                        scrollDirection: Axis.horizontal,
+                        physics: _pointers.length > 1 ? const NeverScrollableScrollPhysics() : const ClampingScrollPhysics(),
+                        child: tv,
+                      ),
               ),
               Positioned(
                 top: 8, right: 10,

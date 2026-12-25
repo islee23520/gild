@@ -80,7 +80,7 @@ export const createRouter = ({ bridge, dataDir, authToken = '', githubAuth = nul
       const ghEnabled = await ghAuth.isConfigured();
       const user = await resolveAuthUser(req, url);
       return sendJson(res, 200, {
-        ok: true, version: '0.2.2',
+        ok: true, version: '0.2.3',
         authRequired: Boolean(authToken) || ghEnabled,
         authorized: Boolean(user),
         githubAuthEnabled: ghEnabled,
@@ -123,7 +123,7 @@ export const createRouter = ({ bridge, dataDir, authToken = '', githubAuth = nul
         const doriOut = dori ? { ...dori, hcCount: doriHcSessions.length } : null;
         const login = authUser.login && authUser.login !== '__local__' ? authUser.login : '';
         return sendJson(res, 200, {
-          version: '0.2.2', machines, terminals, agents, rootAgents, blocked,
+          version: '0.2.3', machines, terminals, agents, rootAgents, blocked,
           dori: doriOut, doriHcSessions, prefs: syncedSettings, syncedSettings,
           sidebarState: syncedSettings.sidebarState,
           accountLogin: login, multiTenant, hostConnected: true, hosts: login && relayHub ? relayHub.listHosts(login) : [], ts: Date.now(),
@@ -157,8 +157,8 @@ export const createRouter = ({ bridge, dataDir, authToken = '', githubAuth = nul
       }
 
       if (p === '/api/git' && req.method === 'GET') {
-        const address = String(url.searchParams.get('address') || '').trim();
-        return sendJson(res, 200, await bridge.probeGit(await resolveTerminal(address), { scope: url.searchParams.get('scope') === 'current' ? 'current' : 'all', remotes: url.searchParams.get('remotes') === '0' ? '0' : '1' }));
+        const tm = await resolveTerminal(String(url.searchParams.get('address') || '').trim());
+        return sendJson(res, 200, await bridge.probeGit(tm, { scope: url.searchParams.get('scope') === 'current' ? 'current' : 'all', remotes: url.searchParams.get('remotes') === '0' ? '0' : '1' }));
       }
       if (p === '/api/git/commit' && req.method === 'GET') {
         const sha = String(url.searchParams.get('sha') || '').trim();
@@ -167,19 +167,17 @@ export const createRouter = ({ bridge, dataDir, authToken = '', githubAuth = nul
       }
       if (p === '/api/dags' && req.method === 'GET') return sendJson(res, 200, await bridge.probeDags(await resolveTerminal(String(url.searchParams.get('address') || '').trim())));
       if (p === '/api/dags/invalidate' && req.method === 'POST') {
-        const body = await readBodyJson(req);
-        if (!body.key) return sendJson(res, 400, { error: 'key required' });
-        const out = await bridge.invalidateDag(await resolveTerminal(String(body.address || '')), String(body.key), String(body.target || 'failed'));
+        const b = await readBodyJson(req);
+        if (!b.key) return sendJson(res, 400, { error: 'key required' });
+        const out = await bridge.invalidateDag(await resolveTerminal(String(b.address || '')), String(b.key), String(b.target || 'failed'));
         return sendJson(res, out?.ok === false ? 502 : 200, out);
       }
       if (p === '/api/diff' && req.method === 'GET') return sendJson(res, 200, await bridge.probeDiff(await resolveTerminal(String(url.searchParams.get('address') || '').trim())));
       if (p === '/api/files' && req.method === 'GET') {
-        const q = String(url.searchParams.get('q') || '').trim().toLowerCase();
-        const all = await bridge.probeFiles(await resolveTerminal(String(url.searchParams.get('address') || '').trim()));
+        const q = String(url.searchParams.get('q') || '').trim().toLowerCase(), all = await bridge.probeFiles(await resolveTerminal(String(url.searchParams.get('address') || '').trim()));
         return sendJson(res, 200, { files: (q ? all.filter((f) => String(f).toLowerCase().includes(q)) : all).slice(0, 60) });
       }
       if (p === '/api/slash' && req.method === 'GET') return sendJson(res, 200, { commands: await bridge.probeSlash(await resolveTerminal(String(url.searchParams.get('address') || '').trim())) });
-
       if (p === '/api/config') {
         if (req.method === 'GET') return sendJson(res, 200, await bridge.readConfig(await resolveTerminal(String(url.searchParams.get('address') || '').trim())));
         if (req.method === 'POST') {
@@ -208,54 +206,41 @@ export const createRouter = ({ bridge, dataDir, authToken = '', githubAuth = nul
         const out = await bridge.putFile(String(b.address), String(b.name), String(b.dataBase64));
         return sendJson(res, out.ok ? 200 : 502, out);
       }
+      if (p === '/api/artifact' && req.method === 'GET') { const out = await bridge.readArtifact(String(url.searchParams.get('path') || ''), url.searchParams.get('machine') || null); return sendJson(res, out.ok ? 200 : 404, out); }
+      if (p === '/api/artifact/review' && req.method === 'POST') { const r = await handleArtifactReview({ body: await readBodyJson(req), bridge }); return sendJson(res, r.status, r.payload); }
+      if (p === '/api/sidebar/archive' && req.method === 'POST') { const r = await handleSidebarArchive({ body: await readBodyJson(req), bridge, loadPrefs, savePrefs }); return sendJson(res, r.status, r.payload); }
+      if (p === '/api/session/close' && req.method === 'POST') { const r = await handleSessionClose({ body: await readBodyJson(req), bridge }); return sendJson(res, r.status, r.payload); }
 
-      if (p === '/api/artifact' && req.method === 'GET') {
-        const out = await bridge.readArtifact(String(url.searchParams.get('path') || ''), url.searchParams.get('machine') || null);
-        return sendJson(res, out.ok ? 200 : 404, out);
+      if (p === '/api/dori-avatar' && req.method === 'GET') {
+        const out = bridge.fetchDoriAvatar ? await bridge.fetchDoriAvatar(await bridge.getDori(await bridge.listMachines())) : { ok: false, error: 'not supported' };
+        if (!out?.ok) return sendJson(res, 404, { error: out?.error || 'avatar not found' });
+        res.writeHead(200, { ...CORS_HEADERS, 'content-type': out.mime || 'image/jpeg', 'cache-control': 'private, max-age=600' });
+        return res.end(out.data);
       }
-      if (p === '/api/artifact/review' && req.method === 'POST') {
-        const r = await handleArtifactReview({ body: await readBodyJson(req), bridge });
-        return sendJson(res, r.status, r.payload);
-      }
-      if (p === '/api/sidebar/archive' && req.method === 'POST') {
-        const r = await handleSidebarArchive({ body: await readBodyJson(req), bridge, loadPrefs, savePrefs });
-        return sendJson(res, r.status, r.payload);
-      }
-      if (p === '/api/session/close' && req.method === 'POST') {
-        const r = await handleSessionClose({ body: await readBodyJson(req), bridge });
-        return sendJson(res, r.status, r.payload);
-      }
-
       if (p === '/api/image' && req.method === 'GET') {
         const out = await bridge.readImage(String(url.searchParams.get('path') || ''), url.searchParams.get('machine') || null);
         if (!out.ok) return sendJson(res, 404, { error: out.error });
         res.writeHead(200, { ...CORS_HEADERS, 'content-type': out.mime, 'cache-control': 'private, max-age=120' });
         return res.end(out.data);
       }
-
       if (p === '/api/launch' && req.method === 'POST') {
-        const body = await readBodyJson(req);
-        const out = await bridge.launchAgent({ machine: body.machine || null, cwd: body.cwd || '', argv: body.argv || null });
+        const b = await readBodyJson(req);
+        const out = await bridge.launchAgent({ machine: b.machine || null, cwd: b.cwd || '', argv: b.argv || null });
         return sendJson(res, out.code === 0 ? 200 : 502, { ok: out.code === 0, stdout: out.stdout, stderr: out.stderr });
       }
-
       if (p === '/api/session/title' && req.method === 'POST') {
-        const body = await readBodyJson(req);
-        const addr = String(body?.address || '').trim();
+        const b = await readBodyJson(req), addr = String(b?.address || '').trim();
         if (!addr) return sendJson(res, 400, { error: 'address required' });
-        const title = String(body?.title ?? '').trim().slice(0, 84);
-        const now = Date.now(), cur = await loadPrefs();
+        const title = String(b?.title ?? '').trim().slice(0, 84), now = Date.now(), cur = await loadPrefs();
         const personas = { ...(cur.personas || {}), [addr]: { ...(cur.personas?.[addr] || {}), sessionTitle: title, bio: title, updatedAt: now } };
         await savePrefs({ personas });
         if (bridge.pushPrefsToDesktop) bridge.pushPrefsToDesktop(await bridge.listMachines(), { personaTitle: { address: addr, title, updatedAt: now } }).catch(() => {});
         return sendJson(res, 200, { ok: true, address: addr, sessionTitle: title, isCustomTitle: Boolean(title) });
       }
-
       if (p === '/api/prefs') {
         if (req.method === 'GET') return sendJson(res, 200, await loadPrefs());
         if (req.method === 'POST') {
-          const patch = buildPrefsPatch(await readBodyJson(req));
-          const saved = await savePrefs(patch);
+          const patch = buildPrefsPatch(await readBodyJson(req)), saved = await savePrefs(patch);
           if (bridge.pushPrefsToDesktop) bridge.pushPrefsToDesktop(await bridge.listMachines(), patch).catch(() => {});
           return sendJson(res, 200, saved);
         }

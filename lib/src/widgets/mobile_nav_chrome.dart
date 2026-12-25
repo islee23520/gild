@@ -5,9 +5,9 @@ import '../models.dart';
 import '../theme.dart';
 import '../ui_regions.dart';
 import 'connection_sheet.dart';
-import 'main_agent_icon_badge.dart';
+import 'dori_avatar_badge.dart';
 
-enum MobileShellTab { inbox, thread, terminal, changes }
+enum MobileShellTab { direct, inbox, thread, changes, settings }
 
 class TopbarGithubPill extends StatelessWidget {
   const TopbarGithubPill({super.key, required this.controller});
@@ -47,7 +47,60 @@ class TopbarGithubPill extends StatelessWidget {
   }
 }
 
-/// Calm, single-focus phone AppBar title: project name + subtle machine/id subtitle.
+/// Top AppBar segmented `[채팅 | 터미널]` switch matching Desktop `[Chat | Term]`.
+class TopChatTerminalToggle extends StatelessWidget {
+  const TopChatTerminalToggle({super.key, required this.mode, required this.onChanged});
+  final ChatViewMode mode;
+  final ValueChanged<ChatViewMode> onChanged;
+
+  @override
+  Widget build(BuildContext context) {
+    final p = HerdrPalette.of(context);
+    Widget seg(Key key, String label, IconData icon, ChatViewMode target) {
+      final active = mode == target;
+      return InkWell(
+        key: key,
+        onTap: () => onChanged(target),
+        borderRadius: BorderRadius.circular(7),
+        child: AnimatedContainer(
+          duration: const Duration(milliseconds: 140),
+          padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+          decoration: BoxDecoration(
+            color: active ? p.accent.withValues(alpha: 0.22) : Colors.transparent,
+            borderRadius: BorderRadius.circular(7),
+          ),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Icon(icon, size: 13, color: active ? p.fg : p.muted),
+              const SizedBox(width: 4),
+              Text(label, style: TextStyle(color: active ? p.fg : p.muted, fontSize: 11, fontWeight: active ? FontWeight.w700 : FontWeight.w500)),
+            ],
+          ),
+        ),
+      );
+    }
+
+    return Container(
+      key: const Key('topbar-chat-term-toggle'),
+      padding: const EdgeInsets.all(2),
+      decoration: BoxDecoration(
+        color: p.raised,
+        borderRadius: BorderRadius.circular(9),
+        border: Border.all(color: p.border),
+      ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          seg(const Key('topbar-mode-chat'), '채팅', Icons.chat_bubble_outline_rounded, ChatViewMode.chat),
+          seg(const Key('topbar-mode-term'), '터미널', Icons.terminal_rounded, ChatViewMode.terminal),
+        ],
+      ),
+    );
+  }
+}
+
+/// Calm, single-focus phone AppBar title: project/direct name + subtle machine/id subtitle.
 class MobileCompactHeaderTitle extends StatelessWidget {
   const MobileCompactHeaderTitle({
     super.key,
@@ -64,11 +117,21 @@ class MobileCompactHeaderTitle extends StatelessWidget {
   Widget build(BuildContext context) {
     final p = HerdrPalette.of(context);
     final TerminalSession? s = controller.activeSession;
+    if (activeTab == MobileShellTab.settings) {
+      return Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          DoriAvatarBadge(controller: controller, size: 22),
+          const SizedBox(width: 8),
+          Text('설정', style: TextStyle(color: p.fg, fontSize: 17, fontWeight: FontWeight.w800, letterSpacing: -0.3)),
+        ],
+      );
+    }
     if (activeTab == MobileShellTab.inbox || s == null) {
       return Row(
         mainAxisSize: MainAxisSize.min,
         children: [
-          MainAgentIconBadge(presetId: controller.mainAgentIcon, size: 20),
+          DoriAvatarBadge(controller: controller, size: 22),
           const SizedBox(width: 8),
           Text('gonow', style: TextStyle(color: p.fg, fontSize: 17, fontWeight: FontWeight.w800, letterSpacing: -0.35)),
         ],
@@ -89,34 +152,38 @@ class MobileCompactHeaderTitle extends StatelessWidget {
           mainAxisSize: MainAxisSize.min,
           children: [
             if (s.isDori)
-              MainAgentIconBadge(presetId: controller.mainAgentIcon, size: 15)
+              DoriAvatarBadge(controller: controller, size: 17)
             else
               Container(width: 7, height: 7, decoration: BoxDecoration(color: p.statusColor(s.status), shape: BoxShape.circle)),
             const SizedBox(width: 6),
             Flexible(
-              child: Text(primary, maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(color: p.fg, fontSize: 14.5, fontWeight: FontWeight.w700, height: 1.15)),
+              child: Text(primary, maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(color: p.fg, fontSize: 14, fontWeight: FontWeight.w700, height: 1.15)),
             ),
           ],
         ),
-        Text(subtitle, maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(color: p.muted, fontSize: 11, height: 1.2)),
+        Text(subtitle, maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(color: p.muted, fontSize: 10.5, height: 1.2)),
       ],
     );
   }
 }
 
-/// Apple Liquid Glass floating bottom navigation pill dock: 세션 · 채팅 · 터미널 · 도구.
+/// Apple Liquid Glass floating bottom navigation pill dock: 다이렉트 · 세션 · 채팅 · 도구.
 class MobileBottomDock extends StatelessWidget {
   const MobileBottomDock({
     super.key,
+    required this.controller,
     required this.activeTab,
     required this.blockedCount,
-    required this.canTerminal,
+    required this.hasDirect,
+    required this.directLabel,
     required this.onSelectTab,
   });
 
+  final HerdrAppController controller;
   final MobileShellTab activeTab;
   final int blockedCount;
-  final bool canTerminal;
+  final bool hasDirect;
+  final String directLabel;
   final ValueChanged<MobileShellTab> onSelectTab;
 
   @override
@@ -127,7 +194,7 @@ class MobileBottomDock extends StatelessWidget {
     final glassRim = (isDark ? Colors.white : Colors.black).withValues(alpha: isDark ? 0.14 : 0.08);
     final activePill = (isDark ? Colors.white : Colors.black).withValues(alpha: isDark ? 0.11 : 0.07);
 
-    Widget tabBtn(Key key, MobileShellTab tab, IconData icon, IconData activeIcon, String label, {int badgeCount = 0, bool enabled = true}) {
+    Widget tabBtn(Key key, MobileShellTab tab, Widget iconWidget, String label, {int badgeCount = 0, bool enabled = true}) {
       final active = activeTab == tab;
       final color = !enabled ? p.dim.withValues(alpha: 0.4) : (active ? p.fg : p.muted);
       return Expanded(
@@ -150,7 +217,7 @@ class MobileBottomDock extends StatelessWidget {
                 Stack(
                   clipBehavior: Clip.none,
                   children: [
-                    Icon(active ? activeIcon : icon, size: 19, color: active ? p.accent : color),
+                    iconWidget,
                     if (badgeCount > 0)
                       Positioned(
                         right: -9,
@@ -164,12 +231,17 @@ class MobileBottomDock extends StatelessWidget {
                   ],
                 ),
                 const SizedBox(height: 2),
-                Text(label, style: TextStyle(color: color, fontSize: 10.5, fontWeight: active ? FontWeight.w700 : FontWeight.w500)),
+                Text(label, maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(color: color, fontSize: 10.5, fontWeight: active ? FontWeight.w700 : FontWeight.w500)),
               ],
             ),
           ),
         ),
       );
+    }
+
+    Icon stdIcon(MobileShellTab tab, IconData off, IconData on, {bool enabled = true}) {
+      final active = activeTab == tab;
+      return Icon(active ? on : off, size: 19, color: !enabled ? p.dim.withValues(alpha: 0.4) : (active ? p.accent : p.muted));
     }
 
     return Padding(
@@ -189,13 +261,11 @@ class MobileBottomDock extends StatelessWidget {
             ),
             child: Row(
               children: [
-                tabBtn(const Key('mobile-nav-inbox'), MobileShellTab.inbox, Icons.layers_outlined, Icons.layers_rounded, '세션', badgeCount: blockedCount),
-                const SizedBox(width: 2),
-                tabBtn(const Key('mobile-nav-thread'), MobileShellTab.thread, Icons.chat_bubble_outline_rounded, Icons.chat_bubble_rounded, '채팅'),
-                const SizedBox(width: 2),
-                tabBtn(const Key('mobile-nav-terminal'), MobileShellTab.terminal, Icons.terminal_outlined, Icons.terminal_rounded, '터미널', enabled: canTerminal),
-                const SizedBox(width: 2),
-                tabBtn(const Key('mobile-nav-changes'), MobileShellTab.changes, Icons.tune_outlined, Icons.tune_rounded, '도구'),
+                tabBtn(const Key('mobile-nav-direct'), MobileShellTab.direct, DoriAvatarBadge(controller: controller, size: 20, showStatusDot: hasDirect), directLabel, enabled: hasDirect),
+                tabBtn(const Key('mobile-nav-inbox'), MobileShellTab.inbox, stdIcon(MobileShellTab.inbox, Icons.layers_outlined, Icons.layers_rounded), '세션', badgeCount: blockedCount),
+                tabBtn(const Key('mobile-nav-thread'), MobileShellTab.thread, stdIcon(MobileShellTab.thread, Icons.chat_bubble_outline_rounded, Icons.chat_bubble_rounded), '채팅'),
+                tabBtn(const Key('mobile-nav-changes'), MobileShellTab.changes, stdIcon(MobileShellTab.changes, Icons.grid_view_outlined, Icons.grid_view_rounded), '도구'),
+                tabBtn(const Key('mobile-nav-settings'), MobileShellTab.settings, stdIcon(MobileShellTab.settings, Icons.settings_outlined, Icons.settings_rounded), '설정'),
               ],
             ),
           ),

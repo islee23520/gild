@@ -69,7 +69,13 @@ void main() {
     await tester.pump();
     expect(find.byKey(const Key('native-terminal-screen')), findsOneWidget);
     expect(find.byKey(const Key('ovis-terminal-keybar')), findsOneWidget);
+    expect(find.byKey(const Key('terminal-fit-toggle')), findsOneWidget);
+    expect(find.text('12px'), findsOneWidget);
+    await tester.tap(find.byKey(const Key('terminal-fit-toggle')));
+    await tester.pump();
     expect(find.text('폭 맞춤'), findsOneWidget);
+    await tester.tap(find.byKey(const Key('terminal-fit-toggle')));
+    await tester.pump();
     expect(find.text('Ctrl'), findsOneWidget);
     expect(find.text('Alt'), findsOneWidget);
     expect(find.text('붙여넣기'), findsOneWidget);
@@ -103,8 +109,8 @@ void main() {
     await tester.pumpWidget(HerdrChatMobileApp(controller: c));
     await tester.pumpAndSettle();
 
-    // Go to Terminal tab -> system back returns to Chat tab
-    await tester.tap(find.byKey(const Key('mobile-nav-terminal')));
+    // Switch to Terminal via top AppBar toggle -> system back returns to Chat mode
+    await tester.tap(find.byKey(const Key('topbar-mode-term')));
     await tester.pumpAndSettle();
     expect(find.byKey(const Key('native-terminal-screen')), findsOneWidget);
     await tester.binding.handlePopRoute();
@@ -124,14 +130,14 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.byKey(const Key('mobile-thread-inbox')), findsOneWidget);
 
-    // Pure resolver check for Terminal tab back action
+    // Pure resolver check for Settings tab back action
     expect(
       resolveInAppBackAction(
         isPad: false,
         drawerOpen: false,
         endDrawerOpen: false,
         padInspectorOpen: false,
-        mobileTab: MobileShellTab.terminal,
+        mobileTab: MobileShellTab.settings,
         machineFilter: null,
         controller: c,
       ),

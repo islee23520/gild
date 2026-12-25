@@ -72,21 +72,26 @@ test('mobile gateway serves v0.0.2 state, chat, git (scope/remotes/commit), dags
     writeConfig: async (_tm, key, value) => ({ ok: true, key, value }),
     sendText: async (addr, text, force) => { sentCalls.push({ addr, text, force }); return { code: 0, stdout: 'ok', stderr: '' }; },
     sendKeys: async () => ({ code: 0, stdout: '', stderr: '' }),
+    fetchDoriAvatar: async () => ({ ok: true, mime: 'image/jpeg', data: Buffer.from([0xff, 0xd8, 0xff, 0xe0, 0x00, 0x10]) }),
   };
 
   const server = await startServer({ host: '127.0.0.1', port: 0, bridge: fakeBridge, dataDir: tmp, authToken: 'secret-tok' });
   const base = `http://127.0.0.1:${server.address().port}`;
   try {
     const health = await (await fetch(`${base}/api/health`)).json();
-    assert.equal(health.version, '0.2.2');
+    assert.equal(health.version, '0.2.3');
 
     const unauth = await fetch(`${base}/api/state`);
     assert.equal(unauth.status, 401);
 
     const hdrs = { authorization: 'Bearer secret-tok', 'content-type': 'application/json' };
     const st = await (await fetch(`${base}/api/state`, { headers: hdrs })).json();
-    assert.equal(st.version, '0.2.2');
+    assert.equal(st.version, '0.2.3');
     assert.equal(st.rootAgents.length, 1);
+
+    const avRes = await fetch(`${base}/api/dori-avatar`, { headers: hdrs });
+    assert.equal(avRes.status, 200);
+    assert.equal(avRes.headers.get('content-type'), 'image/jpeg');
 
     const git = await (await fetch(`${base}/api/git?address=host-a/t1&scope=current&remotes=0`, { headers: hdrs })).json();
     assert.equal(git.branch, 'main');

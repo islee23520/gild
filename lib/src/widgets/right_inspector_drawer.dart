@@ -43,10 +43,20 @@ List<Map<String, dynamic>> sortArtifactsNewestFirst(List<Map<String, dynamic>> r
   return list;
 }
 
-class RightInspectorDrawer extends StatelessWidget {
+class RightInspectorDrawer extends StatefulWidget {
   const RightInspectorDrawer({super.key, required this.controller, this.isPermanent = false});
   final HerdrAppController controller;
   final bool isPermanent;
+
+  @override
+  State<RightInspectorDrawer> createState() => _RightInspectorDrawerState();
+}
+
+class _RightInspectorDrawerState extends State<RightInspectorDrawer> {
+  final Set<String> _collapsed = <String>{};
+
+  HerdrAppController get controller => widget.controller;
+  bool get isPermanent => widget.isPermanent;
 
   @override
   Widget build(BuildContext context) {
@@ -71,8 +81,7 @@ class RightInspectorDrawer extends StatelessWidget {
                         _tabBtn(p, InspectorTab.overview, '홈', Icons.dashboard_outlined),
                         _tabBtn(p, InspectorTab.artifacts, 'Art ${controller.inspector?.artifacts.length ?? 0}', Icons.description_outlined),
                         _tabBtn(p, InspectorTab.dag, controller.dagState.activeCount > 0 ? 'DAG ${controller.dagState.activeCount}' : (controller.inspector?.swarmMembers.isNotEmpty == true ? 'DAG·Sw' : 'DAG'), Icons.auto_awesome_outlined),
-                        _tabBtn(p, InspectorTab.git, 'Git', Icons.account_tree_outlined),
-                        _tabBtn(p, InspectorTab.diff, 'Diff ${controller.diffFiles.length}', Icons.difference_outlined),
+                        _tabBtn(p, InspectorTab.git, controller.diffFiles.isNotEmpty ? 'Git · ${controller.diffFiles.length}' : 'Git', Icons.account_tree_outlined),
                         _tabBtn(p, InspectorTab.todos, 'Todo ${controller.inspector?.todoDone ?? 0}/${controller.inspector?.todoTotal ?? 0}', Icons.checklist_rounded),
                         _tabBtn(p, InspectorTab.subagents, 'Sub ${controller.inspector?.subagents.length ?? 0}', Icons.memory_rounded),
                         _tabBtn(p, InspectorTab.config, '설정', Icons.tune_rounded),
@@ -91,7 +100,7 @@ class RightInspectorDrawer extends StatelessWidget {
   }
 
   Widget _tabBtn(HerdrPalette p, InspectorTab tab, String label, [IconData? icon]) {
-    final active = controller.inspectorTab == tab;
+    final active = controller.inspectorTab == tab || (tab == InspectorTab.git && controller.inspectorTab == InspectorTab.diff);
     return Padding(
       padding: const EdgeInsets.only(right: 5),
       child: InkWell(
@@ -137,7 +146,7 @@ class RightInspectorDrawer extends StatelessWidget {
         );
       case InspectorTab.dag: return DagInspectorTab(controller: controller, onCloseDrawer: closeIfOverlay);
       case InspectorTab.git: return GitInspectorTab(controller: controller, onCloseDrawer: closeIfOverlay);
-      case InspectorTab.diff: return DiffInspectorTab(controller: controller);
+      case InspectorTab.diff: return GitInspectorTab(controller: controller, onCloseDrawer: closeIfOverlay, initialSubTab: 'diff');
       case InspectorTab.config: return ConfigInspectorTab(controller: controller);
       case InspectorTab.todos:
         final todos = st?.todos ?? const [];
@@ -220,21 +229,33 @@ class RightInspectorDrawer extends StatelessWidget {
     );
   }
 
-  Widget _overviewCard(HerdrPalette p, String title, String summary, InspectorTab target, [IconData? icon]) => Container(
-        margin: const EdgeInsets.only(bottom: 10),
-        padding: const EdgeInsets.all(11),
-        decoration: BoxDecoration(color: p.raised, borderRadius: BorderRadius.circular(12), border: Border.all(color: p.border)),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Row(children: [
+  Widget _overviewCard(HerdrPalette p, String title, String summary, InspectorTab target, [IconData? icon]) {
+    final key = target.name;
+    final collapsed = _collapsed.contains(key);
+    return Container(
+      margin: const EdgeInsets.only(bottom: 10),
+      padding: const EdgeInsets.all(11),
+      decoration: BoxDecoration(color: p.raised, borderRadius: BorderRadius.circular(12), border: Border.all(color: p.border)),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          InkWell(
+            key: ValueKey('overview-sec-$key'),
+            onTap: () => setState(() => collapsed ? _collapsed.remove(key) : _collapsed.add(key)),
+            child: Row(children: [
+              Icon(collapsed ? Icons.chevron_right_rounded : Icons.keyboard_arrow_down_rounded, size: 16, color: p.muted),
+              const SizedBox(width: 2),
               if (icon != null) ...[Icon(icon, size: 14, color: p.accent), const SizedBox(width: 6)],
               Expanded(child: Text(title, style: TextStyle(color: p.fg, fontSize: 12.5, fontWeight: FontWeight.w700))),
               InkWell(onTap: () { controller.setInspectorTab(target); controller.refreshSidePanels(); }, child: Text('열기 →', style: TextStyle(color: p.accent, fontSize: 11.5, fontWeight: FontWeight.w600))),
             ]),
+          ),
+          if (!collapsed) ...[
             const SizedBox(height: 5),
             Text(summary, style: TextStyle(color: p.muted, fontSize: 12)),
           ],
-        ),
-      );
+        ],
+      ),
+    );
+  }
 }

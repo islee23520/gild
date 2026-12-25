@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import '../app_controller.dart';
 import '../theme.dart';
 import '../ui_regions.dart';
+import 'dori_avatar_badge.dart';
 import 'main_agent_icon_picker.dart';
 import 'session_actions_sheet.dart';
 
@@ -37,7 +38,7 @@ class SessionFeedBar extends StatelessWidget {
             InkWell(
               onTap: () => showMainAgentIconSheet(context, controller),
               borderRadius: BorderRadius.circular(5),
-              child: MainAgentIconBadge(presetId: controller.mainAgentIcon, size: 18),
+              child: DoriAvatarBadge(controller: controller, size: 18),
             )
           else
             Container(

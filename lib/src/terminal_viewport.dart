@@ -23,8 +23,8 @@ double computePinchTextScale(double startScale, double scale) {
 /// Computes the natural fit-width font size so a remote PTY grid (`cols`) fits `viewportWidth`.
 double computeFitFontSize(double viewportWidth, int cols) {
   final safeCols = math.max(40, cols);
-  if (viewportWidth <= 0) return 11.0;
-  return (viewportWidth / (safeCols * 0.615)).clamp(7.0, 14.5);
+  if (viewportWidth <= 0) return 11.5;
+  return (viewportWidth / (safeCols * 0.615)).clamp(8.5, 14.5);
 }
 
 /// Computes the canvas width needed for `cols` at `fontSize`. When > viewportWidth, horizontal

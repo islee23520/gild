@@ -170,8 +170,11 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.byKey(const Key('dag-invalidate-failed-btn')), findsNothing);
 
-    // Switch to Git tab and verify vector CustomPaint bezier rows + uncommitted row + commit detail expansion
-    await tester.tap(find.text('Git'));
+    // Switch to merged Git tab (defaulting to Diff '변경' subtab), then open '그래프' subtab for Vector Git Graph
+    await tester.tap(find.textContaining('Git'));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('변경 ('), findsOneWidget);
+    await tester.tap(find.textContaining('그래프'));
     await tester.pumpAndSettle();
     expect(find.text('Uncommitted changes (2)'), findsOneWidget);
     expect(find.byWidgetPredicate((w) => w is CustomPaint && w.painter is GitRowBezierPainter), findsWidgets);

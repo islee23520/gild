@@ -4,22 +4,24 @@ import '../theme.dart';
 import 'git_graph_painter.dart';
 
 class GitInspectorTab extends StatefulWidget {
-  const GitInspectorTab({super.key, required this.controller, required this.onCloseDrawer});
+  const GitInspectorTab({super.key, required this.controller, required this.onCloseDrawer, this.initialSubTab = 'diff'});
   final HerdrAppController controller;
   final VoidCallback onCloseDrawer;
+  final String initialSubTab;
 
   @override
   State<GitInspectorTab> createState() => _GitInspectorTabState();
 }
 
 class _GitInspectorTabState extends State<GitInspectorTab> {
-  String _subTab = 'graph';
+  late String _subTab = widget.initialSubTab;
 
   @override
   Widget build(BuildContext context) {
     final p = HerdrPalette.of(context);
     final g = widget.controller.gitState;
-    if (!g.isRepo) {
+    final diffCount = widget.controller.diffFiles.length;
+    if (!g.isRepo && diffCount == 0) {
       return Center(child: Text('Git 저장소가 아닙니다.', style: TextStyle(color: p.dim, fontSize: 13)));
     }
     return Column(
@@ -31,6 +33,7 @@ class _GitInspectorTabState extends State<GitInspectorTab> {
             spacing: 6,
             runSpacing: 6,
             children: [
+              ChoiceChip(label: Text('변경 ($diffCount)', style: const TextStyle(fontSize: 11.5)), selected: _subTab == 'diff', onSelected: (_) => setState(() => _subTab = 'diff')),
               ChoiceChip(label: Text('그래프 (${g.commits.length})', style: const TextStyle(fontSize: 11.5)), selected: _subTab == 'graph', onSelected: (_) => setState(() => _subTab = 'graph')),
               ChoiceChip(label: Text('워크트리 (${g.worktrees.length})', style: const TextStyle(fontSize: 11.5)), selected: _subTab == 'wt', onSelected: (_) => setState(() => _subTab = 'wt')),
               ChoiceChip(label: Text('PR (${g.prs.length})', style: const TextStyle(fontSize: 11.5)), selected: _subTab == 'prs', onSelected: (_) => setState(() => _subTab = 'prs')),
@@ -39,7 +42,9 @@ class _GitInspectorTabState extends State<GitInspectorTab> {
           ),
         ),
         Expanded(
-          child: _subTab == 'graph'
+          child: _subTab == 'diff'
+              ? DiffInspectorTab(controller: widget.controller)
+              : _subTab == 'graph'
               ? VectorGitGraphView(controller: widget.controller, onCloseDrawer: widget.onCloseDrawer)
               : ListView(
                   padding: const EdgeInsets.all(12),
