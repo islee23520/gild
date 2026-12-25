@@ -26,7 +26,7 @@ export const startServer = ({ host = HOST, port = PORT, bridge = createHcBridge(
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
   startServer().then((server) => {
     const addr = server.address();
-    console.log(`herdr-chat-mobile gateway v0.0.3 listening on http://${addr.address}:${addr.port}`);
+    console.log(`herdr-chat-mobile gateway v0.2.0 listening on http://${addr.address}:${addr.port}`);
     console.log(`GitHub App setup: http://${addr.address}:${addr.port}/setup/github-app`);
     console.log(`Tip: expose privately over Tailscale with: tailscale serve --bg --https=${addr.port} http://127.0.0.1:${addr.port}`);
     const stop = () => server.close(() => process.exit(0));

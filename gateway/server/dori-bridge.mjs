@@ -26,10 +26,11 @@ const DETECT_DORI_PY = [
   '   m = re.match(r"^(?:export\\s+)?(?:DORI_BOT_NAME|BOT_NAME)=(.+)$", ln.strip())',
   '   if m: label = m.group(1).strip().strip("\'\\""); break',
   'out_f = os.path.join(st, "gemini-mcp-outbox.jsonl")',
-  'roles, lane_ids, lane_keys = {}, [], []',
+  'roles, roles_mt, lane_ids, lane_keys = {}, 0, [], []',
   'rp = os.path.join(dori, "roles.json")',
   'if os.path.isfile(rp):',
   ' try:',
+  '  roles_mt = int(os.path.getmtime(rp) * 1000)',
   '  rd = json.load(open(rp, encoding="utf-8", errors="replace"))',
   '  if isinstance(rd, dict):',
   '   for rk, rv in rd.items():',
@@ -49,7 +50,7 @@ const DETECT_DORI_PY = [
   '   if ":" in rid: rid = rid.split(":", 1)[1].strip()',
   '   if rid: lane_ids.append(rid)',
   '  except Exception: pass',
-  'sys.stdout.write(json.dumps({"detected": True, "label": label or "Direct Bot", "inbox": in_f, "outbox": out_f, "roles": roles, "laneIds": lane_ids, "laneKeys": lane_keys}))',
+  'sys.stdout.write(json.dumps({"detected": True, "label": label or "Direct Bot", "inbox": in_f, "outbox": out_f, "roles": roles, "rolesMtimeMs": roles_mt, "laneIds": lane_ids, "laneKeys": lane_keys}))',
 ].join('\n');
 
 const SEND_DORI_PY = [

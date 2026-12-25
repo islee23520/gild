@@ -1,19 +1,17 @@
 import 'api_client.dart';
 import 'models.dart';
+import 'sidebar_state.dart';
+
+export 'sidebar_state.dart';
 
 class SyncedDesktopSettings {
-  const SyncedDesktopSettings({this.theme = 'system', this.verbose, this.mainAgentIcon = '', this.sources = const [], this.syncedAt = 0});
+  const SyncedDesktopSettings({this.theme = 'system', this.verbose, this.mainAgentIcon = '', this.sources = const [], this.syncedAt = 0, this.sidebarState = const DesktopSidebarState()});
   final String theme, mainAgentIcon;
   final bool? verbose;
   final List<String> sources;
   final int syncedAt;
-  factory SyncedDesktopSettings.fromJson(Map<String, dynamic> j) => SyncedDesktopSettings(
-        theme: '${j['theme'] ?? 'system'}',
-        verbose: j['verbose'] is bool ? j['verbose'] as bool : null,
-        mainAgentIcon: '${j['mainAgentIcon'] ?? ''}',
-        sources: (j['sources'] is List) ? (j['sources'] as List).map((e) => '$e').where((e) => e.isNotEmpty).toList() : const [],
-        syncedAt: asIntVal(j['syncedAt']),
-      );
+  final DesktopSidebarState sidebarState;
+  factory SyncedDesktopSettings.fromJson(Map<String, dynamic> j) => SyncedDesktopSettings(theme: '${j['theme'] ?? 'system'}', verbose: j['verbose'] is bool ? j['verbose'] as bool : null, mainAgentIcon: '${j['mainAgentIcon'] ?? ''}', sources: (j['sources'] is List) ? (j['sources'] as List).map((e) => '$e').where((e) => e.isNotEmpty).toList() : const [], syncedAt: asIntVal(j['syncedAt']), sidebarState: j['sidebarState'] is Map ? DesktopSidebarState.fromJson(Map<String, dynamic>.from(j['sidebarState'] as Map)) : const DesktopSidebarState());
 }
 
 class RelayHostInfo {
@@ -242,11 +240,7 @@ Future<void> dispatchConfigField(HerdrTransport t, GatewayProfile p, String addr
     t.postJson(p, '/api/config', {'address': address, 'key': key, 'value': value});
 
 Future<void> dispatchLaunchSession(HerdrTransport t, GatewayProfile p, {String? machine, String cwd = '', List<String>? argv}) =>
-    t.postJson(p, '/api/launch', {
-      if (machine != null && machine.isNotEmpty) 'machine': machine,
-      if (cwd.trim().isNotEmpty) 'cwd': cwd.trim(),
-      if (argv != null && argv.isNotEmpty) 'argv': argv,
-    });
+    t.postJson(p, '/api/launch', {if (machine != null && machine.isNotEmpty) 'machine': machine, if (cwd.trim().isNotEmpty) 'cwd': cwd.trim(), if (argv != null && argv.isNotEmpty) 'argv': argv});
 
 TerminalSession? locateSessionByAddress(String? address, DoriInfo? doriInfo, List<TerminalSession> terminals) {
   if (address == null) return null;

@@ -4,6 +4,7 @@ import re
 
 IMG_EXTS = (".png", ".jpg", ".jpeg", ".gif", ".webp", ".bmp", ".svg")
 RASTER_MIMES = {"image/png", "image/jpeg", "image/gif", "image/webp"}
+ART_SETTLED_RE = re.compile(r"Plan mode is off|Plan approved|User approved|Rejected", re.I)
 
 
 def read_tail_lines(p, max_bytes=1048576):
@@ -19,36 +20,26 @@ def read_tail_lines(p, max_bytes=1048576):
 
 
 def parse_steps(raw):
-    items = raw if isinstance(raw, list) else None
     if isinstance(raw, str):
-        try:
-            items = json.loads(raw.strip())
-        except ValueError:
-            return None
-    if not isinstance(items, list):
-        return None
-    out = [{"title": str(x.get("title")).strip()[:160], "status": str(x.get("status") or "pending").strip().lower()}
-           for x in items if isinstance(x, dict) and str(x.get("title") or "").strip()]
-    return out or None
+        try: raw = json.loads(raw.strip())
+        except ValueError: return None
+    if not isinstance(raw, list): return None
+    return [{"title": str(x.get("title")).strip()[:160], "status": str(x.get("status") or "pending").strip().lower()}
+            for x in raw if isinstance(x, dict) and str(x.get("title") or "").strip()] or None
 
 
 def unwrap_user(text):
-    if not isinstance(text, str):
-        return ""
+    if not isinstance(text, str): return ""
     if text.startswith("<USER_REQUEST>"):
         end = text.rfind("</USER_REQUEST>")
-        if end >= 0:
-            return text[len("<USER_REQUEST>"):end].strip("\n").strip()
+        if end >= 0: return text[len("<USER_REQUEST>"):end].strip("\n").strip()
     m = re.search(r"<USER_REQUEST>\s*([\s\S]*?)\s*</USER_REQUEST>", text)
-    if m:
-        return m.group(1).strip()
-    s = re.sub(r"<(?:ADDITIONAL_METADATA|CONTEXT_SUMMARY)>[\s\S]*?</(?:ADDITIONAL_METADATA|CONTEXT_SUMMARY)>", "", text)
-    return s.strip()
+    if m: return m.group(1).strip()
+    return re.sub(r"<(?:ADDITIONAL_METADATA|CONTEXT_SUMMARY)>[\s\S]*?</(?:ADDITIONAL_METADATA|CONTEXT_SUMMARY)>", "", text).strip()
 
 
 def tool_summary(args):
-    if not isinstance(args, dict):
-        return ""
+    if not isinstance(args, dict): return ""
     for k in ("Path", "AbsolutePath", "TargetFile", "CommandLine", "toolSummary", "Query", "Role", "Url"):
         val = args.get(k)
         if isinstance(val, str) and val.strip():
@@ -61,38 +52,28 @@ def extract_media(obj):
     out = []
     for item in (obj.get("media") if isinstance(obj.get("media"), list) else []):
         if isinstance(item, dict):
-            mime = str(item.get("mime_type") or "").lower()
-            uri = str(item.get("uri") or item.get("path") or "").strip()
-            if (mime in RASTER_MIMES or uri.lower().endswith(IMG_EXTS)) and uri:
-                out.append({"uri": uri, "mime": mime})
+            mime, uri = str(item.get("mime_type") or "").lower(), str(item.get("uri") or item.get("path") or "").strip()
+            if (mime in RASTER_MIMES or uri.lower().endswith(IMG_EXTS)) and uri: out.append({"uri": uri, "mime": mime})
     return out
 
 
 def parse_artifact_meta(raw):
     if isinstance(raw, str):
-        try:
-            raw = json.loads(raw)
-        except ValueError:
-            return None
+        try: raw = json.loads(raw)
+        except ValueError: return None
     return raw if isinstance(raw, dict) else None
 
 
 def parse_questions(raw):
     if isinstance(raw, str):
-        try:
-            raw = json.loads(raw)
-        except ValueError:
-            return []
-    if not isinstance(raw, list):
-        return []
+        try: raw = json.loads(raw)
+        except ValueError: return []
+    if not isinstance(raw, list): return []
     out = []
     for item in raw:
-        if not isinstance(item, dict):
-            continue
-        q = str(item.get("question") or "").strip()
-        opts = [str(o).strip() for o in (item.get("options") or []) if str(o).strip()]
-        if q or opts:
-            out.append({"question": q, "options": opts[:8], "multi": bool(item.get("is_multi_select"))})
+        if not isinstance(item, dict): continue
+        q, opts = str(item.get("question") or "").strip(), [str(o).strip() for o in (item.get("options") or []) if str(o).strip()]
+        if q or opts: out.append({"question": q, "options": opts[:8], "multi": bool(item.get("is_multi_select"))})
     return out
 
 
@@ -160,17 +141,23 @@ def reduce_transcript(brain_dir, model_fallback):
             if obj is None:
                 continue
         records.append(obj)
-        if "content" in (obj.get("truncated_fields") or []) and isinstance(si, int):
-            need_full.add(si)
-    full_map = {}
+        if isinstance(si, int):
+            tf = obj.get("truncated_fields") or []
+            if "content" in tf or "tool_calls" in tf:
+                need_full.add(si)
+    full_map, full_tc_map = {}, {}
     if need_full and os.path.isfile(tp_full):
         for raw in read_tail_lines(tp_full, 4194304):
             try:
                 fobj = json.loads(raw.decode("utf-8", "replace"))
             except (ValueError, UnicodeDecodeError):
                 continue
-            if isinstance(fobj, dict) and fobj.get("step_index") in need_full and isinstance(fobj.get("content"), str):
-                full_map[fobj["step_index"]] = fobj["content"]
+            fsi = fobj.get("step_index") if isinstance(fobj, dict) else None
+            if fsi in need_full:
+                if isinstance(fobj.get("content"), str):
+                    full_map[fsi] = fobj["content"]
+                if isinstance(fobj.get("tool_calls"), list):
+                    full_tc_map[fsi] = fobj["tool_calls"]
     turns, todos, subagents, art_paths, cur_asst, pending_art = [], None, [], [], None, None
     pending_ask, awaiting_ask_answer = None, False
 
@@ -208,24 +195,22 @@ def reduce_transcript(brain_dir, model_fallback):
                 pending_art = None
             elif awaiting_ask_answer and is_ask_settlement(raw_c):
                 pending_ask, awaiting_ask_answer = None, False
+            if pending_art and isinstance(raw_c, str) and ART_SETTLED_RE.search(raw_c):
+                pending_art = None
         elif t == "PLANNER_RESPONSE":
             pending_ask = None
             content = full_map.get(si) if (isinstance(si, int) and si in full_map) else obj.get("content")
             if isinstance(content, str) and content.strip() and cur_asst is not None and cur_asst["text"]:
                 flush()
             if cur_asst is None:
-                cur_asst = {"role": "agent", "text": "", "model": str(obj.get("model") or model_fallback), "at": str(obj.get("created_at") or ""), "work": [], "media": []}
-            for tc in (obj.get("tool_calls") or []):
-                if not isinstance(tc, dict):
-                    continue
-                nm = str(tc.get("name") or "")
-                args = tc.get("args") if isinstance(tc.get("args"), dict) else {}
-                if nm:
-                    cur_asst["work"].append({"name": nm, "summary": tool_summary(args), "status": "done"})
-                if nm == "update_steps":
-                    todos = parse_steps(args.get("steps")) or todos
-                elif nm == "exit_plan_mode":
-                    pending_art = None
+                cur_asst = {"role": "agent", "text": "", "model": str(obj.get("model") or model_fallback), "at": str(obj.get("created_at") or ""), "work": [], "media": [], "artifacts": []}
+            tcs = full_tc_map.get(si) if (isinstance(si, int) and si in full_tc_map) else (obj.get("tool_calls") or [])
+            for tc in tcs:
+                if not isinstance(tc, dict): continue
+                nm, args = str(tc.get("name") or ""), (tc.get("args") if isinstance(tc.get("args"), dict) else {})
+                if nm: cur_asst["work"].append({"name": nm, "summary": tool_summary(args), "status": "done"})
+                if nm == "update_steps": todos = parse_steps(args.get("steps")) or todos
+                elif nm == "exit_plan_mode": pending_art = None
                 elif nm == "ask_question":
                     qs = parse_questions(args.get("questions"))
                     if qs:
@@ -240,15 +225,24 @@ def reduce_transcript(brain_dir, model_fallback):
                         subagents.append({"kind": "native-history", "name": role or tn, "role": tn, "model": str(args.get("Model") or "").strip('"'), "status": "delegated", "detail": ""})
                 elif nm in ("write_file", "edit_file") and args.get("ArtifactMetadata"):
                     ap = str(args.get("Path") or "").strip('"')
-                    if ap:
-                        art_paths.append(ap)
+                    if ap: art_paths.append(ap)
                     meta = parse_artifact_meta(args.get("ArtifactMetadata"))
-                    if meta and meta.get("RequestFeedback") is True and ap:
-                        pending_art = {
-                            "path": ap,
-                            "name": os.path.basename(ap),
-                            "summary": str(meta.get("Summary") or "").strip()[:240],
-                        }
+                    req_fb = bool(meta and (meta.get("RequestFeedback") is True or meta.get("request_feedback") is True or str(meta.get("RequestFeedback") or "").lower() == "true"))
+                    art_entry = {"path": ap, "name": os.path.basename(ap), "summary": str((meta or {}).get("Summary") or "").strip()[:240], "requestFeedback": req_fb}
+                    if ap and not any(x.get("path") == ap for x in cur_asst["artifacts"]): cur_asst["artifacts"].append(art_entry)
+                    if req_fb and ap: pending_art = {"path": ap, "name": art_entry["name"], "summary": art_entry["summary"]}
+                elif nm == "notify_user":
+                    paths = args.get("PathsToReview") if isinstance(args.get("PathsToReview"), list) else []
+                    blocked_u = args.get("BlockedOnUser") is True or str(args.get("BlockedOnUser") or "").lower() == "true"
+                    for raw_p in paths[:4]:
+                        ap = str(raw_p or "").strip('"')
+                        if not ap: continue
+                        art_paths.append(ap)
+                        if not any(x.get("path") == ap for x in cur_asst["artifacts"]):
+                            cur_asst["artifacts"].append({"path": ap, "name": os.path.basename(ap), "summary": str(args.get("Message") or "").strip()[:240], "requestFeedback": blocked_u})
+                    if blocked_u and paths and str(paths[0] or "").strip('"'):
+                        ap0 = str(paths[0] or "").strip('"')
+                        pending_art = {"path": ap0, "name": os.path.basename(ap0), "summary": str(args.get("Message") or "").strip()[:240]}
             if isinstance(content, str) and content.strip():
                 cur_asst["text"] = f"{cur_asst['text']}\n\n{content.strip()}".strip() if cur_asst["text"] else content.strip()
                 cur_asst["model"] = str(obj.get("model") or cur_asst["model"])

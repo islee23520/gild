@@ -142,3 +142,79 @@ test('extractTurnAttachments follows HCL-DIRECT-ARTIFACT contract: inline image/
   assert.equal(doc.name, 'report.md');
   assert.equal(doc.originSender, 'bot');
 });
+
+test('HCL-HIDE-DORI address-reuse guard preserves newer user session and /api/sidebar/archive + /api/artifact/review work end-to-end', async () => {
+  const doriInfo = {
+    detected: true,
+    machine: null,
+    roles: { lead: 't9p' },
+    rolesMtimeMs: 100000,
+    laneIds: [],
+    laneKeys: ['bg-audit'],
+  };
+  const raw = [
+    { address: 't9p', machine: null, name: 'antigravity', cwd: '/work/user-proj', where: 'user-proj / Antigravity', createdMs: 250000, provider: 'agy', status: 'idle', isAgent: true },
+    { address: 't10', machine: null, name: 'bg-audit', cwd: '/work/user-proj', where: 'user-proj / bg-audit', createdMs: 100050, provider: 'agy', status: 'idle', isAgent: true },
+    { address: 't11', machine: null, name: 'dori', cwd: '/srv/dori', where: '', createdMs: 100050, provider: 'omo', status: 'working', isAgent: true },
+  ];
+  const folded = foldTerminalsAndWorkspaces(raw, { doriInfo });
+  const byAddr = new Map(folded.map((t) => [t.address, t]));
+  assert.equal(byAddr.get('t9p').isDoriInternal, false, 'reused address created well after roles.json is preserved');
+  assert.equal(byAddr.get('t10').isDoriInternal, false, 'user space session matching laneKey name is preserved');
+  assert.equal(byAddr.get('t11').isDoriInternal, true, 'headless dori role session stays hidden');
+
+  const tmp = await fs.mkdtemp(path.join(os.tmpdir(), 'hcm-v020-'));
+  const pushed = [];
+  const sent = [];
+  const keys = [];
+  let screen = 'Review plan.md\n1. Approve\n2. Reject\nEnter to confirm';
+  const bridge = {
+    listMachines: async () => [{ name: null, label: 'local', status: 'ready' }],
+    listTerminals: async () => [{ address: 't1', machine: null, name: 'agy', cwd: '/work/proj', where: 'proj / agy', provider: 'agy', status: 'blocked', isAgent: true }],
+    getDori: async () => null,
+    collectDesktopSnapshots: async () => [{
+      host: 'local', present: true, sidebarMtime: 5000,
+      sidebarState: { viewMode: 'projects', archived: [{ key: 'item:old-1', kind: 'item', id: 'old-1', label: 'old' }] },
+    }],
+    pushPrefsToDesktop: async (_m, patch) => { pushed.push(patch); },
+    readScreen: async () => screen,
+    sendKeys: async (addr, k) => { keys.push({ addr, k }); return { code: 0, stdout: '', stderr: '' }; },
+    sendText: async (addr, text) => { sent.push({ addr, text }); return { code: 0, stdout: '', stderr: '' }; },
+  };
+  const server = http.createServer(createRouter({ bridge, dataDir: tmp }));
+  await new Promise((r) => server.listen(0, '127.0.0.1', r));
+  const { port } = server.address();
+  try {
+    const st = await (await fetch(`http://127.0.0.1:${port}/api/state`)).json();
+    assert.equal(st.sidebarState.viewMode, 'projects');
+    assert.equal(st.sidebarState.archived.length, 1);
+
+    const arch = await (await fetch(`http://127.0.0.1:${port}/api/sidebar/archive`, {
+      method: 'POST', headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ action: 'toggle', entry: { key: 'item:t1', kind: 'item', id: 't1', label: 'proj' } }),
+    })).json();
+    assert.equal(arch.ok, true);
+    assert.equal(arch.sidebarState.archived.some((e) => e.key === 'item:t1'), true);
+    assert.equal(pushed.some((p) => p.sidebarState), true);
+
+    const appMenu = await (await fetch(`http://127.0.0.1:${port}/api/artifact/review`, {
+      method: 'POST', headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ address: 't1', action: 'approve', artifactName: 'plan.md' }),
+    })).json();
+    assert.equal(appMenu.ok, true);
+    assert.equal(appMenu.via, 'tui-menu');
+    assert.deepEqual(keys[0], { addr: 't1', k: ['1', 'enter'] });
+
+    screen = 'idle prompt >';
+    const rev = await (await fetch(`http://127.0.0.1:${port}/api/artifact/review`, {
+      method: 'POST', headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ address: 't1', action: 'comment', artifactName: 'plan.md', comment: 'Add rollback step' }),
+    })).json();
+    assert.equal(rev.ok, true);
+    assert.equal(rev.via, 'chat');
+    assert.match(sent[0].text, /Review feedback on plan\.md: Add rollback step/);
+  } finally {
+    server.close();
+    await fs.rm(tmp, { recursive: true, force: true });
+  }
+});

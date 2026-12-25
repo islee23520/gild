@@ -38,6 +38,7 @@ class HerdrAppController extends ChangeNotifier {
   List<MachineInfo> machines = const [];
   List<TerminalSession> terminals = const [];
   List<String> syncSources = const [];
+  DesktopSidebarState sidebarState = const DesktopSidebarState();
   List<RelayHostInfo> relayHosts = const [];
   String accountLogin = '';
   bool multiTenant = false, hostConnected = true;
@@ -87,43 +88,27 @@ class HerdrAppController extends ChangeNotifier {
     }
     if (saved == null || !saved.hasSavedMainAgentIcon) unawaited(_appIconChannel.getCurrentIcon().then((nat) { if (nat != null && !_disposed && _iconSyncSeq == 0 && nat != mainAgentIcon) { mainAgentIcon = nat; channels.onMainAgentIcon(); _emit(); } }));
     if (alertsEnabled && !demoMode) _alertChannel.requestPermission().ignore();
-    await refreshAll();
-    _pollingEnabled = enablePolling;
+    await refreshAll(); _pollingEnabled = enablePolling;
     if (enablePolling && _appActive) _startLoops();
   }
 
   void _startLoops() { _pollTimer?.cancel(); _pollTimer = Timer.periodic(const Duration(seconds: 3), (_) => refreshActiveChat()); _restartSse(); }
-
-  void setAppActive(bool active) {
-    if (_appActive == active || _disposed) return;
-    _appActive = active;
-    if (!active) { _pollTimer?.cancel(); _pollTimer = null; _sseSub?.cancel(); _sseSub = null; }
-    else if (_pollingEnabled) { _startLoops(); refreshAll(); }
-  }
-
-  void _restartSse() {
-    _sseSub?.cancel();
-    if (!demoMode && _appActive && _pollingEnabled) _sseSub = _transport.subscribeEvents(activeProfile).listen((evt) { if (evt['type'] == 'state') refreshStateOnly(); });
-  }
+  void setAppActive(bool active) { if (_appActive == active || _disposed) return; _appActive = active; if (!active) { _pollTimer?.cancel(); _pollTimer = null; _sseSub?.cancel(); _sseSub = null; } else if (_pollingEnabled) { _startLoops(); refreshAll(); } }
+  void _restartSse() { _sseSub?.cancel(); if (!demoMode && _appActive && _pollingEnabled) _sseSub = _transport.subscribeEvents(activeProfile).listen((evt) { if (evt['type'] == 'state') refreshStateOnly(); }); }
 
   Future<bool> connectGateway(GatewayProfile profile, {bool useDemo = false}) async {
     connecting = true; connectionError = null; _emit();
     try {
-      if (!useDemo) {
-        final authErr = await verifyGatewayAccess(_liveTransport, profile);
-        if (authErr != null) { connectionError = authErr; return false; }
-      }
+      if (!useDemo) { final authErr = await verifyGatewayAccess(_liveTransport, profile); if (authErr != null) { connectionError = authErr; return false; } }
       demoMode = useDemo; activeProfile = profile;
       final idx = profiles.indexWhere((p) => p.cleanBaseUrl == profile.cleanBaseUrl);
       profiles = idx >= 0 ? ([...profiles]..[idx] = profile) : [profile, ...profiles];
-      await _save(); _restartSse(); await refreshAll();
-      return true;
+      await _save(); _restartSse(); await refreshAll(); return true;
     } catch (err) { connectionError = '$err'; return false; }
     finally { connecting = false; channels.bumpAll(); _emit(); }
   }
 
   Future<void> refreshAll() async { await refreshStateOnly(); await refreshActiveChat(); await refreshSidePanels(); }
-
   Future<void> syncDesktopSettingsNow() => refreshStateOnly(forceSync: true);
 
   void _applySyncedDesktop(SyncedDesktopSettings? syn) {
@@ -136,7 +121,7 @@ class HerdrAppController extends ChangeNotifier {
     if (syn.verbose != null && syn.verbose != verbose) { verbose = syn.verbose!; channels.onViewMode(); }
     final ni = syn.mainAgentIcon.isNotEmpty ? normalizeMainAgentIconId(syn.mainAgentIcon) : mainAgentIcon;
     if (ni != mainAgentIcon) { mainAgentIcon = ni; channels.onMainAgentIcon(); }
-    _save().ignore();
+    sidebarState = syn.sidebarState; _save().ignore();
   }
 
   Future<void> refreshStateOnly({bool forceSync = false}) async {
@@ -190,49 +175,21 @@ class HerdrAppController extends ChangeNotifier {
     } catch (_) {}
   }
 
-  Future<void> setGitGraphFilter({bool? allBranches, bool? showRemotes}) async {
-    if (allBranches != null) gitAllBranches = allBranches;
-    if (showRemotes != null) gitShowRemotes = showRemotes;
-    channels.bump(channels.inspector); await refreshSidePanels();
-  }
-
+  Future<void> setGitGraphFilter({bool? allBranches, bool? showRemotes}) async { if (allBranches != null) gitAllBranches = allBranches; if (showRemotes != null) gitShowRemotes = showRemotes; channels.bump(channels.inspector); await refreshSidePanels(); }
   Future<void> inspectGitCommit(String sha) async {
     if (sha.isEmpty || sha == '*' || selectedCommitSha == sha) { selectedCommitSha = ''; selectedCommitDetail = null; channels.bump(channels.inspector); return; }
-    final addr = activeSession?.address;
-    if (addr == null) return;
+    final addr = activeSession?.address; if (addr == null) return;
     selectedCommitSha = sha; loadingCommit = true; channels.bump(channels.inspector);
     try { final detail = await fetchGitCommitDetail(_transport, activeProfile, address: addr, sha: sha); if (!_disposed && activeAddress == addr && selectedCommitSha == sha) selectedCommitDetail = detail; }
     catch (err) { if (!_disposed && activeAddress == addr && selectedCommitSha == sha) selectedCommitDetail = {'hash': sha, 'error': '$err'}; }
     finally { loadingCommit = false; channels.bump(channels.inspector); }
   }
-
-  Future<void> invalidateDagRun(String runKey, {String target = 'failed'}) async {
-    final addr = activeSession?.address;
-    if (addr == null || runKey.isEmpty) return;
-    await dispatchDagInvalidate(_transport, activeProfile, address: addr, runKey: runKey, target: target); await refreshSidePanels();
-  }
-
-  Future<void> selectSession(String address, {ChatViewMode? forceMode}) async {
-    activeAddress = address; selectedCommitSha = ''; selectedCommitDetail = null;
-    if (forceMode != null) _viewOverrides[address] = forceMode;
-    channels.bumpAll(); _emit(); await Future.wait([refreshActiveChat(force: true), refreshSidePanels()]);
-  }
-
+  Future<void> invalidateDagRun(String runKey, {String target = 'failed'}) async { final addr = activeSession?.address; if (addr == null || runKey.isEmpty) return; await dispatchDagInvalidate(_transport, activeProfile, address: addr, runKey: runKey, target: target); await refreshSidePanels(); }
+  Future<void> selectSession(String address, {ChatViewMode? forceMode}) async { activeAddress = address; selectedCommitSha = ''; selectedCommitDetail = null; if (forceMode != null) _viewOverrides[address] = forceMode; channels.bumpAll(); _emit(); await Future.wait([refreshActiveChat(force: true), refreshSidePanels()]); }
   void setViewMode(ChatViewMode mode) { if (activeAddress != null) { _viewOverrides[activeAddress!] = mode; channels.onViewMode(); } }
   void setInspectorTab(InspectorTab tab) { if (inspectorTab != tab) { inspectorTab = tab; channels.bump(channels.inspector); } }
-
-  Future<void> stepRootAgent(int delta) async {
-    final list = navigableRootAgents;
-    if (list.isEmpty) return;
-    final curIdx = list.indexWhere((t) => t.address == activeAddress);
-    await selectSession(list[curIdx < 0 ? 0 : (curIdx + delta + list.length) % list.length].address);
-  }
-
-  void updateDraft(String text) {
-    if (activeAddress == null) return;
-    _drafts[activeAddress!] = text; _draftSaveTimer?.cancel();
-    _draftSaveTimer = Timer(const Duration(milliseconds: 400), () { if (!_disposed) _save(); }); channels.bump(channels.composer);
-  }
+  Future<void> stepRootAgent(int delta) async { final list = navigableRootAgents; if (list.isEmpty) return; final curIdx = list.indexWhere((t) => t.address == activeAddress); await selectSession(list[curIdx < 0 ? 0 : (curIdx + delta + list.length) % list.length].address); }
+  void updateDraft(String text) { if (activeAddress == null) return; _drafts[activeAddress!] = text; _draftSaveTimer?.cancel(); _draftSaveTimer = Timer(const Duration(milliseconds: 400), () { if (!_disposed) _save(); }); channels.bump(channels.composer); }
   void quoteIntoComposer(String snippet) => updateDraft(currentDraft.trim().isEmpty ? '$snippet ' : '${currentDraft.trim()}\n$snippet ');
 
   Future<bool> sendMessage([String? explicitText]) async {
@@ -252,6 +209,23 @@ class HerdrAppController extends ChangeNotifier {
 
   Future<String> readArtifactPreview(String path, {String? machine}) => fetchArtifactContent(_transport, activeProfile, path: path, machine: machine ?? activeSession?.machine);
   Future<void> setSessionTitle(String address, String title) async { if (address.isEmpty || address.startsWith('dori://')) return; await _transport.postJson(activeProfile, '/api/session/title', {'address': address, 'title': title.trim()}); await refreshStateOnly(forceSync: true); }
+
+  Future<void> _syncSidebar(DesktopSidebarState next, Map<String, dynamic> body) async {
+    sidebarState = next; channels.onState(); _emit();
+    if (demoMode) return;
+    final synced = await dispatchSidebarArchive(_transport, activeProfile, body).catchError((_) => null);
+    if (synced != null && !_disposed) { sidebarState = synced; channels.onState(); _emit(); }
+  }
+  Future<void> setSidebarViewMode(String mode) => _syncSidebar(DesktopSidebarState(viewMode: mode == 'machines' ? 'machines' : 'projects', archived: sidebarState.archived), {'action': 'setViewMode', 'viewMode': mode == 'machines' ? 'machines' : 'projects'});
+  Future<void> toggleArchiveSession(TerminalSession s) => _syncSidebar(applyLocalToggleArchive(sidebarState, s), {'action': 'toggle', 'entry': SidebarArchiveEntry(key: archiveKeyForSession(s), kind: 'item', id: s.address, label: s.workspace.isNotEmpty ? s.workspace : s.effectiveName, folder: s.cwd).toJson()});
+  Future<void> unarchiveSidebarKey(String key) => _syncSidebar(DesktopSidebarState(viewMode: sidebarState.viewMode, archived: sidebarState.archived.where((e) => e.key != key).toList()), {'action': 'unarchive', 'key': key});
+  Future<void> archiveCompletedSessions(List<TerminalSession> list) => _syncSidebar(applyLocalArchiveCompleted(sidebarState, list), {'action': 'archiveCompleted', 'entries': [for (final s in list.where((x) => x.status == 'idle' || x.status == 'done' || x.status == null)) {'key': archiveKeyForSession(s), 'kind': 'item', 'id': s.address, 'label': s.workspace.isNotEmpty ? s.workspace : s.effectiveName, 'folder': s.cwd, 'status': 'done'}]});
+  Future<bool> submitArtifactReview({required String action, required String artifactName, required String artifactPath, String comment = ''}) async {
+    final addr = activeAddress;
+    if (addr == null || addr.startsWith('dori://')) return false;
+    final res = await dispatchArtifactReview(_transport, activeProfile, address: addr, action: action, artifactName: artifactName, artifactPath: artifactPath, comment: comment);
+    await refreshActiveChat(force: true); return res['ok'] == true;
+  }
 
   Future<void> loadArtifact(String title, String path) async {
     selectedArtifactTitle = title; selectedArtifactPath = path; selectedArtifactContent = '불러오는 중...'; inspectorTab = InspectorTab.artifacts; channels.bump(channels.inspector);

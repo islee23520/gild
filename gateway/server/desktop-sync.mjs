@@ -17,12 +17,14 @@ const READ_DESKTOP_SETTINGS_PY = [
   'prefs, prefs_mt = read_j(os.path.join(d, "prefs.json"))',
   'pins, pins_mt = read_j(os.path.join(d, "pinned.json"))',
   'personas, pers_mt = read_j(os.path.join(d, "personas.json"))',
+  'sb_st, sb_mt = read_j(os.path.join(d, "sidebar-state.json"))',
   'def_ag, def_mt = read_j(os.path.join(d, "default-agent.json"))',
   'sett, sett_mt = read_j(os.path.join(root, "settings.json"))',
   'ap = sett.get("appearance") if isinstance(sett, dict) else None',
   'out = {"present": True, "prefs": prefs if isinstance(prefs, dict) else {}, "prefsMtime": prefs_mt,',
   ' "pins": pins if isinstance(pins, list) else [], "pinsMtime": pins_mt,',
   ' "personas": personas if isinstance(personas, dict) else {}, "personasMtime": pers_mt,',
+  ' "sidebarState": sb_st if isinstance(sb_st, dict) else None, "sidebarMtime": sb_mt,',
   ' "defaultAgent": def_ag if isinstance(def_ag, dict) else None, "defaultAgentMtime": def_mt,',
   ' "appearance": ap if ap in ("dark", "light") else None, "settingsMtime": sett_mt}',
   'sys.stdout.write(json.dumps(out, ensure_ascii=False))',
@@ -52,6 +54,8 @@ const WRITE_DESKTOP_SETTINGS_PY = [
   ' with open(sp, "w", encoding="utf-8") as f: json.dump(cur, f, ensure_ascii=False, indent=2); f.write("\\n")',
   'if isinstance(patch.get("pins"), list):',
   ' with open(os.path.join(d, "pinned.json"), "w", encoding="utf-8") as f: json.dump(patch["pins"][:30], f, ensure_ascii=False, indent=2); f.write("\\n")',
+  'if isinstance(patch.get("sidebarState"), dict):',
+  ' with open(os.path.join(d, "sidebar-state.json"), "w", encoding="utf-8") as f: json.dump(patch["sidebarState"], f, ensure_ascii=False, indent=2); f.write("\\n")',
   'if isinstance(patch.get("personaTitle"), dict):',
   ' pt = patch["personaTitle"]; addr = str(pt.get("address") or "").strip()',
   ' if addr:',
@@ -63,6 +67,8 @@ const WRITE_DESKTOP_SETTINGS_PY = [
   '  with open(pf, "w", encoding="utf-8") as f: json.dump(cur, f, ensure_ascii=False, indent=2); f.write("\\n")',
   'sys.stdout.write("ok")',
 ].join('\n');
+
+import { normalizeSidebarState } from './artifact-review.mjs';
 
 const PERSONA_NAMES = [
   'Nova', 'Sora', 'Kairo', 'Mina', 'Theo', 'Lina', 'Vega', 'Riku',
@@ -116,11 +122,13 @@ export const mergeDesktopSnapshots = (snapshots, localPrefs = {}) => {
     mainAgentIcon: localPrefs.mainAgentIcon || 'default',
     pins: Array.isArray(localPrefs.pins) ? [...localPrefs.pins] : [],
     personas: localPrefs.personas && typeof localPrefs.personas === 'object' ? { ...localPrefs.personas } : {},
+    sidebarState: normalizeSidebarState(localPrefs.sidebarState),
     sources: [],
     syncedAt: Number(localPrefs.updatedAt || 0),
   };
   let bestPrefsMt = Number(localPrefs.updatedAt || 0);
   let bestThemeMt = Number(localPrefs.updatedAt || 0);
+  let bestSidebarMt = Number(localPrefs.sidebarUpdatedAt || localPrefs.updatedAt || 0);
   let bestDefMt = 0;
   const pinMap = new Map();
   for (const p of out.pins) if (p?.key) pinMap.set(p.key, p);
@@ -157,7 +165,12 @@ export const mergeDesktopSnapshots = (snapshots, localPrefs = {}) => {
       const prev = out.personas[addr];
       if (!prev || Number(entry.updatedAt || 0) >= Number(prev.updatedAt || 0)) out.personas[addr] = entry;
     }
-    out.syncedAt = Math.max(out.syncedAt, pMt, sMt, Number(snap.pinsMtime || 0), Number(snap.personasMtime || 0), dMt);
+    const sbMt = Number(snap.sidebarMtime || 0);
+    if (snap.sidebarState && sbMt > bestSidebarMt) {
+      bestSidebarMt = sbMt;
+      out.sidebarState = normalizeSidebarState(snap.sidebarState);
+    }
+    out.syncedAt = Math.max(out.syncedAt, pMt, sMt, sbMt, Number(snap.pinsMtime || 0), Number(snap.personasMtime || 0), dMt);
   }
   out.pins = [...pinMap.values()].slice(0, 30);
   return out;
@@ -208,6 +221,7 @@ export const createDesktopSync = (runPy) => {
     if (patch.viewMode === 'chat' || patch.viewMode === 'terminal') syncPatch.viewMode = patch.viewMode;
     if (['system', 'dark', 'light'].includes(patch.theme)) syncPatch.theme = patch.theme;
     if (Array.isArray(patch.pins)) syncPatch.pins = patch.pins;
+    if (patch.sidebarState && typeof patch.sidebarState === 'object') syncPatch.sidebarState = normalizeSidebarState(patch.sidebarState);
     if (patch.personaTitle && typeof patch.personaTitle === 'object') syncPatch.personaTitle = patch.personaTitle;
     if (Object.keys(syncPatch).length === 0) return;
     const payload = JSON.stringify(syncPatch);

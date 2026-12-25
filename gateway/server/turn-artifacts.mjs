@@ -63,6 +63,8 @@ export const extractTurnAttachments = (turn, defaultMachine = null) => {
       ...(meta.originChannel ? { originChannel: meta.originChannel } : {}),
       ...(meta.originMsgId ? { originMsgId: meta.originMsgId } : {}),
       ...(meta.at ? { at: meta.at } : {}),
+      ...(meta.requestFeedback === true ? { requestFeedback: true } : {}),
+      ...(meta.summary ? { summary: String(meta.summary).slice(0, 240) } : {}),
     });
   };
 

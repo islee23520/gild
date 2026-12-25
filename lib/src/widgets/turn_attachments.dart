@@ -2,7 +2,7 @@ import 'package:flutter/material.dart';
 import '../app_controller.dart';
 import '../models.dart';
 import '../theme.dart';
-import 'markdown_view.dart';
+import 'artifact_preview_sheet.dart';
 
 /// Inline image thumbnails and file/doc artifact chips rendered directly on both
 /// Direct Bot and regular agent chat turns with Bearer auth and offline fallbacks.
@@ -120,24 +120,47 @@ class TurnAttachmentsStrip extends StatelessWidget {
     final title = '${doc['name'] ?? doc['title'] ?? path.split('/').last}';
     final machine = doc['machine'] == null ? controller.activeSession?.machine : '${doc['machine']}';
     final isDoc = '${doc['kind'] ?? ''}' == 'doc' || path.endsWith('.md');
+    final reqFb = doc['requestFeedback'] == true && controller.activeSession != null && !controller.activeSession!.isDori;
     return InkWell(
       key: ValueKey('turn-artifact-$path'),
-      onTap: () => _openArtifactPreview(context, p, title, path, machine),
+      onTap: () => showArtifactPreviewSheet(context, controller, p, title, path, machine, requestFeedback: reqFb),
       borderRadius: BorderRadius.circular(7),
       child: Container(
-        constraints: const BoxConstraints(maxWidth: 240),
+        constraints: const BoxConstraints(maxWidth: 280),
         padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 6),
-        decoration: BoxDecoration(color: p.chrome, borderRadius: BorderRadius.circular(7), border: Border.all(color: p.border)),
+        decoration: BoxDecoration(
+          color: reqFb ? p.accent.withValues(alpha: 0.12) : p.chrome,
+          borderRadius: BorderRadius.circular(7),
+          border: Border.all(color: reqFb ? p.accent : p.border),
+        ),
         child: Row(
           mainAxisSize: MainAxisSize.min,
           children: [
-            Icon(isDoc ? Icons.description_outlined : Icons.insert_drive_file_outlined, size: 14, color: p.muted),
+            Icon(isDoc ? Icons.description_outlined : Icons.insert_drive_file_outlined, size: 14, color: reqFb ? p.accent : p.muted),
             const SizedBox(width: 5),
             Flexible(child: Text(title, maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(color: p.fg, fontSize: 11.5, fontWeight: FontWeight.w600))),
+            if (reqFb) ...[
+              const SizedBox(width: 6),
+              InkWell(
+                onTap: () => _runQuickApprove(context, title, path),
+                borderRadius: BorderRadius.circular(5),
+                child: Container(
+                  padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                  decoration: BoxDecoration(color: p.accent, borderRadius: BorderRadius.circular(5)),
+                  child: const Text('승인', style: TextStyle(color: Colors.white, fontSize: 10, fontWeight: FontWeight.w700)),
+                ),
+              ),
+            ],
           ],
         ),
       ),
     );
+  }
+
+  Future<void> _runQuickApprove(BuildContext context, String title, String path) async {
+    final ok = await controller.submitArtifactReview(action: 'approve', artifactName: title, artifactPath: path).catchError((_) => false);
+    if (!context.mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(ok ? '아티팩트 승인 전송됨: $title' : '승인 전송 실패')));
   }
 
   void _openImagePreview(BuildContext context, HerdrPalette p, String url, String label) {
@@ -167,42 +190,6 @@ class TurnAttachmentsStrip extends StatelessWidget {
               ),
             ),
           ],
-        ),
-      ),
-    );
-  }
-
-  void _openArtifactPreview(BuildContext context, HerdrPalette p, String title, String path, String? machine) {
-    showModalBottomSheet<void>(
-      context: context,
-      isScrollControlled: true,
-      backgroundColor: p.chrome,
-      shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(14))),
-      builder: (ctx) => FractionallySizedBox(
-        heightFactor: 0.78,
-        child: FutureBuilder<String>(
-          future: controller.readArtifactPreview(path, machine: machine),
-          builder: (_, snap) => Column(
-            children: [
-              Padding(
-                padding: const EdgeInsets.fromLTRB(14, 10, 8, 8),
-                child: Row(children: [
-                  Icon(Icons.description_outlined, size: 16, color: p.muted),
-                  const SizedBox(width: 6),
-                  Expanded(child: Text(title, maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(color: p.fg, fontSize: 13.5, fontWeight: FontWeight.w700))),
-                  IconButton(onPressed: () => Navigator.of(ctx).pop(), icon: Icon(Icons.close_rounded, color: p.muted, size: 18)),
-                ]),
-              ),
-              Divider(height: 1, color: p.border),
-              Expanded(
-                child: snap.connectionState == ConnectionState.waiting
-                    ? const Center(child: CircularProgressIndicator(strokeWidth: 2))
-                    : snap.hasError
-                        ? Padding(padding: const EdgeInsets.all(16), child: Text('아티팩트를 불러오지 못했습니다 (오프라인 또는 권한 확인 필요): ${snap.error}', style: TextStyle(color: p.red, fontSize: 12.5)))
-                        : SingleChildScrollView(padding: const EdgeInsets.all(14), child: MarkdownBlockView(text: snap.data ?? '')),
-              ),
-            ],
-          ),
         ),
       ),
     );

@@ -1,5 +1,6 @@
 import fs from 'node:fs/promises';
 import path from 'node:path';
+import { handleArtifactReview, handleSidebarArchive } from './artifact-review.mjs';
 import { CORS_HEADERS, extractBearer, handleAuthAndSetupRoutes, readBodyJson, sendJson } from './auth-routes.mjs';
 import { mergeDesktopSnapshots } from './desktop-sync.mjs';
 import { createGithubAuth } from './github-auth.mjs';
@@ -79,7 +80,7 @@ export const createRouter = ({ bridge, dataDir, authToken = '', githubAuth = nul
       const ghEnabled = await ghAuth.isConfigured();
       const user = await resolveAuthUser(req, url);
       return sendJson(res, 200, {
-        ok: true, version: '0.0.3',
+        ok: true, version: '0.2.0',
         authRequired: Boolean(authToken) || ghEnabled,
         authorized: Boolean(user),
         githubAuthEnabled: ghEnabled,
@@ -122,8 +123,9 @@ export const createRouter = ({ bridge, dataDir, authToken = '', githubAuth = nul
         const doriOut = dori ? { ...dori, hcCount: doriHcSessions.length } : null;
         const login = authUser.login && authUser.login !== '__local__' ? authUser.login : '';
         return sendJson(res, 200, {
-          version: '0.0.3', machines, terminals, agents, rootAgents, blocked,
+          version: '0.2.0', machines, terminals, agents, rootAgents, blocked,
           dori: doriOut, doriHcSessions, prefs: syncedSettings, syncedSettings,
+          sidebarState: syncedSettings.sidebarState,
           accountLogin: login, multiTenant, hostConnected: true, hosts: login && relayHub ? relayHub.listHosts(login) : [], ts: Date.now(),
         });
       }
@@ -179,49 +181,45 @@ export const createRouter = ({ bridge, dataDir, authToken = '', githubAuth = nul
       if (p === '/api/slash' && req.method === 'GET') return sendJson(res, 200, { commands: await bridge.probeSlash(await resolveTerminal(String(url.searchParams.get('address') || '').trim())) });
 
       if (p === '/api/config') {
-        if (req.method === 'GET') {
-          const address = String(url.searchParams.get('address') || '').trim();
-          return sendJson(res, 200, await bridge.readConfig(await resolveTerminal(address)));
-        }
+        if (req.method === 'GET') return sendJson(res, 200, await bridge.readConfig(await resolveTerminal(String(url.searchParams.get('address') || '').trim())));
         if (req.method === 'POST') {
-          const body = await readBodyJson(req);
-          if (!body.address || !body.key) return sendJson(res, 400, { error: 'address and key required' });
-          const out = await bridge.writeConfig(await resolveTerminal(String(body.address)), body.key, body.value, body.scope || 'user');
+          const b = await readBodyJson(req);
+          if (!b.address || !b.key) return sendJson(res, 400, { error: 'address and key required' });
+          const out = await bridge.writeConfig(await resolveTerminal(String(b.address)), b.key, b.value, b.scope || 'user');
           return sendJson(res, out?.ok === false ? 502 : 200, out);
         }
       }
-
       if (p === '/api/send' && req.method === 'POST') {
-        const body = await readBodyJson(req);
-        if (!body.address || typeof body.text !== 'string') return sendJson(res, 400, { error: 'address and text required' });
-        const addr = String(body.address);
-        if (addr.startsWith('dori://')) {
-          const dori = await bridge.getDori(await bridge.listMachines());
-          const out = await bridge.sendDori(dori, body.text, body.replyTarget || null);
-          return sendJson(res, out.ok ? 200 : 502, out);
-        }
-        const force = body.force === undefined ? true : Boolean(body.force);
-        const out = await bridge.sendText(addr, body.text, force);
+        const b = await readBodyJson(req), addr = String(b.address || '');
+        if (!addr || typeof b.text !== 'string') return sendJson(res, 400, { error: 'address and text required' });
+        if (addr.startsWith('dori://')) { const out = await bridge.sendDori(await bridge.getDori(await bridge.listMachines()), b.text, b.replyTarget || null); return sendJson(res, out.ok ? 200 : 502, out); }
+        const out = await bridge.sendText(addr, b.text, b.force === undefined ? true : Boolean(b.force));
         return sendJson(res, out.code === 0 ? 200 : 502, { ok: out.code === 0, stdout: out.stdout, stderr: out.stderr });
       }
-
       if (p === '/api/keys' && req.method === 'POST') {
-        const body = await readBodyJson(req);
-        if (!body.address || !Array.isArray(body.keys) || body.keys.length === 0) return sendJson(res, 400, { error: 'address and keys required' });
-        const out = await bridge.sendKeys(String(body.address), body.keys.map(String));
+        const b = await readBodyJson(req);
+        if (!b.address || !Array.isArray(b.keys) || !b.keys.length) return sendJson(res, 400, { error: 'address and keys required' });
+        const out = await bridge.sendKeys(String(b.address), b.keys.map(String));
         return sendJson(res, out.code === 0 ? 200 : 502, { ok: out.code === 0, stdout: out.stdout, stderr: out.stderr });
       }
-
       if (p === '/api/upload' && req.method === 'POST') {
-        const body = await readBodyJson(req);
-        if (!body.address || !body.name || !body.dataBase64) return sendJson(res, 400, { error: 'address, name, dataBase64 required' });
-        const out = await bridge.putFile(String(body.address), String(body.name), String(body.dataBase64));
+        const b = await readBodyJson(req);
+        if (!b.address || !b.name || !b.dataBase64) return sendJson(res, 400, { error: 'address, name, dataBase64 required' });
+        const out = await bridge.putFile(String(b.address), String(b.name), String(b.dataBase64));
         return sendJson(res, out.ok ? 200 : 502, out);
       }
 
       if (p === '/api/artifact' && req.method === 'GET') {
         const out = await bridge.readArtifact(String(url.searchParams.get('path') || ''), url.searchParams.get('machine') || null);
         return sendJson(res, out.ok ? 200 : 404, out);
+      }
+      if (p === '/api/artifact/review' && req.method === 'POST') {
+        const r = await handleArtifactReview({ body: await readBodyJson(req), bridge });
+        return sendJson(res, r.status, r.payload);
+      }
+      if (p === '/api/sidebar/archive' && req.method === 'POST') {
+        const r = await handleSidebarArchive({ body: await readBodyJson(req), bridge, loadPrefs, savePrefs });
+        return sendJson(res, r.status, r.payload);
       }
 
       if (p === '/api/image' && req.method === 'GET') {

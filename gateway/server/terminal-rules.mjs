@@ -62,16 +62,19 @@ export const collectDoriInternalAddresses = (terminals, doriInfo = null) => {
     byBare.get(b).push(t);
   }
 
+  const rolesMtimeMs = Number(doriInfo?.rolesMtimeMs || 0);
+  const REUSE_GRACE_MS = 60000;
   for (const tm of terminals) {
     const bare = bareIdOf(tm.address);
     const hasSpace = Boolean(parseWhereField(tm.where).spaceName);
     const nameLow = String(tm.name || '').trim().toLowerCase();
-    const isRoleAddr = roleRefs.has(tm.address) || (onDoriMachine(tm) && roleRefs.has(bare));
+    const createdMs = Number(tm.createdMs || tm.created_ms || 0);
+    const isReusedAddr = Boolean(rolesMtimeMs > 0 && createdMs > rolesMtimeMs + REUSE_GRACE_MS);
+    const isRoleAddr = !isReusedAddr && (roleRefs.has(tm.address) || (onDoriMachine(tm) && roleRefs.has(bare)));
     const isDoriLabeled = Boolean(tm.doriRole || tm.doriLane);
     const isHeadlessRoleName = !hasSpace && onDoriMachine(tm) && DORI_ROLE_NAMES.has(nameLow);
-    const isDoriLane = laneIds.has(tm.address)
-      || (onDoriMachine(tm) && laneIds.has(bare))
-      || (onDoriMachine(tm) && nameLow && laneKeys.has(nameLow));
+    const isDoriLane = (!isReusedAddr && (laneIds.has(tm.address) || (onDoriMachine(tm) && laneIds.has(bare))))
+      || (!hasSpace && onDoriMachine(tm) && nameLow && laneKeys.has(nameLow));
     if (isRoleAddr || isDoriLabeled || isHeadlessRoleName || isDoriLane) internal.add(tm.address);
   }
 

@@ -14,6 +14,7 @@ Widget buildDrawerSessionTile({
   bool isChild = false,
   bool showMachineChip = false,
   String localLabel = kLocalMachineLabel,
+  VoidCallback? onArchive,
 }) {
   final selected = c.activeAddress == s.address;
   final machLabel = showMachineChip ? formatFlatListMachine(s, localLabel: localLabel) : '';
@@ -68,6 +69,14 @@ Widget buildDrawerSessionTile({
               padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 1),
               decoration: BoxDecoration(color: p.raised, borderRadius: BorderRadius.circular(4)),
               child: Text('↳${s.children.length}', style: TextStyle(color: p.muted, fontSize: 10.5)),
+            ),
+          if (onArchive != null && !s.isDori && s.status != 'blocked')
+            IconButton(
+              padding: EdgeInsets.zero,
+              constraints: const BoxConstraints(minWidth: 26, minHeight: 26),
+              tooltip: '아카이브',
+              onPressed: onArchive,
+              icon: Icon(Icons.visibility_off_outlined, size: 14, color: p.dim),
             ),
         ],
       ),
