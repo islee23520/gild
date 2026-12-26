@@ -42,12 +42,17 @@
   const previewStage = document.getElementById('preview-stage');
   const themeButtons = Array.from(document.querySelectorAll('.theme-pill[data-theme]'));
   const themeAutoBtn = document.getElementById('theme-auto-btn');
+  const mockThemeName = document.getElementById('mock-theme-name');
   let themeAutoTimer = null;
 
   const applyPreviewTheme = (themeId) => {
     if (!previewStage || !themeId) return;
     previewStage.setAttribute('data-theme', themeId);
-    themeButtons.forEach((b) => b.classList.toggle('is-active', b.dataset.theme === themeId));
+    themeButtons.forEach((b) => {
+      const active = b.dataset.theme === themeId;
+      b.classList.toggle('is-active', active);
+      if (active && mockThemeName) mockThemeName.textContent = b.dataset.label || themeId;
+    });
   };
 
   const stopThemeAuto = () => {
@@ -67,7 +72,7 @@
     themeAutoBtn.classList.add('is-active');
     themeAutoBtn.setAttribute('aria-pressed', 'true');
     themeAutoTimer = setInterval(() => {
-      const cur = previewStage?.getAttribute('data-theme') || 'tokyo-night';
+      const cur = previewStage?.getAttribute('data-theme') || 'atom-one-dark';
       const idx = themeButtons.findIndex((b) => b.dataset.theme === cur);
       const next = themeButtons[(idx + 1) % themeButtons.length];
       if (next) applyPreviewTheme(next.dataset.theme);
@@ -75,13 +80,76 @@
   });
 
   const mockDirectIcon = document.getElementById('mock-direct-icon');
+  const mockDockIcon = document.getElementById('mock-dock-icon');
   document.querySelectorAll('.icon-pill').forEach((btn) => {
     btn.addEventListener('click', () => {
       document.querySelectorAll('.icon-pill').forEach((b) => b.classList.toggle('is-active', b === btn));
-      if (mockDirectIcon && btn.dataset.iconSrc) {
-        mockDirectIcon.src = btn.dataset.iconSrc;
-        mockDirectIcon.className = `ico ${btn.dataset.iconCls || 'ico-emerald'}`;
-      }
+      const src = btn.dataset.iconSrc;
+      const cls = `ico ${btn.dataset.iconCls || 'ico-emerald'}`;
+      if (mockDirectIcon && src) { mockDirectIcon.src = src; mockDirectIcon.className = cls; }
+      if (mockDockIcon && src) { mockDockIcon.src = src; mockDockIcon.className = cls; }
+    });
+  });
+
+  const mockBody = document.querySelector('.mock-desktop-body');
+  const mockSlackBtn = document.getElementById('mock-slack-toggle');
+  const mockPanelBtn = document.getElementById('mock-panel-toggle');
+  const mockDirectRow = document.getElementById('mock-direct-row');
+  const insTabs = Array.from(document.querySelectorAll('.mock-ins-tab'));
+  const insPanels = Array.from(document.querySelectorAll('.mock-ins-pane'));
+
+  const selectInsTab = (tabId) => {
+    mockBody?.classList.remove('is-no-panel');
+    insTabs.forEach((t) => t.classList.toggle('is-on', t.dataset.instab === tabId));
+    insPanels.forEach((p) => p.classList.toggle('is-hidden', p.dataset.inspanel !== tabId));
+    mockSlackBtn?.classList.toggle('is-on', tabId === 'slack');
+    mockPanelBtn?.classList.toggle('is-on', tabId !== 'slack');
+  };
+
+  insTabs.forEach((tab) => tab.addEventListener('click', () => selectInsTab(tab.dataset.instab)));
+  mockSlackBtn?.addEventListener('click', () => {
+    const isSlackOn = mockSlackBtn.classList.contains('is-on') && !mockBody?.classList.contains('is-no-panel');
+    if (isSlackOn) {
+      mockBody?.classList.add('is-no-panel');
+      mockSlackBtn.classList.remove('is-on');
+      mockPanelBtn?.classList.remove('is-on');
+    } else {
+      selectInsTab('slack');
+    }
+  });
+  mockPanelBtn?.addEventListener('click', () => {
+    const isPanelOn = mockPanelBtn.classList.contains('is-on') && !mockBody?.classList.contains('is-no-panel');
+    if (isPanelOn) {
+      mockBody?.classList.add('is-no-panel');
+      mockPanelBtn.classList.remove('is-on');
+      mockSlackBtn?.classList.remove('is-on');
+    } else {
+      selectInsTab('work');
+    }
+  });
+  mockDirectRow?.addEventListener('click', () => {
+    mockDirectRow.classList.toggle('is-active');
+    selectInsTab('slack');
+  });
+
+  const chatPane = document.getElementById('mock-chat-pane');
+  const termPane = document.getElementById('mock-term-pane');
+  document.querySelectorAll('.mock-mode-btn').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const m = btn.dataset.viewmode;
+      document.querySelectorAll('.mock-mode-btn').forEach((b) => b.classList.toggle('is-on', b === btn));
+      chatPane?.classList.toggle('is-hidden', m !== 'chat');
+      termPane?.classList.toggle('is-hidden', m !== 'term');
+    });
+  });
+
+  document.querySelectorAll('[data-work-toggle]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const next = btn.nextElementSibling;
+      if (!next || !next.classList.contains('mock-work-body')) return;
+      const hidden = next.classList.toggle('is-hidden');
+      const chev = btn.querySelector('.wk-chev');
+      if (chev) chev.textContent = hidden ? '▸' : '▾';
     });
   });
 

@@ -144,14 +144,14 @@
           <div class="theme-dock-group">
             <span class="theme-dock-label">실시간 테마</span>
             <div class="theme-pills" role="radiogroup" aria-label="App theme presets">
-              <button class="theme-pill is-active" data-theme="tokyo-night" type="button"><i class="sw" style="--sw:#14171f;--sw2:#60a5fa"></i>Tokyo Night</button>
-              <button class="theme-pill" data-theme="jade-horse" type="button"><i class="sw" style="--sw:#142620;--sw2:#8bcbb1"></i>Jade Horse</button>
-              <button class="theme-pill" data-theme="catppuccin" type="button"><i class="sw" style="--sw:#1e1e2e;--sw2:#89b4fa"></i>Catppuccin</button>
-              <button class="theme-pill" data-theme="nord" type="button"><i class="sw" style="--sw:#2e3440;--sw2:#81a1c1"></i>Nord</button>
-              <button class="theme-pill" data-theme="gruvbox" type="button"><i class="sw" style="--sw:#282828;--sw2:#7daea3"></i>Gruvbox</button>
-              <button class="theme-pill" data-theme="starship" type="button"><i class="sw" style="--sw:#1c1c1e;--sw2:#ff9f0a"></i>Starship</button>
-              <button class="theme-pill" data-theme="latte" type="button"><i class="sw" style="--sw:#eff1f5;--sw2:#1e66f5"></i>Latte Light</button>
-              <button class="theme-pill" data-theme="rose-pine" type="button"><i class="sw" style="--sw:#faf4ed;--sw2:#56949f"></i>Rosé Dawn</button>
+              <button class="theme-pill is-active" data-theme="atom-one-dark" data-label="atom-one-dark" type="button"><i class="sw" style="--sw:#1e2127;--sw2:#61afef"></i>Atom One Dark</button>
+              <button class="theme-pill" data-theme="tokyo-night" data-label="tokyo-night" type="button"><i class="sw" style="--sw:#1a1b26;--sw2:#7aa2f7"></i>Tokyo Night</button>
+              <button class="theme-pill" data-theme="jade-horse" data-label="jade-horse" type="button"><i class="sw" style="--sw:#142620;--sw2:#8bcbb1"></i>Jade Horse</button>
+              <button class="theme-pill" data-theme="catppuccin" data-label="catppuccin" type="button"><i class="sw" style="--sw:#1e1e2e;--sw2:#89b4fa"></i>Catppuccin</button>
+              <button class="theme-pill" data-theme="nord" data-label="nord" type="button"><i class="sw" style="--sw:#2e3440;--sw2:#88c0d0"></i>Nord</button>
+              <button class="theme-pill" data-theme="gruvbox" data-label="gruvbox" type="button"><i class="sw" style="--sw:#282828;--sw2:#7daea3"></i>Gruvbox</button>
+              <button class="theme-pill" data-theme="latte" data-label="latte" type="button"><i class="sw" style="--sw:#eff1f5;--sw2:#1e66f5"></i>Latte Light</button>
+              <button class="theme-pill" data-theme="rose-pine" data-label="rose-pine" type="button"><i class="sw" style="--sw:#faf4ed;--sw2:#286983"></i>Rosé Dawn</button>
             </div>
           </div>
           <div class="theme-dock-group">
@@ -167,115 +167,296 @@
           </div>
         </div>
 
-        <div id="preview-stage" class="preview-stage mode-both" data-theme="tokyo-night">
+        <div id="preview-stage" class="preview-stage mode-both" data-theme="atom-one-dark">
           <div class="mock-desktop" aria-label="Gild Desktop workspace preview">
-            <div class="mock-winbar">
-              <div class="mock-lights" aria-hidden="true"><span></span><span></span><span></span></div>
-              <span class="mock-wintitle">Gild · #agent-workspace</span>
-              <div class="mock-mode-pill"><span class="is-on">Chat</span><span>Term</span></div>
+            <div class="mock-topbar">
+              <div class="mock-tb-left">
+                <span class="mock-tb-brand">herdr</span>
+                <span class="mock-tb-dot"></span>
+                <strong class="mock-tb-title">멀티머신 E2EE · 슬랙 연동</strong>
+                <span class="mock-tb-badge">#workspace-core</span>
+              </div>
+              <div class="mock-tb-right">
+                <span class="mock-tb-kbd">Ctrl+Shift+P</span>
+                <span class="mock-tb-chip"><i class="mini-dot"></i><span id="mock-theme-name">atom-one-dark</span></span>
+                <span class="mock-tb-chip">chat</span>
+                <button id="mock-slack-toggle" class="mock-tb-btn" type="button"><i class="mini-dot is-live"></i>Slack <em>2</em></button>
+                <button id="mock-panel-toggle" class="mock-tb-btn is-on" type="button">패널</button>
+              </div>
             </div>
+
             <div class="mock-desktop-body">
               <aside class="mock-sidebar">
-                <div class="mock-sb-sec">DIRECT</div>
-                <div class="mock-sb-item is-direct">
-                  <img id="mock-direct-icon" class="ico ico-emerald" src="assets/gild-icon.png" alt="" width="20" height="20">
-                  <span>Gild Direct</span>
-                  <em>HC 4</em>
+                <div class="mock-sb-head">
+                  <strong><span>#</span> 스페이스</strong>
                 </div>
-                <div class="mock-sb-sec">WORKSPACES</div>
-                <div class="mock-sb-item is-active">
-                  <img class="av av-sora" src="assets/teammate-sora.png" alt="" width="20" height="20">
-                  <span>#core-api</span>
+                <div class="mock-sb-new-row">
+                  <span class="mock-sb-new">+ 새 세션</span>
+                  <span class="mock-sb-spark">✦</span>
                 </div>
-                <div class="mock-sb-item">
-                  <img class="av av-mina" src="assets/teammate-mina.png" alt="" width="20" height="20">
-                  <span>#mobile-app</span>
+
+                <div class="mock-sb-sec"><span>DIRECT</span><em>1</em></div>
+                <button id="mock-direct-row" class="mock-sb-direct" type="button">
+                  <img id="mock-direct-icon" class="ico ico-emerald" src="assets/gild-icon.png" alt="" width="24" height="24">
+                  <span class="mock-sb-direct-copy">
+                    <strong>Gild Direct</strong>
+                    <small>macbook · ~/.dori</small>
+                  </span>
+                  <em>› 1</em>
+                </button>
+
+                <div class="mock-sb-sec"><span>SPACES</span><em>3</em></div>
+                <div class="mock-sb-space">
+                  <span class="sb-dot"></span>
+                  <span class="sb-name"># mobile-app</span>
+                  <span class="sb-mach is-win">windows</span>
                 </div>
-                <div class="mock-sb-item">
-                  <img class="av av-taemin" src="assets/teammate-taemin.png" alt="" width="20" height="20">
-                  <span>#infra-ops</span>
+                <div class="mock-sb-space is-active">
+                  <span class="sb-dot is-work"></span>
+                  <span class="sb-name"># workspace-core</span>
+                  <span class="sb-mach is-loc">local</span>
                 </div>
-                <div class="mock-sb-item">
-                  <img class="av av-leo" src="assets/teammate-leo.png" alt="" width="20" height="20">
-                  <span>#auth-e2ee</span>
+                <div class="mock-sb-space">
+                  <span class="sb-dot"></span>
+                  <span class="sb-name"># infra-ops</span>
+                  <span class="sb-mach is-mac">macbook</span>
+                </div>
+
+                <div class="mock-sb-foot">
+                  <span><i class="mini-dot is-live"></i>머신 6 · 3</span>
+                  <em class="is-amber">3 활성</em>
                 </div>
               </aside>
 
-              <div class="mock-feed">
-                <div class="mock-feed-top">
-                  <strong>Sora</strong><span>Architect · macbook · main</span>
+              <div class="mock-center">
+                <div class="mock-feed-hdr">
+                  <div class="mock-agent-pill is-active">
+                    <img class="av av-sora" src="assets/teammate-sora.png" alt="" width="18" height="18">
+                    <strong>Sora</strong>
+                    <span>t5s</span>
+                  </div>
+                  <div class="mock-agent-pill">
+                    <img class="av av-mina" src="assets/teammate-mina.png" alt="" width="18" height="18">
+                    <strong>Mina</strong>
+                    <span>t2</span>
+                  </div>
+                  <div class="mock-mode-pill" role="tablist" aria-label="Chat or Terminal mode">
+                    <button class="mock-mode-btn is-on" data-viewmode="chat" type="button">Chat</button>
+                    <button class="mock-mode-btn" data-viewmode="term" type="button">&gt;_ Term</button>
+                  </div>
                 </div>
-                <div class="mock-turns">
-                  <div class="mock-user-bubble">모바일이랑 데스크톱 자동 업데이트랑 E2EE 릴레이 상태 확인해줘</div>
+
+                <div class="mock-subbar">
+                  <span class="mock-sub-title"><i class="mini-dot is-work"></i>멀티머신 E2EE · 슬랙 연동 점검</span>
+                  <div class="mock-sub-pills">
+                    <span>local</span>
+                    <span>4/4</span>
+                  </div>
+                </div>
+
+                <div id="mock-chat-pane" class="mock-turns">
+                  <div class="mock-user-wrap">
+                    <div class="mock-user-meta">복사 · You · 00:50</div>
+                    <div class="mock-user-bubble">슬랙 앱 연결이랑 도리 다이렉트 나란히 보기 배포 상태 확인해줘</div>
+                  </div>
+
                   <div class="mock-agent-row">
-                    <img class="av av-sora" src="assets/teammate-sora.png" alt="" width="26" height="26">
+                    <img class="av av-sora" src="assets/teammate-sora.png" alt="" width="24" height="24">
                     <div class="mock-agent-msg">
-                      <div class="mock-agent-meta"><strong>Sora</strong><span>gemini-neon-high</span></div>
-                      <p>X25519 핸드셰이크와 346개 단위 테스트 모두 통과했습니다. 데스크톱 5대 호스트 배포 완료.</p>
+                      <div class="mock-agent-meta"><strong>Sora</strong><span>Architect · gemini-neon-high · 00:50</span></div>
+                      <button class="mock-work-pill" data-work-toggle type="button">
+                        <span class="wk-chev">▸</span>
+                        <span>8 reads · 11 edits · 13 commands</span>
+                      </button>
+                      <div class="mock-work-body is-hidden">
+                        <code>&gt;_ node --test tests/*.test.mjs  → 350 pass / 0 fail</code>
+                        <code>&gt;_ herdr-app check mods/slack  → check passed</code>
+                      </div>
+                      <p>v0.1.12 네이티브 Slack 패널과 Dori Direct 자동 나란히 보기 연동 완료했습니다.</p>
                     </div>
                   </div>
+
                   <div class="mock-agent-row">
-                    <img class="av av-mina" src="assets/teammate-mina.png" alt="" width="26" height="26">
+                    <img class="av av-mina" src="assets/teammate-mina.png" alt="" width="24" height="24">
                     <div class="mock-agent-msg">
-                      <div class="mock-agent-meta"><strong>Mina</strong><span>Fast Builder · subagent</span></div>
-                      <p>Android 서명 APK 빌드와 원샷 인스톨러 동기화까지 마쳤습니다.</p>
+                      <div class="mock-agent-meta"><strong>Mina</strong><span>Fast Builder · gemini-neon-high · 00:54</span></div>
+                      <button class="mock-work-pill is-open" data-work-toggle type="button">
+                        <span class="wk-chev">▾</span>
+                        <i class="mini-dot is-work"></i>
+                        <span>2 commands</span>
+                      </button>
+                      <div class="mock-work-body">
+                        <code>&gt;_ python3 -B install.py --json  → slack_mod_enabled: true</code>
+                        <code>&gt;_ git push origin main v0.1.12  → deployed</code>
+                      </div>
                     </div>
                   </div>
-                  <div class="mock-typing">
+
+                  <div class="mock-typing-row">
                     <img class="av av-leo" src="assets/teammate-leo.png" alt="" width="22" height="22">
-                    <span>Leo 검증 중...</span>
+                    <span class="mock-typing-pill"><i class="dots">•••</i> Leo 답변 작성 중…</span>
+                    <span class="mock-stop-btn">□ 중단</span>
                   </div>
                 </div>
-                <div class="mock-composer">메시지 입력… @파일 · /·$ 스킬 · @Direct 합류</div>
+
+                <div id="mock-term-pane" class="mock-term is-hidden" aria-label="Live PTY terminal view">
+                  <div class="term-line"><span class="t-g">oliver@workstation</span>:<span class="t-b">~/workspace/gild</span>$ node --test tests/*.test.mjs</div>
+                  <div class="term-line t-ok">✔ site-routes injects content-hash cache busting (2.6ms)</div>
+                  <div class="term-line t-ok">✔ syncSlackCoViewForTarget opens Slack beside Dori Direct (1.4ms)</div>
+                  <div class="term-line t-dim">ℹ tests 352 · pass 350 · fail 0 · skipped 2</div>
+                  <div class="term-line"><span class="t-g">oliver@workstation</span>:<span class="t-b">~/workspace/gild</span>$ herdr-app status</div>
+                  <div class="term-line t-ok">{"layout":"chat","slack_mod_enabled":true,"errors":[]}</div>
+                  <div class="term-line"><span class="t-a">❯</span> <span class="term-cursor"></span></div>
+                </div>
+
+                <div class="mock-composer-box">
+                  <div class="mock-composer-text">메시지 입력… <span class="mock-caret"></span></div>
+                  <div class="mock-composer-bar">
+                    <div class="mock-composer-tools">
+                      <span>+ 파일</span>
+                      <span>이미지</span>
+                      <span>통화</span>
+                      <span>F5</span>
+                    </div>
+                    <span class="mock-send-btn" aria-hidden="true">↑</span>
+                  </div>
+                </div>
+
+                <div class="mock-statusbar">
+                  <span class="sb-model">Gemini Neon (High)</span>
+                  <span class="sb-perm">accept-edits</span>
+                  <span class="sb-pill is-ctx">Ctx 42%</span>
+                  <span class="sb-pill">G7d 32%</span>
+                  <span class="sb-pill">dag 2</span>
+                </div>
               </div>
 
-              <aside class="mock-inspector">
-                <div class="mock-ins-tabs"><span class="is-on">홈</span><span>Git</span><span>DAG</span><span>Art</span></div>
-                <div class="mock-tree-card">
-                  <div class="mock-tree-title">AGY + OmO 오케스트레이션</div>
-                  <div class="mock-tree-root">ROOT · Gemini Neon (High)</div>
-                  <div class="mock-tree-branch b-purple"><strong>Carbon Frontier</strong><span>architect · visual</span></div>
-                  <div class="mock-tree-branch b-blue"><strong>Codex Cross</strong><span>gpt-6.3-astra · review</span></div>
-                  <div class="mock-tree-branch b-green"><strong>Neon Workers</strong><span>writing · qa · quick</span></div>
+              <aside id="mock-inspector" class="mock-inspector">
+                <div class="mock-ins-tabs" role="tablist" aria-label="Right inspector tabs">
+                  <button class="mock-ins-tab is-on" data-instab="work" type="button">작업</button>
+                  <button class="mock-ins-tab" data-instab="git" type="button">Git</button>
+                  <button class="mock-ins-tab" data-instab="art" type="button">아티팩트 80</button>
+                  <button class="mock-ins-tab" data-instab="slack" type="button">Slack</button>
+                </div>
+
+                <div class="mock-ins-pane" data-inspanel="work">
+                  <div class="mock-card">
+                    <div class="mock-card-head"><strong>✦ AGY + OmO 오케스트레이션</strong></div>
+                    <div class="mock-pill-wrap">
+                      <span class="mp is-blue">mode: direct</span>
+                      <span class="mp">omo-hybrid</span>
+                      <span class="mp">floor: neon</span>
+                      <span class="mp is-red">claude OFF</span>
+                    </div>
+                  </div>
+                  <div class="mock-card">
+                    <div class="mock-card-head"><strong>SWARM × DAG</strong><span class="mp">3 runs</span></div>
+                    <div class="mock-swarm-row"><span>✓ critic-ux</span><em>swarm 9m</em></div>
+                    <div class="mock-swarm-row"><span>✓ fix-chrome</span><em>swarm 13m</em></div>
+                    <div class="mock-swarm-row"><span>✓ fix-feed</span><em>swarm 13m</em></div>
+                  </div>
+                  <div class="mock-card">
+                    <div class="mock-card-head"><strong>GIT · 워크트리 · PR</strong><span class="mp is-blue">main</span></div>
+                    <div class="mock-commit-row"><code>1613e1c</code><span>feat(v0.1.12): Slack co-view</span></div>
+                    <div class="mock-commit-row"><code>e294475</code><span>feat(v0.1.11): auto-update</span></div>
+                  </div>
+                </div>
+
+                <div class="mock-ins-pane is-hidden" data-inspanel="git">
+                  <div class="mock-card">
+                    <div class="mock-card-head"><strong>GIT · 변경 · 그래프</strong><span class="mp is-blue">main</span></div>
+                    <div class="mock-pill-wrap">
+                      <span class="mp is-blue">그래프 100</span>
+                      <span class="mp">워크트리 5</span>
+                      <span class="mp">PR</span>
+                    </div>
+                    <div class="mock-commit-row"><code>1613e1c</code><span>native Slack app co-view</span></div>
+                    <div class="mock-commit-row"><code>e294475</code><span>desktop auto-update pill</span></div>
+                    <div class="mock-commit-row"><code>7e69b37</code><span>unzoomed drawer docking</span></div>
+                    <div class="mock-commit-row"><code>fa326ea</code><span>slide-in right drawer</span></div>
+                  </div>
+                </div>
+
+                <div class="mock-ins-pane is-hidden" data-inspanel="art">
+                  <div class="mock-card">
+                    <div class="mock-card-head"><strong>아티팩트 &amp; 이미지</strong><span class="mp">80</span></div>
+                    <div class="mock-swarm-row"><span>herdr-desktop-v0112.png</span><em>PNG</em></div>
+                    <div class="mock-swarm-row"><span>gild-v0224-zflip5.png</span><em>PNG</em></div>
+                    <div class="mock-swarm-row"><span>release-plan-v0112.md</span><em>MD</em></div>
+                  </div>
+                </div>
+
+                <div class="mock-ins-pane is-hidden" data-inspanel="slack">
+                  <div class="mock-card">
+                    <div class="mock-card-head"><strong>Slack</strong><span class="mp is-green">● live</span></div>
+                    <div class="mock-slack-sec">DIRECT MESSAGES</div>
+                    <div class="mock-slack-row is-unread"><strong>Sora Kim</strong><span>PR #142 확인 부탁해요</span><em>2</em></div>
+                    <div class="mock-slack-row"><strong>Ops Alert</strong><span>mac-mini relay healthy</span></div>
+                    <div class="mock-slack-sec">CHANNELS</div>
+                    <div class="mock-slack-row"><strong># release-ops</strong><span>v0.1.12 배포 완료</span></div>
+                    <div class="mock-slack-row"><strong># design-qa</strong><span>테마 스위처 피드백</span></div>
+                    <div class="mock-slack-reply">메시지 답장 (Socket Mode)…</div>
+                  </div>
                 </div>
               </aside>
             </div>
           </div>
 
           <div class="mock-mobile" aria-label="Gild Mobile app preview">
-            <div class="mock-phone-notch" aria-hidden="true"></div>
             <div class="mock-phone-top">
-              <img class="av av-mina" src="assets/teammate-mina.png" alt="" width="28" height="28">
+              <span class="mp-back">‹</span>
+              <img class="av av-juno" src="assets/teammate-juno.png" alt="" width="28" height="28">
               <div class="mock-phone-title">
-                <strong>Mina · #mobile-app</strong>
-                <span>Fast Builder · linux · live</span>
+                <strong>Juno · #workspace</strong>
+                <span>Pragmatic Fixer · local · t1</span>
               </div>
               <div class="mock-mode-pill is-sm"><span class="is-on">채팅</span><span>터미널</span></div>
             </div>
+
             <div class="mock-phone-chat">
-              <div class="mock-user-bubble is-mobile">새 APK 설치해도 로그인 유지되는지 확인해줘</div>
+              <div class="mock-m-user-row">
+                <span class="mock-m-time">16:00</span>
+                <div class="mock-user-bubble is-mobile">멀티머신 세션이랑 실시간 DAG, E2EE 릴레이 상태 보여줘</div>
+              </div>
+
               <div class="mock-agent-row">
-                <img class="av av-mina" src="assets/teammate-mina.png" alt="" width="26" height="26">
-                <div class="mock-phone-bubble">
-                  <strong>Mina</strong>
-                  <p>KeyStore + 앱 전용 이중 금고 확인 완료. 재설치 3회 모두 자동 복구 통과했습니다.</p>
+                <img class="av av-juno" src="assets/teammate-juno.png" alt="" width="26" height="26">
+                <div class="mock-m-agent-col">
+                  <div class="mock-m-head"><strong>Juno</strong><span class="mp">Pragmatic Fixer</span><em>16:01</em></div>
+                  <div class="mock-m-work">⚡ 3 reads · 2 edits · 1 command ⌄</div>
+                  <div class="mock-phone-bubble">
+                    <strong>준비 완료 (<code>v0.2.24</code>)</strong>
+                    <p>X25519 이중 금고 인증과 실시간 <code>herdr-core</code> 머신 동기화가 활성화되었습니다.</p>
+                    <div class="mock-m-table">
+                      <div><span>영역</span><span>상태</span></div>
+                      <div><span>하단 상태바</span><span>Chat · Term 공통</span></div>
+                      <div><span>인스펙터</span><span>홈 · DAG · Git</span></div>
+                    </div>
+                  </div>
                 </div>
               </div>
-              <div class="mock-agent-row">
-                <img class="av av-yuna" src="assets/teammate-yuna.png" alt="" width="26" height="26">
-                <div class="mock-phone-bubble">
-                  <strong>Yuna</strong>
-                  <p>컬러 스튜디오 아이콘 5종과 세로 포트레이트 잠금도 반영됐어요.</p>
-                </div>
-              </div>
-              <div class="mock-typing">
-                <img class="av av-mina" src="assets/teammate-mina.png" alt="" width="20" height="20">
-                <span>Mina 입력 중...</span>
+
+              <div class="mock-typing-row is-mobile">
+                <img class="av av-juno" src="assets/teammate-juno.png" alt="" width="22" height="22">
+                <span class="mock-typing-pill"><i class="dots">•••</i> Juno 입력 중…</span>
+                <span class="mock-stop-btn">■ 중단</span>
               </div>
             </div>
-            <div class="mock-phone-input">Mina에게 입력 (@DirectBot 합류)</div>
+
+            <div class="mock-m-composer">
+              <div class="mock-m-input">Juno에게 입력 (↑ 전송 · @DirectBot 합류)</div>
+              <div class="mock-m-actions">
+                <span>@ 파일</span><span>/ 명령</span><span>통화</span>
+                <span class="mock-send-btn is-sm" aria-hidden="true">↑</span>
+              </div>
+            </div>
+
             <div class="mock-phone-dock">
-              <span>Direct</span><span>세션</span><span class="is-on">채팅</span><span>도구</span><span>설정</span>
+              <span class="dock-item"><img id="mock-dock-icon" class="ico ico-emerald" src="assets/gild-icon.png" alt="" width="18" height="18"><small>Direct</small></span>
+              <span class="dock-item"><i>◈</i><small>세션</small></span>
+              <span class="dock-item is-on"><i>💬</i><small>채팅</small></span>
+              <span class="dock-item"><i>⊞</i><small>도구</small></span>
+              <span class="dock-item"><i>⚙</i><small>설정</small></span>
             </div>
           </div>
         </div>
