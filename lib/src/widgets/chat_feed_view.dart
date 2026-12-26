@@ -1,12 +1,14 @@
 import 'dart:async';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import '../app_controller.dart';
 import '../models.dart';
+import '../teammate_avatars.dart';
 import '../terminal_viewport.dart';
 import '../theme.dart';
+import 'dori_avatar_badge.dart';
 import 'feed_chrome.dart';
 import 'inline_github_card.dart';
-import 'main_agent_icon_badge.dart';
 import 'markdown_view.dart';
 import 'turn_attachments.dart';
 
@@ -100,7 +102,8 @@ class _ChatFeedViewState extends State<ChatFeedView> {
     final last = turns.isNotEmpty ? turns.last : null;
     final s = c.activeSession;
     final working = s?.status == 'working' || c.sending;
-    return '${turns.length}:${last?.text.length ?? 0}:${last?.work.length ?? 0}:${last?.workSummary.length ?? 0}:${last?.media.length ?? 0}:${last?.artifacts.length ?? 0}:${working ? 1 : 0}';
+    final summoned = c.summonedTurnsFor(c.activeAddress).length;
+    return '${turns.length}:$summoned:${last?.text.length ?? 0}:${last?.work.length ?? 0}:${last?.workSummary.length ?? 0}:${last?.media.length ?? 0}:${last?.artifacts.length ?? 0}:${working ? 1 : 0}';
   }
 
   void _onDataChanged() {
@@ -115,7 +118,7 @@ class _ChatFeedViewState extends State<ChatFeedView> {
       _lastTurnCount = -1;
       _lastContentSig = '';
     }
-    final count = widget.controller.turns.length;
+    final count = widget.controller.turns.length + widget.controller.summonedTurnsFor(addr).length;
     final sig = _computeContentSig();
     if (count != _lastTurnCount || sig != _lastContentSig) {
       final wasEmptyOrSwitched = switched || _lastTurnCount <= 0;
@@ -183,10 +186,72 @@ class _ChatFeedViewState extends State<ChatFeedView> {
 
   List<ChatTurn> _visibleTurns() {
     final c = widget.controller, s = c.activeSession;
-    if (s?.isDori != true) return c.turns;
-    if (c.doriThreadKey != null) return c.turns.where((t) => t.threadKey == c.doriThreadKey).toList();
-    if (c.doriSourceFilter == 'direct') return c.turns.where((t) => !t.external && t.threadKey.isEmpty).toList();
-    return c.turns;
+    final base = s?.isDori == true
+        ? (c.doriThreadKey != null
+            ? c.turns.where((t) => t.threadKey == c.doriThreadKey).toList()
+            : (c.doriSourceFilter == 'direct'
+                ? c.turns.where((t) => !t.external && t.threadKey.isEmpty).toList()
+                : (c.doriSourceFilter == 'slack'
+                    ? c.turns.where((t) => t.external || t.threadKey.isNotEmpty).toList()
+                    : c.turns)))
+        : c.turns;
+    final summoned = s?.isDori == true ? const <ChatTurn>[] : c.summonedTurnsFor(c.activeAddress);
+    return summoned.isEmpty ? base : [...base, ...summoned];
+  }
+
+  String _shortTime(String raw) {
+    if (raw.trim().isEmpty) return '';
+    final dt = DateTime.tryParse(raw.trim());
+    if (dt == null) return raw.length <= 8 ? raw : '';
+    final loc = dt.toLocal();
+    return '${loc.hour.toString().padLeft(2, '0')}:${loc.minute.toString().padLeft(2, '0')}';
+  }
+
+  void _showBubbleActions(BuildContext context, HerdrAppController c, ChatTurn turn) {
+    if (turn.text.trim().isEmpty) return;
+    HapticFeedback.mediumImpact();
+    final p = HerdrPalette.of(context);
+    showModalBottomSheet<void>(
+      context: context,
+      backgroundColor: p.chrome,
+      shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(18))),
+      builder: (ctx) => SafeArea(
+        top: false,
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            ListTile(
+              leading: Icon(Icons.content_copy_rounded, color: p.accent),
+              title: Text('메시지 복사', style: TextStyle(color: p.fg, fontWeight: FontWeight.w600)),
+              onTap: () {
+                Clipboard.setData(ClipboardData(text: turn.text));
+                Navigator.of(ctx).pop();
+                ScaffoldMessenger.maybeOf(context)?.showSnackBar(const SnackBar(content: Text('복사됨'), duration: Duration(seconds: 1)));
+              },
+            ),
+            ListTile(
+              leading: Icon(Icons.reply_rounded, color: p.accent),
+              title: Text('인용 답장', style: TextStyle(color: p.fg, fontWeight: FontWeight.w600)),
+              onTap: () {
+                final snippet = turn.text.trim().replaceAll('\n', ' ');
+                final clip = snippet.length > 140 ? '${snippet.substring(0, 140)}…' : snippet;
+                c.quoteIntoComposer('> $clip\n');
+                Navigator.of(ctx).pop();
+              },
+            ),
+            if (turn.source == 'dori-summon' && c.activeSession != null && !c.activeSession!.isDori)
+              ListTile(
+                leading: Icon(Icons.send_rounded, color: p.green),
+                title: Text('이 세션 에이전트에게 전달', style: TextStyle(color: p.fg, fontWeight: FontWeight.w600)),
+                onTap: () {
+                  Navigator.of(ctx).pop();
+                  c.forwardToActiveSession(turn.text);
+                },
+              ),
+          ],
+        ),
+      ),
+    );
   }
 
   @override
@@ -251,7 +316,8 @@ class _ChatFeedViewState extends State<ChatFeedView> {
                                 c.refreshActiveChat(force: true),
                               ]);
                             },
-                            child: ListView.builder(
+                            child: LayoutBuilder(
+                            builder: (ctx, box) => ListView.builder(
                               controller: _scroll,
                               physics: const AlwaysScrollableScrollPhysics(),
                               keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
@@ -259,8 +325,9 @@ class _ChatFeedViewState extends State<ChatFeedView> {
                               itemCount: list.length + (showTyping ? 1 : 0),
                               itemBuilder: (ctx, idx) => idx >= list.length
                                   ? LiveWorkingActivityBox(controller: c, session: session!)
-                                  : _buildTurnCard(ctx, p, c, list[idx], idx),
+                                  : _buildTurnBubble(ctx, p, c, list[idx], idx, box.maxWidth),
                             ),
+                          ),
                           ),
                         ),
                 ),
@@ -286,103 +353,237 @@ class _ChatFeedViewState extends State<ChatFeedView> {
     );
   }
 
-  Widget _buildTurnCard(BuildContext context, HerdrPalette p, HerdrAppController c, ChatTurn turn, int idx) {
-    final isUser = turn.role == 'user', workOpen = _expandedWork.contains(idx);
-    return Container(
-      width: double.infinity,
-      margin: const EdgeInsets.only(bottom: 10),
-      padding: const EdgeInsets.all(12),
-      decoration: BoxDecoration(
-        color: turn.external ? p.raised : (isUser ? p.raised : Colors.transparent),
-        borderRadius: BorderRadius.circular(12),
-        border: Border.all(color: turn.external ? p.purple.withValues(alpha: 0.55) : (isUser ? p.border : Colors.transparent)),
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Row(
-            children: [
-              Expanded(
-                child: Row(
-                  children: [
-                    if (c.activeSession?.isDori == true && !isUser && !turn.external) ...[
-                      MainAgentIconBadge(presetId: c.mainAgentIcon, size: 16),
-                      const SizedBox(width: 6),
-                    ],
-                    Flexible(
-                      child: Text(
-                        turn.external ? '${turn.channelName} · @${turn.sender}' : (isUser ? 'You' : (c.activeSession?.effectiveName ?? 'Agent')),
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: TextStyle(color: turn.external ? p.purple : (isUser ? p.muted : p.fg), fontWeight: FontWeight.w700, fontSize: 12),
-                      ),
-                    ),
-                    if (turn.model.isNotEmpty) ...[
-                      const SizedBox(width: 6),
-                      Flexible(
-                        child: Text(turn.model, maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(color: p.dim, fontSize: 11)),
-                      ),
-                    ],
-                    if (turn.threadTime.isNotEmpty) ...[
-                      const SizedBox(width: 6),
-                      Text('${turn.threadTime} 스레드', style: TextStyle(color: p.muted, fontSize: 11)),
-                    ],
-                  ],
-                ),
+  Widget _buildTurnBubble(BuildContext context, HerdrPalette p, HerdrAppController c, ChatTurn turn, int idx, double feedWidth) {
+    final isUser = turn.role == 'user';
+    final isDoriSession = c.activeSession?.isDori == true;
+    final isSummon = turn.source == 'dori-summon';
+    final isSub = turn.role == 'subagent';
+    final workOpen = _expandedWork.contains(idx);
+    final timeStr = _shortTime(turn.at);
+    final availW = (feedWidth - 24).clamp(160.0, 960.0);
+    final maxBubbleW = (availW * (isUser ? 0.78 : 0.86)).clamp(120.0, 720.0);
+
+    if (isUser) {
+      final bubbleTint = (isDoriSession || isSummon) ? p.green : p.accent;
+      return Padding(
+        padding: const EdgeInsets.only(bottom: 10),
+        child: Row(
+          mainAxisAlignment: MainAxisAlignment.end,
+          crossAxisAlignment: CrossAxisAlignment.end,
+          children: [
+            if (timeStr.isNotEmpty) ...[
+              Padding(
+                padding: const EdgeInsets.only(right: 6, bottom: 3),
+                child: Text(timeStr, style: TextStyle(color: p.dim, fontSize: 10)),
               ),
-              if (turn.external && turn.threadKey.isNotEmpty && c.doriThreadKey != turn.threadKey) ...[
-                const SizedBox(width: 8),
-                InkWell(
-                  onTap: () => c.setDoriThreadIsolation(turn.threadKey, replyExternal: true),
-                  child: Text('스레드 열기 →', style: TextStyle(color: p.accent, fontSize: 11, fontWeight: FontWeight.w600)),
-                ),
-              ],
             ],
-          ),
-          if (turn.threadRootText.isNotEmpty && turn.external) ...[
-            const SizedBox(height: 4),
-            Text('원본: ${turn.threadRootText}', maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(color: p.muted, fontSize: 11.5)),
-          ],
-          if (turn.work.isNotEmpty) ...[
-            const SizedBox(height: 6),
-            InkWell(
-              onTap: () => setState(() => workOpen ? _expandedWork.remove(idx) : _expandedWork.add(idx)),
-              child: Container(
-                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 5),
-                decoration: BoxDecoration(color: p.chrome, borderRadius: BorderRadius.circular(6)),
-                child: Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Icon(workOpen ? Icons.expand_more : Icons.chevron_right, size: 15, color: p.muted),
-                    const SizedBox(width: 4),
-                    Flexible(
-                      child: Text(
-                        turn.workSummary.isNotEmpty ? turn.workSummary : '${turn.work.length} tools',
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: TextStyle(color: p.muted, fontSize: 11.5),
+            Flexible(
+              child: ConstrainedBox(
+                constraints: BoxConstraints(maxWidth: maxBubbleW),
+                child: GestureDetector(
+                  onLongPress: () => _showBubbleActions(context, c, turn),
+                  child: Container(
+                    key: ValueKey('msg-user-bubble-$idx'),
+                    padding: const EdgeInsets.symmetric(horizontal: 13, vertical: 10),
+                    decoration: BoxDecoration(
+                      color: bubbleTint.withValues(alpha: 0.18),
+                      borderRadius: const BorderRadius.only(
+                        topLeft: Radius.circular(18),
+                        topRight: Radius.circular(6),
+                        bottomLeft: Radius.circular(18),
+                        bottomRight: Radius.circular(18),
                       ),
+                      border: Border.all(color: bubbleTint.withValues(alpha: 0.42)),
                     ),
-                  ],
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.end,
+                      children: [
+                        if (turn.text.isNotEmpty) MarkdownBlockView(text: turn.text),
+                        TurnAttachmentsStrip(controller: c, turn: turn),
+                      ],
+                    ),
+                  ),
                 ),
               ),
             ),
-            if (workOpen)
-              Container(
-                margin: const EdgeInsets.only(top: 6),
-                padding: const EdgeInsets.all(8),
-                decoration: BoxDecoration(color: p.chrome, borderRadius: BorderRadius.circular(6)),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
+          ],
+        ),
+      );
+    }
+
+    final doriName = (c.doriInfo?.label.trim().isNotEmpty == true) ? c.doriInfo!.label.trim() : 'Direct Bot';
+    final teammate = (isDoriSession || isSummon)
+        ? null
+        : (isSub && turn.sender.isNotEmpty ? teammateForKey(turn.sender) : teammateForSession(c.activeSession));
+    final senderLabel = isSummon
+        ? doriName
+        : (turn.external
+            ? '${turn.channelName} · @${turn.sender}'
+            : (isDoriSession
+                ? (c.activeSession?.effectiveName.isNotEmpty == true ? c.activeSession!.effectiveName : doriName)
+                : (teammate?.name ?? c.activeSession?.effectiveName ?? 'Agent')));
+    final badgeText = isSummon
+        ? 'Direct 합류'
+        : (turn.external
+            ? 'Slack'
+            : (isSub ? 'Sub · ${teammate?.role ?? 'Agent'}' : (teammate?.role ?? '')));
+    final accent = isSummon || isDoriSession ? p.green : (turn.external ? p.purple : (teammate?.accentColor ?? p.accent));
+
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 12),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Padding(
+            padding: const EdgeInsets.only(top: 2),
+            child: (isDoriSession || isSummon)
+                ? DoriAvatarBadge(controller: c, size: 32)
+                : TeammateAvatarBadge(teammate: teammate!, size: 32),
+          ),
+          const SizedBox(width: 8),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Row(
                   children: [
-                    for (final w in turn.work)
-                      Padding(padding: const EdgeInsets.symmetric(vertical: 2), child: Text('• ${w.name} ${w.summary}', style: TextStyle(color: p.muted, fontSize: 11.5, fontFamily: 'monospace'))),
+                    Flexible(
+                      child: Text(
+                        senderLabel,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(color: p.fg, fontWeight: FontWeight.w700, fontSize: 12),
+                      ),
+                    ),
+                    if (badgeText.isNotEmpty) ...[
+                      const SizedBox(width: 6),
+                      Flexible(
+                        child: Container(
+                          padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 1.5),
+                          decoration: BoxDecoration(
+                            color: accent.withValues(alpha: 0.16),
+                            borderRadius: BorderRadius.circular(6),
+                            border: Border.all(color: accent.withValues(alpha: 0.36)),
+                          ),
+                          child: Text(badgeText, maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(color: accent, fontSize: 10, fontWeight: FontWeight.w700)),
+                        ),
+                      ),
+                    ],
+                    if (timeStr.isNotEmpty) ...[
+                      const SizedBox(width: 6),
+                      Text(timeStr, style: TextStyle(color: p.dim, fontSize: 10)),
+                    ],
+                    if (turn.external && turn.threadKey.isNotEmpty && c.doriThreadKey != turn.threadKey) ...[
+                      const Spacer(),
+                      InkWell(
+                        onTap: () => c.setDoriThreadIsolation(turn.threadKey, replyExternal: true),
+                        child: Text('스레드 →', style: TextStyle(color: p.accent, fontSize: 11, fontWeight: FontWeight.w600)),
+                      ),
+                    ],
                   ],
                 ),
-              ),
-          ],
-          if (turn.text.isNotEmpty) ...[const SizedBox(height: 6), MarkdownBlockView(text: turn.text)],
-          TurnAttachmentsStrip(controller: c, turn: turn),
+                if (turn.work.isNotEmpty) ...[
+                  const SizedBox(height: 5),
+                  InkWell(
+                    onTap: () => setState(() => workOpen ? _expandedWork.remove(idx) : _expandedWork.add(idx)),
+                    borderRadius: BorderRadius.circular(999),
+                    child: Container(
+                      padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 4),
+                      decoration: BoxDecoration(
+                        color: p.chrome,
+                        borderRadius: BorderRadius.circular(999),
+                        border: Border.all(color: p.border.withValues(alpha: 0.8)),
+                      ),
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Icon(Icons.bolt_rounded, size: 12, color: p.accent),
+                          const SizedBox(width: 4),
+                          Flexible(
+                            child: Text(
+                              turn.workSummary.isNotEmpty ? turn.workSummary : '${turn.work.length} tools',
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: TextStyle(color: p.muted, fontSize: 11, fontWeight: FontWeight.w600),
+                            ),
+                          ),
+                          const SizedBox(width: 3),
+                          Icon(workOpen ? Icons.expand_less : Icons.expand_more, size: 14, color: p.muted),
+                        ],
+                      ),
+                    ),
+                  ),
+                  if (workOpen)
+                    Container(
+                      margin: const EdgeInsets.only(top: 5),
+                      padding: const EdgeInsets.all(8),
+                      decoration: BoxDecoration(color: p.chrome, borderRadius: BorderRadius.circular(10), border: Border.all(color: p.border)),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          for (final w in turn.work)
+                            Padding(padding: const EdgeInsets.symmetric(vertical: 2), child: Text('• ${w.name} ${w.summary}', style: TextStyle(color: p.muted, fontSize: 11, fontFamily: 'monospace'))),
+                        ],
+                      ),
+                    ),
+                ],
+                if (turn.text.isNotEmpty || turn.media.isNotEmpty || turn.artifacts.isNotEmpty) ...[
+                  const SizedBox(height: 5),
+                  ConstrainedBox(
+                    constraints: BoxConstraints(maxWidth: maxBubbleW),
+                    child: GestureDetector(
+                      onLongPress: () => _showBubbleActions(context, c, turn),
+                      child: Container(
+                        key: ValueKey('msg-agent-bubble-$idx'),
+                        padding: const EdgeInsets.symmetric(horizontal: 13, vertical: 10),
+                        decoration: BoxDecoration(
+                          color: isSummon ? p.green.withValues(alpha: 0.09) : p.raised,
+                          borderRadius: const BorderRadius.only(
+                            topLeft: Radius.circular(6),
+                            topRight: Radius.circular(18),
+                            bottomLeft: Radius.circular(18),
+                            bottomRight: Radius.circular(18),
+                          ),
+                          border: Border.all(color: isSummon ? p.green.withValues(alpha: 0.45) : (turn.external ? p.purple.withValues(alpha: 0.5) : p.border)),
+                        ),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            if (turn.threadRootText.isNotEmpty && turn.external) ...[
+                              Text('원본: ${turn.threadRootText}', maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(color: p.muted, fontSize: 11)),
+                              const SizedBox(height: 4),
+                            ],
+                            if (turn.text.isNotEmpty) MarkdownBlockView(text: turn.text),
+                            TurnAttachmentsStrip(controller: c, turn: turn),
+                            if (isSummon && !isDoriSession && turn.text.trim().isNotEmpty) ...[
+                              const SizedBox(height: 8),
+                              Align(
+                                alignment: Alignment.centerRight,
+                                child: InkWell(
+                                  key: ValueKey('summon-forward-$idx'),
+                                  borderRadius: BorderRadius.circular(8),
+                                  onTap: () => c.forwardToActiveSession(turn.text),
+                                  child: Container(
+                                    padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 4),
+                                    decoration: BoxDecoration(
+                                      color: p.green.withValues(alpha: 0.16),
+                                      borderRadius: BorderRadius.circular(8),
+                                      border: Border.all(color: p.green.withValues(alpha: 0.4)),
+                                    ),
+                                    child: Text('→ 이 세션에 전달', style: TextStyle(color: p.green, fontSize: 11, fontWeight: FontWeight.w700)),
+                                  ),
+                                ),
+                              ),
+                            ],
+                          ],
+                        ),
+                      ),
+                    ),
+                  ),
+                ],
+              ],
+            ),
+          ),
         ],
       ),
     );

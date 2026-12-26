@@ -1,6 +1,6 @@
 import fs from 'node:fs/promises';
 import path from 'node:path';
-import { handleArtifactReview, handleSessionClose, handleSessionPin, handleSidebarArchive } from './artifact-review.mjs';
+import { handleArtifactReview, handleDoriSummon, handleSessionClose, handleSessionPin, handleSidebarArchive } from './artifact-review.mjs';
 import { buildCorsHeaders, extractBearer, handleAuthAndSetupRoutes, readBodyJson, sendJson } from './auth-routes.mjs';
 import { createDeviceControlHub } from './device-control.mjs';
 import { createHostTrustStore, createLocalSecretManager, createTicketStore } from './security-tickets.mjs';
@@ -108,7 +108,7 @@ export const createRouter = ({ bridge, dataDir, authToken = '', githubAuth = nul
       const ghEnabled = await ghAuth.isConfigured();
       const user = await resolveAuthUser(req, url);
       return sendJson(res, 200, {
-        ok: true, version: '0.2.7',
+        ok: true, version: '0.2.8',
         authRequired: Boolean(authToken) || ghEnabled,
         authorized: Boolean(user),
         githubAuthEnabled: ghEnabled,
@@ -266,6 +266,7 @@ export const createRouter = ({ bridge, dataDir, authToken = '', githubAuth = nul
       if (p === '/api/artifact/review' && req.method === 'POST') { const r = await handleArtifactReview({ body: await readBodyJson(req), bridge }); return sendJson(res, r.status, r.payload); }
       if (p === '/api/sidebar/archive' && req.method === 'POST') { const r = await handleSidebarArchive({ body: await readBodyJson(req), bridge, loadPrefs, savePrefs }); return sendJson(res, r.status, r.payload); }
       if (p === '/api/session/pin' && req.method === 'POST') { const r = await handleSessionPin({ body: await readBodyJson(req), bridge, loadPrefs, savePrefs }); return sendJson(res, r.status, r.payload); }
+      if (p === '/api/dori/summon' && req.method === 'POST') { const r = await handleDoriSummon({ body: await readBodyJson(req), bridge }); return sendJson(res, r.status, r.payload); }
       if (p === '/api/session/close' && req.method === 'POST') { const r = await handleSessionClose({ body: await readBodyJson(req), bridge }); return sendJson(res, r.status, r.payload); }
 
       if (p === '/api/machines/status' && req.method === 'GET') {

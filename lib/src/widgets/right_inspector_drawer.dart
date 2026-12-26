@@ -52,11 +52,40 @@ class RightInspectorDrawer extends StatefulWidget {
   State<RightInspectorDrawer> createState() => _RightInspectorDrawerState();
 }
 
+const List<InspectorTab> kToolsSwipeTabOrder = [
+  InspectorTab.overview,
+  InspectorTab.artifacts,
+  InspectorTab.dag,
+  InspectorTab.git,
+  InspectorTab.todos,
+  InspectorTab.subagents,
+  InspectorTab.config,
+];
+
+InspectorTab? resolveAdjacentToolsTab(InspectorTab current, int delta) {
+  if (delta == 0) return null;
+  final norm = current == InspectorTab.diff ? InspectorTab.git : current;
+  final idx = kToolsSwipeTabOrder.indexOf(norm);
+  if (idx < 0) return null;
+  final nextIdx = idx + (delta > 0 ? 1 : -1);
+  if (nextIdx < 0 || nextIdx >= kToolsSwipeTabOrder.length) return null;
+  return kToolsSwipeTabOrder[nextIdx];
+}
+
 class _RightInspectorDrawerState extends State<RightInspectorDrawer> {
   final Set<String> _collapsed = <String>{};
+  double _tabDragDx = 0.0;
 
   HerdrAppController get controller => widget.controller;
   bool get isPermanent => widget.isPermanent;
+
+  void _stepToolsTab(int delta) {
+    final next = resolveAdjacentToolsTab(controller.inspectorTab, delta);
+    if (next == null) return;
+    HapticFeedback.selectionClick();
+    controller.setInspectorTab(next);
+    controller.refreshSidePanels();
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -89,7 +118,24 @@ class _RightInspectorDrawerState extends State<RightInspectorDrawer> {
                     ),
                   ),
                 ),
-                Expanded(child: _buildTabContent(context, p, closeIfOverlay)),
+                Expanded(
+                  child: GestureDetector(
+                    key: const Key('tools-horizontal-swipe-zone'),
+                    behavior: HitTestBehavior.translucent,
+                    onHorizontalDragStart: (_) => _tabDragDx = 0.0,
+                    onHorizontalDragUpdate: (d) => _tabDragDx += d.delta.dx,
+                    onHorizontalDragCancel: () => _tabDragDx = 0.0,
+                    onHorizontalDragEnd: (d) {
+                      final dx = _tabDragDx;
+                      _tabDragDx = 0.0;
+                      final vx = d.primaryVelocity ?? 0.0;
+                      final strong = dx.abs() >= 54 || (vx.abs() >= 340 && dx.abs() >= 24);
+                      if (!strong) return;
+                      _stepToolsTab((dx != 0 ? dx : vx) < 0 ? 1 : -1);
+                    },
+                    child: _buildTabContent(context, p, closeIfOverlay),
+                  ),
+                ),
               ],
             ),
     );

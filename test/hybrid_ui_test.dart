@@ -203,63 +203,51 @@ void main() {
     await tester.pumpWidget(HerdrChatMobileApp(controller: ctrl));
     await tester.pumpAndSettle();
 
-    expect(find.byKey(const Key('mobile-session-focus-strip')), findsOneWidget);
+    // Sloppy session focus strip is removed from Chat screen
+    expect(find.byKey(const Key('mobile-session-focus-strip')), findsNothing);
     final initialAddr = ctrl.activeAddress;
 
-    // 1. Vertical swipe DOWN on session focus strip -> steps to next (lower) session
-    final stripRect = tester.getRect(find.byKey(const Key('mobile-session-focus-strip')));
-    await tester.dragFrom(stripRect.center, const Offset(0, 64));
+    // 1. Vertical swipe DOWN on Top AppBar -> steps to next (lower) session
+    final topRect = tester.getRect(find.byKey(const Key('mobile-topbar-swipe-zone')));
+    await tester.dragFrom(topRect.center, const Offset(0, 64));
     await tester.pumpAndSettle();
     expect(ctrl.activeAddress, isNot(initialAddr));
     final secondAddr = ctrl.activeAddress;
 
     // 2. Vertical swipe UP on Top AppBar -> steps back to previous (upper) session
-    final topRect = tester.getRect(find.byKey(const Key('mobile-topbar-swipe-zone')));
     await tester.dragFrom(topRect.center, const Offset(0, -64));
     await tester.pumpAndSettle();
     expect(ctrl.activeAddress, initialAddr);
 
-    // 3. Horizontal flick LEFT on session counter pill -> steps to next session
-    final cntRect = tester.getRect(find.byKey(const Key('session-focus-counter')));
-    await tester.dragFrom(cntRect.center, const Offset(-48, 0));
-    await tester.pumpAndSettle();
-    expect(ctrl.activeAddress, secondAddr);
-
-    // 4. Tap initial session pill directly on horizontal focus strip -> switches back
-    await tester.tap(find.byKey(ValueKey('session-focus-pill-$initialAddr')));
-    await tester.pumpAndSettle();
-    expect(ctrl.activeAddress, initialAddr);
-
-    // 5. Vertical swipe DOWN on bottom dock (thumb zone) -> steps to next (lower) session
+    // 3. Vertical swipe DOWN on bottom dock (thumb zone) -> steps to next (lower) session
     final dockRect = tester.getRect(find.byKey(const Key('mobile-bottom-nav')));
     await tester.dragFrom(dockRect.center, const Offset(0, 64));
     await tester.pumpAndSettle();
     expect(ctrl.activeAddress, secondAddr);
 
-    // 6. On Sessions tab, focus scrubber gestures step focus & Pin button / swipe right toggles Pin/Unpin, swipe left opens
+    // 4. On Sessions tab, horizontal scrubber & card horizontal swipes are removed (vertical-only + 1-tap pin + tap-to-open)
     await tester.tap(find.byKey(const Key('mobile-nav-inbox')));
     await tester.pumpAndSettle();
-    expect(find.byKey(const Key('inbox-focus-scrubber')), findsOneWidget);
-    final scrubRect = tester.getRect(find.byKey(const Key('inbox-focus-scrubber')));
-    final beforeScrub = ctrl.activeAddress;
-    await tester.dragFrom(scrubRect.center, const Offset(0, 44));
-    await tester.pumpAndSettle();
-    expect(ctrl.activeAddress, isNot(beforeScrub));
+    expect(find.byKey(const Key('inbox-focus-scrubber')), findsNothing);
 
-    // Toggle pin on initialAddr via 1-tap pin button and via swipe-right
+    // Toggle pin on initialAddr via 1-tap pin button
     final targetSession = ctrl.rootSessions.firstWhere((s) => s.address == initialAddr);
     final wasPinned = targetSession.isPinned;
     await tester.tap(find.byKey(ValueKey('inbox-pin-$initialAddr')));
     await tester.pumpAndSettle();
     expect(ctrl.rootSessions.firstWhere((s) => s.address == initialAddr).isPinned, !wasPinned);
-    final rowRect = tester.getRect(find.byKey(ValueKey('inbox-thread-$initialAddr')));
-    await tester.dragFrom(rowRect.center, const Offset(90, 0));
+    await tester.tap(find.byKey(ValueKey('inbox-pin-$initialAddr')));
     await tester.pumpAndSettle();
     expect(ctrl.rootSessions.firstWhere((s) => s.address == initialAddr).isPinned, wasPinned);
 
-    // Swipe LEFT on card opens that session directly in Chat
-    final rowRect2 = tester.getRect(find.byKey(ValueKey('inbox-thread-$initialAddr')));
-    await tester.dragFrom(rowRect2.center, const Offset(-90, 0));
+    // Horizontal swipe on row must NOT open or toggle pin
+    final rowRect = tester.getRect(find.byKey(ValueKey('inbox-thread-$initialAddr')));
+    await tester.dragFrom(rowRect.center, const Offset(-90, 0));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('mobile-thread-inbox')), findsOneWidget);
+
+    // Tap opens that session directly in Chat
+    await tester.tap(find.byKey(ValueKey('inbox-thread-$initialAddr')));
     await tester.pumpAndSettle();
     expect(ctrl.activeAddress, initialAddr);
     expect(find.byKey(const Key('chat-composer-input')), findsOneWidget);

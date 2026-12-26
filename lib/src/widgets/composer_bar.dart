@@ -3,10 +3,12 @@ import 'package:flutter/services.dart';
 import '../app_controller.dart';
 import '../composer_tokens.dart';
 import '../input_keys.dart';
+import '../teammate_avatars.dart';
 import '../theme.dart';
 import '../viewport_layout.dart';
 import '../voice_call_controller.dart';
 import 'composer_banners.dart';
+import 'dori_avatar_badge.dart';
 import 'launch_sheet.dart';
 import 'voice_call_overlay.dart';
 
@@ -117,9 +119,17 @@ class _ComposerBarState extends State<ComposerBar> {
     }
     final targetAddr = _lastSyncedAddr;
     if (targetAddr == null || targetAddr.isEmpty || targetAddr != widget.controller.activeAddress) return;
+    final active = widget.controller.activeSession;
+    final summon = (active != null && !active.isDori && widget.controller.doriInfo != null)
+        ? parseDoriSummonCommand(txt, doriLabel: widget.controller.doriInfo?.label)
+        : null;
     _textCtrl.clear();
     widget.controller.updateDraft('');
     widget.controller.requestScrollToBottom(instant: true);
+    if (summon != null) {
+      await widget.controller.summonDoriInSession(targetAddr, summon.prompt, handle: summon.handle);
+      return;
+    }
     await widget.controller.sendMessage(txt, targetAddr);
   }
 
@@ -164,10 +174,16 @@ class _ComposerBarState extends State<ComposerBar> {
         .toList();
 
     final fileQuery = (matchComposerToken(_textCtrl.text, '@', off)?.query ?? '').toLowerCase();
+    final doriLabel = (c.doriInfo?.label.trim().isNotEmpty == true) ? c.doriInfo!.label.trim() : 'Direct Bot';
+    final doriHandle = doriLabel.replaceAll(RegExp(r'\s+'), '');
+    final canSummonDori = session != null && !session.isDori && c.doriInfo != null &&
+        (fileQuery.isEmpty || doriHandle.toLowerCase().contains(fileQuery) || 'dori'.contains(fileQuery) || '도리'.contains(fileQuery) || 'Direct Bot'.contains(fileQuery));
     final filteredFiles = c.workspaceFiles
         .where((f) => f.toLowerCase().contains(fileQuery))
         .take(8)
         .toList();
+    final teammate = (session != null && !session.isDori) ? teammateForSession(session) : null;
+    final recipientName = session == null ? '' : (session.isDori ? doriLabel : (teammate?.name ?? session.name));
 
     final vp = widget.viewport ?? ViewportSpec.of(context);
     final isCover = vp.singleRowComposer;
@@ -224,8 +240,10 @@ class _ComposerBarState extends State<ComposerBar> {
           hintText: session == null
               ? '메시지 또는 /명령 입력'
               : (isCover
-                  ? '${session.name}에게 메시지 입력'
-                  : (c.enterToSend ? '${session.name}에게 입력 (Enter 전송)' : '${session.name}에게 입력 (Enter 줄바꿈 · ↑ 버튼 전송)')),
+                  ? '$recipientName에게 메시지 입력'
+                  : (session.isDori
+                      ? '$recipientName에게 바로 말 걸기…'
+                      : (c.enterToSend ? '$recipientName에게 입력 (@$doriHandle 합류 가능)' : '$recipientName에게 입력 (↑ 전송 · @$doriHandle 합류)'))),
           hintStyle: TextStyle(color: p.dim, fontSize: vp.compactComposer ? 12.5 : 13.5),
           isDense: true,
           border: InputBorder.none,
@@ -281,23 +299,31 @@ class _ComposerBarState extends State<ComposerBar> {
                 },
               ),
             ),
-          if (_showFiles && filteredFiles.isNotEmpty)
+          if (_showFiles && (canSummonDori || filteredFiles.isNotEmpty))
             Container(
-              constraints: BoxConstraints(maxHeight: isCover ? 84 : 170),
+              constraints: BoxConstraints(maxHeight: isCover ? 96 : 190),
               margin: const EdgeInsets.only(bottom: 4),
               decoration: BoxDecoration(color: p.raised, borderRadius: BorderRadius.circular(10), border: Border.all(color: p.border)),
-              child: ListView.builder(
+              child: ListView(
                 shrinkWrap: true,
-                itemCount: filteredFiles.length,
-                itemBuilder: (_, idx) {
-                  final fp = filteredFiles[idx];
-                  return ListTile(
-                    dense: true,
-                    leading: Icon(Icons.insert_drive_file_outlined, size: 16, color: p.accent),
-                    title: Text(fp, style: TextStyle(color: p.fg, fontSize: 12.5, fontFamily: 'monospace')),
-                    onTap: () => _insertToken(fp),
-                  );
-                },
+                children: [
+                  if (canSummonDori)
+                    ListTile(
+                      key: const Key('composer-mention-dori'),
+                      dense: true,
+                      leading: DoriAvatarBadge(controller: c, size: 24, showStatusDot: true),
+                      title: Text('@$doriHandle · Direct 합류', style: TextStyle(color: p.green, fontSize: 12.5, fontWeight: FontWeight.w700)),
+                      subtitle: Text('이 채팅방에 $doriLabel을 불러와 함께 대화합니다', maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(color: p.muted, fontSize: 11)),
+                      onTap: () => _insertToken('$doriHandle '),
+                    ),
+                  for (final fp in filteredFiles)
+                    ListTile(
+                      dense: true,
+                      leading: Icon(Icons.insert_drive_file_outlined, size: 16, color: p.accent),
+                      title: Text(fp, style: TextStyle(color: p.fg, fontSize: 12.5, fontFamily: 'monospace')),
+                      onTap: () => _insertToken(fp),
+                    ),
+                ],
               ),
             ),
           if (!coverTyping && c.showComposerAuxBar && session != null && !session.isDori)

@@ -5,6 +5,7 @@ import 'package:herdr_chat_mobile/src/app_controller.dart';
 import 'package:herdr_chat_mobile/src/inbox_model.dart';
 import 'package:herdr_chat_mobile/src/models.dart';
 import 'package:herdr_chat_mobile/src/sidebar_state.dart';
+import 'package:herdr_chat_mobile/src/teammate_avatars.dart';
 import 'package:herdr_chat_mobile/src/theme.dart';
 import 'package:herdr_chat_mobile/src/voice_call_controller.dart';
 import 'package:herdr_chat_mobile/src/widgets/feed_chrome.dart';
@@ -107,7 +108,8 @@ void main() {
     ));
     await tester.pump();
     expect(find.byKey(const Key('live-typing-bubble')), findsOneWidget);
-    expect(find.text('herdr-chat-layout 응답하는 중…'), findsOneWidget);
+    expect(find.text('${teammateForSession(s).name} 입력 중…'), findsOneWidget);
+    expect(find.textContaining('작업중'), findsNothing);
     expect(find.textContaining('작업 진행 중'), findsNothing);
     c2.dispose();
   });

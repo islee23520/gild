@@ -134,6 +134,44 @@ export const handleSessionPin = async ({ body, bridge, loadPrefs, savePrefs }) =
   return { status: 200, payload: { ok: true, address: addr, isPinned, pins: nextPins } };
 };
 
+export const buildDoriSummonBridgeText = ({ sessionAddress = '', workspace = '', sessionTitle = '', machine = '', prompt = '', contextSummary = '' }) => {
+  const scope = [workspace || sessionAddress, machine].filter(Boolean).join(' · ');
+  const lines = [`[세션 합류 · ${scope || 'session'}]`];
+  if (sessionTitle) lines.push(`제목: ${String(sessionTitle).trim().slice(0, 100)}`);
+  if (contextSummary) lines.push(`최근 맥락: ${String(contextSummary).trim().slice(0, 420)}`);
+  lines.push(`요청: ${String(prompt).trim()}`);
+  return lines.join('\n');
+};
+
+export const handleDoriSummon = async ({ body, bridge }) => {
+  const prompt = String(body?.prompt || '').trim();
+  const sessionAddress = String(body?.sessionAddress || '').trim();
+  if (!prompt) return { status: 400, payload: { error: 'prompt required' } };
+  const machines = bridge.listMachines ? await bridge.listMachines() : [];
+  const dori = bridge.getDori ? await bridge.getDori(machines) : null;
+  if (!dori) return { status: 404, payload: { error: 'direct bot not detected' } };
+  const bridgedText = buildDoriSummonBridgeText({
+    sessionAddress,
+    workspace: String(body?.workspace || '').trim(),
+    sessionTitle: String(body?.sessionTitle || '').trim(),
+    machine: String(body?.machine || '').trim(),
+    prompt,
+    contextSummary: String(body?.contextSummary || '').trim(),
+  });
+  const sent = await bridge.sendDori(dori, bridgedText, null);
+  if (!sent?.ok) return { status: 502, payload: { ok: false, error: sent?.error || 'failed to summon direct bot' } };
+  return {
+    status: 200,
+    payload: {
+      ok: true,
+      sessionAddress,
+      doriAddress: dori.address || 'dori://local',
+      doriLabel: dori.label || 'Direct Bot',
+      reply: String(sent.reply || '').trim(),
+    },
+  };
+};
+
 export const handleSidebarArchive = async ({ body, bridge, loadPrefs, savePrefs }) => {
   const cur = await loadPrefs();
   const nextSidebar = applySidebarArchiveAction(cur.sidebarState, body);

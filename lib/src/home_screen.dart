@@ -19,7 +19,6 @@ import 'widgets/pad_machine_rail.dart';
 import 'widgets/right_inspector_drawer.dart';
 import 'widgets/session_actions_sheet.dart';
 import 'widgets/session_context_bars.dart';
-import 'widgets/session_focus_strip.dart';
 import 'widgets/terminal_view.dart';
 import 'widgets/thread_inbox_view.dart';
 import 'widgets/top_location_chip.dart';
@@ -227,28 +226,6 @@ class _HerdrHomeScreenState extends State<HerdrHomeScreen> with WidgetsBindingOb
       return ValueListenableBuilder<int>(valueListenable: ch.chrome, builder: (_, _, _) => MobileSettingsView(controller: c));
     }
     final showTerminal = _mobileTab == MobileShellTab.thread && c.activeSession != null && !c.activeSession!.isDori && c.activeViewMode == ChatViewMode.terminal;
-    final switchable = _mobileTab == MobileShellTab.thread
-        ? resolveSwitchableSessions(
-            rootSessions: c.rootSessions,
-            machineFilter: _machineFilter,
-            archivedKeys: c.sidebarState.archivedKeys,
-            renderedOrder: c.renderedSessionOrder,
-          )
-        : const <TerminalSession>[];
-    final showSessionStrip = _mobileTab == MobileShellTab.thread && switchable.length >= 2 && !(vp.keyboardVisible && (vp.isCover || vp.isCompactHeight));
-    final sessionStrip = showSessionStrip
-        ? ValueListenableBuilder<int>(
-            valueListenable: ch.chrome,
-            builder: (_, _, _) => MobileSessionFocusStrip(
-              controller: c,
-              sessions: switchable,
-              localMachineLabel: resolveLocalMachineLabel(c.machines),
-              compact: vp.isCompactHeight,
-              onSelectSession: (s, {required axis, required direction}) => _focusSessionAnimated(c, s, axis: axis, direction: direction),
-              onStepSession: (delta, {required axis}) => _stepSessionFocus(c, delta, axis: axis, wrap: true),
-            ),
-          )
-        : const SizedBox.shrink();
 
     Widget wrapSessionTransition(Widget child) => AnimatedSwitcher(
       duration: const Duration(milliseconds: 200),
@@ -277,7 +254,6 @@ class _HerdrHomeScreenState extends State<HerdrHomeScreen> with WidgetsBindingOb
             ),
           ),
         ),
-        sessionStrip,
       ]);
     }
     if (vp.isFlexHalf && vp.hingeBounds != null) {
@@ -304,7 +280,6 @@ class _HerdrHomeScreenState extends State<HerdrHomeScreen> with WidgetsBindingOb
               mainAxisAlignment: MainAxisAlignment.end,
               children: [
                 Flexible(child: SingleChildScrollView(child: ValueListenableBuilder<int>(valueListenable: ch.feed, builder: (_, _, _) => NeedsAnswerCard(controller: c)))),
-                sessionStrip,
                 ValueListenableBuilder<int>(valueListenable: ch.composer, builder: (_, _, _) => ComposerBar(controller: c, voiceCall: _voiceCall, viewport: vp)),
               ],
             ),
@@ -326,7 +301,6 @@ class _HerdrHomeScreenState extends State<HerdrHomeScreen> with WidgetsBindingOb
             child: ValueListenableBuilder<int>(valueListenable: ch.feed, builder: (_, _, _) => NeedsAnswerCard(controller: c)),
           ),
         ),
-      sessionStrip,
       ValueListenableBuilder<int>(valueListenable: ch.composer, builder: (_, _, _) => ComposerBar(controller: c, voiceCall: _voiceCall, viewport: vp)),
     ]);
   }

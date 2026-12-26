@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import '../app_controller.dart';
 import '../models.dart';
+import '../teammate_avatars.dart';
 import '../theme.dart';
 import '../ui_regions.dart';
 import '../viewport_layout.dart';
@@ -185,12 +186,16 @@ class MobileCompactHeaderTitle extends StatelessWidget {
         ],
       );
     }
-    final primary = s.isDori ? s.name : (s.effectiveName.isNotEmpty ? s.effectiveName : cleanSpaceName(s.workspace));
+    final tm = s.isDori ? null : teammateForSession(s);
+    final space = cleanSpaceName(s.workspace);
+    final primary = s.isDori
+        ? s.name
+        : '${tm!.name} · ${space.isNotEmpty ? '#$space' : (s.effectiveName.isNotEmpty ? s.effectiveName : bareAddress(s.address))}';
     final mach = formatFlatListMachine(s, localLabel: localMachineLabel);
     final shortId = s.isDori ? '' : bareAddress(s.address);
     final subtitle = s.isDori
-        ? mach
-        : (s.effectiveTitle.isNotEmpty ? '$mach · ${s.effectiveTitle}' : (shortId.isNotEmpty ? '$mach · $shortId' : mach));
+        ? (controller.doriInfo != null && controller.doriInfo!.hcCount > 0 ? 'Direct · HC ${controller.doriInfo!.hcCount} · $mach' : 'Direct · $mach')
+        : (s.effectiveTitle.isNotEmpty ? '${tm!.role} · ${s.effectiveTitle}' : '${tm!.role} · $mach${shortId.isNotEmpty ? ' · $shortId' : ''}');
     return Column(
       key: const Key('mobile-compact-header'),
       crossAxisAlignment: CrossAxisAlignment.start,
@@ -200,10 +205,10 @@ class MobileCompactHeaderTitle extends StatelessWidget {
           mainAxisSize: MainAxisSize.min,
           children: [
             if (s.isDori)
-              DoriAvatarBadge(controller: controller, size: 17)
+              DoriAvatarBadge(controller: controller, size: 22, showStatusDot: true)
             else
-              Container(width: 7, height: 7, decoration: BoxDecoration(color: p.statusColor(s.status), shape: BoxShape.circle)),
-            const SizedBox(width: 6),
+              TeammateAvatarBadge(teammate: tm!, size: 22, status: s.status ?? 'idle'),
+            const SizedBox(width: 7),
             Flexible(
               child: Text(primary, maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(color: p.fg, fontSize: compact ? 13 : 14, fontWeight: FontWeight.w700, height: 1.15)),
             ),

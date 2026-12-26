@@ -302,7 +302,7 @@ class HerdrAppController extends ChangeNotifier {
         'activeTitle': activeSession?.effectiveName ?? '',
         'viewMode': activeViewMode == ChatViewMode.terminal ? 'terminal' : 'chat',
         if (viewportSpec != null) 'viewport': viewportSpec!.toJson(),
-        'appVersion': '0.2.18',
+        'appVersion': '0.2.19',
       });
       final cmds = res['commands'];
       if (cmds is List) {
@@ -621,6 +621,107 @@ class HerdrAppController extends ChangeNotifier {
   Future<void> stepRootAgent(int delta) async { final list = navigableRootAgents; if (list.isEmpty) return; final curIdx = list.indexWhere((t) => t.address == activeAddress); await selectSession(list[curIdx < 0 ? 0 : (curIdx + delta + list.length) % list.length].address); }
   void updateDraft(String text) { if (activeAddress == null) return; _drafts[activeAddress!] = text; _draftSaveTimer?.cancel(); _draftSaveTimer = Timer(const Duration(milliseconds: 400), () { if (!_disposed) _save(); }); channels.bump(channels.composer); }
   void quoteIntoComposer(String snippet) => updateDraft(currentDraft.trim().isEmpty ? '$snippet ' : '${currentDraft.trim()}\n$snippet ');
+
+  final Map<String, List<ChatTurn>> _summonedTurnsByAddr = <String, List<ChatTurn>>{};
+
+  List<TerminalSession> get doriHcSessions => terminals.where((t) => t.isDoriInternal).toList();
+
+  List<ChatTurn> summonedTurnsFor(String? address) {
+    if (address == null || address.isEmpty) return const [];
+    return List.unmodifiable(_summonedTurnsByAddr[address] ?? const []);
+  }
+
+  /// Summons Direct Bot (GoNow / Dori) inline into ANY active coding agent session
+  /// without leaving the room, forwarding concise session context and rendering
+  /// Direct Bot's reply right inside this session's chat feed.
+  Future<bool> summonDoriInSession(String sessionAddr, String prompt, {String handle = 'Direct Bot'}) async {
+    final cleanPrompt = prompt.trim();
+    if (sessionAddr.isEmpty || cleanPrompt.isEmpty || sending) return false;
+    final sess = activeSession;
+    final doriName = (doriInfo?.label.trim().isNotEmpty == true) ? doriInfo!.label.trim() : handle;
+    final nowIso = DateTime.now().toIso8601String();
+    final bucket = _summonedTurnsByAddr.putIfAbsent(sessionAddr, () => <ChatTurn>[]);
+    bucket.add(ChatTurn(role: 'user', text: '@$handle $cleanPrompt', at: nowIso, source: 'dori-summon'));
+    if (bucket.length > 24) bucket.removeRange(0, bucket.length - 24);
+    sending = true;
+    channels.onChat();
+    channels.bump(channels.composer);
+    _emit();
+
+    final recentContext = turns.reversed.take(4).toList().reversed
+        .map((t) => '${t.role == 'user' ? 'User' : 'Agent'}: ${t.text.trim().replaceAll('\n', ' ')}')
+        .where((s) => s.length > 8)
+        .map((s) => s.length > 160 ? '${s.substring(0, 160)}…' : s)
+        .join(' | ');
+
+    if (demoMode) {
+      bucket.add(ChatTurn(
+        role: 'agent',
+        text: '[$doriName 합류] `${sess?.workspace.isNotEmpty == true ? sess!.workspace : sessionAddr}` 맥락 확인했습니다: "$cleanPrompt"',
+        at: DateTime.now().toIso8601String(),
+        source: 'dori-summon',
+        sender: doriName,
+      ));
+      sending = false;
+      channels.onChat();
+      channels.bump(channels.composer);
+      _emit();
+      return true;
+    }
+
+    try {
+      final res = await _transport.postJson(activeProfile, '/api/dori/summon', {
+        'sessionAddress': sessionAddr,
+        'workspace': sess?.workspace ?? '',
+        'sessionTitle': sess?.effectiveTitle ?? '',
+        'machine': sess?.machine ?? '',
+        'prompt': cleanPrompt,
+        'contextSummary': recentContext,
+      });
+      final replyText = '${res['reply'] ?? ''}'.trim();
+      final noticeText = replyText.isNotEmpty
+          ? replyText
+          : '$doriName에게 현재 세션(${sess?.workspace.isNotEmpty == true ? sess!.workspace : sessionAddr}) 맥락과 함께 전달했습니다. 다이렉트 탭에서도 이어서 확인할 수 있습니다.';
+      bucket.add(ChatTurn(
+        role: 'agent',
+        text: noticeText,
+        at: DateTime.now().toIso8601String(),
+        source: 'dori-summon',
+        sender: doriName,
+      ));
+      return true;
+    } catch (_) {
+      final doriAddr = doriInfo?.address;
+      if (doriAddr != null && doriAddr.isNotEmpty) {
+        final ctxTag = '[세션 합류 · ${sess?.workspace.isNotEmpty == true ? sess!.workspace : sessionAddr}]';
+        final bridged = recentContext.isNotEmpty ? '$ctxTag\n맥락: $recentContext\n요청: $cleanPrompt' : '$ctxTag $cleanPrompt';
+        await dispatchChatMessage(_transport, activeProfile, address: doriAddr, text: bridged, threadTarget: null, replyExternal: false).catchError((_) {});
+        bucket.add(ChatTurn(
+          role: 'agent',
+          text: '$doriName에게 현재 세션 맥락과 함께 호출을 전달했습니다. (다이렉트 채널 연동)',
+          at: DateTime.now().toIso8601String(),
+          source: 'dori-summon',
+          sender: doriName,
+        ));
+        return true;
+      }
+      return false;
+    } finally {
+      sending = false;
+      channels.onChat();
+      channels.bump(channels.composer);
+      _emit();
+    }
+  }
+
+  /// Forwards an inline summoned Direct Bot insight straight into the active coding session.
+  Future<bool> forwardToActiveSession(String insight) async {
+    final addr = activeAddress;
+    final clean = insight.trim();
+    if (addr == null || addr.isEmpty || addr.startsWith('dori://') || clean.isEmpty) return false;
+    final doriName = (doriInfo?.label.trim().isNotEmpty == true) ? doriInfo!.label.trim() : 'Direct Bot';
+    return sendMessage('[$doriName 의견 전달]\n$clean', addr);
+  }
 
   Future<bool> sendMessage([String? explicitText, String? expectedAddress]) async {
     final addr = activeAddress, text = (explicitText ?? currentDraft).trim();
