@@ -7,6 +7,7 @@ import { createHostTrustStore, createLocalSecretManager, createTicketStore } fro
 import { cleanNativeSessionTitle, mergeDesktopSnapshots } from './desktop-sync.mjs';
 import { createGithubAuth } from './github-auth.mjs';
 import { detectPendingPrompt } from './prompt-detect.mjs';
+import { handleSiteRequest, resolveApkInfo } from './site-routes.mjs';
 import { handleSseEvents } from './sse-events.mjs';
 import { maybeRouteViaTenantHub } from './tenant-proxy.mjs';
 import { foldTerminalsAndWorkspaces } from './terminal-rules.mjs';
@@ -108,6 +109,7 @@ export const createRouter = ({ bridge, dataDir, authToken = '', githubAuth = nul
       const ghEnabled = await ghAuth.isConfigured();
       const user = await resolveAuthUser(req, url);
       const info = await ghAuth.getInfo();
+      const apk = await resolveApkInfo(dataDir);
       return sendJson(res, 200, {
         ok: true, version: '0.3.0',
         authRequired: Boolean(authToken) || ghEnabled,
@@ -117,6 +119,8 @@ export const createRouter = ({ bridge, dataDir, authToken = '', githubAuth = nul
         saasRelayOnly: Boolean(saasGuard?.saasRelayOnly || info.saasRelayOnly),
         inviteGated: Boolean(info.inviteGated),
         e2eeSupported: true,
+        apkAvailable: apk.available,
+        apkVersion: apk.version,
         accountLogin: user?.login && user.login !== '__local__' ? user.login : '',
       });
     }
@@ -129,7 +133,10 @@ export const createRouter = ({ bridge, dataDir, authToken = '', githubAuth = nul
       return sendJson(res, 400, { error: String(err?.message || err) });
     }
 
-    if (!p.startsWith('/api/')) return sendJson(res, 404, { error: 'Not found' });
+    if (!p.startsWith('/api/')) {
+      if (await handleSiteRequest(req, res, p, { dataDir, basePath: prefix })) return undefined;
+      return sendJson(res, 404, { error: 'Not found' });
+    }
     const authUser = await resolveAuthUser(req, url);
     if (!authUser) return sendJson(res, 401, { error: 'Unauthorized' });
     if (authUser.kind === 'host') return sendJson(res, 403, { error: '호스트 토큰으로는 모바일 제어 API를 호출할 수 없습니다.' });

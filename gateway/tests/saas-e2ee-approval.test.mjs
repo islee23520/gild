@@ -105,12 +105,31 @@ test('Invite-gated SaaS relay: pending request -> admin approve -> E2EE host tun
   let friendHost = null;
 
   try {
-    // 1. Health advertises SaaS relay-only, invite-gated, E2EE supported
+    // 1. Health advertises SaaS relay-only, invite-gated, E2EE supported + Site & One-Shot Installers served
     const health = await (await fetch(`${baseUrl}/api/health`)).json();
     assert.equal(health.ok, true);
     assert.equal(health.saasRelayOnly, true);
     assert.equal(health.inviteGated, true);
     assert.equal(health.e2eeSupported, true);
+
+    const htmlRes = await fetch(`${baseUrl}/`);
+    assert.equal(htmlRes.status, 200);
+    const html = await htmlRes.text();
+    assert.ok(html.includes('Gild') && html.includes('teammate-sora.png'));
+
+    const shRes = await fetch(`${baseUrl}/install.sh`);
+    assert.equal(shRes.status, 200);
+    const sh = await shRes.text();
+    assert.ok(sh.includes('gild-host.tgz') && !sh.includes('{{RELAY_URL}}'));
+
+    const psRes = await fetch(`${baseUrl}/install.ps1`);
+    assert.equal(psRes.status, 200);
+    const ps = await psRes.text();
+    assert.ok(ps.includes('gild-host.tgz') && !ps.includes('{{RELAY_URL}}'));
+
+    const tgzRes = await fetch(`${baseUrl}/download/gild-host.tgz`);
+    assert.equal(tgzRes.status, 200);
+    assert.ok((await tgzRes.arrayBuffer()).byteLength > 2000);
 
     const doDeviceLogin = async (login, kind = 'client') => {
       loginRef.current = login;
