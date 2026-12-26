@@ -131,14 +131,43 @@
             <h2>데스크톱과 모바일, 실제로 이렇게 보입니다.</h2>
             <p>PC의 3단 오케스트레이션 워크스페이스와 폰의 메신저 UI가 같은 세션·같은 동료 얼굴로 실시간 동기화됩니다.</p>
           </div>
-          <div class="preview-switch" role="tablist" aria-label="Preview mode">
-            <button class="preview-tab is-active" data-preview="both" role="tab" aria-selected="true" type="button">함께 보기</button>
-            <button class="preview-tab" data-preview="desktop" role="tab" aria-selected="false" type="button">Desktop</button>
-            <button class="preview-tab" data-preview="mobile" role="tab" aria-selected="false" type="button">Mobile</button>
+          <div class="preview-controls">
+            <div class="preview-switch" role="tablist" aria-label="Preview mode">
+              <button class="preview-tab is-active" data-preview="both" role="tab" aria-selected="true" type="button">함께 보기</button>
+              <button class="preview-tab" data-preview="desktop" role="tab" aria-selected="false" type="button">Desktop</button>
+              <button class="preview-tab" data-preview="mobile" role="tab" aria-selected="false" type="button">Mobile</button>
+            </div>
           </div>
         </div>
 
-        <div id="preview-stage" class="preview-stage mode-both">
+        <div class="theme-dock" aria-label="Interactive theme and icon switcher">
+          <div class="theme-dock-group">
+            <span class="theme-dock-label">실시간 테마</span>
+            <div class="theme-pills" role="radiogroup" aria-label="App theme presets">
+              <button class="theme-pill is-active" data-theme="tokyo-night" type="button"><i class="sw" style="--sw:#14171f;--sw2:#60a5fa"></i>Tokyo Night</button>
+              <button class="theme-pill" data-theme="jade-horse" type="button"><i class="sw" style="--sw:#142620;--sw2:#8bcbb1"></i>Jade Horse</button>
+              <button class="theme-pill" data-theme="catppuccin" type="button"><i class="sw" style="--sw:#1e1e2e;--sw2:#89b4fa"></i>Catppuccin</button>
+              <button class="theme-pill" data-theme="nord" type="button"><i class="sw" style="--sw:#2e3440;--sw2:#81a1c1"></i>Nord</button>
+              <button class="theme-pill" data-theme="gruvbox" type="button"><i class="sw" style="--sw:#282828;--sw2:#7daea3"></i>Gruvbox</button>
+              <button class="theme-pill" data-theme="starship" type="button"><i class="sw" style="--sw:#1c1c1e;--sw2:#ff9f0a"></i>Starship</button>
+              <button class="theme-pill" data-theme="latte" type="button"><i class="sw" style="--sw:#eff1f5;--sw2:#1e66f5"></i>Latte Light</button>
+              <button class="theme-pill" data-theme="rose-pine" type="button"><i class="sw" style="--sw:#faf4ed;--sw2:#56949f"></i>Rosé Dawn</button>
+            </div>
+          </div>
+          <div class="theme-dock-group">
+            <span class="theme-dock-label">아이콘</span>
+            <div class="icon-pills" role="radiogroup" aria-label="Dynamic icon presets">
+              <button class="icon-pill is-active" data-icon-src="assets/gild-icon.png" data-icon-cls="ico-emerald" title="Emerald" type="button"><img class="ico ico-emerald" src="assets/gild-icon.png" alt="Emerald" width="24" height="24"></button>
+              <button class="icon-pill" data-icon-src="assets/gild-icon-agy.png" data-icon-cls="ico-cobalt" title="Cobalt" type="button"><img class="ico ico-cobalt" src="assets/gild-icon-agy.png" alt="Cobalt" width="24" height="24"></button>
+              <button class="icon-pill" data-icon-src="assets/gild-icon-codex.png" data-icon-cls="ico-vermilion" title="Vermilion" type="button"><img class="ico ico-vermilion" src="assets/gild-icon-codex.png" alt="Vermilion" width="24" height="24"></button>
+              <button class="icon-pill" data-icon-src="assets/gild-icon-claude.png" data-icon-cls="ico-canary" title="Canary" type="button"><img class="ico ico-canary" src="assets/gild-icon-claude.png" alt="Canary" width="24" height="24"></button>
+              <button class="icon-pill" data-icon-src="assets/gild-icon-omo.png" data-icon-cls="ico-midnight" title="Midnight" type="button"><img class="ico ico-midnight" src="assets/gild-icon-omo.png" alt="Midnight" width="24" height="24"></button>
+            </div>
+            <button id="theme-auto-btn" class="theme-pill theme-auto-btn" type="button" aria-pressed="false">자동 순환</button>
+          </div>
+        </div>
+
+        <div id="preview-stage" class="preview-stage mode-both" data-theme="tokyo-night">
           <div class="mock-desktop" aria-label="Gild Desktop workspace preview">
             <div class="mock-winbar">
               <div class="mock-lights" aria-hidden="true"><span></span><span></span><span></span></div>
@@ -149,7 +178,7 @@
               <aside class="mock-sidebar">
                 <div class="mock-sb-sec">DIRECT</div>
                 <div class="mock-sb-item is-direct">
-                  <img class="ico ico-emerald" src="assets/gild-icon.png" alt="" width="20" height="20">
+                  <img id="mock-direct-icon" class="ico ico-emerald" src="assets/gild-icon.png" alt="" width="20" height="20">
                   <span>Gild Direct</span>
                   <em>HC 4</em>
                 </div>

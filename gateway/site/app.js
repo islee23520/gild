@@ -39,6 +39,52 @@
     });
   });
 
+  const previewStage = document.getElementById('preview-stage');
+  const themeButtons = Array.from(document.querySelectorAll('.theme-pill[data-theme]'));
+  const themeAutoBtn = document.getElementById('theme-auto-btn');
+  let themeAutoTimer = null;
+
+  const applyPreviewTheme = (themeId) => {
+    if (!previewStage || !themeId) return;
+    previewStage.setAttribute('data-theme', themeId);
+    themeButtons.forEach((b) => b.classList.toggle('is-active', b.dataset.theme === themeId));
+  };
+
+  const stopThemeAuto = () => {
+    if (themeAutoTimer) { clearInterval(themeAutoTimer); themeAutoTimer = null; }
+    if (themeAutoBtn) { themeAutoBtn.classList.remove('is-active'); themeAutoBtn.setAttribute('aria-pressed', 'false'); }
+  };
+
+  themeButtons.forEach((btn) => {
+    btn.addEventListener('click', () => {
+      stopThemeAuto();
+      applyPreviewTheme(btn.dataset.theme);
+    });
+  });
+
+  themeAutoBtn?.addEventListener('click', () => {
+    if (themeAutoTimer) { stopThemeAuto(); return; }
+    themeAutoBtn.classList.add('is-active');
+    themeAutoBtn.setAttribute('aria-pressed', 'true');
+    themeAutoTimer = setInterval(() => {
+      const cur = previewStage?.getAttribute('data-theme') || 'tokyo-night';
+      const idx = themeButtons.findIndex((b) => b.dataset.theme === cur);
+      const next = themeButtons[(idx + 1) % themeButtons.length];
+      if (next) applyPreviewTheme(next.dataset.theme);
+    }, 2600);
+  });
+
+  const mockDirectIcon = document.getElementById('mock-direct-icon');
+  document.querySelectorAll('.icon-pill').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      document.querySelectorAll('.icon-pill').forEach((b) => b.classList.toggle('is-active', b === btn));
+      if (mockDirectIcon && btn.dataset.iconSrc) {
+        mockDirectIcon.src = btn.dataset.iconSrc;
+        mockDirectIcon.className = `ico ${btn.dataset.iconCls || 'ico-emerald'}`;
+      }
+    });
+  });
+
   document.querySelectorAll('.copy-btn').forEach((btn) => {
     btn.addEventListener('click', async () => {
       const el = document.getElementById(btn.dataset.copy);
