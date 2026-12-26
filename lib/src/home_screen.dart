@@ -2,6 +2,8 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'app_controller.dart';
 import 'back_nav.dart';
+import 'inbox_model.dart';
+import 'models.dart';
 import 'ui_regions.dart';
 import 'viewport_layout.dart';
 import 'voice_call_controller.dart';
@@ -17,6 +19,7 @@ import 'widgets/pad_machine_rail.dart';
 import 'widgets/right_inspector_drawer.dart';
 import 'widgets/session_actions_sheet.dart';
 import 'widgets/session_context_bars.dart';
+import 'widgets/session_focus_strip.dart';
 import 'widgets/terminal_view.dart';
 import 'widgets/thread_inbox_view.dart';
 import 'widgets/top_location_chip.dart';
@@ -35,7 +38,10 @@ class _HerdrHomeScreenState extends State<HerdrHomeScreen> with WidgetsBindingOb
   late final MobileVoiceCallController _voiceCall;
   MobileShellTab _mobileTab = MobileShellTab.thread;
   int _navDirection = 1;
+  Axis _sessionSwitchAxis = Axis.horizontal;
+  int _sessionSwitchDir = 1;
   double _topBarDragDx = 0.0;
+  double _topBarDragDy = 0.0;
   String? _machineFilter;
   String? _lastNonDoriAddress;
   bool _padInspectorOpen = false;
@@ -129,6 +135,27 @@ class _HerdrHomeScreenState extends State<HerdrHomeScreen> with WidgetsBindingOb
     });
   }
 
+  void _focusSessionAnimated(HerdrAppController c, TerminalSession target, {required Axis axis, required int direction}) {
+    if (target.address == c.activeAddress) return;
+    if (!target.isDori) _lastNonDoriAddress = target.address;
+    setState(() {
+      _sessionSwitchAxis = axis;
+      _sessionSwitchDir = direction >= 0 ? 1 : -1;
+    });
+    c.selectSession(target.address);
+  }
+
+  void _stepSessionFocus(HerdrAppController c, int delta, {required Axis axis, bool wrap = false}) {
+    final sessions = resolveSwitchableSessions(
+      rootSessions: c.rootSessions,
+      machineFilter: _machineFilter,
+      archivedKeys: c.sidebarState.archivedKeys,
+    );
+    final next = resolveAdjacentSession(sessions, c.activeAddress, delta, wrap: wrap);
+    if (next == null) return;
+    _focusSessionAnimated(c, next, axis: axis, direction: delta >= 0 ? 1 : -1);
+  }
+
   void _openInspector(InspectorTab tab, bool isPad, bool isWideDesktop) {
     widget.controller.setInspectorTab(tab);
     widget.controller.refreshSidePanels();
@@ -199,18 +226,75 @@ class _HerdrHomeScreenState extends State<HerdrHomeScreen> with WidgetsBindingOb
       return ValueListenableBuilder<int>(valueListenable: ch.chrome, builder: (_, _, _) => MobileSettingsView(controller: c));
     }
     final showTerminal = _mobileTab == MobileShellTab.thread && c.activeSession != null && !c.activeSession!.isDori && c.activeViewMode == ChatViewMode.terminal;
+    final switchable = _mobileTab == MobileShellTab.thread
+        ? resolveSwitchableSessions(
+            rootSessions: c.rootSessions,
+            machineFilter: _machineFilter,
+            archivedKeys: c.sidebarState.archivedKeys,
+          )
+        : const <TerminalSession>[];
+    final showSessionStrip = _mobileTab == MobileShellTab.thread && switchable.length >= 2 && !(vp.isCover && vp.keyboardVisible);
+    final sessionStrip = showSessionStrip
+        ? ValueListenableBuilder<int>(
+            valueListenable: ch.chrome,
+            builder: (_, _, _) => MobileSessionFocusStrip(
+              controller: c,
+              sessions: switchable,
+              localMachineLabel: resolveLocalMachineLabel(c.machines),
+              compact: vp.isCompactHeight,
+              onSelectSession: (s, {required axis, required direction}) => _focusSessionAnimated(c, s, axis: axis, direction: direction),
+              onStepSession: (delta, {required axis}) => _stepSessionFocus(c, delta, axis: axis, wrap: true),
+            ),
+          )
+        : const SizedBox.shrink();
+
+    Widget wrapSessionTransition(Widget child) => AnimatedSwitcher(
+      duration: const Duration(milliseconds: 200),
+      reverseDuration: const Duration(milliseconds: 160),
+      switchInCurve: Curves.easeOutCubic,
+      switchOutCurve: Curves.easeInCubic,
+      transitionBuilder: (node, anim) {
+        final isIncoming = node.key == child.key;
+        final shift = isIncoming ? (_sessionSwitchDir * 0.14) : (-_sessionSwitchDir * 0.10);
+        final begin = _sessionSwitchAxis == Axis.vertical ? Offset(0, shift) : Offset(shift, 0);
+        return FadeTransition(
+          opacity: anim,
+          child: SlideTransition(position: Tween<Offset>(begin: begin, end: Offset.zero).animate(anim), child: node),
+        );
+      },
+      child: child,
+    );
+
     if (showTerminal) {
-      return RepaintBoundary(child: ValueListenableBuilder<int>(valueListenable: ch.feed, builder: (_, _, _) => NativeTerminalView(controller: c, viewport: vp)));
+      return Column(children: [
+        sessionStrip,
+        Expanded(
+          child: wrapSessionTransition(
+            RepaintBoundary(
+              key: ValueKey('session-term-${c.activeAddress}'),
+              child: ValueListenableBuilder<int>(valueListenable: ch.feed, builder: (_, _, _) => NativeTerminalView(controller: c, viewport: vp)),
+            ),
+          ),
+        ),
+      ]);
     }
     if (vp.isFlexHalf && vp.hingeBounds != null) {
       return Column(
         key: const Key('flip-flex-half-layout'),
         children: [
+          sessionStrip,
           SizedBox(
-            height: vp.flexTopHeight,
+            height: (vp.flexTopHeight - (showSessionStrip ? 36.0 : 0.0)).clamp(120.0, vp.flexTopHeight),
             child: Column(children: [
               VoiceCallBanner(call: _voiceCall),
-              Expanded(child: RepaintBoundary(child: ValueListenableBuilder<int>(valueListenable: ch.feed, builder: (_, _, _) => ChatFeedView(controller: c)))),
+              Expanded(
+                child: wrapSessionTransition(
+                  RepaintBoundary(
+                    key: ValueKey('session-flex-${c.activeAddress}'),
+                    child: ValueListenableBuilder<int>(valueListenable: ch.feed, builder: (_, _, _) => ChatFeedView(controller: c)),
+                  ),
+                ),
+              ),
             ]),
           ),
           if (vp.flexHingeGap > 0) SizedBox(height: vp.flexHingeGap),
@@ -227,8 +311,16 @@ class _HerdrHomeScreenState extends State<HerdrHomeScreen> with WidgetsBindingOb
       );
     }
     return Column(children: [
+      sessionStrip,
       VoiceCallBanner(call: _voiceCall),
-      Expanded(child: RepaintBoundary(child: ValueListenableBuilder<int>(valueListenable: ch.feed, builder: (_, _, _) => ChatFeedView(controller: c)))),
+      Expanded(
+        child: wrapSessionTransition(
+          RepaintBoundary(
+            key: ValueKey('session-chat-${c.activeAddress}'),
+            child: ValueListenableBuilder<int>(valueListenable: ch.feed, builder: (_, _, _) => ChatFeedView(controller: c)),
+          ),
+        ),
+      ),
       if (!(vp.isCover && vp.keyboardVisible))
         ConstrainedBox(
           constraints: BoxConstraints(maxHeight: vp.isCover ? 96 : double.infinity),
@@ -306,6 +398,21 @@ class _HerdrHomeScreenState extends State<HerdrHomeScreen> with WidgetsBindingOb
                                   HapticFeedback.selectionClick();
                                   _handleMobileTabSelect(c, next);
                                 }
+                              }
+                            : null,
+                        onVerticalDragStart: (!isPad && !vp.keyboardVisible && _mobileTab == MobileShellTab.thread) ? (_) => _topBarDragDy = 0.0 : null,
+                        onVerticalDragUpdate: (!isPad && !vp.keyboardVisible && _mobileTab == MobileShellTab.thread) ? (d) => _topBarDragDy += d.delta.dy : null,
+                        onVerticalDragCancel: () => _topBarDragDy = 0.0,
+                        onVerticalDragEnd: (!isPad && !vp.keyboardVisible && _mobileTab == MobileShellTab.thread)
+                            ? (d) {
+                                final dy = _topBarDragDy;
+                                _topBarDragDy = 0.0;
+                                final vy = d.primaryVelocity ?? 0.0;
+                                final strong = dy.abs() >= 36 || (vy.abs() >= 280 && dy.abs() >= 18);
+                                if (!strong) return;
+                                final delta = (dy != 0 ? dy : vy) < 0 ? 1 : -1;
+                                HapticFeedback.selectionClick();
+                                _stepSessionFocus(c, delta, axis: Axis.vertical, wrap: true);
                               }
                             : null,
                         child: AppBar(

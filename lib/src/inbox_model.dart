@@ -15,6 +15,44 @@ class PriorityThreadGroups {
   final List<TerminalSession> recent;
 
   int get total => pinned.length + needsYou.length + working.length + recent.length;
+
+  /// Ordered flat list matching the visible Inbox section order:
+  /// Needs You -> Pinned -> Working -> Recent.
+  List<TerminalSession> get ordered => [...needsYou, ...pinned, ...working, ...recent];
+}
+
+/// Returns the ordered list of switchable phone sessions (excluding Direct Bot).
+List<TerminalSession> resolveSwitchableSessions({
+  required List<TerminalSession> rootSessions,
+  String? machineFilter,
+  Set<String> archivedKeys = const {},
+}) =>
+    groupPriorityThreads(
+      rootSessions: rootSessions,
+      doriInfo: null,
+      machineFilter: machineFilter,
+      archivedKeys: archivedKeys,
+      includeDirect: false,
+    ).ordered;
+
+/// Steps [delta] (+1 next, -1 previous) along [sessions] from [currentAddress].
+/// Returns null if already at the boundary or no switchable neighbor exists.
+TerminalSession? resolveAdjacentSession(
+  List<TerminalSession> sessions,
+  String? currentAddress,
+  int delta, {
+  bool wrap = false,
+}) {
+  if (sessions.length < 2 || delta == 0) return null;
+  final idx = currentAddress == null ? -1 : sessions.indexWhere((s) => s.address == currentAddress);
+  if (idx < 0) return delta > 0 ? sessions.first : sessions.last;
+  final step = delta > 0 ? 1 : -1;
+  final rawNext = idx + step;
+  if (rawNext < 0 || rawNext >= sessions.length) {
+    if (!wrap) return null;
+    return sessions[(rawNext + sessions.length) % sessions.length];
+  }
+  return sessions[rawNext];
 }
 
 /// Splits an 8-char GitHub Device Flow user code (e.g. "ABCD-5678") into two

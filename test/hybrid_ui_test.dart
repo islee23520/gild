@@ -181,6 +181,52 @@ void main() {
     expect(find.byKey(const Key('mobile-thread-inbox')), findsOneWidget);
   });
 
+  testWidgets('Session focus switching supports horizontal pill strip, counter flick, and vertical AppBar/strip swipe', (tester) async {
+    tester.view.physicalSize = const Size(430, 932);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.resetPhysicalSize);
+
+    final ctrl = HerdrAppController(initialDemoMode: true);
+    await ctrl.init(enablePolling: false);
+    addTearDown(ctrl.dispose);
+
+    final ordered = resolveSwitchableSessions(rootSessions: ctrl.rootSessions);
+    expect(ordered.length, greaterThanOrEqualTo(2));
+    expect(resolveAdjacentSession(ordered, ordered.first.address, 1)?.address, ordered[1].address);
+    expect(resolveAdjacentSession(ordered, ordered.first.address, -1, wrap: false), isNull);
+    expect(resolveAdjacentSession(ordered, ordered.first.address, -1, wrap: true)?.address, ordered.last.address);
+
+    await tester.pumpWidget(HerdrChatMobileApp(controller: ctrl));
+    await tester.pumpAndSettle();
+
+    expect(find.byKey(const Key('mobile-session-focus-strip')), findsOneWidget);
+    final initialAddr = ctrl.activeAddress;
+
+    // 1. Vertical swipe UP on session focus strip -> steps to next session
+    final stripRect = tester.getRect(find.byKey(const Key('mobile-session-focus-strip')));
+    await tester.dragFrom(stripRect.center, const Offset(0, -64));
+    await tester.pumpAndSettle();
+    expect(ctrl.activeAddress, isNot(initialAddr));
+    final secondAddr = ctrl.activeAddress;
+
+    // 2. Vertical swipe DOWN on Top AppBar -> steps back to previous session
+    final topRect = tester.getRect(find.byKey(const Key('mobile-topbar-swipe-zone')));
+    await tester.dragFrom(topRect.center, const Offset(0, 64));
+    await tester.pumpAndSettle();
+    expect(ctrl.activeAddress, initialAddr);
+
+    // 3. Horizontal flick LEFT on session counter pill -> steps to next session
+    final cntRect = tester.getRect(find.byKey(const Key('session-focus-counter')));
+    await tester.dragFrom(cntRect.center, const Offset(-48, 0));
+    await tester.pumpAndSettle();
+    expect(ctrl.activeAddress, secondAddr);
+
+    // 4. Tap initial session pill directly on horizontal focus strip -> switches back
+    await tester.tap(find.byKey(ValueKey('session-focus-pill-$initialAddr')));
+    await tester.pumpAndSettle();
+    expect(ctrl.activeAddress, initialAddr);
+  });
+
   testWidgets('Pad layout (1024x768) renders Amp 2-Pane Split with Machine Rail and Thread Inbox', (tester) async {
     tester.view.physicalSize = const Size(1024, 768);
     tester.view.devicePixelRatio = 1.0;
