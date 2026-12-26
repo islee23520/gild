@@ -130,7 +130,8 @@ Future<SavedLocalState?> loadSavedLocalState(
     if (migratedPlaintext) {
       final map = <String, String>{for (final p in profiles) if (p.token.trim().isNotEmpty) p.cleanBaseUrl: p.token.trim()};
       final stored = await store.write(_kSecureTokensKey, jsonEncode(map));
-      if (stored) {
+      final verified = stored && (await _readSecureTokens(store)).isNotEmpty;
+      if (verified) {
         await sp.setString('herdr.profiles', jsonEncode(profiles.map((p) => {'name': p.name, 'baseUrl': p.baseUrl, 'token': ''}).toList()));
       }
     }
@@ -250,7 +251,12 @@ Future<void> persistLocalState({
         if (tokMap.isNotEmpty || !hasExistingProfiles) {
           final existingSecure = tokMap.isNotEmpty ? await _readSecureTokens(store) : const <String, String>{};
           final mergedSecure = <String, String>{...existingSecure, ...tokMap};
-          final secured = mergedSecure.isEmpty ? true : await store.write(_kSecureTokensKey, jsonEncode(mergedSecure));
+          var secured = mergedSecure.isEmpty;
+          if (mergedSecure.isNotEmpty) {
+            final wrote = await store.write(_kSecureTokensKey, jsonEncode(mergedSecure));
+            final readBack = wrote ? await _readSecureTokens(store) : const <String, String>{};
+            secured = wrote && tokMap.entries.every((e) => readBack[e.key] == e.value);
+          }
           final serializedProfiles = profiles
               .map((p) => secured ? {'name': p.name, 'baseUrl': p.baseUrl, 'token': ''} : p.toJson())
               .toList();

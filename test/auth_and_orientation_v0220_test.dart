@@ -6,6 +6,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'package:herdr_chat_mobile/src/app_controller.dart';
 import 'package:herdr_chat_mobile/src/home_screen.dart';
 import 'package:herdr_chat_mobile/src/main_agent_icon.dart';
+import 'package:herdr_chat_mobile/src/models.dart';
 import 'package:herdr_chat_mobile/src/prefs_store.dart';
 import 'package:herdr_chat_mobile/src/secure_store.dart';
 import 'package:herdr_chat_mobile/src/teammate_avatars.dart';
@@ -32,6 +33,19 @@ class _MemSecureStore extends SecureStoreChannel {
     _data.remove(key);
     return true;
   }
+}
+
+class _ReadFailingSecureStore extends SecureStoreChannel {
+  _ReadFailingSecureStore() : super(null, true);
+
+  @override
+  Future<String?> read(String key) async => null;
+
+  @override
+  Future<bool> write(String key, String value) async => true;
+
+  @override
+  Future<bool> delete(String key) async => true;
 }
 
 void main() {
@@ -85,6 +99,33 @@ void main() {
     expect(loaded, isNotNull);
     expect(loaded!.activeProfile.cleanBaseUrl, 'https://relay.example.test/gonow-relay');
     expect(loaded.activeProfile.token, isEmpty);
+  });
+
+  test('persistLocalState keeps plaintext fallback when SecureStore read-back verification fails', () async {
+    final brokenStore = _ReadFailingSecureStore();
+    const prof = GatewayProfile(name: 'HTTPS Relay Hub', baseUrl: 'https://relay.example.test/gonow-relay', token: 'hcm_must_not_vanish');
+    await persistLocalState(
+      profiles: const [prof],
+      activeProfile: prof,
+      demoMode: false,
+      themeMode: ThemeMode.dark,
+      verbose: true,
+      mainAgentIcon: 'default',
+      drafts: const {},
+      saveTokens: true,
+      explicitDemo: false,
+      store: brokenStore,
+    );
+
+    final loaded = await loadSavedLocalState(
+      true,
+      store: brokenStore,
+      defaultRelayUrl: 'https://relay.example.test/gonow-relay',
+      defaultRelayName: 'HTTPS Relay Hub',
+    );
+    expect(loaded, isNotNull);
+    expect(loaded!.activeProfile.token, 'hcm_must_not_vanish');
+    expect(loaded.demoMode, isFalse);
   });
 
   test('Phone form factors lock strictly to portraitUp while Tablets unlock all orientations', () {

@@ -8,12 +8,25 @@ import path from 'node:path';
 import tls from 'node:tls';
 import { fileURLToPath } from 'node:url';
 import { createHcBridge, defaultExec } from '../server/hc-bridge.mjs';
+import { computeSafetyCode, decryptEnvelope, encryptEnvelope, generateE2eeKeyPair, isE2eeEnvelope } from '../server/e2ee.mjs';
 import { queryTerminalSize, spawnLocalPty } from '../server/pty-ws.mjs';
 import { createRouter } from '../server/routes.mjs';
 import { createWsFrameParser, encodeWsFrame } from '../server/ws-codec.mjs';
 
 const DEFAULT_CFG_DIR = path.join(os.homedir(), '.config', 'gonow-host');
 const cfgFile = (dir = DEFAULT_CFG_DIR) => path.join(dir, 'config.json');
+const e2eeKeyFile = (dir = DEFAULT_CFG_DIR) => path.join(dir, 'e2ee-key.json');
+
+const loadOrCreateE2eeKey = async (dir = DEFAULT_CFG_DIR) => {
+  try {
+    const parsed = JSON.parse(await fs.readFile(e2eeKeyFile(dir), 'utf8'));
+    if (parsed?.pub && parsed?.priv) return parsed;
+  } catch {}
+  const pair = generateE2eeKeyPair();
+  await fs.mkdir(dir, { recursive: true });
+  await fs.writeFile(e2eeKeyFile(dir), `${JSON.stringify(pair, null, 2)}\n`, { encoding: 'utf8', mode: 0o600 });
+  return pair;
+};
 
 const readCfg = async (dir) => {
   try { return JSON.parse(await fs.readFile(cfgFile(dir), 'utf8')); } catch { return null; }
@@ -51,12 +64,16 @@ export const startHostAgent = async ({
   hostId = `host_${crypto.randomBytes(6).toString('hex')}`,
   hostLabel = os.hostname().replace(/\.local$/i, ''),
   bridge = createHcBridge(),
+  configDir = DEFAULT_CFG_DIR,
   dataDir = path.join(DEFAULT_CFG_DIR, 'data'),
+  pairingCode = process.env.GONOW_PAIRING_CODE || '',
+  e2eeKeyPair = null,
   execFn = defaultExec,
   spawnPty = spawnLocalPty,
   onConnected = null,
   autoReconnect = true,
 } = {}) => {
+  const e2eeKeys = e2eeKeyPair || await loadOrCreateE2eeKey(configDir);
   const localRouter = createRouter({ bridge, dataDir, authToken: '' });
   const localServer = http.createServer(localRouter);
   await new Promise((r) => localServer.listen(0, '127.0.0.1', r));
@@ -76,18 +93,39 @@ export const startHostAgent = async ({
   };
 
   const dispatchLocalRpc = async (msg) => {
-    const res = await fetch(`http://127.0.0.1:${localPort}${msg.path}`, {
-      method: msg.method || 'GET',
-      headers: msg.body ? { 'content-type': 'application/json' } : undefined,
-      body: msg.body || undefined,
+    let reqMethod = msg.method || 'GET';
+    let reqPath = msg.path;
+    let reqBody = msg.body || undefined;
+    let e2eePeerPub = '';
+    if (isE2eeEnvelope(msg.e2ee)) {
+      const inner = JSON.parse(decryptEnvelope({ myPriv: e2eeKeys.priv, hostId, envelope: msg.e2ee, aad: 'rpc_req' }));
+      reqMethod = inner.method || 'GET';
+      reqPath = inner.path || '/api/state';
+      reqBody = inner.body || undefined;
+      e2eePeerPub = msg.e2ee.pub;
+    }
+    const res = await fetch(`http://127.0.0.1:${localPort}${reqPath}`, {
+      method: reqMethod,
+      headers: reqBody ? { 'content-type': 'application/json' } : undefined,
+      body: reqBody || undefined,
     });
     const ct = res.headers.get('content-type') || 'application/json; charset=utf-8';
     const isBinary = ct.startsWith('image/') || ct.includes('octet-stream');
-    if (isBinary) {
-      const buf = Buffer.from(await res.arrayBuffer());
-      return { type: 'rpc_res', id: msg.id, status: res.status, contentType: ct, bodyBase64: buf.toString('base64') };
+    const plainRes = isBinary
+      ? { status: res.status, contentType: ct, bodyBase64: Buffer.from(await res.arrayBuffer()).toString('base64') }
+      : { status: res.status, contentType: ct, body: await res.text() };
+    if (e2eePeerPub) {
+      const env = encryptEnvelope({
+        myPriv: e2eeKeys.priv,
+        myPub: e2eeKeys.pub,
+        peerPub: e2eePeerPub,
+        hostId,
+        plaintext: JSON.stringify(plainRes),
+        aad: 'rpc_res',
+      });
+      return { type: 'rpc_res', id: msg.id, status: 200, contentType: 'application/json; charset=utf-8', e2ee: env };
     }
-    return { type: 'rpc_res', id: msg.id, status: res.status, contentType: ct, body: await res.text() };
+    return { type: 'rpc_res', id: msg.id, ...plainRes };
   };
 
   const connectOnce = () => {
@@ -114,7 +152,7 @@ export const startHostAgent = async ({
           const hcVerified = verRes?.code === 0 && Boolean(String(verRes?.stdout || '').trim());
           const hcVersion = String(verRes?.stdout || '').trim().split(/\r?\n/)[0].slice(0, 64);
           const hostFingerprint = crypto.createHash('sha256').update(`${os.hostname()}|${process.platform}|${os.arch()}|${hostId}`).digest('hex').slice(0, 32);
-          sendJson({ type: 'hello', hostId, hostLabel, platform: process.platform, hcVerified, hcVersion, hostFingerprint, pairingCode: process.env.GONOW_PAIRING_CODE || '' });
+          sendJson({ type: 'hello', hostId, hostLabel, platform: process.platform, hcVerified, hcVersion, hostFingerprint, e2eePubKey: e2eeKeys.pub, pairingCode });
         })();
         onConnected?.(msg);
       } else if (msg.type === 'rpc_req' && msg.id) {
@@ -217,9 +255,12 @@ const runCli = async () => {
   if (cmd === 'start') {
     const cfg = await readCfg(dir);
     if (!cfg?.hubUrl || !cfg?.token) { console.error('먼저 로그인하세요: gonow-host login --hub https://<relay-url>'); process.exit(1); }
+    const keys = await loadOrCreateE2eeKey(dir);
+    const pairCode = argVal('--pair', process.env.GONOW_PAIRING_CODE || '');
     const agent = await startHostAgent({
       hubUrl: cfg.hubUrl, token: cfg.token, hostId: cfg.hostId, hostLabel: argVal('--name', cfg.hostLabel),
-      onConnected: (m) => console.log(`[gonow-host] connected as @${m.login} (${cfg.hostLabel}) -> ${cfg.hubUrl}`),
+      configDir: dir, pairingCode: pairCode, e2eeKeyPair: keys,
+      onConnected: (m) => console.log(`[gonow-host] connected as @${m.login} (${cfg.hostLabel}) · E2EE Safety Code: ${computeSafetyCode(keys.pub)} -> ${cfg.hubUrl}`),
     });
     const stop = () => agent.stop().then(() => process.exit(0));
     process.on('SIGINT', stop);
@@ -227,9 +268,25 @@ const runCli = async () => {
     return;
   }
 
-  if (cmd === 'status') {
+  if (cmd === 'status' || cmd === 'doctor') {
     const cfg = await readCfg(dir);
-    console.log(cfg ? JSON.stringify({ hubUrl: cfg.hubUrl, login: cfg.login, hostId: cfg.hostId, hostLabel: cfg.hostLabel }, null, 2) : 'Not logged in');
+    const keys = await loadOrCreateE2eeKey(dir);
+    const hcVer = await defaultExec('hc', ['--version'], { timeout: 3000 }).catch(() => ({ code: 1, stdout: '' }));
+    let hubHealth = null;
+    if (cmd === 'doctor' && cfg?.hubUrl) {
+      hubHealth = await fetch(`${cfg.hubUrl}/api/health`).then((r) => r.json()).catch((e) => ({ ok: false, error: String(e) }));
+    }
+    console.log(JSON.stringify({
+      loggedIn: Boolean(cfg?.hubUrl && cfg?.token),
+      hubUrl: cfg?.hubUrl || '',
+      login: cfg?.login || '',
+      hostId: cfg?.hostId || '',
+      hostLabel: cfg?.hostLabel || '',
+      e2eeSafetyCode: computeSafetyCode(keys.pub),
+      hcInstalled: hcVer?.code === 0,
+      hcVersion: String(hcVer?.stdout || '').trim().split(/\r?\n/)[0],
+      ...(hubHealth ? { hubHealth } : {}),
+    }, null, 2));
     return;
   }
 

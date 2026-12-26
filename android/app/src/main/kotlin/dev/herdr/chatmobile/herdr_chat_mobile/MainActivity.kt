@@ -236,6 +236,7 @@ class MainActivity : FlutterActivity() {
         voiceCallHandler?.dispose()
         voiceCallHandler = VoiceCallHandler(this, messenger)
         secureStoreHandler = SecureStoreHandler(applicationContext, messenger)
+        Log.i(TAG, "SecureStoreHandler registered")
 
         MethodChannel(messenger, LAUNCHER_CHANNEL)
             .setMethodCallHandler { call, result ->

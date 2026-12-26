@@ -20,20 +20,30 @@ class SecureStoreChannel {
 
   Future<String?> read(String key) async {
     if (_skipNative) return null;
-    try {
-      return await _ch.invokeMethod<String>('read', {'key': key}).timeout(const Duration(seconds: 2));
-    } catch (_) {
-      return null;
+    for (var attempt = 0; attempt < 3; attempt++) {
+      try {
+        return await _ch.invokeMethod<String>('read', {'key': key}).timeout(const Duration(seconds: 2));
+      } on MissingPluginException {
+        if (attempt < 2) await Future<void>.delayed(const Duration(milliseconds: 120));
+      } catch (_) {
+        return null;
+      }
     }
+    return null;
   }
 
   Future<bool> write(String key, String value) async {
     if (_skipNative) return false;
-    try {
-      return (await _ch.invokeMethod<bool>('write', {'key': key, 'value': value}).timeout(const Duration(seconds: 2))) ?? false;
-    } catch (_) {
-      return false;
+    for (var attempt = 0; attempt < 3; attempt++) {
+      try {
+        return (await _ch.invokeMethod<bool>('write', {'key': key, 'value': value}).timeout(const Duration(seconds: 2))) ?? false;
+      } on MissingPluginException {
+        if (attempt < 2) await Future<void>.delayed(const Duration(milliseconds: 120));
+      } catch (_) {
+        return false;
+      }
     }
+    return false;
   }
 
   Future<bool> delete(String key) async {

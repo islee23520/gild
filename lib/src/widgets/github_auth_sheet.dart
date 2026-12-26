@@ -39,8 +39,8 @@ class _GithubAuthSheet extends StatefulWidget {
 }
 
 class _GithubAuthSheetState extends State<_GithubAuthSheet> with WidgetsBindingObserver {
-  bool _loading = true, _polling = false, _needsSetup = false, _reconnecting = false;
-  String? _error, _flowId, _verifier, _userCode;
+  bool _loading = true, _polling = false, _needsSetup = false, _reconnecting = false, _approvalPending = false;
+  String? _error, _flowId, _verifier, _userCode, _pendingLogin;
   String _verificationUri = 'https://github.com/login/device';
   String _verificationUriComplete = 'https://github.com/login/device';
   int _intervalSec = 5;
@@ -62,7 +62,7 @@ class _GithubAuthSheetState extends State<_GithubAuthSheet> with WidgetsBindingO
 
   Future<void> _startFlow() async {
     _pollTimer?.cancel();
-    setState(() { _loading = true; _error = null; _needsSetup = false; _userCode = null; });
+    setState(() { _loading = true; _error = null; _needsSetup = false; _approvalPending = false; _pendingLogin = null; _userCode = null; });
     final res = await widget.client.startDeviceFlow(widget.profile);
     if (!mounted) return;
     if (res['ok'] == true && '${res['userCode'] ?? ''}'.isNotEmpty) {
@@ -124,7 +124,17 @@ class _GithubAuthSheetState extends State<_GithubAuthSheet> with WidgetsBindingO
       _schedulePoll();
       return;
     }
-    setState(() { _reconnecting = false; _error = '${res['error'] ?? 'GitHub 인증에 실패했습니다.'}'; _userCode = null; });
+    if (st == 'approval_pending') {
+      setState(() {
+        _reconnecting = false;
+        _approvalPending = true;
+        _pendingLogin = '${res['login'] ?? ''}'.trim();
+        _error = '${res['error'] ?? '사용 신청이 접수되었습니다. 운영자 승인 후 로그인할 수 있습니다.'}';
+        _userCode = null;
+      });
+      return;
+    }
+    setState(() { _reconnecting = false; _approvalPending = false; _error = '${res['error'] ?? 'GitHub 인증에 실패했습니다.'}'; _userCode = null; });
   }
 
   Future<void> _copyAndOpen(String url, {String? copyText}) async {
@@ -239,8 +249,32 @@ class _GithubAuthSheetState extends State<_GithubAuthSheet> with WidgetsBindingO
               Container(
                 width: double.infinity,
                 padding: const EdgeInsets.all(14),
-                decoration: BoxDecoration(color: p.red.withValues(alpha: 0.12), borderRadius: BorderRadius.circular(12), border: Border.all(color: p.red.withValues(alpha: 0.4))),
-                child: Text(_error ?? '오류가 발생했습니다.', style: TextStyle(color: p.fg, fontSize: 13)),
+                decoration: BoxDecoration(
+                  color: (_approvalPending ? p.yellow : p.red).withValues(alpha: 0.12),
+                  borderRadius: BorderRadius.circular(12),
+                  border: Border.all(color: (_approvalPending ? p.yellow : p.red).withValues(alpha: 0.45)),
+                ),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    if (_approvalPending) ...[
+                      Row(
+                        children: [
+                          Icon(Icons.hourglass_top_rounded, color: p.yellow, size: 17),
+                          const SizedBox(width: 6),
+                          Text(
+                            _pendingLogin != null && _pendingLogin!.isNotEmpty
+                                ? '@$_pendingLogin 승인 대기 중'
+                                : '운영자 승인 대기 중',
+                            style: TextStyle(color: p.fg, fontSize: 13.5, fontWeight: FontWeight.w800),
+                          ),
+                        ],
+                      ),
+                      const SizedBox(height: 6),
+                    ],
+                    Text(_error ?? '오류가 발생했습니다.', style: TextStyle(color: p.fg, fontSize: 13)),
+                  ],
+                ),
               ),
               const SizedBox(height: 12),
               if (_needsSetup)

@@ -78,7 +78,7 @@ test('mobile gateway serves v0.0.2 state, chat, git (scope/remotes/commit), dags
   const base = `http://127.0.0.1:${server.address().port}`;
   try {
     const health = await (await fetch(`${base}/api/health`)).json();
-    assert.match(String(health.version), /^0\.2\./);
+    assert.match(String(health.version), /^0\.[23]\./);
 
     const unauth = await fetch(`${base}/api/state`);
     assert.equal(unauth.status, 401);

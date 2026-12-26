@@ -34,16 +34,22 @@ export const createGithubAuth = ({
   allowedUsers = process.env.HERDR_GITHUB_ALLOWED_USERS || '',
   multiTenant = process.env.HERDR_MULTI_TENANT === '1',
   publicSignup = process.env.HERDR_ALLOW_PUBLIC_SIGNUP === '1',
+  saasRelayOnly = process.env.HERDR_SAAS_RELAY_ONLY === '1',
+  inviteApproval = process.env.HERDR_INVITE_APPROVAL === '1',
   localOwners = process.env.HERDR_LOCAL_OWNER_LOGIN || '',
+  adminLogins = process.env.HERDR_ADMIN_LOGINS || '',
+  saasStore = null,
   fetchFn = globalThis.fetch,
   detectOwnerFn = defaultDetectOwner,
 } = {}) => {
   const cfgPath = path.join(dataDir, 'github-auth.json');
   const devPath = path.join(dataDir, 'devices.json');
+  const accessPath = path.join(dataDir, 'access-users.json');
   const pending = new Map();
   let loaded = false;
   let diskCfg = { clientId: '', appUrl: '', allowedUsers: [] };
   let devices = [];
+  let accessMap = {};
   let detectedOwner = null;
 
   const parseAllowed = (raw) => (Array.isArray(raw) ? raw : String(raw || '').split(','))
@@ -54,6 +60,13 @@ export const createGithubAuth = ({
     diskCfg = await readJsonSafe(cfgPath, { clientId: '', appUrl: '', allowedUsers: [] });
     const devDoc = await readJsonSafe(devPath, { devices: [] });
     devices = Array.isArray(devDoc.devices) ? devDoc.devices : [];
+    const accDoc = await readJsonSafe(accessPath, { users: {} });
+    accessMap = accDoc && typeof accDoc.users === 'object' ? accDoc.users : {};
+    if (saasStore && devices.length > 0 && saasStore.listDevices('').length === 0) {
+      for (const d of devices) {
+        if (d?.id && d?.tokenHash) saasStore.upsertDevice(d);
+      }
+    }
     loaded = true;
   };
 
@@ -73,16 +86,115 @@ export const createGithubAuth = ({
   };
 
   const getLocalOwners = async () => {
+    if (saasRelayOnly) return [];
     await ensureLoaded();
     const explicit = parseAllowed(localOwners);
     if (explicit.length > 0) return explicit;
     return getAllowedUsers();
   };
 
+  const getAdmins = async () => {
+    await ensureLoaded();
+    const explicit = parseAllowed(adminLogins);
+    if (explicit.length > 0) return explicit;
+    const owners = parseAllowed(localOwners);
+    if (owners.length > 0) return owners;
+    return getAllowedUsers();
+  };
+
   const isLocalOwner = async (login) => {
+    if (saasRelayOnly) return false;
     const clean = String(login || '').trim().toLowerCase();
     if (!clean) return false;
     return (await getLocalOwners()).includes(clean);
+  };
+
+  const isAdmin = async (login) => {
+    const clean = String(login || '').trim().toLowerCase();
+    if (!clean) return false;
+    if (clean === '__local__') return true;
+    return (await getAdmins()).includes(clean);
+  };
+
+  const getAccessRecord = async (login) => {
+    await ensureLoaded();
+    const clean = String(login || '').trim().toLowerCase();
+    if (!clean) return null;
+    if (saasStore) return saasStore.getAccessUser(clean);
+    return accessMap[clean] || null;
+  };
+
+  const requestAccess = async (login, note = '') => {
+    await ensureLoaded();
+    const clean = String(login || '').trim().toLowerCase();
+    if (!/^[a-z0-9](?:[a-z0-9-]{0,38})$/i.test(clean)) {
+      return { ok: false, error: '유효한 GitHub 사용자명이 아닙니다.' };
+    }
+    const existing = await getAccessRecord(clean);
+    if (existing?.status === 'approved') return { ok: true, status: 'approved', user: existing };
+    if (existing?.status === 'revoked') return { ok: false, status: 'revoked', error: '접근이 회수된 계정입니다.' };
+    let rec;
+    if (saasStore) {
+      rec = saasStore.upsertAccessRequest(clean, note);
+      saasStore.recordAudit(clean, 'access_requested', clean, { note: String(note || '').slice(0, 120) });
+    } else {
+      rec = { login: clean, status: 'pending', note: String(note || '').trim().slice(0, 200), requested_at: new Date().toISOString(), decided_at: '', decided_by: '' };
+      accessMap[clean] = rec;
+      await writeJsonSecure(accessPath, { users: accessMap });
+    }
+    return { ok: true, status: 'pending', user: rec };
+  };
+
+  const approveAccess = async (login, decidedBy = '', note = '') => {
+    await ensureLoaded();
+    const clean = String(login || '').trim().toLowerCase();
+    if (!/^[a-z0-9](?:[a-z0-9-]{0,38})$/i.test(clean)) return { ok: false, error: '유효한 GitHub 사용자명이 아닙니다.' };
+    let rec;
+    if (saasStore) {
+      rec = saasStore.setAccessStatus(clean, 'approved', decidedBy, note);
+      saasStore.recordAudit(decidedBy || 'admin', 'access_approved', clean, { note: String(note || '').slice(0, 120) });
+    } else {
+      const now = new Date().toISOString();
+      rec = { login: clean, status: 'approved', note: String(note || '').trim().slice(0, 200), requested_at: accessMap[clean]?.requested_at || now, decided_at: now, decided_by: String(decidedBy || '').toLowerCase() };
+      accessMap[clean] = rec;
+      await writeJsonSecure(accessPath, { users: accessMap });
+    }
+    return { ok: true, status: 'approved', user: rec };
+  };
+
+  const revokeAccess = async (login, decidedBy = '', note = '') => {
+    await ensureLoaded();
+    const clean = String(login || '').trim().toLowerCase();
+    if (!clean) return { ok: false, error: 'login required' };
+    let revokedTokens = 0;
+    let rec;
+    if (saasStore) {
+      rec = saasStore.setAccessStatus(clean, 'revoked', decidedBy, note);
+      revokedTokens = saasStore.revokeAllDevicesForLogin(clean);
+      saasStore.recordAudit(decidedBy || 'admin', 'access_revoked', clean, { revokedTokens, note: String(note || '').slice(0, 120) });
+    } else {
+      const now = new Date().toISOString();
+      rec = { login: clean, status: 'revoked', note: String(note || '').trim().slice(0, 200), requested_at: accessMap[clean]?.requested_at || now, decided_at: now, decided_by: String(decidedBy || '').toLowerCase() };
+      accessMap[clean] = rec;
+      await writeJsonSecure(accessPath, { users: accessMap });
+      for (const d of devices) {
+        if (!d.revoked && d.login === clean) { d.revoked = true; revokedTokens += 1; }
+      }
+      await writeJsonSecure(devPath, { devices });
+    }
+    return { ok: true, status: 'revoked', revokedTokens, user: rec };
+  };
+
+  const listAccessUsers = async (statusFilter = '') => {
+    await ensureLoaded();
+    if (saasStore) return saasStore.listAccessUsers(statusFilter);
+    const st = String(statusFilter || '').trim().toLowerCase();
+    return Object.values(accessMap).filter((u) => !st || u.status === st);
+  };
+
+  const listAudit = async (login = '', limit = 50) => {
+    await ensureLoaded();
+    return saasStore ? saasStore.listAudit(login, limit) : [];
   };
 
   const isMultiTenant = () => Boolean(multiTenant);
@@ -92,15 +204,19 @@ export const createGithubAuth = ({
   const getInfo = async () => {
     const cid = await getClientId();
     const allowed = await getAllowedUsers();
+    const activeDevs = saasStore ? saasStore.listDevices('') : devices.filter((d) => !d.revoked);
     return {
       githubEnabled: Boolean(cid),
       multiTenant: Boolean(multiTenant),
+      saasRelayOnly: Boolean(saasRelayOnly),
       whitelistEnforced: !publicSignup,
+      inviteGated: !publicSignup,
       publicSignup: Boolean(publicSignup),
+      e2eeSupported: true,
       clientIdPrefix: cid ? `${cid.slice(0, 6)}…` : '',
       appUrl: String(diskCfg.appUrl || ''),
       allowedCount: allowed.length,
-      deviceCount: devices.filter((d) => !d.revoked).length,
+      deviceCount: activeDevs.length,
     };
   };
 
@@ -108,8 +224,17 @@ export const createGithubAuth = ({
     await ensureLoaded();
     if (!rawToken || typeof rawToken !== 'string') return null;
     const hash = sha256Hex(rawToken.trim());
+    if (saasStore) {
+      const hit = saasStore.findActiveDeviceByHash(hash);
+      if (!hit) return null;
+      const acc = saasStore.getAccessUser(hit.login);
+      if (acc?.status === 'revoked') return null;
+      saasStore.touchDevice(hit.id);
+      return { id: hit.id, login: hit.login, deviceName: hit.deviceName, kind: hit.kind || 'client' };
+    }
     const hit = devices.find((d) => !d.revoked && safeEqual(d.tokenHash, hash));
     if (!hit) return null;
+    if (accessMap[hit.login]?.status === 'revoked') return null;
     hit.lastUsedAt = new Date().toISOString();
     return { id: hit.id, login: hit.login, deviceName: hit.deviceName, kind: hit.kind || 'client' };
   };
@@ -202,9 +327,27 @@ export const createGithubAuth = ({
     const login = String(user?.login || '').trim().toLowerCase();
     const allowed = await getAllowedUsers();
     pending.delete(flowId);
+    if (!userRes.ok || !login) {
+      return { ok: false, status: 'user_not_allowed', httpStatus: 403, error: `GitHub 계정을 확인할 수 없습니다 (${login || 'unknown'}).` };
+    }
+    const accRec = await getAccessRecord(login);
+    if (accRec?.status === 'revoked') {
+      return { ok: false, status: 'user_revoked', httpStatus: 403, login, error: `접근이 회수된 계정입니다 (@${login}).` };
+    }
     const allowOpen = Boolean(multiTenant && publicSignup);
-    if (!userRes.ok || !login || (!allowOpen && !allowed.includes(login))) {
-      return { ok: false, status: 'user_not_allowed', httpStatus: 403, error: `허용되지 않은 GitHub 계정입니다 (${login || 'unknown'}).` };
+    const explicitlyApproved = allowed.includes(login) || accRec?.status === 'approved';
+    if (!allowOpen && !explicitlyApproved) {
+      if (multiTenant && (inviteApproval || saasRelayOnly)) {
+        await requestAccess(login, 'GitHub Device Flow 신청');
+        return {
+          ok: false,
+          status: 'approval_pending',
+          httpStatus: 403,
+          login,
+          error: `@${login} 계정의 사용 신청이 접수되었습니다. 운영자 승인 후 다시 로그인해 주세요.`,
+        };
+      }
+      return { ok: false, status: 'user_not_allowed', httpStatus: 403, error: `허용되지 않은 GitHub 계정입니다 (${login}).` };
     }
     await ensureLoaded();
     const token = `hcm_${crypto.randomBytes(32).toString('hex')}`;
@@ -219,8 +362,13 @@ export const createGithubAuth = ({
       expiresAt: new Date(Date.now() + 90 * 24 * 60 * 60 * 1000).toISOString(),
       revoked: false,
     };
-    devices.push(dev);
-    await writeJsonSecure(devPath, { devices });
+    if (saasStore) {
+      saasStore.upsertDevice(dev);
+      saasStore.recordAudit(login, 'device_authorized', dev.id, { kind: dev.kind, deviceName: dev.deviceName });
+    } else {
+      devices.push(dev);
+      await writeJsonSecure(devPath, { devices });
+    }
     return { ok: true, status: 'authorized', token, login, kind: dev.kind, deviceId: dev.id, deviceName: dev.deviceName };
   };
 
@@ -228,18 +376,23 @@ export const createGithubAuth = ({
     await ensureLoaded();
     const curHash = currentToken ? sha256Hex(currentToken.trim()) : '';
     const wantLogin = String(filterLogin || '').trim().toLowerCase();
-    return devices
-      .filter((d) => !d.revoked && (!wantLogin || d.login === wantLogin))
-      .map((d) => ({
-        id: d.id, login: d.login, kind: d.kind || 'client', deviceName: d.deviceName,
-        createdAt: d.createdAt, lastUsedAt: d.lastUsedAt,
-        current: Boolean(curHash && safeEqual(d.tokenHash, curHash)),
-      }));
+    const rows = saasStore ? saasStore.listDevices(wantLogin) : devices.filter((d) => !d.revoked && (!wantLogin || d.login === wantLogin));
+    return rows.map((d) => ({
+      id: d.id, login: d.login, kind: d.kind || 'client', deviceName: d.deviceName,
+      createdAt: d.createdAt, lastUsedAt: d.lastUsedAt,
+      current: Boolean(curHash && safeEqual(d.tokenHash, curHash)),
+    }));
   };
 
   const revokeDevice = async (id, ownerLogin = '') => {
     await ensureLoaded();
     const wantLogin = String(ownerLogin || '').trim().toLowerCase();
+    if (saasStore) {
+      const ok = saasStore.revokeDevice(id, wantLogin);
+      if (!ok) return { ok: false, error: 'device not found' };
+      saasStore.recordAudit(wantLogin || 'admin', 'device_revoked', id, {});
+      return { ok: true, id };
+    }
     const hit = devices.find((d) => d.id === id && !d.revoked && (!wantLogin || d.login === wantLogin));
     if (!hit) return { ok: false, error: 'device not found' };
     hit.revoked = true;
@@ -249,6 +402,7 @@ export const createGithubAuth = ({
   const revokeToken = async (rawToken) => {
     await ensureLoaded();
     const hash = sha256Hex(String(rawToken || '').trim());
+    if (saasStore) return { ok: saasStore.revokeByHash(hash) };
     const hit = devices.find((d) => !d.revoked && safeEqual(d.tokenHash, hash));
     if (!hit) return { ok: false };
     hit.revoked = true;
@@ -273,7 +427,8 @@ export const createGithubAuth = ({
   };
 
   return {
-    isConfigured, isMultiTenant, isLocalOwner, getLocalOwners, getInfo, verifyDeviceToken, startDeviceFlow, pollDeviceFlow,
+    isConfigured, isMultiTenant, isLocalOwner, isAdmin, getLocalOwners, getInfo, verifyDeviceToken, startDeviceFlow, pollDeviceFlow,
     listDevices, revokeDevice, revokeToken, saveClientId, exchangeManifestCode,
+    requestAccess, approveAccess, revokeAccess, listAccessUsers, listAudit,
   };
 };

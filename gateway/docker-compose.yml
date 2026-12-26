@@ -1,0 +1,28 @@
+services:
+  gonow-relay:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    restart: unless-stopped
+    ports:
+      - "${PORT:-4178}:4178"
+    environment:
+      HOST: "0.0.0.0"
+      PORT: "4178"
+      HERDR_MOBILE_DATA: "/data"
+      HERDR_SAAS_RELAY_ONLY: "1"
+      HERDR_MULTI_TENANT: "1"
+      HERDR_TRUST_PROXY: "1"
+      HERDR_USE_SQLITE: "1"
+      # Set to "1" for open public SaaS signup, or "0" + HERDR_GITHUB_ALLOWED_USERS for invite-only friend beta
+      HERDR_ALLOW_PUBLIC_SIGNUP: "${HERDR_ALLOW_PUBLIC_SIGNUP:-0}"
+      HERDR_GITHUB_ALLOWED_USERS: "${HERDR_GITHUB_ALLOWED_USERS:-}"
+      HERDR_GITHUB_CLIENT_ID: "${HERDR_GITHUB_CLIENT_ID:-}"
+      HERDR_REQUIRE_E2EE: "${HERDR_REQUIRE_E2EE:-0}"
+      HERDR_MAX_HOSTS_PER_USER: "${HERDR_MAX_HOSTS_PER_USER:-5}"
+      HERDR_MAX_PTYS_PER_USER: "${HERDR_MAX_PTYS_PER_USER:-8}"
+    volumes:
+      - gonow_relay_data:/data
+
+volumes:
+  gonow_relay_data:

@@ -1,9 +1,10 @@
 import crypto from 'node:crypto';
+import { computeSafetyCode, isValidPublicKey } from './e2ee.mjs';
 import { computeWsAccept, createWsFrameParser, encodeWsFrame } from './ws-codec.mjs';
 
 const RPC_TIMEOUT_MS = 28000;
 
-export const createRelayHub = ({ hostTrustStore = null } = {}) => {
+export const createRelayHub = ({ hostTrustStore = null, saasGuard = null } = {}) => {
   const byLogin = new Map();
 
   const listHosts = (login) => {
@@ -16,7 +17,22 @@ export const createRelayHub = ({ hostTrustStore = null } = {}) => {
       platform: h.platform,
       connectedAt: h.connectedAt,
       online: !h.socket.destroyed,
+      e2eePubKey: h.e2eePubKey || '',
+      e2eeSafetyCode: h.e2eeSafetyCode || '',
     }));
+  };
+
+  const disconnectUserHosts = (login) => {
+    const key = String(login || '').trim().toLowerCase();
+    const map = byLogin.get(key);
+    if (!map) return 0;
+    let count = 0;
+    for (const h of [...map.values()]) {
+      count += 1;
+      try { h.socket.destroy(); } catch {}
+    }
+    byLogin.delete(key);
+    return count;
   };
 
   const pickHost = (login, preferredHostId = '') => {
@@ -44,6 +60,17 @@ export const createRelayHub = ({ hostTrustStore = null } = {}) => {
     const hostId = String(url.searchParams.get('hostId') || authUser.id || crypto.randomBytes(6).toString('hex')).slice(0, 64);
     const hostLabel = String(url.searchParams.get('label') || authUser.deviceName || hostId).slice(0, 64);
     const platform = String(url.searchParams.get('platform') || 'unknown').slice(0, 32);
+
+    const existingBucket = byLogin.get(login);
+    const isReconnect = Boolean(existingBucket && existingBucket.has(hostId));
+    const currentOnline = existingBucket ? [...existingBucket.values()].filter((h) => !h.socket.destroyed).length : 0;
+    if (saasGuard) {
+      const q = saasGuard.checkHostQuota(login, currentOnline, isReconnect);
+      if (!q.ok) {
+        try { socket.write(`HTTP/1.1 429 Too Many Requests\r\nContent-Type: application/json\r\nConnection: close\r\n\r\n${JSON.stringify({ ok: false, code: q.code, error: q.error })}`); } catch {}
+        return socket.destroy();
+      }
+    }
 
     socket.write(
       `HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Accept: ${computeWsAccept(key)}\r\n\r\n`,
@@ -110,10 +137,14 @@ export const createRelayHub = ({ hostTrustStore = null } = {}) => {
         entry.hcVerified = Boolean(msg.hcVerified);
         entry.hcVersion = String(msg.hcVersion || '').slice(0, 64);
         entry.hostFingerprint = String(msg.hostFingerprint || '').slice(0, 128);
+        const pub = typeof msg.e2eePubKey === 'string' && isValidPublicKey(msg.e2eePubKey) ? msg.e2eePubKey.trim() : '';
+        entry.e2eePubKey = pub;
+        entry.e2eeSafetyCode = pub ? computeSafetyCode(pub) : '';
         if (hostTrustStore) {
           hostTrustStore.verifyHostHandshake({
             login, hostId: entry.hostId, hostLabel: entry.hostLabel, platform: entry.platform,
             hcVerified: entry.hcVerified, hcVersion: entry.hcVersion, hostFingerprint: entry.hostFingerprint,
+            e2eePubKey: pub,
             pairingCode: String(msg.pairingCode || ''), isLocalOwner: Boolean(authUser.isLocalOwner),
           }).then((ver) => {
             if (!ver.ok) {
@@ -151,7 +182,7 @@ export const createRelayHub = ({ hostTrustStore = null } = {}) => {
     sendJson({ type: 'welcome', login, hostId });
   };
 
-  const forwardHttp = async ({ login, hostId = '', method, pathWithQuery, bodyText = '' }) => {
+  const forwardHttp = async ({ login, hostId = '', method, pathWithQuery, bodyText = '', e2ee = null }) => {
     const host = pickHost(login, hostId);
     if (!host) return null;
     const id = crypto.randomBytes(10).toString('hex');
@@ -162,7 +193,7 @@ export const createRelayHub = ({ hostTrustStore = null } = {}) => {
       }, RPC_TIMEOUT_MS);
       timer.unref?.();
       host.pendingRpc.set(id, { resolve, reject, timer });
-      host.sendJson({ type: 'rpc_req', id, method, path: pathWithQuery, body: bodyText });
+      host.sendJson(e2ee ? { type: 'rpc_req', id, e2ee } : { type: 'rpc_req', id, method, path: pathWithQuery, body: bodyText });
     });
   };
 
@@ -207,5 +238,5 @@ export const createRelayHub = ({ hostTrustStore = null } = {}) => {
     return true;
   };
 
-  return { listHosts, pickHost, handleHostUpgrade, forwardHttp, proxyPtySocket };
+  return { listHosts, pickHost, handleHostUpgrade, forwardHttp, proxyPtySocket, disconnectUserHosts };
 };

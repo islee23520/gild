@@ -26,6 +26,7 @@ export const maybeRouteViaTenantHub = async ({
     });
     return true;
   }
+  if (pathName.startsWith('/api/hosts/')) return false;
 
   const hostId = String(req.headers['x-gonow-host'] || url.searchParams.get('hostId') || '').trim();
   const tunnel = login && relayHub ? relayHub.pickHost(login, hostId) : null;
@@ -44,6 +45,16 @@ export const maybeRouteViaTenantHub = async ({
       return true;
     }
     const bodyText = req.method === 'POST' || req.method === 'PUT' || req.method === 'PATCH' ? await readRawBody(req) : '';
+    if (pathName === '/api/e2ee/rpc' && req.method === 'POST') {
+      let parsed = {};
+      try { parsed = bodyText ? JSON.parse(bodyText) : {}; } catch { sendJson(res, 400, { error: 'Invalid JSON' }); return true; }
+      if (!parsed.e2ee || typeof parsed.e2ee !== 'object') { sendJson(res, 400, { error: 'e2ee envelope required' }); return true; }
+      const targetHost = String(parsed.hostId || hostId || '').trim();
+      const reply = await relayHub.forwardHttp({ login, hostId: targetHost, e2ee: parsed.e2ee });
+      if (!reply) { sendJson(res, 503, { error: '호스트 터널 연결이 끊겼습니다.', code: 'host_offline' }); return true; }
+      sendJson(res, Number(reply.status) || 200, { ok: Boolean(reply.e2ee), hostId: tunnel.hostId, e2ee: reply.e2ee || null });
+      return true;
+    }
     const pathWithQuery = `${pathName}${url.search || ''}`;
     const reply = await relayHub.forwardHttp({ login, hostId, method: req.method || 'GET', pathWithQuery, bodyText });
     if (!reply) {

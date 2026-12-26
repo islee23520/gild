@@ -68,8 +68,13 @@ const readBodyMixed = async (req, limit = 64 * 1024) => {
   return JSON.parse(raw);
 };
 
-export const handleAuthAndSetupRoutes = async ({ req, res, url, githubAuth, isAuthorized, resolveAuthUser, sendJson, readBodyJson, ticketStore = null }) => {
+export const handleAuthAndSetupRoutes = async ({ req, res, url, githubAuth, isAuthorized, resolveAuthUser, sendJson, readBodyJson, ticketStore = null, saasGuard = null, relayHub = null }) => {
   const p = url.pathname;
+  const rejectRateLimit = (rl) => {
+    res.writeHead(429, { ...buildCorsHeaders(req), 'content-type': 'application/json; charset=utf-8', 'retry-after': String(rl.retryAfterSec || 60) });
+    res.end(JSON.stringify({ ok: false, code: 'rate_limited', error: '요청이 너무 많습니다. 잠시 후 다시 시도하세요.', retryAfterSec: rl.retryAfterSec }));
+    return true;
+  };
 
   if (p === '/setup/github-app' && req.method === 'GET') {
     const html = renderGithubSetupPage({ origin: resolveOrigin(req), info: await githubAuth.getInfo() });
@@ -124,6 +129,10 @@ export const handleAuthAndSetupRoutes = async ({ req, res, url, githubAuth, isAu
   }
 
   if (p === '/api/auth/github/start' && req.method === 'POST') {
+    if (saasGuard) {
+      const rl = saasGuard.checkAuthRate(req);
+      if (!rl.ok) return rejectRateLimit(rl);
+    }
     const body = await readBodyJson(req);
     const out = await githubAuth.startDeviceFlow({ deviceName: body.deviceName, kind: body.kind });
     sendJson(res, out.ok ? 200 : (out.status || 400), out);
@@ -131,9 +140,59 @@ export const handleAuthAndSetupRoutes = async ({ req, res, url, githubAuth, isAu
   }
 
   if (p === '/api/auth/github/poll' && req.method === 'POST') {
+    if (saasGuard) {
+      const rl = saasGuard.checkAuthRate(req);
+      if (!rl.ok) return rejectRateLimit(rl);
+    }
     const body = await readBodyJson(req);
     const out = await githubAuth.pollDeviceFlow({ flowId: body.flowId, verifier: body.verifier, deviceName: body.deviceName });
     sendJson(res, out.ok ? 200 : (out.httpStatus || 400), out);
+    return true;
+  }
+
+  if (p === '/api/access/request' && req.method === 'POST') {
+    if (saasGuard) {
+      const rl = saasGuard.checkAuthRate(req);
+      if (!rl.ok) return rejectRateLimit(rl);
+    }
+    const body = await readBodyJson(req, 16 * 1024);
+    const out = await githubAuth.requestAccess(String(body.login || ''), String(body.note || ''));
+    sendJson(res, out.ok ? 200 : 400, out);
+    return true;
+  }
+
+  if (p.startsWith('/api/admin/')) {
+    const user = resolveAuthUser ? await resolveAuthUser(req, url) : null;
+    if (!user) { sendJson(res, 401, { error: 'Unauthorized' }); return true; }
+    const adminOk = githubAuth.isAdmin ? await githubAuth.isAdmin(user.login) : Boolean(user.isLocalOwner);
+    if (!adminOk) { sendJson(res, 403, { error: '관리자 권한이 필요합니다.' }); return true; }
+    if (p === '/api/admin/users' && req.method === 'GET') {
+      const st = url.searchParams.get('status') || '';
+      const users = await githubAuth.listAccessUsers(st);
+      sendJson(res, 200, { ok: true, users });
+      return true;
+    }
+    if (p === '/api/admin/users/approve' && req.method === 'POST') {
+      const body = await readBodyJson(req, 16 * 1024);
+      const out = await githubAuth.approveAccess(String(body.login || ''), user.login || 'admin', String(body.note || ''));
+      sendJson(res, out.ok ? 200 : 400, out);
+      return true;
+    }
+    if (p === '/api/admin/users/revoke' && req.method === 'POST') {
+      const body = await readBodyJson(req, 16 * 1024);
+      const targetLogin = String(body.login || '').trim().toLowerCase();
+      const out = await githubAuth.revokeAccess(targetLogin, user.login || 'admin', String(body.note || ''));
+      const disconnectedHosts = out.ok && relayHub?.disconnectUserHosts ? relayHub.disconnectUserHosts(targetLogin) : 0;
+      sendJson(res, out.ok ? 200 : 400, { ...out, disconnectedHosts });
+      return true;
+    }
+    if (p === '/api/admin/audit' && req.method === 'GET') {
+      const targetLogin = url.searchParams.get('login') || '';
+      const limit = Number(url.searchParams.get('limit') || 50);
+      sendJson(res, 200, { ok: true, events: await githubAuth.listAudit(targetLogin, limit) });
+      return true;
+    }
+    sendJson(res, 404, { error: 'Unknown admin route' });
     return true;
   }
 

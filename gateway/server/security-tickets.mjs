@@ -68,7 +68,7 @@ export const createLocalSecretManager = (dataDir) => {
   return { ensure, verifyLoopbackRequest, filePath };
 };
 
-export const createHostTrustStore = (dataDir, { requireDoriHost = process.env.HERDR_REQUIRE_DORI_HOST !== '0' } = {}) => {
+export const createHostTrustStore = (dataDir, { requireDoriHost = process.env.HERDR_REQUIRE_DORI_HOST !== '0', saasStore = null } = {}) => {
   const filePath = path.join(dataDir, 'paired-hosts.json');
   const pairingCodes = new Map(); // code -> { login, expiresAt }
   let loaded = false;
@@ -76,6 +76,13 @@ export const createHostTrustStore = (dataDir, { requireDoriHost = process.env.HE
 
   const load = async () => {
     if (loaded) return;
+    if (saasStore) {
+      for (const h of saasStore.listHosts('')) {
+        hosts[`${h.login}::${h.hostId}`] = h;
+      }
+      loaded = true;
+      return;
+    }
     try {
       const parsed = JSON.parse(await fs.readFile(filePath, 'utf8'));
       hosts = parsed && typeof parsed === 'object' && parsed.hosts && typeof parsed.hosts === 'object' ? parsed.hosts : {};
@@ -85,7 +92,12 @@ export const createHostTrustStore = (dataDir, { requireDoriHost = process.env.HE
     loaded = true;
   };
 
-  const save = async () => {
+  const save = async (singleHost = null) => {
+    if (saasStore) {
+      if (singleHost) saasStore.upsertHost(singleHost);
+      else for (const h of Object.values(hosts)) saasStore.upsertHost(h);
+      return;
+    }
     await fs.mkdir(path.dirname(filePath), { recursive: true });
     const tmp = `${filePath}.${crypto.randomBytes(4).toString('hex')}.tmp`;
     await fs.writeFile(tmp, `${JSON.stringify({ hosts }, null, 2)}\n`, { encoding: 'utf8', mode: 0o600 });
@@ -103,7 +115,7 @@ export const createHostTrustStore = (dataDir, { requireDoriHost = process.env.HE
 
   const verifyHostHandshake = async ({
     login, hostId, hostLabel = '', platform = '', hcVerified = false, hcVersion = '',
-    hostFingerprint = '', pairingCode = '', isLocalOwner = false,
+    hostFingerprint = '', e2eePubKey = '', pairingCode = '', isLocalOwner = false,
   }) => {
     await load();
     const cleanLogin = String(login || '').trim().toLowerCase();
@@ -132,9 +144,10 @@ export const createHostTrustStore = (dataDir, { requireDoriHost = process.env.HE
       }
       existing.hostLabel = String(hostLabel || existing.hostLabel || cleanId).slice(0, 64);
       existing.hcVersion = String(hcVersion || existing.hcVersion || '').slice(0, 64);
+      if (e2eePubKey) existing.e2eePubKey = String(e2eePubKey).trim();
       existing.lastSeenAt = nowIso;
       if (fp && !existing.hostFingerprint) existing.hostFingerprint = fp;
-      await save();
+      await save(existing);
       return { ok: true, approved: true, host: existing };
     }
 
@@ -150,12 +163,13 @@ export const createHostTrustStore = (dataDir, { requireDoriHost = process.env.HE
       hcVerified: Boolean(hcVerified),
       hcVersion: String(hcVersion || '').slice(0, 64),
       hostFingerprint: fp,
+      e2eePubKey: String(e2eePubKey || '').trim(),
       approved: autoApproved,
       firstSeenAt: nowIso,
       lastSeenAt: nowIso,
       ...(autoApproved ? { approvedAt: nowIso } : {}),
     };
-    await save();
+    await save(hosts[key]);
     if (!autoApproved) {
       return { ok: false, code: 'pairing_required', error: '신규 호스트 페어링 승인이 필요합니다. 모바일 기기 관리에서 페어링 코드를 발급해 연결해 주세요.' };
     }

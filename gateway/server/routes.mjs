@@ -32,7 +32,7 @@ const buildPrefsPatch = (b) => {
   return patch;
 };
 
-export const createRouter = ({ bridge, dataDir, authToken = '', githubAuth = null, relayHub = null, deviceControl = null, ticketStore = null, hostTrustStore = null, basePath = process.env.HERDR_BASE_PATH || '' }) => {
+export const createRouter = ({ bridge, dataDir, authToken = '', githubAuth = null, relayHub = null, deviceControl = null, ticketStore = null, hostTrustStore = null, saasGuard = null, saasStore = null, basePath = process.env.HERDR_BASE_PATH || '' }) => {
   const normBase = String(basePath || '').trim().replace(/\/+$/, '');
   const prefix = normBase ? (normBase.startsWith('/') ? normBase : `/${normBase}`) : '';
   const prefsPath = path.join(dataDir, 'prefs.json');
@@ -47,12 +47,12 @@ export const createRouter = ({ bridge, dataDir, authToken = '', githubAuth = nul
     if (nativeTitleCache.size > 160) nativeTitleCache.delete(nativeTitleCache.keys().next().value);
     return clean;
   };
-  const ghAuth = githubAuth || createGithubAuth({ dataDir });
+  const ghAuth = githubAuth || createGithubAuth({ dataDir, saasStore, saasRelayOnly: Boolean(saasGuard?.saasRelayOnly) });
   const dcHub = deviceControl || createDeviceControlHub();
   const tickets = ticketStore || createTicketStore(60_000);
   const localSec = createLocalSecretManager(dataDir);
   localSec.ensure().catch(() => {});
-  const trustStore = hostTrustStore || createHostTrustStore(dataDir);
+  const trustStore = hostTrustStore || createHostTrustStore(dataDir, { saasStore });
   const loadPrefs = async () => {
     try { const parsed = JSON.parse(await fs.readFile(prefsPath, 'utf8')); return { ...DEFAULT_PREFS, ...(parsed && typeof parsed === 'object' ? parsed : {}) }; }
     catch (err) { if (err && (err.code === 'ENOENT' || err instanceof SyntaxError)) return { ...DEFAULT_PREFS }; throw err; }
@@ -107,18 +107,22 @@ export const createRouter = ({ bridge, dataDir, authToken = '', githubAuth = nul
     if (p === '/api/health' && req.method === 'GET') {
       const ghEnabled = await ghAuth.isConfigured();
       const user = await resolveAuthUser(req, url);
+      const info = await ghAuth.getInfo();
       return sendJson(res, 200, {
-        ok: true, version: '0.2.8',
+        ok: true, version: '0.3.0',
         authRequired: Boolean(authToken) || ghEnabled,
         authorized: Boolean(user),
         githubAuthEnabled: ghEnabled,
         multiTenant: ghAuth.isMultiTenant ? ghAuth.isMultiTenant() : false,
+        saasRelayOnly: Boolean(saasGuard?.saasRelayOnly || info.saasRelayOnly),
+        inviteGated: Boolean(info.inviteGated),
+        e2eeSupported: true,
         accountLogin: user?.login && user.login !== '__local__' ? user.login : '',
       });
     }
 
     try {
-      if (await handleAuthAndSetupRoutes({ req, res, url, githubAuth: ghAuth, isAuthorized: checkAuth, resolveAuthUser, sendJson, readBodyJson, ticketStore: tickets })) {
+      if (await handleAuthAndSetupRoutes({ req, res, url, githubAuth: ghAuth, isAuthorized: checkAuth, resolveAuthUser, sendJson, readBodyJson, ticketStore: tickets, saasGuard, relayHub })) {
         return undefined;
       }
     } catch (err) {
@@ -129,6 +133,13 @@ export const createRouter = ({ bridge, dataDir, authToken = '', githubAuth = nul
     const authUser = await resolveAuthUser(req, url);
     if (!authUser) return sendJson(res, 401, { error: 'Unauthorized' });
     if (authUser.kind === 'host') return sendJson(res, 403, { error: '호스트 토큰으로는 모바일 제어 API를 호출할 수 없습니다.' });
+    if (saasGuard) {
+      const rl = saasGuard.checkApiRate(authUser.login || saasGuard.getClientIp(req));
+      if (!rl.ok) {
+        res.writeHead(429, { ...buildCorsHeaders(req), 'content-type': 'application/json; charset=utf-8', 'retry-after': String(rl.retryAfterSec) });
+        return res.end(JSON.stringify({ ok: false, code: 'rate_limited', error: 'API 요청 한도를 초과했습니다.', retryAfterSec: rl.retryAfterSec }));
+      }
+    }
 
     try {
       const multiTenant = ghAuth.isMultiTenant ? ghAuth.isMultiTenant() : false;

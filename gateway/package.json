@@ -1,13 +1,26 @@
 {
-  "name": "herdr-chat-mobile-gateway",
-  "version": "0.0.2",
-  "private": true,
+  "name": "gonow-relay-gateway",
+  "version": "0.3.0",
+  "description": "Standalone zero-trust multi-tenant SaaS relay and host agent CLI for gonow (herdr-chat-mobile)",
+  "license": "MIT",
   "type": "module",
+  "bin": {
+    "gonow-host": "./host/gonow-host.mjs",
+    "gonow-relay": "./server/index.mjs"
+  },
+  "files": [
+    "host/",
+    "server/",
+    "probes/",
+    "SAAS_DEPLOY.md"
+  ],
   "scripts": {
     "start": "node server/index.mjs",
+    "start:saas": "HERDR_SAAS_RELAY_ONLY=1 HERDR_MULTI_TENANT=1 HOST=0.0.0.0 node server/index.mjs",
+    "host": "node host/gonow-host.mjs",
     "test": "PYTHONDONTWRITEBYTECODE=1 node --test tests/*.test.mjs"
   },
   "engines": {
-    "node": ">=20"
+    "node": ">=22"
   }
 }
