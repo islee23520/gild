@@ -186,7 +186,7 @@ export const handleAuthAndSetupRoutes = async ({ req, res, url, githubAuth, isAu
       if (!rl.ok) return rejectRateLimit(rl);
     }
     const body = await readBodyJson(req);
-    const out = await githubAuth.pollDeviceFlow({ flowId: body.flowId, verifier: body.verifier, deviceName: body.deviceName });
+    const out = await githubAuth.pollDeviceFlow({ flowId: body.flowId, verifier: body.verifier, deviceName: body.deviceName, note: body.note });
     if (out.ok && out.status === 'authorized' && out.token) {
       const isAdmin = githubAuth.isAdmin ? await githubAuth.isAdmin(out.login) : true;
       const extraHeaders = body.setCookie ? { 'set-cookie': buildSessionCookieHeader(req, out.token) } : null;

@@ -295,7 +295,7 @@ export const createGithubAuth = ({
     };
   };
 
-  const pollDeviceFlow = async ({ flowId, verifier, deviceName } = {}) => {
+  const pollDeviceFlow = async ({ flowId, verifier, deviceName, note } = {}) => {
     const flow = pending.get(String(flowId || ''));
     if (!flow || flow.expiresAt <= Date.now()) {
       pending.delete(String(flowId || ''));
@@ -338,7 +338,8 @@ export const createGithubAuth = ({
     const explicitlyApproved = allowed.includes(login) || accRec?.status === 'approved';
     if (!allowOpen && !explicitlyApproved) {
       if (multiTenant && (inviteApproval || saasRelayOnly)) {
-        await requestAccess(login, 'GitHub Device Flow 신청');
+        const cleanNote = String(note || '').trim().slice(0, 200) || 'GitHub 원클릭 사용 신청';
+        await requestAccess(login, cleanNote);
         return {
           ok: false,
           status: 'approval_pending',

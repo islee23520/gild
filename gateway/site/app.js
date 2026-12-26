@@ -23,6 +23,22 @@
     });
   });
 
+  document.querySelectorAll('.preview-tab').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const mode = btn.dataset.preview || 'both';
+      const stage = document.getElementById('preview-stage');
+      document.querySelectorAll('.preview-tab').forEach((b) => {
+        const active = b === btn;
+        b.classList.toggle('is-active', active);
+        b.setAttribute('aria-selected', active ? 'true' : 'false');
+      });
+      if (stage) {
+        stage.classList.remove('mode-both', 'mode-desktop', 'mode-mobile');
+        stage.classList.add(`mode-${mode}`);
+      }
+    });
+  });
+
   document.querySelectorAll('.copy-btn').forEach((btn) => {
     btn.addEventListener('click', async () => {
       const el = document.getElementById(btn.dataset.copy);
@@ -215,9 +231,10 @@
     }
   };
 
-  const startGithubLogin = async () => {
+  const startGithubLogin = async ({ note = '', feedbackEl = adminFeedback } = {}) => {
     stopDevicePoll();
-    setFeedback(adminFeedback, 'GitHub 기기 인증 코드 발급 중...');
+    const targetFb = feedbackEl || adminFeedback;
+    setFeedback(targetFb, 'GitHub 기기 인증 코드 발급 중...');
     document.getElementById('admin-console')?.scrollIntoView({ behavior: 'smooth', block: 'center' });
     try {
       const res = await fetch('/api/auth/github/start', {
@@ -228,16 +245,16 @@
       });
       const data = await res.json();
       if (!data.ok || !data.userCode) {
-        setFeedback(adminFeedback, data.error || 'GitHub 로그인을 시작할 수 없습니다.', 'err');
+        setFeedback(targetFb, data.error || 'GitHub 로그인을 시작할 수 없습니다.', 'err');
         return;
       }
       const uri = data.verificationUriComplete || `${data.verificationUri || 'https://github.com/login/device'}?user_code=${encodeURIComponent(data.userCode)}`;
-      activeFlow = { flowId: data.flowId, verifier: data.verifier, intervalMs: Math.max(2, Number(data.interval || 5)) * 1000 };
+      activeFlow = { flowId: data.flowId, verifier: data.verifier, note: String(note || '').trim(), intervalMs: Math.max(2, Number(data.interval || 5)) * 1000 };
       if (deviceUserCode) deviceUserCode.textContent = data.userCode;
       if (deviceOpenLink) deviceOpenLink.href = uri;
-      if (devicePollHint) devicePollHint.textContent = 'GitHub에서 승인하면 자동으로 운영자 권한이 확인됩니다.';
+      if (devicePollHint) devicePollHint.textContent = 'GitHub에서 승인하면 신청 접수 또는 운영자 로그인이 자동으로 완료됩니다.';
       adminDeviceBox?.classList.remove('is-hidden');
-      setFeedback(adminFeedback, '');
+      setFeedback(targetFb, '');
 
       const poll = async () => {
         if (!activeFlow) return;
@@ -246,7 +263,13 @@
             method: 'POST',
             credentials: 'same-origin',
             headers: WEB_HDRS,
-            body: JSON.stringify({ flowId: activeFlow.flowId, verifier: activeFlow.verifier, deviceName: 'Gild Web Console', setCookie: true }),
+            body: JSON.stringify({
+              flowId: activeFlow.flowId,
+              verifier: activeFlow.verifier,
+              deviceName: 'Gild Web Console',
+              note: activeFlow.note,
+              setCookie: true,
+            }),
           });
           const pdata = await pr.json();
           if (pdata.ok && pdata.status === 'authorized') {
@@ -258,6 +281,7 @@
               await loadAdminUsers();
             } else {
               setFeedback(adminFeedback, `@${session.login} 로그인 완료 (승인된 사용자)`, 'ok');
+              setFeedback(inviteResult, `@${session.login} 계정은 이미 승인되어 있습니다. 바로 설치·사용하실 수 있습니다.`, 'ok');
             }
             return;
           }
@@ -267,14 +291,17 @@
             return;
           }
           stopDevicePoll();
-          setFeedback(adminFeedback, pdata.error || '승인 대기 중이거나 인증이 취소되었습니다.', pdata.status === 'approval_pending' ? 'ok' : 'err');
+          const isPending = pdata.status === 'approval_pending';
+          const msg = pdata.error || '승인 대기 중이거나 인증이 취소되었습니다.';
+          setFeedback(adminFeedback, msg, isPending ? 'ok' : 'err');
+          if (inviteResult) setFeedback(inviteResult, msg, isPending ? 'ok' : 'err');
         } catch {
           activePollTimer = setTimeout(poll, activeFlow?.intervalMs || 5000);
         }
       };
       activePollTimer = setTimeout(poll, activeFlow.intervalMs);
     } catch {
-      setFeedback(adminFeedback, '릴레이 서버에 연결할 수 없습니다.', 'err');
+      setFeedback(targetFb, '릴레이 서버에 연결할 수 없습니다.', 'err');
     }
   };
 
@@ -331,32 +358,11 @@
     });
   });
 
-  const inviteForm = document.getElementById('invite-form');
+  const oneClickBtn = document.getElementById('oneclick-gh-btn');
   const inviteResult = document.getElementById('invite-result');
-  inviteForm?.addEventListener('submit', async (ev) => {
-    ev.preventDefault();
-    const login = String(document.getElementById('gh-login')?.value || '').trim().replace(/^@+/, '');
+  oneClickBtn?.addEventListener('click', () => {
     const note = String(document.getElementById('gh-note')?.value || '').trim();
-    if (!login) return;
-    setFeedback(inviteResult, '신청 접수 중...');
-    try {
-      const res = await fetch('/api/access/request', { method: 'POST', headers: WEB_HDRS, body: JSON.stringify({ login, note }) });
-      const data = await res.json();
-      if (data.ok) {
-        setFeedback(
-          inviteResult,
-          data.status === 'approved'
-            ? `@${data.login} 계정은 이미 승인되어 있습니다. 지금 바로 로그인할 수 있습니다.`
-            : `@${data.login} 계정의 사용 신청이 접수되었습니다. 운영자 승인 후 바로 사용할 수 있습니다.`,
-          'ok',
-        );
-        if (session.authorized && session.isAdmin) await loadAdminUsers();
-      } else {
-        setFeedback(inviteResult, data.error || '신청 처리에 실패했습니다.', 'err');
-      }
-    } catch {
-      setFeedback(inviteResult, '릴레이 서버에 연결할 수 없습니다.', 'err');
-    }
+    startGithubLogin({ note, feedbackEl: inviteResult });
   });
 
   hydrateHealth();

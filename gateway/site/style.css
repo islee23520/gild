@@ -408,6 +408,317 @@ button, input { font: inherit; color: inherit; }
   display: block;
 }
 
+.preview-section {
+  padding: 64px 0;
+  border-top: 1px solid var(--border);
+  background: var(--surface-alt);
+}
+
+.preview-head {
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 20px;
+  flex-wrap: wrap;
+  margin-bottom: 28px;
+}
+
+.preview-head .section-head { margin-bottom: 0; }
+
+.preview-switch {
+  display: inline-flex;
+  gap: 4px;
+  padding: 4px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 12px;
+}
+
+.preview-tab {
+  min-height: 36px;
+  padding: 6px 14px;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--ink-soft);
+  cursor: pointer;
+}
+
+.preview-tab.is-active {
+  background: var(--ink);
+  color: #ffffff;
+}
+
+.preview-stage {
+  display: grid;
+  grid-template-columns: minmax(0, 1.85fr) minmax(270px, 0.82fr);
+  gap: 24px;
+  align-items: stretch;
+}
+
+.preview-stage.mode-desktop { grid-template-columns: minmax(0, 1fr); }
+.preview-stage.mode-desktop .mock-mobile { display: none; }
+.preview-stage.mode-mobile { grid-template-columns: minmax(0, 360px); justify-content: center; }
+.preview-stage.mode-mobile .mock-desktop { display: none; }
+
+.mock-desktop {
+  background: #14171f;
+  color: #e6ebf5;
+  border-radius: 18px;
+  border: 1px solid #262c3a;
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.mock-winbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 10px 14px;
+  background: #0f1218;
+  border-bottom: 1px solid #222836;
+  font-size: 12px;
+}
+
+.mock-lights { display: inline-flex; gap: 6px; }
+.mock-lights span { width: 9px; height: 9px; border-radius: 999px; background: #363e50; }
+.mock-wintitle { font-family: var(--font-mono); color: #9ea8bd; font-size: 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+.mock-mode-pill {
+  display: inline-flex;
+  background: #1c212d;
+  border: 1px solid #2c3345;
+  border-radius: 8px;
+  padding: 2px;
+  font-size: 12px;
+  flex-shrink: 0;
+}
+
+.mock-mode-pill span { padding: 2px 8px; border-radius: 6px; color: #8c96ab; }
+.mock-mode-pill span.is-on { background: #2c3548; color: #ffffff; font-weight: 600; }
+
+.mock-desktop-body {
+  display: grid;
+  grid-template-columns: 158px minmax(0, 1fr) 210px;
+  flex: 1;
+  min-height: 390px;
+}
+
+.mock-sidebar {
+  background: #10131a;
+  border-right: 1px solid #222836;
+  padding: 12px 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.mock-sb-sec { font-size: 12px; font-weight: 700; color: #6c758a; letter-spacing: 0.04em; margin: 6px 4px 2px; }
+
+.mock-sb-item {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  padding: 6px 7px;
+  border-radius: 8px;
+  font-size: 12px;
+  color: #b7c0d4;
+}
+
+.mock-sb-item img { border-radius: 999px; flex-shrink: 0; }
+.mock-sb-item.is-direct { background: rgba(30, 138, 104, 0.16); color: #d6f5ea; }
+.mock-sb-item.is-direct em { margin-left: auto; font-style: normal; font-size: 12px; color: #5ce0b5; }
+.mock-sb-item.is-active { background: #1f2636; color: #ffffff; font-weight: 600; }
+
+.mock-feed {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  padding: 12px 14px;
+  gap: 10px;
+}
+
+.mock-feed-top {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  padding-bottom: 8px;
+  border-bottom: 1px solid #222836;
+  font-size: 12.5px;
+}
+
+.mock-feed-top span { color: #8c96ab; font-size: 12px; }
+
+.mock-turns {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  flex: 1;
+}
+
+.mock-user-bubble {
+  align-self: flex-end;
+  max-width: 84%;
+  background: #223552;
+  border: 1px solid #35507a;
+  color: #eef4ff;
+  padding: 8px 11px;
+  border-radius: 12px 12px 4px 12px;
+  font-size: 12px;
+  line-height: 1.45;
+}
+
+.mock-agent-row {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  min-width: 0;
+}
+
+.mock-agent-row img { border-radius: 999px; flex-shrink: 0; }
+.mock-agent-msg { min-width: 0; }
+.mock-agent-meta { display: flex; gap: 6px; align-items: baseline; font-size: 12px; margin-bottom: 2px; }
+.mock-agent-meta span { color: #7f8aa2; font-size: 12px; }
+.mock-agent-msg p { margin: 0; font-size: 12px; color: #ccd4e4; line-height: 1.45; }
+
+.mock-typing {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  font-size: 12px;
+  color: #8c96ab;
+  background: #1b202c;
+  padding: 5px 10px;
+  border-radius: 999px;
+  align-self: flex-start;
+}
+
+.mock-typing img { border-radius: 999px; }
+
+.mock-composer {
+  padding: 9px 11px;
+  border-radius: 10px;
+  background: #10131a;
+  border: 1px solid #262d3d;
+  color: #798399;
+  font-size: 12px;
+}
+
+.mock-inspector {
+  background: #10131a;
+  border-left: 1px solid #222836;
+  padding: 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.mock-ins-tabs {
+  display: flex;
+  gap: 6px;
+  font-size: 12px;
+  color: #838da3;
+  border-bottom: 1px solid #222836;
+  padding-bottom: 7px;
+}
+
+.mock-ins-tabs span.is-on { color: #ffffff; font-weight: 700; }
+
+.mock-tree-card {
+  background: #161b26;
+  border: 1px solid #252d3e;
+  border-radius: 10px;
+  padding: 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+}
+
+.mock-tree-title { font-size: 12px; font-weight: 700; color: #dbe3f2; }
+.mock-tree-root { font-size: 12px; font-weight: 700; color: #5ce0b5; background: rgba(30, 138, 104, 0.16); padding: 5px 8px; border-radius: 7px; }
+.mock-tree-branch { display: flex; flex-direction: column; gap: 1px; padding: 6px 8px; border-radius: 7px; background: #111520; border-left: 3px solid #3a4660; font-size: 12px; }
+.mock-tree-branch span { color: #8c96ab; font-size: 12px; }
+.mock-tree-branch.b-purple { border-left-color: #a78bfa; }
+.mock-tree-branch.b-blue { border-left-color: #60a5fa; }
+.mock-tree-branch.b-green { border-left-color: #34d399; }
+
+.mock-mobile {
+  background: #12151c;
+  color: #e6ebf5;
+  border-radius: 30px;
+  border: 5px solid #232834;
+  padding: 10px 12px 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  min-width: 0;
+}
+
+.mock-phone-notch {
+  width: 68px;
+  height: 5px;
+  border-radius: 999px;
+  background: #2b3242;
+  margin: 0 auto 2px;
+}
+
+.mock-phone-top {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding-bottom: 8px;
+  border-bottom: 1px solid #222836;
+}
+
+.mock-phone-top img { border-radius: 999px; flex-shrink: 0; }
+.mock-phone-title { display: flex; flex-direction: column; min-width: 0; flex: 1; }
+.mock-phone-title strong { font-size: 12.5px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.mock-phone-title span { font-size: 12px; color: #838da3; }
+
+.mock-phone-chat {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  flex: 1;
+}
+
+.mock-phone-bubble {
+  background: #1b202c;
+  border: 1px solid #283042;
+  border-radius: 4px 12px 12px 12px;
+  padding: 7px 10px;
+  min-width: 0;
+}
+
+.mock-phone-bubble strong { display: block; font-size: 12px; margin-bottom: 2px; }
+.mock-phone-bubble p { margin: 0; font-size: 12px; color: #ccd4e4; line-height: 1.45; }
+
+.mock-phone-input {
+  padding: 8px 10px;
+  border-radius: 12px;
+  background: #181c26;
+  border: 1px solid #262d3d;
+  font-size: 12px;
+  color: #7d879c;
+}
+
+.mock-phone-dock {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  text-align: center;
+  font-size: 12px;
+  color: #838da3;
+  padding-top: 6px;
+  border-top: 1px solid #222836;
+}
+
+.mock-phone-dock span.is-on { color: #60a5fa; font-weight: 700; }
+
 .cast-section, .principles-section, .access-section {
   padding: 64px 0;
   border-top: 1px solid var(--border);
@@ -758,7 +1069,9 @@ button, input { font: inherit; color: inherit; }
 
 @media (max-width: 960px) {
   .nav-links { display: none; }
-  .hero-grid, .principles-grid, .access-grid { grid-template-columns: 1fr; }
+  .hero-grid, .principles-grid, .access-grid, .preview-stage { grid-template-columns: 1fr; }
+  .mock-desktop-body { grid-template-columns: 1fr; }
+  .mock-sidebar, .mock-inspector { display: none; }
   .cast-grid { grid-template-columns: repeat(4, minmax(0, 1fr)); }
 }
 

@@ -19,10 +19,11 @@
         <span class="brand-name">Gild</span>
       </a>
       <nav class="nav-links" aria-label="Primary">
+        <a href="#preview">Preview</a>
         <a href="#cast">Crew</a>
-        <a href="#install">One-Shot Install</a>
-        <a href="#security">Zero-Trust E2EE</a>
-        <a href="#access">Invite Access</a>
+        <a href="#install">Install</a>
+        <a href="#security">E2EE</a>
+        <a href="#access">Access</a>
       </nav>
       <div class="topbar-actions">
         <span id="relay-status-pill" class="status-pill" aria-live="polite">
@@ -123,6 +124,135 @@
       </div>
     </section>
 
+    <section class="preview-section" id="preview">
+      <div class="container">
+        <div class="preview-head">
+          <div class="section-head">
+            <h2>데스크톱과 모바일, 실제로 이렇게 보입니다.</h2>
+            <p>PC의 3단 오케스트레이션 워크스페이스와 폰의 메신저 UI가 같은 세션·같은 동료 얼굴로 실시간 동기화됩니다.</p>
+          </div>
+          <div class="preview-switch" role="tablist" aria-label="Preview mode">
+            <button class="preview-tab is-active" data-preview="both" role="tab" aria-selected="true" type="button">함께 보기</button>
+            <button class="preview-tab" data-preview="desktop" role="tab" aria-selected="false" type="button">Desktop</button>
+            <button class="preview-tab" data-preview="mobile" role="tab" aria-selected="false" type="button">Mobile</button>
+          </div>
+        </div>
+
+        <div id="preview-stage" class="preview-stage mode-both">
+          <div class="mock-desktop" aria-label="Gild Desktop workspace preview">
+            <div class="mock-winbar">
+              <div class="mock-lights" aria-hidden="true"><span></span><span></span><span></span></div>
+              <span class="mock-wintitle">Gild · #agent-workspace</span>
+              <div class="mock-mode-pill"><span class="is-on">Chat</span><span>Term</span></div>
+            </div>
+            <div class="mock-desktop-body">
+              <aside class="mock-sidebar">
+                <div class="mock-sb-sec">DIRECT</div>
+                <div class="mock-sb-item is-direct">
+                  <img class="ico ico-emerald" src="assets/gild-icon.png" alt="" width="20" height="20">
+                  <span>Gild Direct</span>
+                  <em>HC 4</em>
+                </div>
+                <div class="mock-sb-sec">WORKSPACES</div>
+                <div class="mock-sb-item is-active">
+                  <img class="av av-sora" src="assets/teammate-sora.png" alt="" width="20" height="20">
+                  <span>#core-api</span>
+                </div>
+                <div class="mock-sb-item">
+                  <img class="av av-mina" src="assets/teammate-mina.png" alt="" width="20" height="20">
+                  <span>#mobile-app</span>
+                </div>
+                <div class="mock-sb-item">
+                  <img class="av av-taemin" src="assets/teammate-taemin.png" alt="" width="20" height="20">
+                  <span>#infra-ops</span>
+                </div>
+                <div class="mock-sb-item">
+                  <img class="av av-leo" src="assets/teammate-leo.png" alt="" width="20" height="20">
+                  <span>#auth-e2ee</span>
+                </div>
+              </aside>
+
+              <div class="mock-feed">
+                <div class="mock-feed-top">
+                  <strong>Sora</strong><span>Architect · macbook · main</span>
+                </div>
+                <div class="mock-turns">
+                  <div class="mock-user-bubble">모바일이랑 데스크톱 자동 업데이트랑 E2EE 릴레이 상태 확인해줘</div>
+                  <div class="mock-agent-row">
+                    <img class="av av-sora" src="assets/teammate-sora.png" alt="" width="26" height="26">
+                    <div class="mock-agent-msg">
+                      <div class="mock-agent-meta"><strong>Sora</strong><span>gemini-neon-high</span></div>
+                      <p>X25519 핸드셰이크와 346개 단위 테스트 모두 통과했습니다. 데스크톱 5대 호스트 배포 완료.</p>
+                    </div>
+                  </div>
+                  <div class="mock-agent-row">
+                    <img class="av av-mina" src="assets/teammate-mina.png" alt="" width="26" height="26">
+                    <div class="mock-agent-msg">
+                      <div class="mock-agent-meta"><strong>Mina</strong><span>Fast Builder · subagent</span></div>
+                      <p>Android 서명 APK 빌드와 원샷 인스톨러 동기화까지 마쳤습니다.</p>
+                    </div>
+                  </div>
+                  <div class="mock-typing">
+                    <img class="av av-leo" src="assets/teammate-leo.png" alt="" width="22" height="22">
+                    <span>Leo 검증 중...</span>
+                  </div>
+                </div>
+                <div class="mock-composer">메시지 입력… @파일 · /·$ 스킬 · @Direct 합류</div>
+              </div>
+
+              <aside class="mock-inspector">
+                <div class="mock-ins-tabs"><span class="is-on">홈</span><span>Git</span><span>DAG</span><span>Art</span></div>
+                <div class="mock-tree-card">
+                  <div class="mock-tree-title">AGY + OmO 오케스트레이션</div>
+                  <div class="mock-tree-root">ROOT · Gemini Neon (High)</div>
+                  <div class="mock-tree-branch b-purple"><strong>Carbon Frontier</strong><span>architect · visual</span></div>
+                  <div class="mock-tree-branch b-blue"><strong>Codex Cross</strong><span>gpt-6.3-astra · review</span></div>
+                  <div class="mock-tree-branch b-green"><strong>Neon Workers</strong><span>writing · qa · quick</span></div>
+                </div>
+              </aside>
+            </div>
+          </div>
+
+          <div class="mock-mobile" aria-label="Gild Mobile app preview">
+            <div class="mock-phone-notch" aria-hidden="true"></div>
+            <div class="mock-phone-top">
+              <img class="av av-mina" src="assets/teammate-mina.png" alt="" width="28" height="28">
+              <div class="mock-phone-title">
+                <strong>Mina · #mobile-app</strong>
+                <span>Fast Builder · linux · live</span>
+              </div>
+              <div class="mock-mode-pill is-sm"><span class="is-on">채팅</span><span>터미널</span></div>
+            </div>
+            <div class="mock-phone-chat">
+              <div class="mock-user-bubble is-mobile">새 APK 설치해도 로그인 유지되는지 확인해줘</div>
+              <div class="mock-agent-row">
+                <img class="av av-mina" src="assets/teammate-mina.png" alt="" width="26" height="26">
+                <div class="mock-phone-bubble">
+                  <strong>Mina</strong>
+                  <p>KeyStore + 앱 전용 이중 금고 확인 완료. 재설치 3회 모두 자동 복구 통과했습니다.</p>
+                </div>
+              </div>
+              <div class="mock-agent-row">
+                <img class="av av-yuna" src="assets/teammate-yuna.png" alt="" width="26" height="26">
+                <div class="mock-phone-bubble">
+                  <strong>Yuna</strong>
+                  <p>컬러 스튜디오 아이콘 5종과 세로 포트레이트 잠금도 반영됐어요.</p>
+                </div>
+              </div>
+              <div class="mock-typing">
+                <img class="av av-mina" src="assets/teammate-mina.png" alt="" width="20" height="20">
+                <span>Mina 입력 중...</span>
+              </div>
+            </div>
+            <div class="mock-phone-input">Mina에게 입력 (@DirectBot 합류)</div>
+            <div class="mock-phone-dock">
+              <span>Direct</span><span>세션</span><span class="is-on">채팅</span><span>도구</span><span>설정</span>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
     <section class="cast-section" id="cast">
       <div class="container">
         <div class="section-head">
@@ -168,24 +298,22 @@
     <section class="access-section" id="access">
       <div class="container access-grid">
         <div class="access-panel">
-          <p class="eyebrow">Invite Request</p>
-          <h2>GitHub 계정으로 사용 신청</h2>
-          <p class="muted-copy">승인된 GitHub 계정만 Gild 릴레이에 연결할 수 있습니다. 핸들을 남기면 운영자 확인 후 바로 활성화됩니다.</p>
-          <form id="invite-form" class="invite-form">
-            <label for="gh-login">GitHub Username</label>
-            <input id="gh-login" name="login" type="text" placeholder="예: octocat" autocomplete="username" required>
-            <label for="gh-note">간단한 메모 (선택)</label>
-            <input id="gh-note" name="note" type="text" placeholder="예: MacBook + Android 연동 테스트">
-            <button id="invite-submit" class="btn btn-ink" type="submit">사용 신청 보내기</button>
+          <p class="eyebrow">1-Click GitHub Access</p>
+          <h2>GitHub으로 1클릭 사용 신청</h2>
+          <p class="muted-copy">아이디를 따로 입력할 필요 없이 GitHub 계정으로 한 번만 승인하면 본인 계정이 자동으로 신청 접수됩니다. 이미 승인된 계정이나 운영자는 바로 로그인됩니다.</p>
+          <div class="invite-form">
+            <label for="gh-note">운영자에게 남길 한 줄 메모 (선택)</label>
+            <input id="gh-note" name="note" type="text" placeholder="예: MacBook + Android 연동 신청합니다">
+            <button id="oneclick-gh-btn" class="btn btn-emerald" type="button">GitHub으로 1클릭 신청 · 로그인</button>
             <div id="invite-result" class="form-feedback" role="status" aria-live="polite"></div>
-          </form>
+          </div>
         </div>
 
         <div class="access-panel admin-panel" id="admin-console">
           <div class="admin-head-row">
             <div>
               <p class="eyebrow">GitHub Account · Admin</p>
-              <h2 id="admin-heading">GitHub 로그인 &amp; 승인 관리</h2>
+              <h2 id="admin-heading">인증 상태 &amp; 운영자 콘솔</h2>
             </div>
             <div id="admin-session-actions" class="admin-session-actions is-hidden">
               <button id="admin-refresh-btn" class="btn btn-outline btn-sm" type="button">새로고침</button>
@@ -193,7 +321,7 @@
             </div>
           </div>
           <p id="admin-subtitle" class="muted-copy">
-            내 GitHub 계정으로 로그인하면 운영자 권한이 자동으로 인식되어 대기 중인 사용 신청 목록을 바로 확인·승인할 수 있습니다.
+            GitHub 로그인 시 운영자 계정이면 승인 대기 목록이 자동으로 열리며, 신청자는 실시간 접수 결과를 확인할 수 있습니다.
           </p>
 
           <div id="admin-login-box" class="admin-login-box">
@@ -207,10 +335,10 @@
               <button id="device-copy-btn" class="btn btn-outline btn-sm" type="button">복사</button>
             </div>
             <div class="device-actions">
-              <a id="device-open-link" class="btn btn-emerald btn-sm" href="https://github.com/login/device" target="_blank" rel="noopener noreferrer">GitHub에서 바로 승인</a>
+              <a id="device-open-link" class="btn btn-emerald btn-sm" href="https://github.com/login/device" target="_blank" rel="noopener noreferrer">GitHub에서 바로 승인 (코드 자동 입력)</a>
               <button id="device-cancel-btn" class="btn btn-outline btn-sm" type="button">취소</button>
             </div>
-            <p id="device-poll-hint" class="device-hint">GitHub 페이지에서 승인하면 이 화면이 자동으로 전환됩니다.</p>
+            <p id="device-poll-hint" class="device-hint">GitHub에서 승인하면 이 화면이 자동으로 완료됩니다.</p>
           </div>
 
           <div id="admin-tabs" class="admin-tabs is-hidden" role="tablist" aria-label="신청 상태 필터">
