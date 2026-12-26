@@ -51,7 +51,19 @@ String chatFeedSignature({
     sb
       ..write(t.role)..write(':')
       ..write(t.text.length)..write(':')..write(t.text.hashCode)..write(':')
-      ..write(t.work.length)..write(':')..write(t.at)..write(';');
+      ..write(t.work.length)..write(':')..write(t.workSummary.hashCode)..write(':')
+      ..write(t.media.length)..write(':')..write(t.artifacts.length)..write(':')
+      ..write(t.model)..write(':')..write(t.at);
+    for (final w in t.work) {
+      sb..write('/')..write(w.name)..write(':')..write(w.summary.hashCode);
+    }
+    for (final m in t.media) {
+      sb..write('|m:')..write(m['path'] ?? m['name'] ?? '');
+    }
+    for (final a in t.artifacts) {
+      sb..write('|a:')..write(a['path'] ?? a['name'] ?? '');
+    }
+    sb.write(';');
   }
   for (final th in doriThreads) {
     sb..write(th.key)..write(':')..write(th.externalCount)..write('/')..write(th.followupCount)..write(':')..write(th.threadTime)..write(';');
@@ -65,6 +77,7 @@ String chatFeedSignature({
       ..write(inspector.activeTodoPreview)..write(':')
       ..write(inspector.subagents.length)..write(':')
       ..write(inspector.artifacts.length)..write(':')
+      ..write(inspector.artifacts.take(16).map((a) => '${a['path'] ?? a['name'] ?? ''}:${a['mtime'] ?? ''}').join(','))..write(':')
       ..write(inspector.swarmSummary)..write(':')
       ..write(inspector.goalText)..write(':')
       ..write(inspector.planText)..write(':')

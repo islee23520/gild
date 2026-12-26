@@ -22,7 +22,11 @@ class _ChatFeedViewState extends State<ChatFeedView> {
   final ScrollController _scroll = ScrollController();
   final Set<int> _expandedWork = {};
   bool _stickToBottom = true;
+  bool _userDragging = false;
+  double _lastScrollOffset = 0.0;
+  double _lastMaxExtent = 0.0;
   int _lastTurnCount = 0;
+  String _lastContentSig = '';
   String? _lastAddress;
   final Map<int, Offset> _pointers = {};
   double _pinchStartDist = 0, _pinchStartScale = 1.0;
@@ -56,8 +60,27 @@ class _ChatFeedViewState extends State<ChatFeedView> {
 
   void _onScroll() {
     if (!mounted || !_scroll.hasClients) return;
-    final nearBottom = (_scroll.position.maxScrollExtent - _scroll.offset) <= 48;
-    if (nearBottom != _stickToBottom) setState(() => _stickToBottom = nearBottom);
+    final offset = _scroll.offset;
+    final max = _scroll.position.maxScrollExtent;
+    final nearBottom = (max - offset) <= 56;
+    final scrolledUp = offset < _lastScrollOffset - 2.0;
+    final grewOnly = max > _lastMaxExtent + 1.0 && !scrolledUp && !_userDragging;
+    _lastScrollOffset = offset;
+    _lastMaxExtent = max;
+    if (nearBottom) {
+      if (!_stickToBottom) setState(() => _stickToBottom = true);
+    } else if (!grewOnly && (_userDragging || scrolledUp)) {
+      if (_stickToBottom) setState(() => _stickToBottom = false);
+    }
+  }
+
+  String _computeContentSig() {
+    final c = widget.controller;
+    final turns = c.turns;
+    final last = turns.isNotEmpty ? turns.last : null;
+    final s = c.activeSession;
+    final working = s?.status == 'working' || c.sending;
+    return '${turns.length}:${last?.text.length ?? 0}:${last?.work.length ?? 0}:${last?.workSummary.length ?? 0}:${last?.media.length ?? 0}:${last?.artifacts.length ?? 0}:${working ? 1 : 0}';
   }
 
   void _onDataChanged() {
@@ -68,17 +91,25 @@ class _ChatFeedViewState extends State<ChatFeedView> {
       _expandedWork.clear();
       _stickToBottom = true;
       _lastTurnCount = -1;
+      _lastContentSig = '';
     }
     final count = widget.controller.turns.length;
-    if (count != _lastTurnCount) {
+    final sig = _computeContentSig();
+    if (count != _lastTurnCount || sig != _lastContentSig) {
+      final countChanged = count != _lastTurnCount;
       _lastTurnCount = count;
-      if (_stickToBottom) WidgetsBinding.instance.addPostFrameCallback((_) => _jumpBottom());
+      _lastContentSig = sig;
+      if (_stickToBottom) {
+        WidgetsBinding.instance.addPostFrameCallback((_) => _jumpBottom(animate: countChanged));
+      }
     }
   }
 
   void _jumpBottom({bool animate = true}) {
     if (!mounted || !_scroll.hasClients) return;
     final target = _scroll.position.maxScrollExtent;
+    _lastScrollOffset = target;
+    _lastMaxExtent = target;
     if (animate) {
       _scroll.animateTo(target, duration: const Duration(milliseconds: 180), curve: Curves.easeOut);
     } else {
@@ -173,14 +204,36 @@ class _ChatFeedViewState extends State<ChatFeedView> {
                       ? (c.connectionError != null || (session == null && !c.demoMode))
                           ? Center(child: SingleChildScrollView(child: InlineGithubCard(controller: c)))
                           : Center(child: Text(session == null ? '하단 세션 탭에서 대상을 선택하세요' : '${session.effectiveName} 대화가 아직 없습니다', style: TextStyle(color: p.dim, fontSize: 13.5)))
-                      : ListView.builder(
-                          controller: _scroll,
-                          keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
-                          padding: const EdgeInsets.fromLTRB(12, 12, 12, 18),
-                          itemCount: list.length + (showTyping ? 1 : 0),
-                          itemBuilder: (ctx, idx) => idx >= list.length
-                              ? LiveWorkingActivityBox(controller: c, session: session!)
-                              : _buildTurnCard(ctx, p, c, list[idx], idx),
+                      : NotificationListener<ScrollNotification>(
+                          onNotification: (n) {
+                            if (n is ScrollStartNotification && n.dragDetails != null) {
+                              _userDragging = true;
+                            } else if (n is ScrollUpdateNotification && n.dragDetails != null) {
+                              _userDragging = true;
+                            } else if (n is ScrollEndNotification) {
+                              _userDragging = false;
+                            }
+                            return false;
+                          },
+                          child: RefreshIndicator(
+                            color: p.accent,
+                            onRefresh: () async {
+                              await Future.wait([
+                                c.refreshStateOnly(forceSync: true),
+                                c.refreshActiveChat(force: true),
+                              ]);
+                            },
+                            child: ListView.builder(
+                              controller: _scroll,
+                              physics: const AlwaysScrollableScrollPhysics(),
+                              keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
+                              padding: const EdgeInsets.fromLTRB(12, 12, 12, 18),
+                              itemCount: list.length + (showTyping ? 1 : 0),
+                              itemBuilder: (ctx, idx) => idx >= list.length
+                                  ? LiveWorkingActivityBox(controller: c, session: session!)
+                                  : _buildTurnCard(ctx, p, c, list[idx], idx),
+                            ),
+                          ),
                         ),
                 ),
               ],

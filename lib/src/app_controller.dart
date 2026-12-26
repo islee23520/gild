@@ -78,9 +78,10 @@ class HerdrAppController extends ChangeNotifier {
   Map<String, dynamic>? selectedCommitDetail;
   List<Map<String, dynamic>> diffFiles = const [], configFields = const [], slashCommands = const [];
   List<String> workspaceFiles = const [];
-  Timer? _pollTimer, _draftSaveTimer, _missingRecheckTimer, _presenceTimer, _presenceHeartbeat;
+  Timer? _pollTimer, _draftSaveTimer, _missingRecheckTimer, _presenceTimer, _presenceHeartbeat, _sseRetryTimer, _postSendTimer;
   StreamSubscription<Map<String, dynamic>>? _sseSub;
   bool _disposed = false, _stateBusy = false, _chatBusy = false, _pollingEnabled = false, _appActive = true, _localPrefsLoaded = false, _hasSavedMainAgentIcon = false;
+  int _stateBusySinceMs = 0, _chatBusySinceMs = 0, _sseRetrySec = 2;
   Future<void> _saveQueue = Future<void>.value();
   int _chatReqSeq = 0, _sideReqSeq = 0, _stateReqSeq = 0, _missedActivePolls = 0;
   DateTime _lastSelectedAt = DateTime.fromMillisecondsSinceEpoch(0);
@@ -173,27 +174,61 @@ class HerdrAppController extends ChangeNotifier {
 
   void _startLoops() {
     _pollTimer?.cancel();
-    _pollTimer = Timer.periodic(const Duration(seconds: 3), (_) => refreshActiveChat());
+    _pollTimer = Timer.periodic(const Duration(milliseconds: 1500), (_) => refreshActiveChat());
     _presenceHeartbeat?.cancel();
     _presenceHeartbeat = Timer.periodic(const Duration(seconds: 12), (_) {
       if (!demoMode && _appActive) {
         unawaited(_transport.refreshMediaTicket(activeProfile));
         unawaited(reportDevicePresence());
+        unawaited(refreshStateOnly());
       }
     });
     _restartSse();
   }
-  void setAppActive(bool active) { if (_appActive == active || _disposed) return; _appActive = active; if (!active) { _pollTimer?.cancel(); _pollTimer = null; _presenceHeartbeat?.cancel(); _presenceHeartbeat = null; _sseSub?.cancel(); _sseSub = null; } else if (_pollingEnabled) { _startLoops(); refreshAll(); schedulePresenceReport(); } }
+  void setAppActive(bool active) {
+    if (_appActive == active || _disposed) return;
+    _appActive = active;
+    if (!active) {
+      _pollTimer?.cancel(); _pollTimer = null;
+      _presenceHeartbeat?.cancel(); _presenceHeartbeat = null;
+      _sseRetryTimer?.cancel(); _sseRetryTimer = null;
+      _sseSub?.cancel(); _sseSub = null;
+    } else if (_pollingEnabled) {
+      _sseRetrySec = 2;
+      _startLoops();
+      unawaited(refreshStateOnly());
+      unawaited(refreshActiveChat(force: true));
+      schedulePresenceReport();
+    }
+  }
+  void _scheduleSseReconnect() {
+    if (_disposed || demoMode || !_appActive || !_pollingEnabled) return;
+    _sseRetryTimer?.cancel();
+    final delaySec = _sseRetrySec;
+    _sseRetrySec = (_sseRetrySec * 2).clamp(2, 15);
+    _sseRetryTimer = Timer(Duration(seconds: delaySec), () {
+      if (!_disposed && _appActive && _pollingEnabled && !demoMode) _restartSse();
+    });
+  }
   void _restartSse() {
+    _sseRetryTimer?.cancel();
+    _sseRetryTimer = null;
     _sseSub?.cancel();
+    _sseSub = null;
     if (!demoMode && _appActive && _pollingEnabled) {
-      _sseSub = _transport.subscribeEvents(activeProfile, deviceId: mobileDeviceId).listen((evt) {
-        final type = '${evt['type'] ?? ''}';
-        if (type == 'state') { refreshStateOnly(); }
-        else if (type == 'device_control' && evt['command'] is Map) {
-          unawaited(handleRemoteControlCommand(Map<String, dynamic>.from(evt['command'] as Map)));
-        }
-      });
+      _sseSub = _transport.subscribeEvents(activeProfile, deviceId: mobileDeviceId).listen(
+        (evt) {
+          _sseRetrySec = 2;
+          final type = '${evt['type'] ?? ''}';
+          if (type == 'state') { refreshStateOnly(); }
+          else if (type == 'device_control' && evt['command'] is Map) {
+            unawaited(handleRemoteControlCommand(Map<String, dynamic>.from(evt['command'] as Map)));
+          }
+        },
+        onError: (_) => _scheduleSseReconnect(),
+        onDone: _scheduleSseReconnect,
+        cancelOnError: true,
+      );
     }
   }
 
@@ -237,7 +272,7 @@ class HerdrAppController extends ChangeNotifier {
         'activeTitle': activeSession?.effectiveName ?? '',
         'viewMode': activeViewMode == ChatViewMode.terminal ? 'terminal' : 'chat',
         if (viewportSpec != null) 'viewport': viewportSpec!.toJson(),
-        'appVersion': '0.2.14',
+        'appVersion': '0.2.16',
       });
       final cmds = res['commands'];
       if (cmds is List) {
@@ -349,26 +384,55 @@ class HerdrAppController extends ChangeNotifier {
     _lastChatSig = ''; _lastSideSig = ''; doriThreadKey = null;
   }
 
-  bool _applyLiveSessionTitle(String addr, String nextTitle) {
-    if (nextTitle.isEmpty) return false;
+  bool _applyLiveSessionMeta(String addr, {String nextTitle = '', String nextStatus = ''}) {
+    if (nextTitle.isEmpty && nextStatus.isEmpty) return false;
     var updated = false;
     final nextTerms = <TerminalSession>[];
     for (final t in terminals) {
-      if (t.address == addr && !t.isCustomTitle && t.sessionTitle != nextTitle) {
-        nextTerms.add(t.copyWith(sessionTitle: nextTitle)); updated = true;
-      } else if (t.children.any((c) => c.address == addr && !c.isCustomTitle && c.sessionTitle != nextTitle)) {
-        nextTerms.add(t.copyWith(children: [for (final c in t.children) c.address == addr && !c.isCustomTitle ? c.copyWith(sessionTitle: nextTitle) : c])); updated = true;
-      } else {
-        nextTerms.add(t);
+      if (t.address == addr) {
+        final chTitle = nextTitle.isNotEmpty && !t.isCustomTitle && t.sessionTitle != nextTitle;
+        final chStatus = nextStatus.isNotEmpty && t.status != nextStatus;
+        if (chTitle || chStatus) {
+          nextTerms.add(t.copyWith(
+            sessionTitle: chTitle ? nextTitle : t.sessionTitle,
+            status: chStatus ? nextStatus : t.status,
+          ));
+          updated = true;
+          continue;
+        }
+      } else if (t.children.any((c) => c.address == addr)) {
+        var childChanged = false;
+        final kids = [
+          for (final c in t.children)
+            if (c.address == addr && ((nextTitle.isNotEmpty && !c.isCustomTitle && c.sessionTitle != nextTitle) || (nextStatus.isNotEmpty && c.status != nextStatus)))
+              (() {
+                childChanged = true;
+                return c.copyWith(
+                  sessionTitle: (nextTitle.isNotEmpty && !c.isCustomTitle) ? nextTitle : c.sessionTitle,
+                  status: nextStatus.isNotEmpty ? nextStatus : c.status,
+                );
+              })()
+            else
+              c,
+        ];
+        if (childChanged) {
+          nextTerms.add(t.copyWith(children: kids));
+          updated = true;
+          continue;
+        }
       }
+      nextTerms.add(t);
     }
     if (updated) terminals = nextTerms;
     return updated;
   }
 
   Future<void> refreshStateOnly({bool forceSync = false}) async {
+    final nowMs = DateTime.now().millisecondsSinceEpoch;
+    if (_stateBusy && nowMs - _stateBusySinceMs > 18000) _stateBusy = false;
     if (_stateBusy || _disposed) return;
     _stateBusy = true;
+    _stateBusySinceMs = nowMs;
     final reqSeq = ++_stateReqSeq;
     String? switchedTo;
     try {
@@ -418,22 +482,25 @@ class HerdrAppController extends ChangeNotifier {
 
   Future<void> refreshActiveChat({bool force = false}) async {
     final addr = activeAddress;
+    final nowMs = DateTime.now().millisecondsSinceEpoch;
+    if (_chatBusy && nowMs - _chatBusySinceMs > 18000) _chatBusy = false;
     if (addr == null || addr.isEmpty || _disposed || (!force && _chatBusy)) return;
     final reqSeq = ++_chatReqSeq;
     _chatBusy = true;
+    _chatBusySinceMs = nowMs;
     try {
       final snap = await fetchChatFeedSnapshot(_transport, activeProfile, address: addr, fallbackProvider: activeSession?.provider ?? 'generic', previousDoriThreads: doriThreads, force: force);
       if (_disposed || reqSeq != _chatReqSeq || activeAddress != addr) return;
       final mergedTurns = mergeOptimisticTurns(snap.turns, _pendingSent[addr] ?? const []);
-      final titleUpdated = _applyLiveSessionTitle(addr, snap.sessionTitle);
+      final metaUpdated = _applyLiveSessionMeta(addr, nextTitle: snap.sessionTitle, nextStatus: snap.terminalStatus);
       final sig = '$addr|${chatFeedSignature(turns: mergedTurns, rawScreen: snap.rawScreen, pendingPrompt: snap.pendingPrompt, doriThreads: snap.doriThreads, inspector: snap.inspector)}';
       final wasLoading = chatLoading;
       chatLoading = false; turnsAddress = addr;
-      if (sig == _lastChatSig && !titleUpdated && !wasLoading) return;
+      if (sig == _lastChatSig && !metaUpdated && !wasLoading) return;
       final threadsChanged = snap.doriThreads.length != doriThreads.length;
       _lastChatSig = sig;
       turns = mergedTurns; rawScreen = snap.rawScreen; pendingPrompt = snap.pendingPrompt; doriThreads = snap.doriThreads; inspector = snap.inspector;
-      if (titleUpdated) channels.onState();
+      if (metaUpdated) channels.onState();
       channels.onChat(threadsChanged: threadsChanged); _emit();
     } catch (_) { if (!_disposed && reqSeq == _chatReqSeq && chatLoading) { chatLoading = false; channels.onChat(); _emit(); } }
     finally { if (reqSeq == _chatReqSeq) _chatBusy = false; }
@@ -511,7 +578,15 @@ class HerdrAppController extends ChangeNotifier {
     channels.onChat(); channels.bump(channels.composer); _emit();
     try {
       await dispatchChatMessage(_transport, activeProfile, address: addr, text: text, threadTarget: th, replyExternal: doriReplyExternal);
-      if (activeAddress == addr) await refreshActiveChat(force: true);
+      if (activeAddress == addr) {
+        await refreshActiveChat(force: true);
+        if (_pollingEnabled && !demoMode) {
+          _postSendTimer?.cancel();
+          _postSendTimer = Timer(const Duration(milliseconds: 900), () {
+            if (!_disposed && activeAddress == addr) unawaited(refreshActiveChat(force: true));
+          });
+        }
+      }
       return true;
     } catch (_) {
       bucket.remove(entry);
@@ -628,5 +703,5 @@ class HerdrAppController extends ChangeNotifier {
   void setDoriThreadIsolation(String? threadKey, {bool? replyExternal}) { doriThreadKey = threadKey; doriSourceFilter = threadKey == null ? 'direct' : 'thread'; if (replyExternal != null) doriReplyExternal = replyExternal; channels.onDoriThread(); }
 
   @override
-  void dispose() { _disposed = true; _pollTimer?.cancel(); _draftSaveTimer?.cancel(); _missingRecheckTimer?.cancel(); _presenceTimer?.cancel(); _presenceHeartbeat?.cancel(); _sseSub?.cancel(); _liveTransport.close(); channels.dispose(); super.dispose(); }
+  void dispose() { _disposed = true; _pollTimer?.cancel(); _draftSaveTimer?.cancel(); _missingRecheckTimer?.cancel(); _presenceTimer?.cancel(); _presenceHeartbeat?.cancel(); _sseRetryTimer?.cancel(); _postSendTimer?.cancel(); _sseSub?.cancel(); _liveTransport.close(); channels.dispose(); super.dispose(); }
 }

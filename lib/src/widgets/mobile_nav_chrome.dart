@@ -227,6 +227,7 @@ class MobileBottomDock extends StatefulWidget {
     required this.hasDirect,
     required this.directLabel,
     required this.onSelectTab,
+    this.onStepSession,
     this.viewport,
   });
 
@@ -236,6 +237,7 @@ class MobileBottomDock extends StatefulWidget {
   final bool hasDirect;
   final String directLabel;
   final ValueChanged<MobileShellTab> onSelectTab;
+  final ValueChanged<int>? onStepSession;
   final ViewportSpec? viewport;
 
   @override
@@ -244,6 +246,7 @@ class MobileBottomDock extends StatefulWidget {
 
 class _MobileBottomDockState extends State<MobileBottomDock> {
   MobileShellTab? _dragTab;
+  double _vertDragDy = 0.0;
 
   void _scrubTo(double localDx, double dockWidth) {
     final target = resolveMobileTabAtDragOffset(
@@ -344,6 +347,21 @@ class _MobileBottomDockState extends State<MobileBottomDock> {
               onHorizontalDragUpdate: vp.keyboardVisible ? null : (d) => _scrubTo(d.localPosition.dx, constraints.maxWidth),
               onHorizontalDragEnd: vp.keyboardVisible ? null : (_) => _endScrub(),
               onHorizontalDragCancel: _endScrub,
+              onVerticalDragStart: (vp.keyboardVisible || widget.onStepSession == null) ? null : (_) => _vertDragDy = 0.0,
+              onVerticalDragUpdate: (vp.keyboardVisible || widget.onStepSession == null) ? null : (d) => _vertDragDy += d.delta.dy,
+              onVerticalDragCancel: () => _vertDragDy = 0.0,
+              onVerticalDragEnd: (vp.keyboardVisible || widget.onStepSession == null)
+                  ? null
+                  : (d) {
+                      final dy = _vertDragDy;
+                      _vertDragDy = 0.0;
+                      final vy = d.primaryVelocity ?? 0.0;
+                      final strong = dy.abs() >= 30 || (vy.abs() >= 240 && dy.abs() >= 14);
+                      if (!strong) return;
+                      final delta = (dy != 0 ? dy : vy) < 0 ? 1 : -1;
+                      HapticFeedback.selectionClick();
+                      widget.onStepSession!(delta);
+                    },
               child: Container(
                 padding: EdgeInsets.symmetric(horizontal: showLabels ? 6 : 4, vertical: showLabels ? 4 : 3),
                 decoration: BoxDecoration(

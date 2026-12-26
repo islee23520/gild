@@ -351,7 +351,7 @@ void main() {
     c2.setViewMode(ChatViewMode.chat);
     await tester.pumpAndSettle();
     final bodyRect = tester.getRect(find.byKey(const Key('mobile-nav-swipe-body')));
-    await tester.dragFrom(Offset(bodyRect.right - 40, bodyRect.bottom - 140), const Offset(-220, 0));
+    await tester.dragFrom(Offset(bodyRect.right - 40, bodyRect.center.dy), const Offset(-220, 0));
     await tester.pumpAndSettle();
     expect(find.byKey(const Key('chat-composer-input')), findsOneWidget);
   });

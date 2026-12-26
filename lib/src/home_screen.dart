@@ -233,7 +233,7 @@ class _HerdrHomeScreenState extends State<HerdrHomeScreen> with WidgetsBindingOb
             archivedKeys: c.sidebarState.archivedKeys,
           )
         : const <TerminalSession>[];
-    final showSessionStrip = _mobileTab == MobileShellTab.thread && switchable.length >= 2 && !(vp.isCover && vp.keyboardVisible);
+    final showSessionStrip = _mobileTab == MobileShellTab.thread && switchable.length >= 2 && !vp.keyboardVisible;
     final sessionStrip = showSessionStrip
         ? ValueListenableBuilder<int>(
             valueListenable: ch.chrome,
@@ -267,7 +267,6 @@ class _HerdrHomeScreenState extends State<HerdrHomeScreen> with WidgetsBindingOb
 
     if (showTerminal) {
       return Column(children: [
-        sessionStrip,
         Expanded(
           child: wrapSessionTransition(
             RepaintBoundary(
@@ -276,15 +275,15 @@ class _HerdrHomeScreenState extends State<HerdrHomeScreen> with WidgetsBindingOb
             ),
           ),
         ),
+        sessionStrip,
       ]);
     }
     if (vp.isFlexHalf && vp.hingeBounds != null) {
       return Column(
         key: const Key('flip-flex-half-layout'),
         children: [
-          sessionStrip,
           SizedBox(
-            height: (vp.flexTopHeight - (showSessionStrip ? 36.0 : 0.0)).clamp(120.0, vp.flexTopHeight),
+            height: vp.flexTopHeight,
             child: Column(children: [
               VoiceCallBanner(call: _voiceCall),
               Expanded(
@@ -303,6 +302,7 @@ class _HerdrHomeScreenState extends State<HerdrHomeScreen> with WidgetsBindingOb
               mainAxisAlignment: MainAxisAlignment.end,
               children: [
                 Flexible(child: SingleChildScrollView(child: ValueListenableBuilder<int>(valueListenable: ch.feed, builder: (_, _, _) => NeedsAnswerCard(controller: c)))),
+                sessionStrip,
                 ValueListenableBuilder<int>(valueListenable: ch.composer, builder: (_, _, _) => ComposerBar(controller: c, voiceCall: _voiceCall, viewport: vp)),
               ],
             ),
@@ -311,7 +311,6 @@ class _HerdrHomeScreenState extends State<HerdrHomeScreen> with WidgetsBindingOb
       );
     }
     return Column(children: [
-      sessionStrip,
       VoiceCallBanner(call: _voiceCall),
       Expanded(
         child: wrapSessionTransition(
@@ -328,6 +327,7 @@ class _HerdrHomeScreenState extends State<HerdrHomeScreen> with WidgetsBindingOb
             child: ValueListenableBuilder<int>(valueListenable: ch.feed, builder: (_, _, _) => NeedsAnswerCard(controller: c)),
           ),
         ),
+      sessionStrip,
       ValueListenableBuilder<int>(valueListenable: ch.composer, builder: (_, _, _) => ComposerBar(controller: c, voiceCall: _voiceCall, viewport: vp)),
     ]);
   }
@@ -532,6 +532,7 @@ class _HerdrHomeScreenState extends State<HerdrHomeScreen> with WidgetsBindingOb
                                 directLabel: directLabel,
                                 viewport: vp,
                                 onSelectTab: (tab) => _handleMobileTabSelect(c, tab),
+                                onStepSession: (delta) => _stepSessionFocus(c, delta, axis: Axis.vertical, wrap: true),
                               ),
                             ),
                         ]),

@@ -44,7 +44,7 @@ class HttpHerdrTransport implements HerdrTransport {
   }
 
   bool _isStaleSocketError(Object err) {
-    if (err is SocketException || err is HandshakeException) return true;
+    if (err is SocketException || err is HandshakeException || err is TimeoutException) return true;
     final msg = '$err';
     return err is HttpException && !msg.startsWith('HttpException: HTTP ');
   }
@@ -55,6 +55,7 @@ class HttpHerdrTransport implements HerdrTransport {
     } catch (err) {
       if (!_isStaleSocketError(err)) rethrow;
       _resetClient();
+      if (err is TimeoutException) rethrow;
       return await fn();
     }
   }
@@ -64,7 +65,7 @@ class HttpHerdrTransport implements HerdrTransport {
         final req = await _client.getUrl(_buildUri(profile, pathWithQuery)).timeout(_timeout);
         _applyHeaders(req, profile);
         final res = await req.close().timeout(_timeout);
-        final raw = await utf8.decoder.bind(res).join();
+        final raw = await utf8.decoder.bind(res).join().timeout(_timeout);
         if (res.statusCode < 200 || res.statusCode >= 300) {
           throw HttpException('HTTP ${res.statusCode}: $raw');
         }
@@ -78,7 +79,7 @@ class HttpHerdrTransport implements HerdrTransport {
         _applyHeaders(req, profile, jsonBody: true);
         req.add(utf8.encode(jsonEncode(body)));
         final res = await req.close().timeout(_timeout);
-        final raw = await utf8.decoder.bind(res).join();
+        final raw = await utf8.decoder.bind(res).join().timeout(_timeout);
         if (res.statusCode < 200 || res.statusCode >= 300) {
           throw HttpException('HTTP ${res.statusCode}: $raw');
         }

@@ -49,6 +49,7 @@ class ChatFeedSnapshot {
     required this.doriThreads,
     required this.inspector,
     this.sessionTitle = '',
+    this.terminalStatus = '',
   });
 
   final List<ChatTurn> turns;
@@ -57,6 +58,7 @@ class ChatFeedSnapshot {
   final List<DoriSlackThread> doriThreads;
   final NativeInspectorState? inspector;
   final String sessionTitle;
+  final String terminalStatus;
 }
 
 class SidePanelsSnapshot {
@@ -125,6 +127,8 @@ Future<ChatFeedSnapshot> fetchChatFeedSnapshot(
   final rawScreen = '${res['rawScreen'] ?? ''}';
   final pp = res['pendingPrompt'];
   final pendingPrompt = pp is Map ? PendingPrompt.fromJson(Map<String, dynamic>.from(pp)) : null;
+  final termMap = res['terminal'] is Map ? Map<String, dynamic>.from(res['terminal'] as Map) : null;
+  final terminalStatus = '${termMap?['status'] ?? ''}'.trim();
   if (address.startsWith('dori://')) {
     final threads = ((res['threads'] as List?) ?? const [])
         .map((e) => DoriSlackThread.fromJson(Map<String, dynamic>.from(e as Map)))
@@ -135,6 +139,7 @@ Future<ChatFeedSnapshot> fetchChatFeedSnapshot(
       pendingPrompt: pendingPrompt,
       doriThreads: threads,
       inspector: null,
+      terminalStatus: terminalStatus,
     );
   }
   final nat = res['native'];
@@ -150,6 +155,7 @@ Future<ChatFeedSnapshot> fetchChatFeedSnapshot(
     doriThreads: previousDoriThreads,
     inspector: inspector,
     sessionTitle: cleanConvTitle,
+    terminalStatus: terminalStatus,
   );
 }
 

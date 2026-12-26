@@ -89,7 +89,7 @@ class _MobileSessionFocusStripState extends State<MobileSessionFocusStrip> {
         width: double.infinity,
         decoration: BoxDecoration(
           color: p.chrome,
-          border: Border(bottom: BorderSide(color: p.border)),
+          border: Border(top: BorderSide(color: p.border), bottom: BorderSide(color: p.border)),
         ),
         child: Row(
           children: [
