@@ -43,7 +43,10 @@ class _HerdrHomeScreenState extends State<HerdrHomeScreen> with WidgetsBindingOb
   double _topBarDragDy = 0.0;
   String? _machineFilter;
   String? _lastNonDoriAddress;
+  bool _padSidebarOpen = true;
   bool _padInspectorOpen = false;
+  bool _padWideInspectorDismissed = false;
+  bool? _lastPhoneFormFactor;
   ViewportSpec? _lastViewportSpec;
   int _metricsRev = 0;
 
@@ -117,13 +120,19 @@ class _HerdrHomeScreenState extends State<HerdrHomeScreen> with WidgetsBindingOb
 
   void _syncViewportTransition(ViewportSpec vp) {
     final prev = _lastViewportSpec;
-    if (prev != null && prev.sameBucketAs(vp)) return;
+    final isPhoneForm = isPhoneFormFactor(Size(vp.width, vp.height));
+    final formChanged = _lastPhoneFormFactor != isPhoneForm;
+    if (!formChanged && prev != null && prev.sameBucketAs(vp)) return;
     final tierChanged = prev != null && prev.tier != vp.tier;
     final leftPad = prev != null && prev.isPad && !vp.isPad;
     final enteredCover = prev != null && !prev.isCover && vp.isCover;
     _lastViewportSpec = vp;
+    _lastPhoneFormFactor = isPhoneForm;
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted) return;
+      if (formChanged) {
+        SystemChrome.setPreferredOrientations(preferredOrientationsForSize(Size(vp.width, vp.height))).ignore();
+      }
       widget.controller.updateViewportSpec(vp);
       if (tierChanged && (leftPad || enteredCover)) {
         final st = _scaffoldKey.currentState;
@@ -161,7 +170,9 @@ class _HerdrHomeScreenState extends State<HerdrHomeScreen> with WidgetsBindingOb
     widget.controller.refreshSidePanels();
     if (!isPad) {
       _setMobileTabAnimated(MobileShellTab.changes);
-    } else if (!isWideDesktop) {
+    } else if (isWideDesktop) {
+      setState(() => _padWideInspectorDismissed = !_padWideInspectorDismissed);
+    } else {
       setState(() => _padInspectorOpen = !_padInspectorOpen);
     }
   }
@@ -322,7 +333,7 @@ class _HerdrHomeScreenState extends State<HerdrHomeScreen> with WidgetsBindingOb
     final vp = ViewportSpec.of(context);
     _syncViewportTransition(vp);
     final isPad = vp.isPad, isWideDesktop = vp.isWideDesktop;
-    final showPadInspector = isWideDesktop || (isPad && _padInspectorOpen);
+    final showPadInspector = (isWideDesktop && !_padWideInspectorDismissed) || (isPad && !isWideDesktop && _padInspectorOpen);
     assert(_metricsRev >= 0);
 
     return ListenableBuilder(
@@ -391,17 +402,24 @@ class _HerdrHomeScreenState extends State<HerdrHomeScreen> with WidgetsBindingOb
                         child: AppBar(
                 toolbarHeight: vp.appBarHeight,
                 automaticallyImplyLeading: false,
-                leading: !isPad && _mobileTab != MobileShellTab.inbox && _mobileTab != MobileShellTab.direct && _mobileTab != MobileShellTab.settings
+                leading: isPad
                     ? IconButton(
-                        key: const Key('mobile-back-to-inbox-btn'),
-                        tooltip: '세션 목록',
-                        icon: Icon(Icons.chevron_left_rounded, size: vp.isCompactHeight ? 22 : 26),
-                        onPressed: () {
-                          if (c.activeViewMode == ChatViewMode.terminal) { c.setViewMode(ChatViewMode.chat); return; }
-                          _setMobileTabAnimated(MobileShellTab.inbox);
-                        },
+                        key: const Key('pad-toggle-sidebar-btn'),
+                        tooltip: _padSidebarOpen ? '사이드바 접기' : '사이드바 펼치기',
+                        icon: Icon(_padSidebarOpen ? Icons.menu_open_rounded : Icons.menu_rounded, size: 22),
+                        onPressed: () => setState(() => _padSidebarOpen = !_padSidebarOpen),
                       )
-                    : null,
+                    : (_mobileTab != MobileShellTab.inbox && _mobileTab != MobileShellTab.direct && _mobileTab != MobileShellTab.settings
+                        ? IconButton(
+                            key: const Key('mobile-back-to-inbox-btn'),
+                            tooltip: '세션 목록',
+                            icon: Icon(Icons.chevron_left_rounded, size: vp.isCompactHeight ? 22 : 26),
+                            onPressed: () {
+                              if (c.activeViewMode == ChatViewMode.terminal) { c.setViewMode(ChatViewMode.chat); return; }
+                              _setMobileTabAnimated(MobileShellTab.inbox);
+                            },
+                          )
+                        : null),
                 titleSpacing: !isPad && _mobileTab != MobileShellTab.inbox && _mobileTab != MobileShellTab.direct && _mobileTab != MobileShellTab.settings ? 0 : (vp.isCover ? 10 : 14),
                 title: ValueListenableBuilder<int>(
                   valueListenable: ch.chrome,
@@ -446,11 +464,13 @@ class _HerdrHomeScreenState extends State<HerdrHomeScreen> with WidgetsBindingOb
                 top: vp.hideAppBar,
                 child: isPad
                     ? Row(children: [
-                        ValueListenableBuilder<int>(valueListenable: ch.chrome, builder: (_, _, _) => PadMachineRail(controller: c, selectedMachine: _machineFilter, onSelectMachine: (m) => setState(() => _machineFilter = m))),
-                        ValueListenableBuilder<int>(valueListenable: ch.chrome, builder: (_, _, _) => ThreadInboxView(controller: c, isPad: true, machineFilter: _machineFilter, onMachineFilterChanged: (m) => setState(() => _machineFilter = m))),
+                        if (_padSidebarOpen) ...[
+                          ValueListenableBuilder<int>(valueListenable: ch.chrome, builder: (_, _, _) => PadMachineRail(controller: c, selectedMachine: _machineFilter, onSelectMachine: (m) => setState(() => _machineFilter = m))),
+                          ValueListenableBuilder<int>(valueListenable: ch.chrome, builder: (_, _, _) => ThreadInboxView(controller: c, isPad: true, machineFilter: _machineFilter, onMachineFilterChanged: (m) => setState(() => _machineFilter = m))),
+                        ],
                         Expanded(child: _buildPadThreadCanvas(c, isWideDesktop)),
                         if (showPadInspector)
-                          ValueListenableBuilder<int>(valueListenable: ch.inspector, builder: (_, _, _) => SizedBox(width: 340, child: RightInspectorDrawer(controller: c, isPermanent: true))),
+                          ValueListenableBuilder<int>(valueListenable: ch.inspector, builder: (_, _, _) => SizedBox(width: isWideDesktop ? 336 : 300, child: RightInspectorDrawer(controller: c, isPermanent: true))),
                       ])
                     : IosEdgeBackWrapper(
                         enabled: canInAppBack,

@@ -110,9 +110,10 @@ class _ThreadInboxViewState extends State<ThreadInboxView> {
       doriInfo: c.doriInfo,
       machineFilter: machineFilter,
       archivedKeys: c.sidebarState.archivedKeys,
-      includeDirect: isPad,
+      includeDirect: false,
     );
-    final ordered = groups.ordered;
+    final padDirectSession = isPad && c.doriInfo != null ? c.doriInfo!.toSession() : null;
+    final ordered = [?padDirectSession, ...groups.ordered];
     if (!isPad) c.recordRenderedSessionOrder([for (final s in ordered) s.address]);
     final liveAddrs = {for (final s in ordered) s.address};
     _rowKeys.removeWhere((k, _) => !liveAddrs.contains(k));
@@ -217,6 +218,10 @@ class _ThreadInboxViewState extends State<ThreadInboxView> {
                   padding: const EdgeInsets.only(bottom: 16),
                   children: [
                     InlineGithubCard(controller: c, compact: isPad),
+                    if (padDirectSession != null) ...[
+                      _sectionHeader(p, 'DIRECT BOT', p.green),
+                      _threadRow(context, p, padDirectSession, localLabel),
+                    ],
                     if (groups.needsYou.isNotEmpty) ...[
                       _sectionHeader(p, '응답 필요 (${groups.needsYou.length})', p.yellow),
                       for (final s in groups.needsYou) _threadRow(context, p, s, localLabel),
@@ -230,7 +235,7 @@ class _ThreadInboxViewState extends State<ThreadInboxView> {
                       for (final s in groups.working) _threadRow(context, p, s, localLabel),
                     ],
                     if (groups.recent.isNotEmpty) ...[
-                      _sectionHeader(p, isPad ? '다이렉트 · 최근 (${groups.recent.length})' : '최근 (${groups.recent.length})', p.dim),
+                      _sectionHeader(p, '최근 (${groups.recent.length})', p.dim),
                       for (final s in groups.recent) _threadRow(context, p, s, localLabel),
                     ],
                     if (groups.total == 0)

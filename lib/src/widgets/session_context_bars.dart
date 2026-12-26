@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import '../app_controller.dart';
+import '../teammate_avatars.dart';
 import '../theme.dart';
 import '../ui_regions.dart';
 import 'dori_avatar_badge.dart';
@@ -16,7 +17,9 @@ class SessionFeedBar extends StatelessWidget {
     final session = controller.activeSession;
     if (session == null) return const SizedBox.shrink();
     final isDori = session.isDori;
+    final tm = isDori ? null : teammateForSession(session);
     final shortId = bareAddress(session.address);
+    final space = cleanSpaceName(session.workspace);
     final activeThread = isDori && controller.doriThreadKey != null
         ? controller.doriThreads.where((t) => t.key == controller.doriThreadKey).firstOrNull
         : null;
@@ -27,7 +30,7 @@ class SessionFeedBar extends StatelessWidget {
     return Container(
       key: const Key('session-feed-bar'),
       width: double.infinity,
-      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
       decoration: BoxDecoration(
         color: p.chrome,
         border: Border(bottom: BorderSide(color: p.border)),
@@ -37,19 +40,12 @@ class SessionFeedBar extends StatelessWidget {
           if (isDori)
             InkWell(
               onTap: () => showMainAgentIconSheet(context, controller),
-              borderRadius: BorderRadius.circular(5),
-              child: DoriAvatarBadge(controller: controller, size: 18),
+              borderRadius: BorderRadius.circular(8),
+              child: DoriAvatarBadge(controller: controller, size: 24, showStatusDot: true),
             )
           else
-            Container(
-              width: 8,
-              height: 8,
-              decoration: BoxDecoration(
-                color: p.statusColor(session.status),
-                shape: BoxShape.circle,
-              ),
-            ),
-          const SizedBox(width: 6),
+            TeammateAvatarBadge(teammate: tm!, size: 24, status: session.status ?? 'idle'),
+          const SizedBox(width: 8),
           Expanded(
             child: Row(
               children: [
@@ -60,7 +56,9 @@ class SessionFeedBar extends StatelessWidget {
                   ),
                 Flexible(
                   child: Text(
-                    isDori ? doriSubView : (session.effectiveTitle.isNotEmpty ? session.effectiveTitle : session.effectiveName),
+                    isDori
+                        ? doriSubView
+                        : '${tm!.name} · ${space.isNotEmpty ? '#$space' : session.effectiveName}${session.effectiveTitle.isNotEmpty ? ' — ${session.effectiveTitle}' : ''}',
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
                     style: TextStyle(color: p.fg, fontSize: 12.5, fontWeight: FontWeight.w700),

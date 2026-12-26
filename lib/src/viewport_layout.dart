@@ -1,5 +1,23 @@
 import 'dart:ui';
+import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
+
+/// Phones (`shortestSide < 600dp`, including Galaxy Z Flip main & cover screens)
+/// stay locked to Portrait-only; Tablets (iPad, Galaxy Tab, `shortestSide >= 600dp`)
+/// support all orientations so they behave like the Desktop app.
+bool isPhoneFormFactor(Size logicalSize) => logicalSize.shortestSide < 600.0;
+
+List<DeviceOrientation> preferredOrientationsForSize(Size logicalSize) {
+  if (isPhoneFormFactor(logicalSize)) {
+    return const [DeviceOrientation.portraitUp];
+  }
+  return const [
+    DeviceOrientation.portraitUp,
+    DeviceOrientation.portraitDown,
+    DeviceOrientation.landscapeLeft,
+    DeviceOrientation.landscapeRight,
+  ];
+}
 
 /// Responsive & foldable viewport classes covering Galaxy Z Flip cover screen,
 /// Flex Mode half-folded posture, phone portrait, short landscape / split-screen,
@@ -121,7 +139,7 @@ class ViewportSpec {
       return ViewportSpec(tier: ViewportTier.compactLandscape, width: w, height: h, keyboardVisible: kb);
     }
 
-    if (w >= 1120 && h >= 500) {
+    if (w >= 1080 && h >= 500) {
       return ViewportSpec(tier: ViewportTier.wideDesktop, width: w, height: h, keyboardVisible: kb);
     }
     if (w >= 720 && h >= 500) {

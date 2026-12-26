@@ -72,7 +72,12 @@ Future<Map<String, String>> _readSecureTokens(SecureStoreChannel store) async {
   return const {};
 }
 
-Future<SavedLocalState?> loadSavedLocalState(bool defaultDemoMode, {SecureStoreChannel store = const SecureStoreChannel()}) async {
+Future<SavedLocalState?> loadSavedLocalState(
+  bool defaultDemoMode, {
+  SecureStoreChannel store = const SecureStoreChannel(),
+  String defaultRelayUrl = 'http://127.0.0.1:4178',
+  String defaultRelayName = 'Local / Tailscale Gateway',
+}) async {
   try {
     final sp = await SharedPreferences.getInstance();
     var deviceId = sp.getString('herdr.mobileDeviceId') ?? '';
@@ -81,27 +86,46 @@ Future<SavedLocalState?> loadSavedLocalState(bool defaultDemoMode, {SecureStoreC
       await sp.setString('herdr.mobileDeviceId', deviceId);
     }
     var secureTokens = await _readSecureTokens(store);
-    var profiles = const [GatewayProfile(name: 'Local / Tailscale Gateway', baseUrl: 'http://127.0.0.1:4178')];
+    final cleanDefaultUrl = defaultRelayUrl.trim().replaceAll(RegExp(r'/+$'), '');
+    var profiles = [GatewayProfile(name: defaultRelayName, baseUrl: cleanDefaultUrl.isNotEmpty ? cleanDefaultUrl : 'http://127.0.0.1:4178')];
     var migratedPlaintext = false;
     final rawProfiles = sp.getString('herdr.profiles');
     if (rawProfiles != null && rawProfiles.isNotEmpty) {
-      final rawList = (jsonDecode(rawProfiles) as List).map((e) => GatewayProfile.fromJson(Map<String, dynamic>.from(e as Map))).toList();
-      if (secureTokens.isEmpty && rawList.any((p) => p.token.isEmpty && !p.cleanBaseUrl.contains('127.0.0.1'))) {
-        await Future<void>.delayed(const Duration(milliseconds: 150));
-        secureTokens = await _readSecureTokens(store);
+      try {
+        final rawList = (jsonDecode(rawProfiles) as List).map((e) => GatewayProfile.fromJson(Map<String, dynamic>.from(e as Map))).toList();
+        if (secureTokens.isEmpty && rawList.any((p) => p.token.isEmpty && !p.cleanBaseUrl.contains('127.0.0.1'))) {
+          for (final delayMs in const [120, 250]) {
+            await Future<void>.delayed(Duration(milliseconds: delayMs));
+            secureTokens = await _readSecureTokens(store);
+            if (secureTokens.isNotEmpty) break;
+          }
+        }
+        final parsed = rawList.map((base) {
+          final secTok = secureTokens[base.cleanBaseUrl] ?? '';
+          if (base.token.isNotEmpty && secTok.isEmpty) migratedPlaintext = true;
+          final effTok = secTok.isNotEmpty ? secTok : base.token;
+          return GatewayProfile(name: base.name, baseUrl: base.baseUrl, token: effTok);
+        }).toList();
+        if (parsed.isNotEmpty) profiles = parsed;
+      } catch (_) {}
+    }
+    // Always merge any tokens persisted in SecureStore even if herdr.profiles was stale or partial.
+    if (secureTokens.isNotEmpty) {
+      final merged = List<GatewayProfile>.from(profiles);
+      for (final entry in secureTokens.entries) {
+        final url = entry.key.trim().replaceAll(RegExp(r'/+$'), '');
+        final tok = entry.value.trim();
+        if (url.isEmpty || tok.isEmpty) continue;
+        final existingIdx = merged.indexWhere((p) => p.cleanBaseUrl == url);
+        if (existingIdx >= 0) {
+          if (merged[existingIdx].token.isEmpty) {
+            merged[existingIdx] = GatewayProfile(name: merged[existingIdx].name, baseUrl: merged[existingIdx].baseUrl, token: tok);
+          }
+        } else {
+          merged.insert(0, GatewayProfile(name: defaultRelayName, baseUrl: url, token: tok));
+        }
       }
-      final parsed = rawList.map((base) {
-        final secTok = secureTokens[base.cleanBaseUrl] ?? '';
-        if (base.token.isNotEmpty && secTok.isEmpty) migratedPlaintext = true;
-        final effTok = secTok.isNotEmpty ? secTok : base.token;
-        return GatewayProfile(name: base.name, baseUrl: base.baseUrl, token: effTok);
-      }).toList();
-      if (parsed.isNotEmpty) profiles = parsed;
-    } else if (secureTokens.isNotEmpty) {
-      profiles = [
-        for (final entry in secureTokens.entries)
-          GatewayProfile(name: 'HTTPS Relay Hub', baseUrl: entry.key, token: entry.value),
-      ];
+      profiles = merged;
     }
     if (migratedPlaintext) {
       final map = <String, String>{for (final p in profiles) if (p.token.trim().isNotEmpty) p.cleanBaseUrl: p.token.trim()};
@@ -117,7 +141,29 @@ Future<SavedLocalState?> loadSavedLocalState(bool defaultDemoMode, {SecureStoreC
     if (active.token.isEmpty && secureTokens.containsKey(active.cleanBaseUrl)) {
       active = GatewayProfile(name: active.name, baseUrl: active.baseUrl, token: secureTokens[active.cleanBaseUrl]!);
     }
-    final demo = sp.containsKey('herdr.demoMode') ? (sp.getBool('herdr.demoMode') ?? defaultDemoMode) : (active.token.isNotEmpty ? false : defaultDemoMode);
+    // Recover authenticated profile if active lost its token while another saved profile still holds one.
+    if (active.token.isEmpty) {
+      final preferredAuthed = profiles.where((p) => p.token.isNotEmpty && p.cleanBaseUrl == cleanDefaultUrl).firstOrNull ??
+          profiles.where((p) => p.token.isNotEmpty && p.cleanBaseUrl.startsWith('https://')).firstOrNull ??
+          profiles.where((p) => p.token.isNotEmpty).firstOrNull;
+      if (preferredAuthed != null) {
+        active = preferredAuthed;
+      } else if (cleanDefaultUrl.startsWith('https://') &&
+          (!active.cleanBaseUrl.startsWith('https://') ||
+              active.name == defaultRelayName ||
+              active.name == 'HTTPS Relay Hub')) {
+        active = GatewayProfile(name: defaultRelayName, baseUrl: cleanDefaultUrl);
+        profiles = [
+          active,
+          for (final p in profiles)
+            if (p.cleanBaseUrl != active.cleanBaseUrl && p.name != 'HTTPS Relay Hub') p,
+        ];
+      }
+    }
+    final explicitDemo = sp.getBool('herdr.explicitDemo') ?? false;
+    final demo = active.token.isNotEmpty
+        ? explicitDemo
+        : (sp.containsKey('herdr.demoMode') ? (sp.getBool('herdr.demoMode') ?? defaultDemoMode) : defaultDemoMode);
     final tm = sp.getString('herdr.theme') ?? 'system';
     final theme = tm == 'dark' ? ThemeMode.dark : (tm == 'light' ? ThemeMode.light : ThemeMode.system);
     final themePreset = normalizeThemePresetId(sp.getString('herdr.themePreset'));
@@ -126,9 +172,11 @@ Future<SavedLocalState?> loadSavedLocalState(bool defaultDemoMode, {SecureStoreC
     final mainAgentIcon = normalizeMainAgentIconId(sp.getString('herdr.mainAgentIcon'));
     final drafts = <String, String>{};
     final rawDrafts = sp.getString('herdr.drafts');
-    if (rawDrafts != null) {
-      final map = Map<String, dynamic>.from(jsonDecode(rawDrafts) as Map);
-      drafts.addAll(map.map((k, v) => MapEntry(k, '$v')));
+    if (rawDrafts != null && rawDrafts.isNotEmpty) {
+      try {
+        final map = Map<String, dynamic>.from(jsonDecode(rawDrafts) as Map);
+        drafts.addAll(map.map((k, v) => MapEntry(k, '$v')));
+      } catch (_) {}
     }
     final terminalFontSize = (sp.getDouble('herdr.terminalFontSize') ?? 12.0).clamp(8.0, 26.0);
     final chatTextScale = (sp.getDouble('herdr.chatTextScale') ?? 1.0).clamp(0.8, 1.8);
@@ -169,6 +217,7 @@ Future<void> persistLocalState({
   bool showComposerAuxBar = false,
   List<String> terminalAuxKeyIds = kDefaultAuxKeyIds,
   bool saveTokens = true,
+  bool? explicitDemo,
   SecureStoreChannel store = const SecureStoreChannel(),
 }) async {
   try {
@@ -194,11 +243,14 @@ Future<void> persistLocalState({
       await sp.setInt('herdr.activeProfileIdx', idx >= 0 ? idx : 0);
       await sp.setString('herdr.activeBaseUrl', activeProfile.cleanBaseUrl);
       await sp.setBool('herdr.demoMode', demoMode);
+      if (explicitDemo != null) await sp.setBool('herdr.explicitDemo', explicitDemo);
       try {
         final tokMap = <String, String>{for (final p in profiles) if (p.token.trim().isNotEmpty) p.cleanBaseUrl: p.token.trim()};
         final hasExistingProfiles = (sp.getString('herdr.profiles') ?? '').isNotEmpty;
         if (tokMap.isNotEmpty || !hasExistingProfiles) {
-          final secured = tokMap.isEmpty ? true : await store.write(_kSecureTokensKey, jsonEncode(tokMap));
+          final existingSecure = tokMap.isNotEmpty ? await _readSecureTokens(store) : const <String, String>{};
+          final mergedSecure = <String, String>{...existingSecure, ...tokMap};
+          final secured = mergedSecure.isEmpty ? true : await store.write(_kSecureTokensKey, jsonEncode(mergedSecure));
           final serializedProfiles = profiles
               .map((p) => secured ? {'name': p.name, 'baseUrl': p.baseUrl, 'token': ''} : p.toJson())
               .toList();

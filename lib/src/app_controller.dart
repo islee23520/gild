@@ -15,6 +15,7 @@ import 'theme_presets.dart';
 import 'ui_channels.dart';
 import 'viewport_layout.dart';
 
+const String kAppVersion = '0.2.20';
 const String kDefaultRelayUrl = String.fromEnvironment('GONOW_DEFAULT_RELAY_URL', defaultValue: 'http://127.0.0.1:4178');
 const String _kDefaultRelayName = kDefaultRelayUrl == 'http://127.0.0.1:4178' ? 'Local / Tailscale Gateway' : 'HTTPS Relay Hub';
 
@@ -131,7 +132,7 @@ class HerdrAppController extends ChangeNotifier {
     return globalViewMode;
   }
 
-  Future<void> _save({bool saveTokens = true}) {
+  Future<void> _save({bool saveTokens = false, bool? explicitDemo}) {
     final doTokens = saveTokens && _localPrefsLoaded;
     final next = _saveQueue.then((_) => persistLocalState(
       profiles: profiles,
@@ -154,6 +155,7 @@ class HerdrAppController extends ChangeNotifier {
       showComposerAuxBar: showComposerAuxBar,
       terminalAuxKeyIds: terminalAuxKeyIds,
       saveTokens: doTokens,
+      explicitDemo: explicitDemo,
     ));
     _saveQueue = next.catchError((_) {});
     return next;
@@ -170,14 +172,17 @@ class HerdrAppController extends ChangeNotifier {
 
   Future<SavedLocalState?> loadSavedPrefs() async {
     if (_localPrefsLoaded) return null;
-    final saved = await loadSavedLocalState(demoMode);
-    _localPrefsLoaded = true;
+    final saved = await loadSavedLocalState(
+      demoMode,
+      defaultRelayUrl: kDefaultRelayUrl,
+      defaultRelayName: _kDefaultRelayName,
+    );
     if (saved != null) {
+      _localPrefsLoaded = true;
       _hasSavedMainAgentIcon = saved.hasSavedMainAgentIcon;
       profiles = saved.profiles; activeProfile = saved.activeProfile; demoMode = saved.demoMode;
       mobileDeviceId = saved.mobileDeviceId;
       themeMode = saved.themeMode; themePreset = saved.themePreset; verbose = saved.verbose; mainAgentIcon = saved.mainAgentIcon; terminalFontSize = saved.terminalFontSize; chatTextScale = saved.chatTextScale; terminalFitWidth = saved.terminalFitWidth; terminalFitZoom = saved.terminalFitZoom; globalViewMode = saved.viewMode == 'terminal' ? ChatViewMode.terminal : ChatViewMode.chat; alertsEnabled = saved.alertsEnabled; _localPrefTouchAt = saved.localPrefTouchAt; enterToSend = saved.enterToSend; showComposerAuxBar = saved.showComposerAuxBar; terminalAuxKeyIds = List<String>.from(saved.terminalAuxKeyIds); _drafts..clear()..addAll(saved.drafts);
-      if (kDefaultRelayUrl.startsWith('https://') && activeProfile.token.isEmpty && !activeProfile.cleanBaseUrl.startsWith('https://')) activeProfile = const GatewayProfile(name: _kDefaultRelayName, baseUrl: kDefaultRelayUrl);
       channels.onTheme();
       channels.bumpAll();
       _emit();
@@ -302,7 +307,7 @@ class HerdrAppController extends ChangeNotifier {
         'activeTitle': activeSession?.effectiveName ?? '',
         'viewMode': activeViewMode == ChatViewMode.terminal ? 'terminal' : 'chat',
         if (viewportSpec != null) 'viewport': viewportSpec!.toJson(),
-        'appVersion': '0.2.19',
+        'appVersion': kAppVersion,
       });
       final cmds = res['commands'];
       if (cmds is List) {
@@ -380,7 +385,7 @@ class HerdrAppController extends ChangeNotifier {
       demoMode = useDemo; activeProfile = profile; _localPrefsLoaded = true;
       final idx = profiles.indexWhere((p) => p.cleanBaseUrl == profile.cleanBaseUrl);
       profiles = idx >= 0 ? ([...profiles]..[idx] = profile) : [profile, ...profiles];
-      await _save(saveTokens: true); if (!useDemo) unawaited(_transport.refreshMediaTicket(profile)); _restartSse(); await refreshAll(); schedulePresenceReport(); return true;
+      await _save(saveTokens: true, explicitDemo: useDemo); if (!useDemo) unawaited(_transport.refreshMediaTicket(profile)); _restartSse(); await refreshAll(); schedulePresenceReport(); return true;
     } catch (err) { connectionError = '$err'; return false; }
     finally { connecting = false; channels.bumpAll(); _emit(); }
   }
@@ -619,7 +624,7 @@ class HerdrAppController extends ChangeNotifier {
   }
   void setInspectorTab(InspectorTab tab) { if (inspectorTab != tab) { inspectorTab = tab; channels.bump(channels.inspector); } }
   Future<void> stepRootAgent(int delta) async { final list = navigableRootAgents; if (list.isEmpty) return; final curIdx = list.indexWhere((t) => t.address == activeAddress); await selectSession(list[curIdx < 0 ? 0 : (curIdx + delta + list.length) % list.length].address); }
-  void updateDraft(String text) { if (activeAddress == null) return; _drafts[activeAddress!] = text; _draftSaveTimer?.cancel(); _draftSaveTimer = Timer(const Duration(milliseconds: 400), () { if (!_disposed) _save(); }); channels.bump(channels.composer); }
+  void updateDraft(String text) { if (activeAddress == null) return; _drafts[activeAddress!] = text; _draftSaveTimer?.cancel(); _draftSaveTimer = Timer(const Duration(milliseconds: 400), () { if (!_disposed) _save(saveTokens: false); }); channels.bump(channels.composer); }
   void quoteIntoComposer(String snippet) => updateDraft(currentDraft.trim().isEmpty ? '$snippet ' : '${currentDraft.trim()}\n$snippet ');
 
   final Map<String, List<ChatTurn>> _summonedTurnsByAddr = <String, List<ChatTurn>>{};
@@ -736,7 +741,7 @@ class HerdrAppController extends ChangeNotifier {
       turns = [...turns, entry.turn];
     }
     _lastChatSig = ''; sending = true;
-    if (explicitText == null) { _drafts.remove(addr); _save().ignore(); }
+    if (explicitText == null) { _drafts.remove(addr); _save(saveTokens: false).ignore(); }
     channels.onChat(); channels.bump(channels.composer); _emit();
     try {
       await dispatchChatMessage(_transport, activeProfile, address: addr, text: text, threadTarget: th, replyExternal: doriReplyExternal);

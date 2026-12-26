@@ -11,6 +11,7 @@ class TeammateProfile {
     required this.vibe,
     required this.assetPath,
     required this.accentColor,
+    required this.bgColor,
   });
 
   final String id;
@@ -20,6 +21,7 @@ class TeammateProfile {
   final String vibe;
   final String assetPath;
   final Color accentColor;
+  final Color bgColor;
 }
 
 const List<TeammateProfile> kTeammateCast = [
@@ -31,6 +33,7 @@ const List<TeammateProfile> kTeammateCast = [
     vibe: '차분한 구조 설계자',
     assetPath: 'assets/avatars/teammate-sora.png',
     accentColor: Color(0xFFCE6C56),
+    bgColor: Color(0xFFF4C8B4),
   ),
   TeammateProfile(
     id: 'mina',
@@ -40,6 +43,7 @@ const List<TeammateProfile> kTeammateCast = [
     vibe: '속도전 실행가',
     assetPath: 'assets/avatars/teammate-mina.png',
     accentColor: Color(0xFF709880),
+    bgColor: Color(0xFFBFE0CD),
   ),
   TeammateProfile(
     id: 'yuna',
@@ -49,6 +53,7 @@ const List<TeammateProfile> kTeammateCast = [
     vibe: '정밀 추적 분석가',
     assetPath: 'assets/avatars/teammate-yuna.png',
     accentColor: Color(0xFF3E68B8),
+    bgColor: Color(0xFFBFD4F6),
   ),
   TeammateProfile(
     id: 'haeun',
@@ -58,6 +63,7 @@ const List<TeammateProfile> kTeammateCast = [
     vibe: '디테일 UI 장인',
     assetPath: 'assets/avatars/teammate-haeun.png',
     accentColor: Color(0xFFC49434),
+    bgColor: Color(0xFFF5DD9D),
   ),
   TeammateProfile(
     id: 'taemin',
@@ -67,6 +73,7 @@ const List<TeammateProfile> kTeammateCast = [
     vibe: '안정성 수호자',
     assetPath: 'assets/avatars/teammate-taemin.png',
     accentColor: Color(0xFF52728A),
+    bgColor: Color(0xFFBED3E4),
   ),
   TeammateProfile(
     id: 'sion',
@@ -76,6 +83,7 @@ const List<TeammateProfile> kTeammateCast = [
     vibe: '발상 전환 전략가',
     assetPath: 'assets/avatars/teammate-sion.png',
     accentColor: Color(0xFF842E3E),
+    bgColor: Color(0xFFE9BFC9),
   ),
   TeammateProfile(
     id: 'juno',
@@ -85,6 +93,7 @@ const List<TeammateProfile> kTeammateCast = [
     vibe: '유쾌한 실용 해결사',
     assetPath: 'assets/avatars/teammate-juno.png',
     accentColor: Color(0xFF546270),
+    bgColor: Color(0xFFC4D7CF),
   ),
   TeammateProfile(
     id: 'leo',
@@ -94,6 +103,7 @@ const List<TeammateProfile> kTeammateCast = [
     vibe: '든든한 백엔드 파트너',
     assetPath: 'assets/avatars/teammate-leo.png',
     accentColor: Color(0xFF2E5294),
+    bgColor: Color(0xFFBDD0F2),
   ),
 ];
 
@@ -169,7 +179,7 @@ class TeammateAvatarBadge extends StatelessWidget {
       width: size,
       height: size,
       decoration: BoxDecoration(
-        color: const Color(0xFFF3F6FA),
+        color: teammate.bgColor,
         shape: BoxShape.circle,
         border: showRing ? Border.all(color: ringColor, width: size >= 36 ? 1.8 : 1.3) : null,
       ),

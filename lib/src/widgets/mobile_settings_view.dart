@@ -311,7 +311,7 @@ class _MobileSettingsViewState extends State<MobileSettingsView> {
         Center(
           child: Padding(
             padding: const EdgeInsets.only(top: 6),
-            child: Text('gonow v0.2.14', style: TextStyle(color: p.dim, fontSize: 11.5, fontWeight: FontWeight.w600)),
+            child: Text('gonow v$kAppVersion', style: TextStyle(color: p.dim, fontSize: 11.5, fontWeight: FontWeight.w600)),
           ),
         ),
       ],

@@ -8,9 +8,12 @@ import android.app.PendingIntent
 import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
+import android.content.pm.ActivityInfo
 import android.content.pm.PackageManager
+import android.content.res.Configuration
 import android.net.Uri
 import android.os.Build
+import android.os.Bundle
 import android.util.Log
 import io.flutter.embedding.android.FlutterActivity
 import io.flutter.embedding.engine.FlutterEngine
@@ -145,9 +148,36 @@ class MainActivity : FlutterActivity() {
         }
     }
 
+    private fun applyDeviceOrientationPolicy(config: Configuration = resources.configuration) {
+        val sw = config.smallestScreenWidthDp
+        val desired = if (sw > 0 && sw < 600) {
+            ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
+        } else {
+            ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
+        }
+        if (requestedOrientation != desired) {
+            try {
+                requestedOrientation = desired
+            } catch (err: Exception) {
+                Log.w(TAG, "Unable to set requestedOrientation=$desired", err)
+            }
+        }
+    }
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        applyDeviceOrientationPolicy()
+    }
+
+    override fun onConfigurationChanged(newConfig: Configuration) {
+        super.onConfigurationChanged(newConfig)
+        applyDeviceOrientationPolicy(newConfig)
+    }
+
     override fun onResume() {
         super.onResume()
         deferIconSwitchForExternalUrl = false
+        applyDeviceOrientationPolicy()
     }
 
     override fun onStop() {

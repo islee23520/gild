@@ -8,7 +8,7 @@ class MainAgentIconBadge extends StatelessWidget {
     super.key,
     required this.presetId,
     this.size = 24,
-    this.transparentTile = true,
+    this.transparentTile = false,
   });
 
   final String presetId;
