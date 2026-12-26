@@ -1,13 +1,22 @@
 import { renderGithubSetupPage } from './github-setup-html.mjs';
 
-export const CORS_HEADERS = {
-  'access-control-allow-origin': '*',
-  'access-control-allow-methods': 'GET, POST, OPTIONS',
-  'access-control-allow-headers': 'authorization, content-type, x-gonow-host',
+const ALLOW_CORS_ORIGIN = String(process.env.HERDR_CORS_ORIGIN || '').trim();
+export const buildCorsHeaders = (req) => {
+  const origin = String(req?.headers?.origin || '').trim();
+  const headers = {
+    'access-control-allow-methods': 'GET, POST, OPTIONS',
+    'access-control-allow-headers': 'authorization, content-type, x-gonow-host, x-gonow-device-id',
+  };
+  if (origin && (origin === ALLOW_CORS_ORIGIN || /^https?:\/\/(?:localhost|127\.0\.0\.1)(?::\d+)?$/i.test(origin))) {
+    headers['access-control-allow-origin'] = origin;
+    headers['vary'] = 'Origin';
+  }
+  return headers;
 };
+export const CORS_HEADERS = buildCorsHeaders(null);
 
-export const sendJson = (res, status, data) => {
-  res.writeHead(status, { ...CORS_HEADERS, 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store' });
+export const sendJson = (res, status, data, req = null) => {
+  res.writeHead(status, { ...buildCorsHeaders(req), 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store', 'x-content-type-options': 'nosniff' });
   res.end(JSON.stringify(data));
 };
 
@@ -23,10 +32,13 @@ export const readBodyJson = async (req, limit = 16 * 1024 * 1024) => {
   return raw ? JSON.parse(raw) : {};
 };
 
-export const extractBearer = (req, url) => {
+export const extractBearer = (req, url, { allowQueryToken = false } = {}) => {
   const hdr = String(req.headers.authorization || '').trim();
   if (/^Bearer\s+/i.test(hdr)) return hdr.replace(/^Bearer\s+/i, '').trim();
-  return String(url.searchParams.get('token') || '').trim();
+  if (allowQueryToken || process.env.HERDR_ALLOW_QUERY_TOKEN === '1') {
+    return String(url.searchParams.get('token') || '').trim();
+  }
+  return '';
 };
 
 const sendHtml = (res, status, html) => {
@@ -56,7 +68,7 @@ const readBodyMixed = async (req, limit = 64 * 1024) => {
   return JSON.parse(raw);
 };
 
-export const handleAuthAndSetupRoutes = async ({ req, res, url, githubAuth, isAuthorized, resolveAuthUser, sendJson, readBodyJson }) => {
+export const handleAuthAndSetupRoutes = async ({ req, res, url, githubAuth, isAuthorized, resolveAuthUser, sendJson, readBodyJson, ticketStore = null }) => {
   const p = url.pathname;
 
   if (p === '/setup/github-app' && req.method === 'GET') {
@@ -140,6 +152,16 @@ export const handleAuthAndSetupRoutes = async ({ req, res, url, githubAuth, isAu
     const ownerLogin = user.login && user.login !== '__local__' ? user.login : '';
     const out = await githubAuth.revokeDevice(String(body.id || ''), ownerLogin);
     sendJson(res, out.ok ? 200 : 404, out);
+    return true;
+  }
+
+  if (p === '/api/auth/ticket' && req.method === 'POST') {
+    const user = resolveAuthUser ? await resolveAuthUser(req, url) : null;
+    if (!user) { sendJson(res, 401, { error: 'Unauthorized' }); return true; }
+    if (user.kind === 'host') { sendJson(res, 403, { error: '호스트 전용 토큰은 클라이언트 티켓을 발급할 수 없습니다.' }); return true; }
+    if (!ticketStore) { sendJson(res, 503, { error: 'ticket store unavailable' }); return true; }
+    const out = ticketStore.issue(user, 60_000);
+    sendJson(res, 200, { ok: true, ...out });
     return true;
   }
 

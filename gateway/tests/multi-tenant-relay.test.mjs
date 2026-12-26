@@ -39,7 +39,7 @@ test('multi-tenant relay hub isolates accounts end-to-end across HTTP, device ma
     throw new Error(`unexpected fetch ${url}`);
   };
 
-  const ghAuth = createGithubAuth({ dataDir: tmp, clientId: 'Iv23liTestClientId01', multiTenant: true, localOwners: 'hubowner', fetchFn });
+  const ghAuth = createGithubAuth({ dataDir: tmp, clientId: 'Iv23liTestClientId01', multiTenant: true, allowedUsers: 'hubowner,alice,bob,charlie', localOwners: 'hubowner', fetchFn });
   const relayHub = createRelayHub();
   const hubBridge = makeMockBridge('hub-owner-box', 't0', 'owner-secret-repo');
   const server = await startServer({ host: '127.0.0.1', port: 0, bridge: hubBridge, dataDir: tmp, authToken: '', githubAuth: ghAuth, relayHub, basePath: '/relay' });

@@ -243,7 +243,7 @@ void main() {
     await tester.tap(find.byKey(const Key('github-open-browser-btn')));
     await tester.pumpAndSettle();
     expect(copiedText, 'ABCD-5678');
-    expect(openedUrl, 'https://github.com/login/device');
+    expect(openedUrl, 'https://github.com/login/device?user_code=ABCD-5678');
 
     // Trigger manual poll -> authorized -> saves token & switches to live mode
     await tester.tap(find.text('지금 확인'));

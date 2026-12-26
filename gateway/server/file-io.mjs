@@ -36,9 +36,13 @@ export const createFileIoHelper = ({ execFn, runPy, splitAddress }) => {
     const clean = normalizeArtifactPath(filePath);
     if (!clean) return { ok: false, error: 'Missing path' };
     if (!machine) {
-      const stat = await fs.stat(clean);
-      if (!stat.isFile() || stat.size > 2 * 1024 * 1024) return { ok: false, error: 'File unavailable or too large' };
-      return { ok: true, content: await fs.readFile(clean, 'utf8') };
+      try {
+        const stat = await fs.stat(clean);
+        if (!stat.isFile() || stat.size > 2 * 1024 * 1024) return { ok: false, error: 'File unavailable or too large' };
+        return { ok: true, content: await fs.readFile(clean, 'utf8') };
+      } catch {
+        return { ok: false, error: 'File not found' };
+      }
     }
     const res = await execFn('hc', ['file', 'read', '--on', machine, clean]);
     return res.code === 0 ? { ok: true, content: res.stdout } : { ok: false, error: (res.stderr || 'Read failed').trim() };
@@ -46,15 +50,19 @@ export const createFileIoHelper = ({ execFn, runPy, splitAddress }) => {
 
   const readImage = async (filePath, machine) => {
     const clean = normalizeArtifactPath(filePath);
-    const mime = IMG_MIME[path.extname(clean).toLowerCase()];
+    const mime = IMG_MIME[path.posix.extname(clean.replace(/\\/g, '/')).toLowerCase()];
     if (!clean || !mime) return { ok: false, error: 'Unsupported image' };
     if (!machine) {
-      const stat = await fs.stat(clean);
-      if (!stat.isFile() || stat.size > MAX_MEDIA_BYTES) return { ok: false, error: 'Image unavailable or too large' };
-      return { ok: true, mime, data: await fs.readFile(clean) };
+      try {
+        const stat = await fs.stat(clean);
+        if (!stat.isFile() || stat.size > MAX_MEDIA_BYTES) return { ok: false, error: 'Image unavailable or too large' };
+        return { ok: true, mime, data: await fs.readFile(clean) };
+      } catch {
+        return { ok: false, error: 'Image not found' };
+      }
     }
     const py = 'import base64,os,sys;p=os.path.expanduser(sys.argv[1]);b=open(p,"rb").read() if os.path.isfile(p) and os.path.getsize(p)<=10485760 else b"";print(base64.b64encode(b).decode())';
-    const out = await runPy(machine, py, [clean]);
+    const out = await runPy(machine, py, [clean], 25000);
     return out ? { ok: true, mime, data: Buffer.from(out, 'base64') } : { ok: false, error: 'Remote image read failed' };
   };
 

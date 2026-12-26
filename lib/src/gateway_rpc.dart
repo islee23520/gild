@@ -5,13 +5,13 @@ import 'sidebar_state.dart';
 export 'sidebar_state.dart';
 
 class SyncedDesktopSettings {
-  const SyncedDesktopSettings({this.theme = 'system', this.verbose, this.mainAgentIcon = '', this.sources = const [], this.syncedAt = 0, this.sidebarState = const DesktopSidebarState()});
-  final String theme, mainAgentIcon;
+  const SyncedDesktopSettings({this.theme = 'system', this.verbose, this.viewMode = '', this.mainAgentIcon = '', this.sources = const [], this.syncedAt = 0, this.sidebarState = const DesktopSidebarState()});
+  final String theme, viewMode, mainAgentIcon;
   final bool? verbose;
   final List<String> sources;
   final int syncedAt;
   final DesktopSidebarState sidebarState;
-  factory SyncedDesktopSettings.fromJson(Map<String, dynamic> j) => SyncedDesktopSettings(theme: '${j['theme'] ?? 'system'}', verbose: j['verbose'] is bool ? j['verbose'] as bool : null, mainAgentIcon: '${j['mainAgentIcon'] ?? ''}', sources: (j['sources'] is List) ? (j['sources'] as List).map((e) => '$e').where((e) => e.isNotEmpty).toList() : const [], syncedAt: asIntVal(j['syncedAt']), sidebarState: j['sidebarState'] is Map ? DesktopSidebarState.fromJson(Map<String, dynamic>.from(j['sidebarState'] as Map)) : const DesktopSidebarState());
+  factory SyncedDesktopSettings.fromJson(Map<String, dynamic> j) => SyncedDesktopSettings(theme: '${j['theme'] ?? 'system'}', verbose: j['verbose'] is bool ? j['verbose'] as bool : null, viewMode: '${j['viewMode'] ?? ''}', mainAgentIcon: '${j['mainAgentIcon'] ?? ''}', sources: (j['sources'] is List) ? (j['sources'] as List).map((e) => '$e').where((e) => e.isNotEmpty).toList() : const [], syncedAt: asIntVal(j['syncedAt']), sidebarState: j['sidebarState'] is Map ? DesktopSidebarState.fromJson(Map<String, dynamic>.from(j['sidebarState'] as Map)) : const DesktopSidebarState());
 }
 
 class RelayHostInfo {

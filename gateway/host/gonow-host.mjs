@@ -109,7 +109,13 @@ export const startHostAgent = async ({
       let msg;
       try { msg = JSON.parse(payload.toString('utf8')); } catch { return; }
       if (msg.type === 'welcome') {
-        sendJson({ type: 'hello', hostId, hostLabel, platform: process.platform });
+        (async () => {
+          const verRes = await execFn('hc', ['--version'], { timeout: 4000 }).catch(() => ({ code: 1, stdout: '' }));
+          const hcVerified = verRes?.code === 0 && Boolean(String(verRes?.stdout || '').trim());
+          const hcVersion = String(verRes?.stdout || '').trim().split(/\r?\n/)[0].slice(0, 64);
+          const hostFingerprint = crypto.createHash('sha256').update(`${os.hostname()}|${process.platform}|${os.arch()}|${hostId}`).digest('hex').slice(0, 32);
+          sendJson({ type: 'hello', hostId, hostLabel, platform: process.platform, hcVerified, hcVersion, hostFingerprint, pairingCode: process.env.GONOW_PAIRING_CODE || '' });
+        })();
         onConnected?.(msg);
       } else if (msg.type === 'rpc_req' && msg.id) {
         dispatchLocalRpc(msg).then(sendJson).catch((err) => sendJson({ type: 'rpc_res', id: msg.id, status: 500, body: JSON.stringify({ error: String(err) }) }));

@@ -33,6 +33,7 @@ export const createGithubAuth = ({
   clientId = process.env.HERDR_GITHUB_CLIENT_ID || '',
   allowedUsers = process.env.HERDR_GITHUB_ALLOWED_USERS || '',
   multiTenant = process.env.HERDR_MULTI_TENANT === '1',
+  publicSignup = process.env.HERDR_ALLOW_PUBLIC_SIGNUP === '1',
   localOwners = process.env.HERDR_LOCAL_OWNER_LOGIN || '',
   fetchFn = globalThis.fetch,
   detectOwnerFn = defaultDetectOwner,
@@ -94,6 +95,8 @@ export const createGithubAuth = ({
     return {
       githubEnabled: Boolean(cid),
       multiTenant: Boolean(multiTenant),
+      whitelistEnforced: !publicSignup,
+      publicSignup: Boolean(publicSignup),
       clientIdPrefix: cid ? `${cid.slice(0, 6)}…` : '',
       appUrl: String(diskCfg.appUrl || ''),
       allowedCount: allowed.length,
@@ -151,12 +154,17 @@ export const createGithubAuth = ({
       interval,
       expiresAt: Date.now() + expiresIn * 1000,
     });
+    const verificationUri = String(data.verification_uri || 'https://github.com/login/device').trim();
+    const verificationUriComplete = String(
+      data.verification_uri_complete || `${verificationUri}?user_code=${encodeURIComponent(data.user_code)}`
+    ).trim();
     return {
       ok: true,
       flowId,
       verifier,
       userCode: data.user_code,
-      verificationUri: 'https://github.com/login/device',
+      verificationUri,
+      verificationUriComplete,
       interval,
       expiresIn,
     };
@@ -194,7 +202,8 @@ export const createGithubAuth = ({
     const login = String(user?.login || '').trim().toLowerCase();
     const allowed = await getAllowedUsers();
     pending.delete(flowId);
-    if (!userRes.ok || !login || (!multiTenant && !allowed.includes(login))) {
+    const allowOpen = Boolean(multiTenant && publicSignup);
+    if (!userRes.ok || !login || (!allowOpen && !allowed.includes(login))) {
       return { ok: false, status: 'user_not_allowed', httpStatus: 403, error: `허용되지 않은 GitHub 계정입니다 (${login || 'unknown'}).` };
     }
     await ensureLoaded();
@@ -207,6 +216,7 @@ export const createGithubAuth = ({
       deviceName: String(deviceName || flow.deviceName || 'Mobile Device').slice(0, 64),
       createdAt: new Date().toISOString(),
       lastUsedAt: new Date().toISOString(),
+      expiresAt: new Date(Date.now() + 90 * 24 * 60 * 60 * 1000).toISOString(),
       revoked: false,
     };
     devices.push(dev);
@@ -263,7 +273,7 @@ export const createGithubAuth = ({
   };
 
   return {
-    isConfigured, isMultiTenant, isLocalOwner, getInfo, verifyDeviceToken, startDeviceFlow, pollDeviceFlow,
+    isConfigured, isMultiTenant, isLocalOwner, getLocalOwners, getInfo, verifyDeviceToken, startDeviceFlow, pollDeviceFlow,
     listDevices, revokeDevice, revokeToken, saveClientId, exchangeManifestCode,
   };
 };

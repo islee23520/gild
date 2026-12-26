@@ -1,12 +1,14 @@
+import 'dart:async';
 import 'package:flutter/material.dart';
 import 'src/app_controller.dart';
 import 'src/home_screen.dart';
 import 'src/theme.dart';
 
-void main() {
+Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
   final controller = HerdrAppController();
-  controller.init();
+  await controller.loadSavedPrefs();
+  unawaited(controller.init());
   runApp(HerdrChatMobileApp(controller: controller));
 }
 
@@ -22,8 +24,8 @@ class HerdrChatMobileApp extends StatelessWidget {
         title: 'gonow',
         debugShowCheckedModeBanner: false,
         themeMode: controller.themeMode,
-        theme: buildHerdrTheme(Brightness.light),
-        darkTheme: buildHerdrTheme(Brightness.dark),
+        theme: buildHerdrTheme(Brightness.light, presetId: controller.themePreset),
+        darkTheme: buildHerdrTheme(Brightness.dark, presetId: controller.themePreset),
         home: HerdrHomeScreen(controller: controller),
       ),
     );

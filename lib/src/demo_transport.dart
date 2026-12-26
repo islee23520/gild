@@ -252,7 +252,10 @@ class DemoHerdrTransport implements HerdrTransport {
   }
 
   @override
-  Stream<Map<String, dynamic>> subscribeEvents(GatewayProfile profile) => const Stream.empty();
+  Stream<Map<String, dynamic>> subscribeEvents(GatewayProfile profile, {String deviceId = ''}) => const Stream.empty();
+
+  @override
+  Future<String?> refreshMediaTicket(GatewayProfile profile) async => null;
 
   @override
   String resolveImageUrl(GatewayProfile profile, String filePath, String? machine) => '';

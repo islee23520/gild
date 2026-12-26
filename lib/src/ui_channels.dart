@@ -9,6 +9,7 @@ class UiChannels {
   final ValueNotifier<int> status = ValueNotifier<int>(0);
   final ValueNotifier<int> composer = ValueNotifier<int>(0);
   final ValueNotifier<int> inspector = ValueNotifier<int>(0);
+  final ValueNotifier<int> scrollBottom = ValueNotifier<int>(0);
   bool _disposed = false;
 
   void bump(ValueNotifier<int> ch) {
@@ -73,5 +74,6 @@ class UiChannels {
     status.dispose();
     composer.dispose();
     inspector.dispose();
+    scrollBottom.dispose();
   }
 }

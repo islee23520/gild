@@ -22,7 +22,7 @@ class AuxKeyDef {
 const List<AuxKeyDef> kAllAuxKeys = [
   AuxKeyDef(id: 'esc', label: 'Esc', seq: '\x1b', hcKey: 'esc', hint: '취소 · 에이전트 중단'),
   AuxKeyDef(id: 'tab', label: 'Tab', seq: '\t', hcKey: 'tab', hint: '자동완성'),
-  AuxKeyDef(id: 'shift_tab', label: '⇧Tab', seq: '\x1b[Z', hcKey: 'shift-tab', hint: '작업 모드 전환 (Herdr)'),
+  AuxKeyDef(id: 'shift_tab', label: '⇧Tab', seq: '\x1b[Z', hcKey: 'shift-tab', hint: '작업 모드 전환'),
   AuxKeyDef(id: 'up', label: '↑', seq: '\x1b[A', repeatable: true, hcKey: 'up', hint: '이전 기록 · 위'),
   AuxKeyDef(id: 'down', label: '↓', seq: '\x1b[B', repeatable: true, hcKey: 'down', hint: '다음 기록 · 아래'),
   AuxKeyDef(id: 'left', label: '←', seq: '\x1b[D', repeatable: true, hcKey: 'left', hint: '왼쪽'),

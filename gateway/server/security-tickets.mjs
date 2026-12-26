@@ -1,0 +1,183 @@
+import crypto from 'node:crypto';
+import fs from 'node:fs/promises';
+import path from 'node:path';
+
+const safeEqual = (a, b) => {
+  const ba = Buffer.from(String(a || ''), 'utf8');
+  const bb = Buffer.from(String(b || ''), 'utf8');
+  return ba.length > 0 && ba.length === bb.length && crypto.timingSafeEqual(ba, bb);
+};
+
+export const isLoopbackRemote = (req) => {
+  const raw = String(req?.socket?.remoteAddress || '').trim();
+  return raw === '127.0.0.1' || raw === '::1' || raw === '::ffff:127.0.0.1';
+};
+
+export const createTicketStore = (defaultTtlMs = 60_000) => {
+  const tickets = new Map(); // ticket -> { user, expiresAt }
+  const prune = (now = Date.now()) => {
+    for (const [k, v] of tickets.entries()) {
+      if (v.expiresAt <= now) tickets.delete(k);
+    }
+  };
+  const issue = (user, ttlMs = defaultTtlMs, now = Date.now()) => {
+    prune(now);
+    const ticket = `tkt_${crypto.randomBytes(24).toString('hex')}`;
+    const expiresAt = now + Math.max(5_000, Math.min(300_000, ttlMs));
+    tickets.set(ticket, { user, expiresAt });
+    return { ticket, expiresAt };
+  };
+  const verify = (rawTicket, now = Date.now()) => {
+    const clean = String(rawTicket || '').trim();
+    if (!clean) return null;
+    prune(now);
+    const hit = tickets.get(clean);
+    if (!hit || hit.expiresAt <= now) return null;
+    return hit.user;
+  };
+  return { issue, verify };
+};
+
+export const createLocalSecretManager = (dataDir) => {
+  const filePath = path.join(dataDir, 'local-control-secret');
+  let cached = '';
+  const ensure = async () => {
+    if (cached) return cached;
+    try {
+      const existing = (await fs.readFile(filePath, 'utf8')).trim();
+      if (existing.length >= 32) {
+        cached = existing;
+        return cached;
+      }
+    } catch {}
+    await fs.mkdir(path.dirname(filePath), { recursive: true });
+    const secret = `lcs_${crypto.randomBytes(32).toString('hex')}`;
+    const tmp = `${filePath}.${crypto.randomBytes(4).toString('hex')}.tmp`;
+    await fs.writeFile(tmp, `${secret}\n`, { encoding: 'utf8', mode: 0o600 });
+    await fs.rename(tmp, filePath);
+    cached = secret;
+    return cached;
+  };
+  const verifyLoopbackRequest = async (req) => {
+    if (!isLoopbackRemote(req)) return false;
+    const hdr = String(req.headers['x-gonow-local-secret'] || '').trim();
+    if (!hdr) return false;
+    const expected = await ensure();
+    return safeEqual(hdr, expected);
+  };
+  return { ensure, verifyLoopbackRequest, filePath };
+};
+
+export const createHostTrustStore = (dataDir, { requireDoriHost = process.env.HERDR_REQUIRE_DORI_HOST !== '0' } = {}) => {
+  const filePath = path.join(dataDir, 'paired-hosts.json');
+  const pairingCodes = new Map(); // code -> { login, expiresAt }
+  let loaded = false;
+  let hosts = {};
+
+  const load = async () => {
+    if (loaded) return;
+    try {
+      const parsed = JSON.parse(await fs.readFile(filePath, 'utf8'));
+      hosts = parsed && typeof parsed === 'object' && parsed.hosts && typeof parsed.hosts === 'object' ? parsed.hosts : {};
+    } catch {
+      hosts = {};
+    }
+    loaded = true;
+  };
+
+  const save = async () => {
+    await fs.mkdir(path.dirname(filePath), { recursive: true });
+    const tmp = `${filePath}.${crypto.randomBytes(4).toString('hex')}.tmp`;
+    await fs.writeFile(tmp, `${JSON.stringify({ hosts }, null, 2)}\n`, { encoding: 'utf8', mode: 0o600 });
+    await fs.rename(tmp, filePath);
+  };
+
+  const issuePairingCode = (login, ttlMs = 5 * 60_000, now = Date.now()) => {
+    const cleanLogin = String(login || '').trim().toLowerCase();
+    for (const [k, v] of pairingCodes.entries()) if (v.expiresAt <= now) pairingCodes.delete(k);
+    const code = String(crypto.randomInt(100000, 999999));
+    const expiresAt = now + ttlMs;
+    pairingCodes.set(code, { login: cleanLogin, expiresAt });
+    return { code, expiresAt };
+  };
+
+  const verifyHostHandshake = async ({
+    login, hostId, hostLabel = '', platform = '', hcVerified = false, hcVersion = '',
+    hostFingerprint = '', pairingCode = '', isLocalOwner = false,
+  }) => {
+    await load();
+    const cleanLogin = String(login || '').trim().toLowerCase();
+    const cleanId = String(hostId || '').trim();
+    const fp = String(hostFingerprint || '').trim();
+    if (!cleanLogin || !cleanId) return { ok: false, code: 'invalid_host', error: 'hostId 및 login이 필요합니다.' };
+    if (requireDoriHost && !hcVerified) {
+      return { ok: false, code: 'dori_host_required', error: '도리 호스트(hc / doriface-host)가 설치·실행된 장비만 연결할 수 있습니다.' };
+    }
+    const key = `${cleanLogin}::${cleanId}`;
+    const existing = hosts[key];
+    const nowIso = new Date().toISOString();
+    if (existing) {
+      if (existing.hostFingerprint && fp && existing.hostFingerprint !== fp) {
+        return { ok: false, code: 'fingerprint_mismatch', error: '등록된 호스트 지문과 일치하지 않아 연결을 차단했습니다.' };
+      }
+      if (!existing.approved) {
+        const codeHit = pairingCode ? pairingCodes.get(String(pairingCode).trim()) : null;
+        if (codeHit && codeHit.login === cleanLogin && codeHit.expiresAt > Date.now()) {
+          pairingCodes.delete(String(pairingCode).trim());
+          existing.approved = true;
+          existing.approvedAt = nowIso;
+        } else {
+          return { ok: false, code: 'pairing_required', error: '미승인 호스트입니다. 모바일 앱에서 페어링 승인 또는 페어링 코드를 입력해 주세요.' };
+        }
+      }
+      existing.hostLabel = String(hostLabel || existing.hostLabel || cleanId).slice(0, 64);
+      existing.hcVersion = String(hcVersion || existing.hcVersion || '').slice(0, 64);
+      existing.lastSeenAt = nowIso;
+      if (fp && !existing.hostFingerprint) existing.hostFingerprint = fp;
+      await save();
+      return { ok: true, approved: true, host: existing };
+    }
+
+    const codeHit = pairingCode ? pairingCodes.get(String(pairingCode).trim()) : null;
+    const codeValid = Boolean(codeHit && codeHit.login === cleanLogin && codeHit.expiresAt > Date.now());
+    if (codeValid) pairingCodes.delete(String(pairingCode).trim());
+    const autoApproved = Boolean(isLocalOwner || codeValid);
+    hosts[key] = {
+      login: cleanLogin,
+      hostId: cleanId,
+      hostLabel: String(hostLabel || cleanId).slice(0, 64),
+      platform: String(platform || 'unknown').slice(0, 32),
+      hcVerified: Boolean(hcVerified),
+      hcVersion: String(hcVersion || '').slice(0, 64),
+      hostFingerprint: fp,
+      approved: autoApproved,
+      firstSeenAt: nowIso,
+      lastSeenAt: nowIso,
+      ...(autoApproved ? { approvedAt: nowIso } : {}),
+    };
+    await save();
+    if (!autoApproved) {
+      return { ok: false, code: 'pairing_required', error: '신규 호스트 페어링 승인이 필요합니다. 모바일 기기 관리에서 페어링 코드를 발급해 연결해 주세요.' };
+    }
+    return { ok: true, approved: true, host: hosts[key] };
+  };
+
+  const approveHost = async (login, hostId) => {
+    await load();
+    const key = `${String(login || '').trim().toLowerCase()}::${String(hostId || '').trim()}`;
+    const hit = hosts[key];
+    if (!hit) return { ok: false, error: 'host not found' };
+    hit.approved = true;
+    hit.approvedAt = new Date().toISOString();
+    await save();
+    return { ok: true, host: hit };
+  };
+
+  const listTrustedHosts = async (login) => {
+    await load();
+    const want = String(login || '').trim().toLowerCase();
+    return Object.values(hosts).filter((h) => !want || h.login === want);
+  };
+
+  return { issuePairingCode, verifyHostHandshake, approveHost, listTrustedHosts, requireDoriHost };
+};

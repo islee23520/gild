@@ -117,7 +117,7 @@ class PtySocketClient {
   void sendResize(int cols, int rows) {
     final ws = _ws;
     if (ws == null || ws.readyState != WebSocket.open) return;
-    ws.add(jsonEncode({'type': 'resize', 'cols': cols.clamp(40, 240), 'rows': rows.clamp(12, 100)}));
+    ws.add(jsonEncode({'type': 'resize', 'cols': cols.clamp(24, 240), 'rows': rows.clamp(8, 100)}));
   }
 
   void _closeSocketOnly() {

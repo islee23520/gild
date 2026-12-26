@@ -39,6 +39,7 @@ class MainActivity : FlutterActivity() {
     private var pendingPreset: String? = null
     private var deferIconSwitchForExternalUrl: Boolean = false
     private var voiceCallHandler: VoiceCallHandler? = null
+    private var secureStoreHandler: SecureStoreHandler? = null
 
     private fun iconPrefs() = getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
 
@@ -186,9 +187,15 @@ class MainActivity : FlutterActivity() {
         return true
     }
 
+    override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, grantResults: IntArray) {
+        if (voiceCallHandler?.onRequestPermissionsResult(requestCode, grantResults) == true) return
+        super.onRequestPermissionsResult(requestCode, permissions, grantResults)
+    }
+
     override fun onDestroy() {
         voiceCallHandler?.dispose()
         voiceCallHandler = null
+        secureStoreHandler = null
         super.onDestroy()
     }
 
@@ -198,6 +205,7 @@ class MainActivity : FlutterActivity() {
         val messenger = flutterEngine.dartExecutor.binaryMessenger
         voiceCallHandler?.dispose()
         voiceCallHandler = VoiceCallHandler(this, messenger)
+        secureStoreHandler = SecureStoreHandler(applicationContext, messenger)
 
         MethodChannel(messenger, LAUNCHER_CHANNEL)
             .setMethodCallHandler { call, result ->

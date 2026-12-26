@@ -1,21 +1,34 @@
 import path from 'node:path';
 
-const IMAGE_EXTS = new Set(['.png', '.jpg', '.jpeg', '.webp', '.gif']);
+const IMAGE_EXTS = new Set(['.png', '.jpg', '.jpeg', '.webp', '.gif', '.svg']);
 const DOC_EXTS = new Set(['.md', '.markdown', '.txt', '.pdf', '.html', '.htm']);
 const FILE_EXTS = new Set(['.json', '.diff', '.patch', '.csv', '.yaml', '.yml', '.log']);
-const PATH_RE = /(?:file:\/\/)?((?:\/[A-Za-z0-9._~@%+-]+){2,}\.(?:png|jpe?g|webp|gif|md|markdown|txt|pdf|json|html?|diff|patch|csv|ya?ml|log))/gi;
+const EXT_RE = '(?:png|jpe?g|webp|gif|svg|md|markdown|txt|pdf|json|html?|diff|patch|csv|ya?ml|log)';
+const PATH_RE = new RegExp(
+  `(?:file:\\/\\/)?((?:\\/?[A-Za-z]:[\\\\/]|\\/[A-Za-z0-9._~@%+-]+\\/)(?:[A-Za-z0-9._~@%+-]+[\\\\/])*[A-Za-z0-9._~@%+-]+\\.${EXT_RE})`,
+  'gi',
+);
 const TRAVERSAL_RE = /(?:^|[\\/])\.\.(?:[\\/]|$)/;
 
 const normalizePath = (raw) => {
-  const s = String(raw || '').trim().replace(/^file:\/\//i, '').replace(/[),.;:`'"]+$/, '');
-  if (!s || s.startsWith('http://') || s.startsWith('https://') || TRAVERSAL_RE.test(s)) return '';
+  let s = String(raw || '').trim().replace(/[),.;:`'"]+$/, '');
+  if (!s || /^https?:\/\//i.test(s)) return '';
+  if (/^file:\/\//i.test(s)) {
+    s = s.slice(7);
+    try { s = decodeURIComponent(s); } catch {}
+  }
+  if (/^\/[A-Za-z]:[\\/]/.test(s)) s = s.slice(1);
+  if (!s || TRAVERSAL_RE.test(s)) return '';
   return s;
 };
+
+const extOfPath = (p) => path.posix.extname(String(p || '').replace(/\\/g, '/')).toLowerCase();
+const baseOfPath = (p) => path.posix.basename(String(p || '').replace(/\\/g, '/'));
 
 const kindForPath = (p, explicit = '') => {
   const ex = String(explicit || '').toLowerCase();
   if (ex === 'image' || ex === 'doc' || ex === 'file') return ex;
-  const ext = path.extname(p).toLowerCase();
+  const ext = extOfPath(p);
   if (IMAGE_EXTS.has(ext)) return 'image';
   if (DOC_EXTS.has(ext)) return 'doc';
   return 'file';
@@ -32,13 +45,13 @@ export const extractTurnAttachments = (turn, defaultMachine = null) => {
   const pushEntry = (rawPath, meta = {}) => {
     const p = normalizePath(rawPath);
     if (!p) return;
-    const ext = path.extname(p).toLowerCase();
+    const ext = extOfPath(p);
     const isImg = IMAGE_EXTS.has(ext) || meta.kind === 'image';
     if (!isImg && !DOC_EXTS.has(ext) && !FILE_EXTS.has(ext) && !meta.explicit) return;
     const mach = meta.machine || defMach;
     const id = String(meta.id || '').trim();
-    const dedupKey = `${mach || ''}|${p}`;
-    const name = String(meta.name || meta.title || meta.label || path.basename(p) || p).trim();
+    const dedupKey = `${mach || ''}|${p.replace(/\\/g, '/').toLowerCase()}`;
+    const name = String(meta.name || meta.title || meta.label || baseOfPath(p) || p).trim();
     const kind = kindForPath(p, isImg ? 'image' : meta.kind);
 
     if (isImg) {
@@ -83,6 +96,8 @@ export const extractTurnAttachments = (turn, defaultMachine = null) => {
     PATH_RE.lastIndex = 0;
     let m;
     while ((m = PATH_RE.exec(text)) !== null) {
+      const before = text.slice(Math.max(0, m.index - 80), m.index);
+      if (/https?:\/(?:\/[^\s"'<>()]*)?$/i.test(before)) continue;
       pushEntry(m[1]);
       if (artifacts.length >= 12) break;
     }

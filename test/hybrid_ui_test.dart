@@ -9,6 +9,7 @@ import 'package:herdr_chat_mobile/src/github_auth_client.dart';
 import 'package:herdr_chat_mobile/src/inbox_model.dart';
 import 'package:herdr_chat_mobile/src/models.dart';
 import 'package:herdr_chat_mobile/src/widgets/github_auth_sheet.dart';
+import 'package:herdr_chat_mobile/src/widgets/mobile_nav_chrome.dart';
 
 void main() {
   setUp(() {
@@ -79,9 +80,12 @@ void main() {
     expect(ctrl.themeMode, ThemeMode.light);
 
     // Switch to Inbox (Sessions) tab -> renders Inline GitHub Card + priority sections + Topbar GitHub Pill
+    // Direct Bot is excluded from Phone session list because it already has its own bottom-dock tab.
     await tester.tap(find.byKey(const Key('mobile-nav-inbox')));
     await tester.pumpAndSettle();
     expect(find.byKey(const Key('mobile-thread-inbox')), findsOneWidget);
+    expect(find.byKey(const ValueKey('inbox-thread-dori://local')), findsNothing);
+    expect(find.textContaining('다이렉트 · 최근'), findsNothing);
     expect(find.byKey(const Key('inline-github-handoff-card')), findsOneWidget);
     expect(find.byKey(const Key('topbar-github-pill')), findsOneWidget);
     expect(find.textContaining('응답 필요'), findsOneWidget);
@@ -105,6 +109,76 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.byKey(const Key('gateway-github-login-btn')), findsOneWidget);
     expect(find.byKey(const Key('toggle-manual-relay-btn')), findsOneWidget);
+  });
+
+  testWidgets('Separated gesture zones: body drag never switches tabs while top bar swipe and bottom dock scrub navigate cleanly', (tester) async {
+    expect(resolveMobileTabAtDragOffset(localDx: 10, dockWidth: 400, hasDirect: true), MobileShellTab.direct);
+    expect(resolveMobileTabAtDragOffset(localDx: 10, dockWidth: 400, hasDirect: false), MobileShellTab.inbox);
+    expect(resolveMobileTabAtDragOffset(localDx: 380, dockWidth: 400, hasDirect: true), MobileShellTab.settings);
+    expect(resolveAdjacentMobileTab(MobileShellTab.inbox, 1, hasDirect: true), MobileShellTab.thread);
+    expect(resolveAdjacentMobileTab(MobileShellTab.inbox, -1, hasDirect: true), MobileShellTab.direct);
+    expect(resolveAdjacentMobileTab(MobileShellTab.inbox, -1, hasDirect: false), isNull);
+
+    tester.view.physicalSize = const Size(430, 932);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.resetPhysicalSize);
+
+    final ctrl = HerdrAppController(initialDemoMode: true);
+    await ctrl.init(enablePolling: false);
+    addTearDown(ctrl.dispose);
+
+    await tester.pumpWidget(HerdrChatMobileApp(controller: ctrl));
+    await tester.pumpAndSettle();
+
+    // Dragging horizontally on chat content body MUST NOT accidentally switch tabs
+    final bodyRect = tester.getRect(find.byKey(const Key('mobile-nav-swipe-body')));
+    await tester.dragFrom(Offset(bodyRect.right - 40, bodyRect.bottom - 140), const Offset(-220, 0));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('chat-composer-input')), findsOneWidget);
+
+    // Swipe left on Top AppBar zone: Chat (thread) -> Tools (changes) -> Settings
+    final topRect = tester.getRect(find.byKey(const Key('mobile-topbar-swipe-zone')));
+    await tester.dragFrom(Offset(topRect.right - 50, topRect.center.dy), const Offset(-140, 0));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('SWARM × DAG'), findsOneWidget);
+
+    await tester.dragFrom(Offset(topRect.right - 50, topRect.center.dy), const Offset(-140, 0));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('mobile-settings-view')), findsOneWidget);
+
+    // Swipe right on Top AppBar zone: Settings -> Tools -> Chat -> Sessions -> Direct
+    await tester.dragFrom(Offset(topRect.left + 50, topRect.center.dy), const Offset(140, 0));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('SWARM × DAG'), findsOneWidget);
+
+    await tester.dragFrom(Offset(topRect.left + 50, topRect.center.dy), const Offset(140, 0));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('chat-composer-input')), findsOneWidget);
+
+    await tester.dragFrom(Offset(topRect.left + 50, topRect.center.dy), const Offset(140, 0));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('mobile-thread-inbox')), findsOneWidget);
+
+    await tester.dragFrom(Offset(topRect.left + 50, topRect.center.dy), const Offset(140, 0));
+    await tester.pumpAndSettle();
+    expect(ctrl.activeSession?.isDori, isTrue);
+
+    // Drag thumb across bottom nav dock from left (Direct) to far right (Settings)
+    final dockRect = tester.getRect(find.byKey(const Key('mobile-bottom-nav')));
+    final drag = await tester.startGesture(Offset(dockRect.left + 20, dockRect.center.dy));
+    await drag.moveTo(Offset(dockRect.right - 20, dockRect.center.dy));
+    await tester.pump();
+    await drag.up();
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('mobile-settings-view')), findsOneWidget);
+
+    // Drag thumb back to Sessions slot (2nd of 5)
+    final drag2 = await tester.startGesture(Offset(dockRect.right - 20, dockRect.center.dy));
+    await drag2.moveTo(Offset(dockRect.left + dockRect.width * 0.30, dockRect.center.dy));
+    await tester.pump();
+    await drag2.up();
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('mobile-thread-inbox')), findsOneWidget);
   });
 
   testWidgets('Pad layout (1024x768) renders Amp 2-Pane Split with Machine Rail and Thread Inbox', (tester) async {

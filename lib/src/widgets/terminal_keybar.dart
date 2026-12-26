@@ -16,9 +16,10 @@ TerminalTheme buildOvisTerminalTheme(HerdrPalette p) => TerminalTheme(
     );
 
 class TerminalStatusPill extends StatelessWidget {
-  const TerminalStatusPill({super.key, required this.dotColor, required this.fitWidth, required this.fontSize, required this.showReconnect, required this.onToggleFit, required this.onStepZoom, required this.onReconnect});
+  const TerminalStatusPill({super.key, required this.dotColor, required this.fitWidth, this.cols = 0, this.rows = 0, required this.fontSize, required this.showReconnect, required this.onToggleFit, required this.onStepZoom, required this.onReconnect});
   final Color dotColor;
   final bool fitWidth, showReconnect;
+  final int cols, rows;
   final double fontSize;
   final VoidCallback onToggleFit, onReconnect;
   final ValueChanged<double> onStepZoom;
@@ -26,13 +27,14 @@ class TerminalStatusPill extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final p = HerdrPalette.of(context);
+    final sizeTag = cols > 0 && rows > 0 ? ' $cols×$rows' : '';
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
       decoration: BoxDecoration(color: p.chrome.withValues(alpha: 0.92), borderRadius: BorderRadius.circular(999), border: Border.all(color: p.border)),
       child: Row(mainAxisSize: MainAxisSize.min, children: [
         Container(width: 6, height: 6, decoration: BoxDecoration(color: dotColor, shape: BoxShape.circle)),
         const SizedBox(width: 5),
-        InkWell(key: const Key('terminal-fit-toggle'), onTap: onToggleFit, child: Text(fitWidth ? '화면 맞춤' : '폰 폭 ${fontSize.toStringAsFixed(0)}px', style: TextStyle(color: p.fg, fontSize: 10.5, fontFamily: 'monospace', fontWeight: FontWeight.w700))),
+        InkWell(key: const Key('terminal-fit-toggle'), onTap: onToggleFit, child: Text(fitWidth ? '화면 축소' : '자동 폭$sizeTag', style: TextStyle(color: p.fg, fontSize: 10.5, fontFamily: 'monospace', fontWeight: FontWeight.w700))),
         const SizedBox(width: 6),
         InkWell(onTap: () => onStepZoom(-1.0), child: Text('A-', style: TextStyle(color: p.muted, fontSize: 10.5, fontWeight: FontWeight.w700))),
         const SizedBox(width: 6),
@@ -51,26 +53,32 @@ class OvisTerminalKeyBar extends StatelessWidget {
     required this.ctrlArmed,
     required this.ctrlLocked,
     required this.altArmed,
+    this.directInputOpen = false,
     required this.keyboardOpen,
     required this.onToggleCtrl,
     required this.onLockCtrl,
     required this.onToggleAlt,
     required this.onKey,
     required this.onPaste,
+    this.onToggleDirectInput,
     required this.onToggleKeyboard,
     this.auxKeyIds = kDefaultAuxKeyIds,
     this.onOpenKeySettings,
+    this.compact = false,
   });
 
   final bool ctrlArmed;
   final bool ctrlLocked;
   final bool altArmed;
+  final bool directInputOpen;
   final bool keyboardOpen;
+  final bool compact;
   final VoidCallback onToggleCtrl;
   final VoidCallback onLockCtrl;
   final VoidCallback onToggleAlt;
   final ValueChanged<String> onKey;
   final VoidCallback onPaste;
+  final VoidCallback? onToggleDirectInput;
   final VoidCallback onToggleKeyboard;
   final List<String> auxKeyIds;
   final VoidCallback? onOpenKeySettings;
@@ -82,7 +90,7 @@ class OvisTerminalKeyBar extends StatelessWidget {
     return Container(
       key: const Key('ovis-terminal-keybar'),
       width: double.infinity,
-      padding: const EdgeInsets.fromLTRB(8, 5, 8, 6),
+      padding: compact ? const EdgeInsets.fromLTRB(6, 3, 6, 4) : const EdgeInsets.fromLTRB(8, 5, 8, 6),
       decoration: BoxDecoration(color: p.chrome, border: Border(top: BorderSide(color: p.border))),
       child: Row(
         children: [
@@ -131,15 +139,25 @@ class OvisTerminalKeyBar extends StatelessWidget {
               ),
             ),
           ),
-          const SizedBox(width: 6),
+          const SizedBox(width: 5),
+          if (onToggleDirectInput != null) ...[
+            _KeyChip(
+              key: const Key('terminal-direct-kbd-toggle'),
+              label: compact ? '' : '직접',
+              icon: Icons.keyboard_rounded,
+              active: directInputOpen,
+              onTap: onToggleDirectInput!,
+            ),
+            const SizedBox(width: 4),
+          ],
           _KeyChip(
             key: const Key('terminal-kbd-toggle'),
-            label: '',
-            icon: keyboardOpen ? Icons.keyboard_hide_rounded : Icons.keyboard_rounded,
+            label: compact ? '' : '입력창',
+            icon: keyboardOpen ? Icons.keyboard_hide_rounded : Icons.edit_note_rounded,
             active: keyboardOpen,
             onTap: onToggleKeyboard,
           ),
-          const SizedBox(width: 5),
+          const SizedBox(width: 4),
           _KeyChip(
             key: const Key('terminal-send-enter'),
             label: '⏎',

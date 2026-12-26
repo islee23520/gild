@@ -28,13 +28,30 @@ class _ChatFeedViewState extends State<ChatFeedView> {
   double _pinchStartDist = 0, _pinchStartScale = 1.0;
   bool _showZoomBadge = false;
   Timer? _zoomBadgeTimer;
+  Timer? _kbScrollTimer;
+  double _lastBottomInset = 0;
 
   @override
   void initState() {
     super.initState();
     _lastAddress = widget.controller.activeAddress;
+    _lastTurnCount = widget.controller.turns.length;
     _scroll.addListener(_onScroll);
     widget.controller.channels.feed.addListener(_onDataChanged);
+    widget.controller.channels.scrollBottom.addListener(_onScrollBottomRequested);
+    if (_lastTurnCount > 0) {
+      WidgetsBinding.instance.addPostFrameCallback((_) => _jumpBottom(animate: false));
+    }
+  }
+
+  void _onScrollBottomRequested() {
+    if (!mounted) return;
+    if (!_stickToBottom) setState(() => _stickToBottom = true);
+    WidgetsBinding.instance.addPostFrameCallback((_) => _jumpBottom(animate: true));
+    _kbScrollTimer?.cancel();
+    _kbScrollTimer = Timer(const Duration(milliseconds: 240), () {
+      if (mounted && _stickToBottom) _jumpBottom(animate: true);
+    });
   }
 
   void _onScroll() {
@@ -59,16 +76,23 @@ class _ChatFeedViewState extends State<ChatFeedView> {
     }
   }
 
-  void _jumpBottom() {
+  void _jumpBottom({bool animate = true}) {
     if (!mounted || !_scroll.hasClients) return;
-    _scroll.animateTo(_scroll.position.maxScrollExtent, duration: const Duration(milliseconds: 180), curve: Curves.easeOut);
-    setState(() => _stickToBottom = true);
+    final target = _scroll.position.maxScrollExtent;
+    if (animate) {
+      _scroll.animateTo(target, duration: const Duration(milliseconds: 180), curve: Curves.easeOut);
+    } else {
+      _scroll.jumpTo(target);
+    }
+    if (!_stickToBottom) setState(() => _stickToBottom = true);
   }
 
   @override
   void dispose() {
     _zoomBadgeTimer?.cancel();
+    _kbScrollTimer?.cancel();
     widget.controller.channels.feed.removeListener(_onDataChanged);
+    widget.controller.channels.scrollBottom.removeListener(_onScrollBottomRequested);
     _scroll.dispose();
     super.dispose();
   }
@@ -85,12 +109,17 @@ class _ChatFeedViewState extends State<ChatFeedView> {
     _pointers[e.pointer] = e.position;
     if (_pointers.length == 2 && _pinchStartDist > 8) {
       final pts = _pointers.values.toList();
-      widget.controller.setChatTextScale(computePinchTextScale(_pinchStartScale, (pts[0] - pts[1]).distance / _pinchStartDist));
+      widget.controller.setChatTextScale(computePinchTextScale(_pinchStartScale, (pts[0] - pts[1]).distance / _pinchStartDist), persist: false);
     }
   }
   void _onPtrEnd(int pointer) {
     _pointers.remove(pointer);
-    if (_pointers.length < 2 && _showZoomBadge) { _pinchStartDist = 0; _zoomBadgeTimer?.cancel(); _zoomBadgeTimer = Timer(const Duration(milliseconds: 700), () { if (mounted) setState(() => _showZoomBadge = false); }); }
+    if (_pointers.length < 2 && _showZoomBadge) {
+      _pinchStartDist = 0;
+      widget.controller.flushDisplayPrefs();
+      _zoomBadgeTimer?.cancel();
+      _zoomBadgeTimer = Timer(const Duration(milliseconds: 700), () { if (mounted) setState(() => _showZoomBadge = false); });
+    }
   }
 
   List<ChatTurn> _visibleTurns() {
@@ -106,6 +135,13 @@ class _ChatFeedViewState extends State<ChatFeedView> {
     final p = HerdrPalette.of(context), c = widget.controller, session = c.activeSession;
     final list = (c.turnsAddress == null || c.turnsAddress == c.activeAddress) ? _visibleTurns() : const <ChatTurn>[];
     final mq = MediaQuery.of(context);
+    final bottomInset = mq.viewInsets.bottom;
+    if (bottomInset > _lastBottomInset + 1 && _stickToBottom) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted && _stickToBottom) _jumpBottom(animate: false);
+      });
+    }
+    _lastBottomInset = bottomInset;
     final showTyping = session != null && !c.chatLoading && (session.status == 'working' || c.sending || c.hasPendingReply(session.address));
     return Listener(
       key: const Key('chat-pinch-surface'),
@@ -238,7 +274,14 @@ class _ChatFeedViewState extends State<ChatFeedView> {
                   children: [
                     Icon(workOpen ? Icons.expand_more : Icons.chevron_right, size: 15, color: p.muted),
                     const SizedBox(width: 4),
-                    Text(turn.workSummary.isNotEmpty ? turn.workSummary : '${turn.work.length} tools', style: TextStyle(color: p.muted, fontSize: 11.5)),
+                    Flexible(
+                      child: Text(
+                        turn.workSummary.isNotEmpty ? turn.workSummary : '${turn.work.length} tools',
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(color: p.muted, fontSize: 11.5),
+                      ),
+                    ),
                   ],
                 ),
               ),

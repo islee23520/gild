@@ -71,21 +71,36 @@ void main() {
     expect(find.byKey(const Key('native-terminal-screen')), findsOneWidget);
     expect(find.byKey(const Key('ovis-terminal-keybar')), findsOneWidget);
     expect(find.byKey(const Key('terminal-fit-toggle')), findsOneWidget);
-    expect(find.byKey(const Key('terminal-interactive-viewer')), findsOneWidget);
-    expect(find.text('화면 맞춤'), findsOneWidget);
-    // Toggle to Phone Reflow mode
+    // Default is Auto-Width Reflow mode so terminal always matches viewport width cleanly
+    expect(find.textContaining('자동 폭'), findsOneWidget);
+    // Toggle to Desktop Scale-Fit mode -> shows InteractiveViewer, then toggle back to Auto-Width Reflow
     await tester.tap(find.byKey(const Key('terminal-fit-toggle')));
     await tester.pump();
-    expect(find.textContaining('폰 폭'), findsOneWidget);
+    expect(find.byKey(const Key('terminal-interactive-viewer')), findsOneWidget);
+    expect(find.text('화면 축소'), findsOneWidget);
+    await tester.tap(find.byKey(const Key('terminal-fit-toggle')));
+    await tester.pump();
+    expect(find.textContaining('자동 폭'), findsOneWidget);
     expect(find.text('Ctrl'), findsOneWidget);
     expect(find.text('Alt'), findsOneWidget);
     expect(find.text('붙여넣기'), findsOneWidget);
     expect(find.byKey(const Key('terminal-send-enter')), findsOneWidget);
 
-    // Toggle Korean-safe IME bar via keyboard button
+    // Distinct Direct Terminal Keyboard vs Chat-style IME Input Bar toggle
+    expect(find.byKey(const Key('terminal-direct-kbd-toggle')), findsOneWidget);
+    await tester.tap(find.byKey(const Key('terminal-direct-kbd-toggle')));
+    await tester.pump();
+    expect(find.byKey(const Key('terminal-ime-input-bar')), findsNothing);
+
+    // Switching to IME Input Bar turns off direct mode and opens the line composer bar
     await tester.tap(find.byKey(const Key('terminal-kbd-toggle')));
     await tester.pump();
     expect(find.byKey(const Key('terminal-ime-input-bar')), findsOneWidget);
+
+    // Switching back to Direct Terminal Input closes the IME bar
+    await tester.tap(find.byKey(const Key('terminal-direct-kbd-toggle')));
+    await tester.pump();
+    expect(find.byKey(const Key('terminal-ime-input-bar')), findsNothing);
 
     // Two-finger pinch zoom-in in Reflow mode shows live px badge and persists larger font size
     final g1 = await tester.startGesture(const Offset(140, 220), pointer: 1);

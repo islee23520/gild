@@ -68,12 +68,12 @@ class TurnAttachmentsStrip extends StatelessWidget {
 
   Widget _buildImageCard(BuildContext context, HerdrPalette p, Map<String, dynamic> img) {
     final path = '${img['path'] ?? ''}';
-    final label = '${img['label'] ?? img['name'] ?? path.split('/').last}';
+    final label = '${img['label'] ?? img['name'] ?? path.split(RegExp(r'[/\\]')).last}';
     final machine = img['machine'] == null ? controller.activeSession?.machine : '${img['machine']}';
     final url = _imageUrl(path, machine);
     return InkWell(
       key: ValueKey('turn-media-$path'),
-      onTap: () => _openImagePreview(context, p, url, label),
+      onTap: () => showImagePreviewDialog(context, controller, path: path, title: label, machine: machine),
       borderRadius: BorderRadius.circular(8),
       child: Container(
         width: 148,
@@ -161,37 +161,5 @@ class TurnAttachmentsStrip extends StatelessWidget {
     final ok = await controller.submitArtifactReview(action: 'approve', artifactName: title, artifactPath: path).catchError((_) => false);
     if (!context.mounted) return;
     ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(ok ? '아티팩트 승인 전송됨: $title' : '승인 전송 실패')));
-  }
-
-  void _openImagePreview(BuildContext context, HerdrPalette p, String url, String label) {
-    showDialog<void>(
-      context: context,
-      builder: (ctx) => Dialog(
-        backgroundColor: p.chrome,
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Padding(
-              padding: const EdgeInsets.fromLTRB(12, 8, 6, 4),
-              child: Row(children: [
-                Expanded(child: Text(label, maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(color: p.fg, fontSize: 13, fontWeight: FontWeight.w600))),
-                IconButton(onPressed: () => Navigator.of(ctx).pop(), icon: Icon(Icons.close_rounded, color: p.muted, size: 18)),
-              ]),
-            ),
-            ConstrainedBox(
-              constraints: const BoxConstraints(maxHeight: 460),
-              child: InteractiveViewer(
-                child: controller.demoMode
-                    ? Padding(padding: const EdgeInsets.all(24), child: Icon(Icons.image_outlined, size: 64, color: p.muted))
-                    : Image.network(url, headers: _authHeaders(), errorBuilder: (_, _, _) => Padding(
-                        padding: const EdgeInsets.all(20),
-                        child: Text('이미지를 불러오지 못했습니다. 네트워크·인증 상태를 확인하세요.', style: TextStyle(color: p.red, fontSize: 12)),
-                      )),
-              ),
-            ),
-          ],
-        ),
-      ),
-    );
   }
 }

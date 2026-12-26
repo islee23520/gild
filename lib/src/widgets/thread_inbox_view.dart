@@ -37,6 +37,7 @@ class ThreadInboxView extends StatelessWidget {
       doriInfo: c.doriInfo,
       machineFilter: machineFilter,
       archivedKeys: c.sidebarState.archivedKeys,
+      includeDirect: isPad,
     );
 
     return Container(
@@ -134,7 +135,7 @@ class ThreadInboxView extends StatelessWidget {
                   for (final s in groups.working) _threadRow(context, p, s, localLabel, p.accent),
                 ],
                 if (groups.recent.isNotEmpty) ...[
-                  _sectionHeader(p, '다이렉트 · 최근 (${groups.recent.length})', p.dim),
+                  _sectionHeader(p, isPad ? '다이렉트 · 최근 (${groups.recent.length})' : '최근 (${groups.recent.length})', p.dim),
                   for (final s in groups.recent) _threadRow(context, p, s, localLabel, s.isDori ? p.fg : p.dim),
                 ],
                 if (groups.total == 0)

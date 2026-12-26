@@ -3,7 +3,7 @@ import { computeWsAccept, createWsFrameParser, encodeWsFrame } from './ws-codec.
 
 const RPC_TIMEOUT_MS = 28000;
 
-export const createRelayHub = () => {
+export const createRelayHub = ({ hostTrustStore = null } = {}) => {
   const byLogin = new Map();
 
   const listHosts = (login) => {
@@ -107,6 +107,26 @@ export const createRelayHub = () => {
       if (msg.type === 'hello') {
         if (msg.hostLabel) entry.hostLabel = String(msg.hostLabel).slice(0, 64);
         if (msg.platform) entry.platform = String(msg.platform).slice(0, 32);
+        entry.hcVerified = Boolean(msg.hcVerified);
+        entry.hcVersion = String(msg.hcVersion || '').slice(0, 64);
+        entry.hostFingerprint = String(msg.hostFingerprint || '').slice(0, 128);
+        if (hostTrustStore) {
+          hostTrustStore.verifyHostHandshake({
+            login, hostId: entry.hostId, hostLabel: entry.hostLabel, platform: entry.platform,
+            hcVerified: entry.hcVerified, hcVersion: entry.hcVersion, hostFingerprint: entry.hostFingerprint,
+            pairingCode: String(msg.pairingCode || ''), isLocalOwner: Boolean(authUser.isLocalOwner),
+          }).then((ver) => {
+            if (!ver.ok) {
+              sendJson({ type: 'error', code: ver.code, error: ver.error });
+              cleanup();
+              try { socket.end(); } catch {}
+              return;
+            }
+            entry.trusted = true;
+            sendJson({ type: 'welcome', login, hostId: entry.hostId, trusted: true });
+          }).catch(() => { cleanup(); try { socket.end(); } catch {} });
+          return;
+        }
         sendJson({ type: 'welcome', login, hostId: entry.hostId });
       } else if (msg.type === 'rpc_res' && msg.id && pendingRpc.has(msg.id)) {
         const p = pendingRpc.get(msg.id);

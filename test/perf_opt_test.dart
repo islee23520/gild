@@ -24,7 +24,7 @@ class _CountingDemoTransport extends DemoHerdrTransport {
   }
 
   @override
-  Stream<Map<String, dynamic>> subscribeEvents(GatewayProfile profile) {
+  Stream<Map<String, dynamic>> subscribeEvents(GatewayProfile profile, {String deviceId = ''}) {
     sseSubscriptions += 1;
     return sse.stream;
   }

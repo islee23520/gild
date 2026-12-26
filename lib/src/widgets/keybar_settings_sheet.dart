@@ -69,7 +69,7 @@ class _KeybarSettingsSheetState extends State<_KeybarSettingsSheet> {
             children: [
               Row(
                 children: [
-                  Expanded(child: Text('보조키 · 키바 편집 (Ovis · Herdr)', style: TextStyle(color: p.fg, fontSize: 15.5, fontWeight: FontWeight.w700))),
+                  Expanded(child: Text('보조키 · 키바 편집', style: TextStyle(color: p.fg, fontSize: 15.5, fontWeight: FontWeight.w700))),
                   TextButton(onPressed: () => _apply(kDefaultAuxKeyIds), child: const Text('기본값')),
                   IconButton(onPressed: () => Navigator.of(context).pop(), icon: Icon(Icons.close_rounded, size: 20, color: p.muted)),
                 ],
@@ -83,7 +83,7 @@ class _KeybarSettingsSheetState extends State<_KeybarSettingsSheet> {
                 spacing: 8,
                 runSpacing: 6,
                 children: [
-                  for (final entry in const [('agent', '오비스/허더 기본'), ('dev', '코딩·기호 확장'), ('compact', '미니멀')])
+                  for (final entry in const [('agent', '에이전트 기본'), ('dev', '코딩·기호 확장'), ('compact', '미니멀')])
                     ChoiceChip(
                       key: Key('aux-preset-${entry.$1}'),
                       label: Text(entry.$2, style: const TextStyle(fontSize: 12)),

@@ -78,7 +78,7 @@ export const hashPersonaSeed = (str) => {
   return h >>> 0;
 };
 
-const GENERIC_TITLE_RE = /^(?:antigravity|agy|codex|omo|claude|bash|zsh|fish|sh|pwsh|powershell|terminal|session|\d+|tab\s*#\d+|resume conversation [0-9a-f-]+)$/i;
+const GENERIC_TITLE_RE = /^(?:antigravity|agy|codex|omo|claude|bash|zsh|fish|sh|pwsh(?:\.exe)?|powershell(?:\.exe)?|cmd(?:\.exe)?|terminal|session|\d+|tab\s*#\d+|resume conversation [0-9a-f-]+|[A-Za-z]:\\.*\\(?:cmd|pwsh|powershell)\.exe)$/i;
 const RESUME_UUID_RE = /(?:resume\s+conversation|conversation)\s+[0-9a-f-]{8,}/i;
 
 export const cleanNativeSessionTitle = (raw) => {
@@ -88,6 +88,8 @@ export const cleanNativeSessionTitle = (raw) => {
 };
 
 export const deriveAutoSessionTitle = (tm) => {
+  const statusTitle = cleanNativeSessionTitle(tm?.statusTitle);
+  if (statusTitle) return statusTitle;
   const raw = String(tm?.title || '').trim()
     .replace(/^Antigravity CLI\s*[·\-:]\s*/i, '')
     .replace(/^Resume conversation\s+[0-9a-f-]{6,}\s*[·\-:]?\s*/i, '')

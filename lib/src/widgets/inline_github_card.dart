@@ -74,8 +74,53 @@ class InlineGithubCard extends StatelessWidget {
     if (!c.demoMode && c.activeProfile.token.isNotEmpty && c.connectionError == null) {
       return const SizedBox.shrink();
     }
+    final isTransientNetworkErr = !c.demoMode && c.activeProfile.token.isNotEmpty && c.connectionError != null && !c.hasAuthError;
+    if (isTransientNetworkErr) {
+      return Container(
+        key: const Key('inline-reconnecting-card'),
+        width: double.infinity,
+        margin: EdgeInsets.fromLTRB(compact ? 10 : 14, compact ? 8 : 12, compact ? 10 : 14, 8),
+        padding: EdgeInsets.all(compact ? 12 : 16),
+        decoration: BoxDecoration(color: p.chrome, borderRadius: BorderRadius.circular(14), border: Border.all(color: p.border)),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Row(children: [
+              Container(width: 8, height: 8, decoration: BoxDecoration(color: p.yellow, shape: BoxShape.circle)),
+              const SizedBox(width: 8),
+              Expanded(child: Text('일시적 네트워크 지연 (인증 유지됨)', style: TextStyle(color: p.fg, fontSize: 14, fontWeight: FontWeight.w600))),
+            ]),
+            const SizedBox(height: 6),
+            Text('GitHub 인증은 그대로 유지되어 있습니다. 게이트웨이 응답이 복구되면 자동 연결됩니다.', style: TextStyle(color: p.muted, fontSize: 12.5, height: 1.45)),
+            const SizedBox(height: 10),
+            Row(children: [
+              Expanded(
+                child: SizedBox(
+                  height: 40,
+                  child: FilledButton(
+                    style: FilledButton.styleFrom(backgroundColor: p.fg, foregroundColor: p.bg, elevation: 0, shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10))),
+                    onPressed: c.refreshAll,
+                    child: const Text('다시 연결', style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600)),
+                  ),
+                ),
+              ),
+              const SizedBox(width: 8),
+              SizedBox(
+                height: 40,
+                child: OutlinedButton(
+                  style: OutlinedButton.styleFrom(foregroundColor: p.muted, side: BorderSide(color: p.border), shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10))),
+                  onPressed: () => showConnectionSheet(context, c),
+                  child: const Text('호스트', style: TextStyle(fontSize: 12.5)),
+                ),
+              ),
+            ]),
+          ],
+        ),
+      );
+    }
     final hasRealHost = !c.activeProfile.cleanBaseUrl.contains('127.0.0.1');
-    final bodyText = c.connectionError != null && (c.connectionError!.contains('401') || c.connectionError!.contains('Unauthorized'))
+    final bodyText = c.hasAuthError
         ? '세션 인증이 필요합니다. GitHub 승인 한 번으로 연결된 머신 스레드를 이어서 조작합니다.'
         : (c.connectionError ?? 'GitHub 계정으로 승인하면 연결된 머신의 스레드와 변경점을 바로 열 수 있습니다.');
 

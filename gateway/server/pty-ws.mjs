@@ -93,6 +93,7 @@ export const attachPtyUpgrade = (server, {
   authToken = '',
   githubAuth = null,
   relayHub = null,
+  ticketStore = null,
   basePath = process.env.HERDR_BASE_PATH || '',
   execFn = defaultExec,
   spawnPty = spawnLocalPty,
@@ -101,8 +102,12 @@ export const attachPtyUpgrade = (server, {
   const prefix = normBase ? (normBase.startsWith('/') ? normBase : `/${normBase}`) : '';
   const ghAuth = githubAuth || (dataDir ? createGithubAuth({ dataDir }) : null);
 
-  const resolveAuthUser = async (req, url) => {
-    const tok = extractBearer(req, url);
+  const resolveAuthUser = async (req, url, { allowTicket = false } = {}) => {
+    if (allowTicket && ticketStore) {
+      const tUser = ticketStore.verify(url.searchParams.get('ticket') || '');
+      if (tUser) return tUser;
+    }
+    const tok = extractBearer(req, url, { allowQueryToken: allowTicket && process.env.HERDR_ALLOW_QUERY_TOKEN === '1' });
     if (authToken && tok === authToken) return { login: '__local__', id: 'static', kind: 'client', isLocalOwner: true };
     const ghEnabled = ghAuth ? await ghAuth.isConfigured() : false;
     if (ghEnabled && tok) {
@@ -129,12 +134,14 @@ export const attachPtyUpgrade = (server, {
       if (!relayHub) return reject(404, 'Not Found');
       const authUser = await resolveAuthUser(req, url);
       if (!authUser || !authUser.login || authUser.login === '__local__') return reject(401, 'Unauthorized');
+      if (authUser.kind !== 'host') return reject(403, 'Host Token Required');
       return relayHub.handleHostUpgrade(req, socket, authUser);
     }
 
     if (url.pathname !== '/api/pty/ws') return reject(404, 'Not Found');
-    const authUser = await resolveAuthUser(req, url);
+    const authUser = await resolveAuthUser(req, url, { allowTicket: true });
     if (!authUser) return reject(401, 'Unauthorized');
+    if (authUser.kind === 'host') return reject(403, 'Client Token Required');
     const address = String(url.searchParams.get('address') || '').trim();
     const key = String(req.headers['sec-websocket-key'] || '').trim();
     if (!address || address.startsWith('dori://') || !key) return reject(400, 'Bad Request');

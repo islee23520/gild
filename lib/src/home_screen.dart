@@ -1,14 +1,15 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'app_controller.dart';
 import 'back_nav.dart';
 import 'ui_regions.dart';
+import 'viewport_layout.dart';
 import 'voice_call_controller.dart';
 import 'widgets/answer_card.dart';
 import 'widgets/bottom_status_bar.dart';
 import 'widgets/chat_feed_view.dart';
 import 'widgets/composer_bar.dart';
 import 'widgets/connection_sheet.dart';
-import 'widgets/drawer_tiles.dart';
 import 'widgets/main_agent_icon_picker.dart';
 import 'widgets/mobile_nav_chrome.dart';
 import 'widgets/mobile_settings_view.dart';
@@ -33,32 +34,106 @@ class _HerdrHomeScreenState extends State<HerdrHomeScreen> with WidgetsBindingOb
   final GlobalKey<ScaffoldState> _scaffoldKey = GlobalKey<ScaffoldState>();
   late final MobileVoiceCallController _voiceCall;
   MobileShellTab _mobileTab = MobileShellTab.thread;
+  int _navDirection = 1;
+  double _topBarDragDx = 0.0;
   String? _machineFilter;
   String? _lastNonDoriAddress;
   bool _padInspectorOpen = false;
+  ViewportSpec? _lastViewportSpec;
+  int _metricsRev = 0;
 
   @override
   void initState() {
     super.initState();
     _voiceCall = MobileVoiceCallController(widget.controller);
+    widget.controller.onRemoteNavigate = _onRemoteNavigate;
+    widget.controller.setActiveNavTab(_navTabName(_mobileTab));
     WidgetsBinding.instance.addObserver(this);
   }
 
   @override
   void dispose() {
+    if (widget.controller.onRemoteNavigate == _onRemoteNavigate) widget.controller.onRemoteNavigate = null;
     _voiceCall.dispose();
     WidgetsBinding.instance.removeObserver(this);
     super.dispose();
   }
 
+  String _navTabName(MobileShellTab tab) => switch (tab) {
+    MobileShellTab.inbox => 'home',
+    MobileShellTab.direct => 'dori',
+    MobileShellTab.settings => 'settings',
+    MobileShellTab.thread || MobileShellTab.changes => 'chat',
+  };
+
+  static int _tabOrder(MobileShellTab tab) => switch (tab) {
+    MobileShellTab.direct => 0,
+    MobileShellTab.inbox => 1,
+    MobileShellTab.thread => 2,
+    MobileShellTab.changes => 3,
+    MobileShellTab.settings => 4,
+  };
+
+  void _setMobileTabAnimated(MobileShellTab next) {
+    if (next == _mobileTab) return;
+    final dir = _tabOrder(next) >= _tabOrder(_mobileTab) ? 1 : -1;
+    setState(() {
+      _navDirection = dir;
+      _mobileTab = next;
+    });
+  }
+
+  void _onRemoteNavigate({required String tab, String? address, ChatViewMode? viewMode, required String notice}) {
+    if (!mounted) return;
+    final nextShell = switch (tab) {
+      'home' => MobileShellTab.inbox,
+      'dori' => MobileShellTab.direct,
+      'settings' => MobileShellTab.settings,
+      _ => MobileShellTab.thread,
+    };
+    if (address != null && address.isNotEmpty && !address.startsWith('dori://')) _lastNonDoriAddress = address;
+    _setMobileTabAnimated(nextShell);
+    if (notice.isNotEmpty) {
+      ScaffoldMessenger.maybeOf(context)?.showSnackBar(
+        SnackBar(content: Text(notice), duration: const Duration(seconds: 3)),
+      );
+    }
+  }
+
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) => widget.controller.setAppActive(state == AppLifecycleState.resumed);
+
+  @override
+  void didChangeMetrics() {
+    super.didChangeMetrics();
+    if (!mounted) return;
+    setState(() => _metricsRev += 1);
+  }
+
+  void _syncViewportTransition(ViewportSpec vp) {
+    final prev = _lastViewportSpec;
+    if (prev != null && prev.sameBucketAs(vp)) return;
+    final tierChanged = prev != null && prev.tier != vp.tier;
+    final leftPad = prev != null && prev.isPad && !vp.isPad;
+    final enteredCover = prev != null && !prev.isCover && vp.isCover;
+    _lastViewportSpec = vp;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      widget.controller.updateViewportSpec(vp);
+      if (tierChanged && (leftPad || enteredCover)) {
+        final st = _scaffoldKey.currentState;
+        if (st?.isDrawerOpen == true) st?.closeDrawer();
+        if (st?.isEndDrawerOpen == true) st?.closeEndDrawer();
+        if (_padInspectorOpen && leftPad) setState(() => _padInspectorOpen = false);
+      }
+    });
+  }
 
   void _openInspector(InspectorTab tab, bool isPad, bool isWideDesktop) {
     widget.controller.setInspectorTab(tab);
     widget.controller.refreshSidePanels();
     if (!isPad) {
-      setState(() => _mobileTab = MobileShellTab.changes);
+      _setMobileTabAnimated(MobileShellTab.changes);
     } else if (!isWideDesktop) {
       setState(() => _padInspectorOpen = !_padInspectorOpen);
     }
@@ -69,9 +144,9 @@ class _HerdrHomeScreenState extends State<HerdrHomeScreen> with WidgetsBindingOb
       final doriAddr = c.doriInfo?.address;
       if (doriAddr != null && doriAddr.isNotEmpty) {
         if (c.activeSession != null && !c.activeSession!.isDori) _lastNonDoriAddress = c.activeSession!.address;
-        c.setViewMode(ChatViewMode.chat);
         c.selectSession(doriAddr);
-        setState(() => _mobileTab = MobileShellTab.direct);
+        _setMobileTabAnimated(MobileShellTab.direct);
+        c.setActiveNavTab('dori');
       }
       return;
     }
@@ -80,11 +155,13 @@ class _HerdrHomeScreenState extends State<HerdrHomeScreen> with WidgetsBindingOb
         final target = _lastNonDoriAddress ?? (c.rootSessions.isNotEmpty ? c.rootSessions.first.address : null);
         if (target != null && target.isNotEmpty) c.selectSession(target);
       }
-      setState(() => _mobileTab = MobileShellTab.thread);
+      _setMobileTabAnimated(MobileShellTab.thread);
+      c.setActiveNavTab('chat');
       return;
     }
     if (tab == MobileShellTab.changes) c.refreshSidePanels();
-    setState(() => _mobileTab = tab);
+    _setMobileTabAnimated(tab);
+    c.setActiveNavTab(_navTabName(tab));
   }
 
   Widget _buildPadThreadCanvas(HerdrAppController c, bool isWideDesktop) {
@@ -103,7 +180,7 @@ class _HerdrHomeScreenState extends State<HerdrHomeScreen> with WidgetsBindingOb
     ]);
   }
 
-  Widget _buildPhoneBody(HerdrAppController c) {
+  Widget _buildPhoneBody(HerdrAppController c, ViewportSpec vp) {
     final ch = c.channels;
     if (_mobileTab == MobileShellTab.inbox) {
       return ValueListenableBuilder<int>(valueListenable: ch.chrome, builder: (_, _, _) => ThreadInboxView(
@@ -111,8 +188,7 @@ class _HerdrHomeScreenState extends State<HerdrHomeScreen> with WidgetsBindingOb
         onMachineFilterChanged: (m) => setState(() => _machineFilter = m),
         onSelectThread: (s) {
           if (!s.isDori) _lastNonDoriAddress = s.address;
-          c.setViewMode(ChatViewMode.chat);
-          setState(() => _mobileTab = s.isDori ? MobileShellTab.direct : MobileShellTab.thread);
+          _setMobileTabAnimated(s.isDori ? MobileShellTab.direct : MobileShellTab.thread);
         },
       ));
     }
@@ -124,13 +200,43 @@ class _HerdrHomeScreenState extends State<HerdrHomeScreen> with WidgetsBindingOb
     }
     final showTerminal = _mobileTab == MobileShellTab.thread && c.activeSession != null && !c.activeSession!.isDori && c.activeViewMode == ChatViewMode.terminal;
     if (showTerminal) {
-      return RepaintBoundary(child: ValueListenableBuilder<int>(valueListenable: ch.feed, builder: (_, _, _) => NativeTerminalView(controller: c)));
+      return RepaintBoundary(child: ValueListenableBuilder<int>(valueListenable: ch.feed, builder: (_, _, _) => NativeTerminalView(controller: c, viewport: vp)));
+    }
+    if (vp.isFlexHalf && vp.hingeBounds != null) {
+      return Column(
+        key: const Key('flip-flex-half-layout'),
+        children: [
+          SizedBox(
+            height: vp.flexTopHeight,
+            child: Column(children: [
+              VoiceCallBanner(call: _voiceCall),
+              Expanded(child: RepaintBoundary(child: ValueListenableBuilder<int>(valueListenable: ch.feed, builder: (_, _, _) => ChatFeedView(controller: c)))),
+            ]),
+          ),
+          if (vp.flexHingeGap > 0) SizedBox(height: vp.flexHingeGap),
+          Expanded(
+            child: Column(
+              mainAxisAlignment: MainAxisAlignment.end,
+              children: [
+                Flexible(child: SingleChildScrollView(child: ValueListenableBuilder<int>(valueListenable: ch.feed, builder: (_, _, _) => NeedsAnswerCard(controller: c)))),
+                ValueListenableBuilder<int>(valueListenable: ch.composer, builder: (_, _, _) => ComposerBar(controller: c, voiceCall: _voiceCall, viewport: vp)),
+              ],
+            ),
+          ),
+        ],
+      );
     }
     return Column(children: [
       VoiceCallBanner(call: _voiceCall),
       Expanded(child: RepaintBoundary(child: ValueListenableBuilder<int>(valueListenable: ch.feed, builder: (_, _, _) => ChatFeedView(controller: c)))),
-      ValueListenableBuilder<int>(valueListenable: ch.feed, builder: (_, _, _) => NeedsAnswerCard(controller: c)),
-      ValueListenableBuilder<int>(valueListenable: ch.composer, builder: (_, _, _) => ComposerBar(controller: c, voiceCall: _voiceCall)),
+      if (!(vp.isCover && vp.keyboardVisible))
+        ConstrainedBox(
+          constraints: BoxConstraints(maxHeight: vp.isCover ? 96 : double.infinity),
+          child: SingleChildScrollView(
+            child: ValueListenableBuilder<int>(valueListenable: ch.feed, builder: (_, _, _) => NeedsAnswerCard(controller: c)),
+          ),
+        ),
+      ValueListenableBuilder<int>(valueListenable: ch.composer, builder: (_, _, _) => ComposerBar(controller: c, voiceCall: _voiceCall, viewport: vp)),
     ]);
   }
 
@@ -142,15 +248,17 @@ class _HerdrHomeScreenState extends State<HerdrHomeScreen> with WidgetsBindingOb
   void _runBack(bool isPad) => executeInAppBackAction(
     action: _nextBackAction(isPad), context: context, controller: widget.controller,
     closePadInspector: () => setState(() => _padInspectorOpen = false),
-    setMobileTab: (t) => setState(() => _mobileTab = t), clearMachineFilter: () => setState(() => _machineFilter = null),
+    setMobileTab: _setMobileTabAnimated, clearMachineFilter: () => setState(() => _machineFilter = null),
   );
 
   @override
   Widget build(BuildContext context) {
     final c = widget.controller, ch = c.channels;
-    final width = MediaQuery.of(context).size.width;
-    final isPad = width >= 720, isWideDesktop = width >= 1120;
+    final vp = ViewportSpec.of(context);
+    _syncViewportTransition(vp);
+    final isPad = vp.isPad, isWideDesktop = vp.isWideDesktop;
     final showPadInspector = isWideDesktop || (isPad && _padInspectorOpen);
+    assert(_metricsRev >= 0);
 
     return ListenableBuilder(
       listenable: Listenable.merge([ch.feed, ch.inspector, ch.chrome]),
@@ -167,24 +275,54 @@ class _HerdrHomeScreenState extends State<HerdrHomeScreen> with WidgetsBindingOb
           onPopInvokedWithResult: (didPop, _) { if (!didPop) _runBack(isPad); },
           child: GestureDetector(
             behavior: HitTestBehavior.translucent,
-            onTap: () => FocusManager.instance.primaryFocus?.unfocus(),
-            child: Scaffold(
+            onTap: () {
+              final inTerm = !isPad && _mobileTab == MobileShellTab.thread && canTerminal && c.activeViewMode == ChatViewMode.terminal;
+              if (!inTerm) FocusManager.instance.primaryFocus?.unfocus();
+            },
+            child: Stack(
+              children: [
+                Scaffold(
               key: _scaffoldKey,
-              appBar: AppBar(
-                toolbarHeight: isPad ? 52 : 50,
+              appBar: vp.hideAppBar
+                  ? null
+                  : PreferredSize(
+                      preferredSize: Size.fromHeight(vp.appBarHeight),
+                      child: GestureDetector(
+                        key: const Key('mobile-topbar-swipe-zone'),
+                        behavior: HitTestBehavior.translucent,
+                        onHorizontalDragStart: (!isPad && !vp.keyboardVisible) ? (_) => _topBarDragDx = 0.0 : null,
+                        onHorizontalDragUpdate: (!isPad && !vp.keyboardVisible) ? (d) => _topBarDragDx += d.delta.dx : null,
+                        onHorizontalDragCancel: () => _topBarDragDx = 0.0,
+                        onHorizontalDragEnd: (!isPad && !vp.keyboardVisible)
+                            ? (d) {
+                                final dx = _topBarDragDx;
+                                _topBarDragDx = 0.0;
+                                final vx = d.primaryVelocity ?? 0.0;
+                                final strong = dx.abs() >= 64 || (vx.abs() >= 360 && dx.abs() >= 32);
+                                if (!strong) return;
+                                final delta = (dx != 0 ? dx : vx) < 0 ? 1 : -1;
+                                final next = resolveAdjacentMobileTab(_mobileTab, delta, hasDirect: hasDirect);
+                                if (next != null) {
+                                  HapticFeedback.selectionClick();
+                                  _handleMobileTabSelect(c, next);
+                                }
+                              }
+                            : null,
+                        child: AppBar(
+                toolbarHeight: vp.appBarHeight,
                 automaticallyImplyLeading: false,
                 leading: !isPad && _mobileTab != MobileShellTab.inbox && _mobileTab != MobileShellTab.direct && _mobileTab != MobileShellTab.settings
                     ? IconButton(
                         key: const Key('mobile-back-to-inbox-btn'),
                         tooltip: '세션 목록',
-                        icon: const Icon(Icons.chevron_left_rounded, size: 26),
+                        icon: Icon(Icons.chevron_left_rounded, size: vp.isCompactHeight ? 22 : 26),
                         onPressed: () {
                           if (c.activeViewMode == ChatViewMode.terminal) { c.setViewMode(ChatViewMode.chat); return; }
-                          setState(() => _mobileTab = MobileShellTab.inbox);
+                          _setMobileTabAnimated(MobileShellTab.inbox);
                         },
                       )
                     : null,
-                titleSpacing: !isPad && _mobileTab != MobileShellTab.inbox && _mobileTab != MobileShellTab.direct && _mobileTab != MobileShellTab.settings ? 0 : 14,
+                titleSpacing: !isPad && _mobileTab != MobileShellTab.inbox && _mobileTab != MobileShellTab.direct && _mobileTab != MobileShellTab.settings ? 0 : (vp.isCover ? 10 : 14),
                 title: ValueListenableBuilder<int>(
                   valueListenable: ch.chrome,
                   builder: (_, _, _) {
@@ -193,7 +331,7 @@ class _HerdrHomeScreenState extends State<HerdrHomeScreen> with WidgetsBindingOb
                       return InkWell(
                         onTap: () => showConnectionSheet(context, c),
                         borderRadius: BorderRadius.circular(8),
-                        child: Padding(padding: const EdgeInsets.symmetric(vertical: 4), child: MobileCompactHeaderTitle(controller: c, activeTab: _mobileTab, localMachineLabel: localLabel)),
+                        child: Padding(padding: const EdgeInsets.symmetric(vertical: 2), child: MobileCompactHeaderTitle(controller: c, activeTab: _mobileTab, localMachineLabel: localLabel, compact: vp.isCompactHeight)),
                       );
                     }
                     final loc = resolveTopBarLocation(session: c.activeSession, doriInfo: c.doriInfo, localLabel: localLabel);
@@ -214,16 +352,18 @@ class _HerdrHomeScreenState extends State<HerdrHomeScreen> with WidgetsBindingOb
                         if (_mobileTab == MobileShellTab.thread && canTerminal)
                           Padding(
                             padding: const EdgeInsets.only(right: 2),
-                            child: Center(child: TopChatTerminalToggle(mode: c.activeViewMode, onChanged: c.setViewMode)),
+                            child: Center(child: TopChatTerminalToggle(mode: c.activeViewMode, onChanged: c.setViewMode, compact: vp.compactTopToggle)),
                           ),
                         if (_mobileTab == MobileShellTab.inbox || _mobileTab == MobileShellTab.settings || session == null)
                           ValueListenableBuilder<int>(valueListenable: ch.chrome, builder: (_, _, _) => TopbarGithubPill(controller: c))
                         else
                           IconButton(key: const Key('session-actions-more-btn'), tooltip: '세션 메뉴', onPressed: () => showSessionActionsSheet(context, c, session), icon: const Icon(Icons.more_horiz_rounded)),
                       ],
-              ),
+                        ),
+                      ),
+                    ),
               body: SafeArea(
-                top: false,
+                top: vp.hideAppBar,
                 child: isPad
                     ? Row(children: [
                         ValueListenableBuilder<int>(valueListenable: ch.chrome, builder: (_, _, _) => PadMachineRail(controller: c, selectedMachine: _machineFilter, onSelectMachine: (m) => setState(() => _machineFilter = m))),
@@ -235,36 +375,64 @@ class _HerdrHomeScreenState extends State<HerdrHomeScreen> with WidgetsBindingOb
                     : IosEdgeBackWrapper(
                         enabled: canInAppBack,
                         onBack: () => _runBack(false),
-                        child: Column(children: [
-                          Expanded(child: _buildPhoneBody(c)),
-                          ValueListenableBuilder<int>(
-                            valueListenable: ch.chrome,
-                            builder: (_, _, _) => c.latestAlert == null
-                                ? const SizedBox.shrink()
-                                : buildForegroundAlertBanner(
-                                    context: context, alert: c.latestAlert!,
-                                    onOpen: () {
-                                      final a = c.latestAlert!.address;
-                                      c.dismissAlert(); c.selectSession(a);
-                                      setState(() => _mobileTab = a.startsWith('dori://') ? MobileShellTab.direct : MobileShellTab.thread);
-                                    },
-                                    onDismiss: c.dismissAlert,
-                                  ),
-                          ),
-                          ValueListenableBuilder<int>(
-                            valueListenable: ch.chrome,
-                            builder: (_, _, _) => MobileBottomDock(
-                              controller: c,
-                              activeTab: _mobileTab,
-                              blockedCount: c.blockedAgents.length,
-                              hasDirect: hasDirect,
-                              directLabel: directLabel,
-                              onSelectTab: (tab) => _handleMobileTabSelect(c, tab),
+                        child: Column(
+                          key: ValueKey('phone-shell-${vp.tier.name}'),
+                          children: [
+                          Expanded(
+                            child: ClipRect(
+                              key: const Key('mobile-nav-swipe-body'),
+                              child: AnimatedSwitcher(
+                                key: const Key('mobile-page-switcher'),
+                                duration: const Duration(milliseconds: 240),
+                                reverseDuration: const Duration(milliseconds: 200),
+                                switchInCurve: Curves.easeOutCubic,
+                                switchOutCurve: Curves.easeInCubic,
+                                layoutBuilder: (currentChild, previousChildren) => Stack(
+                                  fit: StackFit.expand,
+                                  children: [
+                                    ...previousChildren,
+                                    ?currentChild,
+                                  ],
+                                ),
+                                transitionBuilder: (child, anim) {
+                                  final isIncoming = child.key == ValueKey('mobile-page-${_mobileTab.name}');
+                                  final beginX = isIncoming ? (_navDirection * 0.24) : (-_navDirection * 0.16);
+                                  final slide = Tween<Offset>(begin: Offset(beginX, 0), end: Offset.zero).animate(anim);
+                                  final scale = Tween<double>(begin: isIncoming ? 0.965 : 0.985, end: 1.0).animate(anim);
+                                  return FadeTransition(
+                                    opacity: anim,
+                                    child: SlideTransition(
+                                      position: slide,
+                                      child: ScaleTransition(scale: scale, child: child),
+                                    ),
+                                  );
+                                },
+                                child: KeyedSubtree(
+                                  key: ValueKey('mobile-page-${_mobileTab.name}'),
+                                  child: _buildPhoneBody(c, vp),
+                                ),
+                              ),
                             ),
                           ),
+                          if (!vp.hideBottomDock)
+                            ValueListenableBuilder<int>(
+                              valueListenable: ch.chrome,
+                              builder: (_, _, _) => MobileBottomDock(
+                                controller: c,
+                                activeTab: _mobileTab,
+                                blockedCount: c.blockedAgents.length,
+                                hasDirect: hasDirect,
+                                directLabel: directLabel,
+                                viewport: vp,
+                                onSelectTab: (tab) => _handleMobileTabSelect(c, tab),
+                              ),
+                            ),
                         ]),
                       ),
               ),
+                ),
+                VoiceCallFullOverlay(call: _voiceCall),
+              ],
             ),
           ),
         );

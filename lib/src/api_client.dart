@@ -8,7 +8,8 @@ export 'demo_transport.dart';
 abstract class HerdrTransport {
   Future<Map<String, dynamic>> getJson(GatewayProfile profile, String pathWithQuery);
   Future<Map<String, dynamic>> postJson(GatewayProfile profile, String path, Map<String, dynamic> body);
-  Stream<Map<String, dynamic>> subscribeEvents(GatewayProfile profile);
+  Stream<Map<String, dynamic>> subscribeEvents(GatewayProfile profile, {String deviceId = ''});
+  Future<String?> refreshMediaTicket(GatewayProfile profile) async => null;
   String resolveImageUrl(GatewayProfile profile, String filePath, String? machine);
   void close() {}
 }
@@ -17,6 +18,7 @@ class HttpHerdrTransport implements HerdrTransport {
   HttpHerdrTransport({Duration timeout = const Duration(seconds: 15)}) : _timeout = timeout;
   final Duration _timeout;
   HttpClient? _sharedClient;
+  final Map<String, ({String ticket, int expiresAtMs})> _tickets = {};
 
   HttpClient get _client => _sharedClient ??= (HttpClient()
     ..connectionTimeout = _timeout
@@ -26,9 +28,12 @@ class HttpHerdrTransport implements HerdrTransport {
   Uri _buildUri(GatewayProfile profile, String pathWithQuery) =>
       Uri.parse('${profile.cleanBaseUrl}$pathWithQuery');
 
-  void _applyHeaders(HttpClientRequest req, GatewayProfile profile, {bool jsonBody = false}) {
+  void _applyHeaders(HttpClientRequest req, GatewayProfile profile, {bool jsonBody = false, String deviceId = ''}) {
     if (profile.token.trim().isNotEmpty) {
       req.headers.set(HttpHeaders.authorizationHeader, 'Bearer ${profile.token.trim()}');
+    }
+    if (deviceId.trim().isNotEmpty) {
+      req.headers.set('X-Gonow-Device-Id', deviceId.trim());
     }
     if (jsonBody) req.headers.contentType = ContentType.json;
   }
@@ -82,17 +87,39 @@ class HttpHerdrTransport implements HerdrTransport {
       });
 
   @override
+  Future<String?> refreshMediaTicket(GatewayProfile profile) async {
+    if (profile.token.trim().isEmpty) return null;
+    final key = profile.cleanBaseUrl;
+    final now = DateTime.now().millisecondsSinceEpoch;
+    final cached = _tickets[key];
+    if (cached != null && cached.expiresAtMs - now > 12_000) return cached.ticket;
+    try {
+      final res = await postJson(profile, '/api/auth/ticket', const {});
+      final tkt = '${res['ticket'] ?? ''}'.trim();
+      final exp = (res['expiresAt'] as num?)?.toInt() ?? (now + 55_000);
+      if (tkt.isNotEmpty) {
+        _tickets[key] = (ticket: tkt, expiresAtMs: exp);
+        return tkt;
+      }
+    } catch (_) {}
+    return cached != null && cached.expiresAtMs > now ? cached.ticket : null;
+  }
+
+  @override
   void close() {
     _sharedClient?.close(force: false);
     _sharedClient = null;
   }
 
   @override
-  Stream<Map<String, dynamic>> subscribeEvents(GatewayProfile profile) async* {
+  Stream<Map<String, dynamic>> subscribeEvents(GatewayProfile profile, {String deviceId = ''}) async* {
     final client = HttpClient();
     try {
-      final req = await client.getUrl(_buildUri(profile, '/api/events'));
-      _applyHeaders(req, profile);
+      final path = deviceId.trim().isNotEmpty
+          ? '/api/events?deviceId=${Uri.encodeQueryComponent(deviceId.trim())}'
+          : '/api/events';
+      final req = await client.getUrl(_buildUri(profile, path));
+      _applyHeaders(req, profile, deviceId: deviceId);
       final res = await req.close();
       if (res.statusCode != 200) return;
       await for (final line in utf8.decoder.bind(res).transform(const LineSplitter())) {
@@ -113,10 +140,13 @@ class HttpHerdrTransport implements HerdrTransport {
 
   @override
   String resolveImageUrl(GatewayProfile profile, String filePath, String? machine) {
+    final now = DateTime.now().millisecondsSinceEpoch;
+    final cached = _tickets[profile.cleanBaseUrl];
+    final ticket = (cached != null && cached.expiresAtMs > now) ? cached.ticket : '';
     final qp = <String, String>{
       'path': filePath,
       if (machine != null && machine.isNotEmpty) 'machine': machine,
-      if (profile.token.trim().isNotEmpty) 'token': profile.token.trim(),
+      if (ticket.isNotEmpty) 'ticket': ticket,
     };
     return Uri.parse('${profile.cleanBaseUrl}/api/image').replace(queryParameters: qp).toString();
   }

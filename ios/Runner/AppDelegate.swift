@@ -4,6 +4,8 @@ import UserNotifications
 
 @main
 @objc class AppDelegate: FlutterAppDelegate, FlutterImplicitEngineDelegate {
+  private var voiceCallHandler: VoiceCallHandler?
+  private var secureStoreHandler: SecureStoreHandler?
   private static let presetToIconName: [String: String?] = [
     "default": nil,
     "agy": "AppIconAgy",
@@ -29,6 +31,8 @@ import UserNotifications
   func didInitializeImplicitFlutterEngine(_ engineBridge: FlutterImplicitEngineBridge) {
     GeneratedPluginRegistrant.register(with: engineBridge.pluginRegistry)
     let messenger = engineBridge.applicationRegistrar.messenger()
+    voiceCallHandler = VoiceCallHandler(messenger: messenger)
+    secureStoreHandler = SecureStoreHandler(messenger: messenger)
 
     let launcherChannel = FlutterMethodChannel(
       name: "herdr_chat_mobile/launcher",

@@ -10,14 +10,21 @@ import 'main_agent_icon_picker.dart';
 
 /// Dedicated bottom-nav Settings view for app-wide theme, typography, connection,
 /// notifications, and icon preferences (persisted immediately via SharedPreferences).
-class MobileSettingsView extends StatelessWidget {
+class MobileSettingsView extends StatefulWidget {
   const MobileSettingsView({super.key, required this.controller});
   final HerdrAppController controller;
 
   @override
+  State<MobileSettingsView> createState() => _MobileSettingsViewState();
+}
+
+class _MobileSettingsViewState extends State<MobileSettingsView> {
+  String _themeFilter = 'all';
+
+  @override
   Widget build(BuildContext context) {
     final p = HerdrPalette.of(context);
-    final c = controller;
+    final c = widget.controller;
     final isLive = !c.demoMode && c.activeProfile.token.isNotEmpty && c.connectionError == null;
 
     Widget section(String title, Widget child) => Container(
@@ -65,7 +72,7 @@ class MobileSettingsView extends StatelessWidget {
       padding: const EdgeInsets.fromLTRB(14, 14, 14, 24),
       children: [
         section(
-          '머신 · 메시 연결 상태 (Doriterm)',
+          '머신 · 메시 연결 상태',
           InkWell(
             key: const Key('settings-machines-status-btn'),
             onTap: () => openMachinesStatusPage(context, c),
@@ -89,19 +96,110 @@ class MobileSettingsView extends StatelessWidget {
           ),
         ),
         section(
-          '화면 테마 (기기별 독립 설정)',
-          Row(
+          '화면 테마 · 데스크탑 프리셋 ${kDesktopThemePresets.length}종 (기기별 독립 저장)',
+          Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              modeChip('system', '시스템', Icons.brightness_auto_rounded, ThemeMode.system),
-              const SizedBox(width: 8),
-              modeChip('dark', '다크', Icons.dark_mode_rounded, ThemeMode.dark),
-              const SizedBox(width: 8),
-              modeChip('light', '라이트', Icons.light_mode_rounded, ThemeMode.light),
+              Row(
+                children: [
+                  modeChip('system', '시스템', Icons.brightness_auto_rounded, ThemeMode.system),
+                  const SizedBox(width: 8),
+                  modeChip('dark', '다크', Icons.dark_mode_rounded, ThemeMode.dark),
+                  const SizedBox(width: 8),
+                  modeChip('light', '라이트', Icons.light_mode_rounded, ThemeMode.light),
+                ],
+              ),
+              const SizedBox(height: 12),
+              Row(
+                children: [
+                  for (final entry in const [('all', '전체'), ('dark', '다크'), ('light', '라이트')]) ...[
+                    ChoiceChip(
+                      key: Key('settings-theme-filter-${entry.$1}'),
+                      label: Text(entry.$2, style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.w600, color: _themeFilter == entry.$1 ? p.bg : p.muted)),
+                      selected: _themeFilter == entry.$1,
+                      selectedColor: p.fg,
+                      backgroundColor: p.bg,
+                      side: BorderSide(color: _themeFilter == entry.$1 ? p.fg : p.border),
+                      visualDensity: VisualDensity.compact,
+                      onSelected: (_) => setState(() => _themeFilter = entry.$1),
+                    ),
+                    const SizedBox(width: 6),
+                  ],
+                  const Spacer(),
+                  Text(
+                    findThemePreset(c.themePreset)?.label ?? (c.themeMode == ThemeMode.system ? '자동' : (c.themeMode == ThemeMode.dark ? 'Tokyo Night' : 'Clean Light')),
+                    style: TextStyle(color: p.accent, fontSize: 11.5, fontWeight: FontWeight.w700),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 8),
+              LayoutBuilder(
+                builder: (context, constraints) {
+                  final filtered = kDesktopThemePresets.where((t) {
+                    if (_themeFilter == 'dark') return t.brightness == Brightness.dark;
+                    if (_themeFilter == 'light') return t.brightness == Brightness.light;
+                    return true;
+                  }).toList();
+                  final cols = constraints.maxWidth >= 540 ? 3 : 2;
+                  const gap = 8.0;
+                  final tileW = ((constraints.maxWidth - gap * (cols - 1)) / cols).clamp(110.0, 240.0);
+                  return Wrap(
+                    key: const Key('settings-theme-preset-grid'),
+                    spacing: gap,
+                    runSpacing: gap,
+                    children: [
+                      for (final preset in filtered)
+                        InkWell(
+                          key: Key('settings-theme-preset-${preset.id}'),
+                          onTap: () => c.setThemePreset(preset.id),
+                          borderRadius: BorderRadius.circular(11),
+                          child: Container(
+                            width: tileW,
+                            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 9),
+                            decoration: BoxDecoration(
+                              color: preset.palette.bg,
+                              borderRadius: BorderRadius.circular(11),
+                              border: Border.all(
+                                color: c.themePreset == preset.id ? preset.palette.accent : preset.palette.border,
+                                width: c.themePreset == preset.id ? 1.8 : 1.0,
+                              ),
+                            ),
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                Row(
+                                  children: [
+                                    Container(width: 10, height: 10, decoration: BoxDecoration(color: preset.palette.accent, shape: BoxShape.circle)),
+                                    const SizedBox(width: 4),
+                                    Container(width: 10, height: 10, decoration: BoxDecoration(color: preset.palette.green, shape: BoxShape.circle)),
+                                    const SizedBox(width: 4),
+                                    Container(width: 10, height: 10, decoration: BoxDecoration(color: preset.palette.purple, shape: BoxShape.circle)),
+                                    const Spacer(),
+                                    if (c.themePreset == preset.id)
+                                      Icon(Icons.check_circle_rounded, size: 14, color: preset.palette.accent),
+                                  ],
+                                ),
+                                const SizedBox(height: 6),
+                                Text(
+                                  preset.label,
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: TextStyle(color: preset.palette.fg, fontSize: 12, fontWeight: FontWeight.w700),
+                                ),
+                              ],
+                            ),
+                          ),
+                        ),
+                    ],
+                  );
+                },
+              ),
             ],
           ),
         ),
         section(
-          '입력 · 키 · 보조키 설정 (Ovis · Herdr)',
+          '입력 · 키 · 보조키 설정',
           Column(
             children: [
               SwitchListTile(
@@ -131,7 +229,7 @@ class MobileSettingsView extends StatelessWidget {
                 leading: Icon(Icons.keyboard_command_key_rounded, size: 20, color: p.accent),
                 title: Text('터미널 보조키 구성 (${c.terminalAuxKeyIds.length}개)', style: TextStyle(color: p.fg, fontSize: 13, fontWeight: FontWeight.w600)),
                 subtitle: Text(
-                  '프리셋: ${const {'agent': '오비스/허더 기본', 'dev': '코딩·기호 확장', 'compact': '미니멀', 'custom': '사용자 지정'}[detectAuxPresetId(c.terminalAuxKeyIds)]}',
+                  '프리셋: ${const {'agent': '에이전트 기본', 'dev': '코딩·기호 확장', 'compact': '미니멀', 'custom': '사용자 지정'}[detectAuxPresetId(c.terminalAuxKeyIds)]}',
                   style: TextStyle(color: p.muted, fontSize: 11.5),
                 ),
                 trailing: TextButton(onPressed: () => showKeybarSettingsSheet(context, c), child: const Text('편집')),
@@ -140,23 +238,35 @@ class MobileSettingsView extends StatelessWidget {
           ),
         ),
         section(
-          '글자 크기 · 터미널 배율',
+          '글자 크기 · 터미널 화면 설정',
           Column(
             children: [
               Row(
                 children: [
                   Expanded(child: Text('채팅 배율 (${(c.chatTextScale * 100).round()}%)', style: TextStyle(color: p.fg, fontSize: 13, fontWeight: FontWeight.w600))),
-                  IconButton(onPressed: () => c.setChatTextScale(c.chatTextScale - 0.1), icon: Icon(Icons.remove_circle_outline_rounded, size: 20, color: p.muted)),
-                  IconButton(onPressed: () => c.setChatTextScale(c.chatTextScale + 0.1), icon: Icon(Icons.add_circle_outline_rounded, size: 20, color: p.accent)),
+                  IconButton(key: const Key('settings-chat-zoom-dec'), onPressed: () => c.setChatTextScale(c.chatTextScale - 0.1), icon: Icon(Icons.remove_circle_outline_rounded, size: 20, color: p.muted)),
+                  IconButton(key: const Key('settings-chat-zoom-inc'), onPressed: () => c.setChatTextScale(c.chatTextScale + 0.1), icon: Icon(Icons.add_circle_outline_rounded, size: 20, color: p.accent)),
                 ],
               ),
               Divider(height: 12, color: p.border),
               Row(
                 children: [
                   Expanded(child: Text('터미널 기본 글자 (${c.terminalFontSize.toStringAsFixed(1)} px)', style: TextStyle(color: p.fg, fontSize: 13, fontWeight: FontWeight.w600))),
-                  IconButton(onPressed: () => c.setTerminalFontSize(c.terminalFontSize - 1.0), icon: Icon(Icons.remove_circle_outline_rounded, size: 20, color: p.muted)),
-                  IconButton(onPressed: () => c.setTerminalFontSize(c.terminalFontSize + 1.0), icon: Icon(Icons.add_circle_outline_rounded, size: 20, color: p.accent)),
+                  IconButton(key: const Key('settings-term-zoom-dec'), onPressed: () => c.setTerminalFontSize(c.terminalFontSize - 1.0), icon: Icon(Icons.remove_circle_outline_rounded, size: 20, color: p.muted)),
+                  IconButton(key: const Key('settings-term-zoom-inc'), onPressed: () => c.setTerminalFontSize(c.terminalFontSize + 1.0), icon: Icon(Icons.add_circle_outline_rounded, size: 20, color: p.accent)),
                 ],
+              ),
+              Divider(height: 12, color: p.border),
+              SwitchListTile(
+                key: const Key('settings-terminal-fit-width'),
+                contentPadding: EdgeInsets.zero,
+                title: Text('터미널 화면 자동 폭 맞춤', style: TextStyle(color: p.fg, fontSize: 13, fontWeight: FontWeight.w600)),
+                subtitle: Text(
+                  c.terminalFitWidth ? '데스크탑 폭 축소 보기 (핀치 줌 배율 저장)' : '모바일 화면 폭에 맞춰 자동 줄바꿈 (기본 추천)',
+                  style: TextStyle(color: p.muted, fontSize: 11.5),
+                ),
+                value: !c.terminalFitWidth,
+                onChanged: (autoReflow) => c.setTerminalFitWidth(!autoReflow),
               ),
             ],
           ),
@@ -191,7 +301,7 @@ class MobileSettingsView extends StatelessWidget {
               SwitchListTile(
                 contentPadding: EdgeInsets.zero,
                 title: Text('에이전트 알림 (승인 대기 · 완료)', style: TextStyle(color: p.fg, fontSize: 13, fontWeight: FontWeight.w600)),
-                subtitle: Text('작업 완료 및 응답 필요 시 알림 표시', style: TextStyle(color: p.muted, fontSize: 11.5)),
+                subtitle: Text('OS 시스템 푸시 알림만 표시 (앱 내부 배너 없음)', style: TextStyle(color: p.muted, fontSize: 11.5)),
                 value: c.alertsEnabled,
                 onChanged: (_) => c.toggleAlerts(),
               ),
@@ -201,7 +311,7 @@ class MobileSettingsView extends StatelessWidget {
         Center(
           child: Padding(
             padding: const EdgeInsets.only(top: 6),
-            child: Text('gonow v0.2.6', style: TextStyle(color: p.dim, fontSize: 11.5, fontWeight: FontWeight.w600)),
+            child: Text('gonow v0.2.14', style: TextStyle(color: p.dim, fontSize: 11.5, fontWeight: FontWeight.w600)),
           ),
         ),
       ],

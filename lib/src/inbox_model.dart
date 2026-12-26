@@ -57,13 +57,14 @@ PriorityThreadGroups groupPriorityThreads({
   required DoriInfo? doriInfo,
   String? machineFilter,
   Set<String> archivedKeys = const {},
+  bool includeDirect = true,
 }) {
   final pinned = <TerminalSession>[];
   final needsYou = <TerminalSession>[];
   final working = <TerminalSession>[];
   final recent = <TerminalSession>[];
 
-  if (doriInfo != null && (machineFilter == null || machineFilter.isEmpty || machineFilter == '__local__')) {
+  if (includeDirect && doriInfo != null && (machineFilter == null || machineFilter.isEmpty || machineFilter == '__local__')) {
     recent.add(doriInfo.toSession());
   }
 

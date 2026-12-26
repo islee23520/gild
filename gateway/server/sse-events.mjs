@@ -1,9 +1,14 @@
-import { CORS_HEADERS } from './auth-routes.mjs';
+import { buildCorsHeaders } from './auth-routes.mjs';
 
-export const handleSseEvents = (req, res, bridge) => {
-  res.writeHead(200, { ...CORS_HEADERS, 'content-type': 'text/event-stream', 'cache-control': 'no-cache', connection: 'keep-alive' });
+export const handleSseEvents = (req, res, bridge, { deviceControl = null, authUser = null, deviceId = '' } = {}) => {
+  res.writeHead(200, { ...buildCorsHeaders(req), 'content-type': 'text/event-stream', 'cache-control': 'no-cache', connection: 'keep-alive' });
   let running = false, timer = null, lastSig = '', lastKeepalive = Date.now();
-  const stop = () => { if (timer) { clearInterval(timer); timer = null; } };
+  const unsubDc = deviceControl && authUser?.login ? deviceControl.subscribe(authUser.login, deviceId, (evt) => {
+    if (!res.writableEnded && !res.destroyed) res.write(`data: ${JSON.stringify(evt)}
+
+`);
+  }) : null;
+  const stop = () => { if (timer) { clearInterval(timer); timer = null; } if (unsubDc) unsubDc(); };
   const emit = async () => {
     if (running || res.writableEnded || res.destroyed || res.writableLength > 65536) return;
     running = true;

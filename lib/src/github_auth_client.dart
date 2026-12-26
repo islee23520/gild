@@ -33,11 +33,24 @@ Map<String, dynamic> _extractErrorMap(Object err) {
   return {'ok': false, 'transient': transient, 'error': msg};
 }
 
+String buildDeviceVerificationUri(String verificationUri, String? userCode, {String? verificationUriComplete}) {
+  final complete = (verificationUriComplete ?? '').trim();
+  if (complete.startsWith('https://') || complete.startsWith('http://')) return complete;
+  final base = verificationUri.trim().isEmpty ? 'https://github.com/login/device' : verificationUri.trim();
+  final code = (userCode ?? '').trim();
+  if (code.isEmpty) return base;
+  final parsed = Uri.tryParse(base);
+  if (parsed == null) return '$base?user_code=${Uri.encodeQueryComponent(code)}';
+  final qp = Map<String, String>.from(parsed.queryParameters);
+  qp['user_code'] = code;
+  return parsed.replace(queryParameters: qp).toString();
+}
+
 Future<String?> verifyGatewayAccess(HerdrTransport transport, GatewayProfile profile) async {
   final health = await transport.getJson(profile, '/api/health');
   if (health['authRequired'] == true && health['authorized'] != true) {
     return health['githubAuthEnabled'] == true
-        ? 'GitHub 로그인이 필요합니다. 아래 "GitHub 로그인 (Ovis)" 버튼을 눌러 인증하세요.'
+        ? 'GitHub 로그인이 필요합니다. 아래 "GitHub 로그인" 버튼을 눌러 인증하세요.'
         : 'Bearer Token 인증이 필요합니다 (401).';
   }
   return null;
@@ -60,9 +73,9 @@ class GithubAuthClient {
   }
 
   static String defaultDeviceName() {
-    if (Platform.isAndroid) return 'Herdr Android';
-    if (Platform.isIOS) return 'Herdr iOS';
-    return 'Herdr Mobile';
+    if (Platform.isAndroid) return 'gonow Android';
+    if (Platform.isIOS) return 'gonow iOS';
+    return 'gonow Mobile';
   }
 
   Future<bool> openExternalUrl(String url) => _urlOpener(url);

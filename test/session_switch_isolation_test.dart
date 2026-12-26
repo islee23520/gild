@@ -53,7 +53,7 @@ class _RaceTransport extends HerdrTransport {
   String resolveImageUrl(GatewayProfile profile, String path, String? machine) => 'http://localhost/img';
 
   @override
-  Stream<Map<String, dynamic>> subscribeEvents(GatewayProfile profile) => const Stream.empty();
+  Stream<Map<String, dynamic>> subscribeEvents(GatewayProfile profile, {String deviceId = ''}) => const Stream.empty();
 }
 
 void main() {

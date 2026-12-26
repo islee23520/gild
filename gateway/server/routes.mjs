@@ -1,7 +1,9 @@
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { handleArtifactReview, handleSessionClose, handleSidebarArchive } from './artifact-review.mjs';
-import { CORS_HEADERS, extractBearer, handleAuthAndSetupRoutes, readBodyJson, sendJson } from './auth-routes.mjs';
+import { buildCorsHeaders, extractBearer, handleAuthAndSetupRoutes, readBodyJson, sendJson } from './auth-routes.mjs';
+import { createDeviceControlHub } from './device-control.mjs';
+import { createHostTrustStore, createLocalSecretManager, createTicketStore } from './security-tickets.mjs';
 import { cleanNativeSessionTitle, mergeDesktopSnapshots } from './desktop-sync.mjs';
 import { createGithubAuth } from './github-auth.mjs';
 import { detectPendingPrompt } from './prompt-detect.mjs';
@@ -30,7 +32,7 @@ const buildPrefsPatch = (b) => {
   return patch;
 };
 
-export const createRouter = ({ bridge, dataDir, authToken = '', githubAuth = null, relayHub = null, basePath = process.env.HERDR_BASE_PATH || '' }) => {
+export const createRouter = ({ bridge, dataDir, authToken = '', githubAuth = null, relayHub = null, deviceControl = null, ticketStore = null, hostTrustStore = null, basePath = process.env.HERDR_BASE_PATH || '' }) => {
   const normBase = String(basePath || '').trim().replace(/\/+$/, '');
   const prefix = normBase ? (normBase.startsWith('/') ? normBase : `/${normBase}`) : '';
   const prefsPath = path.join(dataDir, 'prefs.json');
@@ -46,6 +48,11 @@ export const createRouter = ({ bridge, dataDir, authToken = '', githubAuth = nul
     return clean;
   };
   const ghAuth = githubAuth || createGithubAuth({ dataDir });
+  const dcHub = deviceControl || createDeviceControlHub();
+  const tickets = ticketStore || createTicketStore(60_000);
+  const localSec = createLocalSecretManager(dataDir);
+  localSec.ensure().catch(() => {});
+  const trustStore = hostTrustStore || createHostTrustStore(dataDir);
   const loadPrefs = async () => {
     try { const parsed = JSON.parse(await fs.readFile(prefsPath, 'utf8')); return { ...DEFAULT_PREFS, ...(parsed && typeof parsed === 'object' ? parsed : {}) }; }
     catch (err) { if (err && (err.code === 'ENOENT' || err instanceof SyntaxError)) return { ...DEFAULT_PREFS }; throw err; }
@@ -58,8 +65,18 @@ export const createRouter = ({ bridge, dataDir, authToken = '', githubAuth = nul
     return next;
   };
 
+  const TICKET_PATHS = new Set(['/api/image', '/api/dori-avatar', '/api/events']);
   const resolveAuthUser = async (req, url) => {
-    const tok = extractBearer(req, url);
+    if (await localSec.verifyLoopbackRequest(req)) {
+      const ghOn = await ghAuth.isConfigured();
+      const owners = ghOn && ghAuth.getLocalOwners ? await ghAuth.getLocalOwners() : [];
+      return { login: owners[0] || '__local__', id: 'local-mcp', kind: 'local-mcp', isLocalOwner: true };
+    }
+    if (TICKET_PATHS.has(url.pathname)) {
+      const tUser = tickets.verify(url.searchParams.get('ticket') || '');
+      if (tUser) return tUser;
+    }
+    const tok = extractBearer(req, url, { allowQueryToken: TICKET_PATHS.has(url.pathname) && process.env.HERDR_ALLOW_QUERY_TOKEN === '1' });
     if (authToken && tok === authToken) return { login: '__local__', id: 'static', kind: 'client', isLocalOwner: true };
     const ghEnabled = await ghAuth.isConfigured();
     if (ghEnabled && tok) {
@@ -80,7 +97,7 @@ export const createRouter = ({ bridge, dataDir, authToken = '', githubAuth = nul
 
   return async (req, res) => {
     if (req.method === 'OPTIONS') {
-      res.writeHead(204, CORS_HEADERS);
+      res.writeHead(204, buildCorsHeaders(req));
       return res.end();
     }
     const url = new URL(req.url || '/', 'http://127.0.0.1');
@@ -91,7 +108,7 @@ export const createRouter = ({ bridge, dataDir, authToken = '', githubAuth = nul
       const ghEnabled = await ghAuth.isConfigured();
       const user = await resolveAuthUser(req, url);
       return sendJson(res, 200, {
-        ok: true, version: '0.2.6',
+        ok: true, version: '0.2.7',
         authRequired: Boolean(authToken) || ghEnabled,
         authorized: Boolean(user),
         githubAuthEnabled: ghEnabled,
@@ -101,7 +118,7 @@ export const createRouter = ({ bridge, dataDir, authToken = '', githubAuth = nul
     }
 
     try {
-      if (await handleAuthAndSetupRoutes({ req, res, url, githubAuth: ghAuth, isAuthorized: checkAuth, resolveAuthUser, sendJson, readBodyJson })) {
+      if (await handleAuthAndSetupRoutes({ req, res, url, githubAuth: ghAuth, isAuthorized: checkAuth, resolveAuthUser, sendJson, readBodyJson, ticketStore: tickets })) {
         return undefined;
       }
     } catch (err) {
@@ -111,6 +128,7 @@ export const createRouter = ({ bridge, dataDir, authToken = '', githubAuth = nul
     if (!p.startsWith('/api/')) return sendJson(res, 404, { error: 'Not found' });
     const authUser = await resolveAuthUser(req, url);
     if (!authUser) return sendJson(res, 401, { error: 'Unauthorized' });
+    if (authUser.kind === 'host') return sendJson(res, 403, { error: '호스트 토큰으로는 모바일 제어 API를 호출할 수 없습니다.' });
 
     try {
       const multiTenant = ghAuth.isMultiTenant ? ghAuth.isMultiTenant() : false;
@@ -185,10 +203,13 @@ export const createRouter = ({ bridge, dataDir, authToken = '', githubAuth = nul
         const termOut = customTitle
           ? { ...safeTm, sessionTitle: customTitle, isCustomTitle: true }
           : (convTitle ? { ...safeTm, sessionTitle: convTitle, isCustomTitle: false } : safeTm);
-        const usingNative = Boolean(native?.turns?.length);
-        const turns = enrichTurns(usingNative ? native.turns : parseScreenTranscript(rawScreen), tm.machine || null);
-        const pendingPrompt = detectPendingPrompt({ status: tm.status, nativePrompt: native?.pendingPrompt, rawScreen });
-        return sendJson(res, 200, { terminal: termOut, native, convTitle, turns, usingNative, rawScreen, pendingPrompt, ts: Date.now() });
+        const nativeOut = native && typeof native === 'object' && Array.isArray(native.artifacts)
+          ? { ...native, artifacts: native.artifacts.map((a) => (a && typeof a === 'object' ? { ...a, machine: a.machine || tm.machine || null } : a)) }
+          : native;
+        const usingNative = Boolean(nativeOut?.turns?.length);
+        const turns = enrichTurns(usingNative ? nativeOut.turns : parseScreenTranscript(rawScreen), tm.machine || null);
+        const pendingPrompt = detectPendingPrompt({ status: tm.status, nativePrompt: nativeOut?.pendingPrompt, rawScreen });
+        return sendJson(res, 200, { terminal: termOut, native: nativeOut, convTitle, turns, usingNative, rawScreen, pendingPrompt, ts: Date.now() });
       }
 
       if (p === '/api/git' && req.method === 'GET') {
@@ -254,13 +275,13 @@ export const createRouter = ({ bridge, dataDir, authToken = '', githubAuth = nul
       if (p === '/api/dori-avatar' && req.method === 'GET') {
         const out = bridge.fetchDoriAvatar ? await bridge.fetchDoriAvatar(await bridge.getDori(await bridge.listMachines())) : { ok: false, error: 'not supported' };
         if (!out?.ok) return sendJson(res, 404, { error: out?.error || 'avatar not found' });
-        res.writeHead(200, { ...CORS_HEADERS, 'content-type': out.mime || 'image/jpeg', 'cache-control': 'private, max-age=600' });
+        res.writeHead(200, { ...buildCorsHeaders(req), 'content-type': out.mime || 'image/jpeg', 'cache-control': 'private, max-age=600' });
         return res.end(out.data);
       }
       if (p === '/api/image' && req.method === 'GET') {
         const out = await bridge.readImage(String(url.searchParams.get('path') || ''), url.searchParams.get('machine') || null);
         if (!out.ok) return sendJson(res, 404, { error: out.error });
-        res.writeHead(200, { ...CORS_HEADERS, 'content-type': out.mime, 'cache-control': 'private, max-age=120' });
+        res.writeHead(200, { ...buildCorsHeaders(req), 'content-type': out.mime, 'cache-control': 'private, max-age=120' });
         return res.end(out.data);
       }
       if (p === '/api/sessions/history' && req.method === 'GET') {
@@ -300,7 +321,45 @@ export const createRouter = ({ bridge, dataDir, authToken = '', githubAuth = nul
         }
       }
 
-      if (p === '/api/events' && req.method === 'GET') return handleSseEvents(req, res, bridge);
+      if (p === '/api/device/presence' && req.method === 'POST') {
+        const b = await readBodyJson(req);
+        const rec = dcHub.reportPresence({ ...b, login: authUser.login });
+        if (!rec) return sendJson(res, 400, { error: 'deviceId required' });
+        const pending = dcHub.drainPendingCommands(authUser.login, rec.deviceId);
+        return sendJson(res, 200, { ok: true, presence: rec, commands: pending });
+      }
+      if (p === '/api/device/presence' && req.method === 'GET') {
+        const devId = String(url.searchParams.get('deviceId') || '').trim();
+        const poll = url.searchParams.get('poll') === '1';
+        const devices = dcHub.listPresence(authUser.login);
+        const commands = poll && devId ? dcHub.drainPendingCommands(authUser.login, devId) : [];
+        return sendJson(res, 200, { ok: true, accountLogin: authUser.login, devices, commands });
+      }
+      if (p === '/api/device/control' && req.method === 'POST') {
+        const b = await readBodyJson(req);
+        const q = dcHub.queueCommand({ ...b, login: authUser.login });
+        if (!q.ok) return sendJson(res, q.code === 'no_online_device' ? 404 : 400, q);
+        const waitMs = Number.isFinite(Number(b?.waitAckMs)) ? Math.max(0, Math.min(5000, Number(b.waitAckMs))) : 1800;
+        const ack = waitMs > 0 ? await dcHub.waitForAck(q.command.cmdId, waitMs) : null;
+        return sendJson(res, 200, { ...q, ack });
+      }
+      if (p === '/api/device/control/ack' && req.method === 'POST') {
+        const b = await readBodyJson(req);
+        const ack = dcHub.ackCommand({ ...b, login: authUser.login });
+        return sendJson(res, ack ? 200 : 400, ack ? { ok: true, ack } : { error: 'cmdId required' });
+      }
+      if (p === '/api/hosts/pairing-code' && req.method === 'POST') {
+        return sendJson(res, 200, { ok: true, ...trustStore.issuePairingCode(authUser.login) });
+      }
+      if (p === '/api/hosts/trusted' && req.method === 'GET') {
+        return sendJson(res, 200, { ok: true, hosts: await trustStore.listTrustedHosts(authUser.login), requireDoriHost: trustStore.requireDoriHost });
+      }
+      if (p === '/api/hosts/approve' && req.method === 'POST') {
+        const b = await readBodyJson(req);
+        const out = await trustStore.approveHost(authUser.login, b?.hostId || '');
+        return sendJson(res, out.ok ? 200 : 404, out);
+      }
+      if (p === '/api/events' && req.method === 'GET') return handleSseEvents(req, res, bridge, { deviceControl: dcHub, authUser, deviceId: String(url.searchParams.get('deviceId') || req.headers['x-gonow-device-id'] || '') });
 
       return sendJson(res, 404, { error: 'Not found' });
     } catch (err) {

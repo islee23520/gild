@@ -146,11 +146,13 @@ export const createHcBridge = (execFn = defaultExec) => {
       try {
         const parsed = JSON.parse(res.stdout);
         const raw = Array.isArray(parsed) ? parsed : (parsed.terminals || []);
-        return foldTerminalsAndWorkspaces(raw.filter((tm) => tm?.address && tm.finished_ms == null).map((tm) => {
+        const baseList = raw.filter((tm) => tm?.address && tm.finished_ms == null).map((tm) => {
           const provider = detectProvider(tm);
+          const statusTitle = typeof tm.status === 'object' && tm.status?.title ? String(tm.status.title).trim() : '';
           return {
             address: tm.address, machine: splitAddress(tm.address).machine,
             name: tm.name || tm.foreground?.name || provider || tm.address, title: String(tm.title || '').trim(),
+            statusTitle,
             where: String(tm.where || '').trim(),
             doriRole: String(tm.labels?.['dori.role'] || '').trim(),
             doriLane: String(tm.labels?.['dori.lane'] || '').trim(),
@@ -159,7 +161,11 @@ export const createHcBridge = (execFn = defaultExec) => {
             parent: tm.parent || null, provider, status: typeof tm.status === 'string' ? tm.status : (tm.status?.state || null),
             isAgent: isAgentTerminal(tm),
           };
-        }));
+        });
+        const enrichedList = await Promise.all(baseList.map((tm) =>
+          (tm.isAgent && !tm.fgPid) ? enrichTerminal(tm, force) : tm,
+        ));
+        return foldTerminalsAndWorkspaces(enrichedList);
       } catch (err) {
         if (err instanceof SyntaxError) return [];
         throw err;
@@ -192,24 +198,26 @@ export const createHcBridge = (execFn = defaultExec) => {
     return { ...res, address: parseLaunchedAddress(res.stdout) };
   };
 
-  const getTerminalMeta = (address) => {
+  const getTerminalMeta = (address, force = false) => {
     if (!address || String(address).startsWith('dori://')) return Promise.resolve(null);
-    return cache.getOrLoad(`tmeta:${address}`, 2000, async () => {
+    return cache.getOrLoad(`tmeta:${address}`, 10000, async () => {
       const res = await execFn(HC_BIN, ['get', '--json', address], { timeout: 4000 });
       return res.code === 0 ? parseJsonSafe(res.stdout, null) : null;
-    });
+    }, { force });
   };
 
-  const enrichTerminal = async (tm) => {
-    if (!tm?.address || tm.address.startsWith('dori://') || (tm.fgPid > 0 && tm.createdMs > 0)) return tm;
-    const meta = await getTerminalMeta(tm.address);
-    if (!meta || typeof meta !== 'object') return tm;
+  const enrichTerminal = async (tm, force = false) => {
+    if (!tm?.address || tm.address.startsWith('dori://') || (!force && tm.fgPid > 0 && tm.createdMs > 0)) return tm;
+    const meta = await getTerminalMeta(tm.address, force);
+    if (!meta || typeof meta !== 'object' || Array.isArray(meta)) return tm;
     const fgArgv = Array.isArray(meta.foreground?.argv) ? meta.foreground.argv : (Array.isArray(meta.argv) ? meta.argv : null);
+    const statusTitle = typeof meta.status === 'object' && meta.status?.title ? String(meta.status.title).trim() : (tm.statusTitle || '');
     return {
       ...tm,
       cwd: meta.foreground?.cwd || meta.cwd || tm.cwd || '',
       fgPid: Number(meta.foreground?.pid || tm.fgPid || 0),
       createdMs: Number(meta.created_ms || tm.createdMs || 0),
+      statusTitle,
       resumeId: tm.resumeId || extractResumeIdFromArgv(fgArgv),
       provider: tm.provider && tm.provider !== 'generic' ? tm.provider : detectProvider({ ...tm, ...meta }),
     };
@@ -221,14 +229,15 @@ export const createHcBridge = (execFn = defaultExec) => {
   };
 
   const probeNative = async (tm, force = false, rawScreen = '') => {
-    const full = await enrichTerminal(tm);
+    const full = await enrichTerminal(tm, force);
     if (!full || !['agy', 'codex', 'omo'].includes(full.provider)) return null;
     const { machine, bare } = splitAddress(full.address);
     const screenHint = extractScreenHint(rawScreen);
     const resumeId = full.resumeId || extractResumeIdFromArgv(full.fgArgv);
+    const statusTitle = String(full.statusTitle || '').trim();
     return cache.getOrLoad(
-      `native:${full.address}|${full.provider}|${full.fgPid || 0}|${full.createdMs || 0}|${resumeId}`, 2000,
-      async () => parseJsonSafe(await runPy(machine, await loadProbe(`${full.provider}_probe`), [full.cwd || '', bare, String(full.fgPid || ''), String(full.createdMs || ''), full.workspace || '', screenHint, resumeId]), null),
+      `native:${full.address}|${full.provider}|${full.fgPid || 0}|${full.createdMs || 0}|${resumeId}|${full.cwd || ''}|${statusTitle}`, 2000,
+      async () => parseJsonSafe(await runPy(machine, await loadProbe(`${full.provider}_probe`), [full.cwd || '', bare, String(full.fgPid || ''), String(full.createdMs || ''), full.workspace || '', screenHint, resumeId, statusTitle]), null),
       { force },
     );
   };
@@ -293,11 +302,12 @@ export const createHcBridge = (execFn = defaultExec) => {
       byMachine.get(mKey).items.push({
         address: tm.address, provider: tm.provider, cwd: tm.cwd || '',
         fgPid: tm.fgPid || 0, createdMs: tm.createdMs || 0, resumeId: tm.resumeId || '',
+        statusTitle: tm.statusTitle || '',
       });
     }
     const merged = {};
     await Promise.all([...byMachine.entries()].map(async ([mKey, group]) => {
-      const sig = group.items.map((x) => `${x.address}:${x.provider}:${x.cwd}:${x.fgPid}:${x.createdMs}:${x.resumeId}`).join('|');
+      const sig = group.items.map((x) => `${x.address}:${x.provider}:${x.cwd}:${x.fgPid}:${x.createdMs}:${x.resumeId}:${x.statusTitle}`).join('|');
       const map = await cache.getOrLoad(`ntitles:${mKey}|${sig}`, 15000, async () => {
         const out = await runPy(group.machine, await loadProbe('session_titles_probe'), [JSON.stringify(group.items)], 8000);
         const parsed = parseJsonSafe(out, {});

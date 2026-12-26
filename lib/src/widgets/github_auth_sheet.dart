@@ -42,6 +42,7 @@ class _GithubAuthSheetState extends State<_GithubAuthSheet> with WidgetsBindingO
   bool _loading = true, _polling = false, _needsSetup = false, _reconnecting = false;
   String? _error, _flowId, _verifier, _userCode;
   String _verificationUri = 'https://github.com/login/device';
+  String _verificationUriComplete = 'https://github.com/login/device';
   int _intervalSec = 5;
   Timer? _pollTimer;
 
@@ -71,6 +72,11 @@ class _GithubAuthSheetState extends State<_GithubAuthSheet> with WidgetsBindingO
         _verifier = '${res['verifier']}';
         _userCode = '${res['userCode']}';
         _verificationUri = '${res['verificationUri'] ?? 'https://github.com/login/device'}';
+        _verificationUriComplete = buildDeviceVerificationUri(
+          _verificationUri,
+          _userCode,
+          verificationUriComplete: res['verificationUriComplete'] is String ? res['verificationUriComplete'] as String : null,
+        );
         _intervalSec = (res['interval'] is num) ? (res['interval'] as num).toInt().clamp(1, 30) : 5;
       });
       _schedulePoll();
@@ -129,7 +135,7 @@ class _GithubAuthSheetState extends State<_GithubAuthSheet> with WidgetsBindingO
     final opened = await widget.client.openExternalUrl(url);
     if (!mounted) return;
     ScaffoldMessenger.of(context).showSnackBar(SnackBar(
-      content: Text(opened ? '코드 복사 완료! 브라우저에서 붙여넣고 승인하면 자동 연결됩니다.' : '코드 복사 완료 ($copyText) — $url 에서 승인하세요.'),
+      content: Text(opened ? 'GitHub 승인 페이지를 열었습니다. 코드가 자동 입력되며 승인하면 자동 연결됩니다.' : '코드 복사 완료 ($copyText) — $url 에서 승인하세요.'),
       duration: const Duration(seconds: 3),
     ));
   }
@@ -216,9 +222,9 @@ class _GithubAuthSheetState extends State<_GithubAuthSheet> with WidgetsBindingO
                     elevation: 0,
                     shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(11)),
                   ),
-                  onPressed: () => _copyAndOpen(_verificationUri, copyText: _userCode),
+                  onPressed: () => _copyAndOpen(_verificationUriComplete, copyText: _userCode),
                   icon: const Icon(Icons.open_in_new_rounded, size: 18),
-                  label: const Text('코드 복사하고 GitHub 승인', style: TextStyle(fontSize: 14.5, fontWeight: FontWeight.w700)),
+                  label: const Text('GitHub에서 바로 승인 (코드 자동 입력)', style: TextStyle(fontSize: 14, fontWeight: FontWeight.w700)),
                 ),
               ),
               const SizedBox(height: 10),

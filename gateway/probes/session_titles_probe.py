@@ -17,8 +17,13 @@ RESUME_RE = re.compile(
 
 
 def real(p):
+    s = str(p or "").strip()
+    if not s:
+        return ""
+    if len(s) >= 2 and s[0].isalpha() and s[1] == ":" and os.name != "nt":
+        return s.replace("\\", "/").rstrip("/").lower()
     try:
-        return os.path.normcase(os.path.realpath(p)) if p else ""
+        return os.path.normcase(os.path.realpath(s))
     except OSError:
         return ""
 
@@ -49,7 +54,7 @@ def parse_file_uri(uri):
     if not s.lower().startswith("file://"):
         return s
     p = urllib.parse.unquote(urllib.parse.urlparse(s).path or "")
-    if os.name == "nt" and len(p) >= 3 and p[0] == "/" and p[2] == ":":
+    if len(p) >= 3 and p[0] == "/" and p[1].isalpha() and p[2] == ":":
         p = p[1:]
     return p
 
@@ -249,6 +254,7 @@ def main():
         print("{}")
         return
     home = os.path.expanduser("~")
+    home_norm = real(home)
     provs = {str(it.get("provider") or "").lower() for it in items if isinstance(it, dict)}
     cwd_counts = {}
     for it in items:
@@ -268,26 +274,32 @@ def main():
         addr = str(it.get("address") or "").strip()
         prov = str(it.get("provider") or "").lower()
         cwd_norm = real(it.get("cwd") or "")
+        is_home = bool(cwd_norm and home_norm and cwd_norm == home_norm)
         rid = resume_id_from_item(it)
         fg_pid = int(it.get("fgPid") or 0)
-        allow_cwd = bool(cwd_norm) and cwd_counts.get((prov, cwd_norm), 0) == 1
+        status_title = clean_title(it.get("statusTitle"))
+        allow_cwd = bool(cwd_norm) and not is_home and cwd_counts.get((prov, cwd_norm), 0) == 1
         title = ""
         if prov == "agy":
             by_id, by_cwd, pid_map = agy
             cid = rid or pid_map.get(fg_pid, "")
-            if cid:
+            if rid:
+                title = by_id.get(rid, "") or status_title
+            elif status_title:
+                title = status_title
+            elif cid:
                 title = by_id.get(cid, "")
-            elif fg_pid <= 0 and allow_cwd:
+            elif allow_cwd:
                 title = by_cwd.get(cwd_norm, "")
         elif prov == "codex":
             by_id, by_cwd = cdx
-            title = by_id.get(rid, "") if rid else (by_cwd.get(cwd_norm, "") if allow_cwd else "")
+            title = by_id.get(rid, "") if rid else (status_title or (by_cwd.get(cwd_norm, "") if allow_cwd else ""))
         elif prov == "claude":
             by_id, by_cwd = cld
-            title = by_id.get(rid, "") if rid else (by_cwd.get(cwd_norm, "") if allow_cwd else "")
+            title = by_id.get(rid, "") if rid else (status_title or (by_cwd.get(cwd_norm, "") if allow_cwd else ""))
         elif prov == "omo":
             by_id, by_cwd = omo
-            title = by_id.get(rid, "") if rid else (by_cwd.get(cwd_norm, "") if allow_cwd else "")
+            title = by_id.get(rid, "") if rid else (status_title or (by_cwd.get(cwd_norm, "") if allow_cwd else ""))
         if addr and title:
             out[addr] = title
     print(json.dumps(out, ensure_ascii=False))

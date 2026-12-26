@@ -1,4 +1,6 @@
 import 'dart:async';
+import 'dart:io' show Platform;
+import 'dart:math';
 import 'package:flutter/material.dart';
 import 'api_client.dart';
 import 'gateway_rpc.dart';
@@ -9,7 +11,9 @@ import 'models.dart';
 import 'notifications.dart';
 import 'prefs_store.dart';
 import 'state_diff.dart';
+import 'theme_presets.dart';
 import 'ui_channels.dart';
+import 'viewport_layout.dart';
 
 const String kDefaultRelayUrl = String.fromEnvironment('GONOW_DEFAULT_RELAY_URL', defaultValue: 'http://127.0.0.1:4178');
 const String _kDefaultRelayName = kDefaultRelayUrl == 'http://127.0.0.1:4178' ? 'Local / Tailscale Gateway' : 'HTTPS Relay Hub';
@@ -27,17 +31,28 @@ class HerdrAppController extends ChangeNotifier {
   final AgentAlertTracker _alertTracker = AgentAlertTracker();
   final UiChannels channels = UiChannels();
   bool demoMode, connecting = false, sending = false, verbose = true, doriReplyExternal = true, alertsEnabled = true;
-  bool enterToSend = false, showComposerAuxBar = false;
+  bool enterToSend = false, showComposerAuxBar = false, terminalFitWidth = false;
   List<String> terminalAuxKeyIds = List<String>.from(kDefaultAuxKeyIds);
-  double terminalFontSize = 12.0, chatTextScale = 1.0;
+  double terminalFontSize = 12.0, chatTextScale = 1.0, terminalFitZoom = 1.0;
   AgentAlertEvent? latestAlert;
   bool gitAllBranches = true, gitShowRemotes = true, loadingCommit = false;
   String? connectionError, activeAddress, doriThreadKey;
+  int _consecutiveStateErrors = 0;
+
+  bool get hasAuthError {
+    final e = connectionError;
+    if (e == null || e.isEmpty) return false;
+    return e.contains('401') || e.contains('Unauthorized') || e.contains('403') || e.contains('user_not_allowed');
+  }
+  String mobileDeviceId = '', activeNavTab = 'chat', remoteControlNotice = '';
+  void Function({required String tab, String? address, ChatViewMode? viewMode, required String notice})? onRemoteNavigate;
+  final Set<String> _handledCmdIds = <String>{};
   String mainAgentIcon = kDefaultMainAgentIcon;
   AppIconSyncResult? lastAppIconSync;
   List<GatewayProfile> profiles = const [GatewayProfile(name: _kDefaultRelayName, baseUrl: kDefaultRelayUrl)];
   GatewayProfile activeProfile = const GatewayProfile(name: _kDefaultRelayName, baseUrl: kDefaultRelayUrl);
   ThemeMode themeMode = ThemeMode.system;
+  String themePreset = kDefaultThemePreset;
   InspectorTab inspectorTab = InspectorTab.overview;
   List<MachineInfo> machines = const [];
   List<TerminalSession> terminals = const [];
@@ -48,7 +63,7 @@ class HerdrAppController extends ChangeNotifier {
   bool multiTenant = false, hostConnected = true;
   int _lastDesktopSyncAt = 0, _localPrefTouchAt = 0, _iconSyncSeq = 0;
   DoriInfo? doriInfo;
-  final Map<String, ChatViewMode> _viewOverrides = {};
+  ChatViewMode globalViewMode = ChatViewMode.chat;
   final Map<String, String> _drafts = {};
   final Map<String, List<OptimisticTurnEntry>> _pendingSent = {};
   List<ChatTurn> turns = const [];
@@ -63,9 +78,10 @@ class HerdrAppController extends ChangeNotifier {
   Map<String, dynamic>? selectedCommitDetail;
   List<Map<String, dynamic>> diffFiles = const [], configFields = const [], slashCommands = const [];
   List<String> workspaceFiles = const [];
-  Timer? _pollTimer, _draftSaveTimer, _missingRecheckTimer;
+  Timer? _pollTimer, _draftSaveTimer, _missingRecheckTimer, _presenceTimer, _presenceHeartbeat;
   StreamSubscription<Map<String, dynamic>>? _sseSub;
-  bool _disposed = false, _stateBusy = false, _chatBusy = false, _pollingEnabled = false, _appActive = true;
+  bool _disposed = false, _stateBusy = false, _chatBusy = false, _pollingEnabled = false, _appActive = true, _localPrefsLoaded = false, _hasSavedMainAgentIcon = false;
+  Future<void> _saveQueue = Future<void>.value();
   int _chatReqSeq = 0, _sideReqSeq = 0, _stateReqSeq = 0, _missedActivePolls = 0;
   DateTime _lastSelectedAt = DateTime.fromMillisecondsSinceEpoch(0);
   String _lastStateSig = '', _lastChatSig = '', _lastSideSig = '';
@@ -80,41 +96,226 @@ class HerdrAppController extends ChangeNotifier {
   TerminalSession? get activeSession => locateSessionByAddress(activeAddress, doriInfo, terminals);
   String get currentDraft => _drafts[activeAddress ?? ''] ?? '';
 
-  ChatViewMode get activeViewMode => (activeSession == null || activeSession!.isDori || activeSession!.isSubAgent) ? ChatViewMode.chat : (_viewOverrides[activeSession!.address] ?? (activeSession!.isAgent ? ChatViewMode.chat : ChatViewMode.terminal));
-
-  Future<void> _save() => persistLocalState(profiles: profiles, activeProfile: activeProfile, demoMode: demoMode, themeMode: themeMode, verbose: verbose, mainAgentIcon: mainAgentIcon, drafts: _drafts, terminalFontSize: terminalFontSize, chatTextScale: chatTextScale, localPrefTouchAt: _localPrefTouchAt, enterToSend: enterToSend, showComposerAuxBar: showComposerAuxBar, terminalAuxKeyIds: terminalAuxKeyIds);
-
-  void setTerminalFontSize(double size) { final next = size.clamp(8.0, 26.0); if ((next - terminalFontSize).abs() < 0.05) return; terminalFontSize = next; _save(); channels.bump(channels.feed); }
-  void setChatTextScale(double scale) { final next = scale.clamp(0.8, 1.8); if ((next - chatTextScale).abs() < 0.01) return; chatTextScale = next; _save(); channels.bump(channels.feed); }
-  void setEnterToSend(bool enabled) { if (enterToSend == enabled) return; enterToSend = enabled; _save(); channels.bump(channels.composer); channels.bump(channels.chrome); _emit(); }
-  void setShowComposerAuxBar(bool enabled) { if (showComposerAuxBar == enabled) return; showComposerAuxBar = enabled; _save(); channels.bump(channels.composer); channels.bump(channels.chrome); _emit(); }
-  void setTerminalAuxKeyIds(List<String> ids) { terminalAuxKeyIds = normalizeAuxKeyIds(ids); _save(); channels.bump(channels.feed); channels.bump(channels.chrome); _emit(); }
-
-  Future<void> init({bool enablePolling = true}) async {
-    final saved = await loadSavedLocalState(demoMode);
-    if (saved != null) {
-      profiles = saved.profiles; activeProfile = saved.activeProfile; demoMode = saved.demoMode;
-      themeMode = saved.themeMode; verbose = saved.verbose; mainAgentIcon = saved.mainAgentIcon; terminalFontSize = saved.terminalFontSize; chatTextScale = saved.chatTextScale; _localPrefTouchAt = saved.localPrefTouchAt; enterToSend = saved.enterToSend; showComposerAuxBar = saved.showComposerAuxBar; terminalAuxKeyIds = List<String>.from(saved.terminalAuxKeyIds); _drafts..clear()..addAll(saved.drafts);
-      if (kDefaultRelayUrl.startsWith('https://') && activeProfile.token.isEmpty && !activeProfile.cleanBaseUrl.startsWith('https://')) activeProfile = const GatewayProfile(name: _kDefaultRelayName, baseUrl: kDefaultRelayUrl);
-    }
-    if (saved == null || !saved.hasSavedMainAgentIcon) unawaited(_appIconChannel.getCurrentIcon().then((nat) { if (nat != null && !_disposed && _iconSyncSeq == 0 && nat != mainAgentIcon) { mainAgentIcon = nat; channels.onMainAgentIcon(); _emit(); } }));
-    if (alertsEnabled && !demoMode) _alertChannel.requestPermission().ignore();
-    await refreshAll(); _pollingEnabled = enablePolling;
-    if (enablePolling && _appActive) _startLoops();
+  ChatViewMode get activeViewMode {
+    final s = activeSession;
+    if (s == null || s.isDori || s.isSubAgent) return ChatViewMode.chat;
+    if (!s.isAgent) return ChatViewMode.terminal;
+    return globalViewMode;
   }
 
-  void _startLoops() { _pollTimer?.cancel(); _pollTimer = Timer.periodic(const Duration(seconds: 3), (_) => refreshActiveChat()); _restartSse(); }
-  void setAppActive(bool active) { if (_appActive == active || _disposed) return; _appActive = active; if (!active) { _pollTimer?.cancel(); _pollTimer = null; _sseSub?.cancel(); _sseSub = null; } else if (_pollingEnabled) { _startLoops(); refreshAll(); } }
-  void _restartSse() { _sseSub?.cancel(); if (!demoMode && _appActive && _pollingEnabled) _sseSub = _transport.subscribeEvents(activeProfile).listen((evt) { if (evt['type'] == 'state') refreshStateOnly(); }); }
+  Future<void> _save({bool saveTokens = true}) {
+    final doTokens = saveTokens && _localPrefsLoaded;
+    final next = _saveQueue.then((_) => persistLocalState(
+      profiles: profiles,
+      activeProfile: activeProfile,
+      demoMode: demoMode,
+      themeMode: themeMode,
+      themePreset: themePreset,
+      verbose: verbose,
+      mainAgentIcon: mainAgentIcon,
+      drafts: _drafts,
+      mobileDeviceId: mobileDeviceId,
+      terminalFontSize: terminalFontSize,
+      chatTextScale: chatTextScale,
+      terminalFitWidth: terminalFitWidth,
+      terminalFitZoom: terminalFitZoom,
+      viewMode: globalViewMode == ChatViewMode.terminal ? 'terminal' : 'chat',
+      alertsEnabled: alertsEnabled,
+      localPrefTouchAt: _localPrefTouchAt,
+      enterToSend: enterToSend,
+      showComposerAuxBar: showComposerAuxBar,
+      terminalAuxKeyIds: terminalAuxKeyIds,
+      saveTokens: doTokens,
+    ));
+    _saveQueue = next.catchError((_) {});
+    return next;
+  }
+
+  Future<void> flushDisplayPrefs() => _save(saveTokens: false);
+  void setTerminalFontSize(double size, {bool persist = true}) { final next = size.clamp(8.0, 26.0); final changed = (next - terminalFontSize).abs() >= 0.05; if (changed) { terminalFontSize = next; channels.bump(channels.feed); channels.bump(channels.chrome); } if (persist) _save(saveTokens: false); }
+  void setChatTextScale(double scale, {bool persist = true}) { final next = scale.clamp(0.8, 1.8); final changed = (next - chatTextScale).abs() >= 0.01; if (changed) { chatTextScale = next; channels.bump(channels.feed); channels.bump(channels.chrome); } if (persist) _save(saveTokens: false); }
+  void setTerminalFitWidth(bool fit) { if (terminalFitWidth == fit) return; terminalFitWidth = fit; _save(saveTokens: false); channels.bump(channels.feed); channels.bump(channels.chrome); }
+  void setTerminalFitZoom(double scale, {bool persist = true}) { final next = scale.clamp(1.0, 3.5); final changed = (next - terminalFitZoom).abs() >= 0.02; if (changed) { terminalFitZoom = next; channels.bump(channels.feed); } if (persist) _save(saveTokens: false); }
+  void setEnterToSend(bool enabled) { if (enterToSend == enabled) return; enterToSend = enabled; _save(saveTokens: false); channels.bump(channels.composer); channels.bump(channels.chrome); _emit(); }
+  void setShowComposerAuxBar(bool enabled) { if (showComposerAuxBar == enabled) return; showComposerAuxBar = enabled; _save(saveTokens: false); channels.bump(channels.composer); channels.bump(channels.chrome); _emit(); }
+  void setTerminalAuxKeyIds(List<String> ids) { terminalAuxKeyIds = normalizeAuxKeyIds(ids); _save(saveTokens: false); channels.bump(channels.feed); channels.bump(channels.chrome); _emit(); }
+
+  Future<SavedLocalState?> loadSavedPrefs() async {
+    if (_localPrefsLoaded) return null;
+    final saved = await loadSavedLocalState(demoMode);
+    _localPrefsLoaded = true;
+    if (saved != null) {
+      _hasSavedMainAgentIcon = saved.hasSavedMainAgentIcon;
+      profiles = saved.profiles; activeProfile = saved.activeProfile; demoMode = saved.demoMode;
+      mobileDeviceId = saved.mobileDeviceId;
+      themeMode = saved.themeMode; themePreset = saved.themePreset; verbose = saved.verbose; mainAgentIcon = saved.mainAgentIcon; terminalFontSize = saved.terminalFontSize; chatTextScale = saved.chatTextScale; terminalFitWidth = saved.terminalFitWidth; terminalFitZoom = saved.terminalFitZoom; globalViewMode = saved.viewMode == 'terminal' ? ChatViewMode.terminal : ChatViewMode.chat; alertsEnabled = saved.alertsEnabled; _localPrefTouchAt = saved.localPrefTouchAt; enterToSend = saved.enterToSend; showComposerAuxBar = saved.showComposerAuxBar; terminalAuxKeyIds = List<String>.from(saved.terminalAuxKeyIds); _drafts..clear()..addAll(saved.drafts);
+      if (kDefaultRelayUrl.startsWith('https://') && activeProfile.token.isEmpty && !activeProfile.cleanBaseUrl.startsWith('https://')) activeProfile = const GatewayProfile(name: _kDefaultRelayName, baseUrl: kDefaultRelayUrl);
+      channels.onTheme();
+      channels.bumpAll();
+      _emit();
+    }
+    if (mobileDeviceId.isEmpty) {
+      final r = Random.secure();
+      mobileDeviceId = 'mob_${List.generate(12, (_) => r.nextInt(16).toRadixString(16)).join()}';
+    }
+    return saved;
+  }
+
+  Future<void> init({bool enablePolling = true}) async {
+    await loadSavedPrefs();
+    if (!_hasSavedMainAgentIcon) unawaited(_appIconChannel.getCurrentIcon().then((nat) { if (nat != null && !_disposed && _iconSyncSeq == 0 && nat != mainAgentIcon) { mainAgentIcon = nat; channels.onMainAgentIcon(); _emit(); } }));
+    if (alertsEnabled && !demoMode) _alertChannel.requestPermission().ignore();
+    if (!demoMode) unawaited(_transport.refreshMediaTicket(activeProfile));
+    await refreshAll(); _pollingEnabled = enablePolling;
+    if (enablePolling && _appActive) _startLoops();
+    if (!demoMode) schedulePresenceReport();
+  }
+
+  void _startLoops() {
+    _pollTimer?.cancel();
+    _pollTimer = Timer.periodic(const Duration(seconds: 3), (_) => refreshActiveChat());
+    _presenceHeartbeat?.cancel();
+    _presenceHeartbeat = Timer.periodic(const Duration(seconds: 12), (_) {
+      if (!demoMode && _appActive) {
+        unawaited(_transport.refreshMediaTicket(activeProfile));
+        unawaited(reportDevicePresence());
+      }
+    });
+    _restartSse();
+  }
+  void setAppActive(bool active) { if (_appActive == active || _disposed) return; _appActive = active; if (!active) { _pollTimer?.cancel(); _pollTimer = null; _presenceHeartbeat?.cancel(); _presenceHeartbeat = null; _sseSub?.cancel(); _sseSub = null; } else if (_pollingEnabled) { _startLoops(); refreshAll(); schedulePresenceReport(); } }
+  void _restartSse() {
+    _sseSub?.cancel();
+    if (!demoMode && _appActive && _pollingEnabled) {
+      _sseSub = _transport.subscribeEvents(activeProfile, deviceId: mobileDeviceId).listen((evt) {
+        final type = '${evt['type'] ?? ''}';
+        if (type == 'state') { refreshStateOnly(); }
+        else if (type == 'device_control' && evt['command'] is Map) {
+          unawaited(handleRemoteControlCommand(Map<String, dynamic>.from(evt['command'] as Map)));
+        }
+      });
+    }
+  }
+
+  ViewportSpec? viewportSpec;
+
+  void updateViewportSpec(ViewportSpec spec) {
+    final prev = viewportSpec;
+    if (prev != null && prev.sameBucketAs(spec)) return;
+    final tierChanged = prev == null || prev.tier != spec.tier;
+    viewportSpec = spec;
+    if (tierChanged) schedulePresenceReport();
+  }
+
+  void setActiveNavTab(String tab) {
+    if (activeNavTab == tab) return;
+    activeNavTab = tab;
+    schedulePresenceReport();
+  }
+
+  void requestScrollToBottom() => channels.bump(channels.scrollBottom);
+
+  void schedulePresenceReport() {
+    if (_disposed || demoMode || !_pollingEnabled || mobileDeviceId.isEmpty) return;
+    _presenceTimer?.cancel();
+    _presenceTimer = Timer(const Duration(milliseconds: 250), () { if (!_disposed) unawaited(reportDevicePresence()); });
+  }
+
+  String _platformName() {
+    try { return Platform.operatingSystem; } catch (_) { return 'mobile'; }
+  }
+
+  Future<void> reportDevicePresence() async {
+    if (_disposed || demoMode || mobileDeviceId.isEmpty) return;
+    try {
+      final res = await _transport.postJson(activeProfile, '/api/device/presence', {
+        'deviceId': mobileDeviceId,
+        'deviceName': 'gonow ${_platformName()}',
+        'platform': _platformName(),
+        'activeTab': activeNavTab,
+        'activeAddress': activeAddress ?? '',
+        'activeTitle': activeSession?.effectiveName ?? '',
+        'viewMode': activeViewMode == ChatViewMode.terminal ? 'terminal' : 'chat',
+        if (viewportSpec != null) 'viewport': viewportSpec!.toJson(),
+        'appVersion': '0.2.14',
+      });
+      final cmds = res['commands'];
+      if (cmds is List) {
+        for (final item in cmds) {
+          if (item is Map) await handleRemoteControlCommand(Map<String, dynamic>.from(item));
+        }
+      }
+    } catch (_) {}
+  }
+
+  Future<void> handleRemoteControlCommand(Map<String, dynamic> cmd) async {
+    if (_disposed) return;
+    final cmdId = '${cmd['cmdId'] ?? ''}'.trim();
+    if (cmdId.isNotEmpty) {
+      if (_handledCmdIds.contains(cmdId)) return;
+      _handledCmdIds.add(cmdId);
+      if (_handledCmdIds.length > 64) _handledCmdIds.remove(_handledCmdIds.first);
+    }
+    final action = '${cmd['action'] ?? 'focus_session'}'.trim();
+    final addr = '${cmd['address'] ?? ''}'.trim();
+    final tab = '${cmd['tab'] ?? ''}'.trim();
+    final vmRaw = '${cmd['viewMode'] ?? ''}'.trim();
+    final byAgent = '${cmd['byAgent'] ?? '에이전트'}'.trim();
+    final reqMode = vmRaw == 'terminal' ? ChatViewMode.terminal : (vmRaw == 'chat' ? ChatViewMode.chat : null);
+    var nextTab = activeNavTab;
+    var ok = true;
+    String? errMsg;
+    try {
+      if (action == 'focus_session' && addr.isNotEmpty) {
+        if (locateSessionByAddress(addr, doriInfo, terminals) == null) await refreshStateOnly(forceSync: true);
+        await selectSession(addr, forceMode: reqMode);
+        nextTab = addr.startsWith('dori://') ? 'dori' : 'chat';
+        activeNavTab = nextTab;
+        final label = activeSession?.effectiveName ?? addr;
+        remoteControlNotice = '$byAgent가 "$label" 세션으로 이동했습니다';
+        onRemoteNavigate?.call(tab: nextTab, address: addr, viewMode: reqMode, notice: remoteControlNotice);
+      } else if (action == 'switch_tab' && tab.isNotEmpty) {
+        nextTab = tab;
+        activeNavTab = tab;
+        if (tab == 'dori' && doriInfo?.address != null) await selectSession(doriInfo!.address, forceMode: ChatViewMode.chat);
+        remoteControlNotice = '$byAgent가 "$tab" 화면으로 전환했습니다';
+        onRemoteNavigate?.call(tab: tab, address: activeAddress, viewMode: reqMode, notice: remoteControlNotice);
+      } else if (action == 'set_view_mode' && reqMode != null) {
+        setViewMode(reqMode);
+        remoteControlNotice = '$byAgent가 ${reqMode == ChatViewMode.terminal ? '터미널' : '채팅'} 보기로 전환했습니다';
+        onRemoteNavigate?.call(tab: activeNavTab, address: activeAddress, viewMode: reqMode, notice: remoteControlNotice);
+      } else {
+        ok = false;
+        errMsg = 'unsupported command';
+      }
+      channels.bump(channels.chrome);
+      _emit();
+    } catch (e) {
+      ok = false;
+      errMsg = '$e';
+    }
+    if (!demoMode && cmdId.isNotEmpty) {
+      unawaited(_transport.postJson(activeProfile, '/api/device/control/ack', {
+        'deviceId': mobileDeviceId,
+        'cmdId': cmdId,
+        'ok': ok,
+        'activeTab': activeNavTab,
+        'activeAddress': activeAddress ?? '',
+        'activeTitle': activeSession?.effectiveName ?? '',
+        'viewMode': activeViewMode == ChatViewMode.terminal ? 'terminal' : 'chat',
+        'error': ?errMsg,
+      }).catchError((_) => <String, dynamic>{}));
+    }
+  }
 
   Future<bool> connectGateway(GatewayProfile profile, {bool useDemo = false}) async {
     connecting = true; connectionError = null; _emit();
     try {
       if (!useDemo) { final authErr = await verifyGatewayAccess(_liveTransport, profile); if (authErr != null) { connectionError = authErr; return false; } }
-      demoMode = useDemo; activeProfile = profile;
+      demoMode = useDemo; activeProfile = profile; _localPrefsLoaded = true;
       final idx = profiles.indexWhere((p) => p.cleanBaseUrl == profile.cleanBaseUrl);
       profiles = idx >= 0 ? ([...profiles]..[idx] = profile) : [profile, ...profiles];
-      await _save(); _restartSse(); await refreshAll(); return true;
+      await _save(saveTokens: true); if (!useDemo) unawaited(_transport.refreshMediaTicket(profile)); _restartSse(); await refreshAll(); schedulePresenceReport(); return true;
     } catch (err) { connectionError = '$err'; return false; }
     finally { connecting = false; channels.bumpAll(); _emit(); }
   }
@@ -128,9 +329,13 @@ class HerdrAppController extends ChangeNotifier {
     if (syn.syncedAt <= _lastDesktopSyncAt || syn.syncedAt <= _localPrefTouchAt) return;
     _lastDesktopSyncAt = syn.syncedAt;
     if (syn.verbose != null && syn.verbose != verbose) { verbose = syn.verbose!; channels.onViewMode(); }
+    if (syn.viewMode == 'chat' || syn.viewMode == 'terminal') {
+      final syncedVm = syn.viewMode == 'terminal' ? ChatViewMode.terminal : ChatViewMode.chat;
+      if (syncedVm != globalViewMode) { globalViewMode = syncedVm; channels.onViewMode(); }
+    }
     final ni = syn.mainAgentIcon.isNotEmpty ? normalizeMainAgentIconId(syn.mainAgentIcon) : mainAgentIcon;
     if (ni != mainAgentIcon) { mainAgentIcon = ni; channels.onMainAgentIcon(); }
-    sidebarState = syn.sidebarState; _save().ignore();
+    sidebarState = syn.sidebarState; _save(saveTokens: false).ignore();
   }
 
   void _resetSessionFeed(String? addr) {
@@ -184,10 +389,20 @@ class HerdrAppController extends ChangeNotifier {
       if (activeAddress != prevAddr) { switchedTo = activeAddress; _resetSessionFeed(activeAddress); }
       _applySyncedDesktop(snap.syncedSettings);
       if (alertsEnabled && !demoMode) {
-        for (final ev in _alertTracker.inspect(terminals)) { latestAlert = ev; _alertChannel.notify(ev).ignore(); channels.bump(channels.chrome); }
+        for (final ev in _alertTracker.inspect(terminals)) { _alertChannel.notify(ev).ignore(); }
       }
+      _consecutiveStateErrors = 0;
       connectionError = null;
-    } catch (err) { connectionError = '$err'; } finally { _stateBusy = false; }
+    } catch (err) {
+      final msg = '$err';
+      final isAuthErr = msg.contains('401') || msg.contains('Unauthorized') || msg.contains('403') || msg.contains('user_not_allowed');
+      _consecutiveStateErrors += 1;
+      if (isAuthErr || _consecutiveStateErrors >= 2 || machines.isEmpty) {
+        connectionError = msg;
+      } else {
+        Timer(const Duration(seconds: 2), () { if (!_disposed) unawaited(refreshStateOnly()); });
+      }
+    } finally { _stateBusy = false; }
     final sig = '${meshStateSignature(machines, terminals, doriInfo, activeAddress, connectionError)}|${syncSources.join(",")}|$_lastDesktopSyncAt';
     if (switchedTo != null) { _lastStateSig = sig; channels.bumpAll(); _emit(); }
     else if (sig != _lastStateSig) { _lastStateSig = sig; channels.onState(); _emit(); }
@@ -253,13 +468,27 @@ class HerdrAppController extends ChangeNotifier {
     final changed = activeAddress != address;
     activeAddress = address; _lastSelectedAt = DateTime.now(); _missedActivePolls = 0;
     selectedCommitSha = ''; selectedCommitDetail = null;
-    if (forceMode != null) _viewOverrides[address] = forceMode;
+    if (forceMode != null && !address.startsWith('dori://')) {
+      globalViewMode = forceMode;
+      _save(saveTokens: false).ignore();
+    }
     if (changed || turnsAddress != address) { _resetSessionFeed(address); }
     else { _missingRecheckTimer?.cancel(); _missingRecheckTimer = null; }
     channels.bumpAll(); _emit();
+    schedulePresenceReport();
     await Future.wait([refreshActiveChat(force: true), refreshSidePanels()]);
   }
-  void setViewMode(ChatViewMode mode) { if (activeAddress != null) { _viewOverrides[activeAddress!] = mode; channels.onViewMode(); } }
+  void setViewMode(ChatViewMode mode) {
+    if (globalViewMode == mode) return;
+    _localPrefTouchAt = DateTime.now().millisecondsSinceEpoch;
+    globalViewMode = mode;
+    _save(saveTokens: false).ignore();
+    if (!demoMode) {
+      _transport.postJson(activeProfile, '/api/prefs', {'viewMode': mode == ChatViewMode.terminal ? 'terminal' : 'chat'}).ignore();
+    }
+    channels.onViewMode();
+    schedulePresenceReport();
+  }
   void setInspectorTab(InspectorTab tab) { if (inspectorTab != tab) { inspectorTab = tab; channels.bump(channels.inspector); } }
   Future<void> stepRootAgent(int delta) async { final list = navigableRootAgents; if (list.isEmpty) return; final curIdx = list.indexWhere((t) => t.address == activeAddress); await selectSession(list[curIdx < 0 ? 0 : (curIdx + delta + list.length) % list.length].address); }
   void updateDraft(String text) { if (activeAddress == null) return; _drafts[activeAddress!] = text; _draftSaveTimer?.cancel(); _draftSaveTimer = Timer(const Duration(milliseconds: 400), () { if (!_disposed) _save(); }); channels.bump(channels.composer); }
@@ -356,13 +585,41 @@ class HerdrAppController extends ChangeNotifier {
     }
     return res;
   }
-  void setThemeMode(ThemeMode mode) { _localPrefTouchAt = DateTime.now().millisecondsSinceEpoch; themeMode = mode; _save(); channels.onTheme(); _emit(); }
-  void toggleVerbose() { _localPrefTouchAt = DateTime.now().millisecondsSinceEpoch; verbose = !verbose; _save(); _transport.postJson(activeProfile, '/api/prefs', {'verbose': verbose}).ignore(); channels.onViewMode(); }
+  void setThemeMode(ThemeMode mode) {
+    _localPrefTouchAt = DateTime.now().millisecondsSinceEpoch;
+    themeMode = mode;
+    if (mode == ThemeMode.system) {
+      themePreset = kDefaultThemePreset;
+    } else {
+      final cur = findThemePreset(themePreset);
+      if (cur != null && ((mode == ThemeMode.dark && cur.brightness != Brightness.dark) || (mode == ThemeMode.light && cur.brightness != Brightness.light))) {
+        themePreset = kDefaultThemePreset;
+      }
+    }
+    _save(saveTokens: false);
+    channels.onTheme();
+    _emit();
+  }
+
+  void setThemePreset(String presetId) {
+    _localPrefTouchAt = DateTime.now().millisecondsSinceEpoch;
+    final norm = normalizeThemePresetId(presetId);
+    themePreset = norm;
+    final found = findThemePreset(norm);
+    if (found != null) {
+      themeMode = found.brightness == Brightness.dark ? ThemeMode.dark : ThemeMode.light;
+    }
+    _save(saveTokens: false);
+    channels.onTheme();
+    _emit();
+  }
+  void toggleVerbose() { _localPrefTouchAt = DateTime.now().millisecondsSinceEpoch; verbose = !verbose; _save(saveTokens: false); _transport.postJson(activeProfile, '/api/prefs', {'verbose': verbose}).ignore(); channels.onViewMode(); }
   void dismissAlert() { if (latestAlert != null) { latestAlert = null; channels.bump(channels.chrome); } }
-  Future<void> toggleAlerts() async { alertsEnabled = !alertsEnabled; if (alertsEnabled) await _alertChannel.requestPermission(); channels.bump(channels.chrome); _emit(); }
+  Future<void> toggleAlerts() async { alertsEnabled = !alertsEnabled; _save(saveTokens: false); if (alertsEnabled) await _alertChannel.requestPermission(); channels.bump(channels.chrome); _emit(); }
   Future<AppIconSyncResult> setMainAgentIcon(String presetId) async {
     _localPrefTouchAt = DateTime.now().millisecondsSinceEpoch; final seq = ++_iconSyncSeq, target = normalizeMainAgentIconId(presetId);
-    mainAgentIcon = target; channels.onMainAgentIcon(); _emit(); await _save(); _transport.postJson(activeProfile, '/api/prefs', {'mainAgentIcon': target}).ignore();
+    _hasSavedMainAgentIcon = true;
+    mainAgentIcon = target; channels.onMainAgentIcon(); _emit(); await _save(saveTokens: false); _transport.postJson(activeProfile, '/api/prefs', {'mainAgentIcon': target}).ignore();
     final res = await _appIconChannel.applyPreset(target);
     if (!_disposed && seq == _iconSyncSeq) { lastAppIconSync = res; channels.onMainAgentIcon(); _emit(); }
     return res;
@@ -371,5 +628,5 @@ class HerdrAppController extends ChangeNotifier {
   void setDoriThreadIsolation(String? threadKey, {bool? replyExternal}) { doriThreadKey = threadKey; doriSourceFilter = threadKey == null ? 'direct' : 'thread'; if (replyExternal != null) doriReplyExternal = replyExternal; channels.onDoriThread(); }
 
   @override
-  void dispose() { _disposed = true; _pollTimer?.cancel(); _draftSaveTimer?.cancel(); _missingRecheckTimer?.cancel(); _sseSub?.cancel(); _liveTransport.close(); channels.dispose(); super.dispose(); }
+  void dispose() { _disposed = true; _pollTimer?.cancel(); _draftSaveTimer?.cancel(); _missingRecheckTimer?.cancel(); _presenceTimer?.cancel(); _presenceHeartbeat?.cancel(); _sseSub?.cancel(); _liveTransport.close(); channels.dispose(); super.dispose(); }
 }

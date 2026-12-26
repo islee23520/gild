@@ -4,15 +4,17 @@ import '../app_controller.dart';
 import '../composer_tokens.dart';
 import '../input_keys.dart';
 import '../theme.dart';
+import '../viewport_layout.dart';
 import '../voice_call_controller.dart';
 import 'composer_banners.dart';
 import 'launch_sheet.dart';
 import 'voice_call_overlay.dart';
 
 class ComposerBar extends StatefulWidget {
-  const ComposerBar({super.key, required this.controller, this.voiceCall});
+  const ComposerBar({super.key, required this.controller, this.voiceCall, this.viewport});
   final HerdrAppController controller;
   final MobileVoiceCallController? voiceCall;
+  final ViewportSpec? viewport;
 
   @override
   State<ComposerBar> createState() => _ComposerBarState();
@@ -20,6 +22,7 @@ class ComposerBar extends StatefulWidget {
 
 class _ComposerBarState extends State<ComposerBar> {
   late final TextEditingController _textCtrl;
+  final FocusNode _inputFocusNode = FocusNode();
   String? _lastSyncedAddr;
   bool _showSlash = false;
   bool _showFiles = false;
@@ -53,11 +56,16 @@ class _ComposerBarState extends State<ComposerBar> {
     _onChanged(nextText);
   }
 
+  void _onInputFocusChanged() {
+    if (_inputFocusNode.hasFocus) widget.controller.requestScrollToBottom();
+  }
+
   @override
   void initState() {
     super.initState();
     _textCtrl = TextEditingController(text: widget.controller.currentDraft);
     _textCtrl.addListener(_trackComposing);
+    _inputFocusNode.addListener(_onInputFocusChanged);
     _lastSyncedAddr = widget.controller.activeAddress;
     widget.controller.channels.composer.addListener(_syncFromController);
   }
@@ -79,6 +87,8 @@ class _ComposerBarState extends State<ComposerBar> {
   @override
   void dispose() {
     widget.controller.channels.composer.removeListener(_syncFromController);
+    _inputFocusNode.removeListener(_onInputFocusChanged);
+    _inputFocusNode.dispose();
     _textCtrl.removeListener(_trackComposing);
     _textCtrl.dispose();
     super.dispose();
@@ -157,8 +167,90 @@ class _ComposerBarState extends State<ComposerBar> {
         .take(8)
         .toList();
 
+    final vp = widget.viewport ?? ViewportSpec.of(context);
+    final isCover = vp.singleRowComposer;
+    final coverTyping = isCover && vp.keyboardVisible;
+
+    final inputFocus = Focus(
+      onKeyEvent: (_, event) {
+        if (event is! KeyDownEvent) return KeyEventResult.ignored;
+        if (_isComposingNow || _composingCommittedThisFrame) return KeyEventResult.ignored;
+        final hw = HardwareKeyboard.instance;
+        final isCtrl = hw.isControlPressed, isMeta = hw.isMetaPressed, isShift = hw.isShiftPressed;
+        if (event.logicalKey == LogicalKeyboardKey.enter || event.logicalKey == LogicalKeyboardKey.numpadEnter) {
+          if (shouldSubmitComposerEnter(enterToSend: c.enterToSend, isShift: isShift, isCtrl: isCtrl, isMeta: isMeta, isComposing: _isComposingNow)) {
+            _submit();
+            return KeyEventResult.handled;
+          }
+          if (c.enterToSend && isShift && !isCtrl && !isMeta) {
+            _insertNewlineAtCursor();
+            return KeyEventResult.handled;
+          }
+          return KeyEventResult.ignored;
+        }
+        if ((isCtrl || isMeta) && isShift && event.logicalKey == LogicalKeyboardKey.keyR) {
+          showLaunchSessionSheet(context, c, initialTab: 'resume');
+          return KeyEventResult.handled;
+        }
+        if (isShift && !isCtrl && !isMeta && event.logicalKey == LogicalKeyboardKey.tab && _textCtrl.text.trim().isEmpty && session != null && !session.isDori) {
+          c.sendKeys(const ['shift-tab']);
+          return KeyEventResult.handled;
+        }
+        if (event.logicalKey == LogicalKeyboardKey.escape && _textCtrl.text.trim().isEmpty && session != null && !session.isDori && session.status == 'working') {
+          c.sendKeys(const ['esc']);
+          return KeyEventResult.handled;
+        }
+        return KeyEventResult.ignored;
+      },
+      child: TextField(
+        key: const Key('chat-composer-input'),
+        controller: _textCtrl,
+        focusNode: _inputFocusNode,
+        minLines: 1,
+        maxLines: vp.composerMaxLines,
+        keyboardType: TextInputType.multiline,
+        textInputAction: c.enterToSend ? TextInputAction.send : TextInputAction.newline,
+        onSubmitted: c.enterToSend
+            ? (_) {
+                if (_isComposingNow || _composingCommittedThisFrame) return;
+                _submit();
+              }
+            : null,
+        onChanged: _onChanged,
+        style: TextStyle(color: p.fg, fontSize: vp.compactComposer ? 13.5 : 14.5, height: 1.35),
+        decoration: InputDecoration(
+          hintText: session == null
+              ? '메시지 또는 /명령 입력'
+              : (isCover
+                  ? '${session.name}에게 메시지 입력'
+                  : (c.enterToSend ? '${session.name}에게 입력 (Enter 전송)' : '${session.name}에게 입력 (Enter 줄바꿈 · ↑ 버튼 전송)')),
+          hintStyle: TextStyle(color: p.dim, fontSize: vp.compactComposer ? 12.5 : 13.5),
+          isDense: true,
+          border: InputBorder.none,
+          contentPadding: EdgeInsets.symmetric(horizontal: 2, vertical: isCover ? 4 : (vp.compactComposer ? 2 : 4)),
+        ),
+      ),
+    );
+
+    final sendButton = Material(
+      color: c.sending ? p.hover : p.fg,
+      shape: const CircleBorder(),
+      child: InkWell(
+        key: const Key('chat-send-button'),
+        customBorder: const CircleBorder(),
+        onTap: c.sending ? null : _submit,
+        child: SizedBox(
+          width: vp.compactComposer ? 30 : 34,
+          height: vp.compactComposer ? 30 : 34,
+          child: c.sending
+              ? Padding(padding: const EdgeInsets.all(8), child: CircularProgressIndicator(strokeWidth: 2, color: p.bg))
+              : Icon(Icons.arrow_upward_rounded, size: vp.compactComposer ? 16 : 18, color: p.bg),
+        ),
+      ),
+    );
+
     return Container(
-      padding: const EdgeInsets.fromLTRB(10, 6, 10, 8),
+      padding: isCover ? const EdgeInsets.fromLTRB(6, 3, 6, 4) : const EdgeInsets.fromLTRB(10, 6, 10, 8),
       decoration: BoxDecoration(
         color: p.chrome,
         border: Border(top: BorderSide(color: p.border)),
@@ -166,11 +258,11 @@ class _ComposerBarState extends State<ComposerBar> {
       child: Column(
         mainAxisSize: MainAxisSize.min,
         children: [
-          ComposerRoutingBanner(controller: c, session: session, lockedThread: lockedThread),
+          if (!coverTyping) ComposerRoutingBanner(controller: c, session: session, lockedThread: lockedThread),
           if (_showSlash && filteredSlash.isNotEmpty)
             Container(
-              constraints: const BoxConstraints(maxHeight: 170),
-              margin: const EdgeInsets.only(bottom: 6),
+              constraints: BoxConstraints(maxHeight: isCover ? 84 : 170),
+              margin: const EdgeInsets.only(bottom: 4),
               decoration: BoxDecoration(color: p.raised, borderRadius: BorderRadius.circular(10), border: Border.all(color: p.border)),
               child: ListView.builder(
                 shrinkWrap: true,
@@ -189,8 +281,8 @@ class _ComposerBarState extends State<ComposerBar> {
             ),
           if (_showFiles && filteredFiles.isNotEmpty)
             Container(
-              constraints: const BoxConstraints(maxHeight: 170),
-              margin: const EdgeInsets.only(bottom: 6),
+              constraints: BoxConstraints(maxHeight: isCover ? 84 : 170),
+              margin: const EdgeInsets.only(bottom: 4),
               decoration: BoxDecoration(color: p.raised, borderRadius: BorderRadius.circular(10), border: Border.all(color: p.border)),
               child: ListView.builder(
                 shrinkWrap: true,
@@ -206,7 +298,7 @@ class _ComposerBarState extends State<ComposerBar> {
                 },
               ),
             ),
-          if (c.showComposerAuxBar && session != null && !session.isDori)
+          if (!coverTyping && c.showComposerAuxBar && session != null && !session.isDori)
             Padding(
               padding: const EdgeInsets.only(bottom: 6),
               child: SizedBox(
@@ -234,119 +326,86 @@ class _ComposerBarState extends State<ComposerBar> {
                 ),
               ),
             ),
-          Container(
-            padding: const EdgeInsets.fromLTRB(12, 8, 8, 6),
-            decoration: BoxDecoration(
-              color: p.raised,
-              borderRadius: BorderRadius.circular(16),
-              border: Border.all(color: p.border),
-            ),
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Focus(
-                  onKeyEvent: (_, event) {
-                    if (event is! KeyDownEvent) return KeyEventResult.ignored;
-                    if (_isComposingNow || _composingCommittedThisFrame) return KeyEventResult.ignored;
-                    final hw = HardwareKeyboard.instance;
-                    final isCtrl = hw.isControlPressed, isMeta = hw.isMetaPressed, isShift = hw.isShiftPressed;
-                    if (event.logicalKey == LogicalKeyboardKey.enter || event.logicalKey == LogicalKeyboardKey.numpadEnter) {
-                      if (shouldSubmitComposerEnter(enterToSend: c.enterToSend, isShift: isShift, isCtrl: isCtrl, isMeta: isMeta, isComposing: _isComposingNow)) {
-                        _submit();
-                        return KeyEventResult.handled;
-                      }
-                      if (c.enterToSend && isShift && !isCtrl && !isMeta) {
-                        _insertNewlineAtCursor();
-                        return KeyEventResult.handled;
-                      }
-                      return KeyEventResult.ignored;
-                    }
-                    if ((isCtrl || isMeta) && isShift && event.logicalKey == LogicalKeyboardKey.keyR) {
-                      showLaunchSessionSheet(context, c, initialTab: 'resume');
-                      return KeyEventResult.handled;
-                    }
-                    if (isShift && !isCtrl && !isMeta && event.logicalKey == LogicalKeyboardKey.tab && _textCtrl.text.trim().isEmpty && session != null && !session.isDori) {
-                      c.sendKeys(const ['shift-tab']);
-                      return KeyEventResult.handled;
-                    }
-                    if (event.logicalKey == LogicalKeyboardKey.escape && _textCtrl.text.trim().isEmpty && session != null && !session.isDori && session.status == 'working') {
-                      c.sendKeys(const ['esc']);
-                      return KeyEventResult.handled;
-                    }
-                    return KeyEventResult.ignored;
-                  },
-                  child: TextField(
-                    key: const Key('chat-composer-input'),
-                    controller: _textCtrl,
-                    minLines: 1,
-                    maxLines: 6,
-                    keyboardType: TextInputType.multiline,
-                    textInputAction: c.enterToSend ? TextInputAction.send : TextInputAction.newline,
-                    onSubmitted: c.enterToSend
-                        ? (_) {
-                            if (_isComposingNow || _composingCommittedThisFrame) return;
-                            _submit();
-                          }
-                        : null,
-                    onChanged: _onChanged,
-                    style: TextStyle(color: p.fg, fontSize: 14.5, height: 1.4),
-                    decoration: InputDecoration(
-                      hintText: session == null
-                          ? '메시지 또는 /명령 입력'
-                          : (c.enterToSend ? '${session.name}에게 입력 (Enter 전송)' : '${session.name}에게 입력 (Enter 줄바꿈 · ↑ 버튼 전송)'),
-                      hintStyle: TextStyle(color: p.dim, fontSize: 13.5),
-                      isDense: true,
-                      border: InputBorder.none,
-                      contentPadding: const EdgeInsets.symmetric(horizontal: 2, vertical: 4),
-                    ),
-                  ),
-                ),
-                const SizedBox(height: 6),
-                Row(
-                  children: [
+          if (isCover)
+            Container(
+              key: const Key('cover-single-row-composer'),
+              padding: const EdgeInsets.fromLTRB(8, 3, 4, 3),
+              decoration: BoxDecoration(
+                color: p.raised,
+                borderRadius: BorderRadius.circular(20),
+                border: Border.all(color: p.border),
+              ),
+              child: Row(
+                crossAxisAlignment: CrossAxisAlignment.end,
+                children: [
+                  if (!coverTyping) ...[
                     InkWell(
                       onTap: () => setState(() { _showFiles = !_showFiles; _showSlash = false; }),
                       borderRadius: BorderRadius.circular(8),
                       child: Padding(
-                        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 5),
-                        child: Text('@ 파일', style: TextStyle(color: _showFiles ? p.fg : p.muted, fontSize: 12, fontWeight: FontWeight.w500)),
+                        padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 6),
+                        child: Text('@', style: TextStyle(color: _showFiles ? p.fg : p.muted, fontSize: 13, fontWeight: FontWeight.w700)),
                       ),
                     ),
-                    const SizedBox(width: 4),
                     InkWell(
                       onTap: () => setState(() { _showSlash = !_showSlash; _showFiles = false; }),
                       borderRadius: BorderRadius.circular(8),
                       child: Padding(
-                        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 5),
-                        child: Text('/ 명령', style: TextStyle(color: _showSlash ? p.fg : p.muted, fontSize: 12, fontWeight: FontWeight.w500)),
+                        padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 6),
+                        child: Text('/', style: TextStyle(color: _showSlash ? p.fg : p.muted, fontSize: 13, fontWeight: FontWeight.w700)),
                       ),
                     ),
-                    if (widget.voiceCall != null) ...[
-                      const SizedBox(width: 4),
-                      VoiceCallToggleChip(voiceCall: widget.voiceCall!),
-                    ],
-                    const Spacer(),
-                    Material(
-                      color: c.sending ? p.hover : p.fg,
-                      shape: const CircleBorder(),
-                      child: InkWell(
-                        key: const Key('chat-send-button'),
-                        customBorder: const CircleBorder(),
-                        onTap: c.sending ? null : _submit,
-                        child: SizedBox(
-                          width: 34,
-                          height: 34,
-                          child: c.sending
-                              ? Padding(padding: const EdgeInsets.all(9), child: CircularProgressIndicator(strokeWidth: 2, color: p.bg))
-                              : Icon(Icons.arrow_upward_rounded, size: 18, color: p.bg),
+                    const SizedBox(width: 2),
+                  ],
+                  Expanded(child: inputFocus),
+                  const SizedBox(width: 6),
+                  sendButton,
+                ],
+              ),
+            )
+          else
+            Container(
+              padding: const EdgeInsets.fromLTRB(12, 8, 8, 6),
+              decoration: BoxDecoration(
+                color: p.raised,
+                borderRadius: BorderRadius.circular(16),
+                border: Border.all(color: p.border),
+              ),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  inputFocus,
+                  SizedBox(height: vp.compactComposer ? 3 : 6),
+                  Row(
+                    children: [
+                      InkWell(
+                        onTap: () => setState(() { _showFiles = !_showFiles; _showSlash = false; }),
+                        borderRadius: BorderRadius.circular(8),
+                        child: Padding(
+                          padding: EdgeInsets.symmetric(horizontal: 8, vertical: vp.compactComposer ? 3 : 5),
+                          child: Text('@ 파일', style: TextStyle(color: _showFiles ? p.fg : p.muted, fontSize: 12, fontWeight: FontWeight.w500)),
                         ),
                       ),
-                    ),
-                  ],
-                ),
-              ],
+                      const SizedBox(width: 4),
+                      InkWell(
+                        onTap: () => setState(() { _showSlash = !_showSlash; _showFiles = false; }),
+                        borderRadius: BorderRadius.circular(8),
+                        child: Padding(
+                          padding: EdgeInsets.symmetric(horizontal: 8, vertical: vp.compactComposer ? 3 : 5),
+                          child: Text('/ 명령', style: TextStyle(color: _showSlash ? p.fg : p.muted, fontSize: 12, fontWeight: FontWeight.w500)),
+                        ),
+                      ),
+                      if (widget.voiceCall != null) ...[
+                        const SizedBox(width: 4),
+                        VoiceCallToggleChip(voiceCall: widget.voiceCall!),
+                      ],
+                      const Spacer(),
+                      sendButton,
+                    ],
+                  ),
+                ],
+              ),
             ),
-          ),
         ],
       ),
     );

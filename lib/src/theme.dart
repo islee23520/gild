@@ -1,4 +1,6 @@
 import 'package:flutter/material.dart';
+import 'theme_presets.dart';
+export 'theme_presets.dart';
 
 @immutable
 class HerdrPalette extends ThemeExtension<HerdrPalette> {
@@ -146,12 +148,15 @@ class HerdrPalette extends ThemeExtension<HerdrPalette> {
   }
 }
 
-ThemeData buildHerdrTheme(Brightness brightness) {
-  final p = brightness == Brightness.dark ? HerdrPalette.dark : HerdrPalette.light;
+ThemeData buildHerdrTheme(Brightness brightness, {String presetId = kDefaultThemePreset}) {
+  final preset = findThemePreset(presetId);
+  final effectiveBrightness = preset?.brightness ?? brightness;
+  final p = preset?.palette ?? (effectiveBrightness == Brightness.dark ? HerdrPalette.dark : HerdrPalette.light);
+  final onAccent = ThemeData.estimateBrightnessForColor(p.accent) == Brightness.dark ? Colors.white : Colors.black;
   final scheme = ColorScheme(
-    brightness: brightness,
+    brightness: effectiveBrightness,
     primary: p.accent,
-    onPrimary: Colors.white,
+    onPrimary: onAccent,
     secondary: p.purple,
     onSecondary: Colors.white,
     error: p.red,
@@ -161,7 +166,7 @@ ThemeData buildHerdrTheme(Brightness brightness) {
   );
   return ThemeData(
     useMaterial3: true,
-    brightness: brightness,
+    brightness: effectiveBrightness,
     colorScheme: scheme,
     scaffoldBackgroundColor: p.bg,
     dividerColor: p.border,

@@ -37,13 +37,13 @@ double computeTerminalCanvasWidth(double viewportWidth, int cols, double fontSiz
 
 /// Computes exact mobile PTY columns and rows for Reflow mode using measured monospace cell metrics.
 ({int cols, int rows}) computeMobileGridSize(double viewportW, double viewportH, double cellW, double cellH) {
-  final safeW = math.max(120.0, viewportW - 16.0);
-  final safeH = math.max(120.0, viewportH - 12.0);
+  final safeW = math.max(100.0, viewportW - 18.0);
+  final safeH = math.max(80.0, viewportH - 12.0);
   final cw = cellW > 1.0 ? cellW : 7.5;
   final ch = cellH > 1.0 ? cellH : 16.0;
   return (
-    cols: (safeW / cw).floor().clamp(40, 140),
-    rows: (safeH / ch).floor().clamp(14, 90),
+    cols: (safeW / cw).floor().clamp(24, 200),
+    rows: (safeH / ch).floor().clamp(8, 100),
   );
 }
 

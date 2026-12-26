@@ -196,7 +196,9 @@ class _RightInspectorDrawerState extends State<RightInspectorDrawer> {
     final name = '${a['name'] ?? ''}', path = '${a['path'] ?? ''}', kind = '${a['kind'] ?? 'file'}';
     final isImg = kind == 'image' || RegExp(r'\.(png|jpe?g|gif|webp|bmp|svg)$', caseSensitive: false).hasMatch(path);
     final ts = formatArtifactTimestamp(artifactTimestampMs(a));
-    final machine = a['machine'] as String?;
+    final machine = (a['machine'] as String?)?.trim().isNotEmpty == true
+        ? (a['machine'] as String).trim()
+        : controller.activeSession?.machine;
     return Container(
       margin: const EdgeInsets.only(bottom: 6),
       decoration: BoxDecoration(color: p.raised, borderRadius: BorderRadius.circular(10), border: Border.all(color: p.border)),
