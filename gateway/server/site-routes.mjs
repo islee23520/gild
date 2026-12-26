@@ -96,9 +96,7 @@ export async function handleSiteRequest(req, res, pathname, { dataDir = '', base
 
   const rawUrlPath = new URL(req.url || '/', 'http://127.0.0.1').pathname;
   const usedBase = Boolean(basePath && (rawUrlPath === basePath || rawUrlPath.startsWith(`${basePath}/`)));
-  const relPath = usedBase
-    ? (pathname.slice(basePath.length) || '/')
-    : pathname;
+  const relPath = pathname || '/';
 
   if (relPath === '/install.sh' || relPath === '/install.ps1') {
     const file = path.join(INSTALLERS_DIR, relPath.slice(1));
