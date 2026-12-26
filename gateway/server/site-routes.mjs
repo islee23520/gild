@@ -48,6 +48,23 @@ const HOST_BUNDLE_FILES = [
 ];
 
 let cachedHostBundle = null;
+const assetHashCache = new Map();
+
+async function getAssetHash(relFile) {
+  const fullPath = path.resolve(SITE_DIR, relFile);
+  if (!fullPath.startsWith(SITE_DIR + path.sep)) return '0';
+  try {
+    const st = await fs.stat(fullPath);
+    const cached = assetHashCache.get(relFile);
+    if (cached && cached.mtimeMs === st.mtimeMs && cached.size === st.size) return cached.hash;
+    const buf = await fs.readFile(fullPath);
+    const hash = crypto.createHash('sha256').update(buf).digest('hex').slice(0, 8);
+    assetHashCache.set(relFile, { mtimeMs: st.mtimeMs, size: st.size, hash });
+    return hash;
+  } catch {
+    return '0';
+  }
+}
 
 export const resolvePublicBaseUrl = (req, configuredBase = '') => {
   const envBase = String(configuredBase || process.env.HERDR_PUBLIC_URL || '').trim().replace(/\/+$/, '');
@@ -94,9 +111,19 @@ async function buildHostBundleTgz() {
 export async function handleSiteRequest(req, res, pathname, { dataDir = '', basePath = '' } = {}) {
   if (req.method !== 'GET' && req.method !== 'HEAD') return false;
 
-  const rawUrlPath = new URL(req.url || '/', 'http://127.0.0.1').pathname;
+  const parsedUrl = new URL(req.url || '/', 'http://127.0.0.1');
+  const rawUrlPath = parsedUrl.pathname;
   const usedBase = Boolean(basePath && (rawUrlPath === basePath || rawUrlPath.startsWith(`${basePath}/`)));
   const relPath = pathname || '/';
+
+  if (usedBase && rawUrlPath === basePath) {
+    res.writeHead(302, {
+      location: `${basePath}/${parsedUrl.search || ''}`,
+      'cache-control': 'no-cache',
+    });
+    res.end();
+    return true;
+  }
 
   if (relPath === '/install.sh' || relPath === '/install.ps1') {
     const file = path.join(INSTALLERS_DIR, relPath.slice(1));
@@ -163,12 +190,28 @@ export async function handleSiteRequest(req, res, pathname, { dataDir = '', base
   const fullPath = path.resolve(SITE_DIR, staticTarget);
   if (!fullPath.startsWith(SITE_DIR + path.sep)) return false;
   try {
-    const buf = await fs.readFile(fullPath);
+    let buf = await fs.readFile(fullPath);
     const ext = path.extname(fullPath).toLowerCase();
+    let cacheControl = 'no-cache, must-revalidate';
+    if (staticTarget === 'index.html') {
+      const [cssHash, jsHash] = await Promise.all([getAssetHash('style.css'), getAssetHash('app.js')]);
+      const html = buf
+        .toString('utf8')
+        .replace('href="style.css"', `href="style.css?v=${cssHash}"`)
+        .replace('src="app.js"', `src="app.js?v=${jsHash}"`);
+      buf = Buffer.from(html, 'utf8');
+      cacheControl = 'no-cache, no-store, must-revalidate';
+    } else if (ext === '.css' || ext === '.js') {
+      cacheControl = parsedUrl.searchParams.get('v')
+        ? 'public, max-age=31536000, immutable'
+        : 'no-cache, must-revalidate';
+    } else if (ext === '.png' || ext === '.svg' || ext === '.ico') {
+      cacheControl = 'public, max-age=86400';
+    }
     res.writeHead(200, {
       'content-type': MIME_BY_EXT[ext] || 'application/octet-stream',
       'content-length': String(buf.length),
-      'cache-control': ext === '.png' ? 'public, max-age=86400' : 'no-cache',
+      'cache-control': cacheControl,
     });
     res.end(req.method === 'HEAD' ? '' : buf);
     return true;

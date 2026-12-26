@@ -8,6 +8,7 @@ import { computeSafetyCode, decryptEnvelope, encryptEnvelope, generateE2eeKeyPai
 import { createGithubAuth } from '../server/github-auth.mjs';
 import { startServer } from '../server/index.mjs';
 import { createSaasGuard } from '../server/saas-guard.mjs';
+import { handleSiteRequest } from '../server/site-routes.mjs';
 import { createSaasStore, isSqliteAvailable } from '../server/saas-store.mjs';
 
 const mkFetchMock = (loginRef) => async (url) => {
@@ -323,4 +324,37 @@ test('SaasGuard enforces auth/API rate limits and per-user host/PTY quotas', () 
   assert.equal(g.checkHostQuota('alice', 2, true).ok, true);
   assert.equal(g.checkPtyQuota('alice', 0).ok, true);
   assert.equal(g.checkPtyQuota('alice', 1).ok, false);
+});
+
+test('site-routes injects content-hash cache busting for CSS/JS and redirects bare basePath', async () => {
+  const capture = async (url, pathname, opts = {}) => {
+    let status = 0;
+    let headers = {};
+    let body = '';
+    const res = {
+      writeHead(code, hdrs) { status = code; headers = hdrs || {}; },
+      end(chunk) { body = Buffer.isBuffer(chunk) ? chunk.toString('utf8') : String(chunk || ''); },
+    };
+    const handled = await handleSiteRequest({ method: 'GET', url, headers: {} }, res, pathname, opts);
+    return { handled, status, headers, body };
+  };
+
+  const home = await capture('/', '/');
+  assert.equal(home.handled, true);
+  assert.equal(home.status, 200);
+  assert.match(home.headers['cache-control'] || '', /no-store/);
+  const cssMatch = home.body.match(/href="style\.css\?v=([0-9a-f]{8})"/);
+  const jsMatch = home.body.match(/src="app\.js\?v=([0-9a-f]{8})"/);
+  assert.ok(cssMatch, 'index.html should inject 8-hex hash on style.css');
+  assert.ok(jsMatch, 'index.html should inject 8-hex hash on app.js');
+
+  const cssRes = await capture(`/style.css?v=${cssMatch[1]}`, '/style.css');
+  assert.equal(cssRes.status, 200);
+  assert.match(cssRes.headers['cache-control'] || '', /immutable/);
+  assert.ok(cssRes.body.includes('.preview-stage'));
+
+  const redir = await capture('/gonow-relay', '/', { basePath: '/gonow-relay' });
+  assert.equal(redir.handled, true);
+  assert.equal(redir.status, 302);
+  assert.equal(redir.headers.location, '/gonow-relay/');
 });
