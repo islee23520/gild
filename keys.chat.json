@@ -1,0 +1,31 @@
+{
+  "layout:chat": {
+    "ctrl-shift-\\": "chat-layout.toggle-thread",
+    "ctrl-shift-|": "chat-layout.toggle-thread",
+    "ctrl-|": "chat-layout.toggle-thread",
+    "ctrl-shift-bar": "chat-layout.toggle-thread",
+    "ctrl-bar": "chat-layout.toggle-thread",
+    "ctrl-shift-backslash": "chat-layout.toggle-thread",
+    "alt-shift-up": "chat-layout.agent-prev",
+    "alt-shift-down": "chat-layout.agent-next",
+    "ctrl-shift-pageup": "chat-layout.space-prev",
+    "ctrl-shift-pagedown": "chat-layout.space-next",
+    "alt-[": "chat-layout.tab-prev",
+    "alt-]": "chat-layout.tab-next",
+    "alt-1": "chat-layout.tab-1",
+    "alt-2": "chat-layout.tab-2",
+    "alt-3": "chat-layout.tab-3",
+    "alt-4": "chat-layout.tab-4",
+    "alt-5": "chat-layout.tab-5",
+    "alt-6": "chat-layout.tab-6",
+    "alt-7": "chat-layout.tab-7",
+    "alt-8": "chat-layout.tab-8",
+    "alt-9": "chat-layout.tab-9",
+    "ctrl-shift-tab": "chat-layout.tab-prev",
+    "ctrl-tab": "chat-layout.tab-next",
+    "ctrl-shift-i": "chat-layout.focus-input",
+    "alt-v": "chat-layout.voice-toggle",
+    "alt-shift-v": "chat-layout.voice-call",
+    "alt-m": "chat-layout.move-to"
+  }
+}
