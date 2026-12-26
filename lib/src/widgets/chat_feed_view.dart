@@ -40,22 +40,42 @@ class _ChatFeedViewState extends State<ChatFeedView> {
     super.initState();
     _lastAddress = widget.controller.activeAddress;
     _lastTurnCount = widget.controller.turns.length;
+    _lastContentSig = _computeContentSig();
     _scroll.addListener(_onScroll);
     widget.controller.channels.feed.addListener(_onDataChanged);
     widget.controller.channels.scrollBottom.addListener(_onScrollBottomRequested);
     if (_lastTurnCount > 0) {
-      WidgetsBinding.instance.addPostFrameCallback((_) => _jumpBottom(animate: false));
+      WidgetsBinding.instance.addPostFrameCallback((_) => _settleToBottom(passes: 3));
     }
   }
 
   void _onScrollBottomRequested() {
     if (!mounted) return;
+    final instant = widget.controller.scrollBottomInstant;
+    widget.controller.scrollBottomInstant = false;
     if (!_stickToBottom) setState(() => _stickToBottom = true);
+    if (instant) {
+      WidgetsBinding.instance.addPostFrameCallback((_) => _settleToBottom(passes: 3));
+      return;
+    }
     WidgetsBinding.instance.addPostFrameCallback((_) => _jumpBottom(animate: true));
     _kbScrollTimer?.cancel();
     _kbScrollTimer = Timer(const Duration(milliseconds: 240), () {
-      if (mounted && _stickToBottom) _jumpBottom(animate: true);
+      if (mounted && _stickToBottom) _settleToBottom(passes: 2);
     });
+  }
+
+  void _settleToBottom({int passes = 2}) {
+    if (!mounted || !_stickToBottom || _userDragging) return;
+    _jumpBottom(animate: false);
+    if (passes > 1) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (!mounted || !_stickToBottom || _userDragging || !_scroll.hasClients) return;
+        if (_scroll.position.maxScrollExtent > _scroll.offset + 2.0) {
+          _settleToBottom(passes: passes - 1);
+        }
+      });
+    }
   }
 
   void _onScroll() {
@@ -86,7 +106,9 @@ class _ChatFeedViewState extends State<ChatFeedView> {
   void _onDataChanged() {
     if (!mounted) return;
     final addr = widget.controller.activeAddress;
+    var switched = false;
     if (addr != _lastAddress) {
+      switched = true;
       _lastAddress = addr;
       _expandedWork.clear();
       _stickToBottom = true;
@@ -96,11 +118,17 @@ class _ChatFeedViewState extends State<ChatFeedView> {
     final count = widget.controller.turns.length;
     final sig = _computeContentSig();
     if (count != _lastTurnCount || sig != _lastContentSig) {
-      final countChanged = count != _lastTurnCount;
+      final wasEmptyOrSwitched = switched || _lastTurnCount <= 0;
       _lastTurnCount = count;
       _lastContentSig = sig;
-      if (_stickToBottom) {
-        WidgetsBinding.instance.addPostFrameCallback((_) => _jumpBottom(animate: countChanged));
+      if (_stickToBottom && count > 0) {
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          if (wasEmptyOrSwitched) {
+            _settleToBottom(passes: 3);
+          } else {
+            _jumpBottom(animate: false);
+          }
+        });
       }
     }
   }

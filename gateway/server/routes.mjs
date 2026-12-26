@@ -1,6 +1,6 @@
 import fs from 'node:fs/promises';
 import path from 'node:path';
-import { handleArtifactReview, handleSessionClose, handleSidebarArchive } from './artifact-review.mjs';
+import { handleArtifactReview, handleSessionClose, handleSessionPin, handleSidebarArchive } from './artifact-review.mjs';
 import { buildCorsHeaders, extractBearer, handleAuthAndSetupRoutes, readBodyJson, sendJson } from './auth-routes.mjs';
 import { createDeviceControlHub } from './device-control.mjs';
 import { createHostTrustStore, createLocalSecretManager, createTicketStore } from './security-tickets.mjs';
@@ -265,6 +265,7 @@ export const createRouter = ({ bridge, dataDir, authToken = '', githubAuth = nul
       if (p === '/api/artifact' && req.method === 'GET') { const out = await bridge.readArtifact(String(url.searchParams.get('path') || ''), url.searchParams.get('machine') || null); return sendJson(res, out.ok ? 200 : 404, out); }
       if (p === '/api/artifact/review' && req.method === 'POST') { const r = await handleArtifactReview({ body: await readBodyJson(req), bridge }); return sendJson(res, r.status, r.payload); }
       if (p === '/api/sidebar/archive' && req.method === 'POST') { const r = await handleSidebarArchive({ body: await readBodyJson(req), bridge, loadPrefs, savePrefs }); return sendJson(res, r.status, r.payload); }
+      if (p === '/api/session/pin' && req.method === 'POST') { const r = await handleSessionPin({ body: await readBodyJson(req), bridge, loadPrefs, savePrefs }); return sendJson(res, r.status, r.payload); }
       if (p === '/api/session/close' && req.method === 'POST') { const r = await handleSessionClose({ body: await readBodyJson(req), bridge }); return sendJson(res, r.status, r.payload); }
 
       if (p === '/api/machines/status' && req.method === 'GET') {

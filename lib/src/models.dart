@@ -80,12 +80,12 @@ class TerminalSession {
   String get effectiveName => displayName.trim().isNotEmpty ? displayName.trim() : name;
   String get effectiveTitle => sessionTitle.trim().isNotEmpty ? sessionTitle.trim() : title.trim();
 
-  TerminalSession copyWith({String? sessionTitle, String? status, List<TerminalSession>? children}) => TerminalSession(
+  TerminalSession copyWith({String? sessionTitle, String? status, bool? isPinned, List<TerminalSession>? children}) => TerminalSession(
         address: address, machine: machine, name: name, workspace: workspace, tabLabel: tabLabel,
         displayName: displayName, role: role, sessionTitle: sessionTitle ?? this.sessionTitle,
         isCustomTitle: isCustomTitle, title: title, cwd: cwd, provider: provider, status: status ?? this.status,
         parent: parent, isAgent: isAgent, isSubAgent: isSubAgent, isDori: isDori,
-        isDoriInternal: isDoriInternal, isPinned: isPinned, children: children ?? this.children,
+        isDoriInternal: isDoriInternal, isPinned: isPinned ?? this.isPinned, children: children ?? this.children,
       );
 
   String get monogram {

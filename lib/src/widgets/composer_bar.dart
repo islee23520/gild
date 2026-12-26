@@ -119,11 +119,13 @@ class _ComposerBarState extends State<ComposerBar> {
     if (targetAddr == null || targetAddr.isEmpty || targetAddr != widget.controller.activeAddress) return;
     _textCtrl.clear();
     widget.controller.updateDraft('');
+    widget.controller.requestScrollToBottom(instant: true);
     await widget.controller.sendMessage(txt, targetAddr);
   }
 
   void _onChanged(String val) {
     widget.controller.updateDraft(val);
+    if (val.isNotEmpty) widget.controller.requestScrollToBottom();
     final off = _textCtrl.selection.baseOffset;
     final hasSlash = matchComposerToken(val, '/', off) != null;
     final hasAt = !hasSlash && matchComposerToken(val, '@', off) != null;

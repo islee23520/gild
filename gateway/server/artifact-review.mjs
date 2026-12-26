@@ -77,6 +77,63 @@ export const handleArtifactReview = async ({ body, bridge }) => {
   return { status: out.code === 0 ? 200 : 502, payload: { ok: out.code === 0, via: 'chat', text, stdout: out.stdout, stderr: out.stderr } };
 };
 
+export const applySessionPinAction = (prevPins = [], body = {}) => {
+  const addr = String(body?.address || '').trim();
+  if (!addr || addr.startsWith('dori://') || addr.startsWith('room://')) return Array.isArray(prevPins) ? [...prevPins] : [];
+  const bare = addr.includes('/') ? addr.slice(addr.indexOf('/') + 1) : addr;
+  const ws = String(body?.workspace || '').trim().toLowerCase();
+  const mach = body?.machine ? String(body.machine).trim() : (addr.includes('/') ? addr.slice(0, addr.indexOf('/')) : null);
+  const list = Array.isArray(prevPins) ? prevPins.filter((p) => p && p.id) : [];
+  const matches = (p) => {
+    if (p.kind === 'item') return p.id === addr || (bare && p.id === bare);
+    if (p.kind === 'space' && ws) return String(p.spaceName || p.label || '').toLowerCase() === ws && (!p.machine || !mach || p.machine === mach);
+    return false;
+  };
+  const alreadyPinned = list.some(matches);
+  const wantPinned = typeof body?.pinned === 'boolean' ? body.pinned : !alreadyPinned;
+  const cleaned = list.filter((p) => !matches(p));
+  if (!wantPinned) return cleaned.slice(0, 30);
+  const key = `item:${addr}`;
+  const entry = {
+    key,
+    kind: 'item',
+    id: addr,
+    label: String(body?.label || body?.workspace || addr).trim().slice(0, 64),
+    machine: mach || null,
+    spaceName: String(body?.workspace || '').trim().slice(0, 64),
+  };
+  return [entry, ...cleaned].slice(0, 30);
+};
+
+export const handleSessionPin = async ({ body, bridge, loadPrefs, savePrefs }) => {
+  const addr = String(body?.address || '').trim();
+  if (!addr || addr.startsWith('dori://') || addr.startsWith('room://')) {
+    return { status: 400, payload: { error: 'valid session address required' } };
+  }
+  const cur = await loadPrefs();
+  const machines = await bridge.listMachines();
+  const snaps = bridge.collectDesktopSnapshots ? await bridge.collectDesktopSnapshots(machines).catch(() => []) : [];
+  const mergedBase = Array.isArray(cur.pins) ? [...cur.pins] : [];
+  const curPinsMt = Number(cur.pinsUpdatedAt || 0);
+  if (mergedBase.length === 0 && curPinsMt === 0) {
+    const seen = new Set();
+    for (const snap of snaps) {
+      for (const pin of Array.isArray(snap?.pins) ? snap.pins : []) {
+        const key = pin?.key || (pin?.kind && pin?.id ? `${pin.kind}:${pin.id}` : '');
+        if (!key || seen.has(key)) continue;
+        seen.add(key);
+        mergedBase.push(pin);
+      }
+    }
+  }
+  const nextPins = applySessionPinAction(mergedBase, body);
+  const now = Date.now();
+  await savePrefs({ pins: nextPins, pinsUpdatedAt: now });
+  if (bridge.pushPrefsToDesktop) bridge.pushPrefsToDesktop(machines, { pins: nextPins }).catch(() => {});
+  const isPinned = nextPins.some((p) => p.kind === 'item' && p.id === addr);
+  return { status: 200, payload: { ok: true, address: addr, isPinned, pins: nextPins } };
+};
+
 export const handleSidebarArchive = async ({ body, bridge, loadPrefs, savePrefs }) => {
   const cur = await loadPrefs();
   const nextSidebar = applySidebarArchiveAction(cur.sidebarState, body);

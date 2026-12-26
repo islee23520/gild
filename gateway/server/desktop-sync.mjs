@@ -148,6 +148,7 @@ export const mergeDesktopSnapshots = (snapshots, localPrefs = {}) => {
   let bestPrefsMt = Number(localPrefs.updatedAt || 0);
   let bestThemeMt = Number(localPrefs.updatedAt || 0);
   let bestSidebarMt = Number(localPrefs.sidebarUpdatedAt || localPrefs.updatedAt || 0);
+  let bestPinsMt = Number(localPrefs.pinsUpdatedAt || 0);
   let bestDefMt = 0;
   const pinMap = new Map();
   for (const p of out.pins) if (p?.key) pinMap.set(p.key, p);
@@ -171,12 +172,15 @@ export const mergeDesktopSnapshots = (snapshots, localPrefs = {}) => {
       bestDefMt = dMt;
       out.defaultAgent = snap.defaultAgent;
     }
-    for (const pin of (Array.isArray(snap.pins) ? snap.pins : [])) {
-      const id = String(pin?.id || '').trim();
-      const kind = pin?.kind === 'space' ? 'space' : (pin?.kind === 'item' ? 'item' : '');
-      const key = pin?.key || (kind && id ? `${kind}:${id}` : '');
-      if (!key || id.startsWith('dori://') || id.startsWith('room://')) continue;
-      if (!pinMap.has(key)) pinMap.set(key, { key, kind, id, label: String(pin.label || id), machine: pin.machine || null, spaceName: String(pin.spaceName || '') });
+    const pinMt = Number(snap.pinsMtime || 0);
+    if (bestPinsMt === 0 || pinMt > bestPinsMt) {
+      for (const pin of (Array.isArray(snap.pins) ? snap.pins : [])) {
+        const id = String(pin?.id || '').trim();
+        const kind = pin?.kind === 'space' ? 'space' : (pin?.kind === 'item' ? 'item' : '');
+        const key = pin?.key || (kind && id ? `${kind}:${id}` : '');
+        if (!key || id.startsWith('dori://') || id.startsWith('room://')) continue;
+        if (!pinMap.has(key)) pinMap.set(key, { key, kind, id, label: String(pin.label || id), machine: pin.machine || null, spaceName: String(pin.spaceName || '') });
+      }
     }
     const byAddr = snap.personas?.byAddress && typeof snap.personas.byAddress === 'object' ? snap.personas.byAddress : {};
     for (const [addr, entry] of Object.entries(byAddr)) {

@@ -21,6 +21,19 @@ const String _kDefaultRelayName = kDefaultRelayUrl == 'http://127.0.0.1:4178' ? 
 enum ChatViewMode { chat, terminal }
 enum InspectorTab { overview, dag, git, config, diff, todos, subagents, artifacts }
 
+class _CachedFeedSnapshot {
+  const _CachedFeedSnapshot({
+    required this.turns,
+    required this.rawScreen,
+    this.pendingPrompt,
+    this.inspector,
+  });
+  final List<ChatTurn> turns;
+  final String rawScreen;
+  final PendingPrompt? pendingPrompt;
+  final NativeInspectorState? inspector;
+}
+
 class HerdrAppController extends ChangeNotifier {
   HerdrAppController({HerdrTransport? liveTransport, HerdrTransport? demoTransport, AppIconChannel? appIconChannel, AgentAlertChannel? alertChannel, bool initialDemoMode = true})
       : _liveTransport = liveTransport ?? HttpHerdrTransport(), _demoTransport = demoTransport ?? DemoHerdrTransport(), _appIconChannel = appIconChannel ?? const AppIconChannel(), _alertChannel = alertChannel ?? const AgentAlertChannel(), demoMode = initialDemoMode;
@@ -66,6 +79,20 @@ class HerdrAppController extends ChangeNotifier {
   ChatViewMode globalViewMode = ChatViewMode.chat;
   final Map<String, String> _drafts = {};
   final Map<String, List<OptimisticTurnEntry>> _pendingSent = {};
+  final Map<String, _CachedFeedSnapshot> _feedCache = {};
+  List<String> renderedSessionOrder = const [];
+  bool scrollBottomInstant = false;
+
+  void recordRenderedSessionOrder(List<String> addresses) {
+    if (addresses.length == renderedSessionOrder.length) {
+      var same = true;
+      for (var i = 0; i < addresses.length; i++) {
+        if (addresses[i] != renderedSessionOrder[i]) { same = false; break; }
+      }
+      if (same) return;
+    }
+    renderedSessionOrder = List<String>.unmodifiable(addresses);
+  }
   List<ChatTurn> turns = const [];
   String? turnsAddress;
   bool chatLoading = false;
@@ -248,7 +275,10 @@ class HerdrAppController extends ChangeNotifier {
     schedulePresenceReport();
   }
 
-  void requestScrollToBottom() => channels.bump(channels.scrollBottom);
+  void requestScrollToBottom({bool instant = false}) {
+    scrollBottomInstant = instant;
+    channels.bump(channels.scrollBottom);
+  }
 
   void schedulePresenceReport() {
     if (_disposed || demoMode || !_pollingEnabled || mobileDeviceId.isEmpty) return;
@@ -272,7 +302,7 @@ class HerdrAppController extends ChangeNotifier {
         'activeTitle': activeSession?.effectiveName ?? '',
         'viewMode': activeViewMode == ChatViewMode.terminal ? 'terminal' : 'chat',
         if (viewportSpec != null) 'viewport': viewportSpec!.toJson(),
-        'appVersion': '0.2.16',
+        'appVersion': '0.2.17',
       });
       final cmds = res['commands'];
       if (cmds is List) {
@@ -373,11 +403,34 @@ class HerdrAppController extends ChangeNotifier {
     sidebarState = syn.sidebarState; _save(saveTokens: false).ignore();
   }
 
+  void _cacheCurrentFeed() {
+    final prev = turnsAddress;
+    if (prev == null || prev.isEmpty || turns.isEmpty) return;
+    _feedCache[prev] = _CachedFeedSnapshot(
+      turns: turns,
+      rawScreen: rawScreen,
+      pendingPrompt: pendingPrompt,
+      inspector: inspector,
+    );
+    if (_feedCache.length > 24) _feedCache.remove(_feedCache.keys.first);
+  }
+
   void _resetSessionFeed(String? addr) {
+    _cacheCurrentFeed();
     _missingRecheckTimer?.cancel(); _missingRecheckTimer = null;
     _chatReqSeq += 1; _sideReqSeq += 1; _chatBusy = false;
-    turnsAddress = addr; chatLoading = addr != null && addr.isNotEmpty;
-    turns = const []; rawScreen = ''; pendingPrompt = null; inspector = null;
+    turnsAddress = addr;
+    final cached = (addr != null && addr.isNotEmpty) ? _feedCache[addr] : null;
+    if (cached != null) {
+      chatLoading = false;
+      turns = cached.turns;
+      rawScreen = cached.rawScreen;
+      pendingPrompt = cached.pendingPrompt;
+      inspector = cached.inspector;
+    } else {
+      chatLoading = addr != null && addr.isNotEmpty;
+      turns = const []; rawScreen = ''; pendingPrompt = null; inspector = null;
+    }
     selectedCommitSha = ''; selectedCommitDetail = null;
     gitState = const GitRepoState(); dagState = const DagWorkspaceState();
     diffFiles = const []; configFields = const []; slashCommands = const []; workspaceFiles = const [];
@@ -500,8 +553,14 @@ class HerdrAppController extends ChangeNotifier {
       final threadsChanged = snap.doriThreads.length != doriThreads.length;
       _lastChatSig = sig;
       turns = mergedTurns; rawScreen = snap.rawScreen; pendingPrompt = snap.pendingPrompt; doriThreads = snap.doriThreads; inspector = snap.inspector;
+      if (mergedTurns.isNotEmpty) {
+        _feedCache[addr] = _CachedFeedSnapshot(turns: mergedTurns, rawScreen: snap.rawScreen, pendingPrompt: snap.pendingPrompt, inspector: snap.inspector);
+        if (_feedCache.length > 24) _feedCache.remove(_feedCache.keys.first);
+      }
       if (metaUpdated) channels.onState();
-      channels.onChat(threadsChanged: threadsChanged); _emit();
+      channels.onChat(threadsChanged: threadsChanged);
+      if (wasLoading && mergedTurns.isNotEmpty) requestScrollToBottom(instant: true);
+      _emit();
     } catch (_) { if (!_disposed && reqSeq == _chatReqSeq && chatLoading) { chatLoading = false; channels.onChat(); _emit(); } }
     finally { if (reqSeq == _chatReqSeq) _chatBusy = false; }
   }
@@ -541,7 +600,9 @@ class HerdrAppController extends ChangeNotifier {
     }
     if (changed || turnsAddress != address) { _resetSessionFeed(address); }
     else { _missingRecheckTimer?.cancel(); _missingRecheckTimer = null; }
-    channels.bumpAll(); _emit();
+    channels.bumpAll();
+    requestScrollToBottom(instant: true);
+    _emit();
     schedulePresenceReport();
     await Future.wait([refreshActiveChat(force: true), refreshSidePanels()]);
   }
@@ -609,6 +670,37 @@ class HerdrAppController extends ChangeNotifier {
     if (synced != null && !_disposed) { sidebarState = synced; channels.onState(); _emit(); }
   }
   Future<void> setSidebarViewMode(String mode) => _syncSidebar(DesktopSidebarState(viewMode: mode == 'machines' ? 'machines' : 'projects', archived: sidebarState.archived), {'action': 'setViewMode', 'viewMode': mode == 'machines' ? 'machines' : 'projects'});
+  Future<bool> togglePinSession(TerminalSession s, {bool? pinned}) async {
+    if (s.isDori || s.address.isEmpty) return false;
+    final wantPinned = pinned ?? !s.isPinned;
+    terminals = [
+      for (final t in terminals)
+        if (t.address == s.address)
+          t.copyWith(isPinned: wantPinned)
+        else if (t.children.any((c) => c.address == s.address))
+          t.copyWith(children: [for (final c in t.children) c.address == s.address ? c.copyWith(isPinned: wantPinned) : c])
+        else
+          t,
+    ];
+    renderedSessionOrder = const [];
+    channels.onState();
+    _emit();
+    if (demoMode) return true;
+    try {
+      await _transport.postJson(activeProfile, '/api/session/pin', {
+        'address': s.address,
+        'pinned': wantPinned,
+        'label': s.workspace.isNotEmpty ? s.workspace : s.effectiveName,
+        'machine': s.machine,
+        'workspace': s.workspace,
+      });
+      unawaited(refreshStateOnly(forceSync: true));
+      return true;
+    } catch (_) {
+      unawaited(refreshStateOnly(forceSync: true));
+      return false;
+    }
+  }
   Future<void> toggleArchiveSession(TerminalSession s) => _syncSidebar(applyLocalToggleArchive(sidebarState, s), {'action': 'toggle', 'entry': SidebarArchiveEntry(key: archiveKeyForSession(s), kind: 'item', id: s.address, label: s.workspace.isNotEmpty ? s.workspace : s.effectiveName, folder: s.cwd).toJson()});
   Future<void> unarchiveSidebarKey(String key) => _syncSidebar(DesktopSidebarState(viewMode: sidebarState.viewMode, archived: sidebarState.archived.where((e) => e.key != key).toList()), {'action': 'unarchive', 'key': key});
   Future<void> archiveCompletedSessions(List<TerminalSession> list) => _syncSidebar(applyLocalArchiveCompleted(sidebarState, list), {'action': 'archiveCompleted', 'entries': [for (final s in list.where((x) => x.status == 'idle' || x.status == 'done' || x.status == null)) {'key': archiveKeyForSession(s), 'kind': 'item', 'id': s.address, 'label': s.workspace.isNotEmpty ? s.workspace : s.effectiveName, 'folder': s.cwd, 'status': 'done'}]});

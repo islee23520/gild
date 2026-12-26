@@ -82,10 +82,12 @@ void showSessionActionsSheet(BuildContext context, HerdrAppController c, Termina
   final archived = !s.isDori && c.sidebarState.archivedKeys.contains(archiveKeyForSession(s));
   showModalBottomSheet<void>(
     context: context,
+    isScrollControlled: true,
     backgroundColor: p.chrome,
     shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(14))),
     builder: (ctx) => SafeArea(
-      child: Column(
+      child: SingleChildScrollView(
+        child: Column(
         mainAxisSize: MainAxisSize.min,
         children: [
           Padding(
@@ -106,6 +108,13 @@ void showSessionActionsSheet(BuildContext context, HerdrAppController c, Termina
           ),
           Divider(height: 1, color: p.border),
           if (!s.isDori) ...[
+            ListTile(
+              key: const Key('session-action-pin-btn'),
+              leading: Icon(s.isPinned ? Icons.push_pin_rounded : Icons.push_pin_outlined, size: 20, color: s.isPinned ? p.yellow : p.accent),
+              title: Text(s.isPinned ? '고정 해제 (Unpin)' : '상단에 고정 (Pin)', style: TextStyle(color: p.fg, fontSize: 13.5, fontWeight: FontWeight.w600)),
+              subtitle: Text('데스크톱과 모바일 세션 목록 상단에 함께 동기화', style: TextStyle(color: p.dim, fontSize: 11.5)),
+              onTap: () { Navigator.of(ctx).pop(); c.togglePinSession(s); },
+            ),
             ListTile(
               leading: Icon(Icons.history_rounded, size: 20, color: p.accent),
               title: Text('이전 세션 이어가기 (Resume)', style: TextStyle(color: p.fg, fontSize: 13.5, fontWeight: FontWeight.w600)),
@@ -143,6 +152,7 @@ void showSessionActionsSheet(BuildContext context, HerdrAppController c, Termina
           ),
           const SizedBox(height: 6),
         ],
+      ),
       ),
     ),
   );

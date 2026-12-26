@@ -22,18 +22,35 @@ class PriorityThreadGroups {
 }
 
 /// Returns the ordered list of switchable phone sessions (excluding Direct Bot).
+/// When [renderedOrder] is provided (recorded from the visible Sessions page),
+/// preserves that exact rendered visual order so gesture navigation never jumps
+/// unexpectedly when a session's working/idle status flips mid-swipe.
 List<TerminalSession> resolveSwitchableSessions({
   required List<TerminalSession> rootSessions,
   String? machineFilter,
   Set<String> archivedKeys = const {},
-}) =>
-    groupPriorityThreads(
-      rootSessions: rootSessions,
-      doriInfo: null,
-      machineFilter: machineFilter,
-      archivedKeys: archivedKeys,
-      includeDirect: false,
-    ).ordered;
+  List<String> renderedOrder = const [],
+}) {
+  final fresh = groupPriorityThreads(
+    rootSessions: rootSessions,
+    doriInfo: null,
+    machineFilter: machineFilter,
+    archivedKeys: archivedKeys,
+    includeDirect: false,
+  ).ordered;
+  if (renderedOrder.isEmpty) return fresh;
+  final byAddr = {for (final s in fresh) s.address: s};
+  final result = <TerminalSession>[];
+  final seen = <String>{};
+  for (final addr in renderedOrder) {
+    final hit = byAddr[addr];
+    if (hit != null && seen.add(addr)) result.add(hit);
+  }
+  for (final s in fresh) {
+    if (seen.add(s.address)) result.add(s);
+  }
+  return result;
+}
 
 /// Steps [delta] (+1 next, -1 previous) along [sessions] from [currentAddress].
 /// Returns null if already at the boundary or no switchable neighbor exists.

@@ -105,9 +105,9 @@ class _MobileSessionFocusStripState extends State<MobileSessionFocusStrip> {
                   final s = sessions[idx];
                   final active = s.address == activeAddr;
                   final space = cleanSpaceName(s.workspace);
-                  final label = s.effectiveName.isNotEmpty
-                      ? s.effectiveName
-                      : (space.isNotEmpty ? space : bareAddress(s.address));
+                  final label = space.isNotEmpty
+                      ? '#$space'
+                      : (s.effectiveName.isNotEmpty ? s.effectiveName : bareAddress(s.address));
                   final isRemote = s.machine != null && s.machine!.isNotEmpty;
                   return GestureDetector(
                     key: ValueKey('session-focus-pill-${s.address}'),
@@ -117,6 +117,12 @@ class _MobileSessionFocusStripState extends State<MobileSessionFocusStrip> {
                       final dir = activeIdx >= 0 && idx < activeIdx ? -1 : 1;
                       widget.onSelectSession(s, axis: Axis.horizontal, direction: dir);
                     },
+                    onLongPress: s.isDori
+                        ? null
+                        : () {
+                            HapticFeedback.mediumImpact();
+                            widget.controller.togglePinSession(s);
+                          },
                     child: AnimatedContainer(
                       duration: const Duration(milliseconds: 140),
                       padding: EdgeInsets.symmetric(horizontal: widget.compact ? 8 : 10),
@@ -128,6 +134,10 @@ class _MobileSessionFocusStripState extends State<MobileSessionFocusStrip> {
                       child: Row(
                         mainAxisSize: MainAxisSize.min,
                         children: [
+                          if (s.isPinned) ...[
+                            Icon(Icons.push_pin_rounded, size: 10, color: p.yellow),
+                            const SizedBox(width: 3),
+                          ],
                           Container(
                             width: 6,
                             height: 6,

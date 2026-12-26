@@ -118,6 +118,22 @@ test('desktop-sync merges settings across machines and /api/state excludes Dori 
     })).json();
     assert.equal(titleRes.ok, true);
     assert.equal(titleRes.sessionTitle, '릴레이 안정화');
+
+    const unpinRes = await (await fetch(`http://127.0.0.1:${port}/api/session/pin`, {
+      method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ address: 'desk-a/t5s', pinned: false, workspace: 'repo-x' }),
+    })).json();
+    assert.equal(unpinRes.ok, true);
+    assert.equal(unpinRes.isPinned, false);
+    const stAfterUnpin = await (await fetch(`http://127.0.0.1:${port}/api/state`)).json();
+    assert.equal(stAfterUnpin.terminals[0].isPinned, false);
+
+    const pinRes = await (await fetch(`http://127.0.0.1:${port}/api/session/pin`, {
+      method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ address: 'desk-a/t5s', pinned: true, label: 'repo-x', workspace: 'repo-x' }),
+    })).json();
+    assert.equal(pinRes.ok, true);
+    assert.equal(pinRes.isPinned, true);
+    const stAfterPin = await (await fetch(`http://127.0.0.1:${port}/api/state`)).json();
+    assert.equal(stAfterPin.terminals[0].isPinned, true);
     assert.equal(titleRes.isCustomTitle, true);
     const st2 = await (await fetch(`http://127.0.0.1:${port}/api/state`)).json();
     assert.equal(st2.terminals[0].sessionTitle, '릴레이 안정화');

@@ -35,33 +35,61 @@ class ThreadInboxView extends StatefulWidget {
 }
 
 class _ThreadInboxViewState extends State<ThreadInboxView> {
-  final GlobalKey _listKey = GlobalKey();
+  final ScrollController _listScroll = ScrollController();
   final Map<String, GlobalKey> _rowKeys = <String, GlobalKey>{};
   bool _userScrolling = false;
   String? _scrollFocusAddr;
+  double _scrubberDragDx = 0.0;
+  double _scrubberDragDy = 0.0;
+  double _shortListDragDy = 0.0;
+
+  @override
+  void dispose() {
+    _listScroll.dispose();
+    super.dispose();
+  }
 
   GlobalKey _keyFor(String address) => _rowKeys.putIfAbsent(address, () => GlobalKey());
 
-  String? _findFocusedAddressInViewport(List<TerminalSession> ordered) {
-    final listCtx = _listKey.currentContext;
-    final listBox = listCtx?.findRenderObject() as RenderBox?;
-    if (listBox == null || !listBox.hasSize) return null;
-    final listTop = listBox.localToGlobal(Offset.zero).dy;
-    final targetY = listTop + listBox.size.height * 0.30;
-    String? bestAddr;
-    double bestDist = double.infinity;
-    for (final s in ordered) {
-      final ctx = _rowKeys[s.address]?.currentContext;
-      final box = ctx?.findRenderObject() as RenderBox?;
-      if (box == null || !box.hasSize) continue;
-      final centerY = box.localToGlobal(Offset.zero).dy + box.size.height * 0.5;
-      final dist = (centerY - targetY).abs();
-      if (dist < bestDist) {
-        bestDist = dist;
-        bestAddr = s.address;
-      }
-    }
-    return bestAddr;
+  void _ensureRowVisible(String address) {
+    final ctx = _rowKeys[address]?.currentContext;
+    if (ctx == null) return;
+    Scrollable.ensureVisible(ctx, duration: const Duration(milliseconds: 180), curve: Curves.easeOutCubic, alignment: 0.35);
+  }
+
+  void _stepInboxFocus(List<TerminalSession> ordered, int delta) {
+    if (ordered.length < 2) return;
+    final curAddr = _scrollFocusAddr ?? widget.controller.activeAddress;
+    final curIdx = ordered.indexWhere((s) => s.address == curAddr);
+    final nextIdx = curIdx < 0 ? 0 : (curIdx + delta + ordered.length) % ordered.length;
+    final next = ordered[nextIdx];
+    HapticFeedback.selectionClick();
+    setState(() => _scrollFocusAddr = next.address);
+    widget.controller.selectSession(next.address);
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) _ensureRowVisible(next.address);
+    });
+  }
+
+  void _scrubInboxFocusAt(List<TerminalSession> ordered, double localDx, double width) {
+    if (ordered.length < 2 || width <= 0) return;
+    final frac = (localDx / width).clamp(0.0, 0.9999);
+    final idx = (frac * ordered.length).floor().clamp(0, ordered.length - 1);
+    final target = ordered[idx];
+    if (target.address == (_scrollFocusAddr ?? widget.controller.activeAddress)) return;
+    HapticFeedback.selectionClick();
+    setState(() => _scrollFocusAddr = target.address);
+    _ensureRowVisible(target.address);
+  }
+
+  String? _findFocusedAddressByScroll(ScrollMetrics metrics, List<TerminalSession> ordered) {
+    if (ordered.isEmpty) return null;
+    if (ordered.length == 1) return ordered.first.address;
+    final max = metrics.maxScrollExtent;
+    if (max <= 4.0) return null;
+    final progress = (metrics.pixels / max).clamp(0.0, 1.0);
+    final idx = (progress * (ordered.length - 1)).round().clamp(0, ordered.length - 1);
+    return ordered[idx].address;
   }
 
   bool _onScrollNotification(ScrollNotification n, List<TerminalSession> ordered) {
@@ -69,18 +97,17 @@ class _ThreadInboxViewState extends State<ThreadInboxView> {
     if (n is ScrollStartNotification && n.dragDetails != null) {
       _userScrolling = true;
     } else if (n is ScrollUpdateNotification && _userScrolling) {
-      final hit = _findFocusedAddressInViewport(ordered);
+      final hit = _findFocusedAddressByScroll(n.metrics, ordered);
       if (hit != null && hit != _scrollFocusAddr) {
         HapticFeedback.selectionClick();
         setState(() => _scrollFocusAddr = hit);
       }
     } else if (n is ScrollEndNotification && _userScrolling) {
       _userScrolling = false;
-      final hit = _findFocusedAddressInViewport(ordered) ?? _scrollFocusAddr;
+      final hit = _findFocusedAddressByScroll(n.metrics, ordered) ?? _scrollFocusAddr;
       if (hit != null && hit != widget.controller.activeAddress) {
         widget.controller.selectSession(hit);
       }
-      if (_scrollFocusAddr != null) setState(() => _scrollFocusAddr = null);
     }
     return false;
   }
@@ -100,6 +127,7 @@ class _ThreadInboxViewState extends State<ThreadInboxView> {
       includeDirect: isPad,
     );
     final ordered = groups.ordered;
+    if (!isPad) c.recordRenderedSessionOrder([for (final s in ordered) s.address]);
     final liveAddrs = {for (final s in ordered) s.address};
     _rowKeys.removeWhere((k, _) => !liveAddrs.contains(k));
 
@@ -180,40 +208,168 @@ class _ThreadInboxViewState extends State<ThreadInboxView> {
               ),
             ),
           Expanded(
-            child: NotificationListener<ScrollNotification>(
-              onNotification: (n) => _onScrollNotification(n, ordered),
-              child: ListView(
-                key: _listKey,
-                keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
-                padding: const EdgeInsets.only(bottom: 16),
-                children: [
-                  InlineGithubCard(controller: c, compact: isPad),
-                  if (groups.needsYou.isNotEmpty) ...[
-                    _sectionHeader(p, '응답 필요 (${groups.needsYou.length})', p.yellow),
-                    for (final s in groups.needsYou) _threadRow(context, p, s, localLabel, p.yellow),
+            child: GestureDetector(
+              behavior: HitTestBehavior.translucent,
+              onVerticalDragStart: isPad ? null : (_) => _shortListDragDy = 0.0,
+              onVerticalDragUpdate: isPad ? null : (d) => _shortListDragDy += d.delta.dy,
+              onVerticalDragCancel: () => _shortListDragDy = 0.0,
+              onVerticalDragEnd: isPad
+                  ? null
+                  : (d) {
+                      final dy = _shortListDragDy;
+                      _shortListDragDy = 0.0;
+                      if (_listScroll.hasClients && _listScroll.position.maxScrollExtent > 4.0) return;
+                      final vy = d.primaryVelocity ?? 0.0;
+                      if (dy.abs() < 28 && vy.abs() < 240) return;
+                      _stepInboxFocus(ordered, (dy != 0 ? dy : vy) < 0 ? 1 : -1);
+                    },
+              child: NotificationListener<ScrollNotification>(
+                onNotification: (n) => _onScrollNotification(n, ordered),
+                child: ListView(
+                  controller: _listScroll,
+                  keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
+                  padding: const EdgeInsets.only(bottom: 12),
+                  children: [
+                    InlineGithubCard(controller: c, compact: isPad),
+                    if (groups.needsYou.isNotEmpty) ...[
+                      _sectionHeader(p, '응답 필요 (${groups.needsYou.length})', p.yellow),
+                      for (final s in groups.needsYou) _threadRow(context, p, s, localLabel, p.yellow),
+                    ],
+                    if (groups.pinned.isNotEmpty) ...[
+                      _sectionHeader(p, '고정됨 (${groups.pinned.length})', p.yellow),
+                      for (final s in groups.pinned) _threadRow(context, p, s, localLabel, p.statusColor(s.status)),
+                    ],
+                    if (groups.working.isNotEmpty) ...[
+                      _sectionHeader(p, '실행 중 (${groups.working.length})', p.accent),
+                      for (final s in groups.working) _threadRow(context, p, s, localLabel, p.accent),
+                    ],
+                    if (groups.recent.isNotEmpty) ...[
+                      _sectionHeader(p, isPad ? '다이렉트 · 최근 (${groups.recent.length})' : '최근 (${groups.recent.length})', p.dim),
+                      for (final s in groups.recent) _threadRow(context, p, s, localLabel, s.isDori ? p.fg : p.dim),
+                    ],
+                    if (groups.total == 0)
+                      Padding(
+                        padding: const EdgeInsets.all(24),
+                        child: Center(child: Text('표시할 스레드가 없습니다', style: TextStyle(color: p.dim, fontSize: 13))),
+                      ),
                   ],
-                  if (groups.pinned.isNotEmpty) ...[
-                    _sectionHeader(p, '고정됨 (${groups.pinned.length})', p.fg),
-                    for (final s in groups.pinned) _threadRow(context, p, s, localLabel, p.statusColor(s.status)),
-                  ],
-                  if (groups.working.isNotEmpty) ...[
-                    _sectionHeader(p, '실행 중 (${groups.working.length})', p.accent),
-                    for (final s in groups.working) _threadRow(context, p, s, localLabel, p.accent),
-                  ],
-                  if (groups.recent.isNotEmpty) ...[
-                    _sectionHeader(p, isPad ? '다이렉트 · 최근 (${groups.recent.length})' : '최근 (${groups.recent.length})', p.dim),
-                    for (final s in groups.recent) _threadRow(context, p, s, localLabel, s.isDori ? p.fg : p.dim),
-                  ],
-                  if (groups.total == 0)
-                    Padding(
-                      padding: const EdgeInsets.all(24),
-                      child: Center(child: Text('표시할 스레드가 없습니다', style: TextStyle(color: p.dim, fontSize: 13))),
-                    ),
-                ],
+                ),
               ),
             ),
           ),
+          if (!isPad && ordered.length >= 2) _buildFocusScrubber(p, c, ordered),
         ],
+      ),
+    );
+  }
+
+  Widget _buildFocusScrubber(HerdrPalette p, HerdrAppController c, List<TerminalSession> ordered) {
+    final activeAddr = _scrollFocusAddr ?? c.activeAddress;
+    final rawIdx = ordered.indexWhere((s) => s.address == activeAddr);
+    final idx = rawIdx >= 0 ? rawIdx : 0;
+    final focused = ordered[idx];
+    final space = cleanSpaceName(focused.workspace);
+    final label = space.isNotEmpty ? '#$space' : focused.effectiveName;
+
+    return LayoutBuilder(
+      builder: (context, constraints) => GestureDetector(
+        key: const Key('inbox-focus-scrubber'),
+        behavior: HitTestBehavior.opaque,
+        onHorizontalDragStart: (d) {
+          _scrubberDragDx = 0.0;
+          _scrubInboxFocusAt(ordered, d.localPosition.dx, constraints.maxWidth);
+        },
+        onHorizontalDragUpdate: (d) {
+          _scrubberDragDx += d.delta.dx;
+          _scrubInboxFocusAt(ordered, d.localPosition.dx, constraints.maxWidth);
+        },
+        onHorizontalDragEnd: (d) {
+          final dx = _scrubberDragDx;
+          _scrubberDragDx = 0.0;
+          if (_scrollFocusAddr != null && _scrollFocusAddr != c.activeAddress) {
+            c.selectSession(_scrollFocusAddr!);
+          } else if (dx.abs() >= 24) {
+            _stepInboxFocus(ordered, dx < 0 ? 1 : -1);
+          }
+        },
+        onVerticalDragStart: (_) => _scrubberDragDy = 0.0,
+        onVerticalDragUpdate: (d) => _scrubberDragDy += d.delta.dy,
+        onVerticalDragCancel: () => _scrubberDragDy = 0.0,
+        onVerticalDragEnd: (d) {
+          final dy = _scrubberDragDy;
+          _scrubberDragDy = 0.0;
+          final vy = d.primaryVelocity ?? 0.0;
+          if (dy.abs() < 20 && vy.abs() < 200) return;
+          _stepInboxFocus(ordered, (dy != 0 ? dy : vy) < 0 ? 1 : -1);
+        },
+        child: Container(
+          margin: const EdgeInsets.fromLTRB(10, 4, 10, 4),
+          padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
+          decoration: BoxDecoration(
+            color: p.raised,
+            borderRadius: BorderRadius.circular(12),
+            border: Border.all(color: p.accent.withValues(alpha: 0.45)),
+          ),
+          child: Row(
+            children: [
+              InkWell(
+                key: const Key('inbox-focus-prev-btn'),
+                borderRadius: BorderRadius.circular(8),
+                onTap: () => _stepInboxFocus(ordered, -1),
+                child: Padding(padding: const EdgeInsets.all(4), child: Icon(Icons.chevron_left_rounded, size: 18, color: p.muted)),
+              ),
+              Expanded(
+                child: InkWell(
+                  borderRadius: BorderRadius.circular(8),
+                  onTap: () {
+                    c.selectSession(focused.address);
+                    widget.onSelectThread?.call(focused);
+                  },
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                    child: Row(
+                      children: [
+                        Container(
+                          padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                          decoration: BoxDecoration(color: p.accent.withValues(alpha: 0.16), borderRadius: BorderRadius.circular(6)),
+                          child: Text('${idx + 1}/${ordered.length}', style: TextStyle(color: p.accent, fontSize: 10.5, fontWeight: FontWeight.w800, fontFamily: 'monospace')),
+                        ),
+                        const SizedBox(width: 7),
+                        Expanded(
+                          child: Text(
+                            '$label · 좌우/상하 드래그 이동',
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: TextStyle(color: p.fg, fontSize: 11.5, fontWeight: FontWeight.w700),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+              ),
+              if (!focused.isDori)
+                InkWell(
+                  key: const Key('inbox-focus-pin-btn'),
+                  borderRadius: BorderRadius.circular(8),
+                  onTap: () {
+                    HapticFeedback.selectionClick();
+                    c.togglePinSession(focused);
+                  },
+                  child: Padding(
+                    padding: const EdgeInsets.all(4),
+                    child: Icon(focused.isPinned ? Icons.push_pin_rounded : Icons.push_pin_outlined, size: 16, color: focused.isPinned ? p.yellow : p.muted),
+                  ),
+                ),
+              InkWell(
+                key: const Key('inbox-focus-next-btn'),
+                borderRadius: BorderRadius.circular(8),
+                onTap: () => _stepInboxFocus(ordered, 1),
+                child: Padding(padding: const EdgeInsets.all(4), child: Icon(Icons.chevron_right_rounded, size: 18, color: p.muted)),
+              ),
+            ],
+          ),
+        ),
       ),
     );
   }
@@ -260,8 +416,13 @@ class _ThreadInboxViewState extends State<ThreadInboxView> {
             ? null
             : (d) {
                 final vx = d.primaryVelocity ?? 0.0;
-                if (rowDragDx.abs() < 48 && vx.abs() < 260) return;
+                if (rowDragDx.abs() < 44 && vx.abs() < 260) return;
+                final isRight = (rowDragDx != 0 ? rowDragDx : vx) > 0;
                 HapticFeedback.selectionClick();
+                if (isRight && !s.isDori) {
+                  c.togglePinSession(s);
+                  return;
+                }
                 c.selectSession(s.address);
                 widget.onSelectThread?.call(s);
               },
@@ -310,7 +471,22 @@ class _ThreadInboxViewState extends State<ThreadInboxView> {
                   else
                     Text(bareAddress(s.address), style: TextStyle(color: p.dim, fontSize: 11, fontFamily: 'monospace')),
                   if (!s.isDori) ...[
-                    const SizedBox(width: 4),
+                    const SizedBox(width: 2),
+                    IconButton(
+                      key: ValueKey('inbox-pin-${s.address}'),
+                      padding: EdgeInsets.zero,
+                      constraints: const BoxConstraints(minWidth: 28, minHeight: 28),
+                      tooltip: s.isPinned ? '고정 해제' : '상단에 고정',
+                      onPressed: () {
+                        HapticFeedback.selectionClick();
+                        c.togglePinSession(s);
+                      },
+                      icon: Icon(
+                        s.isPinned ? Icons.push_pin_rounded : Icons.push_pin_outlined,
+                        size: 15,
+                        color: s.isPinned ? p.yellow : p.dim,
+                      ),
+                    ),
                     ConfirmCloseButton(
                       key: ValueKey('inbox-close-${s.address}'),
                       onConfirm: () => c.closeSession(s.address, mode: 'tab'),

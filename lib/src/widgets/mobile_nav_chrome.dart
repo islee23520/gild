@@ -347,10 +347,10 @@ class _MobileBottomDockState extends State<MobileBottomDock> {
               onHorizontalDragUpdate: vp.keyboardVisible ? null : (d) => _scrubTo(d.localPosition.dx, constraints.maxWidth),
               onHorizontalDragEnd: vp.keyboardVisible ? null : (_) => _endScrub(),
               onHorizontalDragCancel: _endScrub,
-              onVerticalDragStart: (vp.keyboardVisible || widget.onStepSession == null) ? null : (_) => _vertDragDy = 0.0,
-              onVerticalDragUpdate: (vp.keyboardVisible || widget.onStepSession == null) ? null : (d) => _vertDragDy += d.delta.dy,
+              onVerticalDragStart: widget.onStepSession == null ? null : (_) => _vertDragDy = 0.0,
+              onVerticalDragUpdate: widget.onStepSession == null ? null : (d) => _vertDragDy += d.delta.dy,
               onVerticalDragCancel: () => _vertDragDy = 0.0,
-              onVerticalDragEnd: (vp.keyboardVisible || widget.onStepSession == null)
+              onVerticalDragEnd: widget.onStepSession == null
                   ? null
                   : (d) {
                       final dy = _vertDragDy;

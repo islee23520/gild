@@ -150,6 +150,7 @@ class _HerdrHomeScreenState extends State<HerdrHomeScreen> with WidgetsBindingOb
       rootSessions: c.rootSessions,
       machineFilter: _machineFilter,
       archivedKeys: c.sidebarState.archivedKeys,
+      renderedOrder: c.renderedSessionOrder,
     );
     final next = resolveAdjacentSession(sessions, c.activeAddress, delta, wrap: wrap);
     if (next == null) return;
@@ -231,9 +232,10 @@ class _HerdrHomeScreenState extends State<HerdrHomeScreen> with WidgetsBindingOb
             rootSessions: c.rootSessions,
             machineFilter: _machineFilter,
             archivedKeys: c.sidebarState.archivedKeys,
+            renderedOrder: c.renderedSessionOrder,
           )
         : const <TerminalSession>[];
-    final showSessionStrip = _mobileTab == MobileShellTab.thread && switchable.length >= 2 && !vp.keyboardVisible;
+    final showSessionStrip = _mobileTab == MobileShellTab.thread && switchable.length >= 2 && !(vp.keyboardVisible && (vp.isCover || vp.isCompactHeight));
     final sessionStrip = showSessionStrip
         ? ValueListenableBuilder<int>(
             valueListenable: ch.chrome,
@@ -313,11 +315,8 @@ class _HerdrHomeScreenState extends State<HerdrHomeScreen> with WidgetsBindingOb
     return Column(children: [
       VoiceCallBanner(call: _voiceCall),
       Expanded(
-        child: wrapSessionTransition(
-          RepaintBoundary(
-            key: ValueKey('session-chat-${c.activeAddress}'),
-            child: ValueListenableBuilder<int>(valueListenable: ch.feed, builder: (_, _, _) => ChatFeedView(controller: c)),
-          ),
+        child: RepaintBoundary(
+          child: ValueListenableBuilder<int>(valueListenable: ch.feed, builder: (_, _, _) => ChatFeedView(controller: c)),
         ),
       ),
       if (!(vp.isCover && vp.keyboardVisible))
@@ -400,10 +399,10 @@ class _HerdrHomeScreenState extends State<HerdrHomeScreen> with WidgetsBindingOb
                                 }
                               }
                             : null,
-                        onVerticalDragStart: (!isPad && !vp.keyboardVisible && _mobileTab == MobileShellTab.thread) ? (_) => _topBarDragDy = 0.0 : null,
-                        onVerticalDragUpdate: (!isPad && !vp.keyboardVisible && _mobileTab == MobileShellTab.thread) ? (d) => _topBarDragDy += d.delta.dy : null,
+                        onVerticalDragStart: (!isPad && _mobileTab == MobileShellTab.thread) ? (_) => _topBarDragDy = 0.0 : null,
+                        onVerticalDragUpdate: (!isPad && _mobileTab == MobileShellTab.thread) ? (d) => _topBarDragDy += d.delta.dy : null,
                         onVerticalDragCancel: () => _topBarDragDy = 0.0,
-                        onVerticalDragEnd: (!isPad && !vp.keyboardVisible && _mobileTab == MobileShellTab.thread)
+                        onVerticalDragEnd: (!isPad && _mobileTab == MobileShellTab.thread)
                             ? (d) {
                                 final dy = _topBarDragDy;
                                 _topBarDragDy = 0.0;
