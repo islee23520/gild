@@ -81,6 +81,7 @@ if [ "$SKIP_DESKTOP" -eq 0 ] && [ -d "$HOME/.config/herdr-app" ] && command -v g
   fi
   if [ -f "${LAYOUT_DIR}/install.py" ]; then
     python3 -B "${LAYOUT_DIR}/install.py" >/dev/null 2>&1 && log "herdr-chat-layout installed." || warn "herdr-chat-layout install skipped."
+    printf '{"relayUrl":"%s","repoDir":"%s","autoApply":true}\n' "$RELAY_URL" "$LAYOUT_DIR" > "$HOME/.config/herdr-app/chat-layout-update.json"
   fi
 fi
 

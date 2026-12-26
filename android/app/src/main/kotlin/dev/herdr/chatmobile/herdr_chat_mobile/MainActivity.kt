@@ -287,7 +287,7 @@ class MainActivity : FlutterActivity() {
                     "notify" -> result.success(
                         showAgentAlert(
                             call.argument<Int>("id") ?: 1,
-                            call.argument<String>("title") ?: "gonow",
+                            call.argument<String>("title") ?: "Gild",
                             call.argument<String>("body") ?: "",
                         )
                     )

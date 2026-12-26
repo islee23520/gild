@@ -67,7 +67,7 @@ Future<void> showAuthDevicesSheet(BuildContext context, HerdrAppController contr
                     width: double.infinity,
                     padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
                     decoration: BoxDecoration(color: p.raised, borderRadius: BorderRadius.circular(10), border: Border.all(color: p.accent)),
-                    child: Text('페어링 코드: $pairingCode (5분 유효 · 복사됨)\nPC에서 GONOW_PAIRING_CODE=$pairingCode 로 연결하세요.', style: TextStyle(color: p.fg, fontSize: 12)),
+                    child: Text('페어링 코드: $pairingCode (5분 유효 · 복사됨)\nPC에서 gild-host start --pair $pairingCode 로 연결하세요.', style: TextStyle(color: p.fg, fontSize: 12)),
                   ),
                 ],
                 if (trustedHosts.isNotEmpty) ...[

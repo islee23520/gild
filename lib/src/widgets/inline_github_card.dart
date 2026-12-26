@@ -17,7 +17,7 @@ class InlineGithubCard extends StatelessWidget {
     final p = HerdrPalette.of(context);
     final c = controller;
     if (!c.demoMode && c.activeProfile.token.isNotEmpty && c.connectionError == null && !c.hostConnected) {
-      final cmd = 'node gateway/host/gonow-host.mjs login --hub ${c.activeProfile.cleanBaseUrl} && node gateway/host/gonow-host.mjs start';
+      final cmd = 'curl -fsSL ${c.activeProfile.cleanBaseUrl}/install.sh | bash';
       return Container(
         key: const Key('inline-host-onboarding-card'),
         width: double.infinity,
@@ -34,7 +34,7 @@ class InlineGithubCard extends StatelessWidget {
               Expanded(child: Text('@${c.accountLogin} · 내 PC/맥 호스트 연결', style: TextStyle(color: p.fg, fontSize: 14, fontWeight: FontWeight.w600))),
             ]),
             const SizedBox(height: 8),
-            Text('계정 인증은 완료되었습니다. 내 PC/맥에서 아래 명령으로 gonow-host를 연결하면 내 hc 메시만 안전하게 표시됩니다.', style: TextStyle(color: p.muted, fontSize: 12.5, height: 1.45)),
+            Text('계정 인증은 완료되었습니다. 내 PC/맥에서 아래 원샷 명령으로 gild-host를 연결하면 내 hc 메시만 안전하게 표시됩니다.', style: TextStyle(color: p.muted, fontSize: 12.5, height: 1.45)),
             const SizedBox(height: 10),
             Container(
               width: double.infinity,

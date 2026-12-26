@@ -182,7 +182,7 @@ class MobileCompactHeaderTitle extends StatelessWidget {
         children: [
           DoriAvatarBadge(controller: controller, size: 22),
           const SizedBox(width: 8),
-          Text('gonow', style: TextStyle(color: p.fg, fontSize: 17, fontWeight: FontWeight.w800, letterSpacing: -0.35)),
+          Text('Gild', style: TextStyle(color: p.fg, fontSize: 17, fontWeight: FontWeight.w800, letterSpacing: -0.35)),
         ],
       );
     }

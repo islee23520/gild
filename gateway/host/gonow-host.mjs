@@ -226,9 +226,9 @@ const runCli = async () => {
   const dir = argVal('--config-dir', DEFAULT_CFG_DIR);
 
   if (cmd === 'login') {
-    const hub = argVal('--hub').replace(/\/+$/, '');
+    const hub = (argVal('--relay') || argVal('--hub') || process.env.GILD_RELAY_URL || '').replace(/\/+$/, '');
     const label = argVal('--name', os.hostname().replace(/\.local$/i, ''));
-    if (!hub) { console.error('Usage: gonow-host login --hub https://<relay-url> [--name <label>]'); process.exit(1); }
+    if (!hub) { console.error('Usage: gild-host login --relay https://<relay-url> [--name <label>]'); process.exit(1); }
     const start = await (await fetch(`${hub}/api/auth/github/start`, {
       method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ deviceName: label, kind: 'host' }),
     })).json();
@@ -244,7 +244,7 @@ const runCli = async () => {
       if (poll.status === 'pending') { interval = (poll.interval || 5) * 1000; continue; }
       if (poll.status === 'authorized' && poll.token) {
         await writeCfg(dir, { hubUrl: hub, token: poll.token, login: poll.login, hostId: poll.deviceId, hostLabel: label });
-        console.log(`연결 완료! 계정: @${poll.login}, 호스트: ${label}\n실행: node gateway/host/gonow-host.mjs start`);
+        console.log(`연결 완료! 계정: @${poll.login}, 호스트: ${label}\n실행: gild-host start --relay ${hub}`);
         return;
       }
       console.error('인증 실패:', poll.error || poll.status);
@@ -252,17 +252,57 @@ const runCli = async () => {
     }
   }
 
+  if (cmd === 'update') {
+    const cfg = await readCfg(dir);
+    const hub = (argVal('--relay') || argVal('--hub') || cfg?.hubUrl || process.env.GILD_RELAY_URL || '').replace(/\/+$/, '');
+    if (!hub) { console.error('Usage: gild-host update --relay https://<relay-url>'); process.exit(1); }
+    const isWin = process.platform === 'win32';
+    const r = isWin
+      ? await defaultExec('powershell', ['-NoProfile', '-Command', `irm '${hub}/install.ps1' | iex -NoLogin`], { timeout: 120_000 })
+      : await defaultExec('bash', ['-lc', `curl -fsSL '${hub}/install.sh' | bash -s -- --relay '${hub}' --no-login`], { timeout: 120_000 });
+    if (r.stdout) process.stdout.write(r.stdout);
+    if (r.stderr) process.stderr.write(r.stderr);
+    if (r.code !== 0) process.exit(r.code || 1);
+    return;
+  }
+
   if (cmd === 'start') {
     const cfg = await readCfg(dir);
-    if (!cfg?.hubUrl || !cfg?.token) { console.error('먼저 로그인하세요: gonow-host login --hub https://<relay-url>'); process.exit(1); }
+    const hubOverride = (argVal('--relay') || argVal('--hub') || '').replace(/\/+$/, '');
+    const hubUrl = hubOverride || cfg?.hubUrl || '';
+    if (!hubUrl || !cfg?.token) { console.error('먼저 로그인하세요: gild-host login --relay https://<relay-url>'); process.exit(1); }
     const keys = await loadOrCreateE2eeKey(dir);
     const pairCode = argVal('--pair', process.env.GONOW_PAIRING_CODE || '');
+    const autoUpdateMs = Number(process.env.GILD_AUTO_UPDATE_MS || 6 * 60 * 60 * 1000);
+    let lastDesktopVer = '';
+    const checkAutoUpdate = async () => {
+      if (process.env.GILD_AUTO_UPDATE === '0') return;
+      try {
+        const h = await fetch(`${hubUrl}/api/health`).then((r) => r.json());
+        const dv = String(h?.desktopVersion || '').trim();
+        if (!dv) return;
+        if (!lastDesktopVer) { lastDesktopVer = dv; return; }
+        if (dv !== lastDesktopVer) {
+          lastDesktopVer = dv;
+          console.log(`[gild-host] newer desktop version detected (${dv}), auto-updating...`);
+          const isWin = process.platform === 'win32';
+          if (isWin) {
+            await defaultExec('powershell', ['-NoProfile', '-Command', `irm '${hubUrl}/install.ps1' | iex`], { timeout: 120_000 }).catch(() => {});
+          } else {
+            await defaultExec('bash', ['-lc', `curl -fsSL '${hubUrl}/install.sh' | bash -s -- --relay '${hubUrl}' --no-login`], { timeout: 120_000 }).catch(() => {});
+            await defaultExec('herdr-app', ['do', 'layout.switch', '--name', 'chat'], { timeout: 5000 }).catch(() => {});
+          }
+        }
+      } catch {}
+    };
+    const updateTimer = autoUpdateMs > 0 ? setInterval(checkAutoUpdate, autoUpdateMs) : null;
+    checkAutoUpdate().catch(() => {});
     const agent = await startHostAgent({
-      hubUrl: cfg.hubUrl, token: cfg.token, hostId: cfg.hostId, hostLabel: argVal('--name', cfg.hostLabel),
+      hubUrl, token: cfg.token, hostId: cfg.hostId, hostLabel: argVal('--name', cfg.hostLabel),
       configDir: dir, pairingCode: pairCode, e2eeKeyPair: keys,
-      onConnected: (m) => console.log(`[gonow-host] connected as @${m.login} (${cfg.hostLabel}) · E2EE Safety Code: ${computeSafetyCode(keys.pub)} -> ${cfg.hubUrl}`),
+      onConnected: (m) => console.log(`[gild-host] connected as @${m.login} (${cfg.hostLabel}) · E2EE Safety Code: ${computeSafetyCode(keys.pub)} -> ${hubUrl}`),
     });
-    const stop = () => agent.stop().then(() => process.exit(0));
+    const stop = () => { if (updateTimer) clearInterval(updateTimer); return agent.stop().then(() => process.exit(0)); };
     process.on('SIGINT', stop);
     process.on('SIGTERM', stop);
     return;
@@ -270,15 +310,16 @@ const runCli = async () => {
 
   if (cmd === 'status' || cmd === 'doctor') {
     const cfg = await readCfg(dir);
+    const hub = (argVal('--relay') || argVal('--hub') || cfg?.hubUrl || process.env.GILD_RELAY_URL || '').replace(/\/+$/, '');
     const keys = await loadOrCreateE2eeKey(dir);
     const hcVer = await defaultExec('hc', ['--version'], { timeout: 3000 }).catch(() => ({ code: 1, stdout: '' }));
     let hubHealth = null;
-    if (cmd === 'doctor' && cfg?.hubUrl) {
-      hubHealth = await fetch(`${cfg.hubUrl}/api/health`).then((r) => r.json()).catch((e) => ({ ok: false, error: String(e) }));
+    if (cmd === 'doctor' && hub) {
+      hubHealth = await fetch(`${hub}/api/health`).then((r) => r.json()).catch((e) => ({ ok: false, error: String(e) }));
     }
     console.log(JSON.stringify({
       loggedIn: Boolean(cfg?.hubUrl && cfg?.token),
-      hubUrl: cfg?.hubUrl || '',
+      hubUrl: hub || '',
       login: cfg?.login || '',
       hostId: cfg?.hostId || '',
       hostLabel: cfg?.hostLabel || '',

@@ -121,6 +121,7 @@ export const createRouter = ({ bridge, dataDir, authToken = '', githubAuth = nul
         e2eeSupported: true,
         apkAvailable: apk.available,
         apkVersion: apk.version,
+        desktopVersion: process.env.HERDR_DESKTOP_VERSION || '0.1.10',
         accountLogin: user?.login && user.login !== '__local__' ? user.login : '',
       });
     }

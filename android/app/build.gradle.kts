@@ -31,7 +31,7 @@ android {
     }
 
     defaultConfig {
-        applicationId = keystoreProperties.getProperty("applicationId") ?: "dev.herdr.chatmobile.herdr_chat_mobile"
+        applicationId = keystoreProperties.getProperty("applicationId") ?: "dev.gild.app"
         manifestPlaceholders["appLabel"] = keystoreProperties.getProperty("appLabel") ?: "@string/app_name"
         minSdk = flutter.minSdkVersion
         targetSdk = flutter.targetSdkVersion

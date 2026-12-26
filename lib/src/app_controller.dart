@@ -15,9 +15,11 @@ import 'theme_presets.dart';
 import 'ui_channels.dart';
 import 'viewport_layout.dart';
 
-const String kAppVersion = '0.2.23';
-const String kDefaultRelayUrl = String.fromEnvironment('GONOW_DEFAULT_RELAY_URL', defaultValue: 'http://127.0.0.1:4178');
-const String _kDefaultRelayName = kDefaultRelayUrl == 'http://127.0.0.1:4178' ? 'Local / Tailscale Gateway' : 'HTTPS Relay Hub';
+const String kAppVersion = '0.2.24';
+const String _kGildRelayEnv = String.fromEnvironment('GILD_DEFAULT_RELAY_URL', defaultValue: '');
+const String _kLegacyRelayEnv = String.fromEnvironment('GONOW_DEFAULT_RELAY_URL', defaultValue: 'http://127.0.0.1:4178');
+const String kDefaultRelayUrl = _kGildRelayEnv != '' ? _kGildRelayEnv : _kLegacyRelayEnv;
+const String _kDefaultRelayName = kDefaultRelayUrl == 'http://127.0.0.1:4178' ? 'Local / Tailscale Gateway' : 'Gild Relay';
 
 enum ChatViewMode { chat, terminal }
 enum InspectorTab { overview, dag, git, config, diff, todos, subagents, artifacts }
@@ -74,7 +76,38 @@ class HerdrAppController extends ChangeNotifier {
   DesktopSidebarState sidebarState = const DesktopSidebarState();
   List<RelayHostInfo> relayHosts = const [];
   String accountLogin = '';
+  String latestApkVersion = '';
+  bool apkAvailable = false;
   bool multiTenant = false, hostConnected = true;
+
+  bool get hasAppUpdate {
+    final latest = latestApkVersion.replaceFirst(RegExp(r'^v'), '').trim();
+    if (!apkAvailable || latest.isEmpty || latest == kAppVersion) return false;
+    List<int> parse(String s) => s.split('.').map((p) => int.tryParse(p) ?? 0).toList();
+    final a = parse(latest), b = parse(kAppVersion);
+    for (var i = 0; i < 3; i++) {
+      final av = i < a.length ? a[i] : 0, bv = i < b.length ? b[i] : 0;
+      if (av != bv) return av > bv;
+    }
+    return false;
+  }
+
+  String get apkDownloadUrl => '${activeProfile.cleanBaseUrl}/download/gild-android.apk';
+
+  Future<void> checkAppUpdate() async {
+    if (_disposed || demoMode || activeProfile.cleanBaseUrl.isEmpty) return;
+    try {
+      final h = await _transport.getJson(activeProfile, '/api/health');
+      final avail = h['apkAvailable'] == true;
+      final ver = '${h['apkVersion'] ?? ''}'.trim();
+      if (avail != apkAvailable || ver != latestApkVersion) {
+        apkAvailable = avail;
+        latestApkVersion = ver;
+        channels.bump(channels.chrome);
+        _emit();
+      }
+    } catch (_) {}
+  }
   int _lastDesktopSyncAt = 0, _localPrefTouchAt = 0, _iconSyncSeq = 0;
   DoriInfo? doriInfo;
   ChatViewMode globalViewMode = ChatViewMode.chat;
@@ -199,6 +232,7 @@ class HerdrAppController extends ChangeNotifier {
     if (!_hasSavedMainAgentIcon) unawaited(_appIconChannel.getCurrentIcon().then((nat) { if (nat != null && !_disposed && _iconSyncSeq == 0 && nat != mainAgentIcon) { mainAgentIcon = nat; channels.onMainAgentIcon(); _emit(); } }));
     if (alertsEnabled && !demoMode) _alertChannel.requestPermission().ignore();
     if (!demoMode) unawaited(_transport.refreshMediaTicket(activeProfile));
+    if (!demoMode) unawaited(checkAppUpdate());
     await refreshAll(); _pollingEnabled = enablePolling;
     if (enablePolling && _appActive) _startLoops();
     if (!demoMode) schedulePresenceReport();
@@ -300,7 +334,7 @@ class HerdrAppController extends ChangeNotifier {
     try {
       final res = await _transport.postJson(activeProfile, '/api/device/presence', {
         'deviceId': mobileDeviceId,
-        'deviceName': 'gonow ${_platformName()}',
+        'deviceName': 'Gild ${_platformName()}',
         'platform': _platformName(),
         'activeTab': activeNavTab,
         'activeAddress': activeAddress ?? '',

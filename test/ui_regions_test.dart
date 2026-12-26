@@ -116,7 +116,7 @@ void main() {
     await tester.pumpWidget(HerdrChatMobileApp(controller: ctrl));
     await tester.pumpAndSettle();
 
-    expect(tester.widget<MaterialApp>(find.byType(MaterialApp)).title, 'gonow');
+    expect(tester.widget<MaterialApp>(find.byType(MaterialApp)).title, 'Gild');
     // Phone removes redundant stacked chrome bars
     expect(find.byKey(const Key('mobile-compact-header')), findsOneWidget);
     expect(find.byKey(const Key('session-feed-bar')), findsNothing);

@@ -60,7 +60,8 @@ if (-not $SkipDesktop -and (Test-Path $HerdrDir) -and (Get-Command git -ErrorAct
   $InstallPy = Join-Path $LayoutDir "install.py"
   if (Test-Path $InstallPy) {
     python -B $InstallPy | Out-Null
-    Write-Gild "Updated herdr-chat-layout desktop mod."
+    @{ relayUrl = $RelayUrl; repoDir = $LayoutDir; autoApply = $true } | ConvertTo-Json -Compress | Set-Content -Encoding UTF8 -Path (Join-Path $HerdrDir "chat-layout-update.json")
+    Write-Gild "Updated herdr-chat-layout desktop mod (auto-update enabled)."
   }
 }
 

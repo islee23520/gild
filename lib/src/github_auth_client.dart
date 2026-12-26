@@ -73,9 +73,9 @@ class GithubAuthClient {
   }
 
   static String defaultDeviceName() {
-    if (Platform.isAndroid) return 'gonow Android';
-    if (Platform.isIOS) return 'gonow iOS';
-    return 'gonow Mobile';
+    if (Platform.isAndroid) return 'Gild Android';
+    if (Platform.isIOS) return 'Gild iOS';
+    return 'Gild Mobile';
   }
 
   Future<bool> openExternalUrl(String url) => _urlOpener(url);

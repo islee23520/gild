@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import '../app_controller.dart';
+import '../github_auth_client.dart';
 import '../input_keys.dart';
 import '../theme.dart';
 import 'connection_sheet.dart';
@@ -294,7 +295,7 @@ class _MobileSettingsViewState extends State<MobileSettingsView> {
                 contentPadding: EdgeInsets.zero,
                 leading: DoriAvatarBadge(controller: c, size: 34, showStatusDot: c.doriInfo != null),
                 title: Text('메인 아이콘 스타일', style: TextStyle(color: p.fg, fontSize: 13.5, fontWeight: FontWeight.w600)),
-                subtitle: Text('데스크탑 gonow 아바타 자동 동기화 · 보조 프리셋 변경', style: TextStyle(color: p.muted, fontSize: 11.5)),
+                subtitle: Text('데스크탑 Gild 아바타 자동 동기화 · 보조 프리셋 변경', style: TextStyle(color: p.muted, fontSize: 11.5)),
                 trailing: TextButton(onPressed: () => showMainAgentIconSheet(context, c), child: const Text('변경')),
               ),
               Divider(height: 12, color: p.border),
@@ -305,13 +306,45 @@ class _MobileSettingsViewState extends State<MobileSettingsView> {
                 value: c.alertsEnabled,
                 onChanged: (_) => c.toggleAlerts(),
               ),
+              Divider(height: 12, color: p.border),
+              ListTile(
+                contentPadding: EdgeInsets.zero,
+                leading: Icon(
+                  c.hasAppUpdate ? Icons.system_update_rounded : Icons.verified_outlined,
+                  color: c.hasAppUpdate ? p.green : p.muted,
+                  size: 22,
+                ),
+                title: Text(
+                  c.hasAppUpdate ? '새 버전 ${c.latestApkVersion} 사용 가능' : '앱 버전 · 업데이트 확인',
+                  style: TextStyle(color: p.fg, fontSize: 13, fontWeight: FontWeight.w600),
+                ),
+                subtitle: Text(
+                  c.hasAppUpdate ? '탭하면 최신 Gild APK를 바로 다운로드합니다' : '현재 Gild v$kAppVersion · 최신 상태 확인',
+                  style: TextStyle(color: p.muted, fontSize: 11.5),
+                ),
+                trailing: c.hasAppUpdate
+                    ? FilledButton.tonal(
+                        onPressed: () => GithubAuthClient(c.liveTransport).openExternalUrl(c.apkDownloadUrl),
+                        child: const Text('업데이트', style: TextStyle(fontSize: 12)),
+                      )
+                    : TextButton(
+                        onPressed: () async {
+                          await c.checkAppUpdate();
+                          if (!context.mounted) return;
+                          ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+                            content: Text(c.hasAppUpdate ? '새 버전 ${c.latestApkVersion}이 있습니다.' : '이미 최신 버전(v$kAppVersion)입니다.'),
+                          ));
+                        },
+                        child: const Text('확인', style: TextStyle(fontSize: 12)),
+                      ),
+              ),
             ],
           ),
         ),
         Center(
           child: Padding(
             padding: const EdgeInsets.only(top: 6),
-            child: Text('gonow v$kAppVersion', style: TextStyle(color: p.dim, fontSize: 11.5, fontWeight: FontWeight.w600)),
+            child: Text('Gild v$kAppVersion', style: TextStyle(color: p.dim, fontSize: 11.5, fontWeight: FontWeight.w600)),
           ),
         ),
       ],
