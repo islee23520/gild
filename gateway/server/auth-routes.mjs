@@ -15,8 +15,8 @@ export const buildCorsHeaders = (req) => {
 };
 export const CORS_HEADERS = buildCorsHeaders(null);
 
-export const sendJson = (res, status, data, req = null) => {
-  res.writeHead(status, { ...buildCorsHeaders(req), 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store', 'x-content-type-options': 'nosniff' });
+export const sendJson = (res, status, data, req = null, extraHeaders = null) => {
+  res.writeHead(status, { ...buildCorsHeaders(req), 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store', 'x-content-type-options': 'nosniff', ...(extraHeaders || {}) });
   res.end(JSON.stringify(data));
 };
 
@@ -32,11 +32,52 @@ export const readBodyJson = async (req, limit = 16 * 1024 * 1024) => {
   return raw ? JSON.parse(raw) : {};
 };
 
-export const extractBearer = (req, url, { allowQueryToken = false } = {}) => {
+export const SESSION_COOKIE = 'gild_session';
+
+export const parseCookies = (cookieHeader = '') => {
+  const out = {};
+  for (const part of String(cookieHeader || '').split(';')) {
+    const idx = part.indexOf('=');
+    if (idx <= 0) continue;
+    const k = part.slice(0, idx).trim();
+    const v = part.slice(idx + 1).trim();
+    if (k) out[k] = decodeURIComponent(v);
+  }
+  return out;
+};
+
+export const extractCookieToken = (req) => {
+  const cookies = parseCookies(req?.headers?.cookie || '');
+  return String(cookies[SESSION_COOKIE] || '').trim();
+};
+
+export const isCookieMutationAllowed = (req) => {
+  if (!req || req.method === 'GET' || req.method === 'HEAD' || req.method === 'OPTIONS') return true;
+  return String(req.headers?.['x-requested-with'] || '').trim().toLowerCase() === 'gild-web';
+};
+
+export const buildSessionCookieHeader = (req, token, { maxAgeSec = 30 * 24 * 3600 } = {}) => {
+  const isHttps = String(req?.headers?.['x-forwarded-proto'] || '').split(',')[0].trim() === 'https';
+  const parts = [
+    `${SESSION_COOKIE}=${encodeURIComponent(token || '')}`,
+    'Path=/',
+    'HttpOnly',
+    'SameSite=Lax',
+    `Max-Age=${maxAgeSec}`,
+  ];
+  if (isHttps) parts.push('Secure');
+  return parts.join('; ');
+};
+
+export const extractBearer = (req, url, { allowQueryToken = false, allowCookie = false } = {}) => {
   const hdr = String(req.headers.authorization || '').trim();
   if (/^Bearer\s+/i.test(hdr)) return hdr.replace(/^Bearer\s+/i, '').trim();
   if (allowQueryToken || process.env.HERDR_ALLOW_QUERY_TOKEN === '1') {
-    return String(url.searchParams.get('token') || '').trim();
+    const q = String(url.searchParams.get('token') || '').trim();
+    if (q) return q;
+  }
+  if (allowCookie && isCookieMutationAllowed(req)) {
+    return extractCookieToken(req);
   }
   return '';
 };
@@ -146,7 +187,16 @@ export const handleAuthAndSetupRoutes = async ({ req, res, url, githubAuth, isAu
     }
     const body = await readBodyJson(req);
     const out = await githubAuth.pollDeviceFlow({ flowId: body.flowId, verifier: body.verifier, deviceName: body.deviceName });
-    sendJson(res, out.ok ? 200 : (out.httpStatus || 400), out);
+    if (out.ok && out.status === 'authorized' && out.token) {
+      const isAdmin = githubAuth.isAdmin ? await githubAuth.isAdmin(out.login) : true;
+      const extraHeaders = body.setCookie ? { 'set-cookie': buildSessionCookieHeader(req, out.token) } : null;
+      const payload = body.setCookie
+        ? { ok: true, status: 'authorized', login: out.login, deviceId: out.deviceId, isAdmin }
+        : { ...out, isAdmin };
+      sendJson(res, 200, payload, req, extraHeaders);
+      return true;
+    }
+    sendJson(res, out.ok ? 200 : (out.httpStatus || 400), out, req);
     return true;
   }
 
@@ -168,8 +218,15 @@ export const handleAuthAndSetupRoutes = async ({ req, res, url, githubAuth, isAu
     if (!adminOk) { sendJson(res, 403, { error: '관리자 권한이 필요합니다.' }); return true; }
     if (p === '/api/admin/users' && req.method === 'GET') {
       const st = url.searchParams.get('status') || '';
-      const users = await githubAuth.listAccessUsers(st);
-      sendJson(res, 200, { ok: true, users });
+      const allUsers = await githubAuth.listAccessUsers('');
+      const users = st ? allUsers.filter((u) => u.status === st) : allUsers;
+      const counts = {
+        total: allUsers.length,
+        pending: allUsers.filter((u) => u.status === 'pending').length,
+        approved: allUsers.filter((u) => u.status === 'approved').length,
+        revoked: allUsers.filter((u) => u.status === 'revoked').length,
+      };
+      sendJson(res, 200, { ok: true, users, counts });
       return true;
     }
     if (p === '/api/admin/users/approve' && req.method === 'POST') {
@@ -226,8 +283,8 @@ export const handleAuthAndSetupRoutes = async ({ req, res, url, githubAuth, isAu
 
   if (p === '/api/auth/logout' && req.method === 'POST') {
     if (!(await isAuthorized(req, url))) { sendJson(res, 401, { error: 'Unauthorized' }); return true; }
-    await githubAuth.revokeToken(extractBearer(req, url));
-    sendJson(res, 200, { ok: true });
+    await githubAuth.revokeToken(extractBearer(req, url, { allowCookie: true }));
+    sendJson(res, 200, { ok: true }, req, { 'set-cookie': buildSessionCookieHeader(req, '', { maxAgeSec: 0 }) });
     return true;
   }
 

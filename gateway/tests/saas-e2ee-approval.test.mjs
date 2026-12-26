@@ -246,6 +246,56 @@ test('Invite-gated SaaS relay: pending request -> admin approve -> E2EE host tun
     const afterRevoke = await fetch(`${baseUrl}/api/state`, { headers: { authorization: `Bearer ${bobTok}` } });
     assert.equal(afterRevoke.status, 401);
 
+    // 8. Web GitHub login sets HttpOnly cookie, auto-recognizes Admin, enforces CSRF header on mutations, and clears on logout
+    loginRef.current = 'owner-admin';
+    const webStart = await (await fetch(`${baseUrl}/api/auth/github/start`, {
+      method: 'POST', headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ deviceName: 'Gild Web Console', kind: 'client' }),
+    })).json();
+    const webPollRes = await fetch(`${baseUrl}/api/auth/github/poll`, {
+      method: 'POST', headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ flowId: webStart.flowId, verifier: webStart.verifier, deviceName: 'Gild Web Console', setCookie: true }),
+    });
+    const setCookie = webPollRes.headers.get('set-cookie') || '';
+    assert.ok(setCookie.includes('gild_session=') && setCookie.includes('HttpOnly') && setCookie.includes('SameSite=Lax'));
+    const webPoll = await webPollRes.json();
+    assert.equal(webPoll.ok, true);
+    assert.equal(webPoll.isAdmin, true);
+    assert.equal(webPoll.token, undefined);
+
+    const cookieVal = setCookie.split(';')[0];
+    const webHealth = await (await fetch(`${baseUrl}/api/health`, { headers: { cookie: cookieVal } })).json();
+    assert.equal(webHealth.authorized, true);
+    assert.equal(webHealth.isAdmin, true);
+    assert.equal(webHealth.accountLogin, 'owner-admin');
+
+    const webAdminUsers = await (await fetch(`${baseUrl}/api/admin/users`, { headers: { cookie: cookieVal } })).json();
+    assert.equal(webAdminUsers.ok, true);
+    assert.ok(webAdminUsers.counts && webAdminUsers.counts.total >= 1);
+
+    // Cookie mutation without X-Requested-With is blocked (CSRF guard)
+    const csrfBlocked = await fetch(`${baseUrl}/api/admin/users/approve`, {
+      method: 'POST', headers: { cookie: cookieVal, 'content-type': 'application/json' },
+      body: JSON.stringify({ login: 'friend-bob' }),
+    });
+    assert.equal(csrfBlocked.status, 401);
+
+    // Cookie mutation WITH X-Requested-With: gild-web succeeds
+    const csrfOk = await (await fetch(`${baseUrl}/api/admin/users/approve`, {
+      method: 'POST', headers: { cookie: cookieVal, 'content-type': 'application/json', 'x-requested-with': 'gild-web' },
+      body: JSON.stringify({ login: 'friend-bob', note: 'approved via web' }),
+    })).json();
+    assert.equal(csrfOk.ok, true);
+
+    const logoutRes = await fetch(`${baseUrl}/api/auth/logout`, {
+      method: 'POST', headers: { cookie: cookieVal, 'x-requested-with': 'gild-web' },
+    });
+    assert.equal(logoutRes.status, 200);
+    assert.ok((logoutRes.headers.get('set-cookie') || '').includes('Max-Age=0'));
+    const afterLogout = await (await fetch(`${baseUrl}/api/health`, { headers: { cookie: cookieVal } })).json();
+    assert.equal(afterLogout.authorized, false);
+    assert.equal(afterLogout.isAdmin, false);
+
     if (isSqliteAvailable()) {
       const audit = await (await fetch(`${baseUrl}/api/admin/audit`, { headers: { authorization: `Bearer ${adminTok}` } })).json();
       assert.ok(audit.events.some((e) => e.event_type === 'access_approved'));

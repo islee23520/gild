@@ -29,7 +29,8 @@
           <span class="status-dot"></span>
           <span class="status-label">Relay Online</span>
         </span>
-        <a class="btn btn-ink btn-sm" href="#access">초대 신청</a>
+        <button id="nav-auth-btn" class="btn btn-outline btn-sm" type="button">GitHub 로그인</button>
+        <a id="nav-cta-btn" class="btn btn-ink btn-sm" href="#access">초대 신청</a>
       </div>
     </div>
   </header>
@@ -180,14 +181,45 @@
           </form>
         </div>
 
-        <div class="access-panel admin-panel">
-          <p class="eyebrow">Owner Console</p>
-          <h2>운영자 승인 관리</h2>
-          <p class="muted-copy">운영자 기기 토큰으로 대기 중인 사용 신청을 바로 승인하거나 회수할 수 있습니다.</p>
-          <div class="admin-auth-row">
-            <input id="admin-token" type="password" placeholder="Owner Bearer Token (로컬 메모리만 사용)" autocomplete="off">
-            <button id="admin-load-btn" class="btn btn-outline btn-sm" type="button">목록 불러오기</button>
+        <div class="access-panel admin-panel" id="admin-console">
+          <div class="admin-head-row">
+            <div>
+              <p class="eyebrow">GitHub Account · Admin</p>
+              <h2 id="admin-heading">GitHub 로그인 &amp; 승인 관리</h2>
+            </div>
+            <div id="admin-session-actions" class="admin-session-actions is-hidden">
+              <button id="admin-refresh-btn" class="btn btn-outline btn-sm" type="button">새로고침</button>
+              <button id="admin-logout-btn" class="btn btn-outline btn-sm" type="button">로그아웃</button>
+            </div>
           </div>
+          <p id="admin-subtitle" class="muted-copy">
+            내 GitHub 계정으로 로그인하면 운영자 권한이 자동으로 인식되어 대기 중인 사용 신청 목록을 바로 확인·승인할 수 있습니다.
+          </p>
+
+          <div id="admin-login-box" class="admin-login-box">
+            <button id="admin-gh-login-btn" class="btn btn-ink" type="button">GitHub 계정으로 로그인</button>
+          </div>
+
+          <div id="admin-device-box" class="device-flow-box is-hidden">
+            <div class="device-code-row">
+              <span class="device-code-label">인증 코드</span>
+              <code id="device-user-code" class="device-code-val">----</code>
+              <button id="device-copy-btn" class="btn btn-outline btn-sm" type="button">복사</button>
+            </div>
+            <div class="device-actions">
+              <a id="device-open-link" class="btn btn-emerald btn-sm" href="https://github.com/login/device" target="_blank" rel="noopener noreferrer">GitHub에서 바로 승인</a>
+              <button id="device-cancel-btn" class="btn btn-outline btn-sm" type="button">취소</button>
+            </div>
+            <p id="device-poll-hint" class="device-hint">GitHub 페이지에서 승인하면 이 화면이 자동으로 전환됩니다.</p>
+          </div>
+
+          <div id="admin-tabs" class="admin-tabs is-hidden" role="tablist" aria-label="신청 상태 필터">
+            <button class="admin-tab is-active" data-status="pending" type="button">대기 <span id="cnt-pending">0</span></button>
+            <button class="admin-tab" data-status="approved" type="button">승인됨 <span id="cnt-approved">0</span></button>
+            <button class="admin-tab" data-status="revoked" type="button">회수됨 <span id="cnt-revoked">0</span></button>
+            <button class="admin-tab" data-status="" type="button">전체 <span id="cnt-total">0</span></button>
+          </div>
+
           <div id="admin-feedback" class="form-feedback" role="status" aria-live="polite"></div>
           <ul id="admin-users-list" class="admin-list" aria-label="Access requests"></ul>
         </div>

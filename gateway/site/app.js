@@ -2,6 +2,7 @@
   const origin = window.location.protocol.startsWith('http')
     ? window.location.origin.replace(/\/+$/, '')
     : 'https://gild.example';
+  const WEB_HDRS = { 'content-type': 'application/json', 'x-requested-with': 'gild-web' };
 
   const cmdUnix = document.getElementById('cmd-unix');
   const cmdWin = document.getElementById('cmd-windows');
@@ -40,74 +41,110 @@
   const statusPill = document.getElementById('relay-status-pill');
   const apkMeta = document.getElementById('apk-version-meta');
   const apkBtn = document.getElementById('apk-download-btn');
-  if (window.location.protocol.startsWith('http')) {
-    fetch('/api/health').then((r) => r.json()).then((h) => {
-      if (!h || !h.ok) return;
-      const lbl = statusPill?.querySelector('.status-label');
-      if (lbl) lbl.textContent = `v${h.version || '0.3.0'} · ${h.e2eeSupported ? 'E2EE' : 'Live'}`;
-      if (h.apkAvailable && apkMeta) {
-        apkMeta.textContent = `${h.apkVersion || 'Latest'} · Signed Android Release`;
-      } else if (apkBtn && h.apkAvailable === false) {
-        apkMeta.textContent = 'APK 배포 준비 중 (관리자 업로드 대기)';
-      }
-    }).catch(() => {});
-  }
-
-  const inviteForm = document.getElementById('invite-form');
-  const inviteResult = document.getElementById('invite-result');
-  inviteForm?.addEventListener('submit', async (ev) => {
-    ev.preventDefault();
-    const login = String(document.getElementById('gh-login')?.value || '').trim().replace(/^@+/, '');
-    const note = String(document.getElementById('gh-note')?.value || '').trim();
-    if (!login) return;
-    inviteResult.className = 'form-feedback';
-    inviteResult.textContent = '신청 접수 중...';
-    try {
-      const res = await fetch('/api/access/request', {
-        method: 'POST',
-        headers: { 'content-type': 'application/json' },
-        body: JSON.stringify({ login, note }),
-      });
-      const data = await res.json();
-      if (data.ok) {
-        inviteResult.className = 'form-feedback is-ok';
-        inviteResult.textContent = data.status === 'approved'
-          ? `@${data.login} 계정은 이미 승인되어 있습니다. 지금 바로 로그인할 수 있습니다.`
-          : `@${data.login} 계정의 사용 신청이 접수되었습니다. 운영자 승인 후 바로 사용할 수 있습니다.`;
-      } else {
-        inviteResult.className = 'form-feedback is-err';
-        inviteResult.textContent = data.error || '신청 처리에 실패했습니다.';
-      }
-    } catch {
-      inviteResult.className = 'form-feedback is-err';
-      inviteResult.textContent = '릴레이 서버에 연결할 수 없습니다.';
-    }
-  });
-
-  const adminTokenInput = document.getElementById('admin-token');
-  const adminLoadBtn = document.getElementById('admin-load-btn');
+  const navAuthBtn = document.getElementById('nav-auth-btn');
+  const navCtaBtn = document.getElementById('nav-cta-btn');
+  const adminHeading = document.getElementById('admin-heading');
+  const adminSubtitle = document.getElementById('admin-subtitle');
+  const adminSessionActions = document.getElementById('admin-session-actions');
+  const adminLoginBox = document.getElementById('admin-login-box');
+  const adminGhLoginBtn = document.getElementById('admin-gh-login-btn');
+  const adminDeviceBox = document.getElementById('admin-device-box');
+  const deviceUserCode = document.getElementById('device-user-code');
+  const deviceCopyBtn = document.getElementById('device-copy-btn');
+  const deviceOpenLink = document.getElementById('device-open-link');
+  const deviceCancelBtn = document.getElementById('device-cancel-btn');
+  const devicePollHint = document.getElementById('device-poll-hint');
+  const adminTabs = document.getElementById('admin-tabs');
+  const adminRefreshBtn = document.getElementById('admin-refresh-btn');
+  const adminLogoutBtn = document.getElementById('admin-logout-btn');
   const adminFeedback = document.getElementById('admin-feedback');
   const adminList = document.getElementById('admin-users-list');
 
+  let session = { authorized: false, isAdmin: false, login: '' };
+  let activeFilter = 'pending';
+  let activePollTimer = null;
+  let activeFlow = null;
+
+  const stopDevicePoll = () => {
+    if (activePollTimer) { clearTimeout(activePollTimer); activePollTimer = null; }
+    activeFlow = null;
+    adminDeviceBox?.classList.add('is-hidden');
+  };
+
+  const setFeedback = (el, msg, kind = '') => {
+    if (!el) return;
+    el.className = `form-feedback${kind ? ` is-${kind}` : ''}`;
+    el.textContent = msg || '';
+  };
+
+  const formatTime = (ms) => {
+    const n = Number(ms);
+    if (!Number.isFinite(n) || n <= 0) return '';
+    try { return new Date(n).toLocaleString('ko-KR', { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' }); }
+    catch { return ''; }
+  };
+
+  const updateSessionChrome = (pendingCount = null) => {
+    if (session.authorized && session.isAdmin) {
+      if (navAuthBtn) navAuthBtn.textContent = pendingCount ? `@${session.login} · 대기 ${pendingCount}` : `@${session.login} · Admin`;
+      if (navCtaBtn) { navCtaBtn.textContent = '승인 관리'; navCtaBtn.setAttribute('href', '#admin-console'); }
+      if (adminHeading) adminHeading.textContent = `@${session.login} · 운영자 승인 콘솔`;
+      if (adminSubtitle) adminSubtitle.textContent = 'GitHub 운영자 계정으로 자동 인증되었습니다. 들어온 사용 신청을 바로 승인하거나 회수할 수 있습니다.';
+      adminSessionActions?.classList.remove('is-hidden');
+      adminLoginBox?.classList.add('is-hidden');
+      adminTabs?.classList.remove('is-hidden');
+      return;
+    }
+    if (session.authorized) {
+      if (navAuthBtn) navAuthBtn.textContent = `@${session.login}`;
+      if (navCtaBtn) { navCtaBtn.textContent = '설치하기'; navCtaBtn.setAttribute('href', '#install'); }
+      if (adminHeading) adminHeading.textContent = `@${session.login} · 승인된 계정`;
+      if (adminSubtitle) adminSubtitle.textContent = 'Gild 접근 권한이 승인되어 있습니다. 위 원샷 설치 명령어나 Android 앱에서 바로 연결하세요.';
+      adminSessionActions?.classList.remove('is-hidden');
+      adminLoginBox?.classList.add('is-hidden');
+      adminTabs?.classList.add('is-hidden');
+      if (adminList) adminList.innerHTML = '';
+      return;
+    }
+    if (navAuthBtn) navAuthBtn.textContent = 'GitHub 로그인';
+    if (navCtaBtn) { navCtaBtn.textContent = '초대 신청'; navCtaBtn.setAttribute('href', '#access'); }
+    if (adminHeading) adminHeading.textContent = 'GitHub 로그인 & 승인 관리';
+    if (adminSubtitle) adminSubtitle.textContent = '내 GitHub 계정으로 로그인하면 운영자 권한이 자동으로 인식되어 대기 중인 사용 신청 목록을 바로 확인·승인할 수 있습니다.';
+    adminSessionActions?.classList.add('is-hidden');
+    adminLoginBox?.classList.remove('is-hidden');
+    adminTabs?.classList.add('is-hidden');
+    if (adminList) adminList.innerHTML = '';
+  };
+
   const renderUsers = (users) => {
+    if (!adminList) return;
     adminList.innerHTML = '';
     if (!users.length) {
       const li = document.createElement('li');
       li.className = 'admin-row';
-      li.textContent = '등록된 신청 내역이 없습니다.';
+      li.textContent = activeFilter === 'pending' ? '현재 승인 대기 중인 신청이 없습니다.' : '해당 상태의 계정이 없습니다.';
       adminList.appendChild(li);
       return;
     }
+    const labelMap = { pending: '대기', approved: '승인됨', revoked: '회수됨' };
     for (const u of users) {
       const li = document.createElement('li');
       li.className = 'admin-row';
       const info = document.createElement('div');
       info.className = 'admin-row-info';
-      const title = document.createElement('strong');
-      title.textContent = `@${u.login} · ${u.status}`;
+
+      const title = document.createElement('div');
+      const handle = document.createElement('strong');
+      handle.textContent = `@${u.login}`;
+      const badge = document.createElement('span');
+      badge.className = `admin-badge ${u.status || 'pending'}`;
+      badge.textContent = labelMap[u.status] || u.status || '';
+      title.append(handle, badge);
+
       const meta = document.createElement('span');
       meta.className = 'admin-row-meta';
-      meta.textContent = u.note || '메모 없음';
+      const when = formatTime(u.requestedAt || u.updatedAt);
+      meta.textContent = [u.note || '메모 없음', when].filter(Boolean).join(' · ');
       info.append(title, meta);
 
       const actions = document.createElement('div');
@@ -133,50 +170,194 @@
     }
   };
 
-  const loadUsers = async () => {
-    const token = String(adminTokenInput?.value || '').trim();
-    if (!token) {
-      adminFeedback.className = 'form-feedback is-err';
-      adminFeedback.textContent = 'Owner Bearer Token을 입력해 주세요.';
-      return;
-    }
-    adminFeedback.className = 'form-feedback';
-    adminFeedback.textContent = '불러오는 중...';
+  const loadAdminUsers = async () => {
+    if (!session.authorized || !session.isAdmin) return;
+    setFeedback(adminFeedback, '신청 목록 불러오는 중...');
     try {
-      const res = await fetch('/api/admin/users', { headers: { authorization: `Bearer ${token}` } });
+      const qs = activeFilter ? `?status=${encodeURIComponent(activeFilter)}` : '';
+      const res = await fetch(`/api/admin/users${qs}`, { credentials: 'same-origin' });
       const data = await res.json();
       if (!res.ok || !data.ok) {
-        adminFeedback.className = 'form-feedback is-err';
-        adminFeedback.textContent = data.error || `권한 확인 실패 (${res.status})`;
+        setFeedback(adminFeedback, data.error || `권한 확인 실패 (${res.status})`, 'err');
         return;
       }
-      adminFeedback.className = 'form-feedback is-ok';
-      adminFeedback.textContent = `총 ${data.users.length}개 계정 불러옴`;
-      renderUsers(data.users);
+      const c = data.counts || { pending: 0, approved: 0, revoked: 0, total: data.users.length };
+      const setTxt = (id, v) => { const el = document.getElementById(id); if (el) el.textContent = String(v); };
+      setTxt('cnt-pending', c.pending ?? 0);
+      setTxt('cnt-approved', c.approved ?? 0);
+      setTxt('cnt-revoked', c.revoked ?? 0);
+      setTxt('cnt-total', c.total ?? data.users.length);
+      updateSessionChrome(c.pending ?? 0);
+      setFeedback(adminFeedback, '');
+      renderUsers(data.users || []);
     } catch {
-      adminFeedback.className = 'form-feedback is-err';
-      adminFeedback.textContent = '관리자 API에 연결할 수 없습니다.';
+      setFeedback(adminFeedback, '관리자 API에 연결할 수 없습니다.', 'err');
     }
   };
 
   const mutateUser = async (action, login) => {
-    const token = String(adminTokenInput?.value || '').trim();
-    if (!token) return;
-    const res = await fetch(`/api/admin/users/${action}`, {
-      method: 'POST',
-      headers: { authorization: `Bearer ${token}`, 'content-type': 'application/json' },
-      body: JSON.stringify({ login }),
-    });
-    const data = await res.json();
-    if (data.ok) {
-      adminFeedback.className = 'form-feedback is-ok';
-      adminFeedback.textContent = `@${login} ${action === 'approve' ? '승인 완료' : '접근 회수 완료'}`;
-      await loadUsers();
-    } else {
-      adminFeedback.className = 'form-feedback is-err';
-      adminFeedback.textContent = data.error || '처리 실패';
+    try {
+      const res = await fetch(`/api/admin/users/${action}`, {
+        method: 'POST',
+        credentials: 'same-origin',
+        headers: WEB_HDRS,
+        body: JSON.stringify({ login }),
+      });
+      const data = await res.json();
+      if (data.ok) {
+        setFeedback(adminFeedback, `@${login} ${action === 'approve' ? '승인 완료' : '접근 회수 완료'}`, 'ok');
+        await loadAdminUsers();
+      } else {
+        setFeedback(adminFeedback, data.error || '처리 실패', 'err');
+      }
+    } catch {
+      setFeedback(adminFeedback, '요청 처리 중 네트워크 오류가 발생했습니다.', 'err');
     }
   };
 
-  adminLoadBtn?.addEventListener('click', loadUsers);
+  const startGithubLogin = async () => {
+    stopDevicePoll();
+    setFeedback(adminFeedback, 'GitHub 기기 인증 코드 발급 중...');
+    document.getElementById('admin-console')?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    try {
+      const res = await fetch('/api/auth/github/start', {
+        method: 'POST',
+        credentials: 'same-origin',
+        headers: WEB_HDRS,
+        body: JSON.stringify({ deviceName: 'Gild Web Console', kind: 'client' }),
+      });
+      const data = await res.json();
+      if (!data.ok || !data.userCode) {
+        setFeedback(adminFeedback, data.error || 'GitHub 로그인을 시작할 수 없습니다.', 'err');
+        return;
+      }
+      const uri = data.verificationUriComplete || `${data.verificationUri || 'https://github.com/login/device'}?user_code=${encodeURIComponent(data.userCode)}`;
+      activeFlow = { flowId: data.flowId, verifier: data.verifier, intervalMs: Math.max(2, Number(data.interval || 5)) * 1000 };
+      if (deviceUserCode) deviceUserCode.textContent = data.userCode;
+      if (deviceOpenLink) deviceOpenLink.href = uri;
+      if (devicePollHint) devicePollHint.textContent = 'GitHub에서 승인하면 자동으로 운영자 권한이 확인됩니다.';
+      adminDeviceBox?.classList.remove('is-hidden');
+      setFeedback(adminFeedback, '');
+
+      const poll = async () => {
+        if (!activeFlow) return;
+        try {
+          const pr = await fetch('/api/auth/github/poll', {
+            method: 'POST',
+            credentials: 'same-origin',
+            headers: WEB_HDRS,
+            body: JSON.stringify({ flowId: activeFlow.flowId, verifier: activeFlow.verifier, deviceName: 'Gild Web Console', setCookie: true }),
+          });
+          const pdata = await pr.json();
+          if (pdata.ok && pdata.status === 'authorized') {
+            stopDevicePoll();
+            session = { authorized: true, isAdmin: Boolean(pdata.isAdmin), login: String(pdata.login || '') };
+            updateSessionChrome();
+            if (session.isAdmin) {
+              setFeedback(adminFeedback, `@${session.login} 운영자 자동 인증 완료`, 'ok');
+              await loadAdminUsers();
+            } else {
+              setFeedback(adminFeedback, `@${session.login} 로그인 완료 (승인된 사용자)`, 'ok');
+            }
+            return;
+          }
+          if (pdata.ok && pdata.status === 'pending') {
+            if (pdata.interval) activeFlow.intervalMs = Math.max(2, Number(pdata.interval)) * 1000;
+            activePollTimer = setTimeout(poll, activeFlow.intervalMs);
+            return;
+          }
+          stopDevicePoll();
+          setFeedback(adminFeedback, pdata.error || '승인 대기 중이거나 인증이 취소되었습니다.', pdata.status === 'approval_pending' ? 'ok' : 'err');
+        } catch {
+          activePollTimer = setTimeout(poll, activeFlow?.intervalMs || 5000);
+        }
+      };
+      activePollTimer = setTimeout(poll, activeFlow.intervalMs);
+    } catch {
+      setFeedback(adminFeedback, '릴레이 서버에 연결할 수 없습니다.', 'err');
+    }
+  };
+
+  const logout = async () => {
+    stopDevicePoll();
+    try {
+      await fetch('/api/auth/logout', { method: 'POST', credentials: 'same-origin', headers: WEB_HDRS, body: '{}' });
+    } catch {}
+    session = { authorized: false, isAdmin: false, login: '' };
+    updateSessionChrome();
+    setFeedback(adminFeedback, '로그아웃되었습니다.');
+  };
+
+  const hydrateHealth = async () => {
+    if (!window.location.protocol.startsWith('http')) return;
+    try {
+      const h = await (await fetch('/api/health', { credentials: 'same-origin' })).json();
+      if (!h || !h.ok) return;
+      const lbl = statusPill?.querySelector('.status-label');
+      if (lbl) lbl.textContent = `v${h.version || '0.3.0'} · ${h.e2eeSupported ? 'E2EE' : 'Live'}`;
+      if (h.apkAvailable && apkMeta) {
+        apkMeta.textContent = `${h.apkVersion || 'Latest'} · Signed Android Release`;
+      } else if (apkBtn && h.apkAvailable === false) {
+        apkMeta.textContent = 'APK 배포 준비 중 (관리자 업로드 대기)';
+      }
+      session = { authorized: Boolean(h.authorized), isAdmin: Boolean(h.isAdmin), login: String(h.accountLogin || '') };
+      updateSessionChrome();
+      if (session.authorized && session.isAdmin) await loadAdminUsers();
+    } catch {}
+  };
+
+  navAuthBtn?.addEventListener('click', () => {
+    if (session.authorized) {
+      document.getElementById('admin-console')?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    } else {
+      startGithubLogin();
+    }
+  });
+  adminGhLoginBtn?.addEventListener('click', startGithubLogin);
+  deviceCancelBtn?.addEventListener('click', () => { stopDevicePoll(); setFeedback(adminFeedback, '로그인이 취소되었습니다.'); });
+  deviceCopyBtn?.addEventListener('click', async () => {
+    const code = deviceUserCode?.textContent?.trim();
+    if (!code) return;
+    try { await navigator.clipboard.writeText(code); deviceCopyBtn.textContent = '복사됨'; setTimeout(() => { deviceCopyBtn.textContent = '복사'; }, 1400); } catch {}
+  });
+  adminRefreshBtn?.addEventListener('click', loadAdminUsers);
+  adminLogoutBtn?.addEventListener('click', logout);
+
+  document.querySelectorAll('.admin-tab').forEach((tab) => {
+    tab.addEventListener('click', () => {
+      activeFilter = tab.dataset.status || '';
+      document.querySelectorAll('.admin-tab').forEach((t) => t.classList.toggle('is-active', t === tab));
+      loadAdminUsers();
+    });
+  });
+
+  const inviteForm = document.getElementById('invite-form');
+  const inviteResult = document.getElementById('invite-result');
+  inviteForm?.addEventListener('submit', async (ev) => {
+    ev.preventDefault();
+    const login = String(document.getElementById('gh-login')?.value || '').trim().replace(/^@+/, '');
+    const note = String(document.getElementById('gh-note')?.value || '').trim();
+    if (!login) return;
+    setFeedback(inviteResult, '신청 접수 중...');
+    try {
+      const res = await fetch('/api/access/request', { method: 'POST', headers: WEB_HDRS, body: JSON.stringify({ login, note }) });
+      const data = await res.json();
+      if (data.ok) {
+        setFeedback(
+          inviteResult,
+          data.status === 'approved'
+            ? `@${data.login} 계정은 이미 승인되어 있습니다. 지금 바로 로그인할 수 있습니다.`
+            : `@${data.login} 계정의 사용 신청이 접수되었습니다. 운영자 승인 후 바로 사용할 수 있습니다.`,
+          'ok',
+        );
+        if (session.authorized && session.isAdmin) await loadAdminUsers();
+      } else {
+        setFeedback(inviteResult, data.error || '신청 처리에 실패했습니다.', 'err');
+      }
+    } catch {
+      setFeedback(inviteResult, '릴레이 서버에 연결할 수 없습니다.', 'err');
+    }
+  });
+
+  hydrateHealth();
 })();

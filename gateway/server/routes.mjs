@@ -77,7 +77,7 @@ export const createRouter = ({ bridge, dataDir, authToken = '', githubAuth = nul
       const tUser = tickets.verify(url.searchParams.get('ticket') || '');
       if (tUser) return tUser;
     }
-    const tok = extractBearer(req, url, { allowQueryToken: TICKET_PATHS.has(url.pathname) && process.env.HERDR_ALLOW_QUERY_TOKEN === '1' });
+    const tok = extractBearer(req, url, { allowQueryToken: TICKET_PATHS.has(url.pathname) && process.env.HERDR_ALLOW_QUERY_TOKEN === '1', allowCookie: true });
     if (authToken && tok === authToken) return { login: '__local__', id: 'static', kind: 'client', isLocalOwner: true };
     const ghEnabled = await ghAuth.isConfigured();
     if (ghEnabled && tok) {
@@ -110,10 +110,12 @@ export const createRouter = ({ bridge, dataDir, authToken = '', githubAuth = nul
       const user = await resolveAuthUser(req, url);
       const info = await ghAuth.getInfo();
       const apk = await resolveApkInfo(dataDir);
+      const isAdmin = Boolean(user && (ghAuth.isAdmin ? await ghAuth.isAdmin(user.login) : user.isLocalOwner));
       return sendJson(res, 200, {
         ok: true, version: '0.3.0',
         authRequired: Boolean(authToken) || ghEnabled,
         authorized: Boolean(user),
+        isAdmin,
         githubAuthEnabled: ghEnabled,
         multiTenant: ghAuth.isMultiTenant ? ghAuth.isMultiTenant() : false,
         saasRelayOnly: Boolean(saasGuard?.saasRelayOnly || info.saasRelayOnly),
