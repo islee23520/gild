@@ -15,7 +15,7 @@ import 'theme_presets.dart';
 import 'ui_channels.dart';
 import 'viewport_layout.dart';
 
-const String kAppVersion = '0.2.24';
+const String kAppVersion = '0.2.25';
 const String _kGildRelayEnv = String.fromEnvironment('GILD_DEFAULT_RELAY_URL', defaultValue: '');
 const String _kLegacyRelayEnv = String.fromEnvironment('GONOW_DEFAULT_RELAY_URL', defaultValue: 'http://127.0.0.1:4178');
 const String kDefaultRelayUrl = _kGildRelayEnv != '' ? _kGildRelayEnv : _kLegacyRelayEnv;
@@ -112,6 +112,8 @@ class HerdrAppController extends ChangeNotifier {
   DoriInfo? doriInfo;
   ChatViewMode globalViewMode = ChatViewMode.chat;
   final Map<String, String> _drafts = {};
+  final Map<String, QuotedReply> _quotes = {};
+  int _quoteFocusSeq = 0;
   final Map<String, List<OptimisticTurnEntry>> _pendingSent = {};
   final Map<String, _CachedFeedSnapshot> _feedCache = {};
   List<String> renderedSessionOrder = const [];
@@ -157,6 +159,8 @@ class HerdrAppController extends ChangeNotifier {
   List<TerminalSession> get blockedAgents => terminals.where((t) => t.isAgent && !t.isDoriInternal && t.status == 'blocked').toList();
   TerminalSession? get activeSession => locateSessionByAddress(activeAddress, doriInfo, terminals);
   String get currentDraft => _drafts[activeAddress ?? ''] ?? '';
+  QuotedReply? get currentQuote => _quotes[activeAddress ?? ''];
+  int get quoteFocusSeq => _quoteFocusSeq;
 
   ChatViewMode get activeViewMode {
     final s = activeSession;
@@ -661,6 +665,27 @@ class HerdrAppController extends ChangeNotifier {
   void updateDraft(String text) { if (activeAddress == null) return; _drafts[activeAddress!] = text; _draftSaveTimer?.cancel(); _draftSaveTimer = Timer(const Duration(milliseconds: 400), () { if (!_disposed) _save(saveTokens: false); }); channels.bump(channels.composer); }
   void quoteIntoComposer(String snippet) => updateDraft(currentDraft.trim().isEmpty ? '$snippet ' : '${currentDraft.trim()}\n$snippet ');
 
+  void setQuoteReply({required String sender, required String text, String role = '', String? address}) {
+    final addr = (address != null && address.isNotEmpty) ? address : activeAddress;
+    if (addr == null || addr.isEmpty) return;
+    final q = QuotedReply.fromTurn(sender: sender, role: role, text: text, address: addr);
+    if (q == null) return;
+    _quotes[addr] = q;
+    _quoteFocusSeq += 1;
+    channels.bump(channels.composer);
+    requestScrollToBottom();
+    _emit();
+  }
+
+  void clearQuoteReply([String? address]) {
+    final addr = (address != null && address.isNotEmpty) ? address : activeAddress;
+    if (addr == null || addr.isEmpty) return;
+    if (_quotes.remove(addr) != null) {
+      channels.bump(channels.composer);
+      _emit();
+    }
+  }
+
   final Map<String, List<ChatTurn>> _summonedTurnsByAddr = <String, List<ChatTurn>>{};
 
   List<TerminalSession> get doriHcSessions => terminals.where((t) => t.isDoriInternal).toList();
@@ -763,9 +788,11 @@ class HerdrAppController extends ChangeNotifier {
   }
 
   Future<bool> sendMessage([String? explicitText, String? expectedAddress]) async {
-    final addr = activeAddress, text = (explicitText ?? currentDraft).trim();
-    if (addr == null || text.isEmpty || sending) return false;
+    final addr = activeAddress, rawText = (explicitText ?? currentDraft).trim();
+    if (addr == null || rawText.isEmpty || sending) return false;
     if (expectedAddress != null && expectedAddress.isNotEmpty && expectedAddress != addr) return false;
+    final activeQuote = rawText.startsWith('/') ? null : _quotes.remove(addr);
+    final text = activeQuote != null ? activeQuote.formatOutbound(rawText) : rawText;
     final th = (addr.startsWith('dori://') && doriThreadKey != null) ? doriThreads.where((t) => t.key == doriThreadKey).firstOrNull : null;
     final entry = OptimisticTurnEntry(turn: ChatTurn(role: 'user', text: text, at: DateTime.now().toIso8601String(), threadKey: th?.key ?? ''), atMs: DateTime.now().millisecondsSinceEpoch);
     final bucket = _pendingSent.putIfAbsent(addr, () => <OptimisticTurnEntry>[])..add(entry);
@@ -790,9 +817,10 @@ class HerdrAppController extends ChangeNotifier {
       }
       return true;
     } catch (_) {
+      if (activeQuote != null) _quotes[addr] = activeQuote;
       bucket.remove(entry);
       if (turnsAddress == addr) turns = turns.where((t) => !identical(t, entry.turn)).toList();
-      _lastChatSig = ''; channels.onChat(); _emit(); rethrow;
+      _lastChatSig = ''; channels.onChat(); channels.bump(channels.composer); _emit(); rethrow;
     } finally { sending = false; channels.bump(channels.composer); channels.bump(channels.feed); }
   }
 

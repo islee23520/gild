@@ -272,3 +272,79 @@ class PendingPrompt {
         multi: j['multi'] == true,
       );
 }
+
+class QuotedReply {
+  const QuotedReply({
+    required this.sender,
+    required this.preview,
+    required this.snippet,
+    this.role = '',
+    this.address = '',
+  });
+
+  final String sender;
+  final String role;
+  final String preview;
+  final String snippet;
+  final String address;
+
+  static const int _maxLines = 4;
+  static const int _maxChars = 360;
+  static const int _maxPreview = 110;
+
+  static String _collapse(String raw) => raw.replaceAll(RegExp(r'\s+'), ' ').trim();
+
+  static QuotedReply? fromTurn({
+    required String sender,
+    required String text,
+    String role = '',
+    String address = '',
+  }) {
+    final rawLines = text.replaceAll('\r\n', '\n').split('\n');
+    final picked = <String>[];
+    var total = 0;
+    var truncated = false;
+    for (final raw in rawLines) {
+      final clean = raw.replaceFirst(RegExp(r'^>\s*'), '').trim();
+      if (clean.isEmpty) continue;
+      if (picked.length >= _maxLines) {
+        truncated = true;
+        break;
+      }
+      if (total + clean.length > _maxChars) {
+        final rem = (_maxChars - total).clamp(24, _maxChars);
+        picked.add('${clean.substring(0, rem).trimRight()}…');
+        truncated = true;
+        break;
+      }
+      picked.add(clean);
+      total += clean.length;
+    }
+    if (picked.isEmpty) return null;
+    if (truncated && !picked.last.endsWith('…')) {
+      picked[picked.length - 1] = '${picked.last}…';
+    }
+    final snippet = picked.join('\n');
+    final flat = _collapse(snippet);
+    final preview = flat.length > _maxPreview ? '${flat.substring(0, _maxPreview - 1).trimRight()}…' : flat;
+    final cleanSender = _collapse(sender);
+    return QuotedReply(
+      sender: cleanSender.isEmpty ? 'Agent' : cleanSender,
+      role: _collapse(role),
+      preview: preview,
+      snippet: snippet,
+      address: address,
+    );
+  }
+
+  String formatOutbound(String replyText) {
+    final reply = replyText.trim();
+    if (reply.startsWith('/')) return reply;
+    final lines = snippet.split('\n').where((l) => l.isNotEmpty).toList();
+    if (lines.isEmpty) return reply;
+    final head = sender.isNotEmpty ? '> **$sender**: ${lines.first}' : '> ${lines.first}';
+    final tail = lines.skip(1).map((l) => '> $l');
+    final block = [head, ...tail].join('\n');
+    return reply.isEmpty ? block : '$block\n\n$reply';
+  }
+}

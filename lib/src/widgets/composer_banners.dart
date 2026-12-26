@@ -97,3 +97,96 @@ class ComposerRoutingBanner extends StatelessWidget {
     );
   }
 }
+
+class ComposerQuoteBanner extends StatelessWidget {
+  const ComposerQuoteBanner({
+    super.key,
+    required this.controller,
+    this.compact = false,
+  });
+
+  final HerdrAppController controller;
+  final bool compact;
+
+  @override
+  Widget build(BuildContext context) {
+    return ListenableBuilder(
+      listenable: controller.channels.composer,
+      builder: (context, _) {
+        final quote = controller.currentQuote;
+        if (quote == null) return const SizedBox.shrink();
+        final p = HerdrPalette.of(context);
+        return Container(
+          key: const Key('composer-quote-banner'),
+          margin: EdgeInsets.only(bottom: compact ? 4 : 6),
+          padding: EdgeInsets.symmetric(horizontal: compact ? 8 : 10, vertical: compact ? 4 : 6),
+          decoration: BoxDecoration(
+            color: p.accent.withValues(alpha: 0.11),
+            borderRadius: BorderRadius.circular(10),
+            border: Border.all(color: p.accent.withValues(alpha: 0.45)),
+          ),
+          child: Row(
+            children: [
+              Container(
+                width: 3,
+                height: compact ? 22 : 28,
+                decoration: BoxDecoration(color: p.accent, borderRadius: BorderRadius.circular(2)),
+              ),
+              const SizedBox(width: 8),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Row(
+                      children: [
+                        Icon(Icons.reply_rounded, size: 12, color: p.accent),
+                        const SizedBox(width: 4),
+                        Flexible(
+                          child: Text(
+                            '${quote.sender}에게 인용 답장',
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: TextStyle(color: p.accent, fontSize: 11, fontWeight: FontWeight.w700),
+                          ),
+                        ),
+                        if (!compact && quote.role.isNotEmpty && quote.role != quote.sender) ...[
+                          const SizedBox(width: 4),
+                          Flexible(
+                            child: Text(
+                              '· ${quote.role}',
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: TextStyle(color: p.dim, fontSize: 10.5),
+                            ),
+                          ),
+                        ],
+                      ],
+                    ),
+                    const SizedBox(height: 1),
+                    Text(
+                      quote.preview,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(color: p.muted, fontSize: compact ? 11 : 11.5),
+                    ),
+                  ],
+                ),
+              ),
+              const SizedBox(width: 4),
+              InkWell(
+                key: const Key('composer-quote-clear'),
+                borderRadius: BorderRadius.circular(12),
+                onTap: () => controller.clearQuoteReply(),
+                child: Padding(
+                  padding: const EdgeInsets.all(4),
+                  child: Icon(Icons.close_rounded, size: 16, color: p.muted),
+                ),
+              ),
+            ],
+          ),
+        );
+      },
+    );
+  }
+}

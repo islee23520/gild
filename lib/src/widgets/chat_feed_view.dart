@@ -207,10 +207,13 @@ class _ChatFeedViewState extends State<ChatFeedView> {
     return '${loc.hour.toString().padLeft(2, '0')}:${loc.minute.toString().padLeft(2, '0')}';
   }
 
-  void _showBubbleActions(BuildContext context, HerdrAppController c, ChatTurn turn) {
+  void _showBubbleActions(BuildContext context, HerdrAppController c, ChatTurn turn, {String? senderLabel, String roleLabel = ''}) {
     if (turn.text.trim().isEmpty) return;
     HapticFeedback.mediumImpact();
     final p = HerdrPalette.of(context);
+    final who = (senderLabel != null && senderLabel.trim().isNotEmpty)
+        ? senderLabel.trim()
+        : (turn.role == 'user' ? 'You' : (c.activeSession?.effectiveName ?? 'Agent'));
     showModalBottomSheet<void>(
       context: context,
       backgroundColor: p.chrome,
@@ -233,9 +236,7 @@ class _ChatFeedViewState extends State<ChatFeedView> {
               leading: Icon(Icons.reply_rounded, color: p.accent),
               title: Text('인용 답장', style: TextStyle(color: p.fg, fontWeight: FontWeight.w600)),
               onTap: () {
-                final snippet = turn.text.trim().replaceAll('\n', ' ');
-                final clip = snippet.length > 140 ? '${snippet.substring(0, 140)}…' : snippet;
-                c.quoteIntoComposer('> $clip\n');
+                c.setQuoteReply(sender: who, role: roleLabel, text: turn.text);
                 Navigator.of(ctx).pop();
               },
             ),
@@ -532,7 +533,7 @@ class _ChatFeedViewState extends State<ChatFeedView> {
                   ConstrainedBox(
                     constraints: BoxConstraints(maxWidth: maxBubbleW),
                     child: GestureDetector(
-                      onLongPress: () => _showBubbleActions(context, c, turn),
+                      onLongPress: () => _showBubbleActions(context, c, turn, senderLabel: senderLabel, roleLabel: badgeText),
                       child: Container(
                         key: ValueKey('msg-agent-bubble-$idx'),
                         padding: const EdgeInsets.symmetric(horizontal: 13, vertical: 10),
@@ -555,24 +556,70 @@ class _ChatFeedViewState extends State<ChatFeedView> {
                             ],
                             if (turn.text.isNotEmpty) MarkdownBlockView(text: turn.text),
                             TurnAttachmentsStrip(controller: c, turn: turn),
-                            if (isSummon && !isDoriSession && turn.text.trim().isNotEmpty) ...[
-                              const SizedBox(height: 8),
-                              Align(
-                                alignment: Alignment.centerRight,
-                                child: InkWell(
-                                  key: ValueKey('summon-forward-$idx'),
-                                  borderRadius: BorderRadius.circular(8),
-                                  onTap: () => c.forwardToActiveSession(turn.text),
-                                  child: Container(
-                                    padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 4),
-                                    decoration: BoxDecoration(
-                                      color: p.green.withValues(alpha: 0.16),
-                                      borderRadius: BorderRadius.circular(8),
-                                      border: Border.all(color: p.green.withValues(alpha: 0.4)),
+                            if (turn.text.trim().isNotEmpty) ...[
+                              const SizedBox(height: 6),
+                              Row(
+                                mainAxisAlignment: MainAxisAlignment.end,
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  InkWell(
+                                    key: ValueKey('msg-quote-btn-$idx'),
+                                    borderRadius: BorderRadius.circular(8),
+                                    onTap: () {
+                                      HapticFeedback.selectionClick();
+                                      c.setQuoteReply(sender: senderLabel, role: badgeText, text: turn.text);
+                                    },
+                                    child: Padding(
+                                      padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 3),
+                                      child: Row(
+                                        mainAxisSize: MainAxisSize.min,
+                                        children: [
+                                          Icon(Icons.reply_rounded, size: 13, color: p.muted),
+                                          const SizedBox(width: 3),
+                                          Text('인용', style: TextStyle(color: p.muted, fontSize: 11, fontWeight: FontWeight.w600)),
+                                        ],
+                                      ),
                                     ),
-                                    child: Text('→ 이 세션에 전달', style: TextStyle(color: p.green, fontSize: 11, fontWeight: FontWeight.w700)),
                                   ),
-                                ),
+                                  const SizedBox(width: 4),
+                                  InkWell(
+                                    key: ValueKey('msg-copy-btn-$idx'),
+                                    borderRadius: BorderRadius.circular(8),
+                                    onTap: () {
+                                      HapticFeedback.selectionClick();
+                                      Clipboard.setData(ClipboardData(text: turn.text));
+                                      ScaffoldMessenger.maybeOf(context)?.showSnackBar(const SnackBar(content: Text('복사됨'), duration: Duration(seconds: 1)));
+                                    },
+                                    child: Padding(
+                                      padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 3),
+                                      child: Row(
+                                        mainAxisSize: MainAxisSize.min,
+                                        children: [
+                                          Icon(Icons.content_copy_rounded, size: 12, color: p.dim),
+                                          const SizedBox(width: 3),
+                                          Text('복사', style: TextStyle(color: p.dim, fontSize: 11, fontWeight: FontWeight.w600)),
+                                        ],
+                                      ),
+                                    ),
+                                  ),
+                                  if (isSummon && !isDoriSession) ...[
+                                    const SizedBox(width: 6),
+                                    InkWell(
+                                      key: ValueKey('summon-forward-$idx'),
+                                      borderRadius: BorderRadius.circular(8),
+                                      onTap: () => c.forwardToActiveSession(turn.text),
+                                      child: Container(
+                                        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                                        decoration: BoxDecoration(
+                                          color: p.green.withValues(alpha: 0.16),
+                                          borderRadius: BorderRadius.circular(8),
+                                          border: Border.all(color: p.green.withValues(alpha: 0.4)),
+                                        ),
+                                        child: Text('→ 이 세션에 전달', style: TextStyle(color: p.green, fontSize: 11, fontWeight: FontWeight.w700)),
+                                      ),
+                                    ),
+                                  ],
+                                ],
                               ),
                             ],
                           ],

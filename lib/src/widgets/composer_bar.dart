@@ -26,6 +26,7 @@ class _ComposerBarState extends State<ComposerBar> {
   late final TextEditingController _textCtrl;
   final FocusNode _inputFocusNode = FocusNode();
   String? _lastSyncedAddr;
+  int _lastQuoteFocusSeq = 0;
   bool _showSlash = false;
   bool _showFiles = false;
   bool _wasComposing = false;
@@ -69,6 +70,7 @@ class _ComposerBarState extends State<ComposerBar> {
     _textCtrl.addListener(_trackComposing);
     _inputFocusNode.addListener(_onInputFocusChanged);
     _lastSyncedAddr = widget.controller.activeAddress;
+    _lastQuoteFocusSeq = widget.controller.quoteFocusSeq;
     widget.controller.channels.composer.addListener(_syncFromController);
   }
 
@@ -82,6 +84,12 @@ class _ComposerBarState extends State<ComposerBar> {
           text: expected,
           selection: TextSelection.collapsed(offset: expected.length),
         );
+      }
+    }
+    if (widget.controller.quoteFocusSeq != _lastQuoteFocusSeq) {
+      _lastQuoteFocusSeq = widget.controller.quoteFocusSeq;
+      if (mounted && widget.controller.currentQuote != null) {
+        _inputFocusNode.requestFocus();
       }
     }
   }
@@ -279,6 +287,7 @@ class _ComposerBarState extends State<ComposerBar> {
         mainAxisSize: MainAxisSize.min,
         children: [
           if (!coverTyping) ComposerRoutingBanner(controller: c, session: session, lockedThread: lockedThread),
+          ComposerQuoteBanner(controller: c, compact: isCover),
           if (_showSlash && filteredSlash.isNotEmpty)
             Container(
               constraints: BoxConstraints(maxHeight: isCover ? 84 : 170),
