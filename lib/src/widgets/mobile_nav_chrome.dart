@@ -358,7 +358,7 @@ class _MobileBottomDockState extends State<MobileBottomDock> {
                       final vy = d.primaryVelocity ?? 0.0;
                       final strong = dy.abs() >= 30 || (vy.abs() >= 240 && dy.abs() >= 14);
                       if (!strong) return;
-                      final delta = (dy != 0 ? dy : vy) < 0 ? 1 : -1;
+                      final delta = (dy != 0 ? dy : vy) > 0 ? 1 : -1;
                       HapticFeedback.selectionClick();
                       widget.onStepSession!(delta);
                     },

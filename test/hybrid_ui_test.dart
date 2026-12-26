@@ -206,16 +206,16 @@ void main() {
     expect(find.byKey(const Key('mobile-session-focus-strip')), findsOneWidget);
     final initialAddr = ctrl.activeAddress;
 
-    // 1. Vertical swipe UP on session focus strip -> steps to next session
+    // 1. Vertical swipe DOWN on session focus strip -> steps to next (lower) session
     final stripRect = tester.getRect(find.byKey(const Key('mobile-session-focus-strip')));
-    await tester.dragFrom(stripRect.center, const Offset(0, -64));
+    await tester.dragFrom(stripRect.center, const Offset(0, 64));
     await tester.pumpAndSettle();
     expect(ctrl.activeAddress, isNot(initialAddr));
     final secondAddr = ctrl.activeAddress;
 
-    // 2. Vertical swipe DOWN on Top AppBar -> steps back to previous session
+    // 2. Vertical swipe UP on Top AppBar -> steps back to previous (upper) session
     final topRect = tester.getRect(find.byKey(const Key('mobile-topbar-swipe-zone')));
-    await tester.dragFrom(topRect.center, const Offset(0, 64));
+    await tester.dragFrom(topRect.center, const Offset(0, -64));
     await tester.pumpAndSettle();
     expect(ctrl.activeAddress, initialAddr);
 
@@ -230,9 +230,9 @@ void main() {
     await tester.pumpAndSettle();
     expect(ctrl.activeAddress, initialAddr);
 
-    // 5. Vertical swipe UP on bottom dock (thumb zone) -> steps to next session
+    // 5. Vertical swipe DOWN on bottom dock (thumb zone) -> steps to next (lower) session
     final dockRect = tester.getRect(find.byKey(const Key('mobile-bottom-nav')));
-    await tester.dragFrom(dockRect.center, const Offset(0, -64));
+    await tester.dragFrom(dockRect.center, const Offset(0, 64));
     await tester.pumpAndSettle();
     expect(ctrl.activeAddress, secondAddr);
 
@@ -242,7 +242,7 @@ void main() {
     expect(find.byKey(const Key('inbox-focus-scrubber')), findsOneWidget);
     final scrubRect = tester.getRect(find.byKey(const Key('inbox-focus-scrubber')));
     final beforeScrub = ctrl.activeAddress;
-    await tester.dragFrom(scrubRect.center, const Offset(0, -44));
+    await tester.dragFrom(scrubRect.center, const Offset(0, 44));
     await tester.pumpAndSettle();
     expect(ctrl.activeAddress, isNot(beforeScrub));
 

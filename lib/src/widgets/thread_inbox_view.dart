@@ -221,7 +221,7 @@ class _ThreadInboxViewState extends State<ThreadInboxView> {
                       if (_listScroll.hasClients && _listScroll.position.maxScrollExtent > 4.0) return;
                       final vy = d.primaryVelocity ?? 0.0;
                       if (dy.abs() < 28 && vy.abs() < 240) return;
-                      _stepInboxFocus(ordered, (dy != 0 ? dy : vy) < 0 ? 1 : -1);
+                      _stepInboxFocus(ordered, (dy != 0 ? dy : vy) > 0 ? 1 : -1);
                     },
               child: NotificationListener<ScrollNotification>(
                 onNotification: (n) => _onScrollNotification(n, ordered),
@@ -300,7 +300,7 @@ class _ThreadInboxViewState extends State<ThreadInboxView> {
           _scrubberDragDy = 0.0;
           final vy = d.primaryVelocity ?? 0.0;
           if (dy.abs() < 20 && vy.abs() < 200) return;
-          _stepInboxFocus(ordered, (dy != 0 ? dy : vy) < 0 ? 1 : -1);
+          _stepInboxFocus(ordered, (dy != 0 ? dy : vy) > 0 ? 1 : -1);
         },
         child: Container(
           margin: const EdgeInsets.fromLTRB(10, 4, 10, 4),

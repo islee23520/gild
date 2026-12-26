@@ -409,7 +409,7 @@ class _HerdrHomeScreenState extends State<HerdrHomeScreen> with WidgetsBindingOb
                                 final vy = d.primaryVelocity ?? 0.0;
                                 final strong = dy.abs() >= 36 || (vy.abs() >= 280 && dy.abs() >= 18);
                                 if (!strong) return;
-                                final delta = (dy != 0 ? dy : vy) < 0 ? 1 : -1;
+                                final delta = (dy != 0 ? dy : vy) > 0 ? 1 : -1;
                                 HapticFeedback.selectionClick();
                                 _stepSessionFocus(c, delta, axis: Axis.vertical, wrap: true);
                               }

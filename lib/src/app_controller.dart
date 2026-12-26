@@ -302,7 +302,7 @@ class HerdrAppController extends ChangeNotifier {
         'activeTitle': activeSession?.effectiveName ?? '',
         'viewMode': activeViewMode == ChatViewMode.terminal ? 'terminal' : 'chat',
         if (viewportSpec != null) 'viewport': viewportSpec!.toJson(),
-        'appVersion': '0.2.17',
+        'appVersion': '0.2.18',
       });
       final cmds = res['commands'];
       if (cmds is List) {
