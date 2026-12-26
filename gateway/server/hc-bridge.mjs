@@ -155,6 +155,7 @@ export const createHcBridge = (execFn = defaultExec) => {
             doriRole: String(tm.labels?.['dori.role'] || '').trim(),
             doriLane: String(tm.labels?.['dori.lane'] || '').trim(),
             cwd: tm.foreground?.cwd || tm.cwd || '', fgPid: tm.foreground?.pid || 0, createdMs: tm.created_ms || 0,
+            resumeId: extractResumeIdFromArgv(Array.isArray(tm.foreground?.argv) ? tm.foreground.argv : (Array.isArray(tm.argv) ? tm.argv : null)),
             parent: tm.parent || null, provider, status: typeof tm.status === 'string' ? tm.status : (tm.status?.state || null),
             isAgent: isAgentTerminal(tm),
           };
@@ -203,13 +204,13 @@ export const createHcBridge = (execFn = defaultExec) => {
     if (!tm?.address || tm.address.startsWith('dori://') || (tm.fgPid > 0 && tm.createdMs > 0)) return tm;
     const meta = await getTerminalMeta(tm.address);
     if (!meta || typeof meta !== 'object') return tm;
-    const fgArgv = Array.isArray(meta.foreground?.argv) ? meta.foreground.argv : (Array.isArray(meta.argv) ? meta.argv : tm.fgArgv || null);
+    const fgArgv = Array.isArray(meta.foreground?.argv) ? meta.foreground.argv : (Array.isArray(meta.argv) ? meta.argv : null);
     return {
       ...tm,
       cwd: meta.foreground?.cwd || meta.cwd || tm.cwd || '',
       fgPid: Number(meta.foreground?.pid || tm.fgPid || 0),
       createdMs: Number(meta.created_ms || tm.createdMs || 0),
-      fgArgv,
+      resumeId: tm.resumeId || extractResumeIdFromArgv(fgArgv),
       provider: tm.provider && tm.provider !== 'generic' ? tm.provider : detectProvider({ ...tm, ...meta }),
     };
   };
@@ -224,9 +225,9 @@ export const createHcBridge = (execFn = defaultExec) => {
     if (!full || !['agy', 'codex', 'omo'].includes(full.provider)) return null;
     const { machine, bare } = splitAddress(full.address);
     const screenHint = extractScreenHint(rawScreen);
-    const resumeId = extractResumeIdFromArgv(full.fgArgv);
+    const resumeId = full.resumeId || extractResumeIdFromArgv(full.fgArgv);
     return cache.getOrLoad(
-      `native:${full.address}|${full.provider}`, 2000,
+      `native:${full.address}|${full.provider}|${full.fgPid || 0}|${full.createdMs || 0}|${resumeId}`, 2000,
       async () => parseJsonSafe(await runPy(machine, await loadProbe(`${full.provider}_probe`), [full.cwd || '', bare, String(full.fgPid || ''), String(full.createdMs || ''), full.workspace || '', screenHint, resumeId]), null),
       { force },
     );
@@ -283,6 +284,30 @@ export const createHcBridge = (execFn = defaultExec) => {
     return parseJsonSafe(await runPy(splitAddress(tm?.address).machine, await loadProbe('config_probe'), [await resolveEffectiveCwd(tm), tm?.provider || 'agy', 'write', String(key), JSON.stringify(value), scope]), { ok: false });
   };
 
+  const collectNativeTitles = async (rawList = [], force = false) => {
+    const byMachine = new Map();
+    for (const tm of (Array.isArray(rawList) ? rawList : [])) {
+      if (!tm?.address || tm.isDoriInternal || !['agy', 'codex', 'claude', 'omo'].includes(tm.provider)) continue;
+      const mKey = tm.machine || '__local__';
+      if (!byMachine.has(mKey)) byMachine.set(mKey, { machine: tm.machine || null, items: [] });
+      byMachine.get(mKey).items.push({
+        address: tm.address, provider: tm.provider, cwd: tm.cwd || '',
+        fgPid: tm.fgPid || 0, createdMs: tm.createdMs || 0, resumeId: tm.resumeId || '',
+      });
+    }
+    const merged = {};
+    await Promise.all([...byMachine.entries()].map(async ([mKey, group]) => {
+      const sig = group.items.map((x) => `${x.address}:${x.provider}:${x.cwd}:${x.fgPid}:${x.createdMs}:${x.resumeId}`).join('|');
+      const map = await cache.getOrLoad(`ntitles:${mKey}|${sig}`, 15000, async () => {
+        const out = await runPy(group.machine, await loadProbe('session_titles_probe'), [JSON.stringify(group.items)], 8000);
+        const parsed = parseJsonSafe(out, {});
+        return parsed && typeof parsed === 'object' ? parsed : {};
+      }, { force }).catch(() => ({}));
+      Object.assign(merged, map);
+    }));
+    return merged;
+  };
+
   const machinesStatus = createMachinesStatusHelper({ runPy, loadProbe, cache, listMachines, listTerminals });
   const sessionHistory = createSessionHistoryHelper({ runPy, loadProbe, execFn, hcBin: HC_BIN, cache });
 
@@ -291,7 +316,7 @@ export const createHcBridge = (execFn = defaultExec) => {
     probeMachinesStatus: machinesStatus.probeMachinesStatus,
     probeSessionHistory: sessionHistory.probeHistory,
     resumeSession: sessionHistory.resumeSession,
-    enrichTerminal,
+    enrichTerminal, collectNativeTitles,
     collectDesktopSnapshots: desktopSync.collectDesktopSnapshots, pushPrefsToDesktop: desktopSync.pushPrefsToDesktop,
     readScreen, sendText, sendKeys, closeSession, launchAgent, probeNative, probeSlash,
     probeGit, probeGitCommit, probeDags, invalidateDag, probeDiff, probeFiles, readConfig, writeConfig,

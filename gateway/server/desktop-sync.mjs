@@ -79,6 +79,13 @@ export const hashPersonaSeed = (str) => {
 };
 
 const GENERIC_TITLE_RE = /^(?:antigravity|agy|codex|omo|claude|bash|zsh|fish|sh|pwsh|powershell|terminal|session|\d+|tab\s*#\d+|resume conversation [0-9a-f-]+)$/i;
+const RESUME_UUID_RE = /(?:resume\s+conversation|conversation)\s+[0-9a-f-]{8,}/i;
+
+export const cleanNativeSessionTitle = (raw) => {
+  const s = String(raw || '').trim().split(/\r?\n/)[0].trim();
+  if (!s || s.startsWith('<hc ') || GENERIC_TITLE_RE.test(s) || RESUME_UUID_RE.test(s)) return '';
+  return s.slice(0, 84);
+};
 
 export const deriveAutoSessionTitle = (tm) => {
   const raw = String(tm?.title || '').trim()
@@ -106,7 +113,7 @@ export const derivePlainProjectName = (tm, runtime = 'Session', usedNames = null
   })();
 };
 
-export const resolveDesktopPersona = (tm, personasByAddress = {}, usedNames = null) => {
+export const resolveDesktopPersona = (tm, personasByAddress = {}, usedNames = null, nativeTitles = null) => {
   const addr = String(tm?.address || '').trim();
   const bare = addr.includes('/') ? addr.slice(addr.indexOf('/') + 1) : addr;
   const ov = personasByAddress?.[addr] || personasByAddress?.[bare] || null;
@@ -117,7 +124,9 @@ export const resolveDesktopPersona = (tm, personasByAddress = {}, usedNames = nu
   if (customName && usedNames instanceof Set) usedNames.add(customName.toLowerCase());
   const role = (typeof ov?.role === 'string' && ov.role.trim()) ? ov.role.trim().slice(0, 32) : runtime;
   const customTitle = String(ov?.sessionTitle || ov?.bio || '').trim().slice(0, 84);
-  const sessionTitle = customTitle || deriveAutoSessionTitle(tm);
+  const nativeRaw = nativeTitles ? (nativeTitles[addr] || '') : '';
+  const nativeTitle = cleanNativeSessionTitle(nativeRaw);
+  const sessionTitle = customTitle || nativeTitle || deriveAutoSessionTitle(tm);
   return { displayName, role, runtime, sessionTitle, isCustomTitle: Boolean(customTitle) };
 };
 

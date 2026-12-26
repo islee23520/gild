@@ -1,8 +1,10 @@
 import 'package:flutter/material.dart';
 import '../app_controller.dart';
+import '../input_keys.dart';
 import '../theme.dart';
 import 'connection_sheet.dart';
 import 'dori_avatar_badge.dart';
+import 'keybar_settings_sheet.dart';
 import 'machines_status_page.dart';
 import 'main_agent_icon_picker.dart';
 
@@ -99,6 +101,45 @@ class MobileSettingsView extends StatelessWidget {
           ),
         ),
         section(
+          '입력 · 키 · 보조키 설정 (Ovis · Herdr)',
+          Column(
+            children: [
+              SwitchListTile(
+                key: const Key('settings-enter-to-send'),
+                contentPadding: EdgeInsets.zero,
+                title: Text('엔터(Enter) 키로 즉시 전송', style: TextStyle(color: p.fg, fontSize: 13, fontWeight: FontWeight.w600)),
+                subtitle: Text(
+                  c.enterToSend ? 'Enter 전송 · Shift+Enter 줄바꿈' : 'Enter는 줄바꿈 · 보내기(↑) 버튼 또는 Ctrl+Enter로 전송 (모바일 추천)',
+                  style: TextStyle(color: p.muted, fontSize: 11.5),
+                ),
+                value: c.enterToSend,
+                onChanged: c.setEnterToSend,
+              ),
+              Divider(height: 10, color: p.border),
+              SwitchListTile(
+                key: const Key('settings-composer-aux-bar'),
+                contentPadding: EdgeInsets.zero,
+                title: Text('채팅 입력창 빠른 보조키 표시', style: TextStyle(color: p.fg, fontSize: 13, fontWeight: FontWeight.w600)),
+                subtitle: Text('Esc · ⇧Tab(모드 전환) · ↑↓ · ^C 빠른 전송 바', style: TextStyle(color: p.muted, fontSize: 11.5)),
+                value: c.showComposerAuxBar,
+                onChanged: c.setShowComposerAuxBar,
+              ),
+              Divider(height: 10, color: p.border),
+              ListTile(
+                key: const Key('settings-terminal-aux-btn'),
+                contentPadding: EdgeInsets.zero,
+                leading: Icon(Icons.keyboard_command_key_rounded, size: 20, color: p.accent),
+                title: Text('터미널 보조키 구성 (${c.terminalAuxKeyIds.length}개)', style: TextStyle(color: p.fg, fontSize: 13, fontWeight: FontWeight.w600)),
+                subtitle: Text(
+                  '프리셋: ${const {'agent': '오비스/허더 기본', 'dev': '코딩·기호 확장', 'compact': '미니멀', 'custom': '사용자 지정'}[detectAuxPresetId(c.terminalAuxKeyIds)]}',
+                  style: TextStyle(color: p.muted, fontSize: 11.5),
+                ),
+                trailing: TextButton(onPressed: () => showKeybarSettingsSheet(context, c), child: const Text('편집')),
+              ),
+            ],
+          ),
+        ),
+        section(
           '글자 크기 · 터미널 배율',
           Column(
             children: [
@@ -160,7 +201,7 @@ class MobileSettingsView extends StatelessWidget {
         Center(
           child: Padding(
             padding: const EdgeInsets.only(top: 6),
-            child: Text('gonow v0.2.3', style: TextStyle(color: p.dim, fontSize: 11.5, fontWeight: FontWeight.w600)),
+            child: Text('gonow v0.2.6', style: TextStyle(color: p.dim, fontSize: 11.5, fontWeight: FontWeight.w600)),
           ),
         ),
       ],

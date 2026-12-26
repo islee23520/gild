@@ -94,7 +94,7 @@ export const collectDoriInternalAddresses = (terminals, doriInfo = null) => {
 };
 
 export const foldTerminalsAndWorkspaces = (terminals, opts = {}) => {
-  const { doriInfo = null, personas = {}, pins = [] } = opts || {};
+  const { doriInfo = null, personas = {}, pins = [], nativeTitles = null } = opts || {};
   const list = Array.isArray(terminals) ? terminals : [];
   const byAddr = new Map(list.map((t) => [t.address, t]));
   const byBare = new Map();
@@ -116,7 +116,7 @@ export const foldTerminalsAndWorkspaces = (terminals, opts = {}) => {
   for (const tm of list) {
     if (parentOf.has(tm.address)) continue;
     const { workspace, tabLabel } = resolveTerminalWorkspace(tm);
-    rootPersonaByAddr.set(tm.address, resolveDesktopPersona({ ...tm, workspace, tabLabel }, personas, usedNames));
+    rootPersonaByAddr.set(tm.address, resolveDesktopPersona({ ...tm, workspace, tabLabel }, personas, usedNames, nativeTitles));
   }
 
   const childrenMap = new Map();
@@ -131,10 +131,11 @@ export const foldTerminalsAndWorkspaces = (terminals, opts = {}) => {
     }
     if (!childrenMap.has(root)) childrenMap.set(root, []);
     const { workspace, tabLabel } = resolveTerminalWorkspace(tm);
-    const persona = resolveDesktopPersona({ ...tm, workspace, tabLabel }, personas, usedNames);
+    const persona = resolveDesktopPersona({ ...tm, workspace, tabLabel }, personas, usedNames, nativeTitles);
     childPersonaByAddr.set(tm.address, persona);
+    const { fgArgv: _dropChildArgv, ...safeTm } = tm;
     childrenMap.get(root).push({
-      ...tm,
+      ...safeTm,
       workspace,
       tabLabel,
       displayName: persona.displayName,
@@ -150,9 +151,10 @@ export const foldTerminalsAndWorkspaces = (terminals, opts = {}) => {
 
   return list.map((tm) => {
     const { workspace, tabLabel } = resolveTerminalWorkspace(tm);
-    const persona = rootPersonaByAddr.get(tm.address) || childPersonaByAddr.get(tm.address) || resolveDesktopPersona({ ...tm, workspace, tabLabel }, personas, usedNames);
+    const persona = rootPersonaByAddr.get(tm.address) || childPersonaByAddr.get(tm.address) || resolveDesktopPersona({ ...tm, workspace, tabLabel }, personas, usedNames, nativeTitles);
+    const { fgArgv: _dropRootArgv, ...safeTm } = tm;
     const enriched = {
-      ...tm,
+      ...safeTm,
       workspace,
       tabLabel,
       displayName: persona.displayName,

@@ -103,9 +103,10 @@ class _ChatFeedViewState extends State<ChatFeedView> {
 
   @override
   Widget build(BuildContext context) {
-    final p = HerdrPalette.of(context), c = widget.controller, session = c.activeSession, list = _visibleTurns();
+    final p = HerdrPalette.of(context), c = widget.controller, session = c.activeSession;
+    final list = (c.turnsAddress == null || c.turnsAddress == c.activeAddress) ? _visibleTurns() : const <ChatTurn>[];
     final mq = MediaQuery.of(context);
-    final showTyping = session != null && (session.status == 'working' || c.sending || c.hasPendingReply(session.address));
+    final showTyping = session != null && !c.chatLoading && (session.status == 'working' || c.sending || c.hasPendingReply(session.address));
     return Listener(
       key: const Key('chat-pinch-surface'),
       behavior: HitTestBehavior.translucent,
@@ -121,7 +122,18 @@ class _ChatFeedViewState extends State<ChatFeedView> {
               children: [
                 if (session?.isDori == true) DoriThreadFilterBar(controller: c),
                 Expanded(
-                  child: list.isEmpty && !showTyping
+                  child: list.isEmpty && c.chatLoading && session != null
+                      ? Center(
+                          child: Column(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              SizedBox(width: 22, height: 22, child: CircularProgressIndicator(strokeWidth: 2.2, color: p.accent)),
+                              const SizedBox(height: 10),
+                              Text('${session.effectiveName} 불러오는 중…', style: TextStyle(color: p.dim, fontSize: 12.5)),
+                            ],
+                          ),
+                        )
+                      : list.isEmpty && !showTyping
                       ? (c.connectionError != null || (session == null && !c.demoMode))
                           ? Center(child: SingleChildScrollView(child: InlineGithubCard(controller: c)))
                           : Center(child: Text(session == null ? '하단 세션 탭에서 대상을 선택하세요' : '${session.effectiveName} 대화가 아직 없습니다', style: TextStyle(color: p.dim, fontSize: 13.5)))

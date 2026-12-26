@@ -2,7 +2,7 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 import { handleArtifactReview, handleSessionClose, handleSidebarArchive } from './artifact-review.mjs';
 import { CORS_HEADERS, extractBearer, handleAuthAndSetupRoutes, readBodyJson, sendJson } from './auth-routes.mjs';
-import { mergeDesktopSnapshots } from './desktop-sync.mjs';
+import { cleanNativeSessionTitle, mergeDesktopSnapshots } from './desktop-sync.mjs';
 import { createGithubAuth } from './github-auth.mjs';
 import { detectPendingPrompt } from './prompt-detect.mjs';
 import { handleSseEvents } from './sse-events.mjs';
@@ -34,6 +34,17 @@ export const createRouter = ({ bridge, dataDir, authToken = '', githubAuth = nul
   const normBase = String(basePath || '').trim().replace(/\/+$/, '');
   const prefix = normBase ? (normBase.startsWith('/') ? normBase : `/${normBase}`) : '';
   const prefsPath = path.join(dataDir, 'prefs.json');
+  const nativeTitleCache = new Map();
+  let lastSyncedPersonas = {};
+  const titleSessionKey = (tm) => `${tm?.address || ''}|${tm?.fgPid || 0}|${tm?.createdMs || 0}|${tm?.resumeId || ''}`;
+  const rememberNativeTitle = (tm, raw) => {
+    const clean = cleanNativeSessionTitle(raw);
+    const key = titleSessionKey(tm);
+    if (!tm?.address || !clean) return '';
+    nativeTitleCache.set(key, clean);
+    if (nativeTitleCache.size > 160) nativeTitleCache.delete(nativeTitleCache.keys().next().value);
+    return clean;
+  };
   const ghAuth = githubAuth || createGithubAuth({ dataDir });
   const loadPrefs = async () => {
     try { const parsed = JSON.parse(await fs.readFile(prefsPath, 'utf8')); return { ...DEFAULT_PREFS, ...(parsed && typeof parsed === 'object' ? parsed : {}) }; }
@@ -80,7 +91,7 @@ export const createRouter = ({ bridge, dataDir, authToken = '', githubAuth = nul
       const ghEnabled = await ghAuth.isConfigured();
       const user = await resolveAuthUser(req, url);
       return sendJson(res, 200, {
-        ok: true, version: '0.2.5',
+        ok: true, version: '0.2.6',
         authRequired: Boolean(authToken) || ghEnabled,
         authorized: Boolean(user),
         githubAuthEnabled: ghEnabled,
@@ -109,12 +120,22 @@ export const createRouter = ({ bridge, dataDir, authToken = '', githubAuth = nul
       if (p === '/api/state' && req.method === 'GET') {
         const forceSync = url.searchParams.get('forceSync') === '1';
         const [machines, rawTerminals, localPrefs] = await Promise.all([bridge.listMachines(forceSync), bridge.listTerminals(forceSync), loadPrefs()]);
-        const [dori, desktopSnaps] = await Promise.all([
+        const [dori, desktopSnaps, probedTitles] = await Promise.all([
           bridge.getDori(machines, forceSync),
           bridge.collectDesktopSnapshots ? bridge.collectDesktopSnapshots(machines, forceSync) : Promise.resolve([]),
+          bridge.collectNativeTitles ? bridge.collectNativeTitles(rawTerminals, forceSync) : Promise.resolve({}),
         ]);
+        const cachedTitles = {};
+        if (!forceSync) {
+          for (const tm of rawTerminals) {
+            const hit = nativeTitleCache.get(titleSessionKey(tm));
+            if (hit) cachedTitles[tm.address] = hit;
+          }
+        }
+        const nativeTitles = { ...cachedTitles, ...(probedTitles || {}) };
         const syncedSettings = mergeDesktopSnapshots(desktopSnaps, localPrefs);
-        const allFolded = foldTerminalsAndWorkspaces(rawTerminals, { doriInfo: dori, personas: syncedSettings.personas, pins: syncedSettings.pins });
+        lastSyncedPersonas = syncedSettings.personas || {};
+        const allFolded = foldTerminalsAndWorkspaces(rawTerminals, { doriInfo: dori, personas: syncedSettings.personas, pins: syncedSettings.pins, nativeTitles });
         const doriHcSessions = allFolded.filter((t) => t.isDoriInternal);
         const terminals = allFolded.filter((t) => !t.isDoriInternal);
         const agents = terminals.filter((t) => t.isAgent);
@@ -123,7 +144,7 @@ export const createRouter = ({ bridge, dataDir, authToken = '', githubAuth = nul
         const doriOut = dori ? { ...dori, hcCount: doriHcSessions.length } : null;
         const login = authUser.login && authUser.login !== '__local__' ? authUser.login : '';
         return sendJson(res, 200, {
-          version: '0.2.5', machines, terminals, agents, rootAgents, blocked,
+          version: '0.2.6', machines, terminals, agents, rootAgents, blocked,
           dori: doriOut, doriHcSessions, prefs: syncedSettings, syncedSettings,
           sidebarState: syncedSettings.sidebarState,
           accountLogin: login, multiTenant, hostConnected: true, hosts: login && relayHub ? relayHub.listHosts(login) : [], ts: Date.now(),
@@ -149,12 +170,25 @@ export const createRouter = ({ bridge, dataDir, authToken = '', githubAuth = nul
           });
         }
         const tm = await resolveTerminal(address);
+        const forceProbe = url.searchParams.get('force') === '1';
         const rawScreen = await bridge.readScreen(address, 140);
-        const native = await bridge.probeNative(tm, false, rawScreen);
+        const [native, localPrefs] = await Promise.all([bridge.probeNative(tm, forceProbe, rawScreen), loadPrefs()]);
+        const convTitle = rememberNativeTitle(tm, native?.convTitle);
+        const bare = address.includes('/') ? address.slice(address.indexOf('/') + 1) : address;
+        const pickNewerOv = (a, b) => (!a ? b : (!b ? a : (Number(b.updatedAt || 0) >= Number(a.updatedAt || 0) ? b : a)));
+        const ov = pickNewerOv(
+          lastSyncedPersonas[address] || (bare ? lastSyncedPersonas[bare] : null),
+          localPrefs?.personas?.[address] || (bare ? localPrefs?.personas?.[bare] : null),
+        );
+        const customTitle = String(ov?.sessionTitle || ov?.bio || '').trim().slice(0, 84);
+        const { fgArgv: _dropArgv, ...safeTm } = tm;
+        const termOut = customTitle
+          ? { ...safeTm, sessionTitle: customTitle, isCustomTitle: true }
+          : (convTitle ? { ...safeTm, sessionTitle: convTitle, isCustomTitle: false } : safeTm);
         const usingNative = Boolean(native?.turns?.length);
         const turns = enrichTurns(usingNative ? native.turns : parseScreenTranscript(rawScreen), tm.machine || null);
         const pendingPrompt = detectPendingPrompt({ status: tm.status, nativePrompt: native?.pendingPrompt, rawScreen });
-        return sendJson(res, 200, { terminal: tm, native, turns, usingNative, rawScreen, pendingPrompt, ts: Date.now() });
+        return sendJson(res, 200, { terminal: termOut, native, convTitle, turns, usingNative, rawScreen, pendingPrompt, ts: Date.now() });
       }
 
       if (p === '/api/git' && req.method === 'GET') {

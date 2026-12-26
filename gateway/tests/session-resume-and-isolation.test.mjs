@@ -76,7 +76,8 @@ test('gateway /api/sessions/history and /api/sessions/resume launch AGY resume a
   assert.equal(enriched.fgPid, 44556);
   assert.equal(enriched.cwd, '/home/user/workspace/app');
   assert.equal(enriched.createdMs, 1798240000000);
-  assert.equal(extractResumeIdFromArgv(enriched.fgArgv), sampleId);
+  assert.equal(enriched.resumeId, sampleId);
+  assert.equal('fgArgv' in enriched, false);
 
   const server = http.createServer(createRouter({ bridge, dataDir: tmpDir }));
   await new Promise((r) => server.listen(0, '127.0.0.1', r));

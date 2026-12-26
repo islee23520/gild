@@ -48,6 +48,7 @@ class ChatFeedSnapshot {
     required this.pendingPrompt,
     required this.doriThreads,
     required this.inspector,
+    this.sessionTitle = '',
   });
 
   final List<ChatTurn> turns;
@@ -55,6 +56,7 @@ class ChatFeedSnapshot {
   final PendingPrompt? pendingPrompt;
   final List<DoriSlackThread> doriThreads;
   final NativeInspectorState? inspector;
+  final String sessionTitle;
 }
 
 class SidePanelsSnapshot {
@@ -113,8 +115,9 @@ Future<ChatFeedSnapshot> fetchChatFeedSnapshot(
   required String address,
   required String fallbackProvider,
   required List<DoriSlackThread> previousDoriThreads,
+  bool force = false,
 }) async {
-  final qp = Uri(queryParameters: {'address': address}).query;
+  final qp = Uri(queryParameters: {'address': address, if (force) 'force': '1'}).query;
   final res = await transport.getJson(profile, '/api/chat?$qp');
   final turns = ((res['turns'] as List?) ?? const [])
       .map((e) => ChatTurn.fromJson(Map<String, dynamic>.from(e as Map)))
@@ -138,12 +141,15 @@ Future<ChatFeedSnapshot> fetchChatFeedSnapshot(
   final inspector = nat is Map
       ? NativeInspectorState.fromJson(Map<String, dynamic>.from(nat), fallbackProvider)
       : null;
+  final rawTitle = '${res['convTitle'] ?? (nat is Map ? nat['convTitle'] : '') ?? ''}'.trim();
+  final cleanConvTitle = RegExp(r'(?:resume\s+conversation|conversation)\s+[0-9a-f-]{8,}', caseSensitive: false).hasMatch(rawTitle) ? '' : rawTitle;
   return ChatFeedSnapshot(
     turns: turns,
     rawScreen: rawScreen,
     pendingPrompt: pendingPrompt,
     doriThreads: previousDoriThreads,
     inspector: inspector,
+    sessionTitle: cleanConvTitle,
   );
 }
 

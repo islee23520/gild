@@ -2,6 +2,7 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:xterm/xterm.dart';
+import '../input_keys.dart';
 import '../theme.dart';
 export 'terminal_ime_bar.dart';
 
@@ -57,6 +58,8 @@ class OvisTerminalKeyBar extends StatelessWidget {
     required this.onKey,
     required this.onPaste,
     required this.onToggleKeyboard,
+    this.auxKeyIds = kDefaultAuxKeyIds,
+    this.onOpenKeySettings,
   });
 
   final bool ctrlArmed;
@@ -69,23 +72,13 @@ class OvisTerminalKeyBar extends StatelessWidget {
   final ValueChanged<String> onKey;
   final VoidCallback onPaste;
   final VoidCallback onToggleKeyboard;
-
-  static const _keys = <(String, String, bool)>[
-    ('Esc', '\x1b', false),
-    ('Tab', '\t', false),
-    ('⇧Tab', '\x1b[Z', false),
-    ('↑', '\x1b[A', true),
-    ('↓', '\x1b[B', true),
-    ('←', '\x1b[D', true),
-    ('→', '\x1b[C', true),
-    ('^C', '\x03', false),
-    ('PgUp', '\x1b[5~', true),
-    ('PgDn', '\x1b[6~', true),
-  ];
+  final List<String> auxKeyIds;
+  final VoidCallback? onOpenKeySettings;
 
   @override
   Widget build(BuildContext context) {
     final p = HerdrPalette.of(context);
+    final keys = resolveAuxKeys(auxKeyIds);
     return Container(
       key: const Key('ovis-terminal-keybar'),
       width: double.infinity,
@@ -113,15 +106,27 @@ class OvisTerminalKeyBar extends StatelessWidget {
                     padding: const EdgeInsets.only(right: 5),
                     child: _KeyChip(label: 'Alt', active: altArmed, onTap: onToggleAlt),
                   ),
-                  for (final (label, seq, repeatable) in _keys)
+                  for (final def in keys)
                     Padding(
                       padding: const EdgeInsets.only(right: 5),
-                      child: _KeyChip(label: label, repeatable: repeatable, onTap: () => onKey(seq)),
+                      child: _KeyChip(
+                        key: Key('aux-key-${def.id}'),
+                        label: def.label,
+                        icon: def.isPaste ? Icons.content_paste_rounded : null,
+                        repeatable: def.repeatable,
+                        onTap: def.isPaste ? onPaste : () => onKey(def.seq),
+                      ),
                     ),
-                  Padding(
-                    padding: const EdgeInsets.only(right: 5),
-                    child: _KeyChip(label: '붙여넣기', icon: Icons.content_paste_rounded, onTap: onPaste),
-                  ),
+                  if (onOpenKeySettings != null)
+                    Padding(
+                      padding: const EdgeInsets.only(right: 5),
+                      child: _KeyChip(
+                        key: const Key('terminal-aux-settings-btn'),
+                        label: '',
+                        icon: Icons.tune_rounded,
+                        onTap: onOpenKeySettings!,
+                      ),
+                    ),
                 ],
               ),
             ),

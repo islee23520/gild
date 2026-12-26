@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import '../app_controller.dart';
 import '../composer_tokens.dart';
+import '../input_keys.dart';
 import '../theme.dart';
 import '../voice_call_controller.dart';
 import 'composer_banners.dart';
@@ -22,11 +23,41 @@ class _ComposerBarState extends State<ComposerBar> {
   String? _lastSyncedAddr;
   bool _showSlash = false;
   bool _showFiles = false;
+  bool _wasComposing = false;
+  bool _composingCommittedThisFrame = false;
+
+  bool get _isComposingNow {
+    final c = _textCtrl.value.composing;
+    return c.isValid && !c.isCollapsed;
+  }
+
+  void _trackComposing() {
+    final active = _isComposingNow;
+    if (_wasComposing && !active) {
+      _composingCommittedThisFrame = true;
+      WidgetsBinding.instance.addPostFrameCallback((_) { _composingCommittedThisFrame = false; });
+    }
+    _wasComposing = active;
+  }
+
+  void _insertNewlineAtCursor() {
+    final val = _textCtrl.value;
+    final sel = val.selection;
+    final start = sel.isValid ? sel.start : val.text.length;
+    final end = sel.isValid ? sel.end : val.text.length;
+    final nextText = val.text.replaceRange(start, end, '\n');
+    _textCtrl.value = TextEditingValue(
+      text: nextText,
+      selection: TextSelection.collapsed(offset: start + 1),
+    );
+    _onChanged(nextText);
+  }
 
   @override
   void initState() {
     super.initState();
     _textCtrl = TextEditingController(text: widget.controller.currentDraft);
+    _textCtrl.addListener(_trackComposing);
     _lastSyncedAddr = widget.controller.activeAddress;
     widget.controller.channels.composer.addListener(_syncFromController);
   }
@@ -48,6 +79,7 @@ class _ComposerBarState extends State<ComposerBar> {
   @override
   void dispose() {
     widget.controller.channels.composer.removeListener(_syncFromController);
+    _textCtrl.removeListener(_trackComposing);
     _textCtrl.dispose();
     super.dispose();
   }
@@ -73,9 +105,11 @@ class _ComposerBarState extends State<ComposerBar> {
       await widget.voiceCall!.endCall();
       return;
     }
+    final targetAddr = _lastSyncedAddr;
+    if (targetAddr == null || targetAddr.isEmpty || targetAddr != widget.controller.activeAddress) return;
     _textCtrl.clear();
     widget.controller.updateDraft('');
-    await widget.controller.sendMessage(txt);
+    await widget.controller.sendMessage(txt, targetAddr);
   }
 
   void _onChanged(String val) {
@@ -172,6 +206,34 @@ class _ComposerBarState extends State<ComposerBar> {
                 },
               ),
             ),
+          if (c.showComposerAuxBar && session != null && !session.isDori)
+            Padding(
+              padding: const EdgeInsets.only(bottom: 6),
+              child: SizedBox(
+                height: 30,
+                child: ListView(
+                  key: const Key('composer-quick-aux-bar'),
+                  scrollDirection: Axis.horizontal,
+                  children: [
+                    for (final k in kChatQuickAuxKeys)
+                      Padding(
+                        padding: const EdgeInsets.only(right: 6),
+                        child: InkWell(
+                          key: Key('composer-aux-${k.id}'),
+                          onTap: () { HapticFeedback.selectionClick(); c.sendKeys([k.hcKey]); },
+                          borderRadius: BorderRadius.circular(7),
+                          child: Container(
+                            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                            alignment: Alignment.center,
+                            decoration: BoxDecoration(color: p.raised, borderRadius: BorderRadius.circular(7), border: Border.all(color: p.border)),
+                            child: Text(k.label, style: TextStyle(color: p.fg, fontSize: 11.5, fontFamily: 'monospace', fontWeight: FontWeight.w700)),
+                          ),
+                        ),
+                      ),
+                  ],
+                ),
+              ),
+            ),
           Container(
             padding: const EdgeInsets.fromLTRB(12, 8, 8, 6),
             decoration: BoxDecoration(
@@ -184,12 +246,32 @@ class _ComposerBarState extends State<ComposerBar> {
               children: [
                 Focus(
                   onKeyEvent: (_, event) {
-                    if (event is KeyDownEvent &&
-                        (event.logicalKey == LogicalKeyboardKey.enter || event.logicalKey == LogicalKeyboardKey.numpadEnter)) {
-                      if (!HardwareKeyboard.instance.isShiftPressed) {
+                    if (event is! KeyDownEvent) return KeyEventResult.ignored;
+                    if (_isComposingNow || _composingCommittedThisFrame) return KeyEventResult.ignored;
+                    final hw = HardwareKeyboard.instance;
+                    final isCtrl = hw.isControlPressed, isMeta = hw.isMetaPressed, isShift = hw.isShiftPressed;
+                    if (event.logicalKey == LogicalKeyboardKey.enter || event.logicalKey == LogicalKeyboardKey.numpadEnter) {
+                      if (shouldSubmitComposerEnter(enterToSend: c.enterToSend, isShift: isShift, isCtrl: isCtrl, isMeta: isMeta, isComposing: _isComposingNow)) {
                         _submit();
                         return KeyEventResult.handled;
                       }
+                      if (c.enterToSend && isShift && !isCtrl && !isMeta) {
+                        _insertNewlineAtCursor();
+                        return KeyEventResult.handled;
+                      }
+                      return KeyEventResult.ignored;
+                    }
+                    if ((isCtrl || isMeta) && isShift && event.logicalKey == LogicalKeyboardKey.keyR) {
+                      showLaunchSessionSheet(context, c, initialTab: 'resume');
+                      return KeyEventResult.handled;
+                    }
+                    if (isShift && !isCtrl && !isMeta && event.logicalKey == LogicalKeyboardKey.tab && _textCtrl.text.trim().isEmpty && session != null && !session.isDori) {
+                      c.sendKeys(const ['shift-tab']);
+                      return KeyEventResult.handled;
+                    }
+                    if (event.logicalKey == LogicalKeyboardKey.escape && _textCtrl.text.trim().isEmpty && session != null && !session.isDori && session.status == 'working') {
+                      c.sendKeys(const ['esc']);
+                      return KeyEventResult.handled;
                     }
                     return KeyEventResult.ignored;
                   },
@@ -197,12 +279,22 @@ class _ComposerBarState extends State<ComposerBar> {
                     key: const Key('chat-composer-input'),
                     controller: _textCtrl,
                     minLines: 1,
-                    maxLines: 5,
+                    maxLines: 6,
+                    keyboardType: TextInputType.multiline,
+                    textInputAction: c.enterToSend ? TextInputAction.send : TextInputAction.newline,
+                    onSubmitted: c.enterToSend
+                        ? (_) {
+                            if (_isComposingNow || _composingCommittedThisFrame) return;
+                            _submit();
+                          }
+                        : null,
                     onChanged: _onChanged,
                     style: TextStyle(color: p.fg, fontSize: 14.5, height: 1.4),
                     decoration: InputDecoration(
-                      hintText: session == null ? '메시지 또는 /명령 입력' : '${session.name}에게 지시하거나 @파일, /명령 입력',
-                      hintStyle: TextStyle(color: p.dim, fontSize: 14),
+                      hintText: session == null
+                          ? '메시지 또는 /명령 입력'
+                          : (c.enterToSend ? '${session.name}에게 입력 (Enter 전송)' : '${session.name}에게 입력 (Enter 줄바꿈 · ↑ 버튼 전송)'),
+                      hintStyle: TextStyle(color: p.dim, fontSize: 13.5),
                       isDense: true,
                       border: InputBorder.none,
                       contentPadding: const EdgeInsets.symmetric(horizontal: 2, vertical: 4),

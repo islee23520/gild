@@ -24,6 +24,8 @@ String meshStateSignature(
     sb
       ..write(t.address)..write(':')
       ..write(t.effectiveName)..write(':')
+      ..write(t.sessionTitle)..write(':')
+      ..write(t.isCustomTitle ? '1' : '0')..write(':')
       ..write(t.status ?? '')..write(':')
       ..write(t.workspace)..write(':')
       ..write(t.isSubAgent ? '1' : '0')..write(':')

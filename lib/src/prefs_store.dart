@@ -1,6 +1,7 @@
 import 'dart:convert';
 import 'package:flutter/material.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import 'input_keys.dart';
 import 'main_agent_icon.dart';
 import 'models.dart';
 
@@ -17,6 +18,9 @@ class SavedLocalState {
     this.terminalFontSize = 12.0,
     this.chatTextScale = 1.0,
     this.localPrefTouchAt = 0,
+    this.enterToSend = false,
+    this.showComposerAuxBar = false,
+    this.terminalAuxKeyIds = kDefaultAuxKeyIds,
   });
 
   final List<GatewayProfile> profiles;
@@ -30,6 +34,9 @@ class SavedLocalState {
   final double terminalFontSize;
   final double chatTextScale;
   final int localPrefTouchAt;
+  final bool enterToSend;
+  final bool showComposerAuxBar;
+  final List<String> terminalAuxKeyIds;
 }
 
 Future<SavedLocalState?> loadSavedLocalState(bool defaultDemoMode) async {
@@ -58,7 +65,11 @@ Future<SavedLocalState?> loadSavedLocalState(bool defaultDemoMode) async {
     final terminalFontSize = (sp.getDouble('herdr.terminalFontSize') ?? 12.0).clamp(8.0, 26.0);
     final chatTextScale = (sp.getDouble('herdr.chatTextScale') ?? 1.0).clamp(0.8, 1.8);
     final localPrefTouchAt = sp.getInt('herdr.localPrefTouchAt') ?? 0;
-    return SavedLocalState(profiles: profiles, activeProfile: active, demoMode: demo, themeMode: theme, verbose: verbose, mainAgentIcon: mainAgentIcon, hasSavedMainAgentIcon: hasSavedMainAgentIcon, drafts: drafts, terminalFontSize: terminalFontSize, chatTextScale: chatTextScale, localPrefTouchAt: localPrefTouchAt);
+    final enterToSend = sp.getBool('herdr.enterToSend') ?? false;
+    final showComposerAuxBar = sp.getBool('herdr.showComposerAuxBar') ?? false;
+    final rawAux = sp.getStringList('herdr.terminalAuxKeyIds');
+    final terminalAuxKeyIds = normalizeAuxKeyIds(rawAux);
+    return SavedLocalState(profiles: profiles, activeProfile: active, demoMode: demo, themeMode: theme, verbose: verbose, mainAgentIcon: mainAgentIcon, hasSavedMainAgentIcon: hasSavedMainAgentIcon, drafts: drafts, terminalFontSize: terminalFontSize, chatTextScale: chatTextScale, localPrefTouchAt: localPrefTouchAt, enterToSend: enterToSend, showComposerAuxBar: showComposerAuxBar, terminalAuxKeyIds: terminalAuxKeyIds);
   } catch (_) {
     return null;
   }
@@ -75,6 +86,9 @@ Future<void> persistLocalState({
   double terminalFontSize = 12.0,
   double chatTextScale = 1.0,
   int localPrefTouchAt = 0,
+  bool enterToSend = false,
+  bool showComposerAuxBar = false,
+  List<String> terminalAuxKeyIds = kDefaultAuxKeyIds,
 }) async {
   try {
     final sp = await SharedPreferences.getInstance();
@@ -88,6 +102,9 @@ Future<void> persistLocalState({
     await sp.setString('herdr.drafts', jsonEncode(drafts));
     await sp.setDouble('herdr.terminalFontSize', terminalFontSize.clamp(8.0, 26.0));
     await sp.setDouble('herdr.chatTextScale', chatTextScale.clamp(0.8, 1.8));
+    await sp.setBool('herdr.enterToSend', enterToSend);
+    await sp.setBool('herdr.showComposerAuxBar', showComposerAuxBar);
+    await sp.setStringList('herdr.terminalAuxKeyIds', normalizeAuxKeyIds(terminalAuxKeyIds));
     if (localPrefTouchAt > 0) await sp.setInt('herdr.localPrefTouchAt', localPrefTouchAt);
   } catch (_) {}
 }

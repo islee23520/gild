@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import 'api_client.dart';
 import 'gateway_rpc.dart';
 import 'github_auth_client.dart';
+import 'input_keys.dart';
 import 'main_agent_icon.dart';
 import 'models.dart';
 import 'notifications.dart';
@@ -26,6 +27,8 @@ class HerdrAppController extends ChangeNotifier {
   final AgentAlertTracker _alertTracker = AgentAlertTracker();
   final UiChannels channels = UiChannels();
   bool demoMode, connecting = false, sending = false, verbose = true, doriReplyExternal = true, alertsEnabled = true;
+  bool enterToSend = false, showComposerAuxBar = false;
+  List<String> terminalAuxKeyIds = List<String>.from(kDefaultAuxKeyIds);
   double terminalFontSize = 12.0, chatTextScale = 1.0;
   AgentAlertEvent? latestAlert;
   bool gitAllBranches = true, gitShowRemotes = true, loadingCommit = false;
@@ -49,6 +52,8 @@ class HerdrAppController extends ChangeNotifier {
   final Map<String, String> _drafts = {};
   final Map<String, List<OptimisticTurnEntry>> _pendingSent = {};
   List<ChatTurn> turns = const [];
+  String? turnsAddress;
+  bool chatLoading = false;
   List<DoriSlackThread> doriThreads = const [];
   String doriSourceFilter = 'direct', rawScreen = '', selectedArtifactTitle = '', selectedArtifactPath = '', selectedArtifactContent = '', selectedCommitSha = '';
   PendingPrompt? pendingPrompt;
@@ -58,9 +63,11 @@ class HerdrAppController extends ChangeNotifier {
   Map<String, dynamic>? selectedCommitDetail;
   List<Map<String, dynamic>> diffFiles = const [], configFields = const [], slashCommands = const [];
   List<String> workspaceFiles = const [];
-  Timer? _pollTimer, _draftSaveTimer;
+  Timer? _pollTimer, _draftSaveTimer, _missingRecheckTimer;
   StreamSubscription<Map<String, dynamic>>? _sseSub;
   bool _disposed = false, _stateBusy = false, _chatBusy = false, _pollingEnabled = false, _appActive = true;
+  int _chatReqSeq = 0, _sideReqSeq = 0, _stateReqSeq = 0, _missedActivePolls = 0;
+  DateTime _lastSelectedAt = DateTime.fromMillisecondsSinceEpoch(0);
   String _lastStateSig = '', _lastChatSig = '', _lastSideSig = '';
 
   void _emit() { if (!_disposed) notifyListeners(); }
@@ -75,16 +82,19 @@ class HerdrAppController extends ChangeNotifier {
 
   ChatViewMode get activeViewMode => (activeSession == null || activeSession!.isDori || activeSession!.isSubAgent) ? ChatViewMode.chat : (_viewOverrides[activeSession!.address] ?? (activeSession!.isAgent ? ChatViewMode.chat : ChatViewMode.terminal));
 
-  Future<void> _save() => persistLocalState(profiles: profiles, activeProfile: activeProfile, demoMode: demoMode, themeMode: themeMode, verbose: verbose, mainAgentIcon: mainAgentIcon, drafts: _drafts, terminalFontSize: terminalFontSize, chatTextScale: chatTextScale, localPrefTouchAt: _localPrefTouchAt);
+  Future<void> _save() => persistLocalState(profiles: profiles, activeProfile: activeProfile, demoMode: demoMode, themeMode: themeMode, verbose: verbose, mainAgentIcon: mainAgentIcon, drafts: _drafts, terminalFontSize: terminalFontSize, chatTextScale: chatTextScale, localPrefTouchAt: _localPrefTouchAt, enterToSend: enterToSend, showComposerAuxBar: showComposerAuxBar, terminalAuxKeyIds: terminalAuxKeyIds);
 
   void setTerminalFontSize(double size) { final next = size.clamp(8.0, 26.0); if ((next - terminalFontSize).abs() < 0.05) return; terminalFontSize = next; _save(); channels.bump(channels.feed); }
   void setChatTextScale(double scale) { final next = scale.clamp(0.8, 1.8); if ((next - chatTextScale).abs() < 0.01) return; chatTextScale = next; _save(); channels.bump(channels.feed); }
+  void setEnterToSend(bool enabled) { if (enterToSend == enabled) return; enterToSend = enabled; _save(); channels.bump(channels.composer); channels.bump(channels.chrome); _emit(); }
+  void setShowComposerAuxBar(bool enabled) { if (showComposerAuxBar == enabled) return; showComposerAuxBar = enabled; _save(); channels.bump(channels.composer); channels.bump(channels.chrome); _emit(); }
+  void setTerminalAuxKeyIds(List<String> ids) { terminalAuxKeyIds = normalizeAuxKeyIds(ids); _save(); channels.bump(channels.feed); channels.bump(channels.chrome); _emit(); }
 
   Future<void> init({bool enablePolling = true}) async {
     final saved = await loadSavedLocalState(demoMode);
     if (saved != null) {
       profiles = saved.profiles; activeProfile = saved.activeProfile; demoMode = saved.demoMode;
-      themeMode = saved.themeMode; verbose = saved.verbose; mainAgentIcon = saved.mainAgentIcon; terminalFontSize = saved.terminalFontSize; chatTextScale = saved.chatTextScale; _localPrefTouchAt = saved.localPrefTouchAt; _drafts..clear()..addAll(saved.drafts);
+      themeMode = saved.themeMode; verbose = saved.verbose; mainAgentIcon = saved.mainAgentIcon; terminalFontSize = saved.terminalFontSize; chatTextScale = saved.chatTextScale; _localPrefTouchAt = saved.localPrefTouchAt; enterToSend = saved.enterToSend; showComposerAuxBar = saved.showComposerAuxBar; terminalAuxKeyIds = List<String>.from(saved.terminalAuxKeyIds); _drafts..clear()..addAll(saved.drafts);
       if (kDefaultRelayUrl.startsWith('https://') && activeProfile.token.isEmpty && !activeProfile.cleanBaseUrl.startsWith('https://')) activeProfile = const GatewayProfile(name: _kDefaultRelayName, baseUrl: kDefaultRelayUrl);
     }
     if (saved == null || !saved.hasSavedMainAgentIcon) unawaited(_appIconChannel.getCurrentIcon().then((nat) { if (nat != null && !_disposed && _iconSyncSeq == 0 && nat != mainAgentIcon) { mainAgentIcon = nat; channels.onMainAgentIcon(); _emit(); } }));
@@ -123,15 +133,55 @@ class HerdrAppController extends ChangeNotifier {
     sidebarState = syn.sidebarState; _save().ignore();
   }
 
+  void _resetSessionFeed(String? addr) {
+    _missingRecheckTimer?.cancel(); _missingRecheckTimer = null;
+    _chatReqSeq += 1; _sideReqSeq += 1; _chatBusy = false;
+    turnsAddress = addr; chatLoading = addr != null && addr.isNotEmpty;
+    turns = const []; rawScreen = ''; pendingPrompt = null; inspector = null;
+    selectedCommitSha = ''; selectedCommitDetail = null;
+    gitState = const GitRepoState(); dagState = const DagWorkspaceState();
+    diffFiles = const []; configFields = const []; slashCommands = const []; workspaceFiles = const [];
+    _lastChatSig = ''; _lastSideSig = ''; doriThreadKey = null;
+  }
+
+  bool _applyLiveSessionTitle(String addr, String nextTitle) {
+    if (nextTitle.isEmpty) return false;
+    var updated = false;
+    final nextTerms = <TerminalSession>[];
+    for (final t in terminals) {
+      if (t.address == addr && !t.isCustomTitle && t.sessionTitle != nextTitle) {
+        nextTerms.add(t.copyWith(sessionTitle: nextTitle)); updated = true;
+      } else if (t.children.any((c) => c.address == addr && !c.isCustomTitle && c.sessionTitle != nextTitle)) {
+        nextTerms.add(t.copyWith(children: [for (final c in t.children) c.address == addr && !c.isCustomTitle ? c.copyWith(sessionTitle: nextTitle) : c])); updated = true;
+      } else {
+        nextTerms.add(t);
+      }
+    }
+    if (updated) terminals = nextTerms;
+    return updated;
+  }
+
   Future<void> refreshStateOnly({bool forceSync = false}) async {
     if (_stateBusy || _disposed) return;
     _stateBusy = true;
+    final reqSeq = ++_stateReqSeq;
+    String? switchedTo;
     try {
       final snap = await fetchMeshStateSnapshot(_transport, activeProfile, forceSync: forceSync);
-      if (_disposed) return;
+      if (_disposed || reqSeq != _stateReqSeq) return;
+      final prevAddr = activeAddress;
       machines = snap.machines; terminals = snap.terminals; doriInfo = snap.doriInfo;
       accountLogin = snap.accountLogin; multiTenant = snap.multiTenant; hostConnected = snap.hostConnected; relayHosts = snap.hosts;
-      activeAddress = snap.resolveActiveAddress(activeAddress, activeSession);
+      final stillPresent = prevAddr != null && prevAddr.isNotEmpty && locateSessionByAddress(prevAddr, doriInfo, terminals) != null;
+      if (stillPresent) { _missedActivePolls = 0; _missingRecheckTimer?.cancel(); _missingRecheckTimer = null; activeAddress = prevAddr; }
+      else if (prevAddr != null && prevAddr.isNotEmpty && terminals.isNotEmpty) {
+        _missedActivePolls += 1;
+        if (_missedActivePolls < 2 || DateTime.now().difference(_lastSelectedAt).inSeconds < 5) {
+          activeAddress = prevAddr;
+          _missingRecheckTimer ??= Timer(const Duration(seconds: 5), () { _missingRecheckTimer = null; if (!_disposed) refreshStateOnly(); });
+        } else { _missedActivePolls = 0; _missingRecheckTimer?.cancel(); _missingRecheckTimer = null; activeAddress = snap.resolveActiveAddress(null, null); }
+      } else { _missedActivePolls = 0; _missingRecheckTimer?.cancel(); _missingRecheckTimer = null; activeAddress = snap.resolveActiveAddress(prevAddr, activeSession); }
+      if (activeAddress != prevAddr) { switchedTo = activeAddress; _resetSessionFeed(activeAddress); }
       _applySyncedDesktop(snap.syncedSettings);
       if (alertsEnabled && !demoMode) {
         for (final ev in _alertTracker.inspect(terminals)) { latestAlert = ev; _alertChannel.notify(ev).ignore(); channels.bump(channels.chrome); }
@@ -139,7 +189,9 @@ class HerdrAppController extends ChangeNotifier {
       connectionError = null;
     } catch (err) { connectionError = '$err'; } finally { _stateBusy = false; }
     final sig = '${meshStateSignature(machines, terminals, doriInfo, activeAddress, connectionError)}|${syncSources.join(",")}|$_lastDesktopSyncAt';
-    if (sig != _lastStateSig) { _lastStateSig = sig; channels.onState(); _emit(); }
+    if (switchedTo != null) { _lastStateSig = sig; channels.bumpAll(); _emit(); }
+    else if (sig != _lastStateSig) { _lastStateSig = sig; channels.onState(); _emit(); }
+    if (switchedTo != null && switchedTo.isNotEmpty) { unawaited(refreshActiveChat(force: true)); unawaited(refreshSidePanels()); }
   }
 
   bool hasPendingReply(String? address) {
@@ -152,26 +204,33 @@ class HerdrAppController extends ChangeNotifier {
   Future<void> refreshActiveChat({bool force = false}) async {
     final addr = activeAddress;
     if (addr == null || addr.isEmpty || _disposed || (!force && _chatBusy)) return;
+    final reqSeq = ++_chatReqSeq;
     _chatBusy = true;
     try {
-      final snap = await fetchChatFeedSnapshot(_transport, activeProfile, address: addr, fallbackProvider: activeSession?.provider ?? 'generic', previousDoriThreads: doriThreads);
-      if (_disposed || activeAddress != addr) return;
+      final snap = await fetchChatFeedSnapshot(_transport, activeProfile, address: addr, fallbackProvider: activeSession?.provider ?? 'generic', previousDoriThreads: doriThreads, force: force);
+      if (_disposed || reqSeq != _chatReqSeq || activeAddress != addr) return;
       final mergedTurns = mergeOptimisticTurns(snap.turns, _pendingSent[addr] ?? const []);
+      final titleUpdated = _applyLiveSessionTitle(addr, snap.sessionTitle);
       final sig = '$addr|${chatFeedSignature(turns: mergedTurns, rawScreen: snap.rawScreen, pendingPrompt: snap.pendingPrompt, doriThreads: snap.doriThreads, inspector: snap.inspector)}';
-      if (sig == _lastChatSig) return;
+      final wasLoading = chatLoading;
+      chatLoading = false; turnsAddress = addr;
+      if (sig == _lastChatSig && !titleUpdated && !wasLoading) return;
       final threadsChanged = snap.doriThreads.length != doriThreads.length;
       _lastChatSig = sig;
       turns = mergedTurns; rawScreen = snap.rawScreen; pendingPrompt = snap.pendingPrompt; doriThreads = snap.doriThreads; inspector = snap.inspector;
+      if (titleUpdated) channels.onState();
       channels.onChat(threadsChanged: threadsChanged); _emit();
-    } catch (_) {} finally { _chatBusy = false; }
+    } catch (_) { if (!_disposed && reqSeq == _chatReqSeq && chatLoading) { chatLoading = false; channels.onChat(); _emit(); } }
+    finally { if (reqSeq == _chatReqSeq) _chatBusy = false; }
   }
 
   Future<void> refreshSidePanels() async {
     final cur = activeSession; if (cur == null || cur.isDori || _disposed) return;
     final addr = cur.address;
+    final sideSeq = ++_sideReqSeq;
     try {
       final snap = await fetchSidePanelsSnapshot(_transport, activeProfile, addr, allBranches: gitAllBranches, showRemotes: gitShowRemotes);
-      if (_disposed || activeAddress != addr) return;
+      if (_disposed || sideSeq != _sideReqSeq || activeAddress != addr) return;
       final sig = '$addr|${sidePanelsSignature(gitState: snap.gitState, dagState: snap.dagState, diffFiles: snap.diffFiles, configFields: snap.configFields, slashCommands: snap.slashCommands, workspaceFiles: snap.workspaceFiles)}';
       if (sig == _lastSideSig) return;
       final compChanged = snap.slashCommands.length != slashCommands.length || snap.workspaceFiles.length != workspaceFiles.length;
@@ -190,28 +249,45 @@ class HerdrAppController extends ChangeNotifier {
     finally { loadingCommit = false; channels.bump(channels.inspector); }
   }
   Future<void> invalidateDagRun(String runKey, {String target = 'failed'}) async { final addr = activeSession?.address; if (addr == null || runKey.isEmpty) return; await dispatchDagInvalidate(_transport, activeProfile, address: addr, runKey: runKey, target: target); await refreshSidePanels(); }
-  Future<void> selectSession(String address, {ChatViewMode? forceMode}) async { activeAddress = address; selectedCommitSha = ''; selectedCommitDetail = null; if (forceMode != null) _viewOverrides[address] = forceMode; channels.bumpAll(); _emit(); await Future.wait([refreshActiveChat(force: true), refreshSidePanels()]); }
+  Future<void> selectSession(String address, {ChatViewMode? forceMode}) async {
+    final changed = activeAddress != address;
+    activeAddress = address; _lastSelectedAt = DateTime.now(); _missedActivePolls = 0;
+    selectedCommitSha = ''; selectedCommitDetail = null;
+    if (forceMode != null) _viewOverrides[address] = forceMode;
+    if (changed || turnsAddress != address) { _resetSessionFeed(address); }
+    else { _missingRecheckTimer?.cancel(); _missingRecheckTimer = null; }
+    channels.bumpAll(); _emit();
+    await Future.wait([refreshActiveChat(force: true), refreshSidePanels()]);
+  }
   void setViewMode(ChatViewMode mode) { if (activeAddress != null) { _viewOverrides[activeAddress!] = mode; channels.onViewMode(); } }
   void setInspectorTab(InspectorTab tab) { if (inspectorTab != tab) { inspectorTab = tab; channels.bump(channels.inspector); } }
   Future<void> stepRootAgent(int delta) async { final list = navigableRootAgents; if (list.isEmpty) return; final curIdx = list.indexWhere((t) => t.address == activeAddress); await selectSession(list[curIdx < 0 ? 0 : (curIdx + delta + list.length) % list.length].address); }
   void updateDraft(String text) { if (activeAddress == null) return; _drafts[activeAddress!] = text; _draftSaveTimer?.cancel(); _draftSaveTimer = Timer(const Duration(milliseconds: 400), () { if (!_disposed) _save(); }); channels.bump(channels.composer); }
   void quoteIntoComposer(String snippet) => updateDraft(currentDraft.trim().isEmpty ? '$snippet ' : '${currentDraft.trim()}\n$snippet ');
 
-  Future<bool> sendMessage([String? explicitText]) async {
+  Future<bool> sendMessage([String? explicitText, String? expectedAddress]) async {
     final addr = activeAddress, text = (explicitText ?? currentDraft).trim();
     if (addr == null || text.isEmpty || sending) return false;
+    if (expectedAddress != null && expectedAddress.isNotEmpty && expectedAddress != addr) return false;
     final th = (addr.startsWith('dori://') && doriThreadKey != null) ? doriThreads.where((t) => t.key == doriThreadKey).firstOrNull : null;
     final entry = OptimisticTurnEntry(turn: ChatTurn(role: 'user', text: text, at: DateTime.now().toIso8601String(), threadKey: th?.key ?? ''), atMs: DateTime.now().millisecondsSinceEpoch);
     final bucket = _pendingSent.putIfAbsent(addr, () => <OptimisticTurnEntry>[])..add(entry);
     if (bucket.length > 10) bucket.removeRange(0, bucket.length - 10);
-    turns = [...turns, entry.turn]; _lastChatSig = ''; sending = true;
+    if (turnsAddress == null || turnsAddress == addr) {
+      turnsAddress = addr;
+      turns = [...turns, entry.turn];
+    }
+    _lastChatSig = ''; sending = true;
     if (explicitText == null) { _drafts.remove(addr); _save().ignore(); }
     channels.onChat(); channels.bump(channels.composer); _emit();
     try {
       await dispatchChatMessage(_transport, activeProfile, address: addr, text: text, threadTarget: th, replyExternal: doriReplyExternal);
-      await refreshActiveChat(force: true); return true;
+      if (activeAddress == addr) await refreshActiveChat(force: true);
+      return true;
     } catch (_) {
-      bucket.remove(entry); turns = turns.where((t) => !identical(t, entry.turn)).toList(); _lastChatSig = ''; channels.onChat(); _emit(); rethrow;
+      bucket.remove(entry);
+      if (turnsAddress == addr) turns = turns.where((t) => !identical(t, entry.turn)).toList();
+      _lastChatSig = ''; channels.onChat(); _emit(); rethrow;
     } finally { sending = false; channels.bump(channels.composer); channels.bump(channels.feed); }
   }
 
@@ -243,8 +319,14 @@ class HerdrAppController extends ChangeNotifier {
     final res = demoMode ? {'ok': true, 'via': 'demo'} : await dispatchSessionClose(_transport, activeProfile, address: address, mode: mode).catchError((_) => {'ok': false});
     if (res['ok'] != true) return false;
     terminals = terminals.where((t) => t.address != address).map((t) => t.children.any((c) => c.address == address) ? TerminalSession(address: t.address, machine: t.machine, name: t.name, workspace: t.workspace, tabLabel: t.tabLabel, displayName: t.displayName, role: t.role, sessionTitle: t.sessionTitle, isCustomTitle: t.isCustomTitle, title: t.title, cwd: t.cwd, provider: t.provider, status: t.status, parent: t.parent, isAgent: t.isAgent, isSubAgent: t.isSubAgent, isDori: t.isDori, isDoriInternal: t.isDoriInternal, isPinned: t.isPinned, children: t.children.where((c) => c.address != address).toList()) : t).toList();
-    if (activeAddress == address) { final next = navigableRootAgents.firstOrNull; activeAddress = next?.address; }
+    final closedActive = activeAddress == address;
+    if (closedActive) {
+      final next = navigableRootAgents.firstOrNull;
+      activeAddress = next?.address;
+      _resetSessionFeed(activeAddress);
+    }
     channels.bumpAll(); _emit();
+    if (closedActive && activeAddress != null && activeAddress!.isNotEmpty) { unawaited(refreshActiveChat(force: true)); unawaited(refreshSidePanels()); }
     if (!demoMode) unawaited(refreshStateOnly(forceSync: true));
     return true;
   }
@@ -289,5 +371,5 @@ class HerdrAppController extends ChangeNotifier {
   void setDoriThreadIsolation(String? threadKey, {bool? replyExternal}) { doriThreadKey = threadKey; doriSourceFilter = threadKey == null ? 'direct' : 'thread'; if (replyExternal != null) doriReplyExternal = replyExternal; channels.onDoriThread(); }
 
   @override
-  void dispose() { _disposed = true; _pollTimer?.cancel(); _draftSaveTimer?.cancel(); _sseSub?.cancel(); _liveTransport.close(); channels.dispose(); super.dispose(); }
+  void dispose() { _disposed = true; _pollTimer?.cancel(); _draftSaveTimer?.cancel(); _missingRecheckTimer?.cancel(); _sseSub?.cancel(); _liveTransport.close(); channels.dispose(); super.dispose(); }
 }

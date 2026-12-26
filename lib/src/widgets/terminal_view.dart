@@ -4,9 +4,11 @@ import 'package:flutter/services.dart';
 import 'package:xterm/xterm.dart';
 import '../api_client.dart';
 import '../app_controller.dart';
+import '../input_keys.dart';
 import '../pty_socket.dart';
 import '../terminal_viewport.dart';
 import '../theme.dart';
+import 'keybar_settings_sheet.dart';
 import 'terminal_keybar.dart';
 
 /// Herdr/Ovis-parity mobile PTY terminal:
@@ -111,22 +113,27 @@ class _NativeTerminalViewState extends State<NativeTerminalView> {
     if (up != _scrolledUp) setState(() => _scrolledUp = up);
   }
 
+  void _resetInputControls() { _imeCtrl.clear(); _ctrlArmed = false; _ctrlLocked = false; _altArmed = false; }
+
   void _syncSession() {
     final c = widget.controller, addr = c.activeAddress ?? '';
     final canLivePty = !c.demoMode && c.liveTransport is HttpHerdrTransport && addr.isNotEmpty && !addr.startsWith('dori://');
+    final sameRaw = c.turnsAddress == addr ? c.rawScreen : '';
     if (!canLivePty) {
-      final raw = c.rawScreen.trim().isEmpty ? '(터미널 화면 출력이 비어 있습니다)' : c.rawScreen;
-      if (raw != _lastFallback) { _lastFallback = raw; _terminal.write('\x1b[2J\x1b[H${raw.replaceAll('\r\n', '\n').replaceAll('\n', '\r\n')}'); }
+      final raw = sameRaw.trim().isEmpty ? '(터미널 화면 출력이 비어 있습니다)' : sameRaw;
+      if (addr != _attachedAddr || raw != _lastFallback) {
+        if (addr != _attachedAddr) _resetInputControls();
+        _attachedAddr = addr; _lastFallback = raw;
+        _terminal.write('\x1b[2J\x1b[H${raw.replaceAll('\r\n', '\n').replaceAll('\n', '\r\n')}');
+      }
       return;
     }
     if (addr != _attachedAddr) {
-      _attachedAddr = addr;
-      _receivedPty = false;
-      _lastSentCols = 0; _lastSentRows = 0;
-      _zoomCtrl.value = Matrix4.identity();
-      _fitZoomScale = 1.0;
+      _resetInputControls();
+      _attachedAddr = addr; _lastFallback = ''; _receivedPty = false;
+      _lastSentCols = 0; _lastSentRows = 0; _zoomCtrl.value = Matrix4.identity(); _fitZoomScale = 1.0;
       _terminal.write('\x1b[2J\x1b[H');
-      final seed = c.rawScreen.trim();
+      final seed = sameRaw.trim();
       if (seed.isNotEmpty) _terminal.write(seed.replaceAll('\r\n', '\n').replaceAll('\n', '\r\n'));
       _pty.connect(c.activeProfile, addr);
     }
@@ -145,20 +152,13 @@ class _NativeTerminalViewState extends State<NativeTerminalView> {
   }
 
   void _toggleFitMode() {
-    setState(() {
-      _fitWidth = !_fitWidth;
-      _zoomCtrl.value = Matrix4.identity();
-      _fitZoomScale = 1.0;
-    });
+    setState(() { _fitWidth = !_fitWidth; _zoomCtrl.value = Matrix4.identity(); _fitZoomScale = 1.0; });
     if (_fitWidth) {
       _lastSentCols = _desktopCols; _lastSentRows = _desktopRows;
       setState(() { _cols = _desktopCols; _rows = _desktopRows; });
       _terminal.resize(_desktopCols, _desktopRows);
       if (_linkState == PtyLinkState.live) _pty.sendResize(_desktopCols, _desktopRows);
-    } else {
-      _lastSentCols = 0; _lastSentRows = 0;
-      _applyMobileReflow();
-    }
+    } else { _lastSentCols = 0; _lastSentRows = 0; _applyMobileReflow(); }
   }
 
   void _onTerminalOutput(String data) {
@@ -166,16 +166,17 @@ class _NativeTerminalViewState extends State<NativeTerminalView> {
     final out = applyStickyModifiers(data, ctrl: _ctrlArmed || _ctrlLocked, alt: _altArmed);
     if ((_ctrlArmed && !_ctrlLocked) || _altArmed) setState(() { _ctrlArmed = false; _altArmed = false; });
     if (!widget.controller.demoMode && _linkState == PtyLinkState.live) { _pty.sendInput(out); return; }
-    if (out == '\r' || out == '\n') { widget.controller.sendKeys(const ['enter']); }
-    else if (out == '\x03') { widget.controller.sendKeys(const ['ctrl-c']); }
-    else if (out == '\x1b') { widget.controller.sendKeys(const ['esc']); }
-    else if (out == '\t') { widget.controller.sendKeys(const ['tab']); }
-    else { widget.controller.sendMessage(out); }
+    final hcKey = resolveHcKeyForTerminalSeq(out);
+    if (hcKey != null) { widget.controller.sendKeys([hcKey]); return; }
+    if (isControlOrEscapeSeq(out)) return;
   }
 
   void _submitImeText(String text) {
+    final activeAddr = widget.controller.activeAddress ?? '';
+    if (_attachedAddr.isNotEmpty && activeAddr.isNotEmpty && _attachedAddr != activeAddr) return;
     if (text.isEmpty) { _onTerminalOutput('\r'); return; }
-    _onTerminalOutput('$text\r');
+    if (!widget.controller.demoMode && _linkState == PtyLinkState.live) { _onTerminalOutput('$text\r'); return; }
+    widget.controller.sendMessage(text, _attachedAddr.isNotEmpty ? _attachedAddr : activeAddr);
   }
 
   Future<void> _pasteClipboard() async { final txt = (await Clipboard.getData('text/plain'))?.text ?? ''; if (txt.isNotEmpty) _onTerminalOutput(txt); }
@@ -363,6 +364,8 @@ class _NativeTerminalViewState extends State<NativeTerminalView> {
         ),
       OvisTerminalKeyBar(
         ctrlArmed: _ctrlArmed, ctrlLocked: _ctrlLocked, altArmed: _altArmed, keyboardOpen: _imeOpen,
+        auxKeyIds: widget.controller.terminalAuxKeyIds,
+        onOpenKeySettings: () => showKeybarSettingsSheet(context, widget.controller),
         onToggleCtrl: () => setState(() { if (_ctrlLocked) { _ctrlLocked = false; _ctrlArmed = false; } else { _ctrlArmed = !_ctrlArmed; } }),
         onLockCtrl: () => setState(() { _ctrlLocked = !_ctrlLocked; _ctrlArmed = _ctrlLocked; }),
         onToggleAlt: () => setState(() => _altArmed = !_altArmed),
