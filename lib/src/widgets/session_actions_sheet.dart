@@ -5,6 +5,7 @@ import '../models.dart';
 import '../sidebar_state.dart';
 import '../theme.dart';
 import 'connection_sheet.dart';
+import 'launch_sheet.dart';
 import 'main_agent_icon_picker.dart';
 
 /// Desktop-identical two-step confirm close button (`×` -> `닫기?` for 4s -> close).
@@ -105,6 +106,12 @@ void showSessionActionsSheet(BuildContext context, HerdrAppController c, Termina
           ),
           Divider(height: 1, color: p.border),
           if (!s.isDori) ...[
+            ListTile(
+              leading: Icon(Icons.history_rounded, size: 20, color: p.accent),
+              title: Text('이전 세션 이어가기 (Resume)', style: TextStyle(color: p.fg, fontSize: 13.5, fontWeight: FontWeight.w600)),
+              subtitle: Text('AGY · Codex · Claude 이전 대화 바로 이어가기', style: TextStyle(color: p.dim, fontSize: 11.5)),
+              onTap: () { Navigator.of(ctx).pop(); showLaunchSessionSheet(context, c, initialTab: 'resume'); },
+            ),
             ListTile(
               leading: Icon(archived ? Icons.visibility_outlined : Icons.visibility_off_outlined, size: 20, color: p.muted),
               title: Text(archived ? '아카이브에서 복원' : '목록에서 아카이브 (세션 유지)', style: TextStyle(color: p.fg, fontSize: 13.5)),

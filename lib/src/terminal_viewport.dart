@@ -35,6 +35,18 @@ double computeTerminalCanvasWidth(double viewportWidth, int cols, double fontSiz
   return gridPx.clamp(math.max(viewportWidth, 1.0), 3200.0);
 }
 
+/// Computes exact mobile PTY columns and rows for Reflow mode using measured monospace cell metrics.
+({int cols, int rows}) computeMobileGridSize(double viewportW, double viewportH, double cellW, double cellH) {
+  final safeW = math.max(120.0, viewportW - 16.0);
+  final safeH = math.max(120.0, viewportH - 12.0);
+  final cw = cellW > 1.0 ? cellW : 7.5;
+  final ch = cellH > 1.0 ? cellH : 16.0;
+  return (
+    cols: (safeW / cw).floor().clamp(40, 140),
+    rows: (safeH / ch).floor().clamp(14, 90),
+  );
+}
+
 /// Formats an SGR 1006 mouse wheel escape sequence for alt-screen / TUI apps (Ovis parity).
 /// `direction < 0` scrolls up (older lines, button 64); `direction > 0` scrolls down (button 65).
 String encodeSgrWheel(int direction, {int col = 1, int row = 1}) {

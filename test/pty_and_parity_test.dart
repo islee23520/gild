@@ -11,6 +11,7 @@ import 'package:herdr_chat_mobile/src/pty_socket.dart';
 import 'package:herdr_chat_mobile/src/terminal_viewport.dart';
 import 'package:herdr_chat_mobile/src/theme.dart';
 import 'package:herdr_chat_mobile/src/widgets/inline_github_card.dart';
+import 'package:herdr_chat_mobile/src/widgets/launch_sheet.dart';
 import 'package:herdr_chat_mobile/src/widgets/mobile_nav_chrome.dart';
 import 'package:herdr_chat_mobile/src/widgets/session_context_bars.dart';
 import 'package:herdr_chat_mobile/src/widgets/terminal_view.dart';
@@ -59,7 +60,7 @@ void main() {
     expect(acc.consume(10, 15), 1);
   });
 
-  testWidgets('NativeTerminalView exposes Ovis KeyBar, Fit/Zoom pill, and two-finger pinch-to-zoom badge', (tester) async {
+  testWidgets('NativeTerminalView exposes Herdr/Ovis Fit+InteractiveViewer, Reflow toggle, IME bar, and pinch badge', (tester) async {
     final c = HerdrAppController(initialDemoMode: true);
     await c.init(enablePolling: false);
     await tester.pumpWidget(MaterialApp(
@@ -70,18 +71,23 @@ void main() {
     expect(find.byKey(const Key('native-terminal-screen')), findsOneWidget);
     expect(find.byKey(const Key('ovis-terminal-keybar')), findsOneWidget);
     expect(find.byKey(const Key('terminal-fit-toggle')), findsOneWidget);
-    expect(find.text('12px'), findsOneWidget);
+    expect(find.byKey(const Key('terminal-interactive-viewer')), findsOneWidget);
+    expect(find.text('화면 맞춤'), findsOneWidget);
+    // Toggle to Phone Reflow mode
     await tester.tap(find.byKey(const Key('terminal-fit-toggle')));
     await tester.pump();
-    expect(find.text('폭 맞춤'), findsOneWidget);
-    await tester.tap(find.byKey(const Key('terminal-fit-toggle')));
-    await tester.pump();
+    expect(find.textContaining('폰 폭'), findsOneWidget);
     expect(find.text('Ctrl'), findsOneWidget);
     expect(find.text('Alt'), findsOneWidget);
     expect(find.text('붙여넣기'), findsOneWidget);
     expect(find.byKey(const Key('terminal-send-enter')), findsOneWidget);
 
-    // Two-finger pinch zoom-in shows live px badge and persists larger font size
+    // Toggle Korean-safe IME bar via keyboard button
+    await tester.tap(find.byKey(const Key('terminal-kbd-toggle')));
+    await tester.pump();
+    expect(find.byKey(const Key('terminal-ime-input-bar')), findsOneWidget);
+
+    // Two-finger pinch zoom-in in Reflow mode shows live px badge and persists larger font size
     final g1 = await tester.startGesture(const Offset(140, 220), pointer: 1);
     final g2 = await tester.startGesture(const Offset(240, 220), pointer: 2);
     await tester.pump();
@@ -95,6 +101,30 @@ void main() {
     await tester.pump(const Duration(seconds: 1));
     expect(c.terminalFontSize, greaterThan(12.0));
     c.dispose();
+  });
+
+  testWidgets('LaunchSessionSheet exposes Resume tab with AGY/Codex/Claude history and one-tap resume', (tester) async {
+    final c = HerdrAppController(initialDemoMode: true);
+    await c.init(enablePolling: false);
+    addTearDown(c.dispose);
+    await tester.pumpWidget(MaterialApp(
+      theme: buildHerdrTheme(Brightness.dark),
+      home: Scaffold(
+        body: Builder(
+          builder: (ctx) => ElevatedButton(
+            onPressed: () => showLaunchSessionSheet(ctx, c, initialTab: 'resume'),
+            child: const Text('open'),
+          ),
+        ),
+      ),
+    ));
+    await tester.tap(find.text('open'));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('resume-filter-agy')), findsOneWidget);
+    expect(find.text('AGY 모바일 터미널 개선'), findsOneWidget);
+    await tester.tap(find.byKey(const Key('resume-item-0')));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('세션 이어가기 시작'), findsOneWidget);
   });
 
   testWidgets('Android Predictive Back and iOS left-edge swipe step cleanly through Tools -> Chat -> Sessions and Terminal -> Chat', (tester) async {

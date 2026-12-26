@@ -9,9 +9,11 @@ import '../terminal_viewport.dart';
 import '../theme.dart';
 import 'terminal_keybar.dart';
 
-/// Ovis-parity mobile PTY terminal: two-finger pinch-to-zoom font scaling with live pill badge,
-/// single-finger vertical scroll / alt-screen SGR wheel + horizontal pan, floating jump-to-bottom,
-/// and compact sticky-modifier KeyBar.
+/// Herdr/Ovis-parity mobile PTY terminal:
+/// - Exact monospace cell metrics + `autoResize: false` to eliminate garbled ANSI TUI wrapping.
+/// - Default `화면 맞춤 (Fit)` mode fits full desktop cols to phone width with smooth 2D pinch-zoom (1x..3.5x) & double-tap zoom.
+/// - One-tap `폰 폭 (Reflow)` mode sends real PTY resize (`TIOCSWINSZ`) for native mobile-width reflow.
+/// - Korean-IME-safe single-line input bar + sticky-modifier Ovis KeyBar.
 class NativeTerminalView extends StatefulWidget {
   const NativeTerminalView({super.key, required this.controller});
   final HerdrAppController controller;
@@ -21,20 +23,26 @@ class NativeTerminalView extends StatefulWidget {
 }
 
 class _NativeTerminalViewState extends State<NativeTerminalView> {
+  static const double _fitBaseFont = 13.0;
   late final Terminal _terminal;
   late final TerminalController _termCtrl;
   late final PtySocketClient _pty;
   final FocusNode _focusNode = FocusNode();
-  final ScrollController _vScroll = ScrollController(), _hScroll = ScrollController();
+  final FocusNode _imeFocus = FocusNode();
+  final TextEditingController _imeCtrl = TextEditingController();
+  final ScrollController _vScroll = ScrollController();
+  final TransformationController _zoomCtrl = TransformationController();
   final TouchLineAccumulator _lineAcc = TouchLineAccumulator();
   final Map<int, Offset> _pointers = {};
 
   String _attachedAddr = '', _lastFallback = '';
   PtyLinkState _linkState = PtyLinkState.disconnected;
-  int _cols = 100;
-  bool _fitWidth = false, _ctrlArmed = false, _ctrlLocked = false, _altArmed = false;
-  bool _scrolledUp = false, _pinching = false, _keyboardOpen = false, _receivedPty = false;
-  double _zoomFontSize = 12.0, _pinchStartSize = 12.0, _pinchStartDist = 0, _lastViewportW = 390.0;
+  int _cols = 100, _rows = 34, _desktopCols = 100, _desktopRows = 34;
+  int _lastSentCols = 0, _lastSentRows = 0;
+  bool _fitWidth = true, _ctrlArmed = false, _ctrlLocked = false, _altArmed = false;
+  bool _scrolledUp = false, _pinching = false, _imeOpen = false, _receivedPty = false;
+  double _zoomFontSize = 12.5, _pinchStartSize = 12.5, _pinchStartDist = 0, _fitZoomScale = 1.0;
+  double _lastViewportW = 390.0, _lastViewportH = 560.0;
   Timer? _badgeTimer;
 
   @override
@@ -43,8 +51,8 @@ class _NativeTerminalViewState extends State<NativeTerminalView> {
     _zoomFontSize = widget.controller.terminalFontSize;
     _termCtrl = TerminalController();
     _terminal = Terminal(maxLines: 5000)..onOutput = _onTerminalOutput;
-    _focusNode.addListener(() { if (mounted && _keyboardOpen != _focusNode.hasFocus) setState(() => _keyboardOpen = _focusNode.hasFocus); });
     _vScroll.addListener(_onVScroll);
+    widget.controller.channels.chrome.addListener(_syncSession);
     _pty = PtySocketClient(
       onData: (chunk) {
         if (!mounted) return;
@@ -54,19 +62,47 @@ class _NativeTerminalViewState extends State<NativeTerminalView> {
         }
         _terminal.write(chunk);
       },
-      onMeta: (cols, rows, dCols, dRows) { if (!mounted) return; setState(() { _cols = cols; }); _terminal.resize(cols, rows); },
+      onMeta: (cols, rows, dCols, dRows) {
+        if (!mounted) return;
+        setState(() {
+          _cols = cols;
+          _rows = rows;
+          _desktopCols = dCols;
+          _desktopRows = dRows;
+        });
+        _terminal.resize(cols, rows);
+        if (!_fitWidth) _applyMobileReflow();
+      },
       onState: (st, err) { if (mounted) setState(() => _linkState = st); },
     );
     _syncSession();
   }
 
   @override
-  void didUpdateWidget(covariant NativeTerminalView oldWidget) { super.didUpdateWidget(oldWidget); _syncSession(); }
+  void didUpdateWidget(covariant NativeTerminalView oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.controller != widget.controller) {
+      oldWidget.controller.channels.chrome.removeListener(_syncSession);
+      widget.controller.channels.chrome.addListener(_syncSession);
+    }
+    _syncSession();
+  }
 
   @override
   void dispose() {
-    _badgeTimer?.cancel(); _pty.dispose(); _termCtrl.dispose(); _focusNode.dispose(); _vScroll.dispose(); _hScroll.dispose();
+    widget.controller.channels.chrome.removeListener(_syncSession);
+    _badgeTimer?.cancel(); _pty.dispose(); _termCtrl.dispose();
+    _focusNode.dispose(); _imeFocus.dispose(); _imeCtrl.dispose();
+    _vScroll.dispose(); _zoomCtrl.dispose();
     super.dispose();
+  }
+
+  ({double w, double h}) _measureCell(double fontSize) {
+    final tp = TextPainter(
+      text: TextSpan(text: 'MMMMMMMMMM', style: TextStyle(fontSize: fontSize, height: 1.25, fontFamily: 'monospace')),
+      textDirection: TextDirection.ltr,
+    )..layout();
+    return (w: (tp.width / 10.0).clamp(4.0, 24.0), h: tp.height.clamp(8.0, 42.0));
   }
 
   void _onVScroll() {
@@ -86,10 +122,42 @@ class _NativeTerminalViewState extends State<NativeTerminalView> {
     if (addr != _attachedAddr) {
       _attachedAddr = addr;
       _receivedPty = false;
+      _lastSentCols = 0; _lastSentRows = 0;
+      _zoomCtrl.value = Matrix4.identity();
+      _fitZoomScale = 1.0;
       _terminal.write('\x1b[2J\x1b[H');
       final seed = c.rawScreen.trim();
       if (seed.isNotEmpty) _terminal.write(seed.replaceAll('\r\n', '\n').replaceAll('\n', '\r\n'));
       _pty.connect(c.activeProfile, addr);
+    }
+  }
+
+  void _applyMobileReflow() {
+    final cell = _measureCell(_zoomFontSize);
+    final grid = computeMobileGridSize(_lastViewportW, _lastViewportH, cell.w, cell.h);
+    if (grid.cols == _lastSentCols && grid.rows == _lastSentRows) return;
+    _lastSentCols = grid.cols; _lastSentRows = grid.rows;
+    if (_cols != grid.cols || _rows != grid.rows) {
+      setState(() { _cols = grid.cols; _rows = grid.rows; });
+      _terminal.resize(grid.cols, grid.rows);
+    }
+    if (_linkState == PtyLinkState.live) _pty.sendResize(grid.cols, grid.rows);
+  }
+
+  void _toggleFitMode() {
+    setState(() {
+      _fitWidth = !_fitWidth;
+      _zoomCtrl.value = Matrix4.identity();
+      _fitZoomScale = 1.0;
+    });
+    if (_fitWidth) {
+      _lastSentCols = _desktopCols; _lastSentRows = _desktopRows;
+      setState(() { _cols = _desktopCols; _rows = _desktopRows; });
+      _terminal.resize(_desktopCols, _desktopRows);
+      if (_linkState == PtyLinkState.live) _pty.sendResize(_desktopCols, _desktopRows);
+    } else {
+      _lastSentCols = 0; _lastSentRows = 0;
+      _applyMobileReflow();
     }
   }
 
@@ -105,37 +173,73 @@ class _NativeTerminalViewState extends State<NativeTerminalView> {
     else { widget.controller.sendMessage(out); }
   }
 
-  Future<void> _pasteClipboard() async { final txt = (await Clipboard.getData('text/plain'))?.text ?? ''; if (txt.isNotEmpty) _onTerminalOutput(txt); }
-  void _toggleKeyboard() {
-    if (_focusNode.hasFocus) { _focusNode.unfocus(); SystemChannels.textInput.invokeMethod('TextInput.hide'); }
-    else { _focusNode.requestFocus(); SystemChannels.textInput.invokeMethod('TextInput.show'); }
+  void _submitImeText(String text) {
+    if (text.isEmpty) { _onTerminalOutput('\r'); return; }
+    _onTerminalOutput('$text\r');
   }
+
+  Future<void> _pasteClipboard() async { final txt = (await Clipboard.getData('text/plain'))?.text ?? ''; if (txt.isNotEmpty) _onTerminalOutput(txt); }
+
+  void _toggleIme() {
+    setState(() => _imeOpen = !_imeOpen);
+    if (!_imeOpen) { _imeFocus.unfocus(); SystemChannels.textInput.invokeMethod('TextInput.hide'); }
+    else { WidgetsBinding.instance.addPostFrameCallback((_) { if (mounted) _imeFocus.requestFocus(); }); }
+  }
+
   void _jumpBottom() {
     if (_vScroll.hasClients) _vScroll.animateTo(_vScroll.position.maxScrollExtent, duration: const Duration(milliseconds: 160), curve: Curves.easeOut);
     setState(() => _scrolledUp = false);
   }
-  double _activeFontSize(double width) => _fitWidth ? computeFitFontSize(width, _cols) : _zoomFontSize;
+
+  void _showZoomBadge() {
+    _badgeTimer?.cancel();
+    setState(() => _pinching = true);
+    _badgeTimer = Timer(const Duration(milliseconds: 850), () { if (mounted) setState(() => _pinching = false); });
+  }
+
+  void _stepZoom(double delta) {
+    if (_fitWidth) {
+      final next = (_fitZoomScale + (delta > 0 ? 0.35 : -0.35)).clamp(1.0, 3.5);
+      _fitZoomScale = next;
+      _zoomCtrl.value = Matrix4.diagonal3Values(next, next, 1.0);
+      _showZoomBadge();
+      return;
+    }
+    final next = (_zoomFontSize + delta).clamp(kTerminalFontMin, kTerminalFontMax);
+    setState(() { _zoomFontSize = next; });
+    widget.controller.setTerminalFontSize(next);
+    _applyMobileReflow();
+    _showZoomBadge();
+  }
+
+  void _toggleDoubleTapZoom() {
+    if (!_fitWidth) return;
+    final next = _fitZoomScale > 1.25 ? 1.0 : 2.0;
+    _fitZoomScale = next;
+    _zoomCtrl.value = Matrix4.diagonal3Values(next, next, 1.0);
+    _showZoomBadge();
+  }
 
   void _onPtrDown(PointerDownEvent e) {
     _pointers[e.pointer] = e.position; _lineAcc.reset();
-    if (_pointers.length == 2) {
+    if (!_fitWidth && _pointers.length == 2) {
       final pts = _pointers.values.toList(), dist = (pts[0] - pts[1]).distance;
-      if (dist > 8) { _badgeTimer?.cancel(); _pinchStartDist = dist; _pinchStartSize = _activeFontSize(_lastViewportW); setState(() { _pinching = true; _fitWidth = false; _zoomFontSize = _pinchStartSize; }); }
+      if (dist > 8) { _badgeTimer?.cancel(); _pinchStartDist = dist; _pinchStartSize = _zoomFontSize; setState(() => _pinching = true); }
     }
   }
 
   void _onPtrMove(PointerMoveEvent e) {
     final prev = _pointers[e.pointer]; if (prev == null) return;
     _pointers[e.pointer] = e.position;
-    if (_pointers.length == 2 && _pinchStartDist > 8) {
+    if (!_fitWidth && _pointers.length == 2 && _pinchStartDist > 8) {
       final pts = _pointers.values.toList(), next = computePinchFontSize(_pinchStartSize, (pts[0] - pts[1]).distance / _pinchStartDist);
-      if ((next - _zoomFontSize).abs() >= 0.25 || !_pinching) setState(() { _pinching = true; _fitWidth = false; _zoomFontSize = next; });
+      if ((next - _zoomFontSize).abs() >= 0.25 || !_pinching) { setState(() { _pinching = true; _zoomFontSize = next; }); }
       return;
     }
     if (_pointers.length != 1) return;
     final dy = e.position.dy - prev.dy;
     if (dy.abs() > 0.5 && _terminal.isUsingAltBuffer && _linkState == PtyLinkState.live) {
-      final steps = _lineAcc.consume(dy, _activeFontSize(_lastViewportW) * 1.24);
+      final steps = _lineAcc.consume(dy, (_fitWidth ? _fitBaseFont : _zoomFontSize) * 1.24);
       if (steps != 0) {
         final seq = encodeSgrWheel(steps > 0 ? -1 : 1, col: 1, row: 1);
         for (var i = 0; i < steps.abs().clamp(1, 6); i++) { _pty.sendInput(seq); }
@@ -145,23 +249,16 @@ class _NativeTerminalViewState extends State<NativeTerminalView> {
 
   void _onPtrEnd(int pointer) {
     _pointers.remove(pointer);
-    if (_pointers.length < 2 && _pinching) {
+    if (!_fitWidth && _pointers.length < 2 && _pinching) {
       _pinchStartDist = 0; widget.controller.setTerminalFontSize(_zoomFontSize);
-      _badgeTimer?.cancel(); _badgeTimer = Timer(const Duration(milliseconds: 800), () { if (mounted) setState(() => _pinching = false); });
+      _applyMobileReflow();
+      _showZoomBadge();
     }
-  }
-
-  void _stepZoom(double delta) {
-    final next = (_activeFontSize(_lastViewportW) + delta).clamp(kTerminalFontMin, kTerminalFontMax);
-    setState(() { _fitWidth = false; _zoomFontSize = next; _pinching = true; });
-    widget.controller.setTerminalFontSize(next);
-    _badgeTimer?.cancel(); _badgeTimer = Timer(const Duration(milliseconds: 900), () { if (mounted) setState(() => _pinching = false); });
   }
 
   @override
   Widget build(BuildContext context) {
     final p = HerdrPalette.of(context);
-    _syncSession();
     final isLive = _linkState == PtyLinkState.live;
     final dotColor = widget.controller.demoMode ? p.muted : (isLive ? p.green : (_linkState == PtyLinkState.connecting ? p.yellow : p.red));
 
@@ -172,37 +269,61 @@ class _NativeTerminalViewState extends State<NativeTerminalView> {
           width: double.infinity,
           color: p.bg,
           child: LayoutBuilder(builder: (context, constraints) {
+            final sizeChanged = (_lastViewportW - constraints.maxWidth).abs() > 2 || (_lastViewportH - constraints.maxHeight).abs() > 2;
             _lastViewportW = constraints.maxWidth;
-            final fontSize = _activeFontSize(constraints.maxWidth);
-            final canvasW = computeTerminalCanvasWidth(constraints.maxWidth, _cols, fontSize, fitWidth: _fitWidth);
+            _lastViewportH = constraints.maxHeight;
+            if (!_fitWidth && sizeChanged) WidgetsBinding.instance.addPostFrameCallback((_) { if (mounted && !_fitWidth) _applyMobileReflow(); });
+
+            final activeFont = _fitWidth ? _fitBaseFont : _zoomFontSize;
+            final cell = _measureCell(activeFont);
+            final exactW = (_cols * cell.w + 16.0).clamp(constraints.maxWidth, 3600.0);
+            final fitScale = (constraints.maxWidth / exactW).clamp(0.25, 1.0);
+            final exactH = _fitWidth ? (constraints.maxHeight / fitScale).clamp(constraints.maxHeight, 3600.0) : constraints.maxHeight;
+
             final tv = SizedBox(
-              width: canvasW, height: constraints.maxHeight,
+              width: _fitWidth ? exactW : constraints.maxWidth,
+              height: exactH,
               child: TerminalView(
                 _terminal, controller: _termCtrl, focusNode: _focusNode, scrollController: _vScroll,
                 theme: buildOvisTerminalTheme(p),
-                textStyle: TerminalStyle(fontSize: fontSize, height: 1.28, fontFamily: 'monospace'),
+                textStyle: TerminalStyle(fontSize: activeFont, height: 1.25, fontFamily: 'monospace'),
                 padding: const EdgeInsets.fromLTRB(8, 6, 8, 6),
-                autofocus: false, hardwareKeyboardOnly: false, deleteDetection: true,
+                autofocus: false, autoResize: false, hardwareKeyboardOnly: true, deleteDetection: false,
               ),
             );
+
             return Stack(children: [
               Listener(
                 key: const Key('terminal-pinch-surface'), behavior: HitTestBehavior.translucent,
                 onPointerDown: _onPtrDown, onPointerMove: _onPtrMove, onPointerUp: (e) => _onPtrEnd(e.pointer), onPointerCancel: (e) => _onPtrEnd(e.pointer),
                 child: _fitWidth
-                    ? tv
-                    : SingleChildScrollView(
-                        controller: _hScroll,
-                        scrollDirection: Axis.horizontal,
-                        physics: _pointers.length > 1 ? const NeverScrollableScrollPhysics() : const ClampingScrollPhysics(),
-                        child: tv,
-                      ),
+                    ? GestureDetector(
+                        onDoubleTap: _toggleDoubleTapZoom,
+                        child: InteractiveViewer(
+                          key: const Key('terminal-interactive-viewer'),
+                          transformationController: _zoomCtrl,
+                          minScale: 1.0,
+                          maxScale: 3.5,
+                          panEnabled: true,
+                          scaleEnabled: true,
+                          onInteractionUpdate: (_) {
+                            final s = _zoomCtrl.value.getMaxScaleOnAxis();
+                            if ((s - _fitZoomScale).abs() > 0.04) { _fitZoomScale = s; _showZoomBadge(); }
+                          },
+                          child: SizedBox(
+                            width: constraints.maxWidth,
+                            height: constraints.maxHeight,
+                            child: FittedBox(fit: BoxFit.fitWidth, alignment: Alignment.topLeft, child: tv),
+                          ),
+                        ),
+                      )
+                    : tv,
               ),
               Positioned(
                 top: 8, right: 10,
                 child: TerminalStatusPill(
-                  dotColor: dotColor, fitWidth: _fitWidth, fontSize: fontSize, showReconnect: !widget.controller.demoMode && !isLive,
-                  onToggleFit: () => setState(() => _fitWidth = !_fitWidth), onStepZoom: _stepZoom,
+                  dotColor: dotColor, fitWidth: _fitWidth, fontSize: _zoomFontSize, showReconnect: !widget.controller.demoMode && !isLive,
+                  onToggleFit: _toggleFitMode, onStepZoom: _stepZoom,
                   onReconnect: () { final a = widget.controller.activeAddress; if (a != null && a.isNotEmpty) _pty.connect(widget.controller.activeProfile, a); },
                 ),
               ),
@@ -212,7 +333,10 @@ class _NativeTerminalViewState extends State<NativeTerminalView> {
                   child: Center(child: Container(
                     key: const Key('terminal-pinch-badge'), padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 5),
                     decoration: BoxDecoration(color: p.fg.withValues(alpha: 0.92), borderRadius: BorderRadius.circular(999)),
-                    child: Text('${fontSize.toStringAsFixed(1)} px', style: TextStyle(color: p.bg, fontSize: 12, fontFamily: 'monospace', fontWeight: FontWeight.w800)),
+                    child: Text(
+                      _fitWidth ? '${(_fitZoomScale * 100).round()}%' : '${_zoomFontSize.toStringAsFixed(1)} px',
+                      style: TextStyle(color: p.bg, fontSize: 12, fontFamily: 'monospace', fontWeight: FontWeight.w800),
+                    ),
                   )),
                 ),
               if (_scrolledUp)
@@ -230,12 +354,19 @@ class _NativeTerminalViewState extends State<NativeTerminalView> {
           }),
         ),
       ),
+      if (_imeOpen)
+        TerminalImeInputBar(
+          controller: _imeCtrl,
+          focusNode: _imeFocus,
+          onSubmit: _submitImeText,
+          onClose: _toggleIme,
+        ),
       OvisTerminalKeyBar(
-        ctrlArmed: _ctrlArmed, ctrlLocked: _ctrlLocked, altArmed: _altArmed, keyboardOpen: _keyboardOpen,
+        ctrlArmed: _ctrlArmed, ctrlLocked: _ctrlLocked, altArmed: _altArmed, keyboardOpen: _imeOpen,
         onToggleCtrl: () => setState(() { if (_ctrlLocked) { _ctrlLocked = false; _ctrlArmed = false; } else { _ctrlArmed = !_ctrlArmed; } }),
         onLockCtrl: () => setState(() { _ctrlLocked = !_ctrlLocked; _ctrlArmed = _ctrlLocked; }),
         onToggleAlt: () => setState(() => _altArmed = !_altArmed),
-        onKey: _onTerminalOutput, onPaste: _pasteClipboard, onToggleKeyboard: _toggleKeyboard,
+        onKey: _onTerminalOutput, onPaste: _pasteClipboard, onToggleKeyboard: _toggleIme,
       ),
     ]);
   }

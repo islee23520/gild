@@ -5,6 +5,7 @@ import '../composer_tokens.dart';
 import '../theme.dart';
 import '../voice_call_controller.dart';
 import 'composer_banners.dart';
+import 'launch_sheet.dart';
 import 'voice_call_overlay.dart';
 
 class ComposerBar extends StatefulWidget {
@@ -57,6 +58,11 @@ class _ComposerBarState extends State<ComposerBar> {
     HapticFeedback.lightImpact();
     setState(() { _showSlash = false; _showFiles = false; });
     final low = txt.toLowerCase();
+    if (low == '/resume') {
+      _textCtrl.clear(); widget.controller.updateDraft('');
+      await showLaunchSessionSheet(context, widget.controller, initialTab: 'resume');
+      return;
+    }
     if (widget.voiceCall != null && (low == '/call' || low == '/voice live' || low == '/voice call')) {
       _textCtrl.clear(); widget.controller.updateDraft('');
       if (widget.voiceCall!.active) { await widget.voiceCall!.endCall(); } else { await widget.voiceCall!.startCall(); }

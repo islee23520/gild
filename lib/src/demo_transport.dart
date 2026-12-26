@@ -201,6 +201,15 @@ class DemoHerdrTransport implements HerdrTransport {
         };
       case '/api/artifact':
         return {'ok': true, 'content': '# herdr-chat-mobile v0.0.2\n\n- Vector cubic-bezier Git graph\n- Live Swarm × DAG inspector tab\n'};
+      case '/api/sessions/history':
+        final prov = uri.queryParameters['provider'] ?? 'all';
+        final all = <Map<String, dynamic>>[
+          {'id': '11111111-2222-4333-8444-555555555555', 'provider': 'agy', 'title': 'AGY 모바일 터미널 개선', 'cwd': '~/workspace/herdr-chat-mobile', 'time': DateTime.now().subtract(const Duration(minutes: 25)).millisecondsSinceEpoch},
+          {'id': '22222222-3333-4444-8555-666666666666', 'provider': 'codex', 'title': 'Codex 게이트웨이 리뷰', 'cwd': '~/workspace/herdr-chat-mobile', 'time': DateTime.now().subtract(const Duration(hours: 2)).millisecondsSinceEpoch},
+          {'id': '33333333-4444-4555-8666-777777777777', 'provider': 'claude', 'title': 'Claude 문서 정리', 'cwd': '~/workspace/herdr-chat-layout', 'time': DateTime.now().subtract(const Duration(hours: 5)).millisecondsSinceEpoch},
+        ];
+        final items = prov == 'all' ? all : all.where((e) => e['provider'] == prov).toList();
+        return {'ok': true, 'items': items};
       case '/api/machines/status':
         return {
           'ok': true, 'hcVersion': 'hc 0.1.23', 'hostVersion': 'doriface-host 0.1.109',
@@ -233,6 +242,8 @@ class DemoHerdrTransport implements HerdrTransport {
       _selectedModel = '${body['value']}';
     } else if (path == '/api/prefs' && body['mainAgentIcon'] is String) {
       _mainAgentIcon = normalizeMainAgentIconId('${body['mainAgentIcon']}');
+    } else if (path == '/api/sessions/resume') {
+      return {'ok': true, 'address': 't1', 'provider': body['provider'] ?? 'agy', 'id': body['id'] ?? ''};
     } else if (path == '/api/dags/invalidate') {
       _failedCleared = true;
       return {'ok': true, 'removed': const ['optional-bench']};

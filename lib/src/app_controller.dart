@@ -254,7 +254,26 @@ class HerdrAppController extends ChangeNotifier {
     try { selectedArtifactContent = await fetchArtifactContent(_transport, activeProfile, path: path, machine: activeSession?.machine); } catch (err) { selectedArtifactContent = '오류: $err'; }
     channels.bump(channels.inspector);
   }
-  Future<void> launchSession({String? machine, String cwd = '', List<String>? argv}) async { await dispatchLaunchSession(_transport, activeProfile, machine: machine, cwd: cwd, argv: argv); await refreshAll(); }
+  Future<String> launchSession({String? machine, String cwd = '', List<String>? argv}) async {
+    final res = await dispatchLaunchSession(_transport, activeProfile, machine: machine, cwd: cwd, argv: argv);
+    final addr = '${res['address'] ?? ''}'.trim();
+    await refreshAll();
+    if (addr.isNotEmpty) await selectSession(addr);
+    return addr;
+  }
+
+  Future<List<Map<String, dynamic>>> fetchSessionHistory({String? machine, String cwd = '', String provider = 'all'}) =>
+      fetchSessionHistoryRpc(_transport, activeProfile, machine: machine, cwd: cwd, provider: provider);
+
+  Future<Map<String, dynamic>> resumeSession({required String provider, required String id, String? machine, String cwd = ''}) async {
+    final res = await dispatchResumeSession(_transport, activeProfile, provider: provider, id: id, machine: machine, cwd: cwd);
+    final addr = '${res['address'] ?? ''}'.trim();
+    if (res['ok'] == true) {
+      await refreshAll();
+      if (addr.isNotEmpty) await selectSession(addr);
+    }
+    return res;
+  }
   void setThemeMode(ThemeMode mode) { _localPrefTouchAt = DateTime.now().millisecondsSinceEpoch; themeMode = mode; _save(); channels.onTheme(); _emit(); }
   void toggleVerbose() { _localPrefTouchAt = DateTime.now().millisecondsSinceEpoch; verbose = !verbose; _save(); _transport.postJson(activeProfile, '/api/prefs', {'verbose': verbose}).ignore(); channels.onViewMode(); }
   void dismissAlert() { if (latestAlert != null) { latestAlert = null; channels.bump(channels.chrome); } }

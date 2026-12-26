@@ -11,6 +11,7 @@ import { createDoriHelper } from './dori-bridge.mjs';
 import { createFileIoHelper } from './file-io.mjs';
 import { createMachinesStatusHelper } from './machines-status.mjs';
 import { createProbeCache } from './probe-cache.mjs';
+import { createSessionHistoryHelper, extractResumeIdFromArgv, extractScreenHint, parseLaunchedAddress } from './session-history.mjs';
 import { foldTerminalsAndWorkspaces } from './terminal-rules.mjs';
 
 export { foldTerminalsAndWorkspaces };
@@ -58,7 +59,7 @@ export const isAgentTerminal = (tm) => {
 };
 
 const PROBE_BUNDLES = {
-  agy_probe: ['agy_transcript.py', 'agy_swarm.py', 'agy_probe.py'],
+  agy_probe: ['agy_discover.py', 'agy_subagents.py', 'agy_transcript.py', 'agy_swarm.py', 'agy_probe.py'],
   codex_probe: ['codex_transcript.py', 'codex_probe.py'],
   omo_probe: ['omo_transcript.py', 'omo_probe.py'],
   config_probe: ['config_helpers.py', 'config_probe.py'],
@@ -67,7 +68,7 @@ const PROBE_BUNDLES = {
 const stripLocalImports = (code) =>
   code
     .replace(/^sys\.path\.insert\(.*$/gm, '')
-    .replace(/^from (?:agy_transcript|agy_swarm|codex_transcript|omo_transcript|config_helpers|git_manygit) import [\s\S]*?(?:\)|\n)/gm, '');
+    .replace(/^from (?:agy_discover|agy_subagents|agy_transcript|agy_swarm|codex_transcript|omo_transcript|config_helpers|git_manygit) import [\s\S]*?(?:\)|\n)/gm, '');
 
 export const createHcBridge = (execFn = defaultExec) => {
   const scriptCache = new Map(), zipCache = new Map(), pyBinCache = new Map();
@@ -80,7 +81,8 @@ export const createHcBridge = (execFn = defaultExec) => {
     const parts = [];
     for (let i = 0; i < files.length; i += 1) {
       const raw = await fs.readFile(path.join(PROBES_DIR, files[i]), 'utf8');
-      parts.push(i === files.length - 1 && files.length > 1 ? stripLocalImports(raw) : raw);
+      parts.push(files.length > 1 ? stripLocalImports(raw) : raw);
+      if (files[i] === 'agy_discover.py') parts.push('real = real_path');
     }
     const combined = parts.join('\n\n');
     scriptCache.set(name, combined);
@@ -181,11 +183,35 @@ export const createHcBridge = (execFn = defaultExec) => {
     return closeHerdrSession({ address, mode, execFn, hcBin: HC_BIN, splitAddress });
   };
 
-  const launchAgent = ({ machine, cwd, argv }) => {
+  const launchAgent = async ({ machine, cwd, argv }) => {
     const cmd = Array.isArray(argv) && argv.length > 0 ? argv : [process.platform === 'win32' ? 'pwsh' : 'bash'];
-    const args = ['run', '--bg', ...(machine ? ['--on', machine] : []), ...(cwd ? ['--cwd', cwd] : []), '--', ...cmd];
+    const args = ['run', '--json', '--bg', '--keep', '--no-parent', ...(machine ? ['--on', machine] : []), ...(cwd ? ['--cwd', cwd] : []), '--', ...cmd];
     cache.invalidatePrefix('terminals');
-    return execFn(HC_BIN, args);
+    const res = await execFn(HC_BIN, args);
+    return { ...res, address: parseLaunchedAddress(res.stdout) };
+  };
+
+  const getTerminalMeta = (address) => {
+    if (!address || String(address).startsWith('dori://')) return Promise.resolve(null);
+    return cache.getOrLoad(`tmeta:${address}`, 2000, async () => {
+      const res = await execFn(HC_BIN, ['get', '--json', address], { timeout: 4000 });
+      return res.code === 0 ? parseJsonSafe(res.stdout, null) : null;
+    });
+  };
+
+  const enrichTerminal = async (tm) => {
+    if (!tm?.address || tm.address.startsWith('dori://') || (tm.fgPid > 0 && tm.createdMs > 0)) return tm;
+    const meta = await getTerminalMeta(tm.address);
+    if (!meta || typeof meta !== 'object') return tm;
+    const fgArgv = Array.isArray(meta.foreground?.argv) ? meta.foreground.argv : (Array.isArray(meta.argv) ? meta.argv : tm.fgArgv || null);
+    return {
+      ...tm,
+      cwd: meta.foreground?.cwd || meta.cwd || tm.cwd || '',
+      fgPid: Number(meta.foreground?.pid || tm.fgPid || 0),
+      createdMs: Number(meta.created_ms || tm.createdMs || 0),
+      fgArgv,
+      provider: tm.provider && tm.provider !== 'generic' ? tm.provider : detectProvider({ ...tm, ...meta }),
+    };
   };
 
   const parseJsonSafe = (out, fb = null) => {
@@ -193,12 +219,15 @@ export const createHcBridge = (execFn = defaultExec) => {
     try { return JSON.parse(out); } catch { return fb; }
   };
 
-  const probeNative = (tm, force = false) => {
-    if (!tm || !['agy', 'codex', 'omo'].includes(tm.provider)) return Promise.resolve(null);
-    const { machine, bare } = splitAddress(tm.address);
+  const probeNative = async (tm, force = false, rawScreen = '') => {
+    const full = await enrichTerminal(tm);
+    if (!full || !['agy', 'codex', 'omo'].includes(full.provider)) return null;
+    const { machine, bare } = splitAddress(full.address);
+    const screenHint = extractScreenHint(rawScreen);
+    const resumeId = extractResumeIdFromArgv(full.fgArgv);
     return cache.getOrLoad(
-      `native:${tm.address}|${tm.provider}`, 2000,
-      async () => parseJsonSafe(await runPy(machine, await loadProbe(`${tm.provider}_probe`), [tm.cwd || '', bare, String(tm.fgPid || ''), String(tm.createdMs || ''), tm.workspace || '']), null),
+      `native:${full.address}|${full.provider}`, 2000,
+      async () => parseJsonSafe(await runPy(machine, await loadProbe(`${full.provider}_probe`), [full.cwd || '', bare, String(full.fgPid || ''), String(full.createdMs || ''), full.workspace || '', screenHint, resumeId]), null),
       { force },
     );
   };
@@ -255,10 +284,14 @@ export const createHcBridge = (execFn = defaultExec) => {
   };
 
   const machinesStatus = createMachinesStatusHelper({ runPy, loadProbe, cache, listMachines, listTerminals });
+  const sessionHistory = createSessionHistoryHelper({ runPy, loadProbe, execFn, hcBin: HC_BIN, cache });
 
   return {
     listMachines, listTerminals, getDori, fetchDoriFeed: dori.fetchDoriFeed, sendDori: dori.sendDori, fetchDoriAvatar: doriAvatar.fetchDoriAvatar,
     probeMachinesStatus: machinesStatus.probeMachinesStatus,
+    probeSessionHistory: sessionHistory.probeHistory,
+    resumeSession: sessionHistory.resumeSession,
+    enrichTerminal,
     collectDesktopSnapshots: desktopSync.collectDesktopSnapshots, pushPrefsToDesktop: desktopSync.pushPrefsToDesktop,
     readScreen, sendText, sendKeys, closeSession, launchAgent, probeNative, probeSlash,
     probeGit, probeGitCommit, probeDags, invalidateDag, probeDiff, probeFiles, readConfig, writeConfig,

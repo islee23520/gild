@@ -80,7 +80,7 @@ export const createRouter = ({ bridge, dataDir, authToken = '', githubAuth = nul
       const ghEnabled = await ghAuth.isConfigured();
       const user = await resolveAuthUser(req, url);
       return sendJson(res, 200, {
-        ok: true, version: '0.2.4',
+        ok: true, version: '0.2.5',
         authRequired: Boolean(authToken) || ghEnabled,
         authorized: Boolean(user),
         githubAuthEnabled: ghEnabled,
@@ -123,7 +123,7 @@ export const createRouter = ({ bridge, dataDir, authToken = '', githubAuth = nul
         const doriOut = dori ? { ...dori, hcCount: doriHcSessions.length } : null;
         const login = authUser.login && authUser.login !== '__local__' ? authUser.login : '';
         return sendJson(res, 200, {
-          version: '0.2.4', machines, terminals, agents, rootAgents, blocked,
+          version: '0.2.5', machines, terminals, agents, rootAgents, blocked,
           dori: doriOut, doriHcSessions, prefs: syncedSettings, syncedSettings,
           sidebarState: syncedSettings.sidebarState,
           accountLogin: login, multiTenant, hostConnected: true, hosts: login && relayHub ? relayHub.listHosts(login) : [], ts: Date.now(),
@@ -149,7 +149,8 @@ export const createRouter = ({ bridge, dataDir, authToken = '', githubAuth = nul
           });
         }
         const tm = await resolveTerminal(address);
-        const [rawScreen, native] = await Promise.all([bridge.readScreen(address, 140), bridge.probeNative(tm)]);
+        const rawScreen = await bridge.readScreen(address, 140);
+        const native = await bridge.probeNative(tm, false, rawScreen);
         const usingNative = Boolean(native?.turns?.length);
         const turns = enrichTurns(usingNative ? native.turns : parseScreenTranscript(rawScreen), tm.machine || null);
         const pendingPrompt = detectPendingPrompt({ status: tm.status, nativePrompt: native?.pendingPrompt, rawScreen });
@@ -228,10 +229,23 @@ export const createRouter = ({ bridge, dataDir, authToken = '', githubAuth = nul
         res.writeHead(200, { ...CORS_HEADERS, 'content-type': out.mime, 'cache-control': 'private, max-age=120' });
         return res.end(out.data);
       }
+      if (p === '/api/sessions/history' && req.method === 'GET') {
+        const out = bridge.probeSessionHistory
+          ? await bridge.probeSessionHistory({ machine: url.searchParams.get('machine') || null, cwd: url.searchParams.get('cwd') || '', provider: url.searchParams.get('provider') || 'all' })
+          : { ok: true, items: [] };
+        return sendJson(res, 200, out);
+      }
+      if (p === '/api/sessions/resume' && req.method === 'POST') {
+        const b = await readBodyJson(req);
+        const out = bridge.resumeSession
+          ? await bridge.resumeSession({ provider: b.provider, id: b.id, machine: b.machine || null, cwd: b.cwd || '' })
+          : { ok: false, status: 501, error: 'resume not supported' };
+        return sendJson(res, out.status || (out.ok ? 200 : 502), out);
+      }
       if (p === '/api/launch' && req.method === 'POST') {
         const b = await readBodyJson(req);
         const out = await bridge.launchAgent({ machine: b.machine || null, cwd: b.cwd || '', argv: b.argv || null });
-        return sendJson(res, out.code === 0 ? 200 : 502, { ok: out.code === 0, stdout: out.stdout, stderr: out.stderr });
+        return sendJson(res, out.code === 0 ? 200 : 502, { ok: out.code === 0, address: out.address || '', stdout: out.stdout, stderr: out.stderr });
       }
       if (p === '/api/session/title' && req.method === 'POST') {
         const b = await readBodyJson(req), addr = String(b?.address || '').trim();

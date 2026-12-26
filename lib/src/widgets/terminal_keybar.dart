@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:xterm/xterm.dart';
 import '../theme.dart';
+export 'terminal_ime_bar.dart';
 
 TerminalTheme buildOvisTerminalTheme(HerdrPalette p) => TerminalTheme(
       cursor: p.fg, selection: p.accent.withValues(alpha: 0.30), foreground: p.fg, background: p.bg,
@@ -26,17 +27,15 @@ class TerminalStatusPill extends StatelessWidget {
     final p = HerdrPalette.of(context);
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-      decoration: BoxDecoration(color: p.chrome.withValues(alpha: 0.9), borderRadius: BorderRadius.circular(999), border: Border.all(color: p.border)),
+      decoration: BoxDecoration(color: p.chrome.withValues(alpha: 0.92), borderRadius: BorderRadius.circular(999), border: Border.all(color: p.border)),
       child: Row(mainAxisSize: MainAxisSize.min, children: [
         Container(width: 6, height: 6, decoration: BoxDecoration(color: dotColor, shape: BoxShape.circle)),
         const SizedBox(width: 5),
-        InkWell(key: const Key('terminal-fit-toggle'), onTap: onToggleFit, child: Text(fitWidth ? '폭 맞춤' : '${fontSize.toStringAsFixed(0)}px', style: TextStyle(color: p.fg, fontSize: 10.5, fontFamily: 'monospace', fontWeight: FontWeight.w700))),
-        if (!fitWidth) ...[
-          const SizedBox(width: 6),
-          InkWell(onTap: () => onStepZoom(-1.0), child: Text('A-', style: TextStyle(color: p.muted, fontSize: 10.5, fontWeight: FontWeight.w700))),
-          const SizedBox(width: 6),
-          InkWell(onTap: () => onStepZoom(1.0), child: Text('A+', style: TextStyle(color: p.muted, fontSize: 10.5, fontWeight: FontWeight.w700))),
-        ],
+        InkWell(key: const Key('terminal-fit-toggle'), onTap: onToggleFit, child: Text(fitWidth ? '화면 맞춤' : '폰 폭 ${fontSize.toStringAsFixed(0)}px', style: TextStyle(color: p.fg, fontSize: 10.5, fontFamily: 'monospace', fontWeight: FontWeight.w700))),
+        const SizedBox(width: 6),
+        InkWell(onTap: () => onStepZoom(-1.0), child: Text('A-', style: TextStyle(color: p.muted, fontSize: 10.5, fontWeight: FontWeight.w700))),
+        const SizedBox(width: 6),
+        InkWell(onTap: () => onStepZoom(1.0), child: Text('A+', style: TextStyle(color: p.muted, fontSize: 10.5, fontWeight: FontWeight.w700))),
         if (showReconnect) ...[const SizedBox(width: 6), InkWell(onTap: onReconnect, child: Icon(Icons.refresh_rounded, size: 13, color: p.accent))],
       ]),
     );
@@ -123,18 +122,19 @@ class OvisTerminalKeyBar extends StatelessWidget {
                     padding: const EdgeInsets.only(right: 5),
                     child: _KeyChip(label: '붙여넣기', icon: Icons.content_paste_rounded, onTap: onPaste),
                   ),
-                  _KeyChip(
-                    key: const Key('terminal-kbd-toggle'),
-                    label: '',
-                    icon: keyboardOpen ? Icons.keyboard_hide_rounded : Icons.keyboard_rounded,
-                    active: keyboardOpen,
-                    onTap: onToggleKeyboard,
-                  ),
                 ],
               ),
             ),
           ),
           const SizedBox(width: 6),
+          _KeyChip(
+            key: const Key('terminal-kbd-toggle'),
+            label: '',
+            icon: keyboardOpen ? Icons.keyboard_hide_rounded : Icons.keyboard_rounded,
+            active: keyboardOpen,
+            onTap: onToggleKeyboard,
+          ),
+          const SizedBox(width: 5),
           _KeyChip(
             key: const Key('terminal-send-enter'),
             label: '⏎',

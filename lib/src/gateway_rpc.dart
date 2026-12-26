@@ -239,8 +239,21 @@ Future<void> dispatchTerminalKeys(HerdrTransport t, GatewayProfile p, String add
 Future<void> dispatchConfigField(HerdrTransport t, GatewayProfile p, String address, String key, dynamic value) =>
     t.postJson(p, '/api/config', {'address': address, 'key': key, 'value': value});
 
-Future<void> dispatchLaunchSession(HerdrTransport t, GatewayProfile p, {String? machine, String cwd = '', List<String>? argv}) =>
+Future<Map<String, dynamic>> dispatchLaunchSession(HerdrTransport t, GatewayProfile p, {String? machine, String cwd = '', List<String>? argv}) =>
     t.postJson(p, '/api/launch', {if (machine != null && machine.isNotEmpty) 'machine': machine, if (cwd.trim().isNotEmpty) 'cwd': cwd.trim(), if (argv != null && argv.isNotEmpty) 'argv': argv});
+
+Future<List<Map<String, dynamic>>> fetchSessionHistoryRpc(HerdrTransport t, GatewayProfile p, {String? machine, String cwd = '', String provider = 'all'}) async {
+  final qp = Uri(queryParameters: {
+    if (machine != null && machine.isNotEmpty) 'machine': machine,
+    if (cwd.trim().isNotEmpty) 'cwd': cwd.trim(),
+    if (provider.isNotEmpty && provider != 'all') 'provider': provider,
+  }).query;
+  final res = await t.getJson(p, qp.isEmpty ? '/api/sessions/history' : '/api/sessions/history?$qp');
+  return [for (final it in (res['items'] as List? ?? const [])) if (it is Map) Map<String, dynamic>.from(it)];
+}
+
+Future<Map<String, dynamic>> dispatchResumeSession(HerdrTransport t, GatewayProfile p, {required String provider, required String id, String? machine, String cwd = ''}) =>
+    t.postJson(p, '/api/sessions/resume', {'provider': provider, 'id': id, if (machine != null && machine.isNotEmpty) 'machine': machine, if (cwd.trim().isNotEmpty) 'cwd': cwd.trim()});
 
 TerminalSession? locateSessionByAddress(String? address, DoriInfo? doriInfo, List<TerminalSession> terminals) {
   if (address == null) return null;
