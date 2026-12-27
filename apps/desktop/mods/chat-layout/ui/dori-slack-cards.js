@@ -19,7 +19,7 @@ export const ensureDoriSidebarFeed = (view, insp, cx, force = false) => {
   if (!force && (cur?.address === insp?.address || view.doriSbFetchedAddr === insp?.address)) return;
   view.doriSbFetchedAddr = insp?.address || '';
   view.doriSbLoading = true;
-  cx.notify();
+  if (force) cx.notify();
   cx.spawn(async (nextCx) => {
     try {
       const res = await fetchDoriThread(info, { exec, appHome, readTextFile });

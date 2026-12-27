@@ -171,14 +171,14 @@ export const ensureFleetViewState = (view) => {
   return view.fleetSessions;
 };
 
-export const loadFleetSessions = (view, cx, deps = {}, { force = false } = {}) => {
+export const loadFleetSessions = (view, cx, deps = {}, { force = false, notifyStart = Boolean(force) } = {}) => {
   if (deps.checking?.() || !cx?.spawn) return false;
   const st = ensureFleetViewState(view);
   if (st.loading || (!force && st.fetchedAt > 0 && (Date.now() - st.fetchedAt) < FLEET_SESSIONS_CACHE_MS)) return false;
   const online = collectOnlineFleetMachines(deps.machines?.() || []);
   st.loading = true;
   st.machineCount = online.length;
-  cx.notify?.();
+  if (notifyStart) cx.notify?.();
   cx.spawn(async (ncx) => {
     try {
       const appHomePath = deps.appHome?.() || '';

@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
 import { switchViewDraftState, syncExternalDraftClear } from '../mods/chat-layout/lib/draft-sync.js';
+import { loadFleetSessions } from '../mods/chat-layout/lib/fleet-sessions.js';
 
 const MOD_DIR = fileURLToPath(new URL('../mods/chat-layout/', import.meta.url));
 
@@ -91,4 +92,30 @@ test('render-phase modules do not synchronously mutate TextareaState/InputState 
 
   const depthViewer = await fs.readFile(`${MOD_DIR}ui/feed-artifact-depth.js`, 'utf8');
   assert.doesNotMatch(depthViewer, /const reviewInput = canApprove && view\.artReviewOpen \? ensureDepthReviewInput\(view\)/);
+
+  const doriCards = await fs.readFile(`${MOD_DIR}ui/dori-slack-cards.js`, 'utf8');
+  assert.match(doriCards, /if \(force\) cx\.notify\(\)/);
+});
+
+test('loadFleetSessions does not call cx.notify() synchronously during initial render load (force=false)', async () => {
+  let syncNotified = 0;
+  let asyncNotified = 0;
+  let spawnedTask = null;
+  const view = {};
+  const cx = {
+    notify: () => { syncNotified += 1; },
+    spawn: (fn) => { spawnedTask = fn; },
+  };
+  const ok = loadFleetSessions(view, cx, {
+    checking: () => false,
+    machines: () => [],
+    appHome: () => '/tmp',
+    exec: async () => ({ code: 0, stdout: '[]' }),
+  }, { force: false });
+  assert.equal(ok, true);
+  assert.equal(syncNotified, 0);
+  assert.equal(typeof spawnedTask, 'function');
+  await spawnedTask({ notify: () => { asyncNotified += 1; } });
+  assert.equal(asyncNotified, 1);
+  assert.equal(view.fleetSessions.loading, false);
 });

@@ -67,6 +67,7 @@ import { renderPaneHeader, renderThreadBar } from './ui/threadbar.js';
 import { renderSwitcher, renderTopBar } from './ui/topbar.js';
 import { isToastOverlayProps, maybeSuppressToast, renderArtifactViewer, renderChatToast, renderFeedArtifactDepth, renderImageViewer } from './ui/viewers.js';
 import { withChild } from './ui/primitives.js';
+import { recordLayoutError, safeRender } from './lib/error-logger.js';
 
 export default class Chat extends View {
   init(_props, cx) {
@@ -211,6 +212,10 @@ export default class Chat extends View {
   render(cx) {
     this._renderCx = cx; const base = theme(), role = props()?.role;
     const t = resolveActiveTheme(base, shared(GILDD_THEME_KEY));
+    return safeRender(this, role, t, () => this.renderRole(cx, role, t));
+  }
+
+  renderRole(cx, role, t) {
     if (isToastOverlayProps(props())) return renderChatToast({ t });
     if (role === 'history') return renderHistory(this, t);
     if (role === 'switcher') return renderSwitcher({ view: this, t, feedHidden: isHidden('feed') });
