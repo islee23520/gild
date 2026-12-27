@@ -27,10 +27,6 @@ class _ChatFeedViewState extends State<ChatFeedView> {
   final Set<int> _expandedNotices = {};
   bool _stickToBottom = true;
   bool _userDragging = false;
-  double _lastScrollOffset = 0.0;
-  double _lastMaxExtent = 0.0;
-  int _lastTurnCount = 0;
-  String _lastContentSig = '';
   String? _lastAddress;
   final Map<int, Offset> _pointers = {};
   double _pinchStartDist = 0, _pinchStartScale = 1.0;
@@ -43,14 +39,9 @@ class _ChatFeedViewState extends State<ChatFeedView> {
   void initState() {
     super.initState();
     _lastAddress = widget.controller.activeAddress;
-    _lastTurnCount = widget.controller.turns.length;
-    _lastContentSig = _computeContentSig();
     _scroll.addListener(_onScroll);
     widget.controller.channels.feed.addListener(_onDataChanged);
     widget.controller.channels.scrollBottom.addListener(_onScrollBottomRequested);
-    if (_lastTurnCount > 0) {
-      WidgetsBinding.instance.addPostFrameCallback((_) => _settleToBottom(passes: 3));
-    }
   }
 
   void _onScrollBottomRequested() {
@@ -58,95 +49,47 @@ class _ChatFeedViewState extends State<ChatFeedView> {
     final instant = widget.controller.scrollBottomInstant;
     widget.controller.scrollBottomInstant = false;
     if (!_stickToBottom) setState(() => _stickToBottom = true);
-    if (instant) {
-      WidgetsBinding.instance.addPostFrameCallback((_) => _settleToBottom(passes: 3));
-      return;
-    }
-    WidgetsBinding.instance.addPostFrameCallback((_) => _jumpBottom(animate: true));
-    _kbScrollTimer?.cancel();
-    _kbScrollTimer = Timer(const Duration(milliseconds: 240), () {
-      if (mounted && _stickToBottom) _settleToBottom(passes: 2);
-    });
-  }
-
-  void _settleToBottom({int passes = 2}) {
-    if (!mounted || !_stickToBottom || _userDragging) return;
-    _jumpBottom(animate: false);
-    if (passes > 1) {
-      WidgetsBinding.instance.addPostFrameCallback((_) {
-        if (!mounted || !_stickToBottom || _userDragging || !_scroll.hasClients) return;
-        if (_scroll.position.maxScrollExtent > _scroll.offset + 2.0) {
-          _settleToBottom(passes: passes - 1);
-        }
+    WidgetsBinding.instance.addPostFrameCallback((_) => _jumpBottom(animate: !instant));
+    if (!instant) {
+      _kbScrollTimer?.cancel();
+      _kbScrollTimer = Timer(const Duration(milliseconds: 220), () {
+        if (mounted && _stickToBottom) _jumpBottom(animate: false);
       });
     }
   }
 
   void _onScroll() {
     if (!mounted || !_scroll.hasClients) return;
-    final offset = _scroll.offset;
-    final max = _scroll.position.maxScrollExtent;
-    final nearBottom = (max - offset) <= 56;
-    final scrolledUp = offset < _lastScrollOffset - 2.0;
-    final grewOnly = max > _lastMaxExtent + 1.0 && !scrolledUp && !_userDragging;
-    _lastScrollOffset = offset;
-    _lastMaxExtent = max;
+    final nearBottom = _scroll.offset <= 56.0;
     if (nearBottom) {
       if (!_stickToBottom) setState(() => _stickToBottom = true);
-    } else if (!grewOnly && (_userDragging || scrolledUp)) {
+    } else if (_userDragging || _scroll.offset > 56.0) {
       if (_stickToBottom) setState(() => _stickToBottom = false);
     }
-  }
-
-  String _computeContentSig() {
-    final c = widget.controller;
-    final turns = c.turns;
-    final last = turns.isNotEmpty ? turns.last : null;
-    final s = c.activeSession;
-    final working = s?.status == 'working' || c.sending;
-    final summoned = c.summonedTurnsFor(c.activeAddress).length;
-    return '${turns.length}:$summoned:${last?.text.length ?? 0}:${last?.work.length ?? 0}:${last?.workSummary.length ?? 0}:${last?.media.length ?? 0}:${last?.artifacts.length ?? 0}:${working ? 1 : 0}';
   }
 
   void _onDataChanged() {
     if (!mounted) return;
     final addr = widget.controller.activeAddress;
-    var switched = false;
     if (addr != _lastAddress) {
-      switched = true;
       _lastAddress = addr;
       _expandedWork.clear();
-      _stickToBottom = true;
-      _lastTurnCount = -1;
-      _lastContentSig = '';
-    }
-    final count = widget.controller.turns.length + widget.controller.summonedTurnsFor(addr).length;
-    final sig = _computeContentSig();
-    if (count != _lastTurnCount || sig != _lastContentSig) {
-      final wasEmptyOrSwitched = switched || _lastTurnCount <= 0;
-      _lastTurnCount = count;
-      _lastContentSig = sig;
-      if (_stickToBottom && count > 0) {
-        WidgetsBinding.instance.addPostFrameCallback((_) {
-          if (wasEmptyOrSwitched) {
-            _settleToBottom(passes: 3);
-          } else {
-            _jumpBottom(animate: false);
-          }
-        });
-      }
+      _expandedNotices.clear();
+      if (!_stickToBottom) setState(() => _stickToBottom = true);
+      WidgetsBinding.instance.addPostFrameCallback((_) => _jumpBottom(animate: false));
     }
   }
 
   void _jumpBottom({bool animate = true}) {
     if (!mounted || !_scroll.hasClients) return;
-    final target = _scroll.position.maxScrollExtent;
-    _lastScrollOffset = target;
-    _lastMaxExtent = target;
+    if (_scroll.offset <= 0.5) {
+      if (!_stickToBottom) setState(() => _stickToBottom = true);
+      return;
+    }
     if (animate) {
-      _scroll.animateTo(target, duration: const Duration(milliseconds: 180), curve: Curves.easeOut);
+      _scroll.animateTo(0.0, duration: const Duration(milliseconds: 180), curve: Curves.easeOut);
     } else {
-      _scroll.jumpTo(target);
+      _scroll.jumpTo(0.0);
     }
     if (!_stickToBottom) setState(() => _stickToBottom = true);
   }
@@ -280,6 +223,13 @@ class _ChatFeedViewState extends State<ChatFeedView> {
             Column(
               children: [
                 if (session?.isDori == true) DoriThreadFilterBar(controller: c),
+                if (c.chatRefreshing && list.isNotEmpty)
+                  LinearProgressIndicator(
+                    key: const Key('chat-refreshing-bar'),
+                    minHeight: 2,
+                    color: p.accent,
+                    backgroundColor: p.border.withValues(alpha: 0.35),
+                  ),
                 Expanded(
                   child: list.isEmpty && c.chatLoading && session != null
                       ? Center(
@@ -316,17 +266,22 @@ class _ChatFeedViewState extends State<ChatFeedView> {
                               ]);
                             },
                             child: LayoutBuilder(
-                            builder: (ctx, box) => ListView.builder(
-                              controller: _scroll,
-                              physics: const AlwaysScrollableScrollPhysics(),
-                              keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
-                              padding: const EdgeInsets.fromLTRB(12, 12, 12, 18),
-                              itemCount: list.length + (showTyping ? 1 : 0),
-                              itemBuilder: (ctx, idx) => idx >= list.length
-                                  ? LiveWorkingActivityBox(controller: c, session: session!)
-                                  : _buildTurnBubble(ctx, p, c, list[idx], idx, box.maxWidth),
+                              builder: (ctx, box) => ListView.builder(
+                                controller: _scroll,
+                                reverse: true,
+                                physics: const AlwaysScrollableScrollPhysics(),
+                                keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
+                                padding: const EdgeInsets.fromLTRB(12, 12, 12, 18),
+                                itemCount: list.length + (showTyping ? 1 : 0),
+                                itemBuilder: (ctx, revIdx) {
+                                  if (showTyping && revIdx == 0) {
+                                    return LiveWorkingActivityBox(controller: c, session: session);
+                                  }
+                                  final idx = list.length - 1 - (showTyping ? revIdx - 1 : revIdx);
+                                  return _buildTurnBubble(ctx, p, c, list[idx], idx, box.maxWidth);
+                                },
+                              ),
                             ),
-                          ),
                           ),
                         ),
                 ),

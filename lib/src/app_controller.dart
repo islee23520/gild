@@ -15,7 +15,7 @@ import 'theme_presets.dart';
 import 'ui_channels.dart';
 import 'viewport_layout.dart';
 
-const String kAppVersion = '0.2.27';
+const String kAppVersion = '0.2.32';
 const String _kGildRelayEnv = String.fromEnvironment('GILD_DEFAULT_RELAY_URL', defaultValue: '');
 const String _kLegacyRelayEnv = String.fromEnvironment('GONOW_DEFAULT_RELAY_URL', defaultValue: 'http://127.0.0.1:4178');
 const String kDefaultRelayUrl = _kGildRelayEnv != '' ? _kGildRelayEnv : _kLegacyRelayEnv;
@@ -28,11 +28,17 @@ class _CachedFeedSnapshot {
   const _CachedFeedSnapshot({
     required this.turns,
     required this.rawScreen,
+    required this.cachedAtMs,
+    this.usingNative = true,
+    this.convId = '',
     this.pendingPrompt,
     this.inspector,
   });
   final List<ChatTurn> turns;
   final String rawScreen;
+  final int cachedAtMs;
+  final bool usingNative;
+  final String convId;
   final PendingPrompt? pendingPrompt;
   final NativeInspectorState? inspector;
 }
@@ -132,6 +138,9 @@ class HerdrAppController extends ChangeNotifier {
   List<ChatTurn> turns = const [];
   String? turnsAddress;
   bool chatLoading = false;
+  bool chatRefreshing = false;
+  bool _turnsUsingNative = false;
+  String _turnsConvId = '';
   List<DoriSlackThread> doriThreads = const [];
   String doriSourceFilter = 'direct', rawScreen = '', selectedArtifactTitle = '', selectedArtifactPath = '', selectedArtifactContent = '', selectedCommitSha = '';
   PendingPrompt? pendingPrompt;
@@ -268,6 +277,10 @@ class HerdrAppController extends ChangeNotifier {
       _sseSub?.cancel(); _sseSub = null;
     } else if (_pollingEnabled) {
       _sseRetrySec = 2;
+      if (activeAddress != null && activeAddress!.isNotEmpty) {
+        chatRefreshing = true;
+        channels.bump(channels.feed);
+      }
       _startLoops();
       unawaited(refreshStateOnly());
       unawaited(refreshActiveChat(force: true));
@@ -448,9 +461,13 @@ class HerdrAppController extends ChangeNotifier {
   void _cacheCurrentFeed() {
     final prev = turnsAddress;
     if (prev == null || prev.isEmpty || turns.isEmpty) return;
+    if (!_turnsUsingNative && turns.length == 1 && turns.first.role == 'output') return;
     _feedCache[prev] = _CachedFeedSnapshot(
       turns: turns,
       rawScreen: rawScreen,
+      cachedAtMs: DateTime.now().millisecondsSinceEpoch,
+      usingNative: _turnsUsingNative,
+      convId: _turnsConvId,
       pendingPrompt: pendingPrompt,
       inspector: inspector,
     );
@@ -463,14 +480,23 @@ class HerdrAppController extends ChangeNotifier {
     _chatReqSeq += 1; _sideReqSeq += 1; _chatBusy = false;
     turnsAddress = addr;
     final cached = (addr != null && addr.isNotEmpty) ? _feedCache[addr] : null;
-    if (cached != null) {
+    final nowMs = DateTime.now().millisecondsSinceEpoch;
+    final cacheAgeMs = cached != null ? (nowMs - cached.cachedAtMs) : 999999999;
+    final cacheUsable = cached != null && cacheAgeMs <= 120000;
+    if (cacheUsable) {
       chatLoading = false;
+      chatRefreshing = cacheAgeMs > 3500;
+      _turnsUsingNative = cached.usingNative;
+      _turnsConvId = cached.convId;
       turns = cached.turns;
       rawScreen = cached.rawScreen;
       pendingPrompt = cached.pendingPrompt;
       inspector = cached.inspector;
     } else {
       chatLoading = addr != null && addr.isNotEmpty;
+      chatRefreshing = false;
+      _turnsUsingNative = false;
+      _turnsConvId = '';
       turns = const []; rawScreen = ''; pendingPrompt = null; inspector = null;
     }
     selectedCommitSha = ''; selectedCommitDetail = null;
@@ -586,24 +612,43 @@ class HerdrAppController extends ChangeNotifier {
     try {
       final snap = await fetchChatFeedSnapshot(_transport, activeProfile, address: addr, fallbackProvider: activeSession?.provider ?? 'generic', previousDoriThreads: doriThreads, force: force);
       if (_disposed || reqSeq != _chatReqSeq || activeAddress != addr) return;
+      final isRawOutputFallback = !snap.usingNative && snap.turns.length == 1 && snap.turns.first.role == 'output';
+      if (isRawOutputFallback && _turnsUsingNative && turnsAddress == addr && turns.isNotEmpty) {
+        final wasRefreshing = chatRefreshing;
+        chatLoading = false;
+        chatRefreshing = false;
+        if (wasRefreshing) { channels.onChat(); _emit(); }
+        return;
+      }
       final mergedTurns = mergeOptimisticTurns(snap.turns, _pendingSent[addr] ?? const []);
       final metaUpdated = _applyLiveSessionMeta(addr, nextTitle: snap.sessionTitle, nextStatus: snap.terminalStatus);
       final sig = '$addr|${chatFeedSignature(turns: mergedTurns, rawScreen: snap.rawScreen, pendingPrompt: snap.pendingPrompt, doriThreads: snap.doriThreads, inspector: snap.inspector)}';
       final wasLoading = chatLoading;
-      chatLoading = false; turnsAddress = addr;
-      if (sig == _lastChatSig && !metaUpdated && !wasLoading) return;
+      final wasRefreshing = chatRefreshing;
+      chatLoading = false; chatRefreshing = false; turnsAddress = addr;
+      if (sig == _lastChatSig && !metaUpdated && !wasLoading && !wasRefreshing) return;
       final threadsChanged = snap.doriThreads.length != doriThreads.length;
       _lastChatSig = sig;
+      _turnsUsingNative = snap.usingNative;
+      _turnsConvId = snap.convId;
       turns = mergedTurns; rawScreen = snap.rawScreen; pendingPrompt = snap.pendingPrompt; doriThreads = snap.doriThreads; inspector = snap.inspector;
-      if (mergedTurns.isNotEmpty) {
-        _feedCache[addr] = _CachedFeedSnapshot(turns: mergedTurns, rawScreen: snap.rawScreen, pendingPrompt: snap.pendingPrompt, inspector: snap.inspector);
+      if (mergedTurns.isNotEmpty && !isRawOutputFallback) {
+        _feedCache[addr] = _CachedFeedSnapshot(
+          turns: mergedTurns,
+          rawScreen: snap.rawScreen,
+          cachedAtMs: DateTime.now().millisecondsSinceEpoch,
+          usingNative: snap.usingNative,
+          convId: snap.convId,
+          pendingPrompt: snap.pendingPrompt,
+          inspector: snap.inspector,
+        );
         if (_feedCache.length > 24) _feedCache.remove(_feedCache.keys.first);
       }
       if (metaUpdated) channels.onState();
       channels.onChat(threadsChanged: threadsChanged);
       if (wasLoading && mergedTurns.isNotEmpty) requestScrollToBottom(instant: true);
       _emit();
-    } catch (_) { if (!_disposed && reqSeq == _chatReqSeq && chatLoading) { chatLoading = false; channels.onChat(); _emit(); } }
+    } catch (_) { if (!_disposed && reqSeq == _chatReqSeq && (chatLoading || chatRefreshing)) { chatLoading = false; chatRefreshing = false; channels.onChat(); _emit(); } }
     finally { if (reqSeq == _chatReqSeq) _chatBusy = false; }
   }
 

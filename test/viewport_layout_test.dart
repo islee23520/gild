@@ -376,19 +376,24 @@ void main() {
     await tester.pumpWidget(HerdrChatMobileApp(controller: c));
     await tester.pumpAndSettle();
 
-    // Scroll far away from bottom so the 최신 button appears
+    // With reverse: true, offset 0.0 is ALWAYS the latest message at the bottom on frame 1!
     final listFinder = find.descendant(of: find.byKey(const Key('chat-pinch-surface')), matching: find.byType(ListView));
     final listState = tester.widget<ListView>(listFinder);
     final sc = listState.controller!;
+    expect(listState.reverse, isTrue);
+    expect(sc.offset, closeTo(0.0, 2.0));
+    expect(find.textContaining('Message #23'), findsOneWidget);
     expect(sc.position.maxScrollExtent, greaterThan(300));
-    sc.jumpTo(0);
+
+    // Scroll far up into older history so the 최신 button appears
+    sc.jumpTo(sc.position.maxScrollExtent);
     await tester.pumpAndSettle();
     expect(find.text('최신'), findsOneWidget);
 
-    // Tap composer input to focus -> must automatically scroll to latest message and hide 최신 button
+    // Tap composer input to focus -> must automatically scroll back to latest (offset 0.0) and hide 최신 button
     await tester.tap(find.byKey(const Key('chat-composer-input')));
     await tester.pumpAndSettle(const Duration(milliseconds: 350));
     expect(find.text('최신'), findsNothing);
-    expect(sc.offset, closeTo(sc.position.maxScrollExtent, 2.0));
+    expect(sc.offset, closeTo(0.0, 2.0));
   });
 }

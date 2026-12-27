@@ -73,6 +73,12 @@ class LiveWorkingActivityBox extends StatelessWidget {
         : (tm != null ? tm.name : (s.effectiveName.isNotEmpty ? s.effectiveName : '에이전트'));
     final phase = controller.channels.feed.value % 3;
     final accent = s.isDori ? p.green : (tm?.accentColor ?? p.accent);
+    final todoHint = controller.inspector?.activeTodoPreview.trim() ?? '';
+    final lastTurn = controller.turns.isNotEmpty ? controller.turns.last : null;
+    final toolHint = (lastTurn != null && lastTurn.role == 'agent' && lastTurn.work.isNotEmpty)
+        ? '${lastTurn.work.last.name} ${lastTurn.work.last.summary}'.trim()
+        : '';
+    final activityHint = todoHint.isNotEmpty ? todoHint : toolHint;
     return Padding(
       key: const Key('live-typing-bubble'),
       padding: const EdgeInsets.only(top: 4, bottom: 10),
@@ -97,29 +103,44 @@ class LiveWorkingActivityBox extends StatelessWidget {
                 ),
                 border: Border.all(color: accent.withValues(alpha: 0.42)),
               ),
-              child: Row(
+              child: Column(
                 mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  for (var i = 0; i < 3; i++)
-                    AnimatedContainer(
-                      duration: const Duration(milliseconds: 240),
-                      width: 6,
-                      height: 6,
-                      margin: EdgeInsets.only(right: i < 2 ? 4 : 0),
-                      decoration: BoxDecoration(
-                        color: accent.withValues(alpha: i == phase ? 0.96 : (i == (phase + 1) % 3 ? 0.58 : 0.28)),
-                        shape: BoxShape.circle,
+                  Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      for (var i = 0; i < 3; i++)
+                        AnimatedContainer(
+                          duration: const Duration(milliseconds: 240),
+                          width: 6,
+                          height: 6,
+                          margin: EdgeInsets.only(right: i < 2 ? 4 : 0),
+                          decoration: BoxDecoration(
+                            color: accent.withValues(alpha: i == phase ? 0.96 : (i == (phase + 1) % 3 ? 0.58 : 0.28)),
+                            shape: BoxShape.circle,
+                          ),
+                        ),
+                      const SizedBox(width: 8),
+                      Flexible(
+                        child: Text(
+                          '$who 입력 중…',
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(color: p.muted, fontSize: 12, fontWeight: FontWeight.w600),
+                        ),
                       ),
-                    ),
-                  const SizedBox(width: 8),
-                  Flexible(
-                    child: Text(
-                      '$who 입력 중…',
+                    ],
+                  ),
+                  if (activityHint.isNotEmpty) ...[
+                    const SizedBox(height: 3),
+                    Text(
+                      activityHint,
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
-                      style: TextStyle(color: p.muted, fontSize: 12, fontWeight: FontWeight.w600),
+                      style: TextStyle(color: p.dim, fontSize: 11),
                     ),
-                  ),
+                  ],
                 ],
               ),
             ),

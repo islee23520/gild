@@ -1,7 +1,7 @@
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { handleArtifactReview, handleDoriSummon, handleSessionClose, handleSessionPin, handleSidebarArchive } from './artifact-review.mjs';
-import { buildCorsHeaders, extractBearer, handleAuthAndSetupRoutes, readBodyJson, sendJson } from './auth-routes.mjs';
+import { buildCorsHeaders, extractBearer, handleAuthAndSetupRoutes, readBodyJson, sendJson, sendJsonWithEtag } from './auth-routes.mjs';
 import { createDeviceControlHub } from './device-control.mjs';
 import { createHostTrustStore, createLocalSecretManager, createTicketStore } from './security-tickets.mjs';
 import { cleanNativeSessionTitle, mergeDesktopSnapshots } from './desktop-sync.mjs';
@@ -11,15 +11,17 @@ import { handleSiteRequest, resolveApkInfo } from './site-routes.mjs';
 import { handleSseEvents } from './sse-events.mjs';
 import { maybeRouteViaTenantHub } from './tenant-proxy.mjs';
 import { foldTerminalsAndWorkspaces } from './terminal-rules.mjs';
-import { groupTurnParts, parseScreenTranscript, summarizeWorkBlock } from './transcript.mjs';
+import { groupTurnParts, normalizeChatTurns, parseScreenTranscript, summarizeWorkBlock } from './transcript.mjs';
 import { extractTurnAttachments } from './turn-artifacts.mjs';
 
 const enrichTurns = (turns, defaultMachine = null) =>
-  (Array.isArray(turns) ? turns : []).map((tn) => {
-    const { work, text } = groupTurnParts(tn);
-    const { media, artifacts } = extractTurnAttachments({ ...tn, text }, defaultMachine);
-    return { ...tn, role: tn.role, text, at: tn.at || '', model: tn.model || '', media, artifacts, work, workSummary: summarizeWorkBlock(work) };
-  });
+  normalizeChatTurns(
+    (Array.isArray(turns) ? turns : []).map((tn) => {
+      const { work, text } = groupTurnParts(tn);
+      const { media, artifacts } = extractTurnAttachments({ ...tn, text }, defaultMachine);
+      return { ...tn, role: tn.role, text, at: tn.at || '', model: tn.model || '', media, artifacts, work, workSummary: summarizeWorkBlock(work) };
+    }),
+  );
 
 const DEFAULT_PREFS = { theme: 'system', defaultAgent: null, verbose: true, mainAgentIcon: 'default' };
 const VALID_MAIN_ICONS = new Set(['default', 'agy', 'codex', 'claude', 'omo']);
@@ -38,6 +40,7 @@ export const createRouter = ({ bridge, dataDir, authToken = '', githubAuth = nul
   const prefix = normBase ? (normBase.startsWith('/') ? normBase : `/${normBase}`) : '';
   const prefsPath = path.join(dataDir, 'prefs.json');
   const nativeTitleCache = new Map();
+  const lastGoodNativeMap = new Map();
   let lastSyncedPersonas = {};
   const titleSessionKey = (tm) => `${tm?.address || ''}|${tm?.fgPid || 0}|${tm?.createdMs || 0}|${tm?.resumeId || ''}`;
   const rememberNativeTitle = (tm, raw) => {
@@ -210,8 +213,31 @@ export const createRouter = ({ bridge, dataDir, authToken = '', githubAuth = nul
         }
         const tm = await resolveTerminal(address);
         const forceProbe = url.searchParams.get('force') === '1';
-        const rawScreen = await bridge.readScreen(address, 140);
-        const [native, localPrefs] = await Promise.all([bridge.probeNative(tm, forceProbe, rawScreen), loadPrefs()]);
+        let rawScreen = '';
+        let native = null;
+        let localPrefs = null;
+        if (bridge.hasPinnedConv?.(tm)) {
+          [rawScreen, native, localPrefs] = await Promise.all([
+            bridge.readScreen(address, 140),
+            bridge.probeNative(tm, forceProbe, ''),
+            loadPrefs(),
+          ]);
+        } else {
+          rawScreen = await bridge.readScreen(address, 140);
+          [native, localPrefs] = await Promise.all([bridge.probeNative(tm, forceProbe, rawScreen), loadPrefs()]);
+        }
+        const goodKey = `${address}|${tm.fgPid || 0}|${tm.createdMs || 0}`;
+        let staleFallback = false;
+        if (native?.turns?.length) {
+          lastGoodNativeMap.set(goodKey, { at: Date.now(), native });
+          if (lastGoodNativeMap.size > 64) lastGoodNativeMap.delete(lastGoodNativeMap.keys().next().value);
+        } else {
+          const prevGood = lastGoodNativeMap.get(goodKey);
+          if (prevGood && (Date.now() - prevGood.at) < 15_000) {
+            native = prevGood.native;
+            staleFallback = true;
+          }
+        }
         const convTitle = rememberNativeTitle(tm, native?.convTitle);
         const bare = address.includes('/') ? address.slice(address.indexOf('/') + 1) : address;
         const pickNewerOv = (a, b) => (!a ? b : (!b ? a : (Number(b.updatedAt || 0) >= Number(a.updatedAt || 0) ? b : a)));
@@ -230,7 +256,9 @@ export const createRouter = ({ bridge, dataDir, authToken = '', githubAuth = nul
         const usingNative = Boolean(nativeOut?.turns?.length);
         const turns = enrichTurns(usingNative ? nativeOut.turns : parseScreenTranscript(rawScreen), tm.machine || null);
         const pendingPrompt = detectPendingPrompt({ status: tm.status, nativePrompt: nativeOut?.pendingPrompt, rawScreen });
-        return sendJson(res, 200, { terminal: termOut, native: nativeOut, convTitle, turns, usingNative, rawScreen, pendingPrompt, ts: Date.now() });
+        const payload = { terminal: termOut, native: nativeOut, convTitle, turns, usingNative, staleFallback, rawScreen, pendingPrompt, ts: Date.now() };
+        const etagView = { terminal: termOut, native: nativeOut, convTitle, turns, usingNative, rawScreen, pendingPrompt };
+        return sendJsonWithEtag(req, res, 200, payload, etagView);
       }
 
       if (p === '/api/git' && req.method === 'GET') {

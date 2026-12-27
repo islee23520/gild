@@ -19,6 +19,7 @@ class HttpHerdrTransport implements HerdrTransport {
   final Duration _timeout;
   HttpClient? _sharedClient;
   final Map<String, ({String ticket, int expiresAtMs})> _tickets = {};
+  final Map<String, ({String etag, Map<String, dynamic> body})> _etagCache = {};
 
   HttpClient get _client => _sharedClient ??= (HttpClient()
     ..connectionTimeout = _timeout
@@ -62,15 +63,31 @@ class HttpHerdrTransport implements HerdrTransport {
 
   @override
   Future<Map<String, dynamic>> getJson(GatewayProfile profile, String pathWithQuery) => _withSocketRetry(() async {
-        final req = await _client.getUrl(_buildUri(profile, pathWithQuery)).timeout(_timeout);
+        final uri = _buildUri(profile, pathWithQuery);
+        final cacheKey = '${profile.cleanBaseUrl}|$pathWithQuery';
+        final cached = _etagCache[cacheKey];
+        final req = await _client.getUrl(uri).timeout(_timeout);
         _applyHeaders(req, profile);
+        if (cached != null) {
+          req.headers.set(HttpHeaders.ifNoneMatchHeader, cached.etag);
+        }
         final res = await req.close().timeout(_timeout);
+        if (res.statusCode == HttpStatus.notModified && cached != null) {
+          await res.drain<void>();
+          return cached.body;
+        }
         final raw = await utf8.decoder.bind(res).join().timeout(_timeout);
         if (res.statusCode < 200 || res.statusCode >= 300) {
           throw HttpException('HTTP ${res.statusCode}: $raw');
         }
         final decoded = jsonDecode(raw);
-        return decoded is Map<String, dynamic> ? decoded : <String, dynamic>{'data': decoded};
+        final map = decoded is Map<String, dynamic> ? decoded : <String, dynamic>{'data': decoded};
+        final etag = res.headers.value(HttpHeaders.etagHeader)?.trim() ?? '';
+        if (etag.isNotEmpty) {
+          _etagCache[cacheKey] = (etag: etag, body: map);
+          if (_etagCache.length > 48) _etagCache.remove(_etagCache.keys.first);
+        }
+        return map;
       });
 
   @override

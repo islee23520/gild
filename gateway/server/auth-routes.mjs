@@ -1,3 +1,5 @@
+import crypto from 'node:crypto';
+import zlib from 'node:zlib';
 import { renderGithubSetupPage } from './github-setup-html.mjs';
 
 const ALLOW_CORS_ORIGIN = String(process.env.HERDR_CORS_ORIGIN || '').trim();
@@ -15,9 +17,46 @@ export const buildCorsHeaders = (req) => {
 };
 export const CORS_HEADERS = buildCorsHeaders(null);
 
+const writeJsonPayload = (res, status, bodyBuf, req, extraHeaders = null) => {
+  const headers = {
+    ...buildCorsHeaders(req),
+    'content-type': 'application/json; charset=utf-8',
+    'cache-control': 'no-store',
+    'x-content-type-options': 'nosniff',
+    ...(extraHeaders || {}),
+  };
+  const ae = String(req?.headers?.['accept-encoding'] || '');
+  if (bodyBuf.length > 1536 && /\bgzip\b/i.test(ae)) {
+    const gz = zlib.gzipSync(bodyBuf, { level: 4 });
+    headers['content-encoding'] = 'gzip';
+    headers['vary'] = headers.vary ? `${headers.vary}, Accept-Encoding` : 'Accept-Encoding';
+    res.writeHead(status, headers);
+    return res.end(gz);
+  }
+  res.writeHead(status, headers);
+  return res.end(bodyBuf);
+};
+
 export const sendJson = (res, status, data, req = null, extraHeaders = null) => {
-  res.writeHead(status, { ...buildCorsHeaders(req), 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store', 'x-content-type-options': 'nosniff', ...(extraHeaders || {}) });
-  res.end(JSON.stringify(data));
+  const bodyBuf = Buffer.from(JSON.stringify(data), 'utf8');
+  return writeJsonPayload(res, status, bodyBuf, req, extraHeaders);
+};
+
+export const sendJsonWithEtag = (req, res, status, data, etagPayload = null) => {
+  const bodyStr = JSON.stringify(data);
+  const hashSrc = etagPayload === null ? bodyStr : JSON.stringify(etagPayload);
+  const etag = `W/"${crypto.createHash('sha1').update(hashSrc).digest('base64url').slice(0, 20)}"`;
+  const inm = String(req?.headers?.['if-none-match'] || '').trim();
+  if (inm && inm === etag) {
+    res.writeHead(304, {
+      ...buildCorsHeaders(req),
+      etag,
+      'cache-control': 'no-cache',
+      'x-content-type-options': 'nosniff',
+    });
+    return res.end();
+  }
+  return writeJsonPayload(res, status, Buffer.from(bodyStr, 'utf8'), req, { etag, 'cache-control': 'no-cache' });
 };
 
 export const readBodyJson = async (req, limit = 16 * 1024 * 1024) => {

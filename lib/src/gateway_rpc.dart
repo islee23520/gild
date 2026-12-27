@@ -50,6 +50,8 @@ class ChatFeedSnapshot {
     required this.inspector,
     this.sessionTitle = '',
     this.terminalStatus = '',
+    this.usingNative = true,
+    this.convId = '',
   });
 
   final List<ChatTurn> turns;
@@ -59,6 +61,8 @@ class ChatFeedSnapshot {
   final NativeInspectorState? inspector;
   final String sessionTitle;
   final String terminalStatus;
+  final bool usingNative;
+  final String convId;
 }
 
 class SidePanelsSnapshot {
@@ -154,6 +158,8 @@ Future<ChatFeedSnapshot> fetchChatFeedSnapshot(
       : null;
   final rawTitle = '${res['convTitle'] ?? (nat is Map ? nat['convTitle'] : '') ?? ''}'.trim();
   final cleanConvTitle = RegExp(r'(?:resume\s+conversation|conversation)\s+[0-9a-f-]{8,}', caseSensitive: false).hasMatch(rawTitle) ? '' : rawTitle;
+  final usingNative = res['usingNative'] == true;
+  final convId = nat is Map ? '${nat['convId'] ?? ''}'.trim() : '';
   return ChatFeedSnapshot(
     turns: turns,
     rawScreen: rawScreen,
@@ -162,6 +168,8 @@ Future<ChatFeedSnapshot> fetchChatFeedSnapshot(
     inspector: inspector,
     sessionTitle: cleanConvTitle,
     terminalStatus: terminalStatus,
+    usingNative: usingNative,
+    convId: convId,
   );
 }
 

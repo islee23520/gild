@@ -153,4 +153,40 @@ export const isScrollNearBottom = (offsetY, viewportH, contentH, threshold = 28)
   return (offsetY + viewportH) >= (contentH - threshold);
 };
 
+export const normalizeChatTurns = (turns) => {
+  const list = Array.isArray(turns) ? turns : [];
+  const out = [];
+  let pendingWork = [];
+  for (const tn of list) {
+    if (!tn || typeof tn !== 'object') continue;
+    const role = tn.role || 'agent';
+    const text = String(tn.text || '').trim();
+    const work = Array.isArray(tn.work) ? tn.work : [];
+    const media = Array.isArray(tn.media) ? tn.media : [];
+    const artifacts = Array.isArray(tn.artifacts) ? tn.artifacts : [];
+    if (!text && !work.length && !media.length && !artifacts.length) continue;
+    if (role === 'agent' && !text && !media.length && !artifacts.length && work.length > 0) {
+      pendingWork.push(...work);
+      if (pendingWork.length > 36) pendingWork = pendingWork.slice(-36);
+      continue;
+    }
+    if (role === 'agent' && pendingWork.length > 0) {
+      const mergedWork = [...pendingWork, ...work].slice(-36);
+      pendingWork = [];
+      out.push({ ...tn, work: mergedWork, workSummary: summarizeWorkBlock(mergedWork) });
+      continue;
+    }
+    if (pendingWork.length > 0) {
+      out.push({ role: 'agent', text: '', at: tn.at || '', model: tn.model || '', media: [], artifacts: [], work: pendingWork, workSummary: summarizeWorkBlock(pendingWork) });
+      pendingWork = [];
+    }
+    out.push(tn);
+  }
+  if (pendingWork.length > 0) {
+    const lastMeta = list[list.length - 1] || {};
+    out.push({ role: 'agent', text: '', at: lastMeta.at || '', model: lastMeta.model || '', media: [], artifacts: [], work: pendingWork, workSummary: summarizeWorkBlock(pendingWork) });
+  }
+  return out;
+};
+
 export const shouldFollowBottom = (stickToBottom, forceScroll) => Boolean(forceScroll || stickToBottom);

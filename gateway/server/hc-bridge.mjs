@@ -19,6 +19,12 @@ export { foldTerminalsAndWorkspaces };
 const PROBES_DIR = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../probes');
 const HC_BIN = process.env.HERDR_HC_BIN || 'hc';
 const NON_AGENT_KEYS = new Set(['mole', 'mo', 'bash', 'zsh', 'fish', 'sh', 'pwsh', 'powershell', 'cmd', 'nvim', 'vim', 'tmux', 'htop', 'btop']);
+const LOCAL_HOST_ALIASES = new Set([
+  os.hostname().toLowerCase(),
+  os.hostname().replace(/\.local$/i, '').toLowerCase(),
+  String(process.env.HERDR_HOST_LABEL || '').trim().toLowerCase(),
+].filter(Boolean));
+const isLocalMachineName = (m) => !m || LOCAL_HOST_ALIASES.has(String(m).trim().toLowerCase());
 
 export const defaultExec = (cmd, args, opts = {}) =>
   new Promise((resolve) => {
@@ -73,9 +79,11 @@ const stripLocalImports = (code) =>
     .replace(/^from (?:probe_common|agy_discover|agy_subagents|agy_transcript|agy_swarm|codex_transcript|omo_transcript|config_helpers|omo_graph_helper|git_manygit) import (?:\([\s\S]*?\)|[^\n]+)$/gm, '');
 
 export const createHcBridge = (execFn = defaultExec) => {
-  const scriptCache = new Map(), zipCache = new Map(), pyBinCache = new Map();
+  const scriptCache = new Map(), zipCache = new Map(), pyBinCache = new Map(), pinnedConvMap = new Map();
   const cache = createProbeCache({ maxEntries: 96 });
   let cachedDori = { ts: 0, info: null };
+  const pinKeyFor = (tm) => `${tm?.address || ''}|${tm?.provider || ''}|${tm?.fgPid || 0}|${tm?.createdMs || 0}`;
+  const hasPinnedConv = (tm) => Boolean(tm?.resumeId || pinnedConvMap.has(pinKeyFor(tm)));
 
   const loadProbe = async (name) => {
     if (scriptCache.has(name)) return scriptCache.get(name);
@@ -92,8 +100,9 @@ export const createHcBridge = (execFn = defaultExec) => {
   };
 
   const runPy = async (machine, src, pyArgs = [], timeout = 15000) => {
-    const key = machine || '__local__';
-    const isWin = machine ? /(?:^|[-_.])win(?:dows|\d*|$)/i.test(machine) : process.platform === 'win32';
+    const effMachine = isLocalMachineName(machine) ? null : machine;
+    const key = effMachine || '__local__';
+    const isWin = effMachine ? /(?:^|[-_.])win(?:dows|\d*|$)/i.test(effMachine) : process.platform === 'win32';
     const baseBins = isWin ? ['python', 'python3'] : ['python3', 'python'];
     const order = pyBinCache.has(key) ? [pyBinCache.get(key), ...baseBins] : baseBins;
     let payload = src;
@@ -105,10 +114,10 @@ export const createHcBridge = (execFn = defaultExec) => {
       }
     }
     for (const py of [...new Set(order)]) {
-      const args = machine
-        ? ['exec', '--on', machine, '--', py, '-B', '-X', 'utf8', '-c', payload, ...pyArgs]
+      const args = effMachine
+        ? ['exec', '--on', effMachine, '--', py, '-B', '-X', 'utf8', '-c', payload, ...pyArgs]
         : ['-B', '-X', 'utf8', '-c', payload, ...pyArgs];
-      const res = await execFn(machine ? HC_BIN : py, args, { timeout });
+      const res = await execFn(effMachine ? HC_BIN : py, args, { timeout });
       if (res.code === 0) {
         pyBinCache.set(key, py);
         return res.stdout.trim();
@@ -237,14 +246,20 @@ export const createHcBridge = (execFn = defaultExec) => {
     if (!full || !['agy', 'codex', 'omo'].includes(full.provider)) return null;
     const { machine, bare } = splitAddress(full.address);
     const screenHint = extractScreenHint(rawScreen);
-    const resumeId = full.resumeId || extractResumeIdFromArgv(full.fgArgv);
+    const pinKey = pinKeyFor(full);
+    const resumeId = full.resumeId || extractResumeIdFromArgv(full.fgArgv) || pinnedConvMap.get(pinKey) || '';
     const sessionDir = full.sessionDir || extractSessionDirFromArgv(full.fgArgv);
     const statusTitle = String(full.statusTitle || '').trim();
-    return cache.getOrLoad(
-      `native:${full.address}|${full.provider}|${full.fgPid || 0}|${full.createdMs || 0}|${resumeId}|${sessionDir}|${full.cwd || ''}|${statusTitle}`, 2000,
+    const out = await cache.getOrLoad(
+      `native:${full.address}|${full.provider}|${full.fgPid || 0}|${full.createdMs || 0}|${resumeId}|${sessionDir}|${full.cwd || ''}|${statusTitle}`, 1800,
       async () => parseJsonSafe(await runPy(machine, await loadProbe(`${full.provider}_probe`), [full.cwd || '', bare, String(full.fgPid || ''), String(full.createdMs || ''), full.workspace || '', screenHint, resumeId, statusTitle, sessionDir]), null),
       { force },
     );
+    if (out?.convId && (out.convSource === 'omo_session' || out.convSource === 'codex_rollout' || out.turns?.length > 0)) {
+      pinnedConvMap.set(pinKey, String(out.convId));
+      if (pinnedConvMap.size > 96) pinnedConvMap.delete(pinnedConvMap.keys().next().value);
+    }
+    return out;
   };
 
   const resolveContext = async (tm) => {
@@ -333,7 +348,7 @@ export const createHcBridge = (execFn = defaultExec) => {
     resumeSession: sessionHistory.resumeSession,
     enrichTerminal, collectNativeTitles,
     collectDesktopSnapshots: desktopSync.collectDesktopSnapshots, pushPrefsToDesktop: desktopSync.pushPrefsToDesktop,
-    readScreen, sendText, sendKeys, closeSession, launchAgent, probeNative, probeSlash,
+    readScreen, sendText, sendKeys, closeSession, launchAgent, probeNative, hasPinnedConv, probeSlash,
     probeGit, probeGitCommit, probeDags, invalidateDag, probeDiff, probeFiles, readConfig, writeConfig,
     ...fileIo,
   };
