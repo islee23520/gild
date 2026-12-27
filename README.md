@@ -25,7 +25,7 @@ cargo build --release --manifest-path core/Cargo.toml --bin gonowd
 PYTHONDONTWRITEBYTECODE=1 node --test services/relay/tests/*.test.mjs
 
 # 3. Desktop mod (herdr-chat-layout)
-PYTHONDONTWRITEBYTECODE=1 node --test apps/desktop/tests/*.test.mjs
+(cd apps/desktop && PYTHONDONTWRITEBYTECODE=1 node --test tests/*.test.mjs)
 
 # 4. Mobile & iPad (requires Flutter SDK)
 cd apps/mobile && flutter analyze && flutter test

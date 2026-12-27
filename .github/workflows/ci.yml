@@ -25,9 +25,10 @@ jobs:
         with:
           node-version: "22"
       - name: Run desktop unit tests
+        working-directory: apps/desktop
         env:
           PYTHONDONTWRITEBYTECODE: "1"
-        run: node --test apps/desktop/tests/*.test.mjs
+        run: node --test tests/*.test.mjs
       - name: Check <=250 pure LOC in apps/desktop/mods/chat-layout
         run: |
           python3 -B - <<'PY'

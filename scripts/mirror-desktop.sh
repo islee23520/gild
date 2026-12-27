@@ -45,7 +45,7 @@ trap cleanup EXIT
 git clone --no-checkout "$REPO_ROOT" "$TMP_DIR/mirror" >/dev/null 2>&1
 git -C "$TMP_DIR/mirror" checkout -q "$SPLIT_SHA"
 
-PYTHONDONTWRITEBYTECODE=1 node --test "$TMP_DIR/mirror"/tests/*.test.mjs >/dev/null
+(cd "$TMP_DIR/mirror" && PYTHONDONTWRITEBYTECODE=1 node --test tests/*.test.mjs >/dev/null)
 echo "desktop_tests=PASS"
 
 if command -v repo-hygiene-gate >/dev/null 2>&1; then
