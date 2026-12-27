@@ -402,11 +402,11 @@ void main() {
     expect(find.byKey(const Key('all-sessions-batch-bar')), findsOneWidget);
 
     const k1 = 'session:local:omo:55555555-6666-4777-8888-999999999999';
-    const k2 = 'session:local:opencode:66666666-7777-4888-9999-000000000000';
+    const k2 = 'session:workstation-a:opencode:66666666-7777-4888-8999-aaaaaaaaaaaa';
     await tester.ensureVisible(find.byKey(const Key('fleet-session-__local__-55555555-6666-4777-8888-999999999999')));
     await tester.tap(find.byKey(const Key('fleet-session-__local__-55555555-6666-4777-8888-999999999999')));
-    await tester.ensureVisible(find.byKey(const Key('fleet-session-__local__-66666666-7777-4888-9999-000000000000')));
-    await tester.tap(find.byKey(const Key('fleet-session-__local__-66666666-7777-4888-9999-000000000000')));
+    await tester.ensureVisible(find.byKey(const Key('fleet-session-workstation-a-66666666-7777-4888-8999-aaaaaaaaaaaa')));
+    await tester.tap(find.byKey(const Key('fleet-session-workstation-a-66666666-7777-4888-8999-aaaaaaaaaaaa')));
     await tester.pumpAndSettle();
 
     expect(find.text('2개 선택'), findsOneWidget);
