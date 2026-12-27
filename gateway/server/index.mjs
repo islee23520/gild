@@ -10,6 +10,7 @@ import { createRouter } from './routes.mjs';
 import { createSaasGuard } from './saas-guard.mjs';
 import { createSaasStore } from './saas-store.mjs';
 import { createHostTrustStore, createTicketStore } from './security-tickets.mjs';
+import { APP_VERSION } from './site-routes.mjs';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const HOST = process.env.HOST || '127.0.0.1';
@@ -37,7 +38,7 @@ export const startServer = ({ host = HOST, port = PORT, bridge = createHcBridge(
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
   startServer().then((server) => {
     const addr = server.address();
-    console.log(`gonow relay gateway v0.3.0 listening on http://${addr.address}:${addr.port}`);
+    console.log(`gonow relay gateway v${APP_VERSION} listening on http://${addr.address}:${addr.port}`);
     console.log(`GitHub App setup: http://${addr.address}:${addr.port}/setup/github-app`);
     const stop = () => server.close(() => process.exit(0));
     process.on('SIGINT', stop);

@@ -3,8 +3,9 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const PROBES_DIR = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../probes');
+export const DEFAULT_DORI_LABEL = 'Direct Bot';
 
-const DETECT_DORI_PY = [
+export const DETECT_DORI_PY = [
   'import glob, json, os, re, sys',
   'dori = os.path.expanduser("~/.dori")',
   'st, ib = os.path.join(dori, "state"), os.path.join(dori, "inbox")',
@@ -18,30 +19,58 @@ const DETECT_DORI_PY = [
   '  if "inbox" in s and "gemini-mcp-inbound.jsonl" in s: in_f = ib_in; break',
   ' except Exception: pass',
   'if not in_f: in_f = st_in if (os.path.isfile(st_in) or not os.path.isfile(ib_in)) else ib_in',
-  'label = ""',
+  'label = (os.environ.get("DORI_BOT_NAME") or "").strip() or (os.environ.get("BOT_NAME") or "").strip()',
   'ep = os.path.join(dori, "env")',
-  'if os.path.isfile(ep):',
-  ' with open(ep, encoding="utf-8", errors="replace") as fh:',
-  '  for ln in fh:',
-  '   m = re.match(r"^(?:export\\s+)?(?:DORI_BOT_NAME|BOT_NAME)=(.+)$", ln.strip())',
-  '   if m: label = m.group(1).strip().strip("\'\\""); break',
+  'if not label and os.path.isfile(ep):',
+  ' try:',
+  '  ev = {}',
+  '  with open(ep, encoding="utf-8", errors="replace") as fh:',
+  '   for ln in fh:',
+  '    m = re.match(r"^(?:export\\s+)?(DORI_BOT_NAME|BOT_NAME)\\s*=\\s*(.*)$", ln.strip())',
+  '    if m:',
+  '     v = m.group(2).strip()',
+  '     if len(v) >= 2 and v[0] == v[-1] and v[0] in (chr(39), chr(34)): v = v[1:-1].strip()',
+  '     if v: ev[m.group(1)] = v',
+  '  label = ev.get("DORI_BOT_NAME") or ev.get("BOT_NAME") or ""',
+  ' except Exception: pass',
+  'cp = os.path.join(dori, "config.json")',
+  'if not label and os.path.isfile(cp):',
+  ' try:',
+  '  with open(cp, encoding="utf-8", errors="replace") as fh: cfg = json.load(fh)',
+  '  if isinstance(cfg, dict):',
+  '   for k in ("botName", "displayName", "name", "label"):',
+  '    v = cfg.get(k)',
+  '    if isinstance(v, str) and v.strip(): label = v.strip(); break',
+  ' except Exception: pass',
+  'if not label:',
+  ' for mp in sorted(glob.glob(os.path.join(dori, "*manifest*.json"))):',
+  '  try:',
+  '   with open(mp, encoding="utf-8", errors="replace") as fh: mf = json.load(fh)',
+  '   if not isinstance(mf, dict): continue',
+  '   ft = mf.get("features") if isinstance(mf.get("features"), dict) else {}',
+  '   bu = ft.get("bot_user") if isinstance(ft.get("bot_user"), dict) else {}',
+  '   di = mf.get("display_information") if isinstance(mf.get("display_information"), dict) else {}',
+  '   cand = str(bu.get("display_name") or di.get("name") or "").strip()',
+  '   if cand: label = cand; break',
+  '  except Exception: pass',
   'out_f = os.path.join(st, "gemini-mcp-outbox.jsonl")',
   'roles, roles_mt, lane_ids, lane_keys = {}, 0, [], []',
   'rp = os.path.join(dori, "roles.json")',
   'if os.path.isfile(rp):',
   ' try:',
   '  roles_mt = int(os.path.getmtime(rp) * 1000)',
-  '  rd = json.load(open(rp, encoding="utf-8", errors="replace"))',
+  '  with open(rp, encoding="utf-8", errors="replace") as fh: rd = json.load(fh)',
   '  if isinstance(rd, dict):',
   '   for rk, rv in rd.items():',
-  '    s = str(rv or "").strip()',
+  '    raw_v = (rv.get("ref") or rv.get("id") or rv.get("address") or "") if isinstance(rv, dict) else rv',
+  '    s = str(raw_v or "").strip()',
   '    roles[str(rk).strip()] = s.split(":", 1)[1].strip() if ":" in s else s',
   ' except Exception: pass',
   'ld = os.path.join(st, "lanes")',
   'if os.path.isdir(ld):',
   ' for lp in sorted(glob.glob(os.path.join(ld, "*.json"))):',
   '  try:',
-  '   lx = json.load(open(lp, encoding="utf-8", errors="replace"))',
+  '   with open(lp, encoding="utf-8", errors="replace") as fh: lx = json.load(fh)',
   '   if not isinstance(lx, dict) or str(lx.get("status") or "").lower() in ("closed", "done"): continue',
   '   lk = str(lx.get("key") or os.path.basename(lp)[:-5]).strip()',
   '   if lk: lane_keys.append(lk)',
@@ -50,8 +79,41 @@ const DETECT_DORI_PY = [
   '   if ":" in rid: rid = rid.split(":", 1)[1].strip()',
   '   if rid: lane_ids.append(rid)',
   '  except Exception: pass',
-  'sys.stdout.write(json.dumps({"detected": True, "label": label or "Direct Bot", "inbox": in_f, "outbox": out_f, "roles": roles, "rolesMtimeMs": roles_mt, "laneIds": lane_ids, "laneKeys": lane_keys}))',
+  'sys.stdout.write(json.dumps({"detected": True, "label": label or "Direct Bot", "inbox": in_f, "outbox": out_f, "roles": roles, "rolesMtimeMs": roles_mt, "laneIds": lane_ids, "laneKeys": lane_keys}, ensure_ascii=False))',
 ].join('\n');
+
+const PROBE_PARITY_MAIN = [
+  'if __name__ == "__main__":',
+  '    inbox = sys.argv[1] if len(sys.argv) > 1 else "~/.dori/state/gemini-mcp-inbound.jsonl"',
+  '    outbox = sys.argv[2] if len(sys.argv) > 2 else "~/.dori/state/gemini-mcp-outbox.jsonl"',
+  '    bot_label = sys.argv[3] if len(sys.argv) > 3 and sys.argv[3].strip() else "Direct Bot"',
+  '    tp, tp_full = find_lead_transcript()',
+  '    external = parse_external_turns(tp, tp_full, bot_label)',
+  '    if "enrich_external_turns" in globals():',
+  '        external = globals()["enrich_external_turns"](external)',
+  '    agent_room = globals()["load_agent_room_state"]() if "load_agent_room_state" in globals() else {"hasConfig": False, "paused": False, "maxHops": 4, "agents": [], "rooms": [], "messages": []}',
+  '    hc_state = globals()["load_dori_hc_state"]() if "load_dori_hc_state" in globals() else {"roles": [], "lanes": [], "counts": {"totalLanes": 0, "openLanes": 0, "closedLanes": 0}}',
+  '    sys.stdout.write(json.dumps({"inbound": tail_lines(inbox, 60), "outbox": tail_lines(outbox, 80), "external": external, "agentRoom": agent_room, "hc": hc_state}, ensure_ascii=False))',
+].join('\n');
+
+const EMPTY_AGENT_ROOM = { hasConfig: false, paused: false, maxHops: 4, cooldownSec: 15, agents: [], rooms: [], messages: [] };
+const EMPTY_DORI_HC = { roles: [], rolesMtimeMs: 0, lanes: [], counts: { totalLanes: 0, openLanes: 0, closedLanes: 0 } };
+
+export const parseDoriDetectOutput = (stdout) => {
+  const s = String(stdout || '').trim();
+  if (!s || s === 'null' || s === 'NO') return null;
+  try {
+    const info = JSON.parse(s);
+    if (!info || typeof info !== 'object' || !(info.detected || info.ok)) return null;
+    return {
+      ...info,
+      detected: true,
+      label: String(info.label || DEFAULT_DORI_LABEL).trim() || DEFAULT_DORI_LABEL,
+    };
+  } catch {
+    return null;
+  }
+};
 
 const SEND_DORI_PY = [
   'import json, os, sys, time, uuid',
@@ -196,40 +258,91 @@ export const mergeDoriFeed = (payload, botLabel = 'Direct Bot') => {
 
 export const createDoriHelper = (runPy) => {
   let probeSrc = null;
+  let hcProbeSrc = null;
+  let roomsProbeSrc = null;
+
   const getProbeSrc = async () => {
     if (!probeSrc) {
-      const names = await fs.readFile(path.join(PROBES_DIR, 'dori_names.py'), 'utf8');
-      const probe = await fs.readFile(path.join(PROBES_DIR, 'dori_probe.py'), 'utf8');
-      probeSrc = `${names}\n${probe}`;
+      const [names, rooms, hc, probe] = await Promise.all([
+        fs.readFile(path.join(PROBES_DIR, 'dori_names.py'), 'utf8'),
+        fs.readFile(path.join(PROBES_DIR, 'dori_rooms.py'), 'utf8').catch(() => ''),
+        fs.readFile(path.join(PROBES_DIR, 'dori_hc.py'), 'utf8').catch(() => ''),
+        fs.readFile(path.join(PROBES_DIR, 'dori_probe.py'), 'utf8'),
+      ]);
+      const probeBody = probe.replace(/\nif __name__ == ["']__main__["']:\s*\n\s*main\(\)\s*$/, '\n');
+      probeSrc = [names, rooms, hc, probeBody, PROBE_PARITY_MAIN].filter(Boolean).join('\n\n');
     }
     return probeSrc;
+  };
+
+  const getDoriHcProbeSrc = async () => {
+    if (!hcProbeSrc) {
+      const hc = await fs.readFile(path.join(PROBES_DIR, 'dori_hc.py'), 'utf8');
+      hcProbeSrc = `${hc}\nimport sys\nsys.stdout.write(json.dumps(load_dori_hc_state(), ensure_ascii=False))\n`;
+    }
+    return hcProbeSrc;
+  };
+
+  const getDoriRoomsProbeSrc = async () => {
+    if (!roomsProbeSrc) {
+      const rooms = await fs.readFile(path.join(PROBES_DIR, 'dori_rooms.py'), 'utf8');
+      roomsProbeSrc = `import json, os, sys\n${rooms}\nsys.stdout.write(json.dumps(load_agent_room_state(), ensure_ascii=False))\n`;
+    }
+    return roomsProbeSrc;
   };
 
   const detectDori = async (machines) => {
     const candidates = [null, ...(machines || []).map((m) => m.name).filter(Boolean)];
     for (const m of candidates) {
       const out = await runPy(m, DETECT_DORI_PY, []);
-      if (out && out !== 'null') {
-        try {
-          const info = JSON.parse(out);
-          if (info?.detected) {
-            return { ...info, machine: m, address: `dori://${m || 'local'}` };
-          }
-        } catch {}
+      const info = parseDoriDetectOutput(out);
+      if (info?.detected) {
+        return { ...info, machine: m, address: `dori://${m || 'local'}` };
       }
     }
     return null;
   };
 
   const fetchDoriFeed = async (doriInfo) => {
-    if (!doriInfo?.detected) return { turns: [], threads: [], waiting: false };
+    if (!doriInfo?.detected) return { turns: [], threads: [], waiting: false, agentRoom: null, hc: null };
     const src = await getProbeSrc();
-    const out = await runPy(doriInfo.machine, src, [doriInfo.inbox, doriInfo.outbox, doriInfo.label || 'Direct Bot']);
-    if (!out) return { turns: [], threads: [], waiting: false };
+    const out = await runPy(doriInfo.machine, src, [doriInfo.inbox, doriInfo.outbox, doriInfo.label || DEFAULT_DORI_LABEL]);
+    if (!out) return { turns: [], threads: [], waiting: false, agentRoom: null, hc: null };
     try {
-      return mergeDoriFeed(JSON.parse(out), doriInfo.label || 'Direct Bot');
+      const parsed = JSON.parse(out);
+      return {
+        ...mergeDoriFeed(parsed, doriInfo.label || DEFAULT_DORI_LABEL),
+        agentRoom: parsed.agentRoom || null,
+        hc: parsed.hc || null,
+      };
     } catch {
-      return { turns: [], threads: [], waiting: false };
+      return { turns: [], threads: [], waiting: false, agentRoom: null, hc: null };
+    }
+  };
+
+  const fetchDoriHc = async (doriInfo) => {
+    if (!doriInfo?.detected) return { ...EMPTY_DORI_HC };
+    const src = await getDoriHcProbeSrc();
+    const out = await runPy(doriInfo.machine, src, []);
+    if (!out) return { ...EMPTY_DORI_HC };
+    try {
+      const parsed = JSON.parse(out);
+      return parsed && typeof parsed === 'object' ? parsed : { ...EMPTY_DORI_HC };
+    } catch {
+      return { ...EMPTY_DORI_HC };
+    }
+  };
+
+  const fetchDoriRooms = async (doriInfo) => {
+    if (!doriInfo?.detected) return { ...EMPTY_AGENT_ROOM };
+    const src = await getDoriRoomsProbeSrc();
+    const out = await runPy(doriInfo.machine, src, []);
+    if (!out) return { ...EMPTY_AGENT_ROOM };
+    try {
+      const parsed = JSON.parse(out);
+      return parsed && typeof parsed === 'object' ? parsed : { ...EMPTY_AGENT_ROOM };
+    } catch {
+      return { ...EMPTY_AGENT_ROOM };
     }
   };
 
@@ -245,5 +358,5 @@ export const createDoriHelper = (runPy) => {
     }
   };
 
-  return { detectDori, fetchDoriFeed, sendDori };
+  return { detectDori, fetchDoriFeed, fetchDoriHc, fetchDoriRooms, sendDori, getProbeSrc, getDoriHcProbeSrc, getDoriRoomsProbeSrc };
 };

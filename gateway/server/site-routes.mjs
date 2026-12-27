@@ -1,5 +1,6 @@
 import { execFile } from 'node:child_process';
 import crypto from 'node:crypto';
+import { readFileSync } from 'node:fs';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -10,6 +11,26 @@ const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const GATEWAY_ROOT = path.resolve(__dirname, '..');
 const SITE_DIR = path.join(GATEWAY_ROOT, 'site');
 const INSTALLERS_DIR = path.join(GATEWAY_ROOT, 'installers');
+
+const readAppVersion = () => {
+  const candidates = [
+    path.resolve(GATEWAY_ROOT, '..', 'VERSION'),
+    path.join(GATEWAY_ROOT, 'VERSION'),
+  ];
+  for (const file of candidates) {
+    try {
+      const raw = readFileSync(file, 'utf8').trim();
+      if (raw) return raw.replace(/^v/i, '');
+    } catch {}
+  }
+  try {
+    const pkg = JSON.parse(readFileSync(path.join(GATEWAY_ROOT, 'package.json'), 'utf8'));
+    if (pkg?.version) return String(pkg.version).trim().replace(/^v/i, '');
+  } catch {}
+  return '0.0.0';
+};
+
+export const APP_VERSION = readAppVersion();
 
 const MIME_BY_EXT = {
   '.html': 'text/html; charset=utf-8',
@@ -83,7 +104,7 @@ export const resolveApkInfo = async (dataDir = '') => {
     try {
       const st = await fs.stat(p);
       if (st.isFile() && st.size > 1024) {
-        return { available: true, path: p, size: st.size, version: process.env.HERDR_APK_VERSION || 'v0.2.23' };
+        return { available: true, path: p, size: st.size, version: process.env.HERDR_APK_VERSION || `v${APP_VERSION}` };
       }
     } catch {}
   }

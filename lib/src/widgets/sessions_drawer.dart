@@ -1,3 +1,4 @@
+import 'package:flutter/foundation.dart' show ValueListenable;
 import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import '../app_controller.dart';
@@ -15,10 +16,193 @@ import 'machines_status_page.dart';
 import 'pad_focus_strip.dart';
 import 'session_actions_sheet.dart';
 
+const String kPadSidebarWidthPrefsKey = 'pad_sidebar_width';
+const double kPadSidebarDefaultWidth = 272.0;
+const double kPadSidebarMinWidth = 180.0;
+const double kPadSidebarMaxWidth = 480.0;
+const double kPadSidebarAutoHideThreshold = 150.0;
+const double kPadSidebarMinCanvasWidth = 320.0;
+const double kPadSidebarResizeHandleWidth = 14.0;
+
+double clampPreferredPadSidebarWidth(double width) {
+  if (!width.isFinite) return kPadSidebarDefaultWidth;
+  return width.clamp(kPadSidebarMinWidth, kPadSidebarMaxWidth);
+}
+
+double computeMaxPadSidebarWidth({
+  required double screenWidth,
+  double rightInspectorWidth = 0.0,
+  double minCanvasWidth = kPadSidebarMinCanvasWidth,
+}) {
+  final available = screenWidth - minCanvasWidth - rightInspectorWidth;
+  return available > kPadSidebarMinWidth ? available : kPadSidebarMinWidth;
+}
+
+double computeEffectivePadSidebarWidth({
+  required double preferredWidth,
+  required double screenWidth,
+  double rightInspectorWidth = 0.0,
+  double minCanvasWidth = kPadSidebarMinCanvasWidth,
+}) {
+  final preferred = clampPreferredPadSidebarWidth(preferredWidth);
+  final maxAllowed = computeMaxPadSidebarWidth(
+    screenWidth: screenWidth,
+    rightInspectorWidth: rightInspectorWidth,
+    minCanvasWidth: minCanvasWidth,
+  );
+  return preferred < maxAllowed ? preferred : maxAllowed;
+}
+
+class PadSidebarResizeHandle extends StatefulWidget {
+  const PadSidebarResizeHandle({
+    super.key,
+    required this.widthNotifier,
+    required this.screenWidth,
+    required this.rightInspectorWidth,
+    required this.onWidthCommitted,
+    required this.onAutoHide,
+  });
+
+  final ValueNotifier<double> widthNotifier;
+  final double screenWidth;
+  final double rightInspectorWidth;
+  final ValueChanged<double> onWidthCommitted;
+  final VoidCallback onAutoHide;
+
+  @override
+  State<PadSidebarResizeHandle> createState() => _PadSidebarResizeHandleState();
+}
+
+class _PadSidebarResizeHandleState extends State<PadSidebarResizeHandle> {
+  bool _hovered = false;
+  bool _dragging = false;
+  bool _collapseArmed = false;
+  double _dragStartPreferred = kPadSidebarDefaultWidth;
+  double _dragStartEffective = kPadSidebarDefaultWidth;
+  double _dragStartGlobalDx = 0.0;
+  double _dragRawWidth = kPadSidebarDefaultWidth;
+
+  double _upperBound() {
+    final maxAllowed = computeMaxPadSidebarWidth(
+      screenWidth: widget.screenWidth,
+      rightInspectorWidth: widget.rightInspectorWidth,
+    );
+    return maxAllowed < kPadSidebarMaxWidth ? maxAllowed : kPadSidebarMaxWidth;
+  }
+
+  void _onDragStart(DragStartDetails details) {
+    _dragStartPreferred = clampPreferredPadSidebarWidth(widget.widthNotifier.value);
+    _dragStartEffective = computeEffectivePadSidebarWidth(
+      preferredWidth: _dragStartPreferred,
+      screenWidth: widget.screenWidth,
+      rightInspectorWidth: widget.rightInspectorWidth,
+    );
+    _dragStartGlobalDx = details.globalPosition.dx;
+    _dragRawWidth = _dragStartEffective;
+    setState(() {
+      _dragging = true;
+      _collapseArmed = false;
+    });
+  }
+
+  void _onDragUpdate(DragUpdateDetails details) {
+    if (!_dragging) return;
+    _dragRawWidth = _dragStartEffective + (details.globalPosition.dx - _dragStartGlobalDx);
+    final armed = _dragRawWidth < kPadSidebarAutoHideThreshold;
+    if (armed != _collapseArmed) {
+      setState(() => _collapseArmed = armed);
+    }
+    if (armed) {
+      widget.widthNotifier.value = kPadSidebarMinWidth;
+      return;
+    }
+    widget.widthNotifier.value = _dragRawWidth.clamp(kPadSidebarMinWidth, _upperBound());
+  }
+
+  void _onDragEnd(DragEndDetails details) {
+    if (!_dragging) return;
+    final shouldHide = _dragRawWidth < kPadSidebarAutoHideThreshold;
+    final raw = _dragRawWidth;
+    setState(() {
+      _dragging = false;
+      _collapseArmed = false;
+    });
+    if (shouldHide) {
+      widget.widthNotifier.value = _dragStartPreferred;
+      widget.onAutoHide();
+      return;
+    }
+    final committed = clampPreferredPadSidebarWidth(raw.clamp(kPadSidebarMinWidth, _upperBound()));
+    widget.widthNotifier.value = committed;
+    widget.onWidthCommitted(committed);
+  }
+
+  void _onDragCancel() {
+    if (!_dragging) return;
+    setState(() {
+      _dragging = false;
+      _collapseArmed = false;
+    });
+    widget.widthNotifier.value = _dragStartPreferred;
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final p = HerdrPalette.of(context);
+    final active = _dragging || _hovered;
+    final indicatorColor = _collapseArmed
+        ? p.yellow
+        : (active ? p.accent.withValues(alpha: _dragging ? 0.9 : 0.55) : Colors.transparent);
+    return Semantics(
+      label: '사이드바 너비 조절',
+      child: MouseRegion(
+        cursor: SystemMouseCursors.resizeColumn,
+        onEnter: (_) => setState(() => _hovered = true),
+        onExit: (_) => setState(() => _hovered = false),
+        child: GestureDetector(
+          key: const Key('pad-sidebar-resize-handle'),
+          behavior: HitTestBehavior.translucent,
+          dragStartBehavior: DragStartBehavior.down,
+          onHorizontalDragStart: _onDragStart,
+          onHorizontalDragUpdate: _onDragUpdate,
+          onHorizontalDragEnd: _onDragEnd,
+          onHorizontalDragCancel: _onDragCancel,
+          child: SizedBox(
+            width: kPadSidebarResizeHandleWidth,
+            child: Center(
+              child: AnimatedContainer(
+                duration: const Duration(milliseconds: 110),
+                width: active ? 3.0 : 1.0,
+                decoration: BoxDecoration(
+                  color: indicatorColor,
+                  borderRadius: BorderRadius.circular(2),
+                ),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
 class SessionsDrawer extends StatefulWidget {
-  const SessionsDrawer({super.key, required this.controller, this.isPermanent = false});
+  const SessionsDrawer({
+    super.key,
+    required this.controller,
+    this.isPermanent = false,
+    this.width = kPadSidebarDefaultWidth,
+    this.widthNotifier,
+    this.screenWidth,
+    this.rightInspectorWidth = 0.0,
+  });
+
   final HerdrAppController controller;
   final bool isPermanent;
+  final double width;
+  final ValueListenable<double>? widthNotifier;
+  final double? screenWidth;
+  final double rightInspectorWidth;
 
   @override
   State<SessionsDrawer> createState() => _SessionsDrawerState();
@@ -137,9 +321,31 @@ class _SessionsDrawerState extends State<SessionsDrawer> {
                   ),
                 ),
                 const SizedBox(width: 6),
-                IconButton.outlined(tooltip: '머신 · 메시 연결 상태', onPressed: () => openMachinesStatusPage(context, c), icon: Icon(Icons.hub_outlined, size: 17, color: p.muted)),
+                IconButton.outlined(
+                  tooltip: '머신 · 메시 연결 상태',
+                  style: widget.isPermanent
+                      ? IconButton.styleFrom(
+                          minimumSize: const Size(34, 34),
+                          padding: EdgeInsets.zero,
+                          tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                        )
+                      : null,
+                  onPressed: () => openMachinesStatusPage(context, c),
+                  icon: Icon(Icons.hub_outlined, size: 17, color: p.muted),
+                ),
                 const SizedBox(width: 4),
-                IconButton.filledTonal(tooltip: '새 에이전트 실행', onPressed: () => showLaunchSessionSheet(context, c), icon: const Icon(Icons.add_rounded, size: 18)),
+                IconButton.filledTonal(
+                  tooltip: '새 에이전트 실행',
+                  style: widget.isPermanent
+                      ? IconButton.styleFrom(
+                          minimumSize: const Size(34, 34),
+                          padding: EdgeInsets.zero,
+                          tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                        )
+                      : null,
+                  onPressed: () => showLaunchSessionSheet(context, c),
+                  icon: const Icon(Icons.add_rounded, size: 18),
+                ),
               ],
             ),
           ),
@@ -282,9 +488,29 @@ class _SessionsDrawerState extends State<SessionsDrawer> {
       ),
     );
 
-    return widget.isPermanent
-        ? Container(key: const Key('pad-sessions-sidebar'), width: 272, decoration: BoxDecoration(color: p.chrome, border: Border(right: BorderSide(color: p.border))), child: content)
-        : Drawer(width: 305, child: content);
+    if (!widget.isPermanent) return Drawer(width: 305, child: content);
+    Widget wrapPermanent(double effectiveWidth, Widget? child) => Container(
+          key: const Key('pad-sessions-sidebar'),
+          width: effectiveWidth,
+          decoration: BoxDecoration(color: p.chrome, border: Border(right: BorderSide(color: p.border))),
+          child: child,
+        );
+    final notifier = widget.widthNotifier;
+    if (notifier == null) {
+      return wrapPermanent(clampPreferredPadSidebarWidth(widget.width), content);
+    }
+    return ValueListenableBuilder<double>(
+      valueListenable: notifier,
+      child: content,
+      builder: (context, preferred, child) {
+        final effectiveWidth = computeEffectivePadSidebarWidth(
+          preferredWidth: preferred,
+          screenWidth: widget.screenWidth ?? MediaQuery.sizeOf(context).width,
+          rightInspectorWidth: widget.rightInspectorWidth,
+        );
+        return wrapPermanent(effectiveWidth, child);
+      },
+    );
   }
 
   Widget _drawerSegTab(
@@ -302,27 +528,31 @@ class _SessionsDrawerState extends State<SessionsDrawer> {
         borderRadius: BorderRadius.circular(7),
         child: Container(
           height: 30,
+          padding: const EdgeInsets.symmetric(horizontal: 4),
           alignment: Alignment.center,
           decoration: BoxDecoration(
             color: active ? p.raised : Colors.transparent,
             borderRadius: BorderRadius.circular(7),
             border: Border.all(color: active ? p.accent.withValues(alpha: 0.45) : Colors.transparent),
           ),
-          child: Row(
-            mainAxisAlignment: MainAxisAlignment.center,
-            children: [
-              Text(label, style: TextStyle(color: active ? p.fg : p.muted, fontSize: 11.5, fontWeight: FontWeight.w700)),
-              const SizedBox(width: 4),
-              Text('$count', style: TextStyle(color: active ? p.accent : p.dim, fontSize: 10.5, fontWeight: FontWeight.w600)),
-              if (alertCount > 0) ...[
+          child: FittedBox(
+            fit: BoxFit.scaleDown,
+            child: Row(
+              mainAxisAlignment: MainAxisAlignment.center,
+              children: [
+                Text(label, style: TextStyle(color: active ? p.fg : p.muted, fontSize: 11.5, fontWeight: FontWeight.w700)),
                 const SizedBox(width: 4),
-                Container(
-                  padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 1),
-                  decoration: BoxDecoration(color: p.yellow.withValues(alpha: 0.2), borderRadius: BorderRadius.circular(4)),
-                  child: Text('!$alertCount', style: TextStyle(color: p.yellow, fontSize: 9.5, fontWeight: FontWeight.w800)),
-                ),
+                Text('$count', style: TextStyle(color: active ? p.accent : p.dim, fontSize: 10.5, fontWeight: FontWeight.w600)),
+                if (alertCount > 0) ...[
+                  const SizedBox(width: 4),
+                  Container(
+                    padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 1),
+                    decoration: BoxDecoration(color: p.yellow.withValues(alpha: 0.2), borderRadius: BorderRadius.circular(4)),
+                    child: Text('!$alertCount', style: TextStyle(color: p.yellow, fontSize: 9.5, fontWeight: FontWeight.w800)),
+                  ),
+                ],
               ],
-            ],
+            ),
           ),
         ),
       );

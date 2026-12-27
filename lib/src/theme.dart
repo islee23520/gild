@@ -148,19 +148,45 @@ class HerdrPalette extends ThemeExtension<HerdrPalette> {
   }
 }
 
+/// Computes WCAG 2.1 contrast ratio between two opaque colors (1.0..21.0).
+double contrastRatio(Color a, Color b) {
+  final la = a.computeLuminance();
+  final lb = b.computeLuminance();
+  final lighter = la >= lb ? la : lb;
+  final darker = la >= lb ? lb : la;
+  return (lighter + 0.05) / (darker + 0.05);
+}
+
+/// Picks whichever of [darkInk] or [lightInk] yields higher WCAG 2.1 contrast
+/// against [bg], falling back to pure black/white if neither meets [minRatio].
+Color pickAccessibleForeground(
+  Color bg,
+  Color darkInk,
+  Color lightInk, {
+  double minRatio = 4.5,
+}) {
+  final darkRatio = contrastRatio(bg, darkInk);
+  final lightRatio = contrastRatio(bg, lightInk);
+  final best = darkRatio >= lightRatio ? darkInk : lightInk;
+  final bestRatio = darkRatio >= lightRatio ? darkRatio : lightRatio;
+  if (bestRatio >= minRatio) return best;
+  return contrastRatio(bg, Colors.black) >= contrastRatio(bg, Colors.white) ? Colors.black : Colors.white;
+}
+
 ThemeData buildHerdrTheme(Brightness brightness, {String presetId = kDefaultThemePreset}) {
   final preset = findThemePreset(presetId);
   final effectiveBrightness = preset?.brightness ?? brightness;
   final p = preset?.palette ?? (effectiveBrightness == Brightness.dark ? HerdrPalette.dark : HerdrPalette.light);
-  final onAccent = ThemeData.estimateBrightnessForColor(p.accent) == Brightness.dark ? Colors.white : Colors.black;
+  final darkInk = effectiveBrightness == Brightness.dark ? p.bg : p.fg;
+  const lightInk = Colors.white;
   final scheme = ColorScheme(
     brightness: effectiveBrightness,
     primary: p.accent,
-    onPrimary: onAccent,
+    onPrimary: pickAccessibleForeground(p.accent, darkInk, lightInk),
     secondary: p.purple,
-    onSecondary: Colors.white,
+    onSecondary: pickAccessibleForeground(p.purple, darkInk, lightInk),
     error: p.red,
-    onError: Colors.white,
+    onError: pickAccessibleForeground(p.red, darkInk, lightInk),
     surface: p.chrome,
     onSurface: p.fg,
   );

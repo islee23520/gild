@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 import 'app_controller.dart';
 import 'back_nav.dart';
 import 'inbox_model.dart';
@@ -45,6 +46,8 @@ class _HerdrHomeScreenState extends State<HerdrHomeScreen> with WidgetsBindingOb
   bool _padSidebarOpen = true;
   bool _padInspectorOpen = false;
   bool _padWideInspectorDismissed = true;
+  bool _padSidebarWidthTouched = false;
+  final ValueNotifier<double> _padSidebarWidth = ValueNotifier<double>(kPadSidebarDefaultWidth);
   bool? _lastPhoneFormFactor;
   ViewportSpec? _lastViewportSpec;
   int _metricsRev = 0;
@@ -56,11 +59,38 @@ class _HerdrHomeScreenState extends State<HerdrHomeScreen> with WidgetsBindingOb
     widget.controller.onRemoteNavigate = _onRemoteNavigate;
     widget.controller.setActiveNavTab(_navTabName(_mobileTab));
     WidgetsBinding.instance.addObserver(this);
+    _loadPadSidebarWidth();
+  }
+
+  Future<void> _loadPadSidebarWidth() async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      final saved = prefs.getDouble(kPadSidebarWidthPrefsKey);
+      if (!mounted || _padSidebarWidthTouched || saved == null || !saved.isFinite) return;
+      _padSidebarWidth.value = clampPreferredPadSidebarWidth(saved);
+    } catch (_) {}
+  }
+
+  Future<void> _persistPadSidebarWidth(double width) async {
+    _padSidebarWidthTouched = true;
+    final clamped = clampPreferredPadSidebarWidth(width);
+    _padSidebarWidth.value = clamped;
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.setDouble(kPadSidebarWidthPrefsKey, clamped);
+    } catch (_) {}
+  }
+
+  void _autoHidePadSidebar() {
+    _padSidebarWidthTouched = true;
+    if (!mounted || !_padSidebarOpen) return;
+    setState(() => _padSidebarOpen = false);
   }
 
   @override
   void dispose() {
     if (widget.controller.onRemoteNavigate == _onRemoteNavigate) widget.controller.onRemoteNavigate = null;
+    _padSidebarWidth.dispose();
     _voiceCall.dispose();
     WidgetsBinding.instance.removeObserver(this);
     super.dispose();
@@ -495,13 +525,63 @@ class _HerdrHomeScreenState extends State<HerdrHomeScreen> with WidgetsBindingOb
               body: SafeArea(
                 top: vp.hideAppBar,
                 child: isPad
-                    ? Row(children: [
-                        if (_padSidebarOpen)
-                          ValueListenableBuilder<int>(valueListenable: ch.chrome, builder: (_, _, _) => SessionsDrawer(controller: c, isPermanent: true)),
-                        Expanded(child: _buildPadThreadCanvas(c, isWideDesktop)),
-                        if (showPadInspector)
-                          ValueListenableBuilder<int>(valueListenable: ch.inspector, builder: (_, _, _) => SizedBox(width: isWideDesktop ? 336 : 300, child: RightInspectorDrawer(controller: c, isPermanent: true))),
-                      ])
+                    ? LayoutBuilder(
+                        builder: (context, constraints) {
+                          final bodyWidth = constraints.maxWidth.isFinite ? constraints.maxWidth : vp.width;
+                          final rightInspectorWidth = showPadInspector ? (isWideDesktop ? 336.0 : 300.0) : 0.0;
+                          return Stack(
+                            children: [
+                              Row(children: [
+                                if (_padSidebarOpen)
+                                  ValueListenableBuilder<int>(
+                                    valueListenable: ch.chrome,
+                                    builder: (_, _, _) => SessionsDrawer(
+                                      controller: c,
+                                      isPermanent: true,
+                                      widthNotifier: _padSidebarWidth,
+                                      screenWidth: bodyWidth,
+                                      rightInspectorWidth: rightInspectorWidth,
+                                    ),
+                                  ),
+                                Expanded(child: _buildPadThreadCanvas(c, isWideDesktop)),
+                                if (showPadInspector)
+                                  ValueListenableBuilder<int>(
+                                    valueListenable: ch.inspector,
+                                    builder: (_, _, _) => SizedBox(
+                                      width: rightInspectorWidth,
+                                      child: RightInspectorDrawer(controller: c, isPermanent: true),
+                                    ),
+                                  ),
+                              ]),
+                              if (_padSidebarOpen)
+                                ValueListenableBuilder<double>(
+                                  valueListenable: _padSidebarWidth,
+                                  child: PadSidebarResizeHandle(
+                                    widthNotifier: _padSidebarWidth,
+                                    screenWidth: bodyWidth,
+                                    rightInspectorWidth: rightInspectorWidth,
+                                    onWidthCommitted: _persistPadSidebarWidth,
+                                    onAutoHide: _autoHidePadSidebar,
+                                  ),
+                                  builder: (context, preferred, handle) {
+                                    final effectiveWidth = computeEffectivePadSidebarWidth(
+                                      preferredWidth: preferred,
+                                      screenWidth: bodyWidth,
+                                      rightInspectorWidth: rightInspectorWidth,
+                                    );
+                                    return Positioned(
+                                      left: effectiveWidth - (kPadSidebarResizeHandleWidth / 2),
+                                      top: 0,
+                                      bottom: 0,
+                                      width: kPadSidebarResizeHandleWidth,
+                                      child: handle!,
+                                    );
+                                  },
+                                ),
+                            ],
+                          );
+                        },
+                      )
                     : IosEdgeBackWrapper(
                         enabled: canInAppBack,
                         onBack: () => _runBack(false),

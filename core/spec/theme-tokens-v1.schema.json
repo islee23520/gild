@@ -1,0 +1,179 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://gonow.local/spec/theme-tokens-v1.schema.json",
+  "title": "ThemeTokens v1",
+  "description": "Normalized WCAG AA 4.5:1 theme token payload synced from desktop theme watchers to thin clients.",
+  "$ref": "#/$defs/themeTokens",
+  "$defs": {
+    "hexColor": {
+      "type": "string",
+      "pattern": "^#[0-9a-fA-F]{6}$",
+      "description": "Opaque 6-digit sRGB hexadecimal color."
+    },
+    "themeTokens": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "schemaVersion",
+        "name",
+        "generation",
+        "mode",
+        "bg",
+        "chrome",
+        "raised",
+        "fg",
+        "muted",
+        "dim",
+        "border",
+        "accent",
+        "accentFg",
+        "secondary",
+        "secondaryFg",
+        "error",
+        "errorFg",
+        "green",
+        "yellow",
+        "ansi",
+        "fontBaseSize",
+        "radius"
+      ],
+      "properties": {
+        "schemaVersion": {
+          "type": "integer",
+          "const": 1
+        },
+        "name": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64
+        },
+        "generation": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "Monotonic theme generation counter for atomic reload deduplication."
+        },
+        "mode": {
+          "type": "string",
+          "enum": ["dark", "light"]
+        },
+        "bg": {
+          "$ref": "#/$defs/hexColor",
+          "description": "Primary canvas background."
+        },
+        "chrome": {
+          "$ref": "#/$defs/hexColor",
+          "description": "Sidebar, header bar, and shell chrome surface."
+        },
+        "raised": {
+          "$ref": "#/$defs/hexColor",
+          "description": "Elevated card, popover, and input surface."
+        },
+        "fg": {
+          "$ref": "#/$defs/hexColor",
+          "description": "Primary foreground text; contrast >= 4.5:1 against bg, chrome, and raised."
+        },
+        "muted": {
+          "$ref": "#/$defs/hexColor",
+          "description": "Secondary foreground text; contrast >= 4.5:1 against bg, chrome, and raised."
+        },
+        "dim": {
+          "$ref": "#/$defs/hexColor",
+          "description": "Tertiary foreground text; contrast >= 4.5:1 against bg, chrome, and raised."
+        },
+        "border": {
+          "$ref": "#/$defs/hexColor",
+          "description": "Hairline divider and control border color."
+        },
+        "accent": {
+          "$ref": "#/$defs/hexColor",
+          "description": "Primary accent surface or highlight."
+        },
+        "accentFg": {
+          "$ref": "#/$defs/hexColor",
+          "description": "Text on accent surface; contrast >= 4.5:1 against accent."
+        },
+        "secondary": {
+          "$ref": "#/$defs/hexColor",
+          "description": "Secondary accent surface or highlight."
+        },
+        "secondaryFg": {
+          "$ref": "#/$defs/hexColor",
+          "description": "Text on secondary surface; contrast >= 4.5:1 against secondary."
+        },
+        "error": {
+          "$ref": "#/$defs/hexColor",
+          "description": "Error, blocked, or destructive surface."
+        },
+        "errorFg": {
+          "$ref": "#/$defs/hexColor",
+          "description": "Text on error surface; contrast >= 4.5:1 against error."
+        },
+        "green": {
+          "$ref": "#/$defs/hexColor",
+          "description": "Success or completed state color; contrast >= 4.5:1 against bg."
+        },
+        "yellow": {
+          "$ref": "#/$defs/hexColor",
+          "description": "Working or warning state color; contrast >= 4.5:1 against bg."
+        },
+        "ansi": {
+          "type": "array",
+          "minItems": 16,
+          "maxItems": 16,
+          "items": {
+            "$ref": "#/$defs/hexColor"
+          },
+          "description": "Ordered 16-entry ANSI terminal palette (indices 0 through 15)."
+        },
+        "fontBaseSize": {
+          "type": "number",
+          "minimum": 8,
+          "maximum": 32,
+          "description": "Base desktop font size in px (default 12)."
+        },
+        "radius": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 32,
+          "description": "Base corner radius in px (default 0 for sharp window frames)."
+        },
+        "source": {
+          "type": "string",
+          "enum": ["omarchy", "static", "custom"],
+          "description": "Optional origin indicator for theme tokens."
+        }
+      }
+    },
+    "themeChangedSseEnvelope": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["type", "id", "ts", "hostCoreId", "tokens"],
+      "properties": {
+        "type": {
+          "type": "string",
+          "const": "theme.changed"
+        },
+        "id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "description": "SSE event id usable in Last-Event-ID resume."
+        },
+        "ts": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "Unix epoch timestamp in milliseconds."
+        },
+        "hostCoreId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "description": "Stable hc core.id of the emitting host."
+        },
+        "tokens": {
+          "$ref": "#/$defs/themeTokens"
+        }
+      }
+    }
+  }
+}

@@ -7,7 +7,7 @@ import { createHostTrustStore, createLocalSecretManager, createTicketStore } fro
 import { cleanNativeSessionTitle, mergeDesktopSnapshots } from './desktop-sync.mjs';
 import { createGithubAuth } from './github-auth.mjs';
 import { detectPendingPrompt } from './prompt-detect.mjs';
-import { handleSiteRequest, resolveApkInfo } from './site-routes.mjs';
+import { APP_VERSION, handleSiteRequest, resolveApkInfo } from './site-routes.mjs';
 import { handleSseEvents } from './sse-events.mjs';
 import { maybeRouteViaTenantHub } from './tenant-proxy.mjs';
 import { foldTerminalsAndWorkspaces } from './terminal-rules.mjs';
@@ -115,7 +115,7 @@ export const createRouter = ({ bridge, dataDir, authToken = '', githubAuth = nul
       const apk = await resolveApkInfo(dataDir);
       const isAdmin = Boolean(user && (ghAuth.isAdmin ? await ghAuth.isAdmin(user.login) : user.isLocalOwner));
       return sendJson(res, 200, {
-        ok: true, version: '0.3.0',
+        ok: true, version: APP_VERSION,
         authRequired: Boolean(authToken) || ghEnabled,
         authorized: Boolean(user),
         isAdmin,
@@ -126,9 +126,9 @@ export const createRouter = ({ bridge, dataDir, authToken = '', githubAuth = nul
         e2eeSupported: true,
         apkAvailable: apk.available,
         apkVersion: apk.version,
-        iosTestflightUrl: String(process.env.HERDR_IOS_TESTFLIGHT_URL || 'https://testflight.apple.com/join/2sNkyq9s').trim(),
-        iosVersion: String(process.env.HERDR_IOS_VERSION || 'v0.2.32 (Build 44)').trim(),
-        desktopVersion: process.env.HERDR_DESKTOP_VERSION || '0.1.24',
+        iosTestflightUrl: String(process.env.HERDR_IOS_TESTFLIGHT_URL || '').trim(),
+        iosVersion: String(process.env.HERDR_IOS_VERSION || `v${APP_VERSION}`).trim(),
+        desktopVersion: process.env.HERDR_DESKTOP_VERSION || APP_VERSION,
         accountLogin: user?.login && user.login !== '__local__' ? user.login : '',
       });
     }
