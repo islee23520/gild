@@ -58,7 +58,8 @@ test('security-tickets: short-lived tickets, host trust & dori-host verification
     const trust = createHostTrustStore(dir, { requireDoriHost: true });
     const noHc = await trust.verifyHostHandshake({ login: 'alice', hostId: 'h1', hcVerified: false, hostFingerprint: 'fp1', isLocalOwner: true });
     assert.equal(noHc.ok, false);
-    assert.equal(noHc.code, 'dori_host_required');
+    assert.equal(noHc.code, 'hc_required');
+    assert.equal(noHc.compatCode, 'dori_host_required');
 
     const unapproved = await trust.verifyHostHandshake({ login: 'bob', hostId: 'h2', hcVerified: true, hcVersion: 'hc 1.0', hostFingerprint: 'fp2', isLocalOwner: false });
     assert.equal(unapproved.ok, false);

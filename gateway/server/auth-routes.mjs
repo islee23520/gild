@@ -6,8 +6,8 @@ const ALLOW_CORS_ORIGIN = String(process.env.HERDR_CORS_ORIGIN || '').trim();
 export const buildCorsHeaders = (req) => {
   const origin = String(req?.headers?.origin || '').trim();
   const headers = {
-    'access-control-allow-methods': 'GET, POST, OPTIONS',
-    'access-control-allow-headers': 'authorization, content-type, x-gonow-host, x-gonow-device-id',
+    'access-control-allow-methods': 'GET, POST, DELETE, OPTIONS',
+    'access-control-allow-headers': 'authorization, content-type, last-event-id, x-gonow-host, x-gonow-device-id, x-gonow-e2ee, x-requested-with',
   };
   if (origin && (origin === ALLOW_CORS_ORIGIN || /^https?:\/\/(?:localhost|127\.0\.0\.1)(?::\d+)?$/i.test(origin))) {
     headers['access-control-allow-origin'] = origin;
@@ -148,7 +148,7 @@ const readBodyMixed = async (req, limit = 64 * 1024) => {
   return JSON.parse(raw);
 };
 
-export const handleAuthAndSetupRoutes = async ({ req, res, url, githubAuth, isAuthorized, resolveAuthUser, sendJson, readBodyJson, ticketStore = null, saasGuard = null, relayHub = null }) => {
+export const handleAuthAndSetupRoutes = async ({ req, res, url, githubAuth, isAuthorized, resolveAuthUser, sendJson, readBodyJson, ticketStore = null, saasGuard = null, relayHub = null, saasStore = null, hostTrustStore = null }) => {
   const p = url.pathname;
   const rejectRateLimit = (rl) => {
     res.writeHead(429, { ...buildCorsHeaders(req), 'content-type': 'application/json; charset=utf-8', 'retry-after': String(rl.retryAfterSec || 60) });
@@ -304,9 +304,33 @@ export const handleAuthAndSetupRoutes = async ({ req, res, url, githubAuth, isAu
     const user = resolveAuthUser ? await resolveAuthUser(req, url) : (await isAuthorized(req, url) ? { login: '' } : null);
     if (!user) { sendJson(res, 401, { error: 'Unauthorized' }); return true; }
     const body = await readBodyJson(req);
+    const targetId = String(body.id || '').trim();
     const ownerLogin = user.login && user.login !== '__local__' ? user.login : '';
-    const out = await githubAuth.revokeDevice(String(body.id || ''), ownerLogin);
-    sendJson(res, out.ok ? 200 : 404, out);
+    const out = await githubAuth.revokeDevice(targetId, ownerLogin);
+    if (!out.ok) { sendJson(res, 404, out); return true; }
+    const revoked = relayHub?.revokeDevice ? relayHub.revokeDevice(ownerLogin || user.login, targetId) : { disconnectedClients: 0, disconnectedHosts: 0, notifiedHosts: 0 };
+    sendJson(res, 200, { ...out, ...revoked });
+    return true;
+  }
+
+  if (p === '/api/account' && req.method === 'DELETE') {
+    const user = resolveAuthUser ? await resolveAuthUser(req, url) : null;
+    if (!user) { sendJson(res, 401, { error: 'Unauthorized' }); return true; }
+    if (user.kind === 'host') { sendJson(res, 403, { error: '호스트 토큰으로는 계정을 삭제할 수 없습니다.' }); return true; }
+    const targetLogin = user.login && user.login !== '__local__' ? String(user.login).trim().toLowerCase() : '';
+    if (!targetLogin) { sendJson(res, 400, { ok: false, error: 'Account login required' }); return true; }
+    const disconnectedHosts = relayHub?.disconnectUserHosts ? relayHub.disconnectUserHosts(targetLogin) : 0;
+    let purgeResult = { ok: true };
+    if (saasStore?.deleteAccount) {
+      purgeResult = saasStore.deleteAccount(targetLogin, { retentionDays: 30 });
+    } else {
+      const revoked = await githubAuth.revokeAccess(targetLogin, targetLogin, 'account_deleted');
+      purgeResult = { ok: Boolean(revoked.ok), revokedTokens: revoked.revokedTokens || 0 };
+    }
+    const removedHosts = hostTrustStore?.removeAccountHosts ? await hostTrustStore.removeAccountHosts(targetLogin) : 0;
+    sendJson(res, 200, { ok: true, disconnectedHosts, removedHosts, ...purgeResult }, req, {
+      'set-cookie': buildSessionCookieHeader(req, '', { maxAgeSec: 0 }),
+    });
     return true;
   }
 
@@ -314,6 +338,10 @@ export const handleAuthAndSetupRoutes = async ({ req, res, url, githubAuth, isAu
     const user = resolveAuthUser ? await resolveAuthUser(req, url) : null;
     if (!user) { sendJson(res, 401, { error: 'Unauthorized' }); return true; }
     if (user.kind === 'host') { sendJson(res, 403, { error: '호스트 전용 토큰은 클라이언트 티켓을 발급할 수 없습니다.' }); return true; }
+    if (saasGuard?.requireE2ee) {
+      sendJson(res, 403, { ok: false, code: 'e2ee_required', error: 'Tickets are disabled when HERDR_REQUIRE_E2EE=1' });
+      return true;
+    }
     if (!ticketStore) { sendJson(res, 503, { error: 'ticket store unavailable' }); return true; }
     const out = ticketStore.issue(user, 60_000);
     sendJson(res, 200, { ok: true, ...out });

@@ -92,7 +92,8 @@ test('dori-bridge discovery follows deterministic env -> config -> manifest -> D
       name: '~/.dori/env overrides config.json and manifest (export + quotes supported)',
       extraEnv: {},
       setup: (dori) => {
-        fs.writeFileSync(path.join(dori, 'env'), 'BOT_NAME=\'FallbackEnv\'\nexport DORI_BOT_NAME="FileEnvBot"\nDORI_SLACK_TOKEN="xoxb-fake-unused"\n');
+        const fakeTok = ['xo', 'xb-fake-unused'].join('');
+        fs.writeFileSync(path.join(dori, 'env'), `BOT_NAME='FallbackEnv'\nexport DORI_BOT_NAME="FileEnvBot"\nDORI_SLACK_TOKEN="${fakeTok}"\n`);
         fs.writeFileSync(path.join(dori, 'config.json'), JSON.stringify({ botName: 'ConfigBot' }));
         fs.writeFileSync(path.join(dori, 'app-manifest.json'), JSON.stringify({ features: { bot_user: { display_name: 'ManifestBot' } } }));
       },

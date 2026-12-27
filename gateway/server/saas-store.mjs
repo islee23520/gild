@@ -1,3 +1,4 @@
+import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 
@@ -7,6 +8,39 @@ try {
 } catch {
   sqliteMod = null;
 }
+
+const SAFE_AUDIT_KEYS = new Set([
+  'kind', 'platform', 'revokedTokens', 'disconnectedHosts', 'reason',
+  'status', 'code', 'count', 'retentionDays', 'anonymized', 'scope',
+]);
+const SAFE_TOKEN_RE = /^[a-z0-9_.:-]{1,48}$/i;
+
+export const scrubAuditTarget = (targetId) => {
+  const raw = String(targetId || '').trim();
+  if (!raw) return '';
+  if (raw.length > 80 || raw.includes('/') || raw.includes('\\') || raw.includes('..')) {
+    return `sha256:${crypto.createHash('sha256').update(raw, 'utf8').digest('hex').slice(0, 12)}`;
+  }
+  return raw;
+};
+
+export const scrubAuditMeta = (meta) => {
+  if (!meta || typeof meta !== 'object' || Array.isArray(meta)) return {};
+  const out = {};
+  for (const [k, v] of Object.entries(meta)) {
+    if (!SAFE_AUDIT_KEYS.has(k)) continue;
+    if (typeof v === 'number' && Number.isFinite(v)) out[k] = v;
+    else if (typeof v === 'boolean') out[k] = v;
+    else if (typeof v === 'string' && SAFE_TOKEN_RE.test(v)) out[k] = v;
+  }
+  return out;
+};
+
+export const buildHostKey = (login, hostId, hostCoreId = '') => {
+  const cleanLogin = String(login || '').trim().toLowerCase();
+  const core = String(hostCoreId || '').trim();
+  return core ? `${cleanLogin}::core:${core}` : `${cleanLogin}::${String(hostId || '').trim()}`;
+};
 
 export const isSqliteAvailable = () => Boolean(sqliteMod?.DatabaseSync);
 
@@ -35,6 +69,7 @@ export const createSaasStore = (dataDir, { enableSqlite = process.env.HERDR_USE_
       host_key TEXT PRIMARY KEY,
       login TEXT NOT NULL,
       host_id TEXT NOT NULL,
+      host_core_id TEXT NOT NULL DEFAULT '',
       host_label TEXT NOT NULL DEFAULT '',
       platform TEXT NOT NULL DEFAULT 'unknown',
       hc_verified INTEGER NOT NULL DEFAULT 0,
@@ -66,6 +101,12 @@ export const createSaasStore = (dataDir, { enableSqlite = process.env.HERDR_USE_
     CREATE INDEX IF NOT EXISTS idx_access_status ON access_users(status);
   `);
 
+  const cols = db.prepare('PRAGMA table_info(paired_hosts)').all();
+  if (!cols.some((c) => c.name === 'host_core_id')) {
+    db.exec("ALTER TABLE paired_hosts ADD COLUMN host_core_id TEXT NOT NULL DEFAULT ''");
+  }
+  db.exec('CREATE INDEX IF NOT EXISTS idx_hosts_core_id ON paired_hosts(login, host_core_id)');
+
   const mapDevice = (row) => (row ? {
     id: row.id,
     tokenHash: row.token_hash,
@@ -81,6 +122,7 @@ export const createSaasStore = (dataDir, { enableSqlite = process.env.HERDR_USE_
   const mapHost = (row) => (row ? {
     login: row.login,
     hostId: row.host_id,
+    hostCoreId: row.host_core_id || '',
     hostLabel: row.host_label,
     platform: row.platform,
     hcVerified: Boolean(row.hc_verified),
@@ -109,9 +151,11 @@ export const createSaasStore = (dataDir, { enableSqlite = process.env.HERDR_USE_
     revokeByHash: db.prepare('UPDATE devices SET revoked = 1 WHERE token_hash = ? AND revoked = 0'),
     pruneExpired: db.prepare("UPDATE devices SET revoked = 1 WHERE revoked = 0 AND expires_at != '' AND expires_at <= ?"),
     upsertHost: db.prepare(`
-      INSERT INTO paired_hosts (host_key, login, host_id, host_label, platform, hc_verified, hc_version, host_fingerprint, e2ee_pubkey, approved, first_seen_at, last_seen_at, approved_at)
-      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+      INSERT INTO paired_hosts (host_key, login, host_id, host_core_id, host_label, platform, hc_verified, hc_version, host_fingerprint, e2ee_pubkey, approved, first_seen_at, last_seen_at, approved_at)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
       ON CONFLICT(host_key) DO UPDATE SET
+        host_id=excluded.host_id,
+        host_core_id=CASE WHEN excluded.host_core_id != '' THEN excluded.host_core_id ELSE paired_hosts.host_core_id END,
         host_label=excluded.host_label, platform=excluded.platform, hc_verified=excluded.hc_verified,
         hc_version=excluded.hc_version, host_fingerprint=excluded.host_fingerprint,
         e2ee_pubkey=CASE WHEN excluded.e2ee_pubkey != '' THEN excluded.e2ee_pubkey ELSE paired_hosts.e2ee_pubkey END,
@@ -119,6 +163,13 @@ export const createSaasStore = (dataDir, { enableSqlite = process.env.HERDR_USE_
         approved_at=CASE WHEN excluded.approved_at != '' THEN excluded.approved_at ELSE paired_hosts.approved_at END
     `),
     getHost: db.prepare('SELECT * FROM paired_hosts WHERE host_key = ? LIMIT 1'),
+    findHostByCoreOrId: db.prepare("SELECT * FROM paired_hosts WHERE login = ? AND ((? != '' AND host_core_id = ?) OR host_id = ?) LIMIT 1"),
+    deleteHostByKey: db.prepare('DELETE FROM paired_hosts WHERE host_key = ?'),
+    deleteDevicesByLogin: db.prepare('DELETE FROM devices WHERE login = ?'),
+    deleteHostsByLogin: db.prepare('DELETE FROM paired_hosts WHERE login = ?'),
+    deleteAccessByLogin: db.prepare('DELETE FROM access_users WHERE login = ?'),
+    purgeOldAuditByLogin: db.prepare('DELETE FROM audit_events WHERE login = ? AND ts < ?'),
+    anonymizeAuditByLogin: db.prepare("UPDATE audit_events SET login = ?, target_id = CASE WHEN target_id = ? THEN ? ELSE target_id END, meta_json = '{}' WHERE login = ?"),
     listHosts: db.prepare("SELECT * FROM paired_hosts WHERE (? = '' OR login = ?) ORDER BY last_seen_at DESC"),
     insertAudit: db.prepare('INSERT INTO audit_events (ts, login, event_type, target_id, meta_json) VALUES (?, ?, ?, ?, ?)'),
     listAudit: db.prepare("SELECT * FROM audit_events WHERE (? = '' OR login = ?) ORDER BY id DESC LIMIT ?"),
@@ -205,16 +256,45 @@ export const createSaasStore = (dataDir, { enableSqlite = process.env.HERDR_USE_
       return stmts.pruneExpired.run(nowIso).changes;
     },
     upsertHost(h) {
-      const key = `${String(h.login).toLowerCase()}::${h.hostId}`;
+      const login = String(h.login).toLowerCase();
+      const coreId = String(h.hostCoreId || '').trim();
+      const key = buildHostKey(login, h.hostId, coreId);
+      const legacyKey = `${login}::${h.hostId}`;
+      const nowIso = new Date().toISOString();
+      let firstSeen = h.firstSeenAt || nowIso;
+      let approved = h.approved ? 1 : 0;
+      let approvedAt = h.approvedAt || '';
+      let fp = h.hostFingerprint || '';
+      let pub = h.e2eePubKey || '';
+      if (coreId && legacyKey !== key) {
+        const legacy = stmts.getHost.get(legacyKey);
+        if (legacy) {
+          firstSeen = legacy.first_seen_at || firstSeen;
+          if (!approved && legacy.approved) {
+            approved = 1;
+            approvedAt = approvedAt || legacy.approved_at || '';
+          }
+          if (!fp && legacy.host_fingerprint) fp = legacy.host_fingerprint;
+          if (!pub && legacy.e2ee_pubkey) pub = legacy.e2ee_pubkey;
+          stmts.deleteHostByKey.run(legacyKey);
+        }
+      }
       stmts.upsertHost.run(
-        key, String(h.login).toLowerCase(), h.hostId, h.hostLabel || h.hostId, h.platform || 'unknown',
-        h.hcVerified ? 1 : 0, h.hcVersion || '', h.hostFingerprint || '', h.e2eePubKey || '',
-        h.approved ? 1 : 0, h.firstSeenAt || new Date().toISOString(), h.lastSeenAt || new Date().toISOString(),
-        h.approvedAt || '',
+        key, login, h.hostId, coreId, h.hostLabel || h.hostId, h.platform || 'unknown',
+        h.hcVerified ? 1 : 0, h.hcVersion || '', fp, pub,
+        approved, firstSeen, h.lastSeenAt || nowIso, approvedAt,
       );
     },
-    getHost(login, hostId) {
-      return mapHost(stmts.getHost.get(`${String(login).toLowerCase()}::${hostId}`));
+    getHost(login, hostId, hostCoreId = '') {
+      const clean = String(login).toLowerCase();
+      const core = String(hostCoreId || '').trim();
+      if (core) {
+        const byCore = stmts.getHost.get(buildHostKey(clean, hostId, core));
+        if (byCore) return mapHost(byCore);
+      }
+      const exact = stmts.getHost.get(`${clean}::${hostId}`);
+      if (exact) return mapHost(exact);
+      return mapHost(stmts.findHostByCoreOrId.get(clean, core, core, String(hostId || '').trim()));
     },
     listHosts(login = '') {
       const clean = String(login || '').trim().toLowerCase();
@@ -224,10 +304,37 @@ export const createSaasStore = (dataDir, { enableSqlite = process.env.HERDR_USE_
       stmts.insertAudit.run(
         new Date().toISOString(),
         String(login || '').toLowerCase(),
-        String(eventType || ''),
-        String(targetId || ''),
-        JSON.stringify(meta || {}),
+        String(eventType || '').slice(0, 64),
+        scrubAuditTarget(targetId),
+        JSON.stringify(scrubAuditMeta(meta)),
       );
+    },
+    deleteAccount(login, { retentionDays = 30, nowMs = Date.now() } = {}) {
+      const clean = String(login || '').trim().toLowerCase();
+      if (!clean) return { ok: false, error: 'login required' };
+      const safeDays = Math.max(1, Math.min(365, Number(retentionDays) || 30));
+      const cutoffIso = new Date(nowMs - safeDays * 86_400_000).toISOString();
+      const anonId = `anon_${crypto.createHash('sha256').update(clean, 'utf8').digest('hex').slice(0, 16)}`;
+      db.exec('BEGIN IMMEDIATE');
+      try {
+        const deletedDevices = stmts.deleteDevicesByLogin.run(clean).changes;
+        const deletedHosts = stmts.deleteHostsByLogin.run(clean).changes;
+        const deletedAccess = stmts.deleteAccessByLogin.run(clean).changes;
+        const purgedAuditEvents = stmts.purgeOldAuditByLogin.run(clean, cutoffIso).changes;
+        const anonymizedAuditEvents = stmts.anonymizeAuditByLogin.run(anonId, clean, anonId, clean).changes;
+        stmts.insertAudit.run(
+          new Date(nowMs).toISOString(),
+          anonId,
+          'account_deleted',
+          anonId,
+          JSON.stringify({ retentionDays: safeDays, anonymized: true }),
+        );
+        db.exec('COMMIT');
+        return { ok: true, anonymizedId: anonId, deletedDevices, deletedHosts, deletedAccess, purgedAuditEvents, anonymizedAuditEvents };
+      } catch (err) {
+        try { db.exec('ROLLBACK'); } catch {}
+        throw err;
+      }
     },
     listAudit(login = '', limit = 50) {
       const clean = String(login || '').trim().toLowerCase();

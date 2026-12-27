@@ -28,7 +28,7 @@ export const startServer = ({ host = HOST, port = PORT, bridge = createHcBridge(
   const hub = relayHub || createRelayHub({ hostTrustStore, saasGuard: guard });
   const router = createRouter({ bridge, dataDir, authToken, githubAuth: ghAuth, relayHub: hub, deviceControl, ticketStore, hostTrustStore, saasGuard: guard, saasStore: store, basePath });
   const server = http.createServer(router);
-  attachPtyUpgrade(server, { dataDir, authToken, githubAuth: ghAuth, relayHub: hub, ticketStore, basePath });
+  attachPtyUpgrade(server, { dataDir, authToken, githubAuth: ghAuth, relayHub: hub, ticketStore, saasGuard: guard, basePath });
   server.on('close', () => { if (!saasStore && store) store.close(); });
   return new Promise((resolve) => {
     server.listen(port, host, () => resolve(server));

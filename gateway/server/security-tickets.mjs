@@ -68,17 +68,23 @@ export const createLocalSecretManager = (dataDir) => {
   return { ensure, verifyLoopbackRequest, filePath };
 };
 
-export const createHostTrustStore = (dataDir, { requireDoriHost = process.env.HERDR_REQUIRE_DORI_HOST !== '0', saasStore = null } = {}) => {
+export const createHostTrustStore = (dataDir, { requireDoriHost = process.env.HERDR_REQUIRE_DORI_HOST !== '0', requireHcHost = null, saasStore = null } = {}) => {
+  const enforceHc = requireHcHost !== null ? Boolean(requireHcHost) : Boolean(requireDoriHost);
   const filePath = path.join(dataDir, 'paired-hosts.json');
   const pairingCodes = new Map(); // code -> { login, expiresAt }
   let loaded = false;
   let hosts = {};
 
+  const hostKeyFor = (login, hostId, hostCoreId = '') => {
+    const core = String(hostCoreId || '').trim();
+    return core ? `${login}::core:${core}` : `${login}::${hostId}`;
+  };
+
   const load = async () => {
     if (loaded) return;
     if (saasStore) {
       for (const h of saasStore.listHosts('')) {
-        hosts[`${h.login}::${h.hostId}`] = h;
+        hosts[hostKeyFor(h.login, h.hostId, h.hostCoreId)] = h;
       }
       loaded = true;
       return;
@@ -114,19 +120,32 @@ export const createHostTrustStore = (dataDir, { requireDoriHost = process.env.HE
   };
 
   const verifyHostHandshake = async ({
-    login, hostId, hostLabel = '', platform = '', hcVerified = false, hcVersion = '',
+    login, hostId, hostCoreId = '', hostLabel = '', platform = '', hcVerified = false, hcVersion = '',
     hostFingerprint = '', e2eePubKey = '', pairingCode = '', isLocalOwner = false,
   }) => {
     await load();
     const cleanLogin = String(login || '').trim().toLowerCase();
     const cleanId = String(hostId || '').trim();
+    const cleanCoreId = String(hostCoreId || '').trim();
     const fp = String(hostFingerprint || '').trim();
     if (!cleanLogin || !cleanId) return { ok: false, code: 'invalid_host', error: 'hostId 및 login이 필요합니다.' };
-    if (requireDoriHost && !hcVerified) {
-      return { ok: false, code: 'dori_host_required', error: '도리 호스트(hc / doriface-host)가 설치·실행된 장비만 연결할 수 있습니다.' };
+    if (enforceHc && !hcVerified) {
+      return {
+        ok: false,
+        code: 'hc_required',
+        compatCode: 'dori_host_required',
+        error: 'herdr-core (hc)가 설치·실행된 장비만 연결할 수 있습니다.',
+      };
     }
-    const key = `${cleanLogin}::${cleanId}`;
-    const existing = hosts[key];
+    const key = hostKeyFor(cleanLogin, cleanId, cleanCoreId);
+    const legacyKey = `${cleanLogin}::${cleanId}`;
+    let existing = hosts[key];
+    if (!existing && cleanCoreId && hosts[legacyKey]) {
+      existing = hosts[legacyKey];
+      delete hosts[legacyKey];
+      existing.hostCoreId = cleanCoreId;
+      hosts[key] = existing;
+    }
     const nowIso = new Date().toISOString();
     if (existing) {
       if (existing.hostFingerprint && fp && existing.hostFingerprint !== fp) {
@@ -142,6 +161,8 @@ export const createHostTrustStore = (dataDir, { requireDoriHost = process.env.HE
           return { ok: false, code: 'pairing_required', error: '미승인 호스트입니다. 모바일 앱에서 페어링 승인 또는 페어링 코드를 입력해 주세요.' };
         }
       }
+      existing.hostId = cleanId;
+      if (cleanCoreId) existing.hostCoreId = cleanCoreId;
       existing.hostLabel = String(hostLabel || existing.hostLabel || cleanId).slice(0, 64);
       existing.hcVersion = String(hcVersion || existing.hcVersion || '').slice(0, 64);
       if (e2eePubKey) existing.e2eePubKey = String(e2eePubKey).trim();
@@ -158,6 +179,7 @@ export const createHostTrustStore = (dataDir, { requireDoriHost = process.env.HE
     hosts[key] = {
       login: cleanLogin,
       hostId: cleanId,
+      hostCoreId: cleanCoreId,
       hostLabel: String(hostLabel || cleanId).slice(0, 64),
       platform: String(platform || 'unknown').slice(0, 32),
       hcVerified: Boolean(hcVerified),
@@ -176,15 +198,35 @@ export const createHostTrustStore = (dataDir, { requireDoriHost = process.env.HE
     return { ok: true, approved: true, host: hosts[key] };
   };
 
-  const approveHost = async (login, hostId) => {
+  const approveHost = async (login, hostIdOrCoreId) => {
     await load();
-    const key = `${String(login || '').trim().toLowerCase()}::${String(hostId || '').trim()}`;
-    const hit = hosts[key];
+    const cleanLogin = String(login || '').trim().toLowerCase();
+    const target = String(hostIdOrCoreId || '').trim();
+    const hit = hosts[`${cleanLogin}::core:${target}`]
+      || hosts[`${cleanLogin}::${target}`]
+      || Object.values(hosts).find((h) => h.login === cleanLogin && (h.hostCoreId === target || h.hostId === target));
     if (!hit) return { ok: false, error: 'host not found' };
     hit.approved = true;
     hit.approvedAt = new Date().toISOString();
-    await save();
+    await save(hit);
     return { ok: true, host: hit };
+  };
+
+  const removeAccountHosts = async (login) => {
+    await load();
+    const cleanLogin = String(login || '').trim().toLowerCase();
+    let removed = 0;
+    for (const [k, h] of Object.entries(hosts)) {
+      if (h.login === cleanLogin) {
+        delete hosts[k];
+        removed += 1;
+      }
+    }
+    for (const [code, rec] of pairingCodes.entries()) {
+      if (rec.login === cleanLogin) pairingCodes.delete(code);
+    }
+    if (!saasStore && removed > 0) await save();
+    return removed;
   };
 
   const listTrustedHosts = async (login) => {
@@ -193,5 +235,8 @@ export const createHostTrustStore = (dataDir, { requireDoriHost = process.env.HE
     return Object.values(hosts).filter((h) => !want || h.login === want);
   };
 
-  return { issuePairingCode, verifyHostHandshake, approveHost, listTrustedHosts, requireDoriHost };
+  return {
+    issuePairingCode, verifyHostHandshake, approveHost, listTrustedHosts,
+    removeAccountHosts, requireDoriHost: enforceHc, requireHcHost: enforceHc,
+  };
 };

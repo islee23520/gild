@@ -5,6 +5,21 @@ const DEFAULT_MAX_PTYS_PER_USER = 8;
 const DEFAULT_MAX_RPC_BYTES = 6 * 1024 * 1024;
 const MAX_BUCKETS = 4096;
 
+export const isE2eeControlPlanePath = (pathName) => {
+  const p = String(pathName || '');
+  return (
+    p === '/api/health' ||
+    p === '/api/account' ||
+    p === '/api/host/ws' ||
+    p === '/api/hosts' ||
+    p.startsWith('/api/hosts/') ||
+    p.startsWith('/api/auth/') ||
+    p.startsWith('/api/access/') ||
+    p.startsWith('/api/admin/') ||
+    p.startsWith('/api/e2ee/')
+  );
+};
+
 const parsePosInt = (raw, fallback) => {
   const n = Number(raw);
   return Number.isFinite(n) && n > 0 ? Math.floor(n) : fallback;
@@ -91,6 +106,19 @@ export const createSaasGuard = ({
     return { ok: true, max: maxPtysPerUser };
   };
 
+  const checkRpcSize = (byteLength) => {
+    const n = Number(byteLength) || 0;
+    if (n > maxRpcBytes) {
+      return {
+        ok: false,
+        code: 'rpc_too_large',
+        max: maxRpcBytes,
+        error: `RPC payload exceeds ${maxRpcBytes} bytes`,
+      };
+    }
+    return { ok: true, max: maxRpcBytes };
+  };
+
   return {
     saasRelayOnly: Boolean(saasRelayOnly),
     requireE2ee: Boolean(requireE2ee),
@@ -105,5 +133,7 @@ export const createSaasGuard = ({
     checkApiRate,
     checkHostQuota,
     checkPtyQuota,
+    checkRpcSize,
+    isControlPlanePath: isE2eeControlPlanePath,
   };
 };

@@ -3,6 +3,8 @@ import path from 'node:path';
 import { handleArtifactReview, handleDoriSummon, handleSessionClose, handleSessionPin, handleSidebarArchive } from './artifact-review.mjs';
 import { buildCorsHeaders, extractBearer, handleAuthAndSetupRoutes, readBodyJson, sendJson, sendJsonWithEtag } from './auth-routes.mjs';
 import { createDeviceControlHub } from './device-control.mjs';
+import { E2EE_V2_VERSION } from './e2ee.mjs';
+import { isE2eeControlPlanePath } from './saas-guard.mjs';
 import { createHostTrustStore, createLocalSecretManager, createTicketStore } from './security-tickets.mjs';
 import { cleanNativeSessionTitle, mergeDesktopSnapshots } from './desktop-sync.mjs';
 import { createGithubAuth } from './github-auth.mjs';
@@ -124,6 +126,8 @@ export const createRouter = ({ bridge, dataDir, authToken = '', githubAuth = nul
         saasRelayOnly: Boolean(saasGuard?.saasRelayOnly || info.saasRelayOnly),
         inviteGated: Boolean(info.inviteGated),
         e2eeSupported: true,
+        e2eeVersion: E2EE_V2_VERSION,
+        requireE2ee: Boolean(saasGuard?.requireE2ee),
         apkAvailable: apk.available,
         apkVersion: apk.version,
         iosTestflightUrl: String(process.env.HERDR_IOS_TESTFLIGHT_URL || '').trim(),
@@ -134,7 +138,7 @@ export const createRouter = ({ bridge, dataDir, authToken = '', githubAuth = nul
     }
 
     try {
-      if (await handleAuthAndSetupRoutes({ req, res, url, githubAuth: ghAuth, isAuthorized: checkAuth, resolveAuthUser, sendJson, readBodyJson, ticketStore: tickets, saasGuard, relayHub })) {
+      if (await handleAuthAndSetupRoutes({ req, res, url, githubAuth: ghAuth, isAuthorized: checkAuth, resolveAuthUser, sendJson, readBodyJson, ticketStore: tickets, saasGuard, relayHub, saasStore, hostTrustStore: trustStore })) {
         return undefined;
       }
     } catch (err) {
@@ -157,9 +161,20 @@ export const createRouter = ({ bridge, dataDir, authToken = '', githubAuth = nul
     }
 
     try {
+      if (saasGuard?.requireE2ee && !isE2eeControlPlanePath(p)) {
+        const hint = String(req.headers['x-gonow-e2ee'] || '').trim().toLowerCase();
+        if (hint === 'v1') {
+          return sendJson(res, 426, { ok: false, code: 'upgrade_required', error: 'gonow-e2ee-v2 required' }, req);
+        }
+        return sendJson(res, 403, { ok: false, code: 'e2ee_required', error: 'E2EE v2 envelope required' }, req);
+      }
       const multiTenant = ghAuth.isMultiTenant ? ghAuth.isMultiTenant() : false;
-      if ((relayHub || !authUser.isLocalOwner) && await maybeRouteViaTenantHub({ req, res, url, pathName: p, authUser, relayHub, multiTenant })) {
+      const reqDeviceId = String(authUser.id || req.headers['x-gonow-device-id'] || '').trim();
+      if ((relayHub || !authUser.isLocalOwner) && await maybeRouteViaTenantHub({ req, res, url, pathName: p, authUser, relayHub, multiTenant, saasGuard, deviceId: reqDeviceId })) {
         return undefined;
+      }
+      if (p.startsWith('/api/e2ee/')) {
+        return sendJson(res, 503, { ok: false, code: 'host_offline', error: 'No connected host tunnel' }, req);
       }
       if (p === '/api/state' && req.method === 'GET') {
         const forceSync = url.searchParams.get('forceSync') === '1';
@@ -421,12 +436,19 @@ export const createRouter = ({ bridge, dataDir, authToken = '', githubAuth = nul
         return sendJson(res, 200, { ok: true, ...trustStore.issuePairingCode(authUser.login) });
       }
       if (p === '/api/hosts/trusted' && req.method === 'GET') {
-        return sendJson(res, 200, { ok: true, hosts: await trustStore.listTrustedHosts(authUser.login), requireDoriHost: trustStore.requireDoriHost });
+        return sendJson(res, 200, { ok: true, hosts: await trustStore.listTrustedHosts(authUser.login), requireHcHost: trustStore.requireHcHost, requireDoriHost: trustStore.requireDoriHost });
       }
       if (p === '/api/hosts/approve' && req.method === 'POST') {
         const b = await readBodyJson(req);
-        const out = await trustStore.approveHost(authUser.login, b?.hostId || '');
+        const out = await trustStore.approveHost(authUser.login, b?.hostCoreId || b?.hostId || '');
         return sendJson(res, out.ok ? 200 : 404, out);
+      }
+      if (p === '/api/hosts/revoke' && req.method === 'POST') {
+        const b = await readBodyJson(req);
+        const target = String(b?.hostCoreId || b?.hostId || '').trim();
+        if (!target) return sendJson(res, 400, { ok: false, error: 'hostId or hostCoreId required' });
+        const out = relayHub?.revokeHost ? relayHub.revokeHost(authUser.login, target) : { disconnectedHosts: 0, disconnectedClients: 0 };
+        return sendJson(res, 200, { ok: true, ...out });
       }
       if (p === '/api/events' && req.method === 'GET') return handleSseEvents(req, res, bridge, { deviceControl: dcHub, authUser, deviceId: String(url.searchParams.get('deviceId') || req.headers['x-gonow-device-id'] || '') });
 

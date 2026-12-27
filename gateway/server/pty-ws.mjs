@@ -1,5 +1,6 @@
 import { spawn } from 'node:child_process';
 import { extractBearer } from './auth-routes.mjs';
+import { E2EE_V2_VERSION } from './e2ee.mjs';
 import { createGithubAuth } from './github-auth.mjs';
 import { defaultExec } from './hc-bridge.mjs';
 import { computeWsAccept, createWsFrameParser, encodeWsFrame } from './ws-codec.mjs';
@@ -94,6 +95,7 @@ export const attachPtyUpgrade = (server, {
   githubAuth = null,
   relayHub = null,
   ticketStore = null,
+  saasGuard = null,
   basePath = process.env.HERDR_BASE_PATH || '',
   execFn = defaultExec,
   spawnPty = spawnLocalPty,
@@ -101,9 +103,16 @@ export const attachPtyUpgrade = (server, {
   const normBase = String(basePath || '').trim().replace(/\/+$/, '');
   const prefix = normBase ? (normBase.startsWith('/') ? normBase : `/${normBase}`) : '';
   const ghAuth = githubAuth || (dataDir ? createGithubAuth({ dataDir }) : null);
+  const localActivePtys = new Map();
+
+  const resolveRequireE2ee = () => Boolean(saasGuard ? saasGuard.requireE2ee : process.env.HERDR_REQUIRE_E2EE === '1');
+  const getTotalActivePtys = (login) => {
+    const key = String(login || '').trim().toLowerCase();
+    return (localActivePtys.get(key) || 0) + (relayHub?.getActivePtyCount ? relayHub.getActivePtyCount(key) : 0);
+  };
 
   const resolveAuthUser = async (req, url, { allowTicket = false } = {}) => {
-    if (allowTicket && ticketStore) {
+    if (allowTicket && ticketStore && !resolveRequireE2ee()) {
       const tUser = ticketStore.verify(url.searchParams.get('ticket') || '');
       if (tUser) return tUser;
     }
@@ -121,8 +130,15 @@ export const attachPtyUpgrade = (server, {
   };
 
   server.on('upgrade', async (req, socket) => {
-    const reject = (code, msg) => {
-      try { socket.write(`HTTP/1.1 ${code} ${msg}\r\nConnection: close\r\n\r\n`); } catch {}
+    const reject = (code, msg, jsonPayload = null) => {
+      try {
+        if (jsonPayload) {
+          const body = JSON.stringify(jsonPayload);
+          socket.write(`HTTP/1.1 ${code} ${msg}\r\nContent-Type: application/json; charset=utf-8\r\nContent-Length: ${Buffer.byteLength(body)}\r\nConnection: close\r\n\r\n${body}`);
+        } else {
+          socket.write(`HTTP/1.1 ${code} ${msg}\r\nConnection: close\r\n\r\n`);
+        }
+      } catch {}
       socket.destroy();
     };
     const url = new URL(req.url || '/', 'http://127.0.0.1');
@@ -142,6 +158,17 @@ export const attachPtyUpgrade = (server, {
     const authUser = await resolveAuthUser(req, url, { allowTicket: true });
     if (!authUser) return reject(401, 'Unauthorized');
     if (authUser.kind === 'host') return reject(403, 'Client Token Required');
+
+    const requireE2ee = resolveRequireE2ee();
+    const e2eeParam = String(req.headers['x-gonow-e2ee'] || url.searchParams.get('e2ee') || '').trim();
+    if (e2eeParam === 'v1') {
+      return reject(426, 'Upgrade Required', { ok: false, code: 'upgrade_required', error: 'gonow-e2ee-v2 required' });
+    }
+    const e2eeMode = e2eeParam === E2EE_V2_VERSION;
+    if (requireE2ee && !e2eeMode) {
+      return reject(403, 'Forbidden', { ok: false, code: 'e2ee_required', error: 'E2EE v2 envelope required' });
+    }
+
     const address = String(url.searchParams.get('address') || '').trim();
     const key = String(req.headers['sec-websocket-key'] || '').trim();
     if (!address || address.startsWith('dori://') || !key) return reject(400, 'Bad Request');
@@ -150,6 +177,13 @@ export const attachPtyUpgrade = (server, {
     const reqCols = Number(url.searchParams.get('cols') || 0);
     const reqRows = Number(url.searchParams.get('rows') || 0);
     const hostId = String(req.headers['x-gonow-host'] || url.searchParams.get('hostId') || '').trim();
+    const loginKey = String(authUser.login || '__local__').trim().toLowerCase();
+    const deviceId = String(authUser.id || req.headers['x-gonow-device-id'] || '').trim();
+
+    if (saasGuard?.checkPtyQuota) {
+      const q = saasGuard.checkPtyQuota(loginKey, getTotalActivePtys(loginKey));
+      if (!q.ok) return reject(429, 'Too Many Requests', { ok: false, code: q.code, error: q.error });
+    }
 
     if (relayHub && authUser.login && authUser.login !== '__local__' && relayHub.pickHost(authUser.login, hostId)) {
       socket.write(
@@ -158,21 +192,28 @@ export const attachPtyUpgrade = (server, {
       relayHub.proxyPtySocket({
         login: authUser.login,
         hostId,
+        deviceId,
         address,
         cols: reqCols >= 40 && reqCols <= 240 ? reqCols : 0,
         rows: reqRows >= 12 && reqRows <= 100 ? reqRows : 0,
         observe,
+        e2eeMode,
         clientSocket: socket,
       });
       return undefined;
     }
 
+    if (requireE2ee) {
+      return reject(403, 'Forbidden', { ok: false, code: 'e2ee_required', error: 'E2EE v2 relayed host required' });
+    }
     if (!authUser.isLocalOwner) return reject(503, 'Host Offline');
 
     const desktopSize = await queryTerminalSize(address, execFn);
     if (socket.destroyed) return undefined;
     const cols = reqCols >= 40 && reqCols <= 240 ? reqCols : desktopSize.cols;
     const rows = reqRows >= 12 && reqRows <= 100 ? reqRows : desktopSize.rows;
+
+    localActivePtys.set(loginKey, (localActivePtys.get(loginKey) || 0) + 1);
 
     socket.write(
       `HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Accept: ${computeWsAccept(key)}\r\n\r\n`,
@@ -187,14 +228,31 @@ export const attachPtyUpgrade = (server, {
     const pingTimer = setInterval(() => sendFrame(Buffer.alloc(0), 0x9), 20000);
     pingTimer.unref?.();
     let closed = false;
+    let unregisterClient = () => {};
     const teardown = () => {
       if (closed) return;
       closed = true;
       clearInterval(pingTimer);
+      unregisterClient();
+      const nextCount = Math.max(0, (localActivePtys.get(loginKey) || 1) - 1);
+      if (nextCount === 0) localActivePtys.delete(loginKey);
+      else localActivePtys.set(loginKey, nextCount);
       try { child.stdin?.end(); } catch {}
       try { child.kill('SIGTERM'); } catch {}
       setTimeout(() => { try { if (!child.killed) child.kill('SIGKILL'); } catch {} }, 1200).unref?.();
     };
+    if (relayHub?.registerClientSocket) {
+      unregisterClient = relayHub.registerClientSocket(loginKey, {
+        deviceId,
+        hostId: 'local',
+        kind: 'pty',
+        close: () => {
+          sendFrame(Buffer.alloc(0), 0x8);
+          try { socket.end(); } catch {}
+          teardown();
+        },
+      });
+    }
 
     child.stdout?.on('data', (chunk) => sendFrame(chunk, 0x2));
     child.stderr?.on('data', (chunk) => sendFrame(chunk, 0x2));
