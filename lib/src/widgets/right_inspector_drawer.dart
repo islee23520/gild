@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import '../app_controller.dart';
+import '../models.dart';
 import '../theme.dart';
 import 'artifact_preview_sheet.dart';
 import 'dag_inspector_tab.dart';
@@ -176,13 +177,11 @@ class _RightInspectorDrawerState extends State<RightInspectorDrawer> {
     final st = controller.inspector;
     switch (controller.inspectorTab) {
       case InspectorTab.overview:
-        final quotas = (st?.quotas ?? const []).take(3).map((q) => '${q.label} ${q.pct}%').join(' · ');
-        final ctxBit = st?.ctxPct != null ? 'Ctx ${st!.ctxPct!.toStringAsFixed(0)}%' : '';
-        final modelSummary = [if (st?.model.isNotEmpty == true) st!.model, if (st?.cycleMode.isNotEmpty == true) st!.cycleMode, if (ctxBit.isNotEmpty) ctxBit, if (quotas.isNotEmpty) quotas].join(' · ');
+        final visibleQuotas = st?.visibleQuotas ?? const [];
         return ListView(
           padding: const EdgeInsets.all(12),
           children: [
-            _overviewCard(p, '모델 · 컨텍스트 · 쿼타', modelSummary.isNotEmpty ? modelSummary : '설정 탭에서 모델/모드 변경', InspectorTab.config, Icons.tune_rounded),
+            _quotaOverviewCard(p, st, visibleQuotas),
             _overviewCard(p, '아티팩트 & 이미지 (${st?.artifacts.length ?? 0})', st != null && st.artifacts.isNotEmpty ? sortArtifactsNewestFirst(st.artifacts).take(3).map((a) => '${a['name']}').join(', ') : '저장된 아티팩트 없음', InspectorTab.artifacts, Icons.description_outlined),
             _overviewCard(p, 'SWARM × DAG 다이나믹 워크플로', [controller.dagState.headline, if (st?.swarmSummary.isNotEmpty == true) st!.swarmSummary].join(' · '), InspectorTab.dag, Icons.auto_awesome_outlined),
             _overviewCard(p, 'GIT · 워크트리 · PR · 이슈', controller.gitState.isRepo ? '${controller.gitState.branch} · 커밋 ${controller.gitState.commits.length} · 워크트리 ${controller.gitState.worktrees.length} · PR ${controller.gitState.prs.length}' : 'Git 저장소 정보 없음', InspectorTab.git, Icons.account_tree_outlined),
@@ -274,6 +273,103 @@ class _RightInspectorDrawerState extends State<RightInspectorDrawer> {
           }
         },
       ),
+    );
+  }
+
+  Widget _quotaOverviewCard(HerdrPalette p, NativeInspectorState? st, List<QuotaBadge> quotas) {
+    final collapsed = _collapsed.contains('config');
+    final modelName = st?.cleanModel ?? '';
+    final mode = st?.cycleMode ?? '';
+    final ctxPct = st?.ctxPct;
+    return Container(
+      key: const Key('inspector-quota-card'),
+      margin: const EdgeInsets.only(bottom: 10),
+      padding: const EdgeInsets.all(11),
+      decoration: BoxDecoration(color: p.raised, borderRadius: BorderRadius.circular(12), border: Border.all(color: p.border)),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          InkWell(
+            key: const ValueKey('overview-sec-config'),
+            onTap: () => setState(() => collapsed ? _collapsed.remove('config') : _collapsed.add('config')),
+            child: Row(children: [
+              Icon(collapsed ? Icons.chevron_right_rounded : Icons.keyboard_arrow_down_rounded, size: 16, color: p.muted),
+              const SizedBox(width: 2),
+              Icon(Icons.speed_rounded, size: 14, color: p.accent),
+              const SizedBox(width: 6),
+              Expanded(child: Text('모델 · 컨텍스트 · 쿼타', style: TextStyle(color: p.fg, fontSize: 12.5, fontWeight: FontWeight.w700))),
+              InkWell(
+                onTap: () { controller.setInspectorTab(InspectorTab.config); controller.refreshSidePanels(); },
+                child: Text('설정 →', style: TextStyle(color: p.accent, fontSize: 11.5, fontWeight: FontWeight.w600)),
+              ),
+            ]),
+          ),
+          if (!collapsed) ...[
+            const SizedBox(height: 8),
+            if (modelName.isNotEmpty || mode.isNotEmpty)
+              Wrap(
+                spacing: 6,
+                runSpacing: 4,
+                children: [
+                  if (modelName.isNotEmpty)
+                    Container(
+                      padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 3),
+                      decoration: BoxDecoration(color: p.accent.withValues(alpha: 0.14), borderRadius: BorderRadius.circular(6), border: Border.all(color: p.accent.withValues(alpha: 0.35))),
+                      child: Text(modelName, style: TextStyle(color: p.fg, fontSize: 11, fontWeight: FontWeight.w700)),
+                    ),
+                  if (mode.isNotEmpty)
+                    Container(
+                      padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 3),
+                      decoration: BoxDecoration(color: p.chrome, borderRadius: BorderRadius.circular(6), border: Border.all(color: p.border)),
+                      child: Text(mode, style: TextStyle(color: p.muted, fontSize: 11, fontWeight: FontWeight.w600)),
+                    ),
+                ],
+              ),
+            if (ctxPct != null) ...[
+              const SizedBox(height: 8),
+              _meterRow(p, 'Context', '${ctxPct.round()}%', ctxPct / 100.0, p.ctxColor(ctxPct)),
+            ],
+            if (quotas.isNotEmpty) ...[
+              const SizedBox(height: 8),
+              for (final q in quotas)
+                Padding(
+                  padding: const EdgeInsets.only(bottom: 6),
+                  child: _meterRow(p, q.label, '${q.pct}%', q.pct / 100.0, p.quotaColor(q.pct), trailing: q.reset),
+                ),
+            ] else if (modelName.isEmpty && ctxPct == null) ...[
+              Text('설정 탭에서 모델/모드 변경 및 쿼타 확인', style: TextStyle(color: p.muted, fontSize: 12)),
+            ],
+          ],
+        ],
+      ),
+    );
+  }
+
+  Widget _meterRow(HerdrPalette p, String label, String value, double ratio, Color color, {String trailing = ''}) {
+    final clamped = ratio.clamp(0.0, 1.0);
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Row(
+          children: [
+            Text(label, style: TextStyle(color: p.muted, fontSize: 11, fontWeight: FontWeight.w600)),
+            const SizedBox(width: 6),
+            Text(value, style: TextStyle(color: color, fontSize: 11.5, fontWeight: FontWeight.w800)),
+            const Spacer(),
+            if (trailing.isNotEmpty) Text(trailing, style: TextStyle(color: p.dim, fontSize: 10.5)),
+          ],
+        ),
+        const SizedBox(height: 3),
+        ClipRRect(
+          borderRadius: BorderRadius.circular(3),
+          child: LinearProgressIndicator(
+            value: clamped,
+            minHeight: 5,
+            backgroundColor: p.border.withValues(alpha: 0.65),
+            valueColor: AlwaysStoppedAnimation<Color>(color),
+          ),
+        ),
+      ],
     );
   }
 

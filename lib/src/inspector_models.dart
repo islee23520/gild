@@ -16,12 +16,27 @@ class QuotaBadge {
   final int pct;
   final String reset;
 
+  String get displayLabel {
+    final s = label.trim();
+    if (RegExp(r'^codex\b', caseSensitive: false).hasMatch(s)) {
+      return s.replaceFirst(RegExp(r'^codex', caseSensitive: false), 'Codex');
+    }
+    if (RegExp(r'^claude\b', caseSensitive: false).hasMatch(s)) {
+      return s.replaceFirst(RegExp(r'^claude', caseSensitive: false), 'Claude');
+    }
+    return s;
+  }
+
   factory QuotaBadge.fromJson(Map<String, dynamic> j) => QuotaBadge(
         label: '${j['label'] ?? ''}',
         pct: asIntVal(j['pct']),
         reset: '${j['reset'] ?? ''}',
       );
 }
+
+final RegExp _statusGlyphNoiseRe = RegExp(r'[\u2500-\u259F\u2800-\u28FF\uFFFD]+');
+
+String sanitizeInspectorText(String raw) => raw.replaceAll(_statusGlyphNoiseRe, ' ').replaceAll(RegExp(r'\s+'), ' ').trim();
 
 class NativeInspectorState {
   const NativeInspectorState({
@@ -30,6 +45,7 @@ class NativeInspectorState {
     this.cycleMode = '',
     this.ctxPct,
     this.quotas = const [],
+    this.statuslinePrefs = const {},
     this.keywords = const [],
     this.ulwArmed = false,
     this.activeTodoPreview = '',
@@ -50,6 +66,7 @@ class NativeInspectorState {
   final String cycleMode;
   final double? ctxPct;
   final List<QuotaBadge> quotas;
+  final Map<String, dynamic> statuslinePrefs;
   final List<String> keywords;
   final bool ulwArmed;
   final String activeTodoPreview;
@@ -64,6 +81,43 @@ class NativeInspectorState {
   final String swarmSummary;
   final List<Map<String, dynamic>> swarmMembers;
 
+  String get cleanModel => sanitizeInspectorText(model);
+
+  String get compactModel {
+    final s = cleanModel;
+    final trimmed = s.replaceFirst(RegExp(r'^(?:Gemini|Claude)\s+', caseSensitive: false), '').trim();
+    return trimmed.isNotEmpty ? trimmed : s;
+  }
+
+  List<QuotaBadge> get visibleQuotas {
+    if (quotas.isEmpty) return const [];
+    final p = statuslinePrefs;
+    final win = '${p['quota_window'] ?? 'weekly'}';
+    final showGem = p['show_gemini'] != false;
+    final show3p = p['show_3p'] != false;
+    final showCodex = p['show_codex'] != false;
+    final showClaude = p['show_claude'] != false;
+    final showReset = p['show_reset'] != false;
+    final out = <QuotaBadge>[];
+    for (final q in quotas) {
+      final lbl = q.label.trim();
+      if (lbl.isEmpty) continue;
+      final low = lbl.toLowerCase();
+      final isGem = RegExp(r'^g(?:5h|7d)', caseSensitive: false).hasMatch(lbl);
+      final is3p = RegExp(r'^3p(?:5h|7d)', caseSensitive: false).hasMatch(lbl);
+      final isCodex = low.startsWith('codex');
+      final isClaude = low.startsWith('claude');
+      if (isGem && !showGem) continue;
+      if (is3p && !show3p) continue;
+      if (isCodex && !showCodex) continue;
+      if (isClaude && !showClaude) continue;
+      if ((isGem || is3p) && win == 'weekly' && RegExp(r'5h\b', caseSensitive: false).hasMatch(lbl)) continue;
+      if ((isGem || is3p) && win == '5h' && RegExp(r'7d\b', caseSensitive: false).hasMatch(lbl)) continue;
+      out.add(QuotaBadge(label: q.displayLabel, pct: q.pct.clamp(0, 100), reset: showReset ? q.reset.trim() : ''));
+    }
+    return out;
+  }
+
   factory NativeInspectorState.fromJson(Map<String, dynamic> j, String fallbackProvider) {
     final goal = asMapVal(j['goal']);
     final plan = asMapVal(j['plan']);
@@ -72,10 +126,11 @@ class NativeInspectorState {
     final counts = asMapVal(swarm['counts']);
     return NativeInspectorState(
       provider: '${j['provider'] ?? fallbackProvider}',
-      model: '${j['model'] ?? ''}',
-      cycleMode: '${j['cycleMode'] ?? j['approvalPolicy'] ?? ''}',
+      model: sanitizeInspectorText('${j['model'] ?? ''}'),
+      cycleMode: sanitizeInspectorText('${j['cycleMode'] ?? j['approvalPolicy'] ?? ''}'),
       ctxPct: asDoubleOrNullVal(j['ctxPct']),
       quotas: asListVal(j['quotas']).map(QuotaBadge.fromJson).toList(),
+      statuslinePrefs: asMapVal(j['statuslinePrefs']),
       keywords: (j['keywords'] is List) ? (j['keywords'] as List).map((e) => '$e').toList() : const [],
       ulwArmed: j['ulwArmed'] == true,
       activeTodoPreview: '${j['activeTodoPreview'] ?? ''}',

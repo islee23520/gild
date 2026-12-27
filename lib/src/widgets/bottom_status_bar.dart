@@ -71,10 +71,10 @@ class UnifiedBottomStatusBar extends StatelessWidget {
         child: Row(
           children: [
             pill(provLabel, fg: p.accent, bg: p.accent.withValues(alpha: 0.14)),
-            if (st != null && st.model.isNotEmpty) ...[
+            if (st != null && st.cleanModel.isNotEmpty) ...[
               const SizedBox(width: 6),
               pill(
-                st.model,
+                st.cleanModel,
                 key: const Key('status-model-pill'),
                 onTap: () => onOpenInspectorTab(InspectorTab.config),
               ),
@@ -96,19 +96,12 @@ class UnifiedBottomStatusBar extends StatelessWidget {
             ),
             if (st?.ctxPct != null) ...[
               const SizedBox(width: 6),
-              pill(
-                'Ctx ${st!.ctxPct!.toStringAsFixed(1)}%',
-                fg: p.ctxColor(st.ctxPct!),
-                bg: p.ctxColor(st.ctxPct!).withValues(alpha: 0.15),
-              ),
+              _ctxMiniPill(p, st!.ctxPct!),
             ],
             if (st != null)
-              for (final q in st.quotas.take(4)) ...[
+              for (final q in st.visibleQuotas.take(5)) ...[
                 const SizedBox(width: 6),
-                pill(
-                  '${q.label} ${q.pct}%${q.reset.isNotEmpty ? ' ${q.reset}' : ''}',
-                  fg: p.quotaColor(q.pct),
-                ),
+                _quotaPill(p, q, onTap: () => onOpenInspectorTab(InspectorTab.overview)),
               ],
             if (st != null && (st.ulwArmed || st.keywords.any((k) => k.toUpperCase().contains('ULW')))) ...[
               const SizedBox(width: 6),
@@ -130,6 +123,139 @@ class UnifiedBottomStatusBar extends StatelessWidget {
             if (st != null && st.memText.isNotEmpty) ...[
               const SizedBox(width: 6),
               pill(st.memText, fg: p.muted),
+            ],
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+Widget _ctxMiniPill(HerdrPalette p, double pct, {bool compact = false}) {
+  final clamped = pct.clamp(0.0, 100.0);
+  final c = p.ctxColor(clamped);
+  final barW = compact ? 18.0 : 22.0;
+  return Container(
+    key: const Key('quota-strip-ctx-pill'),
+    padding: EdgeInsets.symmetric(horizontal: compact ? 6 : 7, vertical: compact ? 2.5 : 3),
+    decoration: BoxDecoration(
+      color: c.withValues(alpha: 0.15),
+      borderRadius: BorderRadius.circular(6),
+      border: Border.all(color: c.withValues(alpha: 0.35)),
+    ),
+    child: Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Text('Ctx ', style: TextStyle(color: p.muted, fontSize: compact ? 10 : 10.5, fontWeight: FontWeight.w500)),
+        Text('${clamped.round()}%', style: TextStyle(color: c, fontSize: compact ? 10 : 10.5, fontWeight: FontWeight.w700)),
+        const SizedBox(width: 4),
+        Container(
+          width: barW,
+          height: 4,
+          decoration: BoxDecoration(color: p.border.withValues(alpha: 0.7), borderRadius: BorderRadius.circular(2)),
+          alignment: Alignment.centerLeft,
+          child: Container(
+            width: (barW * (clamped / 100.0)).clamp(2.0, barW),
+            height: 4,
+            decoration: BoxDecoration(color: c, borderRadius: BorderRadius.circular(2)),
+          ),
+        ),
+      ],
+    ),
+  );
+}
+
+Widget _quotaPill(HerdrPalette p, dynamic q, {bool compact = false, VoidCallback? onTap}) {
+  final c = p.quotaColor(q.pct as int);
+  final child = Container(
+    padding: EdgeInsets.symmetric(horizontal: compact ? 6 : 7, vertical: compact ? 2.5 : 3),
+    decoration: BoxDecoration(
+      color: p.raised,
+      borderRadius: BorderRadius.circular(6),
+      border: Border.all(color: p.border.withValues(alpha: 0.8)),
+    ),
+    child: Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Text('${q.label} ', style: TextStyle(color: p.muted, fontSize: compact ? 10 : 10.5, fontWeight: FontWeight.w500)),
+        Text('${q.pct}%', style: TextStyle(color: c, fontSize: compact ? 10 : 10.5, fontWeight: FontWeight.w700)),
+        if ((q.reset as String).isNotEmpty) ...[
+          const SizedBox(width: 3),
+          Text(q.reset as String, style: TextStyle(color: p.dim, fontSize: compact ? 9.5 : 10)),
+        ],
+      ],
+    ),
+  );
+  return onTap == null ? child : InkWell(onTap: onTap, borderRadius: BorderRadius.circular(6), child: child);
+}
+
+class MobileQuotaStrip extends StatelessWidget {
+  const MobileQuotaStrip({
+    super.key,
+    required this.controller,
+    required this.onOpenInspectorTab,
+  });
+
+  final HerdrAppController controller;
+  final ValueChanged<InspectorTab> onOpenInspectorTab;
+
+  @override
+  Widget build(BuildContext context) {
+    final session = controller.activeSession;
+    final st = controller.inspector;
+    if (session == null || session.isDori || st == null) return const SizedBox.shrink();
+    final quotas = st.visibleQuotas;
+    final hasModel = st.compactModel.isNotEmpty;
+    final hasCtx = st.ctxPct != null;
+    if (!hasModel && !hasCtx && quotas.isEmpty) return const SizedBox.shrink();
+    final p = HerdrPalette.of(context);
+    return Container(
+      key: const Key('mobile-quota-strip'),
+      width: double.infinity,
+      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+      decoration: BoxDecoration(
+        color: p.chrome.withValues(alpha: 0.94),
+        border: Border(bottom: BorderSide(color: p.border.withValues(alpha: 0.75))),
+      ),
+      child: SingleChildScrollView(
+        scrollDirection: Axis.horizontal,
+        child: Row(
+          children: [
+            if (hasModel) ...[
+              InkWell(
+                key: const Key('quota-strip-model-pill'),
+                onTap: () => onOpenInspectorTab(InspectorTab.config),
+                borderRadius: BorderRadius.circular(6),
+                child: Container(
+                  padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2.5),
+                  decoration: BoxDecoration(
+                    color: p.raised,
+                    borderRadius: BorderRadius.circular(6),
+                    border: Border.all(color: p.border.withValues(alpha: 0.8)),
+                  ),
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Container(
+                        width: 6,
+                        height: 6,
+                        decoration: BoxDecoration(color: p.statusColor(session.status), shape: BoxShape.circle),
+                      ),
+                      const SizedBox(width: 4),
+                      Text(st.compactModel, style: TextStyle(color: p.fg, fontSize: 10, fontWeight: FontWeight.w700)),
+                    ],
+                  ),
+                ),
+              ),
+              const SizedBox(width: 5),
+            ],
+            if (hasCtx) ...[
+              _ctxMiniPill(p, st.ctxPct!, compact: true),
+              const SizedBox(width: 5),
+            ],
+            for (final q in quotas.take(5)) ...[
+              _quotaPill(p, q, compact: true, onTap: () => onOpenInspectorTab(InspectorTab.overview)),
+              const SizedBox(width: 5),
             ],
           ],
         ),

@@ -257,6 +257,11 @@ class _HerdrHomeScreenState extends State<HerdrHomeScreen> with WidgetsBindingOb
 
     if (showTerminal) {
       return Column(children: [
+        if (!(vp.isCover && vp.keyboardVisible))
+          ValueListenableBuilder<int>(
+            valueListenable: ch.status,
+            builder: (_, _, _) => MobileQuotaStrip(controller: c, onOpenInspectorTab: (tab) => _openInspector(tab, false, false)),
+          ),
         Expanded(
           child: wrapSessionTransition(
             RepaintBoundary(
@@ -300,6 +305,11 @@ class _HerdrHomeScreenState extends State<HerdrHomeScreen> with WidgetsBindingOb
     }
     return Column(children: [
       VoiceCallBanner(call: _voiceCall),
+      if (!(vp.isCover && vp.keyboardVisible))
+        ValueListenableBuilder<int>(
+          valueListenable: ch.status,
+          builder: (_, _, _) => MobileQuotaStrip(controller: c, onOpenInspectorTab: (tab) => _openInspector(tab, false, false)),
+        ),
       Expanded(
         child: RepaintBoundary(
           child: ValueListenableBuilder<int>(valueListenable: ch.feed, builder: (_, _, _) => ChatFeedView(controller: c)),

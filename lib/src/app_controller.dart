@@ -15,7 +15,7 @@ import 'theme_presets.dart';
 import 'ui_channels.dart';
 import 'viewport_layout.dart';
 
-const String kAppVersion = '0.2.26';
+const String kAppVersion = '0.2.27';
 const String _kGildRelayEnv = String.fromEnvironment('GILD_DEFAULT_RELAY_URL', defaultValue: '');
 const String _kLegacyRelayEnv = String.fromEnvironment('GONOW_DEFAULT_RELAY_URL', defaultValue: 'http://127.0.0.1:4178');
 const String kDefaultRelayUrl = _kGildRelayEnv != '' ? _kGildRelayEnv : _kLegacyRelayEnv;
@@ -437,10 +437,6 @@ class HerdrAppController extends ChangeNotifier {
     if (syn.syncedAt <= _lastDesktopSyncAt || syn.syncedAt <= _localPrefTouchAt) return;
     _lastDesktopSyncAt = syn.syncedAt;
     if (syn.verbose != null && syn.verbose != verbose) { verbose = syn.verbose!; channels.onViewMode(); }
-    if (syn.viewMode == 'chat' || syn.viewMode == 'terminal') {
-      final syncedVm = syn.viewMode == 'terminal' ? ChatViewMode.terminal : ChatViewMode.chat;
-      if (syncedVm != globalViewMode) { globalViewMode = syncedVm; channels.onViewMode(); }
-    }
     final ni = syn.mainAgentIcon.isNotEmpty ? normalizeMainAgentIconId(syn.mainAgentIcon) : mainAgentIcon;
     if (ni != mainAgentIcon) { mainAgentIcon = ni; channels.onMainAgentIcon(); }
     sidebarState = syn.sidebarState; _save(saveTokens: false).ignore();
@@ -654,9 +650,6 @@ class HerdrAppController extends ChangeNotifier {
     _localPrefTouchAt = DateTime.now().millisecondsSinceEpoch;
     globalViewMode = mode;
     _save(saveTokens: false).ignore();
-    if (!demoMode) {
-      _transport.postJson(activeProfile, '/api/prefs', {'viewMode': mode == ChatViewMode.terminal ? 'terminal' : 'chat'}).ignore();
-    }
     channels.onViewMode();
     schedulePresenceReport();
   }
