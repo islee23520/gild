@@ -339,7 +339,7 @@ export const createHcBridge = (execFn = defaultExec) => {
   };
 
   const machinesStatus = createMachinesStatusHelper({ runPy, loadProbe, cache, listMachines, listTerminals });
-  const sessionHistory = createSessionHistoryHelper({ runPy, loadProbe, execFn, hcBin: HC_BIN, cache });
+  const sessionHistory = createSessionHistoryHelper({ runPy, loadProbe, execFn, hcBin: HC_BIN, cache, listMachines, listTerminals });
 
   return {
     listMachines, listTerminals, getDori, fetchDoriFeed: dori.fetchDoriFeed, sendDori: dori.sendDori,

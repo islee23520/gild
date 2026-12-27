@@ -70,17 +70,96 @@ export const parseLaunchedAddress = (stdout) => {
   return m ? m[0] : '';
 };
 
-export const createSessionHistoryHelper = ({ runPy, loadProbe, execFn, hcBin, cache }) => {
+export const createSessionHistoryHelper = ({ runPy, loadProbe, execFn, hcBin, cache, listMachines = null, listTerminals = null }) => {
   const probeHistory = async ({ machine = null, cwd = '', provider = 'all' } = {}) => {
-    const mach = machine ? String(machine).trim() || null : null;
+    const rawMach = machine ? String(machine).trim() : '';
+    const prov = String(provider || 'all').trim().toLowerCase();
     const scopeCwd = String(cwd || '').trim();
+
+    if (rawMach.toLowerCase() === 'all' && typeof listMachines === 'function') {
+      const [machinesRaw, liveRaw] = await Promise.all([
+        listMachines().catch(() => []),
+        typeof listTerminals === 'function' ? listTerminals().catch(() => []) : Promise.resolve([]),
+      ]);
+      const targets = [];
+      const seenMach = new Set();
+      for (const m of (Array.isArray(machinesRaw) ? machinesRaw : [])) {
+        if (!m || m.online === false) continue;
+        const isLocal = Boolean(m.local || m.isLocal);
+        const key = isLocal ? '' : String(m.name || m.id || '').trim();
+        const label = String(m.name || m.id || 'local').trim();
+        if (seenMach.has(key)) continue;
+        seenMach.add(key);
+        targets.push({ key: key || null, label, isLocal });
+      }
+      if (!targets.length) targets.push({ key: null, label: 'local', isLocal: true });
+
+      const liveByResumeId = new Map();
+      const liveByMachineCwd = new Map();
+      for (const tm of (Array.isArray(liveRaw) ? liveRaw : [])) {
+        if (!tm?.address || tm.isDoriInternal) continue;
+        const mKey = String(tm.machine || 'local').toLowerCase();
+        const rid = String(tm.resumeId || '').trim().toLowerCase();
+        if (rid) liveByResumeId.set(`${mKey}:${rid}`, tm);
+        const cleanCwd = String(tm.cwd || '').replace(/[\\/]+$/, '').toLowerCase();
+        if (cleanCwd && !liveByMachineCwd.has(`${mKey}:${cleanCwd}:${tm.provider || ''}`)) {
+          liveByMachineCwd.set(`${mKey}:${cleanCwd}:${tm.provider || ''}`, tm);
+        }
+      }
+
+      const script = await loadProbe('history_probe');
+      const perMachine = await Promise.all(targets.map(async (t) => {
+        try {
+          const out = await runPy(t.key, script, ['recent', scopeCwd], 10000);
+          const parsed = out ? JSON.parse(out) : [];
+          if (!Array.isArray(parsed)) return [];
+          const mKey = String(t.key || 'local').toLowerCase();
+          return parsed.map((it) => {
+            const sid = String(it?.id || '').trim().toLowerCase();
+            const itemProv = String(it?.provider || 'agy').toLowerCase();
+            const itemCwd = String(it?.cwd || '').trim();
+            const cleanCwd = itemCwd.replace(/[\\/]+$/, '').toLowerCase();
+            const live = (sid && liveByResumeId.get(`${mKey}:${sid}`))
+              || (cleanCwd && liveByMachineCwd.get(`${mKey}:${cleanCwd}:${itemProv}`))
+              || null;
+            const folderParts = itemCwd.replace(/\\/g, '/').split('/').filter(Boolean);
+            return {
+              ...it,
+              provider: itemProv,
+              machine: t.key,
+              machineName: t.label,
+              isLocal: t.isLocal,
+              spaceName: live?.workspace || (folderParts.length ? folderParts[folderParts.length - 1] : ''),
+              liveAddress: live?.address || '',
+              liveStatus: live?.status || '',
+            };
+          });
+        } catch {
+          return [];
+        }
+      }));
+
+      const merged = perMachine
+        .flat()
+        .filter((it) => !prov || prov === 'all' || String(it?.provider || '').toLowerCase() === prov)
+        .sort((a, b) => (Number(b?.time) || 0) - (Number(a?.time) || 0));
+
+      return {
+        ok: true,
+        machine: 'all',
+        cwd: scopeCwd,
+        machines: targets.map((t) => ({ name: t.label, key: t.key, isLocal: t.isLocal })),
+        items: merged.slice(0, 120),
+      };
+    }
+
+    const mach = rawMach || null;
     const out = await runPy(mach, await loadProbe('history_probe'), ['recent', scopeCwd], 12000);
     let items = [];
     try {
       const parsed = out ? JSON.parse(out) : [];
       if (Array.isArray(parsed)) items = parsed;
     } catch {}
-    const prov = String(provider || 'all').trim().toLowerCase();
     const filtered = prov && prov !== 'all' ? items.filter((it) => String(it?.provider || '').toLowerCase() === prov) : items;
     return { ok: true, machine: mach, cwd: scopeCwd, items: filtered.slice(0, 40) };
   };

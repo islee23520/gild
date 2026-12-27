@@ -16,16 +16,25 @@ class VoiceCallFullOverlay extends StatelessWidget {
         if (!call.active || !call.expanded) return const SizedBox.shrink();
         final accent = call.muted
             ? p.red
-            : (call.phase == VoiceCallPhase.listening ? p.green : (call.phase == VoiceCallPhase.speaking ? p.accent : p.yellow));
+            : switch (call.phase) {
+                VoiceCallPhase.listening => p.green,
+                VoiceCallPhase.speaking => p.accent,
+                VoiceCallPhase.connecting => p.purple,
+                VoiceCallPhase.thinking => p.yellow,
+                VoiceCallPhase.idle => p.muted,
+              };
         final phaseLabel = switch (call.phase) {
+          VoiceCallPhase.connecting => '연결 중…',
           VoiceCallPhase.listening => call.muted ? '음소거됨' : '듣는 중…',
           VoiceCallPhase.thinking => '응답 대기 중…',
           VoiceCallPhase.speaking => '말하는 중…',
-          VoiceCallPhase.agyLive => 'AGY Live 통화 (F6)',
           VoiceCallPhase.idle => '',
         };
         final bg = (isDark ? const Color(0xFF0C1018) : const Color(0xFFF4F7FB)).withValues(alpha: 0.96);
         final recent = call.transcript.length > 4 ? call.transcript.sublist(call.transcript.length - 4) : call.transcript;
+        final level = (call.isLiveMode && !call.muted) ? call.micLevel.clamp(0.0, 1.0) : 0.0;
+        final baseSize = (call.phase == VoiceCallPhase.listening || call.phase == VoiceCallPhase.speaking) ? 152.0 : 138.0;
+        final orbSize = baseSize + (level * 26.0);
 
         return Positioned.fill(
           child: Material(
@@ -51,37 +60,71 @@ class VoiceCallFullOverlay extends StatelessWidget {
                             Text('$phaseLabel · ${call.formattedDuration}', style: TextStyle(color: accent, fontSize: 12, fontWeight: FontWeight.w600)),
                           ]),
                         ),
-                        if (call.isAgyTarget)
-                          TextButton(
-                            onPressed: () => call.switchMode(call.mode == VoiceCallMode.agyF6 ? VoiceCallMode.phoneLoop : VoiceCallMode.agyF6),
-                            child: Text(call.mode == VoiceCallMode.agyF6 ? 'AGY F6' : '폰 통화', style: TextStyle(color: p.accent, fontSize: 12, fontWeight: FontWeight.w700)),
-                          )
-                        else
-                          const SizedBox(width: 48),
+                        const SizedBox(width: 48),
                       ],
                     ),
+                    const SizedBox(height: 12),
+                    _modeSelector(p),
                     const Spacer(),
                     InkWell(
+                      key: const Key('voice-call-orb-btn'),
                       onTap: call.bargeInListen,
                       borderRadius: BorderRadius.circular(999),
                       child: AnimatedContainer(
-                        duration: const Duration(milliseconds: 260),
-                        width: call.phase == VoiceCallPhase.listening || call.phase == VoiceCallPhase.speaking ? 156 : 138,
-                        height: call.phase == VoiceCallPhase.listening || call.phase == VoiceCallPhase.speaking ? 156 : 138,
+                        duration: const Duration(milliseconds: 90),
+                        width: orbSize,
+                        height: orbSize,
                         decoration: BoxDecoration(
                           shape: BoxShape.circle,
-                          color: accent.withValues(alpha: 0.14),
+                          color: accent.withValues(alpha: 0.14 + (level * 0.12)),
                           border: Border.all(color: accent.withValues(alpha: 0.65), width: 2.5),
-                          boxShadow: [BoxShadow(color: accent.withValues(alpha: 0.28), blurRadius: 36, spreadRadius: 6)],
+                          boxShadow: [
+                            BoxShadow(
+                              color: accent.withValues(alpha: 0.26 + (level * 0.18)),
+                              blurRadius: 32 + (level * 22),
+                              spreadRadius: 4 + (level * 10),
+                            ),
+                          ],
                         ),
                         child: Icon(
-                          call.muted ? Icons.mic_off_rounded : (call.phase == VoiceCallPhase.speaking ? Icons.graphic_eq_rounded : Icons.mic_rounded),
+                          call.muted
+                              ? Icons.mic_off_rounded
+                              : (call.phase == VoiceCallPhase.connecting
+                                  ? Icons.sync_rounded
+                                  : (call.phase == VoiceCallPhase.speaking ? Icons.graphic_eq_rounded : Icons.mic_rounded)),
                           size: 56,
                           color: call.muted ? p.red : accent,
                         ),
                       ),
                     ),
-                    const SizedBox(height: 22),
+                    if (call.activeToolSummary.isNotEmpty) ...[
+                      const SizedBox(height: 16),
+                      Container(
+                        key: const Key('voice-call-tool-chip'),
+                        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+                        decoration: BoxDecoration(
+                          color: p.yellow.withValues(alpha: 0.16),
+                          borderRadius: BorderRadius.circular(999),
+                          border: Border.all(color: p.yellow.withValues(alpha: 0.5)),
+                        ),
+                        child: Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Icon(Icons.bolt_rounded, size: 15, color: p.yellow),
+                            const SizedBox(width: 6),
+                            Flexible(
+                              child: Text(
+                                call.activeToolSummary,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: TextStyle(color: p.yellow, fontSize: 12, fontWeight: FontWeight.w700),
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ],
+                    const SizedBox(height: 18),
                     if (call.partialText.isNotEmpty)
                       Container(
                         width: double.infinity,
@@ -93,7 +136,11 @@ class VoiceCallFullOverlay extends StatelessWidget {
                       Text(call.errorText, textAlign: TextAlign.center, style: TextStyle(color: p.yellow, fontSize: 12.5))
                     else
                       Text(
-                        call.phase == VoiceCallPhase.speaking ? '원할 때 중앙 버튼을 탭하면 즉시 말끊기(끼어들기) 됩니다' : '말씀하시면 자동으로 전송되고 답변을 음성으로 들려드립니다',
+                        call.isLiveMode
+                            ? '언제든 말하면 자동으로 끼어들기(바지인)됩니다'
+                            : (call.phase == VoiceCallPhase.speaking
+                                ? '원할 때 중앙 버튼을 탭하면 즉시 말끊기(끼어들기) 됩니다'
+                                : '말씀하시면 자동으로 전송되고 답변을 음성으로 들려드립니다'),
                         textAlign: TextAlign.center,
                         style: TextStyle(color: p.muted, fontSize: 12.5),
                       ),
@@ -153,6 +200,52 @@ class VoiceCallFullOverlay extends StatelessWidget {
           ),
         );
       },
+    );
+  }
+
+  Widget _modeSelector(HerdrPalette p) {
+    return Container(
+      key: const Key('voice-call-mode-selector'),
+      padding: const EdgeInsets.all(3),
+      decoration: BoxDecoration(
+        color: p.raised,
+        borderRadius: BorderRadius.circular(999),
+        border: Border.all(color: p.border),
+      ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          _modePill(p, key: const Key('voice-mode-gemini'), label: 'Gemini Live', target: VoiceCallMode.geminiLive),
+          _modePill(p, key: const Key('voice-mode-host-agy'), label: 'AGY Live', target: VoiceCallMode.hostAgyLive),
+          _modePill(p, key: const Key('voice-mode-phone-loop'), label: '폴백', target: VoiceCallMode.phoneLoop),
+        ],
+      ),
+    );
+  }
+
+  Widget _modePill(HerdrPalette p, {required Key key, required String label, required VoiceCallMode target}) {
+    final selected = call.mode == target;
+    return InkWell(
+      key: key,
+      borderRadius: BorderRadius.circular(999),
+      onTap: () => call.switchMode(target),
+      child: AnimatedContainer(
+        duration: const Duration(milliseconds: 160),
+        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+        decoration: BoxDecoration(
+          color: selected ? p.accent.withValues(alpha: 0.2) : Colors.transparent,
+          borderRadius: BorderRadius.circular(999),
+          border: Border.all(color: selected ? p.accent.withValues(alpha: 0.6) : Colors.transparent),
+        ),
+        child: Text(
+          label,
+          style: TextStyle(
+            color: selected ? p.accent : p.muted,
+            fontSize: 11.5,
+            fontWeight: selected ? FontWeight.w700 : FontWeight.w500,
+          ),
+        ),
+      ),
     );
   }
 

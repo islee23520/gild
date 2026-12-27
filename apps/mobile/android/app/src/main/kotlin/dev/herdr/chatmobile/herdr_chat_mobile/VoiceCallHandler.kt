@@ -5,10 +5,18 @@ import android.app.Activity
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.media.AudioAttributes
+import android.media.AudioFormat
 import android.media.AudioManager
+import android.media.AudioRecord
+import android.media.AudioTrack
+import android.media.MediaRecorder
+import android.media.audiofx.AcousticEchoCanceler
+import android.media.audiofx.NoiseSuppressor
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
+import android.os.Process
 import android.speech.RecognitionListener
 import android.speech.RecognizerIntent
 import android.speech.SpeechRecognizer
@@ -19,6 +27,12 @@ import io.flutter.plugin.common.BinaryMessenger
 import io.flutter.plugin.common.MethodCall
 import io.flutter.plugin.common.MethodChannel
 import java.util.Locale
+import java.util.concurrent.ExecutorService
+import java.util.concurrent.Executors
+import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicLong
+import kotlin.math.min
+import kotlin.math.sqrt
 
 class VoiceCallHandler(
     private val activity: Activity,
@@ -38,8 +52,20 @@ class VoiceCallHandler(
     private var pendingSpeak: Pair<String, String>? = null
     private var pendingPermResult: MethodChannel.Result? = null
     private var speakerOn = true
+    @Volatile
     private var muted = false
     private var prevAudioMode = AudioManager.MODE_NORMAL
+
+    private val liveRunning = AtomicBoolean(false)
+    private val playbackEpoch = AtomicLong(0L)
+    private val trackLock = Any()
+    private var audioRecord: AudioRecord? = null
+    private var audioTrack: AudioTrack? = null
+    private var aec: AcousticEchoCanceler? = null
+    private var ns: NoiseSuppressor? = null
+    private var captureThread: Thread? = null
+    private var playbackExecutor: ExecutorService? = null
+    private var liveOutputRate = 24000
 
     init {
         channel.setMethodCallHandler(this)
@@ -59,7 +85,9 @@ class VoiceCallHandler(
     private fun enterCallAudio() {
         try {
             audioManager?.let { am ->
-                prevAudioMode = am.mode
+                if (am.mode != AudioManager.MODE_IN_COMMUNICATION) {
+                    prevAudioMode = am.mode
+                }
                 am.mode = AudioManager.MODE_IN_COMMUNICATION
                 @Suppress("DEPRECATION")
                 am.isSpeakerphoneOn = speakerOn
@@ -125,12 +153,39 @@ class VoiceCallHandler(
             "setMuted" -> {
                 muted = call.argument<Boolean>("muted") ?: false
                 mainHandler.post {
-                    if (muted) stopStt()
+                    if (muted && !liveRunning.get()) stopStt()
                     result.success(muted)
+                }
+            }
+            "startLiveAudio" -> {
+                val inputRate = call.argument<Int>("inputRate") ?: 16000
+                val outputRate = call.argument<Int>("outputRate") ?: 24000
+                mainHandler.post {
+                    result.success(startLiveAudio(inputRate, outputRate))
+                }
+            }
+            "playPcmChunk" -> {
+                val pcm = call.argument<ByteArray>("pcm")
+                val sampleRate = call.argument<Int>("sampleRate") ?: liveOutputRate
+                if (pcm == null || pcm.isEmpty()) {
+                    result.success(false)
+                } else {
+                    result.success(playPcmChunk(pcm, sampleRate))
+                }
+            }
+            "flushPlayback" -> {
+                flushPlayback()
+                result.success(null)
+            }
+            "stopLiveAudio" -> {
+                mainHandler.post {
+                    stopLiveAudio(leaveAudio = true)
+                    result.success(null)
                 }
             }
             "endSession" -> {
                 mainHandler.post {
+                    stopLiveAudio(leaveAudio = false)
                     stopStt()
                     tts?.stop()
                     muted = false
@@ -139,6 +194,235 @@ class VoiceCallHandler(
                 }
             }
             else -> result.notImplemented()
+        }
+    }
+
+    private fun startLiveAudio(inputRate: Int, outputRate: Int): Boolean {
+        if (!hasAudioPermission()) return false
+        stopStt()
+        try { tts?.stop() } catch (_: Exception) {}
+        stopLiveAudio(leaveAudio = false)
+        enterCallAudio()
+
+        val inRate = if (inputRate > 0) inputRate else 16000
+        val outRate = if (outputRate > 0) outputRate else 24000
+        liveOutputRate = outRate
+
+        val minInBuf = AudioRecord.getMinBufferSize(
+            inRate,
+            AudioFormat.CHANNEL_IN_MONO,
+            AudioFormat.ENCODING_PCM_16BIT,
+        )
+        if (minInBuf <= 0) return false
+        val chunkBytes = maxOf(320, (inRate / 25) * 2)
+        val inBufSize = maxOf(minInBuf * 2, chunkBytes * 4)
+
+        @Suppress("MissingPermission")
+        val rec = try {
+            AudioRecord(
+                MediaRecorder.AudioSource.VOICE_COMMUNICATION,
+                inRate,
+                AudioFormat.CHANNEL_IN_MONO,
+                AudioFormat.ENCODING_PCM_16BIT,
+                inBufSize,
+            )
+        } catch (_: Exception) {
+            return false
+        }
+        if (rec.state != AudioRecord.STATE_INITIALIZED) {
+            try { rec.release() } catch (_: Exception) {}
+            return false
+        }
+
+        val sessionId = rec.audioSessionId
+        if (AcousticEchoCanceler.isAvailable()) {
+            try {
+                aec = AcousticEchoCanceler.create(sessionId)?.apply { enabled = true }
+            } catch (_: Exception) {}
+        }
+        if (NoiseSuppressor.isAvailable()) {
+            try {
+                ns = NoiseSuppressor.create(sessionId)?.apply { enabled = true }
+            } catch (_: Exception) {}
+        }
+
+        val minOutBuf = AudioTrack.getMinBufferSize(
+            outRate,
+            AudioFormat.CHANNEL_OUT_MONO,
+            AudioFormat.ENCODING_PCM_16BIT,
+        )
+        val outBufSize = maxOf(if (minOutBuf > 0) minOutBuf * 2 else 4096, 4800 * 2)
+        val attrs = AudioAttributes.Builder()
+            .setUsage(AudioAttributes.USAGE_VOICE_COMMUNICATION)
+            .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
+            .build()
+        val format = AudioFormat.Builder()
+            .setSampleRate(outRate)
+            .setEncoding(AudioFormat.ENCODING_PCM_16BIT)
+            .setChannelMask(AudioFormat.CHANNEL_OUT_MONO)
+            .build()
+        val track = try {
+            AudioTrack(
+                attrs,
+                format,
+                outBufSize,
+                AudioTrack.MODE_STREAM,
+                sessionId,
+            )
+        } catch (_: Exception) {
+            releaseFx()
+            try { rec.release() } catch (_: Exception) {}
+            return false
+        }
+        if (track.state != AudioTrack.STATE_INITIALIZED) {
+            try { track.release() } catch (_: Exception) {}
+            releaseFx()
+            try { rec.release() } catch (_: Exception) {}
+            return false
+        }
+
+        audioRecord = rec
+        synchronized(trackLock) {
+            audioTrack = track
+        }
+        if (playbackExecutor == null || playbackExecutor?.isShutdown == true) {
+            playbackExecutor = Executors.newSingleThreadExecutor { r ->
+                Thread(r, "herdr-voice-play").apply { isDaemon = true }
+            }
+        }
+        playbackEpoch.incrementAndGet()
+        liveRunning.set(true)
+
+        try {
+            track.play()
+            rec.startRecording()
+        } catch (_: Exception) {
+            stopLiveAudio(leaveAudio = true)
+            return false
+        }
+
+        val worker = Thread({
+            try {
+                Process.setThreadPriority(Process.THREAD_PRIORITY_AUDIO)
+            } catch (_: Exception) {}
+            val buf = ByteArray(chunkBytes)
+            while (liveRunning.get()) {
+                val n = try {
+                    rec.read(buf, 0, buf.size)
+                } catch (_: Exception) {
+                    -1
+                }
+                if (n < 0) break
+                if (n == 0 || muted) continue
+
+                val samples = n / 2
+                var sumSq = 0.0
+                var i = 0
+                while (i + 1 < n) {
+                    val lo = buf[i].toInt() and 0xFF
+                    val hi = buf[i + 1].toInt()
+                    val sample = ((hi shl 8) or lo).toShort().toDouble() / 32768.0
+                    sumSq += sample * sample
+                    i += 2
+                }
+                val rms = if (samples > 0) min(1.0, sqrt(sumSq / samples)) else 0.0
+                val copy = buf.copyOf(n)
+                mainHandler.post {
+                    if (liveRunning.get() && !muted) {
+                        channel.invokeMethod("onAudioChunk", mapOf("pcm" to copy, "rms" to rms))
+                    }
+                }
+            }
+        }, "herdr-voice-capture").apply {
+            isDaemon = true
+            start()
+        }
+        captureThread = worker
+        return true
+    }
+
+    private fun playPcmChunk(pcm: ByteArray, sampleRate: Int): Boolean {
+        if (!liveRunning.get()) return false
+        val exec = playbackExecutor ?: return false
+        val epoch = playbackEpoch.get()
+        val copy = pcm.copyOf()
+        try {
+            exec.execute {
+                if (!liveRunning.get() || playbackEpoch.get() != epoch) return@execute
+                val track = synchronized(trackLock) { audioTrack } ?: return@execute
+                try {
+                    if (sampleRate > 0 && sampleRate != liveOutputRate) {
+                        track.playbackRate = sampleRate
+                        liveOutputRate = sampleRate
+                    }
+                    if (track.playState != AudioTrack.PLAYSTATE_PLAYING) {
+                        track.play()
+                    }
+                    var offset = 0
+                    while (offset < copy.size && liveRunning.get() && playbackEpoch.get() == epoch) {
+                        val written = track.write(copy, offset, copy.size - offset)
+                        if (written <= 0) break
+                        offset += written
+                    }
+                } catch (_: Exception) {}
+            }
+            return true
+        } catch (_: Exception) {
+            return false
+        }
+    }
+
+    private fun flushPlayback() {
+        playbackEpoch.incrementAndGet()
+        val track = synchronized(trackLock) { audioTrack } ?: return
+        try {
+            if (track.playState == AudioTrack.PLAYSTATE_PLAYING) {
+                track.pause()
+            }
+            track.flush()
+            if (liveRunning.get()) {
+                track.play()
+            }
+        } catch (_: Exception) {}
+    }
+
+    private fun releaseFx() {
+        try { aec?.enabled = false; aec?.release() } catch (_: Exception) {}
+        aec = null
+        try { ns?.enabled = false; ns?.release() } catch (_: Exception) {}
+        ns = null
+    }
+
+    private fun stopLiveAudio(leaveAudio: Boolean) {
+        liveRunning.set(false)
+        playbackEpoch.incrementAndGet()
+
+        val rec = audioRecord
+        audioRecord = null
+        try { rec?.stop() } catch (_: Exception) {}
+
+        val thread = captureThread
+        captureThread = null
+        try { thread?.interrupt() } catch (_: Exception) {}
+        try { thread?.join(150) } catch (_: Exception) {}
+
+        try { rec?.release() } catch (_: Exception) {}
+        releaseFx()
+
+        val track = synchronized(trackLock) {
+            val t = audioTrack
+            audioTrack = null
+            t
+        }
+        try {
+            track?.pause()
+            track?.flush()
+            track?.stop()
+            track?.release()
+        } catch (_: Exception) {}
+
+        if (leaveAudio) {
+            leaveCallAudio()
         }
     }
 
@@ -239,6 +523,9 @@ class VoiceCallHandler(
     }
 
     fun dispose() {
+        stopLiveAudio(leaveAudio = false)
+        try { playbackExecutor?.shutdownNow() } catch (_: Exception) {}
+        playbackExecutor = null
         stopStt()
         leaveCallAudio()
         try { tts?.stop(); tts?.shutdown() } catch (_: Exception) {}

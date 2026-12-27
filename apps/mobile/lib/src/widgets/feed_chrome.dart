@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import '../app_controller.dart';
 import '../models.dart';
 import '../teammate_avatars.dart';
@@ -144,16 +145,24 @@ class LiveWorkingActivityBox extends StatelessWidget {
             const SizedBox(width: 6),
             InkWell(
               key: const Key('live-typing-stop-btn'),
-              onTap: () => controller.sendKeys(const ['esc']),
-              borderRadius: BorderRadius.circular(8),
-              child: Padding(
-                padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 5),
+              onTap: () {
+                HapticFeedback.mediumImpact();
+                controller.sendKeys(const ['esc']);
+              },
+              borderRadius: BorderRadius.circular(999),
+              child: Container(
+                padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 4.5),
+                decoration: BoxDecoration(
+                  color: p.red.withValues(alpha: 0.12),
+                  borderRadius: BorderRadius.circular(999),
+                  border: Border.all(color: p.red.withValues(alpha: 0.35)),
+                ),
                 child: Row(
                   mainAxisSize: MainAxisSize.min,
                   children: [
-                    Icon(Icons.stop_rounded, size: 12, color: p.dim),
-                    const SizedBox(width: 2),
-                    Text('중단', style: TextStyle(color: p.dim, fontSize: 11, fontWeight: FontWeight.w600)),
+                    Icon(Icons.stop_rounded, size: 12.5, color: p.red),
+                    const SizedBox(width: 3),
+                    Text('중단', style: TextStyle(color: p.red, fontSize: 11, fontWeight: FontWeight.w700)),
                   ],
                 ),
               ),

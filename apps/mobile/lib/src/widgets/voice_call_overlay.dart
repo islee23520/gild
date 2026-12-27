@@ -41,6 +41,18 @@ class VoiceCallBanner extends StatelessWidget {
   const VoiceCallBanner({super.key, required this.call});
   final MobileVoiceCallController call;
 
+  VoiceCallMode _nextMode(VoiceCallMode cur) => switch (cur) {
+        VoiceCallMode.geminiLive => VoiceCallMode.hostAgyLive,
+        VoiceCallMode.hostAgyLive => VoiceCallMode.phoneLoop,
+        VoiceCallMode.phoneLoop => VoiceCallMode.geminiLive,
+      };
+
+  String _modeBadgeLabel(VoiceCallMode mode) => switch (mode) {
+        VoiceCallMode.geminiLive => 'Gemini',
+        VoiceCallMode.hostAgyLive => 'AGY Live',
+        VoiceCallMode.phoneLoop => '폴백',
+      };
+
   @override
   Widget build(BuildContext context) {
     final p = HerdrPalette.of(context);
@@ -50,13 +62,21 @@ class VoiceCallBanner extends StatelessWidget {
       builder: (context, _) {
         if (!call.active) return const SizedBox.shrink();
         final phaseLabel = switch (call.phase) {
+          VoiceCallPhase.connecting => '연결 중…',
           VoiceCallPhase.listening => call.muted ? '음소거됨' : '듣는 중…',
           VoiceCallPhase.thinking => '응답 대기 중…',
           VoiceCallPhase.speaking => '말하는 중…',
-          VoiceCallPhase.agyLive => 'AGY Live 통화 (F6)',
           VoiceCallPhase.idle => '',
         };
-        final accent = call.muted ? p.red : (call.phase == VoiceCallPhase.listening ? p.green : (call.phase == VoiceCallPhase.speaking ? p.accent : p.yellow));
+        final accent = call.muted
+            ? p.red
+            : switch (call.phase) {
+                VoiceCallPhase.listening => p.green,
+                VoiceCallPhase.speaking => p.accent,
+                VoiceCallPhase.connecting => p.purple,
+                VoiceCallPhase.thinking => p.yellow,
+                VoiceCallPhase.idle => p.muted,
+              };
         final glassFill = (isDark ? const Color(0xFF151922) : const Color(0xFFFDFEFE)).withValues(alpha: isDark ? 0.86 : 0.92);
 
         return Padding(
@@ -86,7 +106,11 @@ class VoiceCallBanner extends StatelessWidget {
                           height: 30,
                           decoration: BoxDecoration(color: accent.withValues(alpha: 0.18), shape: BoxShape.circle),
                           child: Icon(
-                            call.muted ? Icons.mic_off_rounded : (call.phase == VoiceCallPhase.speaking ? Icons.volume_up_rounded : Icons.mic_rounded),
+                            call.muted
+                                ? Icons.mic_off_rounded
+                                : (call.phase == VoiceCallPhase.connecting
+                                    ? Icons.sync_rounded
+                                    : (call.phase == VoiceCallPhase.speaking ? Icons.volume_up_rounded : Icons.mic_rounded)),
                             size: 16,
                             color: call.muted ? p.red : accent,
                           ),
@@ -99,25 +123,32 @@ class VoiceCallBanner extends StatelessWidget {
                           children: [
                             Text('${call.targetName} · $phaseLabel · ${call.formattedDuration}', maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(color: p.fg, fontSize: 12, fontWeight: FontWeight.w700)),
                             if (call.partialText.isNotEmpty)
-                              Text(call.partialText, maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(color: p.accent, fontSize: 11.5)),
-                            if (call.errorText.isNotEmpty && call.partialText.isEmpty)
+                              Text(call.partialText, maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(color: p.accent, fontSize: 11.5))
+                            else if (call.activeToolSummary.isNotEmpty)
+                              Text(call.activeToolSummary, maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(color: p.yellow, fontSize: 11, fontWeight: FontWeight.w600))
+                            else if (call.errorText.isNotEmpty)
                               Text(call.errorText, maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(color: p.yellow, fontSize: 11)),
                           ],
                         ),
                       ),
-                      if (call.isAgyTarget) ...[
-                        InkWell(
-                          key: const Key('voice-call-mode-toggle'),
-                          onTap: () => call.switchMode(call.mode == VoiceCallMode.agyF6 ? VoiceCallMode.phoneLoop : VoiceCallMode.agyF6),
-                          borderRadius: BorderRadius.circular(8),
-                          child: Container(
-                            padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 4),
-                            decoration: BoxDecoration(color: p.raised, borderRadius: BorderRadius.circular(8), border: Border.all(color: p.border)),
-                            child: Text(call.mode == VoiceCallMode.agyF6 ? 'AGY F6' : '폰 통화', style: TextStyle(color: p.accent, fontSize: 10.5, fontWeight: FontWeight.w700)),
+                      InkWell(
+                        key: const Key('voice-call-mode-toggle'),
+                        onTap: () => call.switchMode(_nextMode(call.mode)),
+                        borderRadius: BorderRadius.circular(8),
+                        child: Container(
+                          padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 4),
+                          decoration: BoxDecoration(
+                            color: call.isLiveMode ? p.accent.withValues(alpha: 0.14) : p.raised,
+                            borderRadius: BorderRadius.circular(8),
+                            border: Border.all(color: call.isLiveMode ? p.accent.withValues(alpha: 0.45) : p.border),
+                          ),
+                          child: Text(
+                            _modeBadgeLabel(call.mode),
+                            style: TextStyle(color: call.isLiveMode ? p.accent : p.muted, fontSize: 10.5, fontWeight: FontWeight.w700),
                           ),
                         ),
-                        const SizedBox(width: 6),
-                      ],
+                      ),
+                      const SizedBox(width: 6),
                       Material(
                         color: p.red.withValues(alpha: 0.18),
                         borderRadius: BorderRadius.circular(999),

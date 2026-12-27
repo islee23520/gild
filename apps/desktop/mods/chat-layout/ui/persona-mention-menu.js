@@ -5,7 +5,7 @@ import { updateActiveDraft } from '../lib/draft-sync.js';
 import { alpha, semanticTokens } from '../lib/format.js';
 import { insertPersonaMention } from '../lib/room-actions.js';
 import { personaAccentColor, personaAvatar, personaRolePill } from './persona-avatar.js';
-import { badge, uiIcon } from './primitives.js';
+import { badge, uiIcon, withChild } from './primitives.js';
 
 const MAX_ROWS = 8;
 const mapGet = (m, k) => (m && typeof m.get === 'function' ? m.get(k) : m?.[k]);
@@ -45,7 +45,7 @@ export const renderPersonaMentionMenu = (ctx) => {
           })
           .child(personaAvatar(item, item.status, t, { size: 22, showPresence: !item.isAll, bgCutout: t.popover }))
           .child(div().flex_shrink(0).text_size(11.5).font_semibold().text_color(item.isAll ? t.accent : col).child(item.displayName || item.handle))
-          .when(Boolean(item.role) && !(item.duty && item.duty.length > item.role.replace(/…$/, '').length && item.duty.startsWith(item.role.replace(/…$/, '').trim())), (el) => el.child(personaRolePill(item.role, col, t)))
+          .when(Boolean(item.role) && !(item.duty && item.duty.length > item.role.replace(/…$/, '').length && item.duty.startsWith(item.role.replace(/…$/, '').trim())), (el) => withChild(el, personaRolePill(item.role, col, t)))
           .child(badge(`@${item.handle}`, t, Boolean(item.isAll)))
           .when(Boolean(item.duty && item.duty !== item.role), (el) => el.child(div().flex_1().min_w(0).truncate().text_size(10).text_color(t.muted).child(item.duty)))
           .when(!item.duty || item.duty === item.role, (el) => el.child(div().flex_1()))

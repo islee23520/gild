@@ -20,7 +20,7 @@ import { PERSONAS_KEY, resolveSessionPersona } from '../lib/personas.js';
 import { SESSION_DUTIES_KEY } from '../lib/session-duty.js';
 import { resolveTeammateForSession } from '../lib/teammate-avatars.js';
 import { personaAvatar } from './persona-avatar.js';
-import { badge, dot, miniStatusTag, uiIcon } from './primitives.js';
+import { badge, dot, miniStatusTag, uiIcon, withChild } from './primitives.js';
 import { renderPaneExpandToggle, renderStackedAvatars, renderWorkspacePaneSubRows, summarizeMultiPaneMeta } from './sidebar-pane-rows.js';
 import { pinBtn } from './sidebar-pins.js';
 
@@ -196,7 +196,7 @@ export const buildProjectRows = ({
             .when(showMachine, (e) => e.child(badge(machineTag, t, Boolean(item.machine)).max_w(58).truncate())))
           .child(h_flex().w_full().min_w(0).gap(4).items_center()
             .child(div().flex_1().min_w(0).truncate().text_size(9.5).text_color(t.dim).child(subMeta || (item.isWorktree ? 'worktree' : 'session')))
-            .when(!narrow && Boolean(miniStatusTag(item.status, t)), (e) => e.child(miniStatusTag(item.status, t)))))
+            .when(!narrow, (e) => withChild(e, miniStatusTag(item.status, t)))))
         .when(Boolean(pin && (!narrow || isPinned(pins, pin.key))), (e) => e.child(pinBtn(`pin-pj-${item.key}`, pin, isPinned(pins, pin.key), t)))
         .when(!narrow, (e) => e.child(archiveBtn(`arch-pj-${item.key}`, item.archiveEntry, t, archivedSet.has(item.key))))
     );

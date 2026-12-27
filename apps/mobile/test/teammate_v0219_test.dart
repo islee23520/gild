@@ -64,6 +64,7 @@ void main() {
     final activeAddr = ctrl.activeAddress!;
     expect(activeAddr.startsWith('dori://'), isFalse);
     await tester.enterText(find.byKey(const Key('chat-composer-input')), '@Direct Bot 현재 빌드 체크해줘');
+    await tester.pump();
     await tester.tap(find.byKey(const Key('chat-send-button')));
     await tester.pumpAndSettle();
     expect(ctrl.summonedTurnsFor(activeAddr).length, 2);

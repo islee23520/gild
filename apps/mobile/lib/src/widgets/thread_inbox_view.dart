@@ -1,11 +1,13 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import '../app_controller.dart';
+import '../gateway_rpc.dart';
 import '../inbox_model.dart';
 import '../models.dart';
 import '../teammate_avatars.dart';
 import '../theme.dart';
 import '../ui_regions.dart';
+import 'all_machine_sessions_tab.dart';
 import 'dori_avatar_badge.dart';
 import 'inline_github_card.dart';
 import 'machines_status_page.dart';
@@ -36,6 +38,8 @@ class ThreadInboxView extends StatefulWidget {
 class _ThreadInboxViewState extends State<ThreadInboxView> {
   final ScrollController _listScroll = ScrollController();
   final Map<String, GlobalKey> _rowKeys = <String, GlobalKey>{};
+  String _inboxTab = 'active';
+  String _sessionsSearch = '';
   bool _userScrolling = false;
   String? _scrollFocusAddr;
   double _shortListDragDy = 0.0;
@@ -175,7 +179,65 @@ class _ThreadInboxViewState extends State<ThreadInboxView> {
               ],
             ),
           ),
-          if (!isPad && c.machines.length > 1 && widget.onMachineFilterChanged != null)
+          if (!isPad)
+            Padding(
+              padding: const EdgeInsets.fromLTRB(12, 0, 12, 8),
+              child: Container(
+                padding: const EdgeInsets.all(2.5),
+                decoration: BoxDecoration(
+                  color: p.surface,
+                  borderRadius: BorderRadius.circular(9),
+                  border: Border.all(color: p.hairline),
+                ),
+                child: Row(
+                  children: [
+                    Expanded(
+                      child: _inboxSegTab(
+                        p,
+                        key: const Key('inbox-tab-active'),
+                        label: '활성',
+                        count: groups.total,
+                        active: _inboxTab == 'active',
+                        onTap: () {
+                          HapticFeedback.selectionClick();
+                          setState(() => _inboxTab = 'active');
+                        },
+                      ),
+                    ),
+                    const SizedBox(width: 2),
+                    Expanded(
+                      child: _inboxSegTab(
+                        p,
+                        key: const Key('inbox-tab-sessions'),
+                        label: '전체 세션',
+                        count: c.fleetSessionHistory.isNotEmpty ? c.fleetSessionHistory.length : null,
+                        active: _inboxTab == 'sessions',
+                        onTap: () {
+                          HapticFeedback.selectionClick();
+                          setState(() => _inboxTab = 'sessions');
+                          c.loadAllMachineSessionHistory();
+                        },
+                      ),
+                    ),
+                    const SizedBox(width: 2),
+                    Expanded(
+                      child: _inboxSegTab(
+                        p,
+                        key: const Key('inbox-tab-archived'),
+                        label: '아카이브',
+                        count: c.sidebarState.archived.isNotEmpty ? c.sidebarState.archived.length : null,
+                        active: _inboxTab == 'archived',
+                        onTap: () {
+                          HapticFeedback.selectionClick();
+                          setState(() => _inboxTab = 'archived');
+                        },
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          if (!isPad && _inboxTab != 'archived' && c.machines.length > 1 && widget.onMachineFilterChanged != null)
             SizedBox(
               height: 40,
               child: ListView(
@@ -193,62 +255,265 @@ class _ThreadInboxViewState extends State<ThreadInboxView> {
                 ],
               ),
             ),
-          Expanded(
-            child: GestureDetector(
-              behavior: HitTestBehavior.translucent,
-              onVerticalDragStart: isPad ? null : (_) => _shortListDragDy = 0.0,
-              onVerticalDragUpdate: isPad ? null : (d) => _shortListDragDy += d.delta.dy,
-              onVerticalDragCancel: () => _shortListDragDy = 0.0,
-              onVerticalDragEnd: isPad
-                  ? null
-                  : (d) {
-                      final dy = _shortListDragDy;
-                      _shortListDragDy = 0.0;
-                      if (_listScroll.hasClients && _listScroll.position.maxScrollExtent > 4.0) return;
-                      final vy = d.primaryVelocity ?? 0.0;
-                      if (dy.abs() < 28 && vy.abs() < 240) return;
-                      _stepInboxFocus(ordered, (dy != 0 ? dy : vy) > 0 ? 1 : -1);
-                    },
-              child: NotificationListener<ScrollNotification>(
-                onNotification: (n) => _onScrollNotification(n, ordered),
-                child: ListView(
-                  controller: _listScroll,
-                  keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
-                  padding: const EdgeInsets.only(bottom: 16),
-                  children: [
-                    InlineGithubCard(controller: c, compact: isPad),
-                    if (padDirectSession != null) ...[
-                      _sectionHeader(p, 'DIRECT BOT', p.green),
-                      _threadRow(context, p, padDirectSession, localLabel),
-                    ],
-                    if (groups.needsYou.isNotEmpty) ...[
-                      _sectionHeader(p, '응답 필요 (${groups.needsYou.length})', p.yellow),
-                      for (final s in groups.needsYou) _threadRow(context, p, s, localLabel),
-                    ],
-                    if (groups.pinned.isNotEmpty) ...[
-                      _sectionHeader(p, '고정됨 (${groups.pinned.length})', p.yellow),
-                      for (final s in groups.pinned) _threadRow(context, p, s, localLabel),
-                    ],
-                    if (groups.working.isNotEmpty) ...[
-                      _sectionHeader(p, '입력 중 (${groups.working.length})', p.accent),
-                      for (final s in groups.working) _threadRow(context, p, s, localLabel),
-                    ],
-                    if (groups.recent.isNotEmpty) ...[
-                      _sectionHeader(p, '최근 (${groups.recent.length})', p.dim),
-                      for (final s in groups.recent) _threadRow(context, p, s, localLabel),
-                    ],
-                    if (groups.total == 0)
-                      Padding(
-                        padding: const EdgeInsets.all(24),
-                        child: Center(child: Text('표시할 채팅방이 없습니다', style: TextStyle(color: p.dim, fontSize: 13))),
+          if (!isPad && _inboxTab == 'sessions')
+            Expanded(
+              child: Column(
+                children: [
+                  Padding(
+                    padding: const EdgeInsets.fromLTRB(12, 2, 12, 4),
+                    child: TextField(
+                      key: const Key('inbox-sessions-search'),
+                      onChanged: (v) => setState(() => _sessionsSearch = v),
+                      style: TextStyle(color: p.fg, fontSize: 12.5),
+                      decoration: InputDecoration(
+                        hintText: '전체 머신 세션 · 프로젝트 검색…',
+                        hintStyle: TextStyle(color: p.dim, fontSize: 12),
+                        prefixIcon: Icon(Icons.search_rounded, size: 16, color: p.dim),
+                        isDense: true,
+                        filled: true,
+                        fillColor: p.surface,
+                        contentPadding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+                        enabledBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(8), borderSide: BorderSide(color: p.hairline)),
+                        focusedBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(8), borderSide: BorderSide(color: p.dim)),
                       ),
-                  ],
+                    ),
+                  ),
+                  Expanded(
+                    child: AllMachineSessionsTab(
+                      controller: c,
+                      query: _sessionsSearch,
+                      machineFilter: machineFilter,
+                      onSessionOpened: (addr) {
+                        final sess = c.activeSession ?? locateSessionByAddress(addr, c.doriInfo, c.terminals);
+                        if (sess != null) widget.onSelectThread?.call(sess);
+                      },
+                    ),
+                  ),
+                ],
+              ),
+            )
+          else if (!isPad && _inboxTab == 'archived')
+            Expanded(
+              child: ValueListenableBuilder<int>(
+                valueListenable: c.channels.chrome,
+                builder: (_, _, _) => _buildArchivedView(p, c),
+              ),
+            )
+          else
+            Expanded(
+              child: GestureDetector(
+                behavior: HitTestBehavior.translucent,
+                onVerticalDragStart: isPad ? null : (_) => _shortListDragDy = 0.0,
+                onVerticalDragUpdate: isPad ? null : (d) => _shortListDragDy += d.delta.dy,
+                onVerticalDragCancel: () => _shortListDragDy = 0.0,
+                onVerticalDragEnd: isPad
+                    ? null
+                    : (d) {
+                        final dy = _shortListDragDy;
+                        _shortListDragDy = 0.0;
+                        if (_listScroll.hasClients && _listScroll.position.maxScrollExtent > 4.0) return;
+                        final vy = d.primaryVelocity ?? 0.0;
+                        if (dy.abs() < 28 && vy.abs() < 240) return;
+                        _stepInboxFocus(ordered, (dy != 0 ? dy : vy) > 0 ? 1 : -1);
+                      },
+                child: NotificationListener<ScrollNotification>(
+                  onNotification: (n) => _onScrollNotification(n, ordered),
+                  child: ListView(
+                    controller: _listScroll,
+                    keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
+                    padding: const EdgeInsets.only(bottom: 16),
+                    children: [
+                      InlineGithubCard(controller: c, compact: isPad),
+                      if (padDirectSession != null) ...[
+                        _sectionHeader(p, 'DIRECT BOT', p.green),
+                        _threadRow(context, p, padDirectSession, localLabel),
+                      ],
+                      if (groups.needsYou.isNotEmpty) ...[
+                        _sectionHeader(p, '응답 필요 (${groups.needsYou.length})', p.yellow),
+                        for (final s in groups.needsYou) _threadRow(context, p, s, localLabel),
+                      ],
+                      if (groups.pinned.isNotEmpty) ...[
+                        _sectionHeader(p, '고정됨 (${groups.pinned.length})', p.yellow),
+                        for (final s in groups.pinned) _threadRow(context, p, s, localLabel),
+                      ],
+                      if (groups.working.isNotEmpty) ...[
+                        _sectionHeader(p, '입력 중 (${groups.working.length})', p.accent),
+                        for (final s in groups.working) _threadRow(context, p, s, localLabel),
+                      ],
+                      if (groups.recent.isNotEmpty) ...[
+                        _sectionHeader(p, '최근 (${groups.recent.length})', p.dim),
+                        for (final s in groups.recent) _threadRow(context, p, s, localLabel),
+                      ],
+                      if (groups.total == 0)
+                        Padding(
+                          padding: const EdgeInsets.all(24),
+                          child: Center(child: Text('표시할 채팅방이 없습니다', style: TextStyle(color: p.dim, fontSize: 13))),
+                        ),
+                    ],
+                  ),
                 ),
               ),
             ),
-          ),
         ],
       ),
+    );
+  }
+
+  Widget _inboxSegTab(
+    HerdrPalette p, {
+    required Key key,
+    required String label,
+    int? count,
+    required bool active,
+    required VoidCallback onTap,
+  }) =>
+      InkWell(
+        key: key,
+        onTap: onTap,
+        borderRadius: BorderRadius.circular(7),
+        child: Container(
+          height: 30,
+          padding: const EdgeInsets.symmetric(horizontal: 6),
+          alignment: Alignment.center,
+          decoration: BoxDecoration(
+            color: active ? p.segActive : Colors.transparent,
+            borderRadius: BorderRadius.circular(7),
+          ),
+          child: FittedBox(
+            fit: BoxFit.scaleDown,
+            child: Row(
+              mainAxisAlignment: MainAxisAlignment.center,
+              children: [
+                Text(
+                  label,
+                  style: TextStyle(
+                    color: active ? p.fg : p.dim,
+                    fontSize: 12,
+                    fontWeight: active ? FontWeight.w700 : FontWeight.w500,
+                  ),
+                ),
+                if (count != null) ...[
+                  const SizedBox(width: 4),
+                  Text(
+                    '$count',
+                    style: TextStyle(
+                      color: active ? p.muted : p.dim,
+                      fontSize: 11,
+                      fontWeight: FontWeight.w600,
+                      fontFeatures: const [FontFeature.tabularFigures()],
+                    ),
+                  ),
+                ],
+              ],
+            ),
+          ),
+        ),
+      );
+
+  Widget _buildArchivedView(HerdrPalette p, HerdrAppController c) {
+    final archivedKeys = c.sidebarState.archivedKeys;
+    final doneRoots = c.rootSessions
+        .where((t) => !isSessionArchived(t, archivedKeys) && (t.status == 'idle' || t.status == 'done' || t.status == null))
+        .toList();
+    final entries = c.sidebarState.archived.reversed.toList();
+
+    return Column(
+      key: const Key('inbox-archived-view'),
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Padding(
+          padding: const EdgeInsets.fromLTRB(12, 2, 12, 8),
+          child: InkWell(
+            key: const Key('inbox-archive-completed-btn'),
+            onTap: doneRoots.isEmpty
+                ? null
+                : () {
+                    HapticFeedback.selectionClick();
+                    c.archiveCompletedSessions(doneRoots);
+                  },
+            borderRadius: BorderRadius.circular(9),
+            child: Container(
+              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 9),
+              decoration: BoxDecoration(
+                color: p.surface,
+                borderRadius: BorderRadius.circular(9),
+                border: Border.all(color: p.hairline),
+              ),
+              child: Row(
+                children: [
+                  Icon(Icons.cleaning_services_outlined, size: 15, color: doneRoots.isNotEmpty ? p.fg : p.dim),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: Text(
+                      doneRoots.isNotEmpty ? '완료 세션 일괄 아카이브 (${doneRoots.length})' : '완료 세션 일괄 아카이브',
+                      style: TextStyle(
+                        color: doneRoots.isNotEmpty ? p.fg : p.dim,
+                        fontSize: 12.5,
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
+                  ),
+                  Icon(Icons.archive_outlined, size: 15, color: doneRoots.isNotEmpty ? p.muted : p.dim),
+                ],
+              ),
+            ),
+          ),
+        ),
+        Expanded(
+          child: entries.isEmpty
+              ? Center(
+                  child: Padding(
+                    padding: const EdgeInsets.all(24),
+                    child: Text('아카이브된 세션이 없습니다', style: TextStyle(color: p.dim, fontSize: 13)),
+                  ),
+                )
+              : ListView.separated(
+                  padding: const EdgeInsets.fromLTRB(10, 0, 10, 16),
+                  itemCount: entries.length,
+                  separatorBuilder: (_, _) => Divider(height: 1, color: p.hairline),
+                  itemBuilder: (_, idx) {
+                    final e = entries[idx];
+                    final title = e.branch.isNotEmpty ? e.branch : e.label;
+                    return ListTile(
+                      dense: true,
+                      contentPadding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+                      leading: Icon(Icons.archive_outlined, size: 17, color: p.dim),
+                      title: Text(
+                        title,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(color: p.fg, fontSize: 13, fontWeight: FontWeight.w600),
+                      ),
+                      subtitle: e.folder.isNotEmpty
+                          ? Text(
+                              e.folder,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: TextStyle(color: p.dim, fontSize: 11),
+                            )
+                          : null,
+                      trailing: InkWell(
+                        key: ValueKey('inbox-unarchive-${e.key}'),
+                        onTap: () {
+                          HapticFeedback.selectionClick();
+                          c.unarchiveSidebarKey(e.key);
+                        },
+                        borderRadius: BorderRadius.circular(999),
+                        child: Container(
+                          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+                          decoration: BoxDecoration(
+                            color: p.tonalWash,
+                            borderRadius: BorderRadius.circular(999),
+                            border: Border.all(color: p.hairline),
+                          ),
+                          child: Text('복원', style: TextStyle(color: p.fg, fontSize: 11.5, fontWeight: FontWeight.w600)),
+                        ),
+                      ),
+                    );
+                  },
+                ),
+        ),
+      ],
     );
   }
 
@@ -316,7 +581,13 @@ class _ThreadInboxViewState extends State<ThreadInboxView> {
                       Row(
                         children: [
                           if (tm != null && !widget.isPad) ...[
-                            Text(tm.role, maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(color: p.dim, fontSize: 11, fontWeight: FontWeight.w500)),
+                            Flexible(
+                              flex: 0,
+                              child: ConstrainedBox(
+                                constraints: const BoxConstraints(maxWidth: 96),
+                                child: Text(tm.role, maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(color: p.dim, fontSize: 11, fontWeight: FontWeight.w500)),
+                              ),
+                            ),
                             Text('  ·  ', style: TextStyle(color: p.dim.withValues(alpha: 0.6), fontSize: 11)),
                           ],
                           Expanded(

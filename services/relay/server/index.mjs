@@ -4,6 +4,7 @@ import { fileURLToPath } from 'node:url';
 import { createGithubAuth } from './github-auth.mjs';
 import { createHcBridge } from './hc-bridge.mjs';
 import { attachPtyUpgrade } from './pty-ws.mjs';
+import { attachVoiceLiveUpgrade } from './voice-live-ws.mjs';
 import { createDeviceControlHub } from './device-control.mjs';
 import { createRelayHub } from './relay-hub.mjs';
 import { createRouter } from './routes.mjs';
@@ -56,6 +57,7 @@ export const startServer = ({ host = HOST, port = PORT, bridge = createHcBridge(
     return router(req, res);
   });
   attachPtyUpgrade(server, { dataDir, authToken, githubAuth: ghAuth, relayHub: hub, ticketStore, saasGuard: guard, basePath: effBase });
+  attachVoiceLiveUpgrade(server, { dataDir, authToken, githubAuth: ghAuth, ticketStore, saasGuard: guard, bridge, basePath: effBase });
   server.prependListener('upgrade', (req) => rewriteLegacyRelayAlias(req, effBase));
   server.on('close', () => { if (!saasStore && store) store.close(); });
   return new Promise((resolve) => {

@@ -39,7 +39,12 @@ class DemoHerdrTransport implements HerdrTransport {
     final uri = Uri.parse('http://demo.local$pathWithQuery');
     switch (uri.path) {
       case '/api/health':
-        return {'ok': true, 'version': '0.0.2', 'demo': true};
+        return {
+          'ok': true,
+          'version': '0.0.2',
+          'demo': true,
+          'voiceLive': {'geminiLive': true, 'hostAgyStream': true, 'defaultMode': 'gemini'},
+        };
       case '/api/user-avatar/meta':
         return {'ok': true, 'hasCustom': _userAvatarVersion > 0, 'version': _userAvatarVersion};
       case '/api/state':
@@ -206,14 +211,82 @@ class DemoHerdrTransport implements HerdrTransport {
       case '/api/artifact':
         return {'ok': true, 'content': '# herdr-chat-mobile v0.0.2\n\n- Vector cubic-bezier Git graph\n- Live Swarm × DAG inspector tab\n'};
       case '/api/sessions/history':
-        final prov = uri.queryParameters['provider'] ?? 'all';
+        final prov = (uri.queryParameters['provider'] ?? 'all').toLowerCase();
+        final reqMach = (uri.queryParameters['machine'] ?? '').trim();
+        final now = DateTime.now();
         final all = <Map<String, dynamic>>[
-          {'id': '11111111-2222-4333-8444-555555555555', 'provider': 'agy', 'title': 'AGY 모바일 터미널 개선', 'cwd': '~/workspace/herdr-chat-mobile', 'time': DateTime.now().subtract(const Duration(minutes: 25)).millisecondsSinceEpoch},
-          {'id': '22222222-3333-4444-8555-666666666666', 'provider': 'codex', 'title': 'Codex 게이트웨이 리뷰', 'cwd': '~/workspace/herdr-chat-mobile', 'time': DateTime.now().subtract(const Duration(hours: 2)).millisecondsSinceEpoch},
-          {'id': '33333333-4444-4555-8666-777777777777', 'provider': 'claude', 'title': 'Claude 문서 정리', 'cwd': '~/workspace/herdr-chat-layout', 'time': DateTime.now().subtract(const Duration(hours: 5)).millisecondsSinceEpoch},
+          {
+            'id': '11111111-2222-4333-8444-555555555555',
+            'provider': 'agy',
+            'title': 'AGY 모바일 터미널 개선',
+            'cwd': '~/workspace/herdr-chat-mobile',
+            'spaceName': 'herdr-chat-mobile',
+            'machine': null,
+            'machineName': 'This machine (demo)',
+            'isLocal': true,
+            'liveAddress': 't1',
+            'liveStatus': 'working',
+            'time': now.subtract(const Duration(minutes: 12)).millisecondsSinceEpoch,
+          },
+          {
+            'id': '22222222-3333-4444-8555-666666666666',
+            'provider': 'codex',
+            'title': 'Codex 게이트웨이 리뷰',
+            'cwd': '~/workspace/herdr-chat-mobile',
+            'spaceName': 'herdr-chat-mobile',
+            'machine': null,
+            'machineName': 'This machine (demo)',
+            'isLocal': true,
+            'liveAddress': '',
+            'liveStatus': '',
+            'time': now.subtract(const Duration(hours: 2)).millisecondsSinceEpoch,
+          },
+          {
+            'id': '44444444-5555-4666-8777-888888888888',
+            'provider': 'agy',
+            'title': 'Core Service 배포 점검',
+            'cwd': '~/workspace/core-service',
+            'spaceName': 'core-service',
+            'machine': 'workstation-a',
+            'machineName': 'workstation-a',
+            'isLocal': false,
+            'liveAddress': 'workstation-a/t5',
+            'liveStatus': 'blocked',
+            'time': now.subtract(const Duration(minutes: 38)).millisecondsSinceEpoch,
+          },
+          {
+            'id': '33333333-4444-4555-8666-777777777777',
+            'provider': 'claude',
+            'title': 'Claude 문서 정리',
+            'cwd': '~/workspace/herdr-chat-layout',
+            'spaceName': 'herdr-chat-layout',
+            'machine': 'workstation-a',
+            'machineName': 'workstation-a',
+            'isLocal': false,
+            'liveAddress': '',
+            'liveStatus': '',
+            'time': now.subtract(const Duration(hours: 5)).millisecondsSinceEpoch,
+          },
         ];
-        final items = prov == 'all' ? all : all.where((e) => e['provider'] == prov).toList();
-        return {'ok': true, 'items': items};
+        final isAll = reqMach.toLowerCase() == 'all';
+        final byMachine = isAll
+            ? all
+            : (reqMach.isEmpty
+                ? all.where((e) => e['machine'] == null).toList()
+                : all.where((e) => e['machine'] == reqMach).toList());
+        final items = prov == 'all' || prov.isEmpty
+            ? byMachine
+            : byMachine.where((e) => e['provider'] == prov).toList();
+        return {
+          'ok': true,
+          if (isAll) 'machine': 'all',
+          if (isAll)
+            'machines': const [
+              {'name': 'This machine (demo)', 'key': null, 'isLocal': true},
+              {'name': 'workstation-a', 'key': 'workstation-a', 'isLocal': false},
+            ],
+          'items': items,
+        };
       case '/api/machines/status':
         return {
           'ok': true, 'hcVersion': 'hc 0.1.23', 'hostVersion': 'doriface-host 0.1.109',
@@ -247,7 +320,9 @@ class DemoHerdrTransport implements HerdrTransport {
     } else if (path == '/api/prefs' && body['mainAgentIcon'] is String) {
       _mainAgentIcon = normalizeMainAgentIconId('${body['mainAgentIcon']}');
     } else if (path == '/api/sessions/resume') {
-      return {'ok': true, 'address': 't1', 'provider': body['provider'] ?? 'agy', 'id': body['id'] ?? ''};
+      final mach = '${body['machine'] ?? ''}'.trim();
+      final addr = mach == 'workstation-a' ? 'workstation-a/t5' : 't1';
+      return {'ok': true, 'address': addr, 'provider': body['provider'] ?? 'agy', 'id': body['id'] ?? ''};
     } else if (path == '/api/dags/invalidate') {
       _failedCleared = true;
       return {'ok': true, 'removed': const ['optional-bench']};

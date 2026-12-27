@@ -273,6 +273,43 @@ Future<void> dispatchConfigField(HerdrTransport t, GatewayProfile p, String addr
 Future<Map<String, dynamic>> dispatchLaunchSession(HerdrTransport t, GatewayProfile p, {String? machine, String cwd = '', List<String>? argv}) =>
     t.postJson(p, '/api/launch', {if (machine != null && machine.isNotEmpty) 'machine': machine, if (cwd.trim().isNotEmpty) 'cwd': cwd.trim(), if (argv != null && argv.isNotEmpty) 'argv': argv});
 
+Future<Map<String, dynamic>> fetchHealthRpc(HerdrTransport t, GatewayProfile p) =>
+    t.getJson(p, '/api/health');
+
+class FleetSessionHistorySnapshot {
+  const FleetSessionHistorySnapshot({
+    required this.items,
+    this.machines = const [],
+    this.supportedAll = false,
+  });
+
+  final List<Map<String, dynamic>> items;
+  final List<Map<String, dynamic>> machines;
+  final bool supportedAll;
+}
+
+Future<FleetSessionHistorySnapshot> fetchAllMachineSessionHistoryRpc(
+  HerdrTransport t,
+  GatewayProfile p, {
+  String provider = 'all',
+}) async {
+  final qp = Uri(queryParameters: {
+    'machine': 'all',
+    if (provider.isNotEmpty && provider != 'all') 'provider': provider,
+  }).query;
+  final res = await t.getJson(p, '/api/sessions/history?$qp');
+  final items = [
+    for (final it in (res['items'] as List? ?? const []))
+      if (it is Map) Map<String, dynamic>.from(it),
+  ];
+  final machines = [
+    for (final m in (res['machines'] as List? ?? const []))
+      if (m is Map) Map<String, dynamic>.from(m),
+  ];
+  final supportedAll = res['machine'] == 'all' || machines.isNotEmpty;
+  return FleetSessionHistorySnapshot(items: items, machines: machines, supportedAll: supportedAll);
+}
+
 Future<List<Map<String, dynamic>>> fetchSessionHistoryRpc(HerdrTransport t, GatewayProfile p, {String? machine, String cwd = '', String provider = 'all'}) async {
   final qp = Uri(queryParameters: {
     if (machine != null && machine.isNotEmpty) 'machine': machine,

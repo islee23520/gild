@@ -22,7 +22,7 @@ import { renderOverviewPanel } from './overview-panel.js';
 import { renderSubagentsPanel, renderTodoPanel } from './right-sidebar-panels.js';
 import { renderSwarmWorkerView } from './swarm-worker-view.js';
 import { renderArtifactViewer } from './viewers.js';
-import { uiIcon } from './primitives.js';
+import { uiIcon, withChild } from './primitives.js';
 
 const SEARCH_PLACEHOLDERS = {
   overview: '홈 검색… (설정 · Todo · 워커 · Git · 아티팩트)', members: '멤버 검색… (이름 · @핸들 · 역할 · 주소)',
@@ -211,7 +211,7 @@ export const renderRightSidebar = (ctx) => {
     return v_flex().size_full().bg(t.background).text_color(t.foreground).border_l(1).border_color(alpha(t.border, 0.75)).overflow_hidden().on_size_change(measureWidth)
       .child(tabBar)
       .when(Boolean(searchBar), (e) => e.child(searchBar))
-      .child(div().flex_1().min_h(0).w_full().child(renderArtifactViewer(ctx, true)));
+      .child(withChild(div().flex_1().min_h(0).w_full(), renderArtifactViewer(ctx, true)));
   }
 
   if (!isDori && activeTab === 'git') {

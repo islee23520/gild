@@ -132,7 +132,18 @@ class HerdrAppController extends ChangeNotifier {
   String accountLogin = '';
   String latestApkVersion = '';
   bool apkAvailable = false;
+  bool voiceLiveGeminiAvailable = false;
+  bool voiceLiveHostStreamAvailable = false;
+  bool voiceLiveHealthChecked = false;
   bool multiTenant = false, hostConnected = true;
+
+  List<Map<String, dynamic>> fleetSessionHistory = const [];
+  List<Map<String, dynamic>> fleetSessionMachines = const [];
+  bool fleetSessionHistoryLoading = false;
+  String fleetSessionHistoryError = '';
+  String _fleetHistoryProvider = 'all';
+  int _fleetHistoryFetchedAtMs = 0;
+  int _fleetHistoryReqSeq = 0;
 
   bool get hasAppUpdate {
     final latest = latestApkVersion.replaceFirst(RegExp(r'^v'), '').trim();
@@ -148,20 +159,32 @@ class HerdrAppController extends ChangeNotifier {
 
   String get apkDownloadUrl => '${activeProfile.cleanBaseUrl}/download/gild-android.apk';
 
-  Future<void> checkAppUpdate() async {
-    if (_disposed || demoMode || activeProfile.cleanBaseUrl.isEmpty) return;
+  Future<void> refreshHealth() async {
+    if (_disposed || activeProfile.cleanBaseUrl.isEmpty) return;
     try {
-      final h = await _transport.getJson(activeProfile, '/api/health');
-      final avail = h['apkAvailable'] == true;
-      final ver = '${h['apkVersion'] ?? ''}'.trim();
-      if (avail != apkAvailable || ver != latestApkVersion) {
+      final h = await fetchHealthRpc(_transport, activeProfile);
+      final avail = !demoMode && h['apkAvailable'] == true;
+      final ver = demoMode ? '' : '${h['apkVersion'] ?? ''}'.trim();
+      final vl = h['voiceLive'];
+      final nextGemini = vl is Map && vl['geminiLive'] == true;
+      final nextHostStream = vl is Map && vl['hostAgyStream'] == true;
+      if (avail != apkAvailable ||
+          ver != latestApkVersion ||
+          nextGemini != voiceLiveGeminiAvailable ||
+          nextHostStream != voiceLiveHostStreamAvailable ||
+          !voiceLiveHealthChecked) {
         apkAvailable = avail;
         latestApkVersion = ver;
+        voiceLiveGeminiAvailable = nextGemini;
+        voiceLiveHostStreamAvailable = nextHostStream;
+        voiceLiveHealthChecked = true;
         channels.bump(channels.chrome);
         _emit();
       }
     } catch (_) {}
   }
+
+  Future<void> checkAppUpdate() => demoMode ? Future<void>.value() : refreshHealth();
   int _lastDesktopSyncAt = 0, _localPrefTouchAt = 0, _iconSyncSeq = 0;
   DoriInfo? doriInfo;
   ChatViewMode globalViewMode = ChatViewMode.chat;
@@ -563,6 +586,7 @@ class HerdrAppController extends ChangeNotifier {
       demoMode = useDemo; activeProfile = profile; _localPrefsLoaded = true; sseRevoked = false;
       hasCustomUserAvatar = false; userAvatarVersion = 0; _lastUserAvatarMetaSyncMs = 0;
       localDemoCustomUserAvatarBytes = null; userAvatarMessage = null;
+      fleetSessionHistory = const []; fleetSessionMachines = const []; fleetSessionHistoryError = ''; _fleetHistoryFetchedAtMs = 0;
       mediaCache.clear();
       _sseClient.stop(clearCursor: true);
       final idx = profiles.indexWhere((p) => p.cleanBaseUrl == profile.cleanBaseUrl);
@@ -833,7 +857,20 @@ class HerdrAppController extends ChangeNotifier {
   }
   void setInspectorTab(InspectorTab tab) { if (inspectorTab != tab) { inspectorTab = tab; channels.bump(channels.inspector); } }
   Future<void> stepRootAgent(int delta) async { final list = navigableRootAgents; if (list.isEmpty) return; final curIdx = list.indexWhere((t) => t.address == activeAddress); await selectSession(list[curIdx < 0 ? 0 : (curIdx + delta + list.length) % list.length].address); }
-  void updateDraft(String text) { if (activeAddress == null) return; _drafts[activeAddress!] = text; _draftSaveTimer?.cancel(); _draftSaveTimer = Timer(const Duration(milliseconds: 400), () { if (!_disposed) _save(saveTokens: false); }); channels.bump(channels.composer); }
+  void updateDraft(String text) {
+    if (activeAddress == null) return;
+    _drafts[activeAddress!] = text;
+    _draftSaveTimer?.cancel();
+    _draftSaveTimer = null;
+    if (text.isEmpty) {
+      if (!_disposed) _save(saveTokens: false).ignore();
+    } else {
+      _draftSaveTimer = Timer(const Duration(milliseconds: 400), () {
+        if (!_disposed) _save(saveTokens: false);
+      });
+    }
+    channels.bump(channels.composer);
+  }
   void quoteIntoComposer(String snippet) => updateDraft(currentDraft.trim().isEmpty ? '$snippet ' : '${currentDraft.trim()}\n$snippet ');
 
   void setQuoteReply({required String sender, required String text, String role = '', String? address}) {
@@ -1424,6 +1461,152 @@ class HerdrAppController extends ChangeNotifier {
 
   Future<List<Map<String, dynamic>>> fetchSessionHistory({String? machine, String cwd = '', String provider = 'all'}) =>
       fetchSessionHistoryRpc(_transport, activeProfile, machine: machine, cwd: cwd, provider: provider);
+
+  Map<String, dynamic> _normalizeFleetHistoryItem(
+    Map<String, dynamic> raw, {
+    String? fallbackMachine,
+    String? fallbackMachineName,
+    bool? fallbackIsLocal,
+  }) {
+    final m = Map<String, dynamic>.from(raw);
+    final rawMach = m['machine'] ?? fallbackMachine;
+    final machStr = rawMach == null ? '' : '$rawMach'.trim();
+    final normMachine = (machStr.isEmpty || machStr == '__local__') ? null : machStr;
+    final isLocal = m['isLocal'] is bool ? m['isLocal'] as bool : (fallbackIsLocal ?? normMachine == null);
+    final localLabel = machines.where((x) => x.name == null).firstOrNull?.label ?? 'local';
+    final machName = '${m['machineName'] ?? ''}'.trim().isNotEmpty
+        ? '${m['machineName']}'.trim()
+        : (fallbackMachineName?.trim().isNotEmpty == true
+            ? fallbackMachineName!.trim()
+            : (normMachine ?? localLabel));
+    final prov = '${m['provider'] ?? 'agy'}'.trim().toLowerCase();
+    final cwd = '${m['cwd'] ?? ''}'.trim();
+    final normCwd = cwd.replaceAll('\\', '/').replaceAll(RegExp(r'/+$'), '');
+    final segs = normCwd.split('/').where((s) => s.isNotEmpty).toList();
+    var liveAddr = '${m['liveAddress'] ?? ''}'.trim();
+    var liveStatus = '${m['liveStatus'] ?? ''}'.trim();
+    TerminalSession? liveMatch;
+    if (liveAddr.isNotEmpty) {
+      liveMatch = locateSessionByAddress(liveAddr, doriInfo, terminals);
+      if (liveMatch != null && liveStatus.isEmpty) liveStatus = liveMatch.status ?? '';
+    } else if (normCwd.isNotEmpty) {
+      final lowCwd = normCwd.toLowerCase();
+      for (final t in terminals) {
+        if (t.isDori || t.isDoriInternal || t.isSubAgent) continue;
+        if ((t.machine ?? '') != (normMachine ?? '')) continue;
+        final tCwd = t.cwd.trim().replaceAll('\\', '/').replaceAll(RegExp(r'/+$'), '').toLowerCase();
+        if (tCwd.isNotEmpty && tCwd == lowCwd && t.provider.toLowerCase() == prov) {
+          liveMatch = t;
+          liveAddr = t.address;
+          liveStatus = t.status ?? '';
+          break;
+        }
+      }
+    }
+    final spaceName = '${m['spaceName'] ?? ''}'.trim().isNotEmpty
+        ? '${m['spaceName']}'.trim()
+        : (liveMatch?.workspace.trim().isNotEmpty == true
+            ? liveMatch!.workspace.trim()
+            : (segs.isNotEmpty ? segs.last : ''));
+    m['machine'] = normMachine;
+    m['machineName'] = machName;
+    m['isLocal'] = isLocal;
+    m['provider'] = prov;
+    m['spaceName'] = spaceName;
+    m['liveAddress'] = liveAddr;
+    m['liveStatus'] = liveStatus;
+    return m;
+  }
+
+  Future<void> loadAllMachineSessionHistory({String provider = 'all', bool force = false}) async {
+    if (_disposed) return;
+    final prov = provider.trim().isEmpty ? 'all' : provider.trim().toLowerCase();
+    final nowMs = DateTime.now().millisecondsSinceEpoch;
+    if (!force &&
+        !fleetSessionHistoryLoading &&
+        _fleetHistoryProvider == prov &&
+        fleetSessionHistory.isNotEmpty &&
+        nowMs - _fleetHistoryFetchedAtMs < 25000) {
+      return;
+    }
+    final reqSeq = ++_fleetHistoryReqSeq;
+    _fleetHistoryProvider = prov;
+    fleetSessionHistoryLoading = true;
+    fleetSessionHistoryError = '';
+    channels.bump(channels.chrome);
+    _emit();
+    try {
+      final snap = await fetchAllMachineSessionHistoryRpc(_transport, activeProfile, provider: prov);
+      if (_disposed || reqSeq != _fleetHistoryReqSeq) return;
+      List<Map<String, dynamic>> rawItems = snap.items;
+      List<Map<String, dynamic>> rawMachines = snap.machines;
+      if (!snap.supportedAll && machines.isNotEmpty) {
+        final targets = machines.where((m) => m.status != 'offline').toList();
+        final effectiveTargets = targets.isNotEmpty ? targets : machines;
+        final perMachine = await Future.wait(effectiveTargets.map((m) async {
+          try {
+            final list = await fetchSessionHistoryRpc(_transport, activeProfile, machine: m.name, provider: prov);
+            return [
+              for (final it in list)
+                _normalizeFleetHistoryItem(
+                  it,
+                  fallbackMachine: m.name,
+                  fallbackMachineName: m.name ?? m.hostName ?? m.label,
+                  fallbackIsLocal: m.name == null,
+                ),
+            ];
+          } catch (_) {
+            return <Map<String, dynamic>>[];
+          }
+        }));
+        if (_disposed || reqSeq != _fleetHistoryReqSeq) return;
+        rawItems = [for (final batch in perMachine) ...batch];
+        rawMachines = [
+          for (final m in effectiveTargets)
+            {'name': m.name ?? m.hostName ?? m.label, 'key': m.name, 'isLocal': m.name == null},
+        ];
+      } else {
+        rawItems = [for (final it in rawItems) _normalizeFleetHistoryItem(it)];
+      }
+      rawItems.sort((a, b) => asIntVal(b['time']).compareTo(asIntVal(a['time'])));
+      fleetSessionHistory = rawItems;
+      fleetSessionMachines = rawMachines;
+      _fleetHistoryFetchedAtMs = DateTime.now().millisecondsSinceEpoch;
+      fleetSessionHistoryError = '';
+    } catch (err) {
+      if (!_disposed && reqSeq == _fleetHistoryReqSeq) {
+        fleetSessionHistoryError = '$err';
+      }
+    } finally {
+      if (!_disposed && reqSeq == _fleetHistoryReqSeq) {
+        fleetSessionHistoryLoading = false;
+        channels.bump(channels.chrome);
+        channels.onState();
+        _emit();
+      }
+    }
+  }
+
+  Future<bool> attachOrResumeFleetSession(Map<String, dynamic> item) async {
+    final liveAddr = '${item['liveAddress'] ?? ''}'.trim();
+    if (liveAddr.isNotEmpty && locateSessionByAddress(liveAddr, doriInfo, terminals) != null) {
+      await selectSession(liveAddr);
+      return true;
+    }
+    final prov = '${item['provider'] ?? 'agy'}'.trim().toLowerCase();
+    final id = '${item['id'] ?? ''}'.trim();
+    if (id.isEmpty) return false;
+    final rawMach = item['machine'];
+    final machStr = rawMach == null ? '' : '$rawMach'.trim();
+    final machine = (machStr.isEmpty || machStr == '__local__') ? null : machStr;
+    final cwd = '${item['cwd'] ?? ''}'.trim();
+    final res = await resumeSession(provider: prov, id: id, machine: machine, cwd: cwd);
+    if (res['ok'] == true) {
+      _fleetHistoryFetchedAtMs = 0;
+      return true;
+    }
+    return false;
+  }
 
   Future<Map<String, dynamic>> resumeSession({required String provider, required String id, String? machine, String cwd = ''}) async {
     final res = await dispatchResumeSession(_transport, activeProfile, provider: provider, id: id, machine: machine, cwd: cwd);

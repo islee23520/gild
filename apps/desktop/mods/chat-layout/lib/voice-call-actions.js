@@ -7,32 +7,8 @@ import {
   buildVoiceHandoffPlan, isRemoteAddress, normalizeVoiceCallState, parseVoiceCommand,
 } from './voice-call.js';
 
-const START_MIC_SERVE_PY = [
-  'import os,shutil,socket,subprocess,sys',
-  'addr,pidf=sys.argv[1],sys.argv[2]',
-  'host,port=addr.rsplit(":",1); port=int(port)',
-  's=socket.socket(); s.settimeout(0.3)',
-  'if s.connect_ex((host,port))==0: s.close(); sys.stdout.write("ALREADY"); sys.exit(0)',
-  's.close()',
-  'agy=shutil.which("agy")',
-  'if not agy: sys.exit(2)',
-  'os.makedirs(os.path.dirname(pidf),exist_ok=True)',
-  'kw={} if sys.platform=="win32" else {"start_new_session":True}',
-  'p=subprocess.Popen([agy,"mic-serve","--addr",addr],stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL,**kw)',
-  'open(pidf,"w").write(str(p.pid))',
-  'sys.stdout.write(str(p.pid))',
-].join('\n');
-
-const STOP_MIC_SERVE_PY = [
-  'import os,signal,sys',
-  'pidf=sys.argv[1]',
-  'if os.path.isfile(pidf):',
-  ' try: os.kill(int(open(pidf).read().strip()),signal.SIGTERM)',
-  ' except Exception: pass',
-  ' try: os.unlink(pidf)',
-  ' except Exception: pass',
-  'sys.stdout.write("OK")',
-].join('\n');
+const START_MIC_SERVE_PY = 'import os,shutil,socket,subprocess,sys\naddr,pidf=sys.argv[1],sys.argv[2]\nhost,port=addr.rsplit(":",1);port=int(port)\ns=socket.socket();s.settimeout(0.3)\nif s.connect_ex((host,port))==0: s.close();sys.stdout.write("ALREADY");sys.exit(0)\ns.close()\nagy=shutil.which("agy")\nif not agy: sys.exit(2)\nos.makedirs(os.path.dirname(pidf),exist_ok=True)\nkw={} if sys.platform=="win32" else {"start_new_session":True}\np=subprocess.Popen([agy,"mic-serve","--addr",addr],stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL,**kw)\nopen(pidf,"w").write(str(p.pid));sys.stdout.write(str(p.pid))';
+const STOP_MIC_SERVE_PY = 'import os,signal,sys\npidf=sys.argv[1]\nif os.path.isfile(pidf):\n try: os.kill(int(open(pidf).read().strip()),signal.SIGTERM)\n except Exception: pass\n try: os.unlink(pidf)\n except Exception: pass\nsys.stdout.write("OK")';
 
 const runPy = async (exec, script, args = [], timeout = 6000) => {
   if (!exec) return null;
@@ -84,12 +60,26 @@ export const endVoiceCall = (view, cx, deps = {}) => {
   if (plan.op === 'noop') return;
   cx.spawn(async (ncx) => {
     if (plan.stopOwnerAddress && deps.hc) {
-      await deps.hc(['keys', plan.stopOwnerAddress, 'f6']).catch(() => null);
+      await deps.hc(['keys', plan.stopOwnerAddress, 'escape']).catch(() => null);
     }
     if (plan.stopMicServe) await stopMicServeProcess(deps);
     deps.notify?.({ title: '음성 통화 종료', body: `${prev.targetName || prev.voiceOwnerAddress} 통화를 종료했습니다.`, level: 'info' });
     ncx.notify();
   });
+};
+
+export const toggleVoiceCallMute = (cx, deps = {}) => {
+  if (deps.checking?.()) return false;
+  const prev = normalizeVoiceCallState(deps.shared?.(VOICE_CALL_KEY));
+  if (!prev.active || !prev.voiceOwnerAddress) return false;
+  const nextMuted = !prev.muted;
+  deps.setShared?.(VOICE_CALL_KEY, { ...prev, muted: nextMuted });
+  cx?.notify?.();
+  cx?.spawn?.(async (ncx) => {
+    if (deps.hc) await deps.hc(['keys', prev.voiceOwnerAddress, 'f6']).catch(() => null);
+    ncx.notify();
+  });
+  return true;
 };
 
 const executeCallPlan = (plan, view, target, cx, deps) => {
@@ -105,7 +95,7 @@ const executeCallPlan = (plan, view, target, cx, deps) => {
     let micServePid = plan.nextState.micServePid || 0;
     try {
       if (plan.stopOwnerAddress && deps.hc) {
-        await deps.hc(['keys', plan.stopOwnerAddress, 'f6']).catch(() => null);
+        await deps.hc(['keys', plan.stopOwnerAddress, 'escape']).catch(() => null);
         if (ncx.sleep) await ncx.sleep(180);
       }
       if (plan.stopMicServe) {
@@ -186,7 +176,7 @@ export const startOrToggleCallMode = (view, target, provider, cx, deps = {}) => 
     deps.setShared?.(VOICE_CALL_KEY, plan.nextState);
     cx?.notify?.();
     cx.spawn(async (ncx) => {
-      if (deps.hc) await deps.hc(['keys', plan.stopOwnerAddress, 'f6']).catch(() => null);
+      if (deps.hc) await deps.hc(['keys', plan.stopOwnerAddress, 'escape']).catch(() => null);
       deps.notify?.({ title: '음성 통화 종료', body: `${target?.name || plan.stopOwnerAddress} 네이티브 Live 음성을 종료했습니다.`, level: 'info' });
       ncx.notify();
     });

@@ -5,6 +5,7 @@ export const DEFAULT_MIC_SERVE_ADDR = '127.0.0.1:4713';
 
 export const DEFAULT_VOICE_CALL_STATE = Object.freeze({
   active: false,
+  muted: false,
   mode: 'idle',
   targetAddress: '',
   targetName: '',
@@ -25,6 +26,7 @@ export const normalizeVoiceCallState = (raw) => {
     ...DEFAULT_VOICE_CALL_STATE,
     ...raw,
     active: Boolean(raw.active),
+    muted: Boolean(raw.muted),
     mode: String(raw.mode || 'idle'),
     targetAddress: String(raw.targetAddress || ''),
     targetName: String(raw.targetName || ''),
@@ -198,6 +200,7 @@ export const buildVoiceHandoffPlan = (prevRaw, target, provider, opts = {}) => {
   const nextState = {
     ...prev,
     active: true,
+    muted: keepLiveCall ? prev.muted : false,
     mode: strat.kind,
     targetAddress: target.address,
     targetName: String(target.name || target.spaceName || target.address),

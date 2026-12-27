@@ -48,21 +48,26 @@ export const renderComposer = (ctx) => {
   const sendTooltip = sendChords.length ? `메시지 전송 (${sendChords.map(formatKeystroke).join(' / ')})` : '메시지 전송 (버튼 클릭)';
   const showDoriToBar = Boolean(target?.isDori && !view.doriHcTarget?.address);
   const showTargetBar = !showDoriToBar && (!target || Boolean(!target.isRoom && target.isSubAgent) || Boolean(target.isDori && view.doriHcTarget?.address));
-  const pCol = activePersona ? personaAccentColor(activePersona.colorIdx, t) : t.foreground;
+  const targetLabel = target ? String(target.isDori && view.doriHcTarget?.address ? (view.doriHcTarget.title || view.doriHcTarget.key || view.doriHcTarget.address) : ((!target.isDori && activePersona?.displayName) || target.name || '')) : '';
+  const canStopAgent = Boolean(target && !target.isDori && !target.isRoom && target.status === 'working' && !view.draft.trim() && view.attachments.length === 0 && !view.sending);
+  const stopAgent = (_e, cx) => {
+    cx.stop_propagation();
+    if (checking() || !target?.address) return;
+    const addr = target.address, label = target.name || addr;
+    cx.spawn(async (ncx) => {
+      const r = await hc(['keys', addr, 'escape']).catch((e) => ({ code: 1, stderr: String(e?.message || e) }));
+      notify({ title: r?.code === 0 ? '에이전트 중단 요청 (Esc)' : '중단 전송 실패', body: r?.code === 0 ? label : String(r?.stderr || ''), level: r?.code === 0 ? 'info' : 'error' });
+      ncx.notify();
+    });
+  };
   let lastUserText = '';
   const turnList = ctx.turns || [];
-  for (let i = turnList.length - 1; i >= 0; i -= 1) {
-    if (turnList[i]?.role === 'user') { lastUserText = turnList[i].text || ''; break; }
-  }
+  for (let i = turnList.length - 1; i >= 0; i -= 1) if (turnList[i]?.role === 'user') { lastUserText = turnList[i].text || ''; break; }
   const rawScr = ctx.transcript?.raw || '';
   let termDraft = '';
   if (!target?.isDori && !view.draft.trim() && rawScr) {
     const m = view._termDraftMemo;
-    if (m && m.raw === rawScr && m.lastUserText === lastUserText) termDraft = m.val;
-    else {
-      termDraft = extractTerminalDraft(rawScr, lastUserText);
-      view._termDraftMemo = { raw: rawScr, lastUserText, val: termDraft };
-    }
+    termDraft = (m && m.raw === rawScr && m.lastUserText === lastUserText) ? m.val : (view._termDraftMemo = { raw: rawScr, lastUserText, val: extractTerminalDraft(rawScr, lastUserText) }).val;
   }
   const magicStrip = renderComposerMagicStrip(view.draft, t);
   const attachmentChips = view.attachments.length > 0
@@ -72,30 +77,19 @@ export const renderComposer = (ctx) => {
           const thumbReady = att.isImage && !att.pending && cached?.status === 'ready' && cached.rel;
           const removeBtn = h_flex().id('att-rm-' + att.id).tooltip('첨부 제거').size(18).rounded(4).cursor_pointer().items_center().justify_center().flex_shrink(0)
             .hover((st) => st.bg(alpha(sem.blocked, 0.2)))
-            .on_click((_e, cx) => {
-              view.attachments = view.attachments.filter((x) => x.id !== att.id);
-              updateActiveAttachments(view, target?.address);
-              cx.notify();
-            })
+            .on_click((_e, cx) => { view.attachments = view.attachments.filter((x) => x.id !== att.id); updateActiveAttachments(view, target?.address); cx.notify(); })
             .child(uiIcon('x', 10, t.muted));
           if (att.isImage) {
-            return v_flex().id('att-chip-' + att.id).w(88).rounded(6).overflow_hidden()
-              .bg(t.raised).border(1).border_color(att.pending ? alpha(t.accent, 0.6) : t.border)
+            return v_flex().id('att-chip-' + att.id).w(88).rounded(6).overflow_hidden().bg(t.raised).border(1).border_color(att.pending ? alpha(t.accent, 0.6) : t.border)
               .child(thumbReady
-                ? div().id('att-thumb-' + att.id).w(88).h(60).overflow_hidden().cursor_pointer()
-                    .on_click(() => view.openImageViewer(cached, { label: att.name, src: att.path }))
-                    .child(image(cached.rel).w(88).h(60))
-                : h_flex().w(88).h(60).items_center().justify_center().bg(t.raised)
-                    .child(att.pending ? uiSpinner(14, t.accent) : uiIcon('image', 15, t.muted)))
+                ? div().id('att-thumb-' + att.id).w(88).h(60).overflow_hidden().cursor_pointer().on_click(() => view.openImageViewer(cached, { label: att.name, src: att.path })).child(image(cached.rel).w(88).h(60))
+                : h_flex().w(88).h(60).items_center().justify_center().bg(t.raised).child(att.pending ? uiSpinner(14, t.accent) : uiIcon('image', 15, t.muted)))
               .child(h_flex().px(5).py(3).gap(3).items_center().border_t(1).border_color(alpha(t.border, 0.6))
                 .child(div().flex_1().min_w(0).truncate().text_size(9.5).text_color(t.foreground).child(att.pending ? '저장 중…' : att.name))
                 .child(removeBtn));
           }
-          return h_flex().id('att-chip-' + att.id).px(7).py(4).gap(5).items_center().rounded(6)
-            .bg(t.raised).border(1).border_color(t.border)
-            .child(uiIcon('file-plus', 11, t.muted))
-            .child(div().max_w(160).truncate().text_size(11).text_color(t.foreground).child(att.name))
-            .child(removeBtn);
+          return h_flex().id('att-chip-' + att.id).px(7).py(4).gap(5).items_center().rounded(6).bg(t.raised).border(1).border_color(t.border)
+            .child(uiIcon('file-plus', 11, t.muted)).child(div().max_w(160).truncate().text_size(11).text_color(t.foreground).child(att.name)).child(removeBtn);
         }))
     : null;
 
@@ -165,7 +159,7 @@ export const renderComposer = (ctx) => {
             .child(div().flex_shrink(0).text_size(10.5).font_semibold().text_color(t.muted).child('To'))
             .when(Boolean(target), (e) => e
               .child(target.avatarRel ? botAvatar(target.avatarRel, 16, null, t) : (activePersona ? personaAvatar(activePersona, target.status, t, { size: 16, showPresence: false }) : icon(target.program, t, 16)))
-              .child(div().min_w(0).max_w(140).text_size(11).font_semibold().text_color(activePersona && !target.isDori ? pCol : t.foreground).truncate().child(target.isDori && view.doriHcTarget?.address ? (view.doriHcTarget.title || view.doriHcTarget.key || view.doriHcTarget.address) : ((!target.isDori && activePersona?.displayName) || target.name)))
+              .child(div().min_w(0).max_w(140).text_size(11).font_semibold().text_color(activePersona && !target.isDori ? personaAccentColor(activePersona.colorIdx, t) : t.foreground).truncate().child(targetLabel))
               .when(Boolean(!target.isDori && activePersona?.handle), (s) => s.child(div().flex_shrink(0).text_size(10).text_color(t.dim).child(`@${activePersona.handle}`)))
               .when(Boolean(target.isDori && view.doriHcTarget?.address), (s) => s.child(badge(view.doriHcTarget.address, t, true)).child(badge('HC 직접', t, true)))
               .when(!target.isDori && target.isSubAgent, (s) => s.child(badge(target.address, t, true)).child(badge(target.isDoriHc ? 'HC' : 'SUB', t, Boolean(target.isDoriHc))))
@@ -231,12 +225,18 @@ export const renderComposer = (ctx) => {
               .child(div().id('composer-telemetry').flex_shrink(0).max_w(210).truncate().text_size(10).text_color(t.dim).child(formatComposerTelemetry(ctx.nativeState)))
               .child(div().w(1).h(12).mx(5).flex_shrink(0).bg(alpha(t.border, 0.6))))
             .child(renderVoiceCallControls(ctx))
-            .child(h_flex().id('send-btn').tooltip(sendTooltip).size(28).ml(4).flex_shrink(0).rounded(7).items_center().justify_center().cursor_pointer()
-              .bg(canSend ? t.foreground : alpha(t.foreground, sem.dark ? 0.08 : 0.07))
-              .when(canSend, (e) => e.hover((st) => st.opacity(0.88)))
-              .on_mouse_down('left', (_e, cx) => { cx.stop_propagation(); view.send(cx); })
-              .on_click((_e, cx) => { cx.stop_propagation(); view.send(cx); })
-              .child(view.sending ? uiSpinner(12, canSend ? t.background : t.dim) : uiIcon('arrow-up', 14, canSend ? t.background : t.dim)))
+            .child(canStopAgent
+              ? h_flex().id('stop-agent-btn').tooltip('에이전트 실행 중단 (Esc)').size(28).ml(4).flex_shrink(0).rounded(7).items_center().justify_center().cursor_pointer()
+                  .bg(alpha(sem.blocked, 0.16)).border(1).border_color(alpha(sem.blocked, 0.45))
+                  .hover((st) => st.bg(alpha(sem.blocked, 0.26)).border_color(sem.blocked))
+                  .on_mouse_down('left', (_e, cx) => cx.stop_propagation()).on_click(stopAgent)
+                  .child(uiIcon('square', 11, sem.blocked))
+              : h_flex().id('send-btn').tooltip(sendTooltip).size(28).ml(4).flex_shrink(0).rounded(7).items_center().justify_center().cursor_pointer()
+                  .bg(canSend ? t.foreground : alpha(t.foreground, sem.dark ? 0.08 : 0.07))
+                  .when(canSend, (e) => e.hover((st) => st.opacity(0.88)))
+                  .on_mouse_down('left', (_e, cx) => { cx.stop_propagation(); view.send(cx); })
+                  .on_click((_e, cx) => { cx.stop_propagation(); view.send(cx); })
+                  .child(view.sending ? uiSpinner(12, canSend ? t.background : t.dim) : uiIcon('arrow-up', 14, canSend ? t.background : t.dim)))
         )
     );
 };

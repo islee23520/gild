@@ -8,6 +8,7 @@ import '../sidebar_state.dart';
 import '../teammate_avatars.dart';
 import '../theme.dart';
 import '../ui_regions.dart';
+import 'all_machine_sessions_tab.dart';
 import 'connection_sheet.dart';
 import 'dori_avatar_badge.dart';
 import 'drawer_tiles.dart';
@@ -412,6 +413,20 @@ class _SessionsDrawerState extends State<SessionsDrawer> {
                             onTap: () => setState(() => _drawerTab = 'agents'),
                           ),
                         ),
+                        const SizedBox(width: 2),
+                        Expanded(
+                          child: _drawerSegTab(
+                            p,
+                            key: const Key('drawer-tab-sessions'),
+                            label: '세션',
+                            count: c.fleetSessionHistory.isNotEmpty ? c.fleetSessionHistory.length : null,
+                            active: _drawerTab == 'sessions',
+                            onTap: () {
+                              setState(() => _drawerTab = 'sessions');
+                              c.loadAllMachineSessionHistory();
+                            },
+                          ),
+                        ),
                       ],
                     ),
                   ),
@@ -440,7 +455,7 @@ class _SessionsDrawerState extends State<SessionsDrawer> {
                       if (!_folded.contains('m:${mg.id}'))
                         for (final sp in mg.spaces) _buildSpaceRow(p, c, sp, () => pick(sp.primarySession.address)),
                     ],
-                ] else ...[
+                ] else if (_drawerTab == 'agents') ...[
                   _sectionRow(
                     p,
                     title: '실행 중인 에이전트',
@@ -459,6 +474,16 @@ class _SessionsDrawerState extends State<SessionsDrawer> {
                             for (final sub in s.children) _buildSubAgentRow(p, c, sub, () => pick(sub.address)),
                         ],
                     ],
+                ] else ...[
+                  AllMachineSessionsTab(
+                    controller: c,
+                    query: _search,
+                    compact: true,
+                    shrinkWrap: true,
+                    onSessionOpened: (_) {
+                      if (!widget.isPermanent && Navigator.of(context).canPop()) Navigator.of(context).pop();
+                    },
+                  ),
                 ],
                 if (c.sidebarState.archived.isNotEmpty) ...[
                   InkWell(
@@ -525,7 +550,7 @@ class _SessionsDrawerState extends State<SessionsDrawer> {
     HerdrPalette p, {
     required Key key,
     required String label,
-    required int count,
+    int? count,
     int alertCount = 0,
     required bool active,
     required VoidCallback onTap,
@@ -548,8 +573,10 @@ class _SessionsDrawerState extends State<SessionsDrawer> {
               mainAxisAlignment: MainAxisAlignment.center,
               children: [
                 Text(label, style: TextStyle(color: active ? p.fg : p.dim, fontSize: 11.5, fontWeight: active ? FontWeight.w600 : FontWeight.w500)),
-                const SizedBox(width: 4),
-                Text('$count', style: TextStyle(color: active ? p.muted : p.dim, fontSize: 10.5, fontWeight: FontWeight.w500)),
+                if (count != null) ...[
+                  const SizedBox(width: 4),
+                  Text('$count', style: TextStyle(color: active ? p.muted : p.dim, fontSize: 10.5, fontWeight: FontWeight.w500)),
+                ],
                 if (alertCount > 0) ...[
                   const SizedBox(width: 5),
                   Container(
@@ -788,7 +815,7 @@ class _SessionsDrawerState extends State<SessionsDrawer> {
 
     return LayoutBuilder(
       builder: (context, constraints) {
-        final compact = constraints.maxWidth < 205;
+        final compact = constraints.maxWidth < 210;
         final auxLabel = compact
             ? (shellCount > 0 ? '$shellCount' : (sp.sessions.length > 1 ? '${sp.sessions.length}' : ''))
             : (isShellOnly
@@ -797,6 +824,7 @@ class _SessionsDrawerState extends State<SessionsDrawer> {
         return InkWell(
           key: Key('drawer-space-${sp.name}'),
           onTap: onTap,
+          onLongPress: () => showSessionActionsSheet(context, c, sp.primarySession),
           borderRadius: BorderRadius.circular(8),
           child: Container(
             margin: const EdgeInsets.symmetric(vertical: 1),
@@ -854,6 +882,18 @@ class _SessionsDrawerState extends State<SessionsDrawer> {
                     child: Padding(padding: const EdgeInsets.all(2), child: Icon(Icons.add_rounded, size: 14, color: p.dim)),
                   ),
                 ),
+                if (!compact) ...[
+                  const SizedBox(width: 1),
+                  Tooltip(
+                    message: '세션 작업 (아카이브 · 닫기)',
+                    child: InkWell(
+                      key: Key('drawer-space-more-${sp.name}'),
+                      onTap: () => showSessionActionsSheet(context, c, sp.primarySession),
+                      borderRadius: BorderRadius.circular(4),
+                      child: Padding(padding: const EdgeInsets.all(2), child: Icon(Icons.more_horiz_rounded, size: 14, color: p.dim)),
+                    ),
+                  ),
+                ],
               ],
             ),
           ),
@@ -900,10 +940,11 @@ class _SessionsDrawerState extends State<SessionsDrawer> {
     final subsOpen = _expandedSubs.contains(s.address);
     return LayoutBuilder(
       builder: (context, constraints) {
-        final compact = constraints.maxWidth < 205;
+        final compact = constraints.maxWidth < 210;
         return InkWell(
           key: Key('drawer-agent-${s.address}'),
           onTap: onTap,
+          onLongPress: () => showSessionActionsSheet(context, c, s),
           borderRadius: BorderRadius.circular(8),
           child: Container(
             margin: const EdgeInsets.symmetric(vertical: 1),
@@ -939,7 +980,7 @@ class _SessionsDrawerState extends State<SessionsDrawer> {
                 if (!compact && remote && (s.machine ?? '').isNotEmpty) ...[
                   const SizedBox(width: 4),
                   ConstrainedBox(
-                    constraints: const BoxConstraints(maxWidth: 52),
+                    constraints: const BoxConstraints(maxWidth: 44),
                     child: Text(s.machine!, maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(color: p.dim, fontSize: 9.5)),
                   ),
                 ],
@@ -970,32 +1011,52 @@ class _SessionsDrawerState extends State<SessionsDrawer> {
                 const SizedBox(width: 3),
                 _statusGlyph(p, s.status, compactBlocked: true),
                 const SizedBox(width: 2),
-                Tooltip(
-                  message: s.isPinned ? '고정 해제' : '상단에 고정',
-                  child: InkWell(
-                    key: Key('drawer-pin-${s.address}'),
-                    borderRadius: BorderRadius.circular(4),
-                    onTap: () => c.togglePinSession(s),
-                    child: Padding(
-                      padding: const EdgeInsets.all(2),
-                      child: Icon(s.isPinned ? Icons.push_pin_rounded : Icons.push_pin_outlined, size: 13.5, color: s.isPinned ? p.accent : p.dim),
-                    ),
-                  ),
-                ),
-                if (!widget.isPermanent && s.status != 'blocked')
+                if (compact)
                   Tooltip(
-                    message: '아카이브',
+                    message: '세션 작업',
                     child: InkWell(
+                      key: Key('drawer-more-${s.address}'),
                       borderRadius: BorderRadius.circular(4),
-                      onTap: () => c.toggleArchiveSession(s),
+                      onTap: () => showSessionActionsSheet(context, c, s),
                       child: Padding(
-                        padding: const EdgeInsets.all(3),
-                        child: Icon(Icons.visibility_off_outlined, size: 13, color: p.dim),
+                        padding: const EdgeInsets.all(2),
+                        child: Icon(Icons.more_horiz_rounded, size: 14, color: p.dim),
+                      ),
+                    ),
+                  )
+                else ...[
+                  Tooltip(
+                    message: s.isPinned ? '고정 해제' : '상단에 고정',
+                    child: InkWell(
+                      key: Key('drawer-pin-${s.address}'),
+                      borderRadius: BorderRadius.circular(4),
+                      onTap: () => c.togglePinSession(s),
+                      child: Padding(
+                        padding: const EdgeInsets.all(2),
+                        child: Icon(s.isPinned ? Icons.push_pin_rounded : Icons.push_pin_outlined, size: 13.5, color: s.isPinned ? p.accent : p.dim),
                       ),
                     ),
                   ),
-                if (!widget.isPermanent)
-                  ConfirmCloseButton(onConfirm: () => c.closeSession(s.address, mode: 'tab'), tooltip: '탭 닫기', confirmLabel: '닫기?'),
+                  if (s.status != 'blocked')
+                    Tooltip(
+                      message: '아카이브',
+                      child: InkWell(
+                        key: Key('drawer-archive-${s.address}'),
+                        borderRadius: BorderRadius.circular(4),
+                        onTap: () => c.toggleArchiveSession(s),
+                        child: Padding(
+                          padding: const EdgeInsets.all(3),
+                          child: Icon(Icons.visibility_off_outlined, size: 13, color: p.dim),
+                        ),
+                      ),
+                    ),
+                  ConfirmCloseButton(
+                    key: Key('drawer-close-${s.address}'),
+                    onConfirm: () => c.closeSession(s.address, mode: 'tab'),
+                    tooltip: '탭 닫기',
+                    confirmLabel: '닫기?',
+                  ),
+                ],
               ],
             ),
           ),
@@ -1008,9 +1069,10 @@ class _SessionsDrawerState extends State<SessionsDrawer> {
     final selected = c.activeAddress == sub.address;
     return LayoutBuilder(
       builder: (context, constraints) {
-        final compact = constraints.maxWidth < 205;
+        final compact = constraints.maxWidth < 210;
         return InkWell(
           onTap: onTap,
+          onLongPress: () => showSessionActionsSheet(context, c, sub),
           borderRadius: BorderRadius.circular(6),
           child: Container(
             margin: EdgeInsets.only(left: compact ? 14 : 24, top: 1, bottom: 1),
@@ -1022,8 +1084,23 @@ class _SessionsDrawerState extends State<SessionsDrawer> {
                 Expanded(child: Text(sub.effectiveName, maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(color: selected ? p.fg : p.muted, fontSize: 11.5))),
                 const SizedBox(width: 4),
                 _statusGlyph(p, sub.status, compactBlocked: true),
-                if (!widget.isPermanent)
-                  ConfirmCloseButton(onConfirm: () => c.closeSession(sub.address, mode: 'kill'), tooltip: '서브에이전트 종료', confirmLabel: '종료?'),
+                if (compact)
+                  InkWell(
+                    key: Key('drawer-more-${sub.address}'),
+                    borderRadius: BorderRadius.circular(4),
+                    onTap: () => showSessionActionsSheet(context, c, sub),
+                    child: Padding(
+                      padding: const EdgeInsets.all(2),
+                      child: Icon(Icons.more_horiz_rounded, size: 13, color: p.dim),
+                    ),
+                  )
+                else
+                  ConfirmCloseButton(
+                    key: Key('drawer-close-${sub.address}'),
+                    onConfirm: () => c.closeSession(sub.address, mode: 'kill'),
+                    tooltip: '서브에이전트 종료',
+                    confirmLabel: '종료?',
+                  ),
               ],
             ),
           ),

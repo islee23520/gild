@@ -10,7 +10,7 @@ import { openPersonaEditor } from '../lib/room-actions.js';
 import { openRightPanel } from '../lib/right-drawer.js';
 import { copyBtn, onRightCopy, renderArtStrip, renderFoldToggle, renderImageStrip, renderWorkBlock } from './message-parts.js';
 import { quoteBtn } from './quote-banner.js';
-import { badge, dot, uiIcon } from './primitives.js';
+import { badge, dot, uiIcon, withChild } from './primitives.js';
 import { renderMarkdownBlocks, renderSelectableText } from './table-view.js';
 import { personaAccentColor, personaAvatar, personaRolePill, renderEmbedFrame } from './persona-avatar.js';
 import { renderRoomSubCard } from './subagent-feed-cards.js';
@@ -163,7 +163,7 @@ export const buildProjectRoomChildren = (ctx) => {
           return h_flex().min_w(0).px(6).py(3).gap(5).items_center().rounded(6).bg(t.raised).border(1).border_color(t.border)
             .child(personaAvatar(p, s.status, t, { size: 18, showPresence: true, bgCutout: t.raised }))
             .child(div().min_w(0).truncate().text_size(10.5).font_semibold().text_color(acc).child(p?.displayName || s.name || bareAddr(s.address)))
-            .when(Boolean(p?.role), (r) => r.child(personaRolePill(p.role, acc, t)));
+            .when(Boolean(p?.role), (r) => withChild(r, personaRolePill(p.role, acc, t)));
         }))))
         .when(filtered, (e) => e.child(tinyAct('room-clear-filter', '필터 초기화', 'x', t.accent, t, (_e, cx) => { view.roomFilter = 'all'; view.roomFilterPersonaAddr = ''; cx.notify(); })))
     );
@@ -242,13 +242,13 @@ export const buildProjectRoomChildren = (ctx) => {
         .child(v_flex().flex_1().min_w(0).overflow_hidden().gap(4)
           .child(h_flex().w_full().min_w(0).gap(6).items_center().flex_wrap()
             .child(div().cursor_pointer().px(3).rounded(4).text_size(12.5).font_bold().text_color(accent).hover((st) => st.bg(alpha(accent, 0.14))).on_click(selectAgentTab).child(persona.displayName))
-            .when(Boolean(persona.role && persona.role !== persona.displayName), (e) => e.child(personaRolePill(persona.role, accent, t)))
+            .when(Boolean(persona.role && persona.role !== persona.displayName), (e) => withChild(e, personaRolePill(persona.role, accent, t)))
             .when(Boolean(persona.runtime && persona.runtime !== persona.role), (e) => e.child(badge(persona.runtime, t, false)))
             .child(div().min_w(0).truncate().text_size(10).text_color(t.dim).child(`@${persona.handle} · ${persona.shortAddr || bareAddr(item.address)}`))
             .when(Boolean(item.model), (e) => e.child(badge(item.model, t, false)))
             .when(Boolean(timeStr), (e) => e.child(div().text_size(9.5).text_color(t.dim).child(timeStr)))
             .child(tinyAct(`room-rep-${idx}`, '답장', 'corner-up-right', t.accent, t, replyTo))
-            .when(Boolean(item.text), (e) => e.child(quoteBtn(msgKey, { sender: persona.displayName, role: persona.role, text: item.text }, view, roomAddr, t)))
+            .when(Boolean(item.text), (e) => withChild(e, quoteBtn(msgKey, { sender: persona.displayName, role: persona.role, text: item.text }, view, roomAddr, t)))
             .when(Boolean(item.text), (e) => e.child(copyBtn(msgKey, item.text, view, t))))
           .when(isEmbed, (e) => e.child(renderEmbedFrame({
             id: `room-embed-${idx}`, accentColor: embedColor, badgeLabel: item.badgeLabel, title: item.title,

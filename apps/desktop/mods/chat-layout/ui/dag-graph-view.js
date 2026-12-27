@@ -4,7 +4,7 @@ import { settings } from 'herdr';
 import { filterDagNodes, formatDagDetail, layoutDagGraph2D, partitionDagRuns } from '../lib/dag-layout.js';
 import { alpha, fmtElapsedSec, middleEllipsis, semanticTokens } from '../lib/format.js';
 import { copyTextToClipboard } from '../lib/message-copy.js';
-import { badge, chipBtn, miniBtn, quoteToChat, uiIcon } from './primitives.js';
+import { badge, chipBtn, miniBtn, quoteToChat, uiIcon, withChild } from './primitives.js';
 
 export const DAG_STATUS_META = {
   running: { icon: 'circle-half', label: 'RUNNING', tone: (t) => semanticTokens(t).working },
@@ -250,5 +250,5 @@ export const renderDagGraphView = ({ view, insp, t, query, runs, curRun, st, inv
             div().id(`dag-dep-${idx}`).px(5).py(1).rounded(4).bg(t.raised).text_size(9).text_color(t.muted).child(`${ed.fromId} → ${ed.toId}`)
           ))
       ))
-      .when(Boolean(selectedNode), (x) => x.child(renderSelectedNodeDetails(view, selectedNode, { curRun, insp, t, sem, onOpenWorker }))));
+      .when(Boolean(selectedNode), (x) => withChild(x, renderSelectedNodeDetails(view, selectedNode, { curRun, insp, t, sem, onOpenWorker }))));
 };

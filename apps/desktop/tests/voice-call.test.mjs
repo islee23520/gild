@@ -17,6 +17,7 @@ import {
   handleVoiceSlashCommand,
   startOrToggleCallMode,
   syncVoiceCallOnTargetSwitch,
+  toggleVoiceCallMute,
   triggerSmartVoiceDictate,
 } from '../mods/chat-layout/lib/voice-call-actions.js';
 import { parseAgyScreenFooter } from '../mods/chat-layout/providers/agy-screen.js';
@@ -143,25 +144,38 @@ test('voice-call-actions drives native F6/F5 keys, single-mic auto-follow handof
   const view = { transcripts: new Map(), refreshTranscript() {} };
   const cx = makeFakeCx();
 
-  // 1. /call on local AGY t1 sends F6
+  // 1. /call on local AGY t1 sends F6 and starts unmuted
   assert.equal(handleVoiceSlashCommand('/call', view, LOCAL_AGY_1, 'agy', cx, deps), true);
   await cx.flush();
   assert.deepEqual(hcCalls.at(-1), ['keys', 't1', 'f6']);
   assert.equal(normalizeVoiceCallState(store.get(VOICE_CALL_KEY)).active, true);
+  assert.equal(normalizeVoiceCallState(store.get(VOICE_CALL_KEY)).muted, false);
   assert.equal(normalizeVoiceCallState(store.get(VOICE_CALL_KEY)).voiceOwnerAddress, 't1');
 
-  // 2. Auto-follow switch to local AGY t2 stops t1 then starts t2
+  // 1b. Mute toggle sends F6 to active voice owner and flips muted state
+  hcCalls.length = 0;
+  assert.equal(toggleVoiceCallMute(cx, deps), true);
+  await cx.flush();
+  assert.deepEqual(hcCalls, [['keys', 't1', 'f6']]);
+  assert.equal(normalizeVoiceCallState(store.get(VOICE_CALL_KEY)).muted, true);
+  hcCalls.length = 0;
+  assert.equal(toggleVoiceCallMute(cx, deps), true);
+  await cx.flush();
+  assert.deepEqual(hcCalls, [['keys', 't1', 'f6']]);
+  assert.equal(normalizeVoiceCallState(store.get(VOICE_CALL_KEY)).muted, false);
+
+  // 2. Auto-follow switch to local AGY t2 hangs up t1 via Escape then starts t2 via F6
   hcCalls.length = 0;
   assert.equal(syncVoiceCallOnTargetSwitch(view, LOCAL_AGY_2, 'agy', cx, deps), true);
   await cx.flush();
-  assert.deepEqual(hcCalls, [['keys', 't1', 'f6'], ['keys', 't2', 'f6']]);
+  assert.deepEqual(hcCalls, [['keys', 't1', 'escape'], ['keys', 't2', 'f6']]);
   assert.equal(normalizeVoiceCallState(store.get(VOICE_CALL_KEY)).voiceOwnerAddress, 't2');
 
   // 3. Auto-follow switch to Dori Direct routes through bridge with directive
   hcCalls.length = 0;
   assert.equal(syncVoiceCallOnTargetSwitch(view, DORI_TARGET, 'generic', cx, deps), true);
   await cx.flush();
-  assert.equal(hcCalls[0][0], 'keys');
+  assert.deepEqual(hcCalls[0], ['keys', 't2', 'escape']);
   assert.equal(hcCalls.some((c) => c[0] === 'send' && /Direct Bot/.test(c.at(-1))), true);
 
   // 4. Native F5 dictation on local AGY
@@ -170,12 +184,20 @@ test('voice-call-actions drives native F6/F5 keys, single-mic auto-follow handof
   await cx.flush();
   assert.deepEqual(hcCalls, [['keys', 't1', 'f5']]);
 
-  // 5. Hangup releases mic on current voice owner
+  // 5. Hangup releases live call on current voice owner via Escape
   hcCalls.length = 0;
   endVoiceCall(view, cx, deps);
   await cx.flush();
   assert.equal(hcCalls[0][0], 'keys');
-  assert.equal(hcCalls[0][2], 'f6');
+  assert.equal(hcCalls[0][2], 'escape');
+  assert.equal(normalizeVoiceCallState(store.get(VOICE_CALL_KEY)).active, false);
+  assert.equal(normalizeVoiceCallState(store.get(VOICE_CALL_KEY)).muted, false);
+
+  // 6. Screen-detected native live hangup also sends Escape
+  hcCalls.length = 0;
+  startOrToggleCallMode(view, LOCAL_AGY_1, 'agy', cx, { ...deps, screenVoice: 'live' });
+  await cx.flush();
+  assert.deepEqual(hcCalls, [['keys', 't1', 'escape']]);
   assert.equal(normalizeVoiceCallState(store.get(VOICE_CALL_KEY)).active, false);
 
   assert.equal(formatCallDuration(1000, 66000), '01:05');

@@ -66,6 +66,7 @@ import { renderSlashOverlay } from './ui/slash-menu.js';
 import { renderPaneHeader, renderThreadBar } from './ui/threadbar.js';
 import { renderSwitcher, renderTopBar } from './ui/topbar.js';
 import { isToastOverlayProps, maybeSuppressToast, renderArtifactViewer, renderChatToast, renderFeedArtifactDepth, renderImageViewer } from './ui/viewers.js';
+import { withChild } from './ui/primitives.js';
 
 export default class Chat extends View {
   init(_props, cx) {
@@ -239,7 +240,7 @@ export default class Chat extends View {
     const doriSubBar = activeTarget?.isDori ? renderDoriSourceBar(feedCtx) : null, callBanner = renderActiveCallBanner(feedCtx), depthArt = renderFeedArtifactDepth({ ...feedCtx, cx });
     return v_flex().id('feed-root').relative().size_full().bg(t.background).text_color(t.foreground).overflow_hidden().on_size_change((sz, cx) => syncMeasuredWidth(this, 'feedWidth', sz?.width, settings()?.zoom, cx))
       .on_mouse_up('left', (_e, cx) => clearDrag(this, cx)).on_drop((e, cx) => { if (e?.paths?.length) appendAttachments(this, e.paths, cx); })
-      .child(renderFeedHeader(feedCtx)).when(!activeTarget?.isDori, (el) => el.child(renderFeedTitleBar(feedCtx) || div())).when(Boolean(callBanner), (el) => el.child(callBanner)).when(Boolean(doriSubBar), (el) => el.child(doriSubBar))
+      .child(renderFeedHeader(feedCtx) || div()).when(!activeTarget?.isDori, (el) => withChild(el, renderFeedTitleBar(feedCtx))).when(Boolean(callBanner), (el) => el.child(callBanner)).when(Boolean(doriSubBar), (el) => el.child(doriSubBar))
       .when(Boolean(depthArt), (el) => el.child(depthArt))
       .when(!depthArt, (el) => el
         .child(v_flex().id('feed-scroll').track_scroll(this.scroll)
@@ -247,7 +248,7 @@ export default class Chat extends View {
           .flex_1().w_full().min_w(0).min_h(0).overflow_y_scrollbar().px(20).pt(14).pb(20).gap(12)
           .on_scroll_wheel((e, cx) => { const off = this.scroll?.offset?.(), vp = this.scroll?.viewport_size?.(), cs = this.scroll?.content_size?.(), next = nextStickyAfterWheel(this.stickToBottom, e.delta.y, off?.y ?? 0, vp?.height ?? 0, cs?.height ?? 0); if (next !== this.stickToBottom) { this.stickToBottom = next; if (next) this.hasUnseenBelow = false; cx.notify(); } })
           .children(buildFeedChildren(feedCtx)))
-        .when(Boolean(feedCtx.pendingPrompt), (x) => x.child(renderAnswerCard(feedCtx)))
+        .when(Boolean(feedCtx.pendingPrompt), (x) => withChild(x, renderAnswerCard(feedCtx)))
         .child(renderComposer(feedCtx)))
       .child(renderStatusInspector(feedCtx) || div());
   }

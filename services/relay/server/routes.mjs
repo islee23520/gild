@@ -16,6 +16,7 @@ import { foldTerminalsAndWorkspaces } from './terminal-rules.mjs';
 import { groupTurnParts, normalizeChatTurns, parseScreenTranscript, summarizeWorkBlock } from './transcript.mjs';
 import { extractTurnAttachments } from './turn-artifacts.mjs';
 import { createUserAvatarStore } from './user-avatar.mjs';
+import { resolveVoiceLiveCapabilities } from './voice-live-ws.mjs';
 
 const enrichTurns = (turns, defaultMachine = null) =>
   normalizeChatTurns(
@@ -141,6 +142,7 @@ export const createRouter = ({ bridge, dataDir, authToken = '', githubAuth = nul
         iosTestflightUrl: String(process.env.HERDR_IOS_TESTFLIGHT_URL || '').trim(),
         iosVersion: String(process.env.HERDR_IOS_VERSION || `v${APP_VERSION}`).trim(),
         desktopVersion: process.env.HERDR_DESKTOP_VERSION || APP_VERSION,
+        voiceLive: resolveVoiceLiveCapabilities(process.env),
         accountLogin: user?.login && user.login !== '__local__' ? user.login : '',
       });
     }

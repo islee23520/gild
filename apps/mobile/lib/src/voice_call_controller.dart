@@ -3,9 +3,12 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'app_controller.dart';
 import 'models.dart';
+import 'voice_live_socket.dart';
 
-enum VoiceCallPhase { idle, listening, thinking, speaking, agyLive }
-enum VoiceCallMode { phoneLoop, agyF6 }
+export 'voice_live_socket.dart';
+
+enum VoiceCallPhase { idle, connecting, listening, thinking, speaking }
+enum VoiceCallMode { geminiLive, hostAgyLive, phoneLoop }
 
 String sanitizeTextForSpeech(String raw) {
   var s = raw
@@ -33,8 +36,8 @@ class VoiceCallBridge {
   final MethodChannel _ch;
 
   void setHandler(Future<dynamic> Function(MethodCall call)? handler) => _ch.setMethodCallHandler(handler);
-  Future<bool> requestPermission() async {
-    try { return (await _ch.invokeMethod<bool>('requestPermission')) ?? false; } catch (_) { return false; }
+  Future<bool> requestPermission({bool micOnly = false}) async {
+    try { return (await _ch.invokeMethod<bool>('requestPermission', {'micOnly': micOnly})) ?? false; } catch (_) { return false; }
   }
   Future<bool> startListening({String locale = 'ko-KR'}) async {
     try { return (await _ch.invokeMethod<bool>('startListening', {'locale': locale})) ?? false; } catch (_) { return false; }
@@ -50,30 +53,75 @@ class VoiceCallBridge {
   Future<bool> setMuted(bool muted) async {
     try { return (await _ch.invokeMethod<bool>('setMuted', {'muted': muted})) ?? muted; } catch (_) { return muted; }
   }
+  Future<bool> startLiveAudio({int inputRate = 16000, int outputRate = 24000}) async {
+    try {
+      return (await _ch.invokeMethod<bool>('startLiveAudio', {
+            'inputRate': inputRate,
+            'outputRate': outputRate,
+          })) ??
+          false;
+    } catch (_) {
+      return false;
+    }
+  }
+  Future<bool> playPcmChunk(Uint8List pcm, {int sampleRate = 24000}) async {
+    try {
+      return (await _ch.invokeMethod<bool>('playPcmChunk', {
+            'pcm': pcm,
+            'sampleRate': sampleRate,
+          })) ??
+          false;
+    } catch (_) {
+      return false;
+    }
+  }
+  Future<void> flushPlayback() async {
+    try { await _ch.invokeMethod<void>('flushPlayback'); } catch (_) {}
+  }
+  Future<void> stopLiveAudio() async {
+    try { await _ch.invokeMethod<void>('stopLiveAudio'); } catch (_) {}
+  }
   Future<void> endSession() async { try { await _ch.invokeMethod<void>('endSession'); } catch (_) {} }
 }
 
 class MobileVoiceCallController extends ChangeNotifier {
-  MobileVoiceCallController(this.app, {VoiceCallBridge? bridge}) : _bridge = bridge ?? const VoiceCallBridge() {
+  MobileVoiceCallController(
+    this.app, {
+    VoiceCallBridge? bridge,
+    VoiceLiveTransport? liveTransport,
+  })  : _bridge = bridge ?? const VoiceCallBridge(),
+        _live = liveTransport ?? WsVoiceLiveTransport() {
     _bridge.setHandler(_onNativeEvent);
     app.channels.feed.addListener(_onFeedChanged);
   }
 
+  static const double _kClientBargeInRmsThreshold = 0.14;
+  static const int _kClientBargeInFrames = 2;
+
   final HerdrAppController app;
   final VoiceCallBridge _bridge;
+  final VoiceLiveTransport _live;
 
   VoiceCallPhase phase = VoiceCallPhase.idle;
-  VoiceCallMode mode = VoiceCallMode.phoneLoop;
+  VoiceCallMode mode = VoiceCallMode.geminiLive;
   String targetAddress = '', targetName = '', partialText = '', lastSpokenReply = '', errorText = '';
+  String activeToolSummary = '';
+  double micLevel = 0.0;
+  int inputSampleRate = 16000;
+  int outputSampleRate = 24000;
   bool muted = false, speakerOn = true, expanded = false;
   DateTime? startedAt;
   final List<VoiceCallTranscriptLine> transcript = [];
   int _seenAgentTurns = 0;
+  int _bargeInStreak = 0;
+  int _callGen = 0;
   bool _disposed = false;
   Timer? _clockTimer, _retryTimer;
 
   bool get active => phase != VoiceCallPhase.idle;
+  bool get isLiveMode => mode == VoiceCallMode.geminiLive || mode == VoiceCallMode.hostAgyLive;
   bool get isAgyTarget => (app.activeSession?.provider ?? '').toLowerCase() == 'agy' && app.activeSession?.isDori != true;
+  String get wsModeParam => mode == VoiceCallMode.hostAgyLive ? 'host_agy' : 'gemini';
 
   String get formattedDuration {
     if (startedAt == null) return '00:00';
@@ -107,7 +155,11 @@ class MobileVoiceCallController extends ChangeNotifier {
   Future<void> toggleMute() async {
     muted = !muted;
     await _bridge.setMuted(muted);
-    if (muted) {
+    if (isLiveMode) {
+      _bargeInStreak = 0;
+      if (muted) micLevel = 0.0;
+      _live.sendJson({'type': 'mute', 'muted': muted});
+    } else if (muted) {
       await _bridge.stopListening();
       partialText = '';
     } else if (active && mode == VoiceCallMode.phoneLoop && phase == VoiceCallPhase.listening) {
@@ -116,30 +168,49 @@ class MobileVoiceCallController extends ChangeNotifier {
     _emit();
   }
 
+  void sendLiveText(String text) {
+    final clean = text.trim();
+    if (!active || !isLiveMode || clean.isEmpty) return;
+    _live.sendJson({'type': 'text', 'text': clean});
+  }
+
   Future<void> startCall({VoiceCallMode? preferredMode, bool openFullSheet = true}) async {
     final s = app.activeSession;
     if (s == null) return;
+    final gen = ++_callGen;
+    _retryTimer?.cancel();
+    _retryTimer = null;
+
     targetAddress = s.address;
     targetName = s.effectiveName;
-    mode = preferredMode ?? VoiceCallMode.phoneLoop;
+    mode = preferredMode ??
+        (app.demoMode
+            ? VoiceCallMode.phoneLoop
+            : (app.voiceLiveHealthChecked && !app.voiceLiveGeminiAvailable && isAgyTarget && app.voiceLiveHostStreamAvailable
+                ? VoiceCallMode.hostAgyLive
+                : VoiceCallMode.geminiLive));
     startedAt = DateTime.now();
     muted = false;
     expanded = openFullSheet;
     partialText = '';
     errorText = '';
+    activeToolSummary = '';
+    micLevel = 0.0;
+    inputSampleRate = 16000;
+    outputSampleRate = 24000;
+    _bargeInStreak = 0;
     transcript.clear();
     _seenAgentTurns = _countAgentTurns(app.turns);
     _clockTimer?.cancel();
     _clockTimer = Timer.periodic(const Duration(seconds: 1), (_) { if (active) _emit(); });
 
-    if (mode == VoiceCallMode.agyF6 && !s.isDori) {
-      phase = VoiceCallPhase.agyLive;
-      _emit();
-      await app.sendKeys(const ['f6']);
+    if (isLiveMode) {
+      await _startLiveSession(gen);
       return;
     }
 
-    final granted = await _bridge.requestPermission();
+    final granted = await _bridge.requestPermission(micOnly: true);
+    if (_disposed || gen != _callGen) return;
     if (!granted && !app.demoMode) {
       errorText = '마이크 및 음성 인식 권한을 허용해 주세요';
       phase = VoiceCallPhase.listening;
@@ -147,22 +218,96 @@ class MobileVoiceCallController extends ChangeNotifier {
       return;
     }
     await _bridge.setSpeaker(speakerOn);
+    if (_disposed || gen != _callGen) return;
     await _beginListening();
   }
 
-  Future<void> switchMode(VoiceCallMode next) async {
+  Future<void> _startLiveSession(int gen) async {
+    phase = VoiceCallPhase.connecting;
+    _emit();
+
+    final granted = await _bridge.requestPermission(micOnly: true);
+    if (_disposed || gen != _callGen) return;
+    if (!granted && !app.demoMode) {
+      errorText = '마이크 권한을 허용해 주세요';
+      phase = VoiceCallPhase.listening;
+      _emit();
+      return;
+    }
+
+    await _bridge.setSpeaker(speakerOn);
+    await _bridge.setMuted(muted);
+    final audioOk = await _bridge.startLiveAudio(inputRate: inputSampleRate, outputRate: outputSampleRate);
+    if (_disposed || gen != _callGen) return;
+    if (!audioOk && !app.demoMode) {
+      errorText = '실시간 오디오 장치를 시작할 수 없습니다';
+      phase = VoiceCallPhase.listening;
+      _emit();
+      return;
+    }
+
+    try {
+      await _live.connect(
+        app.activeProfile,
+        mode: wsModeParam,
+        address: targetAddress,
+        lang: 'ko-KR',
+        onAudio: (pcm) => _onLiveAudio(gen, pcm),
+        onEvent: (ev) => _onLiveEvent(gen, ev),
+        onClosed: (reason) => _onLiveClosed(gen, reason),
+      );
+    } catch (err) {
+      if (_disposed || gen != _callGen || !active) return;
+      errorText = '실시간 음성 연결 실패: $err';
+      phase = VoiceCallPhase.listening;
+      _emit();
+      return;
+    }
+
+    if (_disposed || gen != _callGen || !active) return;
+    if (phase == VoiceCallPhase.connecting) {
+      phase = VoiceCallPhase.listening;
+      _emit();
+    }
+  }
+
+  Future<void> switchMode(VoiceCallMode next, {String? notice}) async {
     if (mode == next && active) return;
-    if (mode == VoiceCallMode.agyF6 && phase == VoiceCallPhase.agyLive) {
-      await app.sendKeys(const ['f6']);
+    final wasLive = isLiveMode;
+    _callGen++;
+    _retryTimer?.cancel();
+    _retryTimer = null;
+    if (wasLive) {
+      await _live.close();
+      await _bridge.stopLiveAudio();
     } else {
       await _bridge.stopListening();
       await _bridge.stopSpeaking();
     }
     await startCall(preferredMode: next, openFullSheet: expanded);
+    if (!_disposed && active && notice != null && notice.isNotEmpty && errorText.isEmpty) {
+      errorText = notice;
+      _emit();
+    }
   }
 
   Future<void> bargeInListen() async {
-    if (!active || mode != VoiceCallMode.phoneLoop) return;
+    if (!active) return;
+    if (isLiveMode) {
+      _bargeInStreak = 0;
+      activeToolSummary = '';
+      if (muted) {
+        muted = false;
+        await _bridge.setMuted(false);
+        _live.sendJson(const {'type': 'mute', 'muted': false});
+      }
+      await _bridge.flushPlayback();
+      _live.sendJson(const {'type': 'barge_in'});
+      phase = VoiceCallPhase.listening;
+      _emit();
+      return;
+    }
+    if (mode != VoiceCallMode.phoneLoop) return;
     _retryTimer?.cancel();
     if (muted) {
       muted = false;
@@ -173,7 +318,8 @@ class MobileVoiceCallController extends ChangeNotifier {
   }
 
   Future<void> endCall() async {
-    final wasF6 = phase == VoiceCallPhase.agyLive;
+    final wasLive = isLiveMode;
+    _callGen++;
     _clockTimer?.cancel();
     _clockTimer = null;
     _retryTimer?.cancel();
@@ -183,10 +329,16 @@ class MobileVoiceCallController extends ChangeNotifier {
     muted = false;
     partialText = '';
     errorText = '';
+    activeToolSummary = '';
+    micLevel = 0.0;
+    _bargeInStreak = 0;
     startedAt = null;
     _emit();
+    if (wasLive) {
+      await _live.close();
+      await _bridge.stopLiveAudio();
+    }
     await _bridge.endSession();
-    if (wasF6) await app.sendKeys(const ['f6']);
   }
 
   Future<void> _beginListening() async {
@@ -203,9 +355,143 @@ class MobileVoiceCallController extends ChangeNotifier {
     }
   }
 
+  void _onLiveAudio(int gen, Uint8List pcm) {
+    if (_disposed || gen != _callGen || !active || !isLiveMode || pcm.isEmpty) return;
+    if (phase != VoiceCallPhase.speaking) {
+      phase = VoiceCallPhase.speaking;
+      _emit();
+    }
+    unawaited(_bridge.playPcmChunk(pcm, sampleRate: outputSampleRate));
+  }
+
+  void _onLiveEvent(int gen, Map<String, dynamic> ev) {
+    if (_disposed || gen != _callGen || !active || !isLiveMode) return;
+    final type = '${ev['type'] ?? ''}'.trim();
+    switch (type) {
+      case 'ready':
+        final inRate = (ev['inputRate'] as num?)?.toInt();
+        final outRate = (ev['outputRate'] as num?)?.toInt();
+        if (inRate != null && inRate > 0) inputSampleRate = inRate;
+        if (outRate != null && outRate > 0) outputSampleRate = outRate;
+        errorText = '';
+        activeToolSummary = '';
+        if (phase == VoiceCallPhase.connecting) {
+          phase = VoiceCallPhase.listening;
+        }
+        _emit();
+      case 'interrupted':
+        _bargeInStreak = 0;
+        activeToolSummary = '';
+        unawaited(_bridge.flushPlayback());
+        phase = VoiceCallPhase.listening;
+        _emit();
+      case 'turn_complete':
+        _bargeInStreak = 0;
+        activeToolSummary = '';
+        if (phase != VoiceCallPhase.idle) {
+          phase = VoiceCallPhase.listening;
+        }
+        _emit();
+      case 'transcript':
+        final role = '${ev['role'] ?? 'agent'}' == 'user' ? 'user' : 'agent';
+        final text = '${ev['text'] ?? ''}'.trim();
+        final isFinal = ev['final'] == true;
+        if (text.isEmpty) return;
+        if (isFinal) {
+          _pushLine(role, text);
+          partialText = '';
+        } else {
+          partialText = text;
+        }
+        _emit();
+      case 'tool_call':
+        final name = '${ev['name'] ?? ''}'.trim();
+        final summary = '${ev['summary'] ?? ''}'.trim();
+        activeToolSummary = summary.isNotEmpty
+            ? summary
+            : (name.isNotEmpty ? '$name 실행 중…' : '도구 실행 중…');
+        if (phase == VoiceCallPhase.listening) {
+          phase = VoiceCallPhase.thinking;
+        }
+        _emit();
+      case 'error':
+        final code = '${ev['code'] ?? ''}'.trim();
+        final msg = '${ev['message'] ?? code}'.trim();
+        if (code == 'gemini_key_missing' && mode == VoiceCallMode.geminiLive && isAgyTarget) {
+          unawaited(switchMode(VoiceCallMode.hostAgyLive, notice: 'Gemini 키 미설정 — AGY Live로 자동 전환했습니다'));
+          return;
+        }
+        errorText = msg.isNotEmpty ? msg : '실시간 음성 오류가 발생했습니다';
+        _emit();
+    }
+  }
+
+  void _onLiveClosed(int gen, String? reason) {
+    if (_disposed || gen != _callGen || !active || !isLiveMode) return;
+    _bargeInStreak = 0;
+    activeToolSummary = '';
+    micLevel = 0.0;
+    if (errorText.isEmpty) {
+      final clean = (reason ?? '').trim();
+      errorText = clean.isNotEmpty ? '음성 연결 종료: $clean' : '실시간 음성 연결이 종료되었습니다';
+    }
+    if (phase != VoiceCallPhase.idle) {
+      phase = VoiceCallPhase.listening;
+    }
+    _emit();
+  }
+
   Future<dynamic> _onNativeEvent(MethodCall call) async {
-    if (_disposed || !active || mode != VoiceCallMode.phoneLoop) return null;
+    if (_disposed || !active) return null;
     final args = call.arguments is Map ? Map<String, dynamic>.from(call.arguments as Map) : const <String, dynamic>{};
+
+    if (call.method == 'onAudioChunk') {
+      if (!isLiveMode) return null;
+      final rawPcm = args['pcm'];
+      final Uint8List? pcm = rawPcm is Uint8List
+          ? rawPcm
+          : (rawPcm is List<int> ? Uint8List.fromList(rawPcm) : null);
+      final rms = ((args['rms'] as num?)?.toDouble() ?? 0.0).clamp(0.0, 1.0);
+      if (muted) {
+        _bargeInStreak = 0;
+        if (micLevel != 0.0) {
+          micLevel = 0.0;
+          _emit();
+        }
+        return null;
+      }
+
+      final prevLevel = micLevel;
+      micLevel = rms;
+      if ((rms - prevLevel).abs() >= 0.015 || (rms == 0.0 && prevLevel != 0.0)) {
+        _emit();
+      }
+
+      if (phase == VoiceCallPhase.speaking) {
+        if (rms >= _kClientBargeInRmsThreshold) {
+          _bargeInStreak += 1;
+          if (_bargeInStreak >= _kClientBargeInFrames) {
+            _bargeInStreak = 0;
+            activeToolSummary = '';
+            phase = VoiceCallPhase.listening;
+            _emit();
+            await _bridge.flushPlayback();
+            _live.sendJson(const {'type': 'barge_in'});
+          }
+        } else {
+          _bargeInStreak = 0;
+        }
+      } else {
+        _bargeInStreak = 0;
+      }
+
+      if (_live.isConnected && pcm != null && pcm.isNotEmpty) {
+        _live.sendAudio(pcm);
+      }
+      return null;
+    }
+
+    if (mode != VoiceCallMode.phoneLoop) return null;
     switch (call.method) {
       case 'onPartial':
         partialText = '${args['text'] ?? ''}'.trim();
@@ -244,7 +530,16 @@ class MobileVoiceCallController extends ChangeNotifier {
   int _countAgentTurns(List<ChatTurn> list) => list.where((t) => t.role != 'user' && t.text.trim().isNotEmpty).length;
 
   void _onFeedChanged() {
-    if (_disposed || !active || mode != VoiceCallMode.phoneLoop) return;
+    if (_disposed || !active) return;
+    final activeSess = app.activeSession;
+    if (isLiveMode && activeSess != null && activeSess.address.isNotEmpty && activeSess.address != targetAddress) {
+      targetAddress = activeSess.address;
+      targetName = activeSess.effectiveName;
+      _live.sendJson({'type': 'set_target', 'address': targetAddress});
+      _emit();
+      return;
+    }
+    if (mode != VoiceCallMode.phoneLoop) return;
     if (app.activeAddress != targetAddress) return;
     final count = _countAgentTurns(app.turns);
     if (count > _seenAgentTurns) {
@@ -266,10 +561,12 @@ class MobileVoiceCallController extends ChangeNotifier {
   @override
   void dispose() {
     _disposed = true;
+    _callGen++;
     _clockTimer?.cancel();
     _retryTimer?.cancel();
     app.channels.feed.removeListener(_onFeedChanged);
     _bridge.setHandler(null);
+    unawaited(_live.close());
     super.dispose();
   }
 }

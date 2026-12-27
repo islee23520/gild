@@ -30,6 +30,8 @@ class _ComposerBarState extends State<ComposerBar> {
   int _lastQuoteFocusSeq = 0;
   bool _showSlash = false;
   bool _showFiles = false;
+  bool _hasNonEmptyText = false;
+  String? _lastSessionStatus;
   bool _wasComposing = false;
   bool _composingCommittedThisFrame = false;
 
@@ -68,16 +70,41 @@ class _ComposerBarState extends State<ComposerBar> {
   void initState() {
     super.initState();
     _textCtrl = TextEditingController(text: widget.controller.currentDraft);
+    _hasNonEmptyText = _textCtrl.text.trim().isNotEmpty;
+    _lastSessionStatus = widget.controller.activeSession?.status;
     _textCtrl.addListener(_trackComposing);
     _inputFocusNode.addListener(_onInputFocusChanged);
     _lastSyncedAddr = widget.controller.activeAddress;
     _lastQuoteFocusSeq = widget.controller.quoteFocusSeq;
     widget.controller.channels.composer.addListener(_syncFromController);
+    widget.controller.channels.status.addListener(_syncSessionStatus);
+  }
+
+  @override
+  void didUpdateWidget(covariant ComposerBar oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.controller != widget.controller) {
+      oldWidget.controller.channels.composer.removeListener(_syncFromController);
+      oldWidget.controller.channels.status.removeListener(_syncSessionStatus);
+      widget.controller.channels.composer.addListener(_syncFromController);
+      widget.controller.channels.status.addListener(_syncSessionStatus);
+      _lastSessionStatus = widget.controller.activeSession?.status;
+      _syncFromController();
+    }
+  }
+
+  void _syncSessionStatus() {
+    final nextStatus = widget.controller.activeSession?.status;
+    if (nextStatus != _lastSessionStatus) {
+      _lastSessionStatus = nextStatus;
+      if (mounted) setState(() {});
+    }
   }
 
   void _syncFromController() {
     final addr = widget.controller.activeAddress;
     final expected = widget.controller.currentDraft;
+    var needsRebuild = false;
     if (addr != _lastSyncedAddr || _textCtrl.text != expected) {
       _lastSyncedAddr = addr;
       if (_textCtrl.text != expected) {
@@ -86,7 +113,19 @@ class _ComposerBarState extends State<ComposerBar> {
           selection: TextSelection.collapsed(offset: expected.length),
         );
       }
+      needsRebuild = true;
     }
+    final nonEmpty = _textCtrl.text.trim().isNotEmpty;
+    if (nonEmpty != _hasNonEmptyText) {
+      _hasNonEmptyText = nonEmpty;
+      needsRebuild = true;
+    }
+    final nextStatus = widget.controller.activeSession?.status;
+    if (nextStatus != _lastSessionStatus) {
+      _lastSessionStatus = nextStatus;
+      needsRebuild = true;
+    }
+    if (needsRebuild && mounted) setState(() {});
     if (widget.controller.quoteFocusSeq != _lastQuoteFocusSeq) {
       _lastQuoteFocusSeq = widget.controller.quoteFocusSeq;
       if (mounted && widget.controller.currentQuote != null) {
@@ -98,6 +137,7 @@ class _ComposerBarState extends State<ComposerBar> {
   @override
   void dispose() {
     widget.controller.channels.composer.removeListener(_syncFromController);
+    widget.controller.channels.status.removeListener(_syncSessionStatus);
     _inputFocusNode.removeListener(_onInputFocusChanged);
     _inputFocusNode.dispose();
     _textCtrl.removeListener(_trackComposing);
@@ -133,6 +173,7 @@ class _ComposerBarState extends State<ComposerBar> {
         ? parseDoriSummonCommand(txt, doriLabel: widget.controller.doriInfo?.label)
         : null;
     _textCtrl.clear();
+    if (_hasNonEmptyText) setState(() => _hasNonEmptyText = false);
     widget.controller.updateDraft('');
     widget.controller.requestScrollToBottom(instant: true);
     if (summon != null) {
@@ -148,10 +189,12 @@ class _ComposerBarState extends State<ComposerBar> {
     final off = _textCtrl.selection.baseOffset;
     final hasSlash = matchComposerToken(val, '/', off) != null;
     final hasAt = !hasSlash && matchComposerToken(val, '@', off) != null;
-    if (hasSlash != _showSlash || hasAt != _showFiles) {
+    final nonEmpty = val.trim().isNotEmpty;
+    if (hasSlash != _showSlash || hasAt != _showFiles || nonEmpty != _hasNonEmptyText) {
       setState(() {
         _showSlash = hasSlash;
         _showFiles = hasAt;
+        _hasNonEmptyText = nonEmpty;
       });
     }
   }
@@ -163,6 +206,7 @@ class _ComposerBarState extends State<ComposerBar> {
     setState(() {
       _showSlash = false;
       _showFiles = false;
+      _hasNonEmptyText = res.text.trim().isNotEmpty;
     });
   }
 
@@ -331,6 +375,34 @@ class _ComposerBarState extends State<ComposerBar> {
     final rightTelemetry = (session != null && !session.isDori && st?.ctxPct != null) ? 'Ctx ${st!.ctxPct!.round()}%' : '';
     final hasTelemetry = leftTelemetry.isNotEmpty || rightTelemetry.isNotEmpty;
 
+    final canStopRunning = session != null &&
+        !session.isDori &&
+        session.status == 'working' &&
+        _textCtrl.text.trim().isEmpty &&
+        !c.sending;
+    final btnSize = vp.compactComposer ? 30.0 : 34.0;
+
+    final stopButton = Tooltip(
+      message: '에이전트 실행 중단 (Esc)',
+      child: Material(
+        color: p.red.withValues(alpha: 0.18),
+        shape: CircleBorder(side: BorderSide(color: p.red.withValues(alpha: 0.65), width: 1.2)),
+        child: InkWell(
+          key: const Key('chat-stop-agent-button'),
+          customBorder: const CircleBorder(),
+          onTap: () {
+            HapticFeedback.mediumImpact();
+            c.sendKeys(const ['esc']);
+          },
+          child: SizedBox(
+            width: btnSize,
+            height: btnSize,
+            child: Icon(Icons.stop_rounded, size: vp.compactComposer ? 17 : 19, color: p.red),
+          ),
+        ),
+      ),
+    );
+
     final sendButton = Material(
       color: c.sending ? p.secondaryBtn : tok.sendBg,
       shape: const CircleBorder(),
@@ -339,14 +411,15 @@ class _ComposerBarState extends State<ComposerBar> {
         customBorder: const CircleBorder(),
         onTap: c.sending ? null : _submit,
         child: SizedBox(
-          width: vp.compactComposer ? 30 : 34,
-          height: vp.compactComposer ? 30 : 34,
+          width: btnSize,
+          height: btnSize,
           child: c.sending
               ? Padding(padding: const EdgeInsets.all(8), child: CircularProgressIndicator(strokeWidth: 2, color: p.fg))
               : Icon(Icons.arrow_upward_rounded, size: vp.compactComposer ? 16 : 18, color: tok.sendFg),
         ),
       ),
     );
+    final actionButton = canStopRunning ? stopButton : sendButton;
 
     return Container(
       padding: isCover ? const EdgeInsets.fromLTRB(6, 3, 6, 4) : const EdgeInsets.fromLTRB(12, 6, 12, 8),
@@ -447,6 +520,10 @@ class _ComposerBarState extends State<ComposerBar> {
                 crossAxisAlignment: CrossAxisAlignment.end,
                 children: [
                   Expanded(child: inputFocus),
+                  if (canStopRunning) ...[
+                    const SizedBox(width: 4),
+                    stopButton,
+                  ],
                   const SizedBox(width: 6),
                   sendButton,
                 ],
@@ -523,7 +600,7 @@ class _ComposerBarState extends State<ComposerBar> {
                       VoiceCallToggleChip(voiceCall: widget.voiceCall!),
                     ],
                     const SizedBox(width: 6),
-                    sendButton,
+                    actionButton,
                   ],
                 ),
               ],

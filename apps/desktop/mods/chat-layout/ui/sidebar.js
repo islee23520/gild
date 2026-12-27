@@ -17,12 +17,13 @@ import { buildHerdrAgentsModel, buildHerdrSpacesModel } from '../lib/sidebar-her
 import { SIDEBAR_DEFAULT_PX, buildScrubTargets, collectVisibleSidebarAgentOrder, endFocusScrub, shouldAutoHideSidebar } from '../lib/sidebar-scrub.js';
 import { openLauncherOverlay, quickLaunchDefault } from './launcher.js';
 import { openMachinesOverlay } from './machines-page.js';
-import { botAvatar, dot, statusDot, uiIcon } from './primitives.js';
+import { botAvatar, dot, statusDot, uiIcon, withChild } from './primitives.js';
 import { renderHerdrAgentsSection } from './sidebar-herdr-agents.js';
 import { renderHerdrSpacesSection } from './sidebar-herdr-spaces.js';
 import { renderNeedsYouSection } from './sidebar-needs-you.js';
 import { SEARCH_PLACEHOLDER, renderSearchBar, sidebarDeps } from './sidebar-projects.js';
 import { handleSidebarWheelFocus, renderSessionScrubRail } from './sidebar-scrub.js';
+import { renderSidebarSessionsTab } from './sidebar-sessions-tab.js';
 
 export const initSidebarControls = (view, cx, deps = {}) => {
   if (!view.sidebarHydrated) {
@@ -99,7 +100,8 @@ export const renderSidebar = (ctx) => {
     chatAgents, liveTerminals, paneMap, pins, pinOverrides: view.pinOverrides, spacesModel, hiddenAddrs: hiddenDoriAddrs, machineList, query, changedMap,
   });
 
-  const activeTab = shared('chat-layout.sidebar-tab') === 'agents' ? 'agents' : 'spaces';
+  const rawTab = shared('chat-layout.sidebar-tab');
+  const activeTab = rawTab === 'agents' ? 'agents' : (rawTab === 'sessions' ? 'sessions' : 'spaces');
   const visibleOrder = collectVisibleSidebarAgentOrder({ activeTab, spacesModel, agentsModel });
   setAgentOrder(visibleOrder);
   setShared('chat-layout.visible-agent-order', visibleOrder);
@@ -109,16 +111,17 @@ export const renderSidebar = (ctx) => {
   const aggStatus = blockedAgents.length > 0 ? 'blocked' : (workingCount > 0 ? 'working' : 'done');
   const tightSb = (view.sidebarWidth || 220) < 215;
 
+  const showTabCounts = (view.sidebarWidth || 220) >= 240;
   const thumbBg = t.raised && t.raised !== t.surface ? t.raised : alpha(t.foreground, 0.09);
   const segTab = (id, label, count, on, onClick, alertCount = 0) =>
-    h_flex().id(id).flex_1().h(24).px(6).gap(4).rounded(5).items_center().justify_center().cursor_pointer()
+    h_flex().id(id).flex_1().min_w(0).overflow_hidden().h(24).px(4).gap(3).rounded(5).items_center().justify_center().cursor_pointer()
       .bg(on ? thumbBg : '#00000000')
       .hover((s) => s.bg(on ? thumbBg : alpha(t.foreground, 0.05)))
       .on_click(onClick)
-      .child(div().text_size(11).font_semibold().text_color(on ? t.foreground : t.muted).child(label))
-      .child(div().text_size(10).text_color(on ? t.muted : t.dim).child(String(count)))
+      .child(div().min_w(0).truncate().text_size(10.5).font_semibold().text_color(on ? t.foreground : t.muted).child(label))
+      .when(count != null && showTabCounts, (e) => e.child(div().flex_shrink(0).text_size(9.5).text_color(on ? t.muted : t.dim).child(String(count))))
       .when(alertCount > 0, (e) => e.child(
-        h_flex().gap(3).items_center().flex_shrink(0)
+        h_flex().gap(2).items_center().flex_shrink(0)
           .child(statusDot(sem.blocked, 5))
           .child(div().text_size(9.5).font_semibold().text_color(sem.blocked).child(String(alertCount)))
       ));
@@ -160,11 +163,12 @@ export const renderSidebar = (ctx) => {
       .when(hasDef && !tightSb, (e) => e.child(hdrBtn('sidebar-quick-agent', '기본 에이전트 즉시 실행', 'sparkles', () => quickLaunchDefault(channel))))
       .child(hdrBtn('sidebar-new-tab', '새 에이전트 실행 또는 이전 세션 이어가기', 'pencil', () => openLauncherOverlay(channel), { size: 28, iconSize: 12.5, color: t.foreground }))
       .child(hdrBtn('sidebar-hide-btn', '사이드바 닫기', 'panel', () => run('layout.toggle', { id: 'sidebar' }))))
-    .when(searchOpen, (e) => e.child(renderSearchBar(view.sidebarSearchInput, t, (cx) => toggleSearch(view, cx))))
+    .when(searchOpen, (e) => withChild(e, renderSearchBar(view.sidebarSearchInput, t, (cx) => toggleSearch(view, cx))))
     .child(h_flex().id('sb-mode-tabs').tooltip('스크롤(휠)로 세션 포커스 이동').flex_shrink(0).mx(8).mt(6).mb(2).p(2).gap(2).rounded(7).bg(t.surface).border(1).border_color(alpha(t.border, 0.6))
       .on_scroll_wheel((ev, cx) => handleSidebarWheelFocus(view, ev, cx, scrubEntries, scrubActiveAddr))
       .child(segTab('sb-tab-spaces', 'Spaces', spacesModel.totalSpaces, activeTab === 'spaces', (_e, cx) => { setShared('chat-layout.sidebar-tab', 'spaces'); cx.notify(); }))
-      .child(segTab('sb-tab-agents', 'Agents', agentsModel.totalAgents, activeTab === 'agents', (_e, cx) => { setShared('chat-layout.sidebar-tab', 'agents'); cx.notify(); }, agentsModel.needsCount)))
+      .child(segTab('sb-tab-agents', 'Agents', agentsModel.totalAgents, activeTab === 'agents', (_e, cx) => { setShared('chat-layout.sidebar-tab', 'agents'); cx.notify(); }, agentsModel.needsCount))
+      .child(segTab('sb-tab-sessions', 'Sessions', null, activeTab === 'sessions', (_e, cx) => { setShared('chat-layout.sidebar-tab', 'sessions'); cx.notify(); })))
     .child(v_flex().id('sidebar-scroll').track_scroll(view.sidebarScroll).flex_1().min_h(0).w_full().min_w(0).overflow_hidden().overflow_y_scrollbar().pb(8)
       .when(Boolean(doriTarget), (el) => el
         .child(h_flex().id('dori-direct-row').h(34).mx(6).mt(4).px(8).gap(8).items_center().min_w(0).overflow_hidden().rounded(7).cursor_pointer()
@@ -215,7 +219,10 @@ export const renderSidebar = (ctx) => {
           .child(div().flex_1()))
         .child(renderHerdrAgentsSection({
           view, t, col, model: agentsModel, activeTarget, doriSelected, paneMap,
-        }))))
+        })))
+      .when(activeTab === 'sessions', (x) => x.child(renderSidebarSessionsTab({
+        view, t, cx: view._renderCx, liveTerminals, query, activeTarget,
+      }))))
     .when(Boolean(scrubRail), (el) => el.child(scrubRail))
     .child(h_flex().id('sidebar-machines-footer').tooltip('머신 · 메시 연결 상태 페이지 열기 · 스크롤로 세션 이동').h(32).flex_shrink(0).px(10).gap(5).items_center().min_w(0).overflow_hidden().cursor_pointer()
       .border_t(1).border_color(alpha(t.border, 0.7)).hover((st) => st.bg(alpha(t.foreground, 0.05)))

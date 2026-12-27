@@ -28,12 +28,18 @@ class _FakeVoiceBridge extends VoiceCallBridge {
   bool muted = false;
   bool speaker = true;
   bool ended = false;
+  bool liveAudioActive = false;
+  int liveInputRate = 0;
+  int liveOutputRate = 0;
+  int flushCount = 0;
+  int stopLiveCount = 0;
   final List<String> spoken = [];
+  final List<({Uint8List pcm, int sampleRate})> playedChunks = [];
 
   @override
   void setHandler(Future<dynamic> Function(MethodCall call)? handler) => _handler = handler;
   @override
-  Future<bool> requestPermission() async => permGranted;
+  Future<bool> requestPermission({bool micOnly = false}) async => permGranted;
   @override
   Future<bool> startListening({String locale = 'ko-KR'}) async { listening = true; return true; }
   @override
@@ -47,9 +53,93 @@ class _FakeVoiceBridge extends VoiceCallBridge {
   @override
   Future<bool> setMuted(bool next) async { muted = next; return muted; }
   @override
-  Future<void> endSession() async { listening = false; ended = true; }
+  Future<bool> startLiveAudio({int inputRate = 16000, int outputRate = 24000}) async {
+    liveAudioActive = true;
+    liveInputRate = inputRate;
+    liveOutputRate = outputRate;
+    return true;
+  }
+  @override
+  Future<bool> playPcmChunk(Uint8List pcm, {int sampleRate = 24000}) async {
+    playedChunks.add((pcm: pcm, sampleRate: sampleRate));
+    return true;
+  }
+  @override
+  Future<void> flushPlayback() async {
+    flushCount += 1;
+  }
+  @override
+  Future<void> stopLiveAudio() async {
+    liveAudioActive = false;
+    stopLiveCount += 1;
+  }
+  @override
+  Future<void> endSession() async {
+    listening = false;
+    liveAudioActive = false;
+    ended = true;
+  }
 
   Future<void> emit(String method, [dynamic args]) async => _handler?.call(MethodCall(method, args));
+}
+
+class _FakeVoiceLiveTransport implements VoiceLiveTransport {
+  bool _connected = false;
+  int closeCount = 0;
+  final List<Map<String, String>> connections = [];
+  final List<Uint8List> sentAudio = [];
+  final List<Map<String, dynamic>> sentJson = [];
+
+  void Function(Uint8List pcmBytes)? _onAudio;
+  void Function(Map<String, dynamic> event)? _onEvent;
+  void Function(String? reason)? _onClosed;
+
+  @override
+  bool get isConnected => _connected;
+
+  @override
+  Future<void> connect(
+    GatewayProfile profile, {
+    required String mode,
+    required String address,
+    String lang = 'ko-KR',
+    String? ticket,
+    required void Function(Uint8List pcmBytes) onAudio,
+    required void Function(Map<String, dynamic> event) onEvent,
+    required void Function(String? reason) onClosed,
+  }) async {
+    connections.add({'mode': mode, 'address': address, 'lang': lang});
+    _onAudio = onAudio;
+    _onEvent = onEvent;
+    _onClosed = onClosed;
+    _connected = true;
+  }
+
+  @override
+  void sendAudio(Uint8List pcmBytes) {
+    if (_connected) sentAudio.add(Uint8List.fromList(pcmBytes));
+  }
+
+  @override
+  void sendJson(Map<String, dynamic> payload) {
+    if (_connected) sentJson.add(Map<String, dynamic>.from(payload));
+  }
+
+  @override
+  Future<void> close() async {
+    if (_connected) closeCount += 1;
+    _connected = false;
+    _onAudio = null;
+    _onEvent = null;
+    _onClosed = null;
+  }
+
+  void emitAudio(Uint8List pcm) => _onAudio?.call(pcm);
+  void emitEvent(Map<String, dynamic> ev) => _onEvent?.call(ev);
+  void emitClosed([String? reason]) {
+    _connected = false;
+    _onClosed?.call(reason);
+  }
 }
 
 void main() {
@@ -96,6 +186,7 @@ void main() {
     final vc = MobileVoiceCallController(ctrl, bridge: bridge);
     await vc.startCall();
     expect(vc.active, true);
+    expect(vc.mode, VoiceCallMode.phoneLoop);
     expect(vc.expanded, true);
     expect(vc.phase, VoiceCallPhase.listening);
     expect(bridge.listening, true);
@@ -119,6 +210,157 @@ void main() {
     await vc.endCall();
     expect(vc.active, false);
     expect(bridge.ended, true);
+    vc.dispose();
+    ctrl.dispose();
+  });
+
+  test('buildVoiceLiveWebSocketUri formats wss URL cleanly and never leaks permanent token', () {
+    const prof = GatewayProfile(
+      name: 'Relay',
+      baseUrl: 'https://relay.example.test/gild-relay/',
+      token: 'hcm_super_secret_token',
+    );
+    final uri = buildVoiceLiveWebSocketUri(prof, mode: 'gemini', address: 't1', lang: 'ko-KR');
+    expect(uri.scheme, 'wss');
+    expect(uri.path, '/gild-relay/api/voice/ws');
+    expect(uri.queryParameters['mode'], 'gemini');
+    expect(uri.queryParameters['address'], 't1');
+    expect(uri.queryParameters['lang'], 'ko-KR');
+    expect(uri.toString().contains('hcm_super_secret_token'), false);
+  });
+
+  test('geminiLive streams full-duplex PCM, handles server interrupted & client 2-frame RMS barge-in, tool_call & mid-call set_target', () async {
+    final tr = _MockRemoteTransport();
+    final ctrl = HerdrAppController(liveTransport: tr, demoTransport: tr, initialDemoMode: false);
+    await ctrl.init(enablePolling: false);
+
+    final bridge = _FakeVoiceBridge();
+    final live = _FakeVoiceLiveTransport();
+    final vc = MobileVoiceCallController(ctrl, bridge: bridge, liveTransport: live);
+
+    await vc.startCall();
+    expect(vc.active, true);
+    expect(vc.mode, VoiceCallMode.geminiLive);
+    expect(bridge.liveAudioActive, true);
+    expect(bridge.liveInputRate, 16000);
+    expect(bridge.liveOutputRate, 24000);
+    expect(live.connections.length, 1);
+    expect(live.connections.first['mode'], 'gemini');
+    expect(live.connections.first['address'], 't1');
+
+    live.emitEvent({'type': 'ready', 'mode': 'gemini', 'inputRate': 16000, 'outputRate': 24000, 'session': 'live_1'});
+    expect(vc.phase, VoiceCallPhase.listening);
+
+    // Client mic PCM -> WS
+    final micChunk = Uint8List.fromList(List<int>.filled(1280, 7));
+    await bridge.emit('onAudioChunk', {'pcm': micChunk, 'rms': 0.08});
+    expect(live.sentAudio.length, 1);
+    expect(live.sentAudio.first.length, 1280);
+    expect(vc.micLevel, closeTo(0.08, 0.001));
+
+    // Mute suppresses outgoing audio & sends mute event
+    await vc.toggleMute();
+    expect(live.sentJson.last, {'type': 'mute', 'muted': true});
+    await bridge.emit('onAudioChunk', {'pcm': micChunk, 'rms': 0.25});
+    expect(live.sentAudio.length, 1);
+    await vc.toggleMute();
+    expect(live.sentJson.last, {'type': 'mute', 'muted': false});
+
+    // Server audio PCM -> native playback & speaking state
+    final speakerChunk = Uint8List.fromList(List<int>.filled(960, 3));
+    live.emitAudio(speakerChunk);
+    expect(vc.phase, VoiceCallPhase.speaking);
+    expect(bridge.playedChunks.length, 1);
+    expect(bridge.playedChunks.first.sampleRate, 24000);
+
+    // Server interrupted -> instant flushPlayback() & listening
+    live.emitEvent({'type': 'interrupted'});
+    expect(bridge.flushCount, 1);
+    expect(vc.phase, VoiceCallPhase.listening);
+
+    // Resume speaking, then test client AEC RMS 2-frame barge-in
+    live.emitAudio(speakerChunk);
+    expect(vc.phase, VoiceCallPhase.speaking);
+    // Single spike does not barge in
+    await bridge.emit('onAudioChunk', {'pcm': micChunk, 'rms': 0.18});
+    expect(vc.phase, VoiceCallPhase.speaking);
+    expect(bridge.flushCount, 1);
+    // Quiet frame resets streak
+    await bridge.emit('onAudioChunk', {'pcm': micChunk, 'rms': 0.04});
+    expect(vc.phase, VoiceCallPhase.speaking);
+    // Two consecutive frames >= 0.14 trigger immediate barge-in
+    await bridge.emit('onAudioChunk', {'pcm': micChunk, 'rms': 0.16});
+    expect(vc.phase, VoiceCallPhase.speaking);
+    await bridge.emit('onAudioChunk', {'pcm': micChunk, 'rms': 0.21});
+    expect(vc.phase, VoiceCallPhase.listening);
+    expect(bridge.flushCount, 2);
+    expect(live.sentJson.any((m) => m['type'] == 'barge_in'), true);
+
+    // Tool call badge + transcript + turn_complete clear
+    live.emitEvent({'type': 'tool_call', 'name': 'run_command', 'summary': '테스트 실행 중'});
+    expect(vc.activeToolSummary, '테스트 실행 중');
+    live.emitEvent({'type': 'transcript', 'role': 'agent', 'text': '테스트를 확인하고 있어요', 'final': false});
+    expect(vc.partialText, '테스트를 확인하고 있어요');
+    live.emitEvent({'type': 'transcript', 'role': 'agent', 'text': '테스트 모두 통과했습니다.', 'final': true});
+    expect(vc.partialText, '');
+    expect(vc.transcript.last.text, '테스트 모두 통과했습니다.');
+    live.emitEvent({'type': 'turn_complete'});
+    expect(vc.activeToolSummary, '');
+    expect(vc.phase, VoiceCallPhase.listening);
+
+    // Mid-call session switch -> sends set_target without hanging up
+    await ctrl.selectSession('workstation-a/t5');
+    expect(vc.active, true);
+    expect(vc.targetAddress, 'workstation-a/t5');
+    expect(live.sentJson.last, {'type': 'set_target', 'address': 'workstation-a/t5'});
+
+    await vc.endCall();
+    expect(vc.active, false);
+    expect(bridge.stopLiveCount, 1);
+    expect(bridge.ended, true);
+    expect(live.closeCount, 1);
+
+    await tr.sseCtrl.close();
+    vc.dispose();
+    ctrl.dispose();
+  });
+
+  test('hostAgyLive mode switching, gemini_key_missing auto-fallback on AGY target & clean teardown', () async {
+    final tr = _MockRemoteTransport();
+    final ctrl = HerdrAppController(liveTransport: tr, demoTransport: tr, initialDemoMode: false);
+    await ctrl.init(enablePolling: false);
+    expect(ctrl.activeSession?.provider, 'agy');
+
+    final bridge = _FakeVoiceBridge();
+    final live = _FakeVoiceLiveTransport();
+    final vc = MobileVoiceCallController(ctrl, bridge: bridge, liveTransport: live);
+
+    await vc.startCall();
+    expect(vc.mode, VoiceCallMode.geminiLive);
+    expect(live.connections.last['mode'], 'gemini');
+
+    // Relay reports gemini_key_missing on an AGY session -> auto-switches to hostAgyLive
+    live.emitEvent({'type': 'error', 'code': 'gemini_key_missing', 'message': 'GEMINI_API_KEY not configured'});
+    await Future<void>.delayed(const Duration(milliseconds: 40));
+
+    expect(vc.active, true);
+    expect(vc.mode, VoiceCallMode.hostAgyLive);
+    expect(live.connections.length, 2);
+    expect(live.connections.last['mode'], 'host_agy');
+    expect(bridge.stopLiveCount, 1);
+    expect(bridge.liveAudioActive, true);
+
+    // Manual switch back to phoneLoop & clean teardown
+    await vc.switchMode(VoiceCallMode.phoneLoop);
+    expect(vc.mode, VoiceCallMode.phoneLoop);
+    expect(bridge.liveAudioActive, false);
+    expect(bridge.listening, true);
+
+    await vc.endCall();
+    expect(vc.active, false);
+    expect(bridge.ended, true);
+
+    await tr.sseCtrl.close();
     vc.dispose();
     ctrl.dispose();
   });

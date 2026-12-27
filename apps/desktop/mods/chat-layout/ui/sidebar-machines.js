@@ -16,7 +16,7 @@ import { isCollapsed, toggleCollapsed } from '../lib/sidebar-groups.js';
 import { switchWorkspaceLayout } from '../lib/workspace-layout.js';
 import { openLauncherOverlay, quickLaunchDefault } from './launcher.js';
 import { personaAccentColor } from './persona-avatar.js';
-import { badge, dot, miniStatusTag, uiIcon } from './primitives.js';
+import { badge, dot, miniStatusTag, uiIcon, withChild } from './primitives.js';
 import { closeBtn, pinBtn, renderPersonaSidebarRow, renderSubRow } from './sidebar-pins.js';
 import { archiveBtn } from './sidebar-projects.js';
 
@@ -199,7 +199,7 @@ export const buildMachineRows = ({
           .on_click((_e, cx) => view.selectItem(info, false, cx))
           .child(dot(info.status, t))
           .child(div().flex_1().min_w(0).truncate().text_size(11.5).font_medium().text_color(isSel ? t.foreground : opAcc).child(formatSessionDisplayLabel(info, op)))
-          .when(Boolean(miniStatusTag(info.status, t)), (e) => e.child(miniStatusTag(info.status, t)))
+          .when(Boolean(info.status), (e) => withChild(e, miniStatusTag(info.status, t)))
           .child(badge(bareAddr(info.address), t, isSel).max_w(58).truncate())
           .when(children.length > 0, (e) => e.child(subTogglePill(`sub-tog-${info.address}`, subKey, children.length)))
           .child(pinBtn(`pin-${oKey}`, makeItemPin(info), isPinned(pins, pinKeyForItem(info)), t))

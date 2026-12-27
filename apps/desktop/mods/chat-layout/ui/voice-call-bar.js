@@ -6,7 +6,8 @@ import {
   VOICE_CALL_KEY, callModeLabel, formatCallDuration, isRemoteAddress, normalizeVoiceCallState,
 } from '../lib/voice-call.js';
 import {
-  endVoiceCall, startOrToggleCallMode, toggleCallAutoFollow, toggleRemoteMicServeMode, triggerSmartVoiceDictate,
+  endVoiceCall, startOrToggleCallMode, toggleCallAutoFollow, toggleRemoteMicServeMode,
+  toggleVoiceCallMute, triggerSmartVoiceDictate,
 } from '../lib/voice-call-actions.js';
 import { dot, uiIcon, uiSpinner } from './primitives.js';
 
@@ -23,18 +24,19 @@ export const renderActiveCallBanner = (ctx) => {
   const modeText = callModeLabel(call.mode);
   const ownerShort = call.voiceOwnerAddress ? bareAddr(call.voiceOwnerAddress) : '';
 
+  const targetTitle = call.mode === 'bridge-live' && ownerShort
+    ? `→ ${call.targetName || call.targetAddress} (via ${ownerShort})`
+    : String(call.targetName || call.targetAddress || '');
+
   return h_flex().id('voice-call-banner').w_full().min_w(0).flex_shrink(0).h(34).px(12).gap(8).items_center().overflow_hidden()
-    .bg(alpha(sem.done, 0.14)).border_b(1).border_color(alpha(sem.done, 0.45))
-    .child(dot('working', t))
-    .child(uiIcon('phone', 12, sem.done))
-    .child(div().flex_shrink(0).text_size(11).font_semibold().text_color(sem.done).child(`통화 중 ${dur}`))
+    .bg(alpha(call.muted ? sem.blocked : sem.done, 0.14)).border_b(1).border_color(alpha(call.muted ? sem.blocked : sem.done, 0.45))
+    .child(dot(call.muted ? 'blocked' : 'working', t))
+    .child(uiIcon('phone', 12, call.muted ? sem.blocked : sem.done))
+    .child(div().flex_shrink(0).text_size(11).font_semibold().text_color(call.muted ? sem.blocked : sem.done).child(call.muted ? `음소거 ${dur}` : `통화 중 ${dur}`))
     .child(h_flex().h(20).px(6).rounded(4).flex_shrink(0).items_center()
       .bg(alpha(t.accent, 0.16)).border(1).border_color(alpha(t.accent, 0.45))
       .child(div().text_size(9.5).font_semibold().text_color(t.accent).child(modeText)))
-    .child(div().flex_1().min_w(0).truncate().text_size(11).font_medium().text_color(t.foreground)
-      .child(call.mode === 'bridge-live' && ownerShort
-        ? `→ ${call.targetName || call.targetAddress} (via ${ownerShort})`
-        : (call.targetName || call.targetAddress)))
+    .child(div().flex_1().min_w(0).truncate().text_size(11).font_medium().text_color(t.foreground).child(targetTitle))
     .when(!sameTarget && Boolean(target?.address), (el) => el.child(
       h_flex().id('voice-call-handoff-btn').h(22).px(7).gap(4).rounded(5).flex_shrink(0).items_center().cursor_pointer()
         .bg(alpha(t.accent, 0.2)).border(1).border_color(t.accent)
@@ -59,7 +61,17 @@ export const renderActiveCallBanner = (ctx) => {
       .hover((st) => st.bg(t.hover).border_color(t.accent))
       .on_click((_e, cx) => { cx.stop_propagation(); toggleCallAutoFollow(cx, voiceCallDeps()); })
       .child(call.autoFollow ? '자동 추적' : '고정 통화'))
-    .child(h_flex().id('voice-call-hangup-btn').h(22).px(8).gap(4).rounded(5).flex_shrink(0).items_center().cursor_pointer()
+    .child(h_flex().id('voice-call-mute-btn')
+      .tooltip(call.muted ? '마이크 음소거 해제 (F6)' : '마이크 음소거 (F6)')
+      .h(22).px(7).gap(4).rounded(5).flex_shrink(0).items_center().cursor_pointer()
+      .bg(call.muted ? alpha(sem.blocked, 0.2) : t.raised)
+      .border(1).border_color(call.muted ? sem.blocked : t.border)
+      .text_size(10).font_semibold().text_color(call.muted ? sem.blocked : t.muted)
+      .hover((st) => st.bg(call.muted ? alpha(sem.blocked, 0.3) : t.hover).border_color(call.muted ? sem.blocked : t.accent))
+      .on_click((_e, cx) => { cx.stop_propagation(); toggleVoiceCallMute(cx, voiceCallDeps()); })
+      .child(uiIcon('mic', 10.5, call.muted ? sem.blocked : t.muted))
+      .child(call.muted ? '음소거됨' : '음소거'))
+    .child(h_flex().id('voice-call-hangup-btn').tooltip('통화 종료 (Esc)').h(22).px(8).gap(4).rounded(5).flex_shrink(0).items_center().cursor_pointer()
       .bg(alpha(sem.blocked, 0.22)).border(1).border_color(sem.blocked)
       .text_size(10).font_semibold().text_color(sem.blocked)
       .hover((st) => st.bg(alpha(sem.blocked, 0.34)))

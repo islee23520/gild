@@ -64,10 +64,12 @@ export const renderDoriSummonTurn = (turn, idx, { view, t, target, targetMachine
     });
   };
 
+  const avatarEl = isAgentResult && agentPersona
+    ? personaAvatar(agentPersona, null, t, { size: 28, showPresence: false, showTool: false })
+    : botAvatar(dori?.customAvatarRel || GILD_DEFAULT_AVATAR_REL, 28, null, t);
+
   return h_flex().w_full().min_w(0).max_w(840).gap(10).items_start()
-    .child(isAgentResult && agentPersona
-      ? personaAvatar(agentPersona, null, t, { size: 28, showPresence: false, showTool: false })
-      : botAvatar(dori?.customAvatarRel || GILD_DEFAULT_AVATAR_REL, 28, null, t))
+    .child(avatarEl)
     .child(v_flex().flex_1().min_w(0).overflow_hidden().gap(4)
       .child(h_flex().w_full().min_w(0).gap(6).items_center().flex_wrap()
         .child(div().text_size(12.5).font_semibold().text_color(t.foreground).child(senderLabel))

@@ -23,7 +23,7 @@ import { renderDoriSummonTurn } from './dori-summon-card.js';
 import { classifySystemNoticeTurn, compactModelFooterLabel } from '../lib/system-notice.js';
 import { copyBtn, onRightCopy, renderArtStrip, renderFoldToggle, renderImageStrip, renderLiveStatusCard, renderSystemNoticeCard, renderWorkBlock } from './message-parts.js';
 import { personaAccentColor, personaAvatar } from './persona-avatar.js';
-import { badge, botAvatar, icon, uiIcon, userAvatar } from './primitives.js';
+import { badge, botAvatar, icon, uiIcon, userAvatar, withChild } from './primitives.js';
 import { USER_AVATAR_KEY, resolveUserAvatarRel } from '../lib/user-avatar.js';
 import { buildProjectRoomChildren } from './project-room-feed.js';
 import { quoteBtn } from './quote-banner.js';
@@ -186,7 +186,7 @@ export const buildFeedChildren = (ctx) => {
           .when(Boolean(footerModel || text), (x) => x.child(
             h_flex().w_full().min_w(0).h(20).gap(8).items_center()
               .when(Boolean(footerModel), (e) => e.child(div().text_size(10).text_color(t.dim).child(footerModel)))
-              .when(Boolean(text), (e) => e.child(quoteBtn(msgKey, { sender: senderLabel, role: roleLabel, text }, view, addr, t)))
+              .when(Boolean(text), (e) => withChild(e, quoteBtn(msgKey, { sender: senderLabel, role: roleLabel, text }, view, addr, t)))
               .when(Boolean(text), (e) => e.child(copyBtn(msgKey, text, view, t)))
           )))
     );

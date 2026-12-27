@@ -10,7 +10,7 @@ import { collectProjectSessions, isRoomAddress, makeRoomAddress } from '../lib/p
 import { openPersonaEditor, selectProjectRoom } from '../lib/room-actions.js';
 import { SESSION_DUTIES_KEY } from '../lib/session-duty.js';
 import { personaAccentColor, personaAvatar, personaRolePill } from './persona-avatar.js';
-import { badge, quoteToChat, statusPill, uiIcon } from './primitives.js';
+import { badge, quoteToChat, statusPill, uiIcon, withChild } from './primitives.js';
 import { renderSidebarSubordinatesSection } from './subagent-feed-cards.js';
 
 const MAX_RENDERED_MEMBERS = 30;
@@ -80,7 +80,7 @@ const renderMemberCard = (s, persona, { view, insp, space, roomActive, activeTar
       .child(v_flex().flex_1().min_w(0).overflow_hidden().gap(2)
         .child(h_flex().w_full().min_w(0).overflow_hidden().gap(4).items_center()
           .child(div().min_w(0).overflow_hidden().truncate().text_size(11.5).font_semibold().text_color(accent).child(persona.displayName))
-          .when(Boolean(persona.role), (e) => e.child(personaRolePill(persona.role, accent, t)))
+          .when(Boolean(persona.role), (e) => withChild(e, personaRolePill(persona.role, accent, t)))
           .when(isSub && Boolean(parentP), (e) => e.child(badge(`@${parentP.handle} 소속`, t, false)))
           .when(!isSub && Boolean(s.subCount > 0), (e) => e.child(badge(`서브 ${s.subCount}`, t, true)))
           .when(showRuntime, (e) => e.child(badge(persona.runtime, t, false)))
