@@ -1,8 +1,20 @@
 (() => {
-  const origin = window.location.protocol.startsWith('http')
+  const isHttp = window.location.protocol.startsWith('http');
+  const origin = isHttp
     ? window.location.origin.replace(/\/+$/, '')
     : 'https://gild.example';
   const WEB_HDRS = { 'content-type': 'application/json', 'x-requested-with': 'gild-web' };
+
+  const isSafeHttpsUrl = (raw) => {
+    const val = String(raw || '').trim();
+    if (!val) return false;
+    try {
+      const parsed = new URL(val);
+      return parsed.protocol === 'https:';
+    } catch {
+      return false;
+    }
+  };
 
   const cmdUnix = document.getElementById('cmd-unix');
   const cmdWin = document.getElementById('cmd-windows');
@@ -57,7 +69,10 @@
 
   const stopThemeAuto = () => {
     if (themeAutoTimer) { clearInterval(themeAutoTimer); themeAutoTimer = null; }
-    if (themeAutoBtn) { themeAutoBtn.classList.remove('is-active'); themeAutoBtn.setAttribute('aria-pressed', 'false'); }
+    if (themeAutoBtn) {
+      themeAutoBtn.classList.remove('is-active');
+      themeAutoBtn.setAttribute('aria-pressed', 'false');
+    }
   };
 
   themeButtons.forEach((btn) => {
@@ -197,6 +212,25 @@
   let activePollTimer = null;
   let activeFlow = null;
 
+  const setIosUnavailable = (metaText = 'TestFlight 공개 베타 링크 준비 중') => {
+    if (iosBtn) {
+      iosBtn.hidden = true;
+      iosBtn.setAttribute('aria-disabled', 'true');
+      iosBtn.classList.add('is-disabled');
+      iosBtn.removeAttribute('href');
+    }
+    if (iosMeta) iosMeta.textContent = metaText;
+  };
+
+  const setApkUnavailable = (metaText = 'APK 배포 준비 중') => {
+    if (apkBtn) {
+      apkBtn.setAttribute('aria-disabled', 'true');
+      apkBtn.classList.add('is-disabled');
+      apkBtn.removeAttribute('href');
+    }
+    if (apkMeta) apkMeta.textContent = metaText;
+  };
+
   const stopDevicePoll = () => {
     if (activePollTimer) { clearTimeout(activePollTimer); activePollTimer = null; }
     activeFlow = null;
@@ -212,8 +246,11 @@
   const formatTime = (ms) => {
     const n = Number(ms);
     if (!Number.isFinite(n) || n <= 0) return '';
-    try { return new Date(n).toLocaleString('ko-KR', { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' }); }
-    catch { return ''; }
+    try {
+      return new Date(n).toLocaleString('ko-KR', { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' });
+    } catch {
+      return '';
+    }
   };
 
   const updateSessionChrome = (pendingCount = null) => {
@@ -221,7 +258,7 @@
       if (navAuthBtn) navAuthBtn.textContent = pendingCount ? `@${session.login} · 대기 ${pendingCount}` : `@${session.login} · Admin`;
       if (navCtaBtn) { navCtaBtn.textContent = '승인 관리'; navCtaBtn.setAttribute('href', '#admin-console'); }
       if (adminHeading) adminHeading.textContent = `@${session.login} · 운영자 승인 콘솔`;
-      if (adminSubtitle) adminSubtitle.textContent = 'GitHub 운영자 계정으로 자동 인증되었습니다. 들어온 사용 신청을 바로 승인하거나 회수할 수 있습니다.';
+      if (adminSubtitle) adminSubtitle.textContent = 'GitHub 운영자 계정으로 인증되었습니다. 대기 중인 신청을 바로 승인하거나 회수할 수 있습니다.';
       adminSessionActions?.classList.remove('is-hidden');
       adminLoginBox?.classList.add('is-hidden');
       adminTabs?.classList.remove('is-hidden');
@@ -231,7 +268,7 @@
       if (navAuthBtn) navAuthBtn.textContent = `@${session.login}`;
       if (navCtaBtn) { navCtaBtn.textContent = '설치하기'; navCtaBtn.setAttribute('href', '#install'); }
       if (adminHeading) adminHeading.textContent = `@${session.login} · 승인된 계정`;
-      if (adminSubtitle) adminSubtitle.textContent = 'Gild 접근 권한이 승인되어 있습니다. 위 원샷 설치 명령어나 Android 앱에서 바로 연결하세요.';
+      if (adminSubtitle) adminSubtitle.textContent = 'Gild 접근 권한이 승인되어 있습니다. 설치 명령어나 모바일 앱에서 바로 연결하세요.';
       adminSessionActions?.classList.remove('is-hidden');
       adminLoginBox?.classList.add('is-hidden');
       adminTabs?.classList.add('is-hidden');
@@ -241,7 +278,7 @@
     if (navAuthBtn) navAuthBtn.textContent = 'GitHub 로그인';
     if (navCtaBtn) { navCtaBtn.textContent = '초대 신청'; navCtaBtn.setAttribute('href', '#access'); }
     if (adminHeading) adminHeading.textContent = 'GitHub 로그인 & 승인 관리';
-    if (adminSubtitle) adminSubtitle.textContent = '내 GitHub 계정으로 로그인하면 운영자 권한이 자동으로 인식되어 대기 중인 사용 신청 목록을 바로 확인·승인할 수 있습니다.';
+    if (adminSubtitle) adminSubtitle.textContent = 'GitHub 계정으로 로그인하면 운영자 권한이 자동 인식되어 대기 중인 신청을 바로 확인·승인할 수 있습니다.';
     adminSessionActions?.classList.add('is-hidden');
     adminLoginBox?.classList.remove('is-hidden');
     adminTabs?.classList.add('is-hidden');
@@ -364,7 +401,9 @@
         setFeedback(targetFb, data.error || 'GitHub 로그인을 시작할 수 없습니다.', 'err');
         return;
       }
-      const uri = data.verificationUriComplete || `${data.verificationUri || 'https://github.com/login/device'}?user_code=${encodeURIComponent(data.userCode)}`;
+      const fallbackUri = `https://github.com/login/device?user_code=${encodeURIComponent(data.userCode)}`;
+      const candidateUri = data.verificationUriComplete || (data.verificationUri ? `${data.verificationUri}?user_code=${encodeURIComponent(data.userCode)}` : fallbackUri);
+      const uri = isSafeHttpsUrl(candidateUri) ? candidateUri : fallbackUri;
       activeFlow = { flowId: data.flowId, verifier: data.verifier, note: String(note || '').trim(), intervalMs: Math.max(2, Number(data.interval || 5)) * 1000 };
       if (deviceUserCode) deviceUserCode.textContent = data.userCode;
       if (deviceOpenLink) deviceOpenLink.href = uri;
@@ -432,27 +471,55 @@
   };
 
   const hydrateHealth = async () => {
-    if (!window.location.protocol.startsWith('http')) return;
+    if (!isHttp) {
+      setIosUnavailable('오프라인 미리보기 — 릴레이 연결 시 자동 표시');
+      return;
+    }
     try {
-      const h = await (await fetch('/api/health', { credentials: 'same-origin' })).json();
-      if (!h || !h.ok) return;
+      const res = await fetch('/api/health', { credentials: 'same-origin' });
+      const h = await res.json();
+      if (!h || !h.ok) {
+        setIosUnavailable();
+        return;
+      }
       const lbl = statusPill?.querySelector('.status-label');
-      if (lbl) lbl.textContent = `v${h.version || '0.3.0'} · ${h.e2eeSupported ? 'E2EE' : 'Live'}`;
-      if (h.apkAvailable && apkMeta) {
-        apkMeta.textContent = `${h.apkVersion || 'Latest'} · Signed Android Release`;
-      } else if (apkBtn && h.apkAvailable === false) {
-        apkMeta.textContent = 'APK 배포 준비 중 (관리자 업로드 대기)';
+      if (lbl) {
+        const ver = h.version ? `v${String(h.version).replace(/^v/i, '')}` : 'Relay';
+        const e2ee = h.e2eeVersion ? String(h.e2eeVersion).replace(/^gonow-/i, '') : (h.e2eeSupported ? 'e2ee-v2' : 'live');
+        lbl.textContent = `${ver} · ${e2ee}`;
       }
-      if (h.iosTestflightUrl && iosBtn) {
-        iosBtn.setAttribute('href', h.iosTestflightUrl);
+      if (h.apkAvailable) {
+        if (apkBtn) {
+          apkBtn.setAttribute('href', '/download/gild-android.apk');
+          apkBtn.removeAttribute('aria-disabled');
+          apkBtn.classList.remove('is-disabled');
+        }
+        if (apkMeta) apkMeta.textContent = `${h.apkVersion || 'Signed Release'} · Android · gonow-e2ee-v2`;
+      } else if (h.apkAvailable === false) {
+        setApkUnavailable('APK 배포 준비 중 (릴레이 업로드 대기)');
       }
-      if (h.iosVersion && iosMeta) {
-        iosMeta.textContent = `${h.iosVersion} · TestFlight 공개 베타`;
+
+      const tfUrl = String(h.iosTestflightUrl || '').trim();
+      if (isSafeHttpsUrl(tfUrl) && iosBtn) {
+        iosBtn.setAttribute('href', tfUrl);
+        iosBtn.removeAttribute('aria-disabled');
+        iosBtn.classList.remove('is-disabled');
+        iosBtn.hidden = false;
+        if (iosMeta) {
+          iosMeta.textContent = h.iosVersion
+            ? `${h.iosVersion} · TestFlight 공개 베타`
+            : 'TestFlight 공개 베타 · iPhone & iPad';
+        }
+      } else {
+        setIosUnavailable(h.iosVersion ? `${h.iosVersion} · TestFlight 링크 준비 중` : 'TestFlight 공개 베타 링크 준비 중');
       }
+
       session = { authorized: Boolean(h.authorized), isAdmin: Boolean(h.isAdmin), login: String(h.accountLogin || '') };
       updateSessionChrome();
       if (session.authorized && session.isAdmin) await loadAdminUsers();
-    } catch {}
+    } catch {
+      setIosUnavailable();
+    }
   };
 
   navAuthBtn?.addEventListener('click', () => {
@@ -467,7 +534,11 @@
   deviceCopyBtn?.addEventListener('click', async () => {
     const code = deviceUserCode?.textContent?.trim();
     if (!code) return;
-    try { await navigator.clipboard.writeText(code); deviceCopyBtn.textContent = '복사됨'; setTimeout(() => { deviceCopyBtn.textContent = '복사'; }, 1400); } catch {}
+    try {
+      await navigator.clipboard.writeText(code);
+      deviceCopyBtn.textContent = '복사됨';
+      setTimeout(() => { deviceCopyBtn.textContent = '복사'; }, 1400);
+    } catch {}
   });
   adminRefreshBtn?.addEventListener('click', loadAdminUsers);
   adminLogoutBtn?.addEventListener('click', logout);
