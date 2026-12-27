@@ -85,7 +85,7 @@ export const renderSidebar = (ctx) => {
   const col = view.collapsed || (view.collapsed = new Map());
   const doriHcList = doriHc?.active || [];
   const doriHcOpen = doriHcList.length > 0 && !isCollapsed(col, 'dori:hc', !doriSelected && !activeTarget?.isDoriHc);
-  const allMachineGroups = groupSessionsByMachine({ machineList: machines(), spaceList, allPanes, allAgents, liveTerminals, hiddenAddrs: hiddenDoriAddrs });
+  const allMachineGroups = groupSessionsByMachine({ machineList, spaceList, allPanes, allAgents, liveTerminals, hiddenAddrs: hiddenDoriAddrs });
   const blockedAgents = chatAgents.filter((a) => a.status === 'blocked');
   const workingCount = chatAgents.filter((a) => a.status === 'working').length;
 
@@ -93,18 +93,22 @@ export const renderSidebar = (ctx) => {
   const searchOpen = Boolean(view.sidebarSearchInput && (view.sidebarSearchOpen || query));
   const archivedSet = new Set(sidebarState.archived.map((e) => e.key));
   const changedMap = trackAgentChanges(view, chatAgents);
-  const spacesModel = buildHerdrSpacesModel({
-    machineList, spaceList, allPanes, liveTerminals, allAgents, hiddenAddrs: hiddenDoriAddrs, spaceOrder, archivedSet, query,
-  });
-  const agentsModel = buildHerdrAgentsModel({
-    chatAgents, liveTerminals, paneMap, pins, pinOverrides: view.pinOverrides, spacesModel, hiddenAddrs: hiddenDoriAddrs, machineList, query, changedMap,
-  });
-
   const rawTab = shared('chat-layout.sidebar-tab');
   const activeTab = rawTab === 'agents' ? 'agents' : (rawTab === 'sessions' ? 'sessions' : 'spaces');
+  const spacesModel = activeTab !== 'sessions'
+    ? buildHerdrSpacesModel({ machineList, spaceList, allPanes, liveTerminals, allAgents, hiddenAddrs: hiddenDoriAddrs, spaceOrder, archivedSet, query })
+    : (view._lastSpacesModel || { groups: [], totalSpaces: spaceList.length });
+  const agentsModel = activeTab !== 'sessions'
+    ? buildHerdrAgentsModel({ chatAgents, liveTerminals, paneMap, pins, pinOverrides: view.pinOverrides, spacesModel, hiddenAddrs: hiddenDoriAddrs, machineList, query, changedMap })
+    : (view._lastAgentsModel || { groups: [], totalAgents: chatAgents.length, needsCount: blockedAgents.length });
+  if (activeTab !== 'sessions') { view._lastSpacesModel = spacesModel; view._lastAgentsModel = agentsModel; }
   const visibleOrder = collectVisibleSidebarAgentOrder({ activeTab, spacesModel, agentsModel });
-  setAgentOrder(visibleOrder);
-  setShared('chat-layout.visible-agent-order', visibleOrder);
+  const visibleOrderKey = visibleOrder.join('\n');
+  if (view._lastVisibleOrderKey !== visibleOrderKey) {
+    view._lastVisibleOrderKey = visibleOrderKey;
+    setAgentOrder(visibleOrder);
+    setShared('chat-layout.visible-agent-order', visibleOrder);
+  }
   const scrubEntries = buildScrubTargets({ visibleOrder, doriTarget, chatAgents, paneMap });
   const scrubActiveAddr = doriSelected ? (doriTarget?.address || '') : (activeTarget?.address || '');
   const scrubRail = renderSessionScrubRail({ view, t, entries: scrubEntries, activeAddr: scrubActiveAddr });

@@ -12,8 +12,8 @@ import { isCollapsed, toggleCollapsed } from '../lib/sidebar-groups.js';
 import { dot, reloadBtn, uiIcon, uiSpinner } from './primitives.js';
 import { iconBtn, saveSidebarState } from './sidebar-projects.js';
 
-const MAX_RENDERED_SESSIONS = 45;
-const MAX_ARCHIVED_SESSIONS = 30;
+const DEFAULT_RENDERED_SESSIONS = 20;
+const MAX_ARCHIVED_SESSIONS = 15;
 const PROV_LABELS = { agy: 'AGY', codex: 'CDX', claude: 'CLD', omo: 'OMO', opencode: 'OPC' };
 
 const fleetDeps = () => ({ appHome, checking, exec, hc, machines, notify, panes, readTextFile, run, setShared, terminals, emitFeedPulse });
@@ -41,10 +41,21 @@ export const renderSidebarSessionsTab = ({
   const effArchivedSet = archivedSet instanceof Set
     ? archivedSet
     : new Set((sidebarState?.archived || []).map((e) => e.key));
-  const merged = mergeFleetSessions({ perMachineResults: st.rawPerMachine, liveTerminals });
-  const matched = filterFleetSessions(merged, { query });
-  const { active, archived } = partitionFleetSessions(matched, effArchivedSet);
-  const visible = active.slice(0, MAX_RENDERED_SESSIONS);
+  const liveSig = liveTerminals.map((tm) => `${tm.address}:${tm.status || ''}`).join('|');
+  const archSig = Array.from(effArchivedSet).sort().join('|');
+  const memoKey = `${st.rev || 0}|${st.rawPerMachine.length}|${liveSig}|${query}|${archSig}`;
+  let memo = view._fleetRenderMemo;
+  if (!memo || memo.key !== memoKey) {
+    const merged = mergeFleetSessions({ perMachineResults: st.rawPerMachine, liveTerminals });
+    const matched = filterFleetSessions(merged, { query });
+    const part = partitionFleetSessions(matched, effArchivedSet);
+    memo = { key: memoKey, mergedCount: merged.length, active: part.active, archived: part.archived };
+    view._fleetRenderMemo = memo;
+  }
+  const { mergedCount, active, archived } = memo;
+  const limit = Math.max(DEFAULT_RENDERED_SESSIONS, Number(view._fleetSessionLimit) || DEFAULT_RENDERED_SESSIONS);
+  const visible = active.slice(0, limit);
+  const moreCount = Math.max(0, active.length - visible.length);
   const activeAddr = activeTarget && !activeTarget.isDori && !activeTarget.isRoom ? (activeTarget.address || '') : '';
   const liveCount = active.filter((s) => s.isLive).length;
   const now = Date.now();
@@ -125,7 +136,7 @@ export const renderSidebarSessionsTab = ({
         ncx.stop_propagation();
         loadFleetSessions(view, ncx, deps, { force: true });
       }, '전체 머신 세션 새로고침')))
-    .when(st.loading && merged.length === 0, (e) => e.child(
+    .when(st.loading && mergedCount === 0, (e) => e.child(
       h_flex().px(12).py(10).gap(6).items_center()
         .child(uiSpinner(11, t.accent))
         .child(div().text_size(11).text_color(t.muted).child('연결된 모든 머신 세션 조회 중…'))
@@ -140,6 +151,13 @@ export const renderSidebarSessionsTab = ({
         .when(st.failedMachines.length > 0, (x) => x.child(div().text_size(9.5).text_color(sem.blocked).child(`조회 실패: ${st.failedMachines.join(', ')}`)))
     ))
     .when(visible.length > 0, (e) => e.child(v_flex().w_full().min_w(0).gap(1).children(visible.map(renderRow))))
+    .when(moreCount > 0, (e) => e.child(
+      h_flex().id('sb-sess-more').mx(8).mt(2).h(24).px(8).rounded(6).items_center().justify_center().cursor_pointer()
+        .bg(alpha(t.foreground, 0.05)).text_size(10.5).text_color(t.muted)
+        .hover((h) => h.bg(alpha(t.foreground, 0.09)).text_color(t.foreground))
+        .on_click((_e, ncx) => { view._fleetSessionLimit = limit + 20; ncx.notify(); })
+        .child(`세션 더 보기 (+${moreCount})`),
+    ))
     .when(archived.length > 0, (e) => e.child(
       v_flex().id('sb-sess-archived-sec').w_full().min_w(0).mt(6).pt(6).gap(1).border_t(1).border_color(alpha(t.border, 0.6))
         .child(h_flex().id('sb-sess-archived-hdr').h(24).px(12).gap(5).items_center().cursor_pointer()

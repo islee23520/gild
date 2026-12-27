@@ -152,8 +152,8 @@ export const execPythonProbe = async ({ exec, scriptPath = '', source = '', args
   const mk = machine || '__local__';
   const useLocalFile = !machine && Boolean(scriptPath);
   if (!useLocalFile && !source) return null;
-  const boot = useLocalFile ? '' : encodeRemotePyBootstrap(source);
-  const useRemoteCache = Boolean(machine && !useLocalFile && (boot.length > MAX_INLINE_BOOT || isWindowsTarget(machine, appHomePath)));
+  const useRemoteCache = Boolean(machine && !useLocalFile && (isWindowsTarget(machine, appHomePath) || source.length > 9000));
+  const boot = (useLocalFile || useRemoteCache) ? '' : encodeRemotePyBootstrap(source);
   const tag = useRemoteCache ? fnvHashHex(source) : '';
   const tailArgs = useLocalFile ? [scriptPath, ...args] : ['-c', useRemoteCache ? runCachedScriptCode(tag) : boot, ...args];
   const deadline = Date.now() + timeout;

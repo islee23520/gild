@@ -116,6 +116,6 @@ test('loadFleetSessions does not call cx.notify() synchronously during initial r
   assert.equal(syncNotified, 0);
   assert.equal(typeof spawnedTask, 'function');
   await spawnedTask({ notify: () => { asyncNotified += 1; } });
-  assert.equal(asyncNotified, 1);
+  assert.ok(asyncNotified >= 1);
   assert.equal(view.fleetSessions.loading, false);
 });

@@ -3,7 +3,7 @@ import { orderAgentsBySpaceOrder } from './agent-order.js';
 import {
   DORI_FEED_KEY, SIDEBAR_STATE_KEY, TARGET_KEY, TARGET_SET_AT_KEY, buildChannelItems, describeAgent, filterNavigableAgents, isExplicitTargetFresh, markExplicitTarget, resolveTargetItem,
 } from './channels.js';
-import { DORI_INFO_KEY, makeDoriTarget, pickNextAgentTarget } from './dori-state.js';
+import { DORI_INFO_KEY, isDoriAddress, makeDoriTarget, pickNextAgentTarget } from './dori-state.js';
 import { collectDoriManagedAddresses } from './dori-visibility.js';
 import { isRoomAddress, makeRoomAddress, roomSpaceIdFromAddress } from './project-room.js';
 import { switchWorkspaceLayout } from './workspace-layout.js';
@@ -104,7 +104,7 @@ export const syncExternalSpaceTab = (view, cx, applyTargetView) => {
   if (view.lastSpaceTabKey === key) return;
   const curSaved = shared(TARGET_KEY);
   const { tabItems, allItems } = buildChannelItems(ch, panes(), agents(), terminals().filter((tm) => tm.state === 'live'));
-  const savedBelongsToSpace = Boolean(curSaved && allItems.some((it) => it.address === curSaved));
+  const savedBelongsToSpace = Boolean(curSaved && (isDoriAddress(curSaved) || allItems.some((it) => it.address === curSaved)));
   if (isExplicitTargetFresh(shared(TARGET_SET_AT_KEY), curSaved) && savedBelongsToSpace) return;
   view.lastSpaceTabKey = key;
   if (isRoomAddress(curSaved) && roomSpaceIdFromAddress(curSaved) === spaceId) return;
