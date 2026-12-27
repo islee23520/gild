@@ -131,13 +131,13 @@ class PtySocketClient {
         cols: cols,
         rows: rows,
         observe: _lastObserve ?? false,
-        e2eeVersion: cipher != null ? kGonowE2eeV2Suite : null,
+        e2eeVersion: cipher != null ? kGildE2eeV2Suite : null,
         hostId: effHostId,
       );
       final headers = <String, dynamic>{
         if (profile.token.trim().isNotEmpty) 'Authorization': 'Bearer ${profile.token.trim()}',
-        if (cipher != null) 'X-Gonow-E2EE': kGonowE2eeV2Suite,
-        if (effHostId != null && effHostId.isNotEmpty) 'X-Gonow-Host': effHostId,
+        if (cipher != null) 'X-Gild-E2EE': kGildE2eeV2Suite,
+        if (effHostId != null && effHostId.isNotEmpty) 'X-Gild-Host': effHostId,
       };
       final ws = await WebSocket.connect(uri.toString(), headers: headers).timeout(const Duration(seconds: 10));
       if (_disposed || gen != _gen) {

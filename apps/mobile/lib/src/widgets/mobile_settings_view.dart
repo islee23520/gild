@@ -8,6 +8,7 @@ import 'dori_avatar_badge.dart';
 import 'keybar_settings_sheet.dart';
 import 'machines_status_page.dart';
 import 'main_agent_icon_picker.dart';
+import 'user_profile_avatar.dart';
 
 /// Dedicated bottom-nav Settings view for app-wide theme, typography, connection,
 /// notifications, and icon preferences (persisted immediately via SharedPreferences).
@@ -308,9 +309,114 @@ class _MobileSettingsViewState extends State<MobileSettingsView> {
           ),
         ),
         section(
-          'Direct Bot 아이콘 · 알림',
+          '내 프로필 · Direct Bot 아이콘 · 알림',
           Column(
             children: [
+              ListenableBuilder(
+                listenable: c.channels.chrome,
+                builder: (context, _) => Column(
+                  key: const Key('settings-user-profile-card'),
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Row(
+                      children: [
+                        UserProfileAvatar(controller: c, size: 40),
+                        const SizedBox(width: 12),
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text('내 프로필 사진', style: TextStyle(color: p.fg, fontSize: 13.5, fontWeight: FontWeight.w700)),
+                              const SizedBox(height: 2),
+                              Text(
+                                c.hasCustomUserAvatar
+                                    ? '직접 올린 사진 적용 중 · 모든 기기에 자동 동기화'
+                                    : (c.userAvatarPreset != 'neutral'
+                                        ? '선택한 프로필 적용 중 · 사진 업로드도 가능합니다'
+                                        : '기본(젠더 뉴트럴) 프로필 사용 중 · 프리셋 선택 또는 업로드'),
+                                style: TextStyle(color: p.muted, fontSize: 11.5),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 10),
+                    SingleChildScrollView(
+                      scrollDirection: Axis.horizontal,
+                      child: Row(
+                        key: const Key('settings-user-avatar-presets'),
+                        children: [
+                          for (final preset in kUserAvatarPresets) ...[
+                            InkWell(
+                              key: Key('settings-user-preset-${preset.id}'),
+                              borderRadius: BorderRadius.circular(999),
+                              onTap: c.uploadingUserAvatar ? null : () => c.setUserAvatarPreset(preset.id),
+                              child: Container(
+                                padding: const EdgeInsets.all(2),
+                                decoration: BoxDecoration(
+                                  shape: BoxShape.circle,
+                                  border: Border.all(
+                                    color: (!c.hasCustomUserAvatar && c.userAvatarPreset == preset.id)
+                                        ? p.fg
+                                        : p.border,
+                                    width: (!c.hasCustomUserAvatar && c.userAvatarPreset == preset.id) ? 2.0 : 1.0,
+                                  ),
+                                ),
+                                child: ClipOval(
+                                  child: Image.asset(
+                                    preset.asset,
+                                    width: 30,
+                                    height: 30,
+                                    fit: BoxFit.cover,
+                                    errorBuilder: (_, _, _) => Container(
+                                      width: 30,
+                                      height: 30,
+                                      color: p.surface,
+                                      alignment: Alignment.center,
+                                      child: Icon(Icons.person_rounded, size: 16, color: p.muted),
+                                    ),
+                                  ),
+                                ),
+                              ),
+                            ),
+                            const SizedBox(width: 8),
+                          ],
+                        ],
+                      ),
+                    ),
+                    const SizedBox(height: 10),
+                    Wrap(
+                      spacing: 8,
+                      runSpacing: 8,
+                      children: [
+                        FilledButton.tonalIcon(
+                          key: const Key('settings-user-avatar-upload-btn'),
+                          onPressed: c.uploadingUserAvatar ? null : () => c.pickAndUploadCustomUserAvatar(),
+                          icon: const Icon(Icons.photo_library_outlined, size: 16),
+                          label: Text(c.uploadingUserAvatar ? '업로드 중…' : '사진 업로드', style: const TextStyle(fontSize: 12)),
+                        ),
+                        OutlinedButton(
+                          key: const Key('settings-user-avatar-reset-btn'),
+                          onPressed: ((c.hasCustomUserAvatar || c.userAvatarPreset != 'neutral') && !c.uploadingUserAvatar)
+                              ? () => c.resetCustomUserAvatar()
+                              : null,
+                          child: const Text('기본 프로필로 초기화', style: TextStyle(fontSize: 12)),
+                        ),
+                      ],
+                    ),
+                    if (c.userAvatarMessage != null) ...[
+                      const SizedBox(height: 6),
+                      Text(
+                        c.userAvatarMessage!,
+                        key: const Key('settings-user-avatar-message'),
+                        style: TextStyle(color: p.accent, fontSize: 11),
+                      ),
+                    ],
+                  ],
+                ),
+              ),
+              Divider(height: 18, color: p.border),
               ListTile(
                 contentPadding: EdgeInsets.zero,
                 leading: DoriAvatarBadge(controller: c, size: 34, showStatusDot: c.doriInfo != null),

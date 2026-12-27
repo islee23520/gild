@@ -27,7 +27,7 @@ typedef MediaChunkFetcher = Future<E2eeMediaFetchResult> Function(
   String pathWithQuery,
 );
 
-/// Bounded in-memory LRU cache for decrypted `gonow-e2ee-v2` media bytes.
+/// Bounded in-memory LRU cache for decrypted `gild-e2ee-v2` media bytes.
 ///
 /// Guarantees:
 /// - Zero disk writes of decrypted images (RAM only).
@@ -271,7 +271,7 @@ class MediaE2eeCache {
   }
 }
 
-/// Safe widget that decrypts chunked `gonow-e2ee-v2` media into RAM via [MediaE2eeCache]
+/// Safe widget that decrypts chunked `gild-e2ee-v2` media into RAM via [MediaE2eeCache]
 /// and displays it exclusively with [Image.memory], catching tampered/corrupt chunks cleanly.
 class E2eeMemoryImage extends StatefulWidget {
   const E2eeMemoryImage({

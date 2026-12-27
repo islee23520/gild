@@ -12,6 +12,23 @@ export 'demo_transport.dart';
 abstract class HerdrTransport {
   Future<Map<String, dynamic>> getJson(GatewayProfile profile, String pathWithQuery);
   Future<Map<String, dynamic>> postJson(GatewayProfile profile, String path, Map<String, dynamic> body);
+  Future<Map<String, dynamic>> deleteJson(GatewayProfile profile, String path) =>
+      postJson(profile, path, const {'action': 'reset'});
+  Future<Map<String, dynamic>> fetchUserAvatarMeta(GatewayProfile profile) =>
+      getJson(profile, '/api/user-avatar/meta');
+  Future<Map<String, dynamic>> uploadCustomUserAvatar(
+    GatewayProfile profile,
+    List<int> bytes, {
+    String? mimeType,
+  }) =>
+      postJson(profile, '/api/user-avatar', {
+        'dataBase64': base64Encode(bytes),
+        if (mimeType != null && mimeType.isNotEmpty) 'mime': mimeType,
+      });
+  Future<Map<String, dynamic>> deleteCustomUserAvatar(GatewayProfile profile) =>
+      deleteJson(profile, '/api/user-avatar');
+  String userAvatarUrl(GatewayProfile profile, int version) =>
+      profile.cleanBaseUrl.isEmpty ? '' : '${profile.cleanBaseUrl}/api/user-avatar?v=$version';
   Stream<Map<String, dynamic>> subscribeEvents(GatewayProfile profile, {String deviceId = ''});
   Future<String?> refreshMediaTicket(GatewayProfile profile) async => null;
   String resolveImageUrl(GatewayProfile profile, String filePath, String? machine);
@@ -149,14 +166,14 @@ class HttpHerdrTransport implements HerdrTransport {
     }
     final effDevice = deviceId.trim().isNotEmpty ? deviceId.trim() : _deviceId;
     if (effDevice.isNotEmpty) {
-      req.headers.set('X-Gonow-Device-Id', effDevice);
+      req.headers.set('X-Gild-Device-Id', effDevice);
     }
     final effHost = hostId.trim().isNotEmpty ? hostId.trim() : _preferredHostId;
     if (effHost.isNotEmpty) {
-      req.headers.set('X-Gonow-Host', effHost);
+      req.headers.set('X-Gild-Host', effHost);
     }
     if (e2eeHeader.isNotEmpty) {
-      req.headers.set('X-Gonow-E2EE', e2eeHeader);
+      req.headers.set('X-Gild-E2EE', e2eeHeader);
     }
     if (lastEventId.isNotEmpty) {
       req.headers.set('Last-Event-ID', lastEventId);
@@ -290,13 +307,38 @@ class HttpHerdrTransport implements HerdrTransport {
         return decoded is Map<String, dynamic> ? decoded : <String, dynamic>{'ok': true};
       });
 
+  Future<Map<String, dynamic>> _plainDeleteJson(
+    GatewayProfile profile,
+    String path, {
+    String e2eeHeader = '',
+    String hostId = '',
+    String deviceId = '',
+  }) =>
+      _withSocketRetry(() async {
+        final req = await _client.deleteUrl(_buildUri(profile, path)).timeout(_timeout);
+        _applyHeaders(
+          req,
+          profile,
+          deviceId: deviceId,
+          hostId: hostId,
+          e2eeHeader: e2eeHeader,
+        );
+        final res = await req.close().timeout(_timeout);
+        final raw = await utf8.decoder.bind(res).join().timeout(_timeout);
+        if (res.statusCode < 200 || res.statusCode >= 300) {
+          _throwHttpOrPolicyError(res.statusCode, raw);
+        }
+        final decoded = jsonDecode(raw);
+        return decoded is Map<String, dynamic> ? decoded : <String, dynamic>{'ok': true};
+      });
+
   bool _shouldAttemptE2ee(GatewayProfile profile, String pathWithQuery) {
     if (isE2eeControlPlanePath(pathWithQuery)) return false;
     if (isE2eeRequired(profile)) return true;
     final base = profile.cleanBaseUrl;
     if (_e2eeSessions.containsKey(base)) return true;
     final meta = _healthMeta[base];
-    return meta != null && meta.e2eeVersion == kGonowE2eeV2Suite && meta.e2eeSupported;
+    return meta != null && meta.e2eeVersion == kGildE2eeV2Suite && meta.e2eeSupported;
   }
 
   Future<String> _resolveDeviceId(String overrideDeviceId) async {
@@ -376,7 +418,7 @@ class HttpHerdrTransport implements HerdrTransport {
       if (strict) {
         throw const E2eeV2Exception(
           'host_offline',
-          'No online gonow-e2ee-v2 host available',
+          'No online gild-e2ee-v2 host available',
           statusCode: 503,
         );
       }
@@ -389,13 +431,13 @@ class HttpHerdrTransport implements HerdrTransport {
     final listedPub = '${picked['e2eePubKey'] ?? ''}'.trim();
     final safetyCode = '${picked['e2eeSafetyCode'] ?? ''}'.trim();
     if (hostVer == 'v1') {
-      throw const E2eeV2Exception('upgrade_required', 'Host uses legacy E2EE v1; gonow-e2ee-v2 required', statusCode: 426);
+      throw const E2eeV2Exception('upgrade_required', 'Host uses legacy E2EE v1; gild-e2ee-v2 required', statusCode: 426);
     }
-    if (hostVer != kGonowE2eeV2Suite || hostCoreId.isEmpty || listedPub.isEmpty) {
+    if (hostVer != kGildE2eeV2Suite || hostCoreId.isEmpty || listedPub.isEmpty) {
       if (strict) {
         throw const E2eeV2Exception(
           'e2ee_required',
-          'Selected host does not advertise gonow-e2ee-v2 identity key',
+          'Selected host does not advertise gild-e2ee-v2 identity key',
           statusCode: 403,
         );
       }
@@ -418,7 +460,7 @@ class HttpHerdrTransport implements HerdrTransport {
         profile,
         '/api/e2ee/handshake',
         <String, dynamic>{'hostId': hostId, 'message': pending.hello},
-        e2eeHeader: kGonowE2eeV2Suite,
+        e2eeHeader: kGildE2eeV2Suite,
         hostId: hostId,
         deviceId: devId,
       );
@@ -458,7 +500,7 @@ class HttpHerdrTransport implements HerdrTransport {
     return session;
   }
 
-  /// Ensures an active `gonow-e2ee-v2` session cipher for [profile].
+  /// Ensures an active `gild-e2ee-v2` session cipher for [profile].
   Future<E2eeSessionCipher?> ensureE2eeSession(
     GatewayProfile profile, {
     String? hostId,
@@ -503,7 +545,7 @@ class HttpHerdrTransport implements HerdrTransport {
           profile,
           '/api/e2ee/rpc',
           <String, dynamic>{'hostId': session.hostId, 'e2ee': reqEnv.toJson()},
-          e2eeHeader: kGonowE2eeV2Suite,
+          e2eeHeader: kGildE2eeV2Suite,
           hostId: session.hostId,
           deviceId: session.deviceId,
         );
@@ -620,6 +662,64 @@ class HttpHerdrTransport implements HerdrTransport {
   }
 
   @override
+  Future<Map<String, dynamic>> deleteJson(GatewayProfile profile, String path) async {
+    if (_shouldAttemptE2ee(profile, path)) {
+      final session = await _resolveOrHandshake(profile);
+      if (session != null) {
+        return _sendEncryptedRpc(
+          profile,
+          method: 'DELETE',
+          pathWithQuery: path,
+          bodyText: '',
+          initialSession: session,
+        );
+      }
+      if (isE2eeRequired(profile)) {
+        throw const E2eeV2Exception(
+          'e2ee_required',
+          'E2EE v2 session required for tenant request',
+          statusCode: 403,
+        );
+      }
+    }
+    return _plainDeleteJson(profile, path);
+  }
+
+  @override
+  Future<Map<String, dynamic>> fetchUserAvatarMeta(GatewayProfile profile) =>
+      getJson(profile, '/api/user-avatar/meta');
+
+  @override
+  Future<Map<String, dynamic>> uploadCustomUserAvatar(
+    GatewayProfile profile,
+    List<int> bytes, {
+    String? mimeType,
+  }) =>
+      postJson(profile, '/api/user-avatar', {
+        'dataBase64': base64Encode(bytes),
+        if (mimeType != null && mimeType.isNotEmpty) 'mime': mimeType,
+      });
+
+  @override
+  Future<Map<String, dynamic>> deleteCustomUserAvatar(GatewayProfile profile) =>
+      deleteJson(profile, '/api/user-avatar');
+
+  @override
+  String userAvatarUrl(GatewayProfile profile, int version) {
+    if (profile.cleanBaseUrl.isEmpty || isE2eeRequired(profile) || isE2eeActive(profile)) {
+      return '';
+    }
+    final now = DateTime.now().millisecondsSinceEpoch;
+    final cached = _tickets[profile.cleanBaseUrl];
+    final ticket = (cached != null && cached.expiresAtMs > now) ? cached.ticket : '';
+    final qp = <String, String>{
+      'v': '$version',
+      if (ticket.isNotEmpty) 'ticket': ticket,
+    };
+    return Uri.parse('${profile.cleanBaseUrl}/api/user-avatar').replace(queryParameters: qp).toString();
+  }
+
+  @override
   Future<String?> refreshMediaTicket(GatewayProfile profile) async {
     if (profile.token.trim().isEmpty) return null;
     if (isE2eeRequired(profile) || isE2eeActive(profile)) return null;
@@ -657,7 +757,7 @@ class HttpHerdrTransport implements HerdrTransport {
   Stream<Map<String, dynamic>> subscribeEvents(GatewayProfile profile, {String deviceId = ''}) async* {
     final base = profile.cleanBaseUrl;
     final strict = isE2eeRequired(profile);
-    final useE2ee = strict || isE2eeActive(profile) || (_healthMeta[base]?.e2eeVersion == kGonowE2eeV2Suite);
+    final useE2ee = strict || isE2eeActive(profile) || (_healthMeta[base]?.e2eeVersion == kGildE2eeV2Suite);
     _ActiveE2eeSession? session;
     if (useE2ee) {
       session = await _resolveOrHandshake(profile, deviceId: deviceId);
@@ -683,7 +783,7 @@ class HttpHerdrTransport implements HerdrTransport {
         profile,
         deviceId: effDev,
         hostId: session?.hostId ?? '',
-        e2eeHeader: session != null ? kGonowE2eeV2Suite : '',
+        e2eeHeader: session != null ? kGildE2eeV2Suite : '',
         lastEventId: _lastSseEventId[base] ?? '',
       );
       final res = await req.close();
@@ -807,7 +907,7 @@ class HttpHerdrTransport implements HerdrTransport {
         profile,
         '/api/e2ee/rpc',
         <String, dynamic>{'hostId': session.hostId, 'e2ee': reqEnv.toJson()},
-        e2eeHeader: kGonowE2eeV2Suite,
+        e2eeHeader: kGildE2eeV2Suite,
         hostId: session.hostId,
         deviceId: session.deviceId,
       );

@@ -99,6 +99,13 @@ class HerdrAppController extends ChangeNotifier {
   bool uploadingCustomAvatar = false;
   String? customAvatarMessage;
   int _lastAvatarMetaSyncMs = 0;
+  int userAvatarVersion = 0;
+  String userAvatarPreset = 'neutral';
+  bool hasCustomUserAvatar = false;
+  Uint8List? localDemoCustomUserAvatarBytes;
+  bool uploadingUserAvatar = false;
+  String? userAvatarMessage;
+  int _lastUserAvatarMetaSyncMs = 0;
   String? connectionError, activeAddress, doriThreadKey;
   int _consecutiveStateErrors = 0;
 
@@ -241,6 +248,14 @@ class HerdrAppController extends ChangeNotifier {
   }
 
   String buildDoriAvatarApiPath(int version) => '/api/dori-avatar?v=$version';
+
+  String buildUserAvatarApiPath(int version) => '/api/user-avatar?v=$version';
+
+  String? get userAvatarNetworkUrl {
+    if (demoMode || !hasCustomUserAvatar || userAvatarVersion <= 0) return null;
+    final url = _transport.userAvatarUrl(activeProfile, userAvatarVersion);
+    return url.isEmpty ? null : url;
+  }
 
   ThemeMode get effectiveThemeMode =>
       (syncHostTheme && latestHostThemeTokens != null)
@@ -546,6 +561,8 @@ class HerdrAppController extends ChangeNotifier {
     try {
       if (!useDemo) { final authErr = await verifyGatewayAccess(_liveTransport, profile); if (authErr != null) { connectionError = authErr; return false; } }
       demoMode = useDemo; activeProfile = profile; _localPrefsLoaded = true; sseRevoked = false;
+      hasCustomUserAvatar = false; userAvatarVersion = 0; _lastUserAvatarMetaSyncMs = 0;
+      localDemoCustomUserAvatarBytes = null; userAvatarMessage = null;
       mediaCache.clear();
       _sseClient.stop(clearCursor: true);
       final idx = profiles.indexWhere((p) => p.cleanBaseUrl == profile.cleanBaseUrl);
@@ -673,6 +690,7 @@ class HerdrAppController extends ChangeNotifier {
       final prevAddr = activeAddress;
       machines = snap.machines; terminals = snap.terminals; doriInfo = snap.doriInfo;
       if (doriInfo != null) unawaited(refreshCustomDoriAvatarMeta());
+      unawaited(refreshUserAvatarMeta(force: forceSync));
       accountLogin = snap.accountLogin; multiTenant = snap.multiTenant; hostConnected = snap.hostConnected; relayHosts = snap.hosts;
       final stillPresent = prevAddr != null && prevAddr.isNotEmpty && locateSessionByAddress(prevAddr, doriInfo, terminals) != null;
       if (stillPresent) { _missedActivePolls = 0; _missingRecheckTimer?.cancel(); _missingRecheckTimer = null; activeAddress = prevAddr; }
@@ -929,6 +947,121 @@ class HerdrAppController extends ChangeNotifier {
       uploadingCustomAvatar = false;
       channels.bump(channels.chrome);
       _emit();
+    }
+  }
+
+  Future<void> refreshUserAvatarMeta({bool force = false}) async {
+    if (demoMode || activeProfile.cleanBaseUrl.isEmpty) return;
+    final now = DateTime.now().millisecondsSinceEpoch;
+    if (!force && now - _lastUserAvatarMetaSyncMs < 20000) return;
+    _lastUserAvatarMetaSyncMs = now;
+    try {
+      final res = await _transport.fetchUserAvatarMeta(activeProfile);
+      final nextCustom = res['hasCustom'] == true;
+      final nextVer = nextCustom ? asIntVal(res['version']) : 0;
+      if (nextCustom != hasCustomUserAvatar || nextVer != userAvatarVersion) {
+        hasCustomUserAvatar = nextCustom;
+        userAvatarVersion = nextVer;
+        channels.bump(channels.chrome);
+        channels.bump(channels.feed);
+        _emit();
+      }
+    } catch (_) {}
+  }
+
+  Future<bool> pickAndUploadCustomUserAvatar() async {
+    if (uploadingUserAvatar) return false;
+    final picked = await _appIconChannel.pickAvatarImage();
+    if (picked == null) return false;
+    return uploadCustomUserAvatar(picked.bytes, mimeType: picked.mime);
+  }
+
+  Future<bool> uploadCustomUserAvatar(List<int> bytes, {String? mimeType}) async {
+    if (bytes.length < 12 || bytes.length > 2 * 1024 * 1024) {
+      userAvatarMessage = '2MB 이하의 PNG/JPG/WEBP 이미지만 업로드할 수 있습니다.';
+      channels.bump(channels.chrome);
+      _emit();
+      return false;
+    }
+    uploadingUserAvatar = true;
+    userAvatarMessage = null;
+    channels.bump(channels.chrome);
+    _emit();
+    try {
+      if (demoMode) {
+        localDemoCustomUserAvatarBytes = Uint8List.fromList(bytes);
+        hasCustomUserAvatar = true;
+        userAvatarVersion = DateTime.now().millisecondsSinceEpoch;
+        userAvatarMessage = '프로필 사진이 적용되었습니다. (데모 모드)';
+        channels.bump(channels.feed);
+        return true;
+      }
+      final res = await _transport.uploadCustomUserAvatar(activeProfile, bytes, mimeType: mimeType);
+      if (res['ok'] == true) {
+        hasCustomUserAvatar = true;
+        userAvatarVersion = asIntVal(res['version'], DateTime.now().millisecondsSinceEpoch);
+        userAvatarMessage = '프로필 사진이 저장되어 모든 기기에 동기화됩니다.';
+        channels.bump(channels.feed);
+        return true;
+      }
+      userAvatarMessage = '${res['error'] ?? '프로필 사진 업로드에 실패했습니다.'}';
+      return false;
+    } catch (_) {
+      userAvatarMessage = '프로필 사진 업로드 중 연결 오류가 발생했습니다.';
+      return false;
+    } finally {
+      uploadingUserAvatar = false;
+      channels.bump(channels.chrome);
+      _emit();
+    }
+  }
+
+  Future<bool> resetCustomUserAvatar() async {
+    if (uploadingUserAvatar) return false;
+    uploadingUserAvatar = true;
+    userAvatarMessage = null;
+    channels.bump(channels.chrome);
+    _emit();
+    try {
+      if (!demoMode) {
+        await _transport.deleteCustomUserAvatar(activeProfile);
+      }
+      localDemoCustomUserAvatarBytes = null;
+      hasCustomUserAvatar = false;
+      userAvatarVersion = 0;
+      userAvatarPreset = 'neutral';
+      userAvatarMessage = '기본 프로필 사진으로 초기화되었습니다.';
+      channels.bump(channels.feed);
+      if (!demoMode) {
+        _transport.postJson(activeProfile, '/api/prefs', {'userAvatarPreset': 'neutral'}).ignore();
+      }
+      return true;
+    } catch (_) {
+      userAvatarMessage = '기본 프로필 초기화 중 오류가 발생했습니다.';
+      return false;
+    } finally {
+      uploadingUserAvatar = false;
+      channels.bump(channels.chrome);
+      _emit();
+    }
+  }
+
+  Future<void> setUserAvatarPreset(String presetId) async {
+    final norm = presetId.trim().toLowerCase();
+    const valid = {'neutral', 'haeun', 'juno', 'mina', 'leo', 'sora', 'taemin', 'yuna', 'sion'};
+    final target = valid.contains(norm) ? norm : 'neutral';
+    final clearingCustom = hasCustomUserAvatar;
+    userAvatarPreset = target;
+    hasCustomUserAvatar = false;
+    userAvatarVersion = 0;
+    localDemoCustomUserAvatarBytes = null;
+    userAvatarMessage = target == 'neutral' ? '기본(젠더 뉴트럴) 프로필이 적용되었습니다.' : '선택한 프로필이 적용되었습니다.';
+    channels.bump(channels.chrome);
+    channels.bump(channels.feed);
+    _emit();
+    if (!demoMode) {
+      if (clearingCustom) _transport.deleteCustomUserAvatar(activeProfile).ignore();
+      _transport.postJson(activeProfile, '/api/prefs', {'userAvatarPreset': target}).ignore();
     }
   }
 

@@ -251,13 +251,13 @@ class EncryptedSseClient {
         req.headers.set(HttpHeaders.authorizationHeader, 'Bearer ${profile.token.trim()}');
       }
       if (_deviceId.isNotEmpty) {
-        req.headers.set('X-Gonow-Device-Id', _deviceId);
+        req.headers.set('X-Gild-Device-Id', _deviceId);
       }
       if (effHostId.isNotEmpty) {
-        req.headers.set('X-Gonow-Host', effHostId);
+        req.headers.set('X-Gild-Host', effHostId);
       }
       if (cipher != null) {
-        req.headers.set('X-Gonow-E2EE', kGonowE2eeV2Suite);
+        req.headers.set('X-Gild-E2EE', kGildE2eeV2Suite);
       }
       if (_lastEventId.isNotEmpty) {
         req.headers.set('Last-Event-ID', _lastEventId);

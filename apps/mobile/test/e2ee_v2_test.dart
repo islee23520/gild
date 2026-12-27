@@ -104,7 +104,7 @@ class _MockV2RelayHost {
   Map<String, dynamic> buildAck(E2eeSessionCipher cipher, String hostEphPub, List<int> hostNonce) {
     return <String, dynamic>{
       'type': 'e2ee_hello_ack',
-      'v': kGonowE2eeV2Suite,
+      'v': kGildE2eeV2Suite,
       'hostCoreId': hostCoreId,
       'deviceId': cipher.deviceId,
       'hostIdPub': hostIdentity.publicB64Url,
@@ -143,7 +143,7 @@ Future<({HttpServer server, GatewayProfile profile, _MockV2RelayHost host})> _st
           'ok': true,
           'version': '0.2.35',
           'e2eeSupported': true,
-          'e2eeVersion': kGonowE2eeV2Suite,
+          'e2eeVersion': kGildE2eeV2Suite,
           'requireE2ee': requireE2ee,
         });
         return;
@@ -168,7 +168,7 @@ Future<({HttpServer server, GatewayProfile profile, _MockV2RelayHost host})> _st
               'online': true,
               'e2eePubKey': host.overrideListedPub ?? host.hostIdentity.publicB64Url,
               'e2eeSafetyCode': host.hostSafetyCode,
-              'e2eeVersion': kGonowE2eeV2Suite,
+              'e2eeVersion': kGildE2eeV2Suite,
               'transport': 'relay',
             },
           ],
@@ -217,7 +217,7 @@ Future<({HttpServer server, GatewayProfile profile, _MockV2RelayHost host})> _st
           return;
         }
         if (host.serveUpgradeOnRpc) {
-          await writeJson(426, <String, dynamic>{'ok': false, 'code': 'upgrade_required', 'error': 'gonow-e2ee-v2 required'});
+          await writeJson(426, <String, dynamic>{'ok': false, 'code': 'upgrade_required', 'error': 'gild-e2ee-v2 required'});
           return;
         }
         if (host.serveE2eeRequiredOnRpc) {
@@ -289,8 +289,8 @@ Future<({HttpServer server, GatewayProfile profile, _MockV2RelayHost host})> _st
         return;
       }
       if (path == '/api/pty/ws') {
-        final e2eeParam = req.uri.queryParameters['e2ee'] ?? req.headers.value('x-gonow-e2ee') ?? '';
-        if (host.rejectPtyWith403 || (requireE2ee && e2eeParam != kGonowE2eeV2Suite)) {
+        final e2eeParam = req.uri.queryParameters['e2ee'] ?? req.headers.value('x-gild-e2ee') ?? '';
+        if (host.rejectPtyWith403 || (requireE2ee && e2eeParam != kGildE2eeV2Suite)) {
           await writeJson(403, <String, dynamic>{'ok': false, 'code': 'e2ee_required', 'error': 'E2EE v2 required'});
           return;
         }
@@ -299,7 +299,7 @@ Future<({HttpServer server, GatewayProfile profile, _MockV2RelayHost host})> _st
           ws.add(jsonEncode(<String, dynamic>{
             'type': 'error',
             'code': 'upgrade_required',
-            'error': 'gonow-e2ee-v2 required',
+            'error': 'gild-e2ee-v2 required',
           }));
           await ws.close(1008, 'upgrade_required');
           return;
@@ -381,7 +381,7 @@ void main() {
   final positive = vectors['positive'] as Map<String, dynamic>;
   final negative = (vectors['negative'] as List).cast<Map<String, dynamic>>();
 
-  group('gonow-e2ee-v2 canonical vectors', () {
+  group('gild-e2ee-v2 canonical vectors', () {
     test('identity keys, safety codes, 3-DH, HKDF-SHA256, and confirmation MACs match byte-for-byte', () async {
       final hostIdMap = hs['hostIdentity'] as Map<String, dynamic>;
       final clientIdMap = hs['clientIdentity'] as Map<String, dynamic>;
@@ -887,7 +887,7 @@ void main() {
       });
 
       final health = await transport.getJson(relay.profile, '/api/health');
-      expect(health['e2eeVersion'], kGonowE2eeV2Suite);
+      expect(health['e2eeVersion'], kGildE2eeV2Suite);
       expect(await transport.refreshMediaTicket(relay.profile), isNull);
       expect(relay.host.hitAuthTicket, isFalse);
 

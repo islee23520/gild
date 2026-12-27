@@ -4,6 +4,7 @@ import '../app_controller.dart';
 import '../media_e2ee_cache.dart';
 import '../theme.dart';
 import '../viewport_layout.dart';
+import 'html_artifact_viewer.dart';
 import 'markdown_view.dart';
 import 'right_inspector_drawer.dart';
 
@@ -36,7 +37,9 @@ List<Map<String, dynamic>> _buildNavigableArtifacts(
     filtered.insert(0, {
       'path': currentPath,
       'name': currentTitle,
-      'kind': imagesOnly || _kImgExtRe.hasMatch(currentPath) ? 'image' : 'markdown',
+      'kind': imagesOnly || _kImgExtRe.hasMatch(currentPath)
+          ? 'image'
+          : (isHtmlArtifactPath(currentPath) ? 'html' : 'markdown'),
       if (currentMachine != null && currentMachine.isNotEmpty) 'machine': currentMachine,
     });
   }
@@ -511,6 +514,7 @@ class _ArtifactPreviewSheetBodyState extends State<_ArtifactPreviewSheetBody> {
   String get _curTitle => (_cur['name'] ?? _curPath.split(RegExp(r'[/\\]')).last).toString();
   String? get _curMachine => (_cur['machine'] as String?) ?? widget.fallbackMachine;
   bool get _isImg => _isImageArtifact(_cur);
+  bool get _isHtml => !_isImg && (isHtmlArtifactMap(_cur) || isHtmlArtifactPath(_curPath));
 
   void _loadCurrent() {
     if (_isImg) {
@@ -559,7 +563,13 @@ class _ArtifactPreviewSheetBodyState extends State<_ArtifactPreviewSheetBody> {
               child: Padding(
                 padding: const EdgeInsets.fromLTRB(14, 10, 8, 8),
                 child: Row(children: [
-                  Icon(_isImg ? Icons.image_outlined : Icons.description_outlined, size: 16, color: (widget.requestFeedback || _isImg) ? p.accent : p.muted),
+                  Icon(
+                    _isImg
+                        ? Icons.image_outlined
+                        : (_isHtml ? Icons.language_rounded : Icons.description_outlined),
+                    size: 16,
+                    color: (widget.requestFeedback || _isImg || _isHtml) ? p.accent : p.muted,
+                  ),
                   const SizedBox(width: 6),
                   Expanded(
                     child: Text(
@@ -570,6 +580,28 @@ class _ArtifactPreviewSheetBodyState extends State<_ArtifactPreviewSheetBody> {
                       style: TextStyle(color: p.fg, fontSize: 13.5, fontWeight: FontWeight.w700),
                     ),
                   ),
+                  if (_isHtml) ...[
+                    const SizedBox(width: 6),
+                    Container(
+                      key: const Key('artifact-sheet-html-badge'),
+                      padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                      decoration: BoxDecoration(
+                        color: p.tonalWash,
+                        borderRadius: BorderRadius.circular(5),
+                        border: Border.all(color: p.hairline),
+                      ),
+                      child: Text(
+                        'HTML',
+                        style: TextStyle(
+                          color: p.fg,
+                          fontSize: 10,
+                          fontFamily: 'monospace',
+                          fontWeight: FontWeight.w700,
+                          letterSpacing: 0.4,
+                        ),
+                      ),
+                    ),
+                  ],
                   if (multi) ...[
                     IconButton(
                       key: const Key('artifact-sheet-prev-btn'),
@@ -693,7 +725,14 @@ class _ArtifactPreviewSheetBodyState extends State<_ArtifactPreviewSheetBody> {
                           ? const Center(child: CircularProgressIndicator(strokeWidth: 2))
                           : snap.hasError
                               ? Padding(padding: const EdgeInsets.all(16), child: Text('아티팩트를 불러오지 못했습니다 (오프라인 또는 권한 확인 필요): ${snap.error}', style: TextStyle(color: p.red, fontSize: 12.5)))
-                              : SingleChildScrollView(padding: const EdgeInsets.all(14), child: MarkdownBlockView(text: snap.data ?? '')),
+                              : _isHtml
+                                  ? HtmlArtifactViewer(
+                                      key: ValueKey('sheet-html-$_curPath'),
+                                      htmlContent: snap.data ?? '',
+                                      title: _curTitle,
+                                      path: _curPath,
+                                    )
+                                  : SingleChildScrollView(padding: const EdgeInsets.all(14), child: MarkdownBlockView(text: snap.data ?? '')),
                     ),
             ),
             if (canReview) ...[

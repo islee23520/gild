@@ -125,7 +125,7 @@ void main() {
 
   test('HttpHerdrTransport resolveImageUrl never leaks permanent token in URL', () {
     final tr = HttpHerdrTransport();
-    const prof = GatewayProfile(name: 'Relay', baseUrl: 'https://relay.example.test/gonow-relay', token: 'hcm_super_secret_token');
+    const prof = GatewayProfile(name: 'Relay', baseUrl: 'https://relay.example.test/gild-relay', token: 'hcm_super_secret_token');
     final url = tr.resolveImageUrl(prof, '/tmp/a.png', null);
     expect(url.contains('token='), false);
     expect(url.contains('hcm_super_secret_token'), false);

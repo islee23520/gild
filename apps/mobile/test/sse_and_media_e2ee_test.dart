@@ -269,7 +269,7 @@ Future<_LiveTestRelay> _startLiveRelay({
           'ok': true,
           'version': '0.2.35',
           'e2eeSupported': true,
-          'e2eeVersion': kGonowE2eeV2Suite,
+          'e2eeVersion': kGildE2eeV2Suite,
           'requireE2ee': true,
         });
         return;
@@ -295,7 +295,7 @@ Future<_LiveTestRelay> _startLiveRelay({
               'online': true,
               'e2eePubKey': hostIdentity.publicB64Url,
               'e2eeSafetyCode': safetyCode,
-              'e2eeVersion': kGonowE2eeV2Suite,
+              'e2eeVersion': kGildE2eeV2Suite,
               'transport': 'relay',
             },
           ],
@@ -334,7 +334,7 @@ Future<_LiveTestRelay> _startLiveRelay({
           'hostCoreId': hostCoreId,
           'message': <String, dynamic>{
             'type': 'e2ee_hello_ack',
-            'v': kGonowE2eeV2Suite,
+            'v': kGildE2eeV2Suite,
             'hostCoreId': hostCoreId,
             'deviceId': deviceId,
             'hostIdPub': hostIdentity.publicB64Url,

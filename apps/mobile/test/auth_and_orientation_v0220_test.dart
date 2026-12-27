@@ -64,18 +64,18 @@ void main() {
     });
     final store = _MemSecureStore({
       'herdr.profile_tokens.v1': jsonEncode({
-        'https://relay.example.test/gonow-relay': 'hcm_recovered_live_token',
+        'https://relay.example.test/gild-relay': 'hcm_recovered_live_token',
       }),
     });
 
     final loaded = await loadSavedLocalState(
       true,
       store: store,
-      defaultRelayUrl: 'https://relay.example.test/gonow-relay',
+      defaultRelayUrl: 'https://relay.example.test/gild-relay',
       defaultRelayName: 'HTTPS Relay Hub',
     );
     expect(loaded, isNotNull);
-    expect(loaded!.activeProfile.cleanBaseUrl, 'https://relay.example.test/gonow-relay');
+    expect(loaded!.activeProfile.cleanBaseUrl, 'https://relay.example.test/gild-relay');
     expect(loaded.activeProfile.token, 'hcm_recovered_live_token');
     expect(loaded.demoMode, isFalse);
   });
@@ -93,17 +93,17 @@ void main() {
     final loaded = await loadSavedLocalState(
       true,
       store: store,
-      defaultRelayUrl: 'https://relay.example.test/gonow-relay',
+      defaultRelayUrl: 'https://relay.example.test/gild-relay',
       defaultRelayName: 'HTTPS Relay Hub',
     );
     expect(loaded, isNotNull);
-    expect(loaded!.activeProfile.cleanBaseUrl, 'https://relay.example.test/gonow-relay');
+    expect(loaded!.activeProfile.cleanBaseUrl, 'https://relay.example.test/gild-relay');
     expect(loaded.activeProfile.token, isEmpty);
   });
 
   test('persistLocalState keeps plaintext fallback when SecureStore read-back verification fails', () async {
     final brokenStore = _ReadFailingSecureStore();
-    const prof = GatewayProfile(name: 'HTTPS Relay Hub', baseUrl: 'https://relay.example.test/gonow-relay', token: 'hcm_must_not_vanish');
+    const prof = GatewayProfile(name: 'HTTPS Relay Hub', baseUrl: 'https://relay.example.test/gild-relay', token: 'hcm_must_not_vanish');
     await persistLocalState(
       profiles: const [prof],
       activeProfile: prof,
@@ -120,7 +120,7 @@ void main() {
     final loaded = await loadSavedLocalState(
       true,
       store: brokenStore,
-      defaultRelayUrl: 'https://relay.example.test/gonow-relay',
+      defaultRelayUrl: 'https://relay.example.test/gild-relay',
       defaultRelayName: 'HTTPS Relay Hub',
     );
     expect(loaded, isNotNull);

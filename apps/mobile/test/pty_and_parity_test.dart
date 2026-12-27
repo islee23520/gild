@@ -23,10 +23,10 @@ void main() {
   });
 
   test('buildPtyWebSocketUri preserves basePath and maps https to wss', () {
-    const profile = GatewayProfile(name: 'Relay', baseUrl: 'https://relay.example.com/gonow-relay/');
+    const profile = GatewayProfile(name: 'Relay', baseUrl: 'https://relay.example.com/gild-relay/');
     final uri = buildPtyWebSocketUri(profile, 'linux-a/t5s', cols: 117, rows: 33);
     expect(uri.scheme, 'wss');
-    expect(uri.path, '/gonow-relay/api/pty/ws');
+    expect(uri.path, '/gild-relay/api/pty/ws');
     expect(uri.queryParameters['address'], 'linux-a/t5s');
     expect(uri.queryParameters['cols'], '117');
     expect(uri.queryParameters['rows'], '33');
@@ -248,9 +248,9 @@ void main() {
     expect(find.text('세션 타이틀'), findsOneWidget);
   });
 
-  testWidgets('InlineGithubCard renders multi-tenant gonow-host onboarding card when signed in without a linked host', (tester) async {
+  testWidgets('InlineGithubCard renders multi-tenant gild-host onboarding card when signed in without a linked host', (tester) async {
     final c = HerdrAppController(initialDemoMode: false);
-    c.activeProfile = const GatewayProfile(name: 'Relay', baseUrl: 'https://relay.example.com/gonow-relay', token: 'hcm_test_tok');
+    c.activeProfile = const GatewayProfile(name: 'Relay', baseUrl: 'https://relay.example.com/gild-relay', token: 'hcm_test_tok');
     c.accountLogin = 'alice';
     c.multiTenant = true;
     c.hostConnected = false;

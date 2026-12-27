@@ -12,6 +12,9 @@ import 'feed_chrome.dart';
 import 'inline_github_card.dart';
 import 'markdown_view.dart';
 import 'turn_attachments.dart';
+import 'user_profile_avatar.dart';
+
+const double _kFeedAvatarSize = 28.0;
 
 class ChatFeedView extends StatefulWidget {
   const ChatFeedView({super.key, required this.controller});
@@ -379,41 +382,48 @@ class _ChatFeedViewState extends State<ChatFeedView> {
           ),
         );
       }
-      final anchorRail = p.fg.withValues(alpha: p.isDark ? 0.28 : 0.24);
       return Padding(
-        padding: const EdgeInsets.only(top: 4, bottom: 12),
+        padding: const EdgeInsets.only(bottom: 14),
         child: GestureDetector(
           onLongPress: () => _showBubbleActions(context, c, turn, senderLabel: '나'),
-          child: ClipRRect(
+          child: Row(
             key: ValueKey('msg-user-bubble-$idx'),
-            borderRadius: BorderRadius.circular(8),
-            child: Container(
-              width: double.infinity,
-              padding: const EdgeInsets.fromLTRB(12, 9, 12, 10),
-              decoration: BoxDecoration(
-                color: p.quietWash,
-                border: Border(left: BorderSide(color: anchorRail, width: 2)),
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Padding(
+                padding: const EdgeInsets.only(top: 1),
+                child: UserProfileAvatar(controller: c, size: _kFeedAvatarSize),
               ),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Row(
-                    children: [
-                      Text('나', style: TextStyle(color: p.fg, fontSize: 12.5, fontWeight: FontWeight.w700)),
-                      if (timeStr.isNotEmpty) ...[
-                        const SizedBox(width: 7),
-                        Text(timeStr, style: TextStyle(color: p.dim, fontSize: 10.5)),
+              const SizedBox(width: 10),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Row(
+                      children: [
+                        Flexible(
+                          child: Text(
+                            '나',
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: TextStyle(color: p.fg, fontWeight: FontWeight.w700, fontSize: 13),
+                          ),
+                        ),
+                        if (timeStr.isNotEmpty) ...[
+                          const SizedBox(width: 7),
+                          Text(timeStr, style: TextStyle(color: p.dim, fontSize: 11)),
+                        ],
                       ],
+                    ),
+                    if (turn.text.isNotEmpty || turn.media.isNotEmpty || turn.artifacts.isNotEmpty) ...[
+                      const SizedBox(height: 4),
+                      if (turn.text.isNotEmpty) MarkdownBlockView(text: turn.text),
+                      TurnAttachmentsStrip(controller: c, turn: turn),
                     ],
-                  ),
-                  if (turn.text.isNotEmpty) ...[
-                    const SizedBox(height: 4),
-                    MarkdownBlockView(text: turn.text),
                   ],
-                  TurnAttachmentsStrip(controller: c, turn: turn),
-                ],
+                ),
               ),
-            ),
+            ],
           ),
         ),
       );
@@ -454,8 +464,8 @@ class _ChatFeedViewState extends State<ChatFeedView> {
           Padding(
             padding: const EdgeInsets.only(top: 1),
             child: (isDoriSession || (isSummon && !isAgentResult))
-                ? DoriAvatarBadge(controller: c, size: 30, showStatusDot: true)
-                : TeammateAvatarBadge(teammate: teammate!, size: 30),
+                ? DoriAvatarBadge(controller: c, size: _kFeedAvatarSize, showStatusDot: true)
+                : TeammateAvatarBadge(teammate: teammate!, size: _kFeedAvatarSize),
           ),
           const SizedBox(width: 10),
           Expanded(

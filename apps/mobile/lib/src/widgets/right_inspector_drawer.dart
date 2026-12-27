@@ -7,6 +7,7 @@ import 'artifact_preview_sheet.dart';
 import 'dag_inspector_tab.dart';
 import 'dori_slack_hub.dart';
 import 'git_diff_config_tabs.dart';
+import 'html_artifact_viewer.dart';
 
 /// Parses `mtime` (epoch seconds or ms) or ISO `updatedAt` into epoch milliseconds for sorting.
 int artifactTimestampMs(Map<String, dynamic> a) {
@@ -246,6 +247,7 @@ class _RightInspectorDrawerState extends State<RightInspectorDrawer> {
   Widget _artifactRow(BuildContext context, HerdrPalette p, Map<String, dynamic> a, int idx, void Function(String) copyAddr) {
     final name = '${a['name'] ?? ''}', path = '${a['path'] ?? ''}', kind = '${a['kind'] ?? 'file'}';
     final isImg = kind == 'image' || RegExp(r'\.(png|jpe?g|gif|webp|bmp|svg)$', caseSensitive: false).hasMatch(path);
+    final isHtml = !isImg && (isHtmlArtifactMap(a) || isHtmlArtifactPath(path));
     final ts = formatArtifactTimestamp(artifactTimestampMs(a));
     final machine = (a['machine'] as String?)?.trim().isNotEmpty == true
         ? (a['machine'] as String).trim()
@@ -260,10 +262,30 @@ class _RightInspectorDrawerState extends State<RightInspectorDrawer> {
       child: ListTile(
         key: ValueKey('inspector-art-$idx-$path'),
         dense: true,
-        leading: Icon(isImg ? Icons.image_outlined : Icons.description_outlined, color: p.muted, size: 17),
+        leading: Icon(
+          isImg ? Icons.image_outlined : (isHtml ? Icons.language_rounded : Icons.description_outlined),
+          color: p.muted,
+          size: 17,
+        ),
         title: Row(
           children: [
             Expanded(child: Text(name, maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(color: p.fg, fontSize: 12.5, fontWeight: FontWeight.w600))),
+            if (isHtml) ...[
+              const SizedBox(width: 6),
+              Container(
+                key: ValueKey('inspector-art-html-$idx'),
+                padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 1.5),
+                decoration: BoxDecoration(
+                  color: p.tonalWash,
+                  borderRadius: BorderRadius.circular(4),
+                  border: Border.all(color: p.hairline),
+                ),
+                child: Text(
+                  'HTML',
+                  style: TextStyle(color: p.fg, fontSize: 9.5, fontFamily: 'monospace', fontWeight: FontWeight.w700),
+                ),
+              ),
+            ],
             if (ts.isNotEmpty) ...[
               const SizedBox(width: 6),
               Text(ts, key: ValueKey('inspector-art-ts-$idx'), style: TextStyle(color: p.dim, fontSize: 10.5, fontFamily: 'monospace')),

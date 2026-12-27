@@ -10,7 +10,7 @@ import 'package:flutter/services.dart' show MissingPluginException, PlatformExce
 
 import 'secure_store.dart';
 
-const String kGonowE2eeV2Suite = 'gonow-e2ee-v2';
+const String kGildE2eeV2Suite = 'gild-e2ee-v2';
 const int kE2eeKeyBytes = 32;
 const int kE2eeNonceBytes = 12;
 const int kE2eeTagBytes = 16;
@@ -125,7 +125,7 @@ final BigInt _u64Mask = (BigInt.one << kE2eeReplayWindowSize) - BigInt.one;
 final Uint8List _confirmHostLabel = Uint8List.fromList(utf8.encode('confirm-host'));
 final Uint8List _confirmClientLabel = Uint8List.fromList(utf8.encode('confirm-client'));
 
-/// Typed protocol and cryptographic error for `gonow-e2ee-v2`.
+/// Typed protocol and cryptographic error for `gild-e2ee-v2`.
 class E2eeV2Exception implements Exception {
   const E2eeV2Exception(this.code, this.message, {this.statusCode});
 
@@ -376,7 +376,7 @@ class E2eeIdentityKeypair {
         throw const E2eeV2Exception('storage_error', 'Malformed persisted E2EE identity');
       }
       final suite = '${decoded['suite'] ?? ''}';
-      if (suite != kGonowE2eeV2Suite) {
+      if (suite != kGildE2eeV2Suite) {
         throw E2eeV2Exception('invalid_frame', 'Unsupported identity suite: $suite');
       }
       final priv = _decodeFixedB64Url('${decoded['priv'] ?? ''}', kE2eeKeyBytes, 'priv');
@@ -402,7 +402,7 @@ class E2eeIdentityKeypair {
     String storageKey = kE2eeIdentityStoreKey,
   }) async {
     final payload = jsonEncode(<String, String>{
-      'suite': kGonowE2eeV2Suite,
+      'suite': kGildE2eeV2Suite,
       'priv': b64UrlEncodeNoPad(_requirePriv()),
       'pub': publicB64Url,
     });
@@ -686,7 +686,7 @@ Uint8List buildHkdfInfo({
   required String deviceId,
   required List<int> sessionId,
 }) {
-  final prefix = utf8.encode('$kGonowE2eeV2Suite|${dir.wireName}|$hostCoreId|$deviceId|');
+  final prefix = utf8.encode('$kGildE2eeV2Suite|${dir.wireName}|$hostCoreId|$deviceId|');
   final builder = BytesBuilder(copy: false)
     ..add(prefix)
     ..add(sessionId);
@@ -768,7 +768,7 @@ Future<E2eeSessionKeys> _finalizeSessionKeys(
   }
 }
 
-/// Derives `gonow-e2ee-v2` session keys on the client side using 3-DH + HKDF-SHA256.
+/// Derives `gild-e2ee-v2` session keys on the client side using 3-DH + HKDF-SHA256.
 Future<E2eeSessionKeys> deriveSessionKeysClient({
   required E2eeIdentityKeypair clientIdentity,
   required E2eeIdentityKeypair clientEphemeral,
@@ -790,7 +790,7 @@ Future<E2eeSessionKeys> deriveSessionKeysClient({
   }
 }
 
-/// Derives `gonow-e2ee-v2` session keys on the host side (used by parity tests).
+/// Derives `gild-e2ee-v2` session keys on the host side (used by parity tests).
 Future<E2eeSessionKeys> deriveSessionKeysHost({
   required E2eeIdentityKeypair hostIdentity,
   required E2eeIdentityKeypair hostEphemeral,
@@ -852,7 +852,7 @@ Uint8List buildBaseAad({
     throw const E2eeV2Exception('invalid_seq', 'Sequence number must be >= 1');
   }
   final builder = BytesBuilder(copy: false);
-  _pushLp(builder, utf8.encode(kGonowE2eeV2Suite));
+  _pushLp(builder, utf8.encode(kGildE2eeV2Suite));
   builder.add(sessionId);
   _pushLp(builder, utf8.encode(hostCoreId));
   _pushLp(builder, utf8.encode(deviceId));
@@ -931,7 +931,7 @@ class ReplayWindow {
   }
 }
 
-/// JSON wire envelope for `gonow-e2ee-v2`.
+/// JSON wire envelope for `gild-e2ee-v2`.
 class E2eeEnvelope {
   const E2eeEnvelope({
     required this.v,
@@ -975,10 +975,10 @@ class E2eeEnvelope {
 
   static E2eeEnvelope fromJson(Map<String, dynamic> json) {
     if (json['e2ee'] == 'v1' || json['v'] == 'v1') {
-      throw const E2eeV2Exception('upgrade_required', 'gonow-e2ee-v2 required', statusCode: 426);
+      throw const E2eeV2Exception('upgrade_required', 'gild-e2ee-v2 required', statusCode: 426);
     }
     final v = json['v'];
-    if (v != kGonowE2eeV2Suite) {
+    if (v != kGildE2eeV2Suite) {
       throw E2eeV2Exception('invalid_frame', 'Unsupported E2EE suite: $v');
     }
     final seqRaw = json['seq'];
@@ -1013,7 +1013,7 @@ class E2eeEnvelope {
       isFinal = fin;
     }
     return E2eeEnvelope(
-      v: kGonowE2eeV2Suite,
+      v: kGildE2eeV2Suite,
       sid: sid,
       dir: E2eeDirection.fromWire(dirRaw),
       seq: seqRaw,
@@ -1030,7 +1030,7 @@ class E2eeEnvelope {
 
 /// Encodes a `pty_data` or `pty_ctrl` [E2eeEnvelope] into a compact `0x02` binary frame.
 Uint8List encodeCompactPtyFrame(E2eeEnvelope envelope) {
-  if (envelope.v != kGonowE2eeV2Suite) {
+  if (envelope.v != kGildE2eeV2Suite) {
     throw E2eeV2Exception('invalid_frame', 'Unsupported suite: ${envelope.v}');
   }
   if (envelope.seq <= 0) {
@@ -1117,7 +1117,7 @@ E2eeEnvelope decodeCompactPtyFrame(List<int> input) {
     throw const E2eeV2Exception('invalid_frame', 'Compact PTY frame length mismatch');
   }
   return E2eeEnvelope(
-    v: kGonowE2eeV2Suite,
+    v: kGildE2eeV2Suite,
     sid: b64UrlEncodeNoPad(sid),
     dir: dir,
     seq: seq,
@@ -1187,7 +1187,7 @@ class E2eeSessionCipher {
   }
 
   void _validateHeader(E2eeDirection expectedDir, E2eeEnvelope envelope) {
-    if (envelope.v != kGonowE2eeV2Suite) {
+    if (envelope.v != kGildE2eeV2Suite) {
       throw E2eeV2Exception('invalid_frame', 'Unsupported suite: ${envelope.v}');
     }
     final sidBytes = _decodeFixedB64Url(envelope.sid, kE2eeSessionIdBytes, 'sid');
@@ -1234,7 +1234,7 @@ class E2eeSessionCipher {
       aad: aad,
     );
     return E2eeEnvelope(
-      v: kGonowE2eeV2Suite,
+      v: kGildE2eeV2Suite,
       sid: sessionIdB64Url,
       dir: dir,
       seq: effSeq,
@@ -1344,7 +1344,7 @@ class E2eeSessionCipher {
       );
       envelopes.add(
         E2eeEnvelope(
-          v: kGonowE2eeV2Suite,
+          v: kGildE2eeV2Suite,
           sid: sessionIdB64Url,
           dir: dir,
           seq: seq,
@@ -1446,7 +1446,7 @@ class E2eePendingHandshake {
     final nonce = generateRandomBytes(kE2eeClientNonceBytes);
     final hello = <String, dynamic>{
       'type': 'e2ee_hello',
-      'v': kGonowE2eeV2Suite,
+      'v': kGildE2eeV2Suite,
       'hostCoreId': hostCoreId,
       'deviceId': deviceId,
       'clientIdPub': clientIdentity.publicB64Url,
@@ -1471,10 +1471,10 @@ class E2eePendingHandshake {
   }) async {
     try {
       if (ack['v'] == 'v1' || ack['e2ee'] == 'v1') {
-        throw const E2eeV2Exception('upgrade_required', 'gonow-e2ee-v2 required', statusCode: 426);
+        throw const E2eeV2Exception('upgrade_required', 'gild-e2ee-v2 required', statusCode: 426);
       }
-      if (ack['type'] != 'e2ee_hello_ack' || ack['v'] != kGonowE2eeV2Suite) {
-        throw const E2eeV2Exception('invalid_frame', 'Expected gonow-e2ee-v2 e2ee_hello_ack');
+      if (ack['type'] != 'e2ee_hello_ack' || ack['v'] != kGildE2eeV2Suite) {
+        throw const E2eeV2Exception('invalid_frame', 'Expected gild-e2ee-v2 e2ee_hello_ack');
       }
       if (ack['hostCoreId'] != hostCoreId || ack['deviceId'] != deviceId) {
         throw const E2eeV2Exception('auth_failed', 'Handshake identity mismatch');

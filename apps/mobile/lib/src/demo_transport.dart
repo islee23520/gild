@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:convert';
 import 'api_client.dart';
 import 'main_agent_icon.dart';
 import 'models.dart';
@@ -31,6 +32,7 @@ class DemoHerdrTransport implements HerdrTransport {
   String _selectedModel = 'Gemini Carbon (High)';
   String _mainAgentIcon = kDefaultMainAgentIcon;
   bool _failedCleared = false;
+  int _userAvatarVersion = 0;
 
   @override
   Future<Map<String, dynamic>> getJson(GatewayProfile profile, String pathWithQuery) async {
@@ -38,6 +40,8 @@ class DemoHerdrTransport implements HerdrTransport {
     switch (uri.path) {
       case '/api/health':
         return {'ok': true, 'version': '0.0.2', 'demo': true};
+      case '/api/user-avatar/meta':
+        return {'ok': true, 'hasCustom': _userAvatarVersion > 0, 'version': _userAvatarVersion};
       case '/api/state':
         return {
           'version': '0.0.2',
@@ -247,9 +251,47 @@ class DemoHerdrTransport implements HerdrTransport {
     } else if (path == '/api/dags/invalidate') {
       _failedCleared = true;
       return {'ok': true, 'removed': const ['optional-bench']};
+    } else if (path == '/api/user-avatar') {
+      if (body['action'] == 'reset') {
+        _userAvatarVersion = 0;
+        return {'ok': true, 'version': 0};
+      }
+      _userAvatarVersion = DateTime.now().millisecondsSinceEpoch;
+      return {'ok': true, 'version': _userAvatarVersion, 'mime': body['mime'] ?? 'image/png'};
     }
     return {'ok': true};
   }
+
+  @override
+  Future<Map<String, dynamic>> deleteJson(GatewayProfile profile, String path) async {
+    if (path == '/api/user-avatar') {
+      _userAvatarVersion = 0;
+      return {'ok': true, 'version': 0};
+    }
+    return {'ok': true};
+  }
+
+  @override
+  Future<Map<String, dynamic>> fetchUserAvatarMeta(GatewayProfile profile) =>
+      getJson(profile, '/api/user-avatar/meta');
+
+  @override
+  Future<Map<String, dynamic>> uploadCustomUserAvatar(
+    GatewayProfile profile,
+    List<int> bytes, {
+    String? mimeType,
+  }) =>
+      postJson(profile, '/api/user-avatar', {
+        'dataBase64': base64Encode(bytes),
+        if (mimeType != null && mimeType.isNotEmpty) 'mime': mimeType,
+      });
+
+  @override
+  Future<Map<String, dynamic>> deleteCustomUserAvatar(GatewayProfile profile) =>
+      deleteJson(profile, '/api/user-avatar');
+
+  @override
+  String userAvatarUrl(GatewayProfile profile, int version) => '';
 
   @override
   Stream<Map<String, dynamic>> subscribeEvents(GatewayProfile profile, {String deviceId = ''}) => const Stream.empty();
