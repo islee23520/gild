@@ -30,9 +30,11 @@ import { createSaasStore, isSqliteAvailable } from '../server/saas-store.mjs';
 import { createWsFrameParser, encodeWsFrame } from '../server/ws-codec.mjs';
 
 const VECTORS_CANDIDATES = [
+  process.env.GONOW_E2EE_VECTORS_PATH,
   path.resolve(import.meta.dirname, '../../../core/spec/e2ee-v2-vectors.json'),
   path.resolve(import.meta.dirname, '../../core/spec/e2ee-v2-vectors.json'),
-];
+  path.resolve(import.meta.dirname, '../spec/e2ee-v2-vectors.json'),
+].filter(Boolean);
 const VECTORS_PATH = VECTORS_CANDIDATES.find((p) => existsSync(p)) || VECTORS_CANDIDATES[0];
 
 const openWs = ({ port, pathWithQuery, headers = {} }) => new Promise((resolve, reject) => {
