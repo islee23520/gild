@@ -478,7 +478,7 @@ export const createRelayHub = ({ hostTrustStore = null, saasGuard = null } = {})
     if (strictE2ee) {
       if (!e2ee) throw relayError('e2ee_required', 403, 'E2EE v2 envelope required');
       const cls = classifyRelayEnvelope(e2ee);
-      if (cls === 'v1') throw relayError('upgrade_required', 426, 'gonow-e2ee-v2 required');
+      if (cls === 'v1') throw relayError('upgrade_required', 426, 'gild-e2ee-v2 required');
       if (cls !== 'v2') throw relayError('e2ee_required', 403, 'E2EE v2 envelope required');
     }
     const payloadSize = e2ee ? Buffer.byteLength(JSON.stringify(e2ee), 'utf8') : Buffer.byteLength(String(bodyText || ''), 'utf8');
@@ -503,7 +503,7 @@ export const createRelayHub = ({ hostTrustStore = null, saasGuard = null } = {})
   const forwardE2eeMedia = async ({ login, hostId = '', e2ee = null }) => {
     if (!e2ee || typeof e2ee !== 'object') throw relayError('e2ee_required', 403, 'E2EE v2 envelope required');
     const cls = classifyRelayEnvelope(e2ee);
-    if (cls === 'v1') throw relayError('upgrade_required', 426, 'gonow-e2ee-v2 required');
+    if (cls === 'v1') throw relayError('upgrade_required', 426, 'gild-e2ee-v2 required');
     if (cls !== 'v2') throw relayError('e2ee_required', 403, 'E2EE v2 envelope required');
     if (e2ee.kind !== 'media_chunk') throw relayError('invalid_kind', 403, 'media_chunk envelope required');
     const payloadSize = Buffer.byteLength(JSON.stringify(e2ee), 'utf8');
@@ -527,8 +527,8 @@ export const createRelayHub = ({ hostTrustStore = null, saasGuard = null } = {})
 
   const forwardHandshake = async ({ login, hostId = '', message }) => {
     if (!message || typeof message !== 'object') throw relayError('e2ee_required', 403, 'Handshake message required');
-    if (message.v === 'v1' || message.e2ee === 'v1') throw relayError('upgrade_required', 426, 'gonow-e2ee-v2 required');
-    if (!isE2eeV2Handshake(message)) throw relayError('e2ee_required', 403, 'Valid gonow-e2ee-v2 handshake required');
+    if (message.v === 'v1' || message.e2ee === 'v1') throw relayError('upgrade_required', 426, 'gild-e2ee-v2 required');
+    if (!isE2eeV2Handshake(message)) throw relayError('e2ee_required', 403, 'Valid gild-e2ee-v2 handshake required');
     if (saasGuard?.checkRpcSize) {
       const sz = saasGuard.checkRpcSize(Buffer.byteLength(JSON.stringify(message), 'utf8'));
       if (!sz.ok) throw relayError(sz.code, 413, sz.error);
@@ -702,7 +702,7 @@ export const createRelayHub = ({ hostTrustStore = null, saasGuard = null } = {})
           host.sendJson({ type: 'pty_e2ee_frame', sid, binB64: payload.toString('base64') });
           return;
         }
-        if (strictE2ee) { rejectPolicy('e2ee_required', 'gonow-e2ee-v2 binary frame required'); return; }
+        if (strictE2ee) { rejectPolicy('e2ee_required', 'gild-e2ee-v2 binary frame required'); return; }
         host.sendJson({ type: 'pty_input', sid, b64: payload.toString('base64') });
         return;
       }
@@ -717,12 +717,12 @@ export const createRelayHub = ({ hostTrustStore = null, saasGuard = null } = {})
             return;
           }
           if (cls === 'v1' && strictE2ee) {
-            rejectPolicy('upgrade_required', 'gonow-e2ee-v2 required');
+            rejectPolicy('upgrade_required', 'gild-e2ee-v2 required');
             return;
           }
         }
         if (strictE2ee) {
-          rejectPolicy('e2ee_required', 'gonow-e2ee-v2 envelope required');
+          rejectPolicy('e2ee_required', 'gild-e2ee-v2 envelope required');
           return;
         }
         if (msg && msg.type === 'input') host.sendJson({ type: 'pty_input', sid, data: String(msg.data || '') });

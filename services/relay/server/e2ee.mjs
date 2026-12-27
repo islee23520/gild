@@ -1,7 +1,7 @@
 import crypto from 'node:crypto';
 
 export const E2EE_VERSION = 'v1';
-const HKDF_INFO = Buffer.from('gonow-e2ee-v1', 'utf8');
+const HKDF_INFO = Buffer.from('gild-e2ee-v1', 'utf8');
 
 // ASN.1 DER prefixes for raw 32-byte X25519 keys (RFC 8410).
 const SPKI_PREFIX = Buffer.from('302a300506032b656e032100', 'hex');
@@ -52,7 +52,7 @@ export const deriveSharedKey = ({ myPriv, peerPub, hostId = '' }) => {
     privateKey: importX25519Private(myPriv),
     publicKey: importX25519Public(peerPub),
   });
-  const salt = Buffer.from(String(hostId || 'gonow-host'), 'utf8');
+  const salt = Buffer.from(String(hostId || 'gild-host'), 'utf8');
   return Buffer.from(crypto.hkdfSync('sha256', shared, salt, HKDF_INFO, 32));
 };
 
@@ -98,9 +98,9 @@ export const isE2eeEnvelope = (val) =>
     typeof val.ct === 'string',
   );
 
-// --- gonow-e2ee-v2 (matches core/spec/wire-v2.md & core/spec/e2ee-v2-vectors.json) ---
+// --- gild-e2ee-v2 (matches core/spec/wire-v2.md & core/spec/e2ee-v2-vectors.json) ---
 
-export const E2EE_V2_VERSION = 'gonow-e2ee-v2';
+export const E2EE_V2_VERSION = 'gild-e2ee-v2';
 export const E2EE_V2_DIR_C2H = 0x01;
 export const E2EE_V2_DIR_H2C = 0x02;
 export const E2EE_V2_BINARY_VERSION = 0x02;
@@ -408,7 +408,7 @@ export const decryptV2Envelope = ({
   if (typeof isRevoked === 'function' && isRevoked()) {
     throw e2eeV2Error('revoked', 'Peer device or host is revoked');
   }
-  if (!isE2eeV2Envelope(envelope)) throw e2eeV2Error('invalid_envelope', 'Invalid gonow-e2ee-v2 envelope');
+  if (!isE2eeV2Envelope(envelope)) throw e2eeV2Error('invalid_envelope', 'Invalid gild-e2ee-v2 envelope');
   const sidRaw = toRawBytes(envelope.sid, 32, 'invalid_session_id');
   if (sessionId !== null) {
     const wantSid = toRawBytes(sessionId, 32, 'invalid_session_id');
@@ -480,7 +480,7 @@ export const isE2eeV2BinaryFrame = (buf) => {
 };
 
 export const decodeV2BinaryFrame = (buf) => {
-  if (!isE2eeV2BinaryFrame(buf)) throw e2eeV2Error('invalid_binary_frame', 'Malformed gonow-e2ee-v2 binary frame');
+  if (!isE2eeV2BinaryFrame(buf)) throw e2eeV2Error('invalid_binary_frame', 'Malformed gild-e2ee-v2 binary frame');
   const dir = byteToDir(buf[1]);
   const kind = buf[2] === E2EE_V2_BINARY_KIND_PTY_DATA ? 'pty_data' : 'pty_ctrl';
   const seq = buf.readBigUInt64BE(3);

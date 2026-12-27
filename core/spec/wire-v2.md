@@ -1,7 +1,7 @@
-# GoNow Wire & `gonow-e2ee-v2` Contract Specification (`wire-v2`)
+# Gild Wire & `gild-e2ee-v2` Contract Specification (`wire-v2`)
 
 Status: Frozen v2 Contract
-Applies to: `gonowd` (Rust), `gonow-relay` (Node.js), mobile/tablet clients (Dart/Flutter), and thin desktop clients (QuickJS/GPUI).
+Applies to: `gildd` (Rust), `gild-relay` (Node.js), mobile/tablet clients (Dart/Flutter), and thin desktop clients (QuickJS/GPUI).
 
 ## 1. Versioning & SSOT
 
@@ -13,13 +13,13 @@ Applies to: `gonowd` (Rust), `gonow-relay` (Node.js), mobile/tablet clients (Dar
     - `HERDR_DESKTOP_VERSION` (default: `<VERSION>`)
     - `HERDR_IOS_TESTFLIGHT_URL` (default: `""`; never hardcoded in public source)
 - **Protocol identifiers**:
-  - E2EE suite: `"gonow-e2ee-v2"`
+  - E2EE suite: `"gild-e2ee-v2"`
   - Theme schema: `ThemeTokens` v1 (`theme-tokens-v1.schema.json`, `schemaVersion: 1`)
   - Legacy `/api/state` compatibility field `version` remains `"0.2.6"` until v1 clients retire; `/api/health` exposes the SSOT `version`.
 
 ## 2. Upstream Terminal Kernel Contract (`hc connect`)
 
-`gonowd` integrates with `herdr-core` (`hc`) exclusively through its official cross-OS stdio OpenRPC 1.3.2 transport (`hc connect`), honoring `HERDR_HC_BIN` override:
+`gildd` integrates with `herdr-core` (`hc`) exclusively through its official cross-OS stdio OpenRPC 1.3.2 transport (`hc connect`), honoring `HERDR_HC_BIN` override:
 
 1. Immediately after spawning `hc connect`, the host MUST send `hello` with `{ "framed": true }` before invoking `terminal.attach` (otherwise `hc` rejects with `-32000 needs_framed`).
 2. Host identity uses stable `core.id` from `hello` / `server.status` (`hc server status --json`). Mutable tuples (`hostname|platform|arch|hostId`) MUST NOT be used as canonical identity.
@@ -29,11 +29,11 @@ Applies to: `gonowd` (Rust), `gonow-relay` (Node.js), mobile/tablet clients (Dar
 
 ## 3. Drop-In HTTP API Contract
 
-All control-plane routes remain reachable in plaintext over TLS only. All tenant data routes require `gonow-e2ee-v2` envelopes when `HERDR_REQUIRE_E2EE=1`.
+All control-plane routes remain reachable in plaintext over TLS only. All tenant data routes require `gild-e2ee-v2` envelopes when `HERDR_REQUIRE_E2EE=1`.
 
 ### 3.1 Fail-Closed `HERDR_REQUIRE_E2EE=1` Allowlist
 
-When `HERDR_REQUIRE_E2EE=1`, the relay MUST reject every relayed tenant route outside this allowlist unless wrapped in a valid `gonow-e2ee-v2` envelope (`/api/e2ee/rpc` or encrypted WS/SSE):
+When `HERDR_REQUIRE_E2EE=1`, the relay MUST reject every relayed tenant route outside this allowlist unless wrapped in a valid `gild-e2ee-v2` envelope (`/api/e2ee/rpc` or encrypted WS/SSE):
 
 - `/api/health`
 - `/api/auth/*`
@@ -47,7 +47,7 @@ Non-`/api/` public landing/installer routes (`/`, `/style.css`, `/app.js`, `/ass
 
 Rejected plaintext tenant requests MUST return:
 - HTTP `403` with `{ "ok": false, "code": "e2ee_required", "error": "E2EE v2 envelope required" }` when unencrypted.
-- HTTP `426` with `{ "ok": false, "code": "upgrade_required", "error": "gonow-e2ee-v2 required" }` when a legacy `v1` envelope is supplied.
+- HTTP `426` with `{ "ok": false, "code": "upgrade_required", "error": "gild-e2ee-v2 required" }` when a legacy `v1` envelope is supplied.
 - Zero plaintext fallback is permitted.
 
 ### 3.2 Control-Plane Routes
@@ -70,12 +70,12 @@ Rejected plaintext tenant requests MUST return:
 | `GET` | `/api/hosts/trusted` | List paired hosts (`requireHcHost` / `requireDoriHost` compat). |
 | `POST` | `/api/hosts/approve` | Approve a pending paired host. |
 | `POST` | `/api/e2ee/handshake` | Relay `e2ee_hello` / `e2ee_hello_ack` negotiation messages opaquely. |
-| `POST` | `/api/e2ee/rpc` | Relay opaque `gonow-e2ee-v2` encrypted RPC request/response envelopes (`{ hostId, e2ee }`). |
+| `POST` | `/api/e2ee/rpc` | Relay opaque `gild-e2ee-v2` encrypted RPC request/response envelopes (`{ hostId, e2ee }`). |
 | `GET` | `/api/e2ee/events` | Optional explicit encrypted SSE endpoint alias (same semantics as `/api/events`). |
 
 ### 3.3 Tenant Data-Plane Routes (Drop-In `routes.mjs` Parity)
 
-Inside an encrypted `rpc_req` inner JSON payload (`{ method, path, body }`), `gonowd` exposes the exact `routes.mjs` API:
+Inside an encrypted `rpc_req` inner JSON payload (`{ method, path, body }`), `gildd` exposes the exact `routes.mjs` API:
 
 - State & transcripts: `GET /api/state`, `GET /api/chat`, `GET /api/machines/status`
 - Git & diff: `GET /api/git`, `GET /api/git/commit`, `GET /api/diff`
@@ -137,19 +137,19 @@ Terminal streaming is isolated from HTTP RPC to prevent head-of-line blocking:
   - `exit`: `{ "type": "exit", "code": 0 }`
   - `close`: `{ "type": "close" }`
 - **Encrypted binary transport**:
-  - Relay `/api/pty/ws` accepts ONLY `gonow-e2ee-v2` JSON envelopes or compact `0x02` binary frames (Section 7.6) when `HERDR_REQUIRE_E2EE=1`. Plaintext base64 PTY messages are forbidden.
+  - Relay `/api/pty/ws` accepts ONLY `gild-e2ee-v2` JSON envelopes or compact `0x02` binary frames (Section 7.6) when `HERDR_REQUIRE_E2EE=1`. Plaintext base64 PTY messages are forbidden.
 
 ## 6. Per-Route `TransportAdapter` & Host Deduplication
 
-`gonowd` selects routing per request/route without global split-brain:
+`gildd` selects routing per request/route without global split-brain:
 
 - **`DorifaceCompatTransport`**: checks live runtime readiness of an optional local `doriface-host` backend (not merely binary presence on `PATH`). When healthy, owner `hc --on <machine>` traffic passes through untouched.
-- **`GonowRelayTransport`**: serves zero-Doriterm external/SaaS and mobile/tablet clients via outbound WSS tunnel (`/api/host/ws`) to `gonow-relay`.
+- **`GildRelayTransport`**: serves non-Doriterm external/SaaS and mobile/tablet clients via outbound WSS tunnel (`/api/host/ws`) to `gild-relay`.
 - **Deduplication key**: machines appearing on both transports are merged strictly by `hc core.id` (`hc server status --json`), preserving the fastest healthy route and surfacing `transport: "doriface" | "relay" | "local"`.
 - **Host error code**: missing/unverified `hc` returns `code: "hc_required"` with optional transition field `compatCode: "dori_host_required"`.
 - **Zero-knowledge relay logs**: `audit_events` and relay error logs MUST omit plaintext paths, terminal titles, prompts, command arguments, and decrypted payloads.
 
-## 7. `gonow-e2ee-v2` Cryptographic Specification
+## 7. `gild-e2ee-v2` Cryptographic Specification
 
 Canonical test vectors live in `core/spec/e2ee-v2-vectors.json`. All raw X25519 keys are 32 bytes; JSON fields use unpadded `base64url`.
 
@@ -166,7 +166,7 @@ Canonical test vectors live in `core/spec/e2ee-v2-vectors.json`. All raw X25519 
    ```json
    {
      "type": "e2ee_hello",
-     "v": "gonow-e2ee-v2",
+     "v": "gild-e2ee-v2",
      "hostCoreId": "<core.id>",
      "deviceId": "<deviceId>",
      "clientIdPub": "<b64url 32B>",
@@ -178,7 +178,7 @@ Canonical test vectors live in `core/spec/e2ee-v2-vectors.json`. All raw X25519 
    ```json
    {
      "type": "e2ee_hello_ack",
-     "v": "gonow-e2ee-v2",
+     "v": "gild-e2ee-v2",
      "hostCoreId": "<core.id>",
      "deviceId": "<deviceId>",
      "hostIdPub": "<b64url 32B>",
@@ -210,8 +210,8 @@ transcript = lp(utf8(hostCoreId))
           || hostEphPubRaw  (32B)
 
 salt     = SHA-256(sessionIdRaw || transcript)
-info_c2h = utf8("gonow-e2ee-v2|c2h|" + hostCoreId + "|" + deviceId + "|") || sessionIdRaw
-info_h2c = utf8("gonow-e2ee-v2|h2c|" + hostCoreId + "|" + deviceId + "|") || sessionIdRaw
+info_c2h = utf8("gild-e2ee-v2|c2h|" + hostCoreId + "|" + deviceId + "|") || sessionIdRaw
+info_h2c = utf8("gild-e2ee-v2|h2c|" + hostCoreId + "|" + deviceId + "|") || sessionIdRaw
 
 c2hKey = HKDF-SHA256(ikm, salt, info_c2h, 32)
 h2cKey = HKDF-SHA256(ikm, salt, info_h2c, 32)
@@ -236,7 +236,7 @@ nonce = dirByte (1B) || 0x00 0x00 0x00 (3B) || u64_be(seq) (8B)
 Cipher: `AES-256-GCM` with 16-byte authentication tag.
 
 ```
-baseAad = lp(utf8("gonow-e2ee-v2"))
+baseAad = lp(utf8("gild-e2ee-v2"))
        || sessionIdRaw (32B)
        || lp(utf8(hostCoreId))
        || lp(utf8(deviceId))
@@ -274,7 +274,7 @@ mediaAad = baseAad || u32_be(chunkIndex) || u32_be(totalChunks) || u8(isFinal ? 
 JSON envelope (HTTP `/api/e2ee/rpc`, SSE `data:`, WS text):
 ```json
 {
-  "v": "gonow-e2ee-v2",
+  "v": "gild-e2ee-v2",
   "sid": "<base64url 32B>",
   "dir": "c2h",
   "seq": 1,

@@ -59,7 +59,7 @@ tar -xzf "$TMP_TGZ" -C "$INSTALL_DIR"
 cat > "${BIN_DIR}/gild-host" <<EOF
 #!/usr/bin/env bash
 export GILD_RELAY_URL="\${GILD_RELAY_URL:-${RELAY_URL}}"
-exec node "${INSTALL_DIR}/host/gonow-host.mjs" "\$@"
+exec node "${INSTALL_DIR}/host/gild-host.mjs" "\$@"
 EOF
 chmod +x "${BIN_DIR}/gild-host"
 
@@ -96,7 +96,7 @@ if [ "$INSTALL_SERVICE" -eq 1 ]; then
   <key>Label</key><string>dev.gild.host</string>
   <key>ProgramArguments</key><array>
     <string>$(command -v node)</string>
-    <string>${INSTALL_DIR}/host/gonow-host.mjs</string>
+    <string>${INSTALL_DIR}/host/gild-host.mjs</string>
     <string>start</string>
     <string>--relay</string>
     <string>${RELAY_URL}</string>
@@ -119,7 +119,7 @@ Description=Gild E2EE Host Relay Connector
 After=network-online.target
 
 [Service]
-ExecStart=$(command -v node) ${INSTALL_DIR}/host/gonow-host.mjs start --relay ${RELAY_URL}
+ExecStart=$(command -v node) ${INSTALL_DIR}/host/gild-host.mjs start --relay ${RELAY_URL}
 Restart=always
 RestartSec=3
 

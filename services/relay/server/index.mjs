@@ -18,7 +18,31 @@ const PORT = Number(process.env.PORT || 4178);
 const TOKEN = process.env.HERDR_MOBILE_TOKEN || process.env.HERDR_WEB_TOKEN || '';
 const DATA_DIR = process.env.HERDR_MOBILE_DATA || path.join(ROOT, 'data');
 
+const PRIMARY_RELAY_PREFIX = '/gild-relay';
+const LEGACY_RELAY_PREFIX = '/gonow-relay'; // legacy route alias
+
+const rewriteLegacyRelayAlias = (req, basePath) => {
+  const rawUrl = String(req?.url || '/');
+  if (
+    rawUrl === LEGACY_RELAY_PREFIX ||
+    rawUrl.startsWith(`${LEGACY_RELAY_PREFIX}/`) ||
+    rawUrl.startsWith(`${LEGACY_RELAY_PREFIX}?`)
+  ) {
+    const suffix = rawUrl.slice(LEGACY_RELAY_PREFIX.length);
+    req.url = `${basePath || ''}${suffix}` || '/';
+  } else if (
+    !basePath &&
+    (rawUrl === PRIMARY_RELAY_PREFIX ||
+      rawUrl.startsWith(`${PRIMARY_RELAY_PREFIX}/`) ||
+      rawUrl.startsWith(`${PRIMARY_RELAY_PREFIX}?`))
+  ) {
+    req.url = rawUrl.slice(PRIMARY_RELAY_PREFIX.length) || '/';
+  }
+};
+
 export const startServer = ({ host = HOST, port = PORT, bridge = createHcBridge(), dataDir = DATA_DIR, authToken = TOKEN, githubAuth = null, relayHub = null, saasGuard = null, saasStore = null, basePath = process.env.HERDR_BASE_PATH || '' } = {}) => {
+  const normBase = String(basePath || '').trim().replace(/\/+$/, '');
+  const effBase = normBase ? (normBase.startsWith('/') ? normBase : `/${normBase}`) : '';
   const guard = saasGuard || createSaasGuard();
   const store = saasStore !== undefined && saasStore !== null ? saasStore : createSaasStore(dataDir);
   const ghAuth = githubAuth || createGithubAuth({ dataDir, saasStore: store, saasRelayOnly: guard.saasRelayOnly });
@@ -26,9 +50,13 @@ export const startServer = ({ host = HOST, port = PORT, bridge = createHcBridge(
   const deviceControl = createDeviceControlHub();
   const hostTrustStore = createHostTrustStore(dataDir, { saasStore: store });
   const hub = relayHub || createRelayHub({ hostTrustStore, saasGuard: guard });
-  const router = createRouter({ bridge, dataDir, authToken, githubAuth: ghAuth, relayHub: hub, deviceControl, ticketStore, hostTrustStore, saasGuard: guard, saasStore: store, basePath });
-  const server = http.createServer(router);
-  attachPtyUpgrade(server, { dataDir, authToken, githubAuth: ghAuth, relayHub: hub, ticketStore, saasGuard: guard, basePath });
+  const router = createRouter({ bridge, dataDir, authToken, githubAuth: ghAuth, relayHub: hub, deviceControl, ticketStore, hostTrustStore, saasGuard: guard, saasStore: store, basePath: effBase });
+  const server = http.createServer((req, res) => {
+    rewriteLegacyRelayAlias(req, effBase);
+    return router(req, res);
+  });
+  attachPtyUpgrade(server, { dataDir, authToken, githubAuth: ghAuth, relayHub: hub, ticketStore, saasGuard: guard, basePath: effBase });
+  server.prependListener('upgrade', (req) => rewriteLegacyRelayAlias(req, effBase));
   server.on('close', () => { if (!saasStore && store) store.close(); });
   return new Promise((resolve) => {
     server.listen(port, host, () => resolve(server));
@@ -38,7 +66,7 @@ export const startServer = ({ host = HOST, port = PORT, bridge = createHcBridge(
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
   startServer().then((server) => {
     const addr = server.address();
-    console.log(`gonow relay gateway v${APP_VERSION} listening on http://${addr.address}:${addr.port}`);
+    console.log(`gild relay gateway v${APP_VERSION} listening on http://${addr.address}:${addr.port}`);
     console.log(`GitHub App setup: http://${addr.address}:${addr.port}/setup/github-app`);
     const stop = () => server.close(() => process.exit(0));
     process.on('SIGINT', stop);

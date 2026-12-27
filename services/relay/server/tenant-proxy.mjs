@@ -25,7 +25,7 @@ const readRawBody = (req, maxBytes = DEFAULT_MAX_BODY) => new Promise((resolve, 
 
 const rejectE2ee = (res, req, versionHint = '') => {
   if (versionHint === 'v1') {
-    return sendJson(res, 426, { ok: false, code: 'upgrade_required', error: 'gonow-e2ee-v2 required' }, req);
+    return sendJson(res, 426, { ok: false, code: 'upgrade_required', error: 'gild-e2ee-v2 required' }, req);
   }
   return sendJson(res, 403, { ok: false, code: 'e2ee_required', error: 'E2EE v2 envelope required' }, req);
 };
@@ -93,12 +93,12 @@ export const maybeRouteViaTenantHub = async ({
   if (pathName.startsWith('/api/hosts/')) return false;
 
   if (requireE2ee && !isE2eeControlPlanePath(pathName)) {
-    rejectE2ee(res, req, String(req.headers['x-gonow-e2ee'] || '').trim().toLowerCase());
+    rejectE2ee(res, req, String(req.headers['x-gild-e2ee'] || '').trim().toLowerCase());
     return true;
   }
 
-  const hostId = String(req.headers['x-gonow-host'] || url.searchParams.get('hostId') || '').trim();
-  const effDeviceId = String(deviceId || authUser?.id || req.headers['x-gonow-device-id'] || '').trim();
+  const hostId = String(req.headers['x-gild-host'] || req.headers['x-gonow-host'] || url.searchParams.get('hostId') || '').trim();
+  const effDeviceId = String(deviceId || authUser?.id || req.headers['x-gild-device-id'] || req.headers['x-gonow-device-id'] || '').trim();
 
   if (pathName === '/api/e2ee/handshake' && req.method === 'POST') {
     let bodyText = '';
@@ -339,6 +339,6 @@ export const maybeRouteViaTenantHub = async ({
     req.on('close', () => res.end());
     return true;
   }
-  sendJson(res, 503, { error: '연결된 내 PC/맥 호스트가 없습니다. PC에서 gonow-host login 후 실행하세요.', code: 'host_offline', accountLogin: login }, req);
+  sendJson(res, 503, { error: '연결된 내 PC/맥 호스트가 없습니다. PC에서 gild-host login 후 실행하세요.', code: 'host_offline', accountLogin: login }, req);
   return true;
 };

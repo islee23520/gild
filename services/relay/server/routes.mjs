@@ -15,6 +15,7 @@ import { maybeRouteViaTenantHub } from './tenant-proxy.mjs';
 import { foldTerminalsAndWorkspaces } from './terminal-rules.mjs';
 import { groupTurnParts, normalizeChatTurns, parseScreenTranscript, summarizeWorkBlock } from './transcript.mjs';
 import { extractTurnAttachments } from './turn-artifacts.mjs';
+import { createUserAvatarStore } from './user-avatar.mjs';
 
 const enrichTurns = (turns, defaultMachine = null) =>
   normalizeChatTurns(
@@ -25,14 +26,17 @@ const enrichTurns = (turns, defaultMachine = null) =>
     }),
   );
 
-const DEFAULT_PREFS = { theme: 'system', defaultAgent: null, verbose: true, mainAgentIcon: 'default' };
+const DEFAULT_PREFS = { theme: 'system', defaultAgent: null, verbose: true, mainAgentIcon: 'default', userAvatarPreset: 'neutral' };
 const VALID_MAIN_ICONS = new Set(['default', 'agy', 'codex', 'claude', 'omo']);
+const VALID_USER_AVATAR_PRESETS = new Set(['neutral', 'haeun', 'juno', 'mina', 'leo', 'sora', 'taemin', 'yuna', 'sion']);
 const buildPrefsPatch = (b) => {
   const patch = {}, icon = typeof b?.mainAgentIcon === 'string' ? b.mainAgentIcon.trim().toLowerCase() : '';
+  const preset = typeof b?.userAvatarPreset === 'string' ? b.userAvatarPreset.trim().toLowerCase() : '';
   if (['system', 'dark', 'light'].includes(b?.theme)) patch.theme = b.theme;
   if (b && 'defaultAgent' in b) patch.defaultAgent = b.defaultAgent;
   if (typeof b?.verbose === 'boolean') patch.verbose = b.verbose;
   if (VALID_MAIN_ICONS.has(icon)) patch.mainAgentIcon = icon;
+  if (VALID_USER_AVATAR_PRESETS.has(preset)) patch.userAvatarPreset = preset;
   if (Array.isArray(b?.pins)) patch.pins = b.pins.slice(0, 30);
   return patch;
 };
@@ -58,6 +62,7 @@ export const createRouter = ({ bridge, dataDir, authToken = '', githubAuth = nul
   const tickets = ticketStore || createTicketStore(60_000);
   const localSec = createLocalSecretManager(dataDir);
   localSec.ensure().catch(() => {});
+  const userAvatars = createUserAvatarStore(dataDir);
   const trustStore = hostTrustStore || createHostTrustStore(dataDir, { saasStore });
   if (relayHub?.attachRevokedStore && dataDir) {
     relayHub.attachRevokedStore(path.join(dataDir, 'revoked-hosts.json'));
@@ -74,7 +79,7 @@ export const createRouter = ({ bridge, dataDir, authToken = '', githubAuth = nul
     return next;
   };
 
-  const TICKET_PATHS = new Set(['/api/image', '/api/dori-avatar', '/api/events']);
+  const TICKET_PATHS = new Set(['/api/image', '/api/dori-avatar', '/api/user-avatar', '/api/events']);
   const resolveAuthUser = async (req, url) => {
     if (await localSec.verifyLoopbackRequest(req)) {
       const ghOn = await ghAuth.isConfigured();
@@ -165,14 +170,14 @@ export const createRouter = ({ bridge, dataDir, authToken = '', githubAuth = nul
 
     try {
       if (saasGuard?.requireE2ee && !isE2eeControlPlanePath(p)) {
-        const hint = String(req.headers['x-gonow-e2ee'] || '').trim().toLowerCase();
+        const hint = String(req.headers['x-gild-e2ee'] || '').trim().toLowerCase();
         if (hint === 'v1') {
-          return sendJson(res, 426, { ok: false, code: 'upgrade_required', error: 'gonow-e2ee-v2 required' }, req);
+          return sendJson(res, 426, { ok: false, code: 'upgrade_required', error: 'gild-e2ee-v2 required' }, req);
         }
         return sendJson(res, 403, { ok: false, code: 'e2ee_required', error: 'E2EE v2 envelope required' }, req);
       }
       const multiTenant = ghAuth.isMultiTenant ? ghAuth.isMultiTenant() : false;
-      const reqDeviceId = String(authUser.id || req.headers['x-gonow-device-id'] || '').trim();
+      const reqDeviceId = String(authUser.id || req.headers['x-gild-device-id'] || req.headers['x-gonow-device-id'] || '').trim();
       if ((relayHub || !authUser.isLocalOwner) && await maybeRouteViaTenantHub({ req, res, url, pathName: p, authUser, relayHub, multiTenant, saasGuard, deviceId: reqDeviceId })) {
         return undefined;
       }
@@ -365,6 +370,35 @@ export const createRouter = ({ bridge, dataDir, authToken = '', githubAuth = nul
         const out = bridge.deleteDoriAvatar ? await bridge.deleteDoriAvatar(await bridge.getDori(await bridge.listMachines())) : { ok: false, error: 'not supported' };
         return sendJson(res, out?.ok ? 200 : 400, out);
       }
+      if (p === '/api/user-avatar/meta' && req.method === 'GET') {
+        const userKey = authUser.login || '__local__';
+        return sendJson(res, 200, await userAvatars.fetchUserAvatarMeta(userKey));
+      }
+      if (p === '/api/user-avatar' && req.method === 'GET') {
+        const userKey = authUser.login || '__local__';
+        const out = await userAvatars.fetchUserAvatar(userKey);
+        if (!out?.ok) return sendJson(res, 404, { ok: false, error: out?.error || 'user avatar not set' });
+        res.writeHead(200, { ...buildCorsHeaders(req), 'content-type': out.mime || 'image/png', 'cache-control': 'private, max-age=300' });
+        return res.end(out.data);
+      }
+      if (p === '/api/user-avatar' && req.method === 'POST') {
+        const userKey = authUser.login || '__local__';
+        let b;
+        try {
+          b = await readBodyJson(req, 3.5 * 1024 * 1024);
+        } catch (err) {
+          return sendJson(res, 400, { ok: false, error: String(err?.message || err) });
+        }
+        const out = b?.action === 'reset'
+          ? await userAvatars.deleteUserAvatar(userKey)
+          : await userAvatars.uploadUserAvatar(userKey, b?.dataBase64 || b?.imageBase64 || b?.base64 || b?.dataUrl || '');
+        return sendJson(res, out?.ok ? 200 : 400, out);
+      }
+      if (p === '/api/user-avatar' && req.method === 'DELETE') {
+        const userKey = authUser.login || '__local__';
+        const out = await userAvatars.deleteUserAvatar(userKey);
+        return sendJson(res, out?.ok ? 200 : 400, out);
+      }
       if (p === '/api/image' && req.method === 'GET') {
         const out = await bridge.readImage(String(url.searchParams.get('path') || ''), url.searchParams.get('machine') || null);
         if (!out.ok) return sendJson(res, 404, { error: out.error });
@@ -467,7 +501,7 @@ export const createRouter = ({ bridge, dataDir, authToken = '', githubAuth = nul
         }
         return sendJson(res, 200, { ok: true, ...out });
       }
-      if (p === '/api/events' && req.method === 'GET') return handleSseEvents(req, res, bridge, { deviceControl: dcHub, authUser, deviceId: String(url.searchParams.get('deviceId') || req.headers['x-gonow-device-id'] || '') });
+      if (p === '/api/events' && req.method === 'GET') return handleSseEvents(req, res, bridge, { deviceControl: dcHub, authUser, deviceId: String(url.searchParams.get('deviceId') || req.headers['x-gild-device-id'] || req.headers['x-gonow-device-id'] || '') });
 
       return sendJson(res, 404, { error: 'Not found' });
     } catch (err) {

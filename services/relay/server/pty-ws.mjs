@@ -160,9 +160,9 @@ export const attachPtyUpgrade = (server, {
     if (authUser.kind === 'host') return reject(403, 'Client Token Required');
 
     const requireE2ee = resolveRequireE2ee();
-    const e2eeParam = String(req.headers['x-gonow-e2ee'] || url.searchParams.get('e2ee') || '').trim();
+    const e2eeParam = String(req.headers['x-gild-e2ee'] || url.searchParams.get('e2ee') || '').trim();
     if (e2eeParam === 'v1') {
-      return reject(426, 'Upgrade Required', { ok: false, code: 'upgrade_required', error: 'gonow-e2ee-v2 required' });
+      return reject(426, 'Upgrade Required', { ok: false, code: 'upgrade_required', error: 'gild-e2ee-v2 required' });
     }
     const e2eeMode = e2eeParam === E2EE_V2_VERSION;
     if (requireE2ee && !e2eeMode) {
@@ -176,9 +176,9 @@ export const attachPtyUpgrade = (server, {
     const observe = url.searchParams.get('observe') === '1';
     const reqCols = Number(url.searchParams.get('cols') || 0);
     const reqRows = Number(url.searchParams.get('rows') || 0);
-    const hostId = String(req.headers['x-gonow-host'] || url.searchParams.get('hostId') || '').trim();
+    const hostId = String(req.headers['x-gild-host'] || req.headers['x-gonow-host'] || url.searchParams.get('hostId') || '').trim();
     const loginKey = String(authUser.login || '__local__').trim().toLowerCase();
-    const deviceId = String(authUser.id || req.headers['x-gonow-device-id'] || '').trim();
+    const deviceId = String(authUser.id || req.headers['x-gild-device-id'] || req.headers['x-gonow-device-id'] || '').trim();
 
     if (saasGuard?.checkPtyQuota) {
       const q = saasGuard.checkPtyQuota(loginKey, getTotalActivePtys(loginKey));

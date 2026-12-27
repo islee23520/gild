@@ -47,7 +47,9 @@ export const isSqliteAvailable = () => Boolean(sqliteMod?.DatabaseSync);
 export const createSaasStore = (dataDir, { enableSqlite = process.env.HERDR_USE_SQLITE !== '0' } = {}) => {
   if (!enableSqlite || !isSqliteAvailable()) return null;
   fs.mkdirSync(dataDir, { recursive: true });
-  const dbPath = path.join(dataDir, 'gonow-saas.sqlite');
+  const primaryDb = path.join(dataDir, 'gild-saas.sqlite');
+  const legacyDb = path.join(dataDir, 'gonow-saas.sqlite');
+  const dbPath = !fs.existsSync(primaryDb) && fs.existsSync(legacyDb) ? legacyDb : primaryDb;
   const db = new sqliteMod.DatabaseSync(dbPath);
   db.exec(`
     PRAGMA journal_mode = WAL;

@@ -60,7 +60,7 @@ export const createLocalSecretManager = (dataDir) => {
   };
   const verifyLoopbackRequest = async (req) => {
     if (!isLoopbackRemote(req)) return false;
-    const hdr = String(req.headers['x-gonow-local-secret'] || '').trim();
+    const hdr = String(req.headers['x-gild-local-secret'] || req.headers['x-gonow-local-secret'] || '').trim();
     if (!hdr) return false;
     const expected = await ensure();
     return safeEqual(hdr, expected);

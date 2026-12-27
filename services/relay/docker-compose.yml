@@ -1,5 +1,5 @@
 services:
-  gonow-relay:
+  gild-relay:
     build:
       context: .
       dockerfile: Dockerfile
@@ -22,7 +22,7 @@ services:
       HERDR_MAX_HOSTS_PER_USER: "${HERDR_MAX_HOSTS_PER_USER:-5}"
       HERDR_MAX_PTYS_PER_USER: "${HERDR_MAX_PTYS_PER_USER:-8}"
     volumes:
-      - gonow_relay_data:/data
+      - gild_relay_data:/data
 
 volumes:
-  gonow_relay_data:
+  gild_relay_data:

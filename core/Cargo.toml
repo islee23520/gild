@@ -1,12 +1,12 @@
 [workspace]
 resolver = "2"
 members = [
-    "crates/gonow-hc",
-    "crates/gonow-crypto",
-    "crates/gonow-probes",
-    "crates/gonow-omarchy",
-    "crates/gonow-dori",
-    "crates/gonowd",
+    "crates/gild-hc",
+    "crates/gild-crypto",
+    "crates/gild-probes",
+    "crates/gild-omarchy",
+    "crates/gild-dori",
+    "crates/gildd",
 ]
 
 [workspace.package]
@@ -39,8 +39,8 @@ tracing-subscriber = { version = "0.3", features = ["env-filter", "fmt"] }
 x25519-dalek = { version = "2", features = ["static_secrets"] }
 zeroize = { version = "1", features = ["derive"] }
 
-gonow-hc = { path = "crates/gonow-hc" }
-gonow-crypto = { path = "crates/gonow-crypto" }
-gonow-probes = { path = "crates/gonow-probes" }
-gonow-omarchy = { path = "crates/gonow-omarchy" }
-gonow-dori = { path = "crates/gonow-dori" }
+gild-hc = { path = "crates/gild-hc" }
+gild-crypto = { path = "crates/gild-crypto" }
+gild-probes = { path = "crates/gild-probes" }
+gild-omarchy = { path = "crates/gild-omarchy" }
+gild-dori = { path = "crates/gild-dori" }

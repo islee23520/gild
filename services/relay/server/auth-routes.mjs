@@ -7,7 +7,7 @@ export const buildCorsHeaders = (req) => {
   const origin = String(req?.headers?.origin || '').trim();
   const headers = {
     'access-control-allow-methods': 'GET, POST, DELETE, OPTIONS',
-    'access-control-allow-headers': 'authorization, content-type, last-event-id, x-gonow-host, x-gonow-device-id, x-gonow-e2ee, x-requested-with',
+    'access-control-allow-headers': 'authorization, content-type, last-event-id, x-gild-host, x-gild-device-id, x-gild-e2ee, x-gonow-host, x-gonow-device-id, x-requested-with',
   };
   if (origin && (origin === ALLOW_CORS_ORIGIN || /^https?:\/\/(?:localhost|127\.0\.0\.1)(?::\d+)?$/i.test(origin))) {
     headers['access-control-allow-origin'] = origin;

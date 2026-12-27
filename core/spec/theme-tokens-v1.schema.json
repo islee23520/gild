@@ -1,6 +1,6 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://gonow.local/spec/theme-tokens-v1.schema.json",
+  "$id": "https://gild.local/spec/theme-tokens-v1.schema.json",
   "title": "ThemeTokens v1",
   "description": "Normalized WCAG AA 4.5:1 theme token payload synced from desktop theme watchers to thin clients.",
   "$ref": "#/$defs/themeTokens",

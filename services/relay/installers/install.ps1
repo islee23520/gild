@@ -39,7 +39,7 @@ $CmdPath = Join-Path $BinDir "gild-host.cmd"
 @"
 @echo off
 if "%GILD_RELAY_URL%"=="" set GILD_RELAY_URL=$RelayUrl
-node "$InstallDir\host\gonow-host.mjs" %*
+node "$InstallDir\host\gild-host.mjs" %*
 "@ | Set-Content -Encoding ASCII -Path $CmdPath
 
 $UserPath = [Environment]::GetEnvironmentVariable("Path", "User")
@@ -67,7 +67,7 @@ if (-not $SkipDesktop -and (Test-Path $HerdrDir) -and (Get-Command git -ErrorAct
 
 if ($RegisterTask) {
   $NodeExe = (Get-Command node).Source
-  $Action = New-ScheduledTaskAction -Execute $NodeExe -Argument "`"$InstallDir\host\gonow-host.mjs`" start --relay `"$RelayUrl`""
+  $Action = New-ScheduledTaskAction -Execute $NodeExe -Argument "`"$InstallDir\host\gild-host.mjs`" start --relay `"$RelayUrl`""
   $Trigger = New-ScheduledTaskTrigger -AtLogOn
   Register-ScheduledTask -TaskName "GildHostConnector" -Action $Action -Trigger $Trigger -Force | Out-Null
   Write-Gild "Registered Scheduled Task: GildHostConnector"

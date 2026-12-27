@@ -1,12 +1,12 @@
 {
-  "name": "gonow-relay-gateway",
+  "name": "gild-relay-gateway",
   "version": "0.3.0",
-  "description": "Standalone zero-trust multi-tenant SaaS relay and host agent CLI for gonow (herdr-chat-mobile)",
+  "description": "Standalone zero-trust multi-tenant SaaS relay and host agent CLI for Gild (herdr-chat-mobile)",
   "license": "MIT",
   "type": "module",
   "bin": {
-    "gonow-host": "./host/gonow-host.mjs",
-    "gonow-relay": "./server/index.mjs"
+    "gild-host": "./host/gild-host.mjs",
+    "gild-relay": "./server/index.mjs"
   },
   "files": [
     "host/",
@@ -17,7 +17,7 @@
   "scripts": {
     "start": "node server/index.mjs",
     "start:saas": "HERDR_SAAS_RELAY_ONLY=1 HERDR_MULTI_TENANT=1 HOST=0.0.0.0 node server/index.mjs",
-    "host": "node host/gonow-host.mjs",
+    "host": "node host/gild-host.mjs",
     "test": "PYTHONDONTWRITEBYTECODE=1 node --test tests/*.test.mjs"
   },
   "engines": {

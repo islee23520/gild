@@ -30,7 +30,7 @@ import { createSaasStore, isSqliteAvailable } from '../server/saas-store.mjs';
 import { createWsFrameParser, encodeWsFrame } from '../server/ws-codec.mjs';
 
 const VECTORS_CANDIDATES = [
-  process.env.GONOW_E2EE_VECTORS_PATH,
+  process.env.GILD_E2EE_VECTORS_PATH,
   path.resolve(import.meta.dirname, '../../../core/spec/e2ee-v2-vectors.json'),
   path.resolve(import.meta.dirname, '../../core/spec/e2ee-v2-vectors.json'),
   path.resolve(import.meta.dirname, '../spec/e2ee-v2-vectors.json'),
@@ -571,8 +571,8 @@ test('e2ee-v2 matches core/spec/e2ee-v2-vectors.json byte-for-byte (positive + n
   }), (err) => err.code === byName.tampered_media_chunk_is_final.expectedError);
 });
 
-test('gonow-relay HERDR_REQUIRE_E2EE=1 fail-closed allowlist, opaque RPC/SSE/PTY/media, revocation & DELETE /api/account', async () => {
-  const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'gonow-v2-relay-'));
+test('gild-relay HERDR_REQUIRE_E2EE=1 fail-closed allowlist, opaque RPC/SSE/PTY/media, revocation & DELETE /api/account', async () => {
+  const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'gild-v2-relay-'));
   const loginRef = { current: 'alice' };
   const saasStore = createSaasStore(dir);
   const saasGuard = createSaasGuard({ saasRelayOnly: true, requireE2ee: true, maxHostsPerUser: 4, maxPtysPerUser: 4 });
@@ -673,7 +673,7 @@ test('gonow-relay HERDR_REQUIRE_E2EE=1 fail-closed allowlist, opaque RPC/SSE/PTY
     }
 
     // Legacy v1 hint & envelope rejected 426 upgrade_required
-    const v1State = await fetch(`${baseUrl}/api/state`, { headers: { ...hdrA, 'x-gonow-e2ee': 'v1' } });
+    const v1State = await fetch(`${baseUrl}/api/state`, { headers: { ...hdrA, 'x-gild-e2ee': 'v1' } });
     assert.equal(v1State.status, 426);
     const v1Env = encryptEnvelope({
       myPriv: generateE2eeKeyPair().priv, myPub: generateE2eeKeyPair().pub, peerPub: host1.identity.pub,
@@ -1091,7 +1091,7 @@ test('gonow-relay HERDR_REQUIRE_E2EE=1 fail-closed allowlist, opaque RPC/SSE/PTY
 });
 
 test('index.mjs wires saasGuard.checkPtyQuota into attachPtyUpgrade', async () => {
-  const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'gonow-pty-quota-'));
+  const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'gild-pty-quota-'));
   const saasGuard = createSaasGuard({ maxPtysPerUser: 1, requireE2ee: false });
   const server = await startServer({
     host: '127.0.0.1', port: 0, dataDir: dir, authToken: 'static-q-tok', saasGuard,
@@ -1116,7 +1116,7 @@ test('index.mjs wires saasGuard.checkPtyQuota into attachPtyUpgrade', async () =
 });
 
 test('attachRevokedStore fails closed on corrupt revoked-hosts.json and ignores ENOENT', async () => {
-  const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'gonow-revoked-corrupt-'));
+  const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'gild-revoked-corrupt-'));
   try {
     const missingPath = path.join(dir, 'does-not-exist.json');
     const cleanHub = createRelayHub();

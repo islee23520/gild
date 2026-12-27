@@ -56,7 +56,7 @@ const MIME_BY_EXT = {
 
 const HOST_BUNDLE_FILES = [
   'package.json',
-  'host/gonow-host.mjs',
+  'host/gild-host.mjs',
   'server/e2ee.mjs',
   'server/hc-bridge.mjs',
   'server/hc-bridge-helpers.mjs',

@@ -63,10 +63,10 @@ jobs:
       - name: Rust clippy
         run: cargo clippy --manifest-path core/Cargo.toml --workspace --tests -- -D warnings
       - name: Rust workspace tests (non-live hc crates)
-        run: cargo test --manifest-path core/Cargo.toml -p gonow-crypto -p gonow-dori -p gonow-omarchy -p gonow-probes -p gonowd
-      - name: Build release gonowd binary
-        run: cargo build --release --manifest-path core/Cargo.toml --bin gonowd
-      - name: Run relay + web + live gonowd E2E tests
+        run: cargo test --manifest-path core/Cargo.toml -p gild-crypto -p gild-dori -p gild-omarchy -p gild-probes -p gildd
+      - name: Build release gildd binary
+        run: cargo build --release --manifest-path core/Cargo.toml --bin gildd
+      - name: Run relay + web + live gildd E2E tests
         env:
           PYTHONDONTWRITEBYTECODE: "1"
         run: node --test services/relay/tests/*.test.mjs

@@ -3,7 +3,7 @@ import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
-import { startHostAgent } from '../host/gonow-host.mjs';
+import { startHostAgent } from '../host/gild-host.mjs';
 import { computeSafetyCode, decryptEnvelope, encryptEnvelope, generateE2eeKeyPair } from '../server/e2ee.mjs';
 import { createGithubAuth } from '../server/github-auth.mjs';
 import { startServer } from '../server/index.mjs';
@@ -71,7 +71,7 @@ test('E2EE X25519 + AES-256-GCM encrypts/decrypts and rejects tampering or wrong
 });
 
 test('Invite-gated SaaS relay: pending request -> admin approve -> E2EE host tunnel -> admin revoke & rate-limits', async () => {
-  const tmpDir = await fs.mkdtemp(path.join(os.tmpdir(), 'gonow-saas-'));
+  const tmpDir = await fs.mkdtemp(path.join(os.tmpdir(), 'gild-saas-'));
   const loginRef = { current: 'owner-admin' };
   const saasStore = createSaasStore(tmpDir);
   const saasGuard = createSaasGuard({
@@ -353,8 +353,58 @@ test('site-routes injects content-hash cache busting for CSS/JS and redirects ba
   assert.match(cssRes.headers['cache-control'] || '', /immutable/);
   assert.ok(cssRes.body.includes('.preview-stage'));
 
-  const redir = await capture('/gonow-relay', '/', { basePath: '/gonow-relay' });
+  const redir = await capture('/gild-relay', '/', { basePath: '/gild-relay' });
   assert.equal(redir.handled, true);
   assert.equal(redir.status, 302);
-  assert.equal(redir.headers.location, '/gonow-relay/');
+  assert.equal(redir.headers.location, '/gild-relay/');
+});
+
+test('relay serves /gild-relay primary and preserves /gonow-relay legacy alias on HTTP & WS upgrade', async () => {
+  const net = await import('node:net');
+  const tmpDir = await fs.mkdtemp(path.join(os.tmpdir(), 'gild-relay-alias-'));
+  const saasStore = createSaasStore(tmpDir);
+  const server = await startServer({
+    host: '127.0.0.1',
+    port: 0,
+    dataDir: tmpDir,
+    authToken: 'tok_alias',
+    basePath: '/gild-relay',
+    saasStore,
+  });
+  try {
+    const port = server.address().port;
+    const primaryRes = await fetch(`http://127.0.0.1:${port}/gild-relay/api/health`);
+    assert.equal(primaryRes.status, 200);
+    const primaryJson = await primaryRes.json();
+    assert.equal(primaryJson.e2eeVersion, 'gild-e2ee-v2');
+
+    const legacyRes = await fetch(`http://127.0.0.1:${port}/gonow-relay/api/health`);
+    assert.equal(legacyRes.status, 200);
+    const legacyJson = await legacyRes.json();
+    assert.equal(legacyJson.e2eeVersion, 'gild-e2ee-v2');
+
+    const wsStatus = await new Promise((resolve, reject) => {
+      const sock = net.connect(port, '127.0.0.1', () => {
+        sock.write(
+          'GET /gonow-relay/api/pty/ws?address=t1 HTTP/1.1\r\n' +
+          `Host: 127.0.0.1:${port}\r\n` +
+          'Upgrade: websocket\r\nConnection: Upgrade\r\n' +
+          'Sec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==\r\n' +
+          'Sec-WebSocket-Version: 13\r\n\r\n',
+        );
+      });
+      let buf = '';
+      sock.on('data', (d) => {
+        buf += d.toString('utf8');
+        const m = buf.match(/^HTTP\/1\.1 (\d{3})/);
+        if (m) { sock.destroy(); resolve(Number(m[1])); }
+      });
+      sock.on('error', reject);
+    });
+    assert.equal(wsStatus, 401);
+  } finally {
+    await new Promise((resolve) => server.close(resolve));
+    saasStore?.close?.();
+    await fs.rm(tmpDir, { recursive: true, force: true });
+  }
 });

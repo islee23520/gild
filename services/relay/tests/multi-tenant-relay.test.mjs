@@ -7,7 +7,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { PassThrough } from 'node:stream';
 import test from 'node:test';
-import { startHostAgent } from '../host/gonow-host.mjs';
+import { startHostAgent } from '../host/gild-host.mjs';
 import { createGithubAuth } from '../server/github-auth.mjs';
 import { startServer } from '../server/index.mjs';
 import { createRelayHub } from '../server/relay-hub.mjs';
