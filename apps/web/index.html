@@ -4,8 +4,8 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="color-scheme" content="dark">
-  <title>Gild — Zero-Knowledge AI Agent Workspace</title>
-  <meta name="description" content="단일 Rust 데몬 gonowd와 gonow-e2ee-v2 종단간 암호화 릴레이로 데스크톱·모바일·iPad의 에이전트 세션을 연결하는 워크스페이스, Gild.">
+  <title>Gild — AI Agent Team Chat Workspace</title>
+  <meta name="description" content="macOS · Linux · Windows의 코딩 에이전트 세션을 데스크톱·iPad·모바일에서 하나의 종단간 암호화(E2EE) 팀 채팅으로 연결하는 워크스페이스, Gild.">
   <link rel="icon" type="image/png" href="assets/gild-icon.png">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -28,7 +28,7 @@
       </nav>
       <div class="topbar-actions">
         <span id="relay-status-pill" class="relay-readout" aria-live="polite">
-          <span class="status-label">gonow-e2ee-v2</span>
+          <span class="status-label">E2EE v2</span>
         </span>
         <button id="nav-auth-btn" class="btn btn-outline btn-sm" type="button">GitHub 로그인</button>
         <a id="nav-cta-btn" class="btn btn-emerald btn-sm" href="#access">초대 신청</a>
@@ -40,12 +40,12 @@
     <section class="hero">
       <div class="container hero-grid">
         <div class="hero-copy">
-          <p class="eyebrow">GONOWD · GONOW-E2EE-V2 · CROSS-PLATFORM</p>
+          <p class="eyebrow">DESKTOP · IPAD · MOBILE · END-TO-END ENCRYPTED</p>
           <h1>모든 머신의<br>에이전트 세션,<br>암호화된 한 방에서.</h1>
           <p class="lead">
-            macOS · Linux · Windows의 AGY, Codex, Claude, OmO 세션을
-            단일 Rust 데몬 <strong>gonowd</strong>(<code>hc</code> 네이티브)로 연결하고,
-            <strong>gonow-e2ee-v2</strong> 영지식 릴레이로 데스크톱·Android·iOS에 실시간 전달합니다.
+            macOS · Linux · Windows에서 실행 중인 코딩 에이전트들을
+            <strong>Gild</strong> 하나의 팀 채팅 워크스페이스로 연결합니다.
+            데스크톱·iPad·모바일 어디서든 종단간 암호화(<strong>E2EE v2</strong>)로 대화하고, 표·Diff를 확인하고, 즉시 승인하세요.
           </p>
 
           <div class="installer-card" id="install" aria-label="One-shot installer">
@@ -77,13 +77,13 @@
               <div class="apk-row">
                 <span class="apk-meta">
                   <strong>Gild Android APK</strong>
-                  <span id="apk-version-meta">Signed Release · gonow-e2ee-v2</span>
+                  <span id="apk-version-meta">Signed Release · E2EE v2</span>
                 </span>
                 <a id="apk-download-btn" class="btn btn-emerald btn-sm" href="/download/gild-android.apk">APK 다운로드</a>
               </div>
             </div>
             <p class="installer-foot">
-              <code>gonowd</code>(Zero-Doriterm · 선택적 <code>doriface-host</code> 호환) 및 데스크톱 클라이언트 <code>herdr-chat-layout</code> 통합 설치.
+              기존 <code>hc</code> 터미널 메시와 그대로 연동되며, macOS · Linux · Windows 데스크톱 채팅 레이아웃을 한 번에 설치합니다.
             </p>
           </div>
         </div>
@@ -91,7 +91,7 @@
         <div class="hero-stage" aria-label="Live Gild room preview">
           <div class="stage-frame">
             <div class="stage-header">
-              <span class="stage-title">#workspace · gonowd · 3-DH X25519</span>
+              <span class="stage-title">#workspace · Gild · E2EE v2</span>
               <span class="stage-code">A7F2-91C4-0D8E</span>
             </div>
             <div class="stage-chat">
@@ -99,21 +99,21 @@
                 <img class="av av-sora" src="assets/teammate-sora.png" alt="Sora" width="40" height="40">
                 <div class="msg-body">
                   <div class="msg-head"><strong>Sora</strong><span>Architect · host-alpha</span></div>
-                  <p>Swarm × DAG 계층 레이아웃과 마크다운 테이블 파서 검증을 마쳤습니다. 병합 진행할까요?</p>
+                  <p>Swarm × DAG 계층 레이아웃과 마크다운 테이블 렌더러 검증을 마쳤습니다. 병합 진행할까요?</p>
                 </div>
               </article>
               <article class="msg">
                 <img class="av av-mina" src="assets/teammate-mina.png" alt="Mina" width="40" height="40">
                 <div class="msg-body">
                   <div class="msg-head"><strong>Mina</strong><span>Fast Builder · host-beta</span></div>
-                  <p>Rust gonowd 릴리즈 빌드와 청크 암호화 미디어 업로드 통합 테스트가 모두 통과했습니다.</p>
+                  <p>데스크톱·iPad·모바일 UI 통합 테스트와 암호화 미디어 전송 검증이 모두 통과했습니다.</p>
                 </div>
               </article>
               <article class="msg">
                 <img class="av av-leo" src="assets/teammate-leo.png" alt="Leo" width="40" height="40">
                 <div class="msg-body">
                   <div class="msg-head"><strong>Leo</strong><span>Auth · Security</span></div>
-                  <p>3-DH 세션 키 검증 완료. 회수된 호스트는 즉시 신뢰 목록에서 제외되며 암호문만 중계됩니다.</p>
+                  <p>기기 간 세션 키 검증 완료. 접근이 회수된 호스트는 즉시 신뢰 목록에서 제외됩니다.</p>
                 </div>
               </article>
             </div>
@@ -137,23 +137,23 @@
         <div class="arch-ledger">
           <div class="arch-item">
             <span class="arch-index">01</span>
-            <h2>gonowd</h2>
-            <p>단일 Rust 호스트 데몬. <code>hc</code> 네이티브 통신, Zero-Doriterm 단독 실행, 필요 시 <code>doriface-host</code> 호환 레이어를 제공합니다.</p>
+            <h2>멀티 머신 팀 채팅</h2>
+            <p>여러 컴퓨터의 코딩 에이전트와 <code>hc</code> 터미널 세션을 한 방에 모아 Slack처럼 깔끔하게 대화하고 필요할 때 즉시 터미널 모드로 전환합니다.</p>
           </div>
           <div class="arch-item">
             <span class="arch-index">02</span>
-            <h2>gonow-e2ee-v2</h2>
-            <p>3-DH X25519 + HKDF-SHA256 + AES-256-GCM 영지식 릴레이. 청크 미디어 전송과 즉시 호스트 회수를 강제합니다.</p>
+            <h2>종단간 암호화 (E2EE)</h2>
+            <p>X25519 키 교환과 AES-256-GCM 암호화로 대화·터미널·미디어를 보호합니다. 릴레이 서버는 암호문만 중계하며 평문을 볼 수 없습니다.</p>
           </div>
           <div class="arch-item">
             <span class="arch-index">03</span>
-            <h2>Omarchy Sync</h2>
-            <p>WCAG AA 4.5:1 명도 대비가 검증된 실시간 테마 토큰을 데스크톱·모바일·웹 프리뷰 전체에 일관되게 동기화합니다.</p>
+            <h2>Omarchy 테마 동기화</h2>
+            <p>WCAG AA 4.5:1 명도 대비가 검증된 실시간 테마 토큰을 데스크톱·iPad·모바일 전체에 일관되게 동기화합니다.</p>
           </div>
           <div class="arch-item">
             <span class="arch-index">04</span>
-            <h2>Thin Clients</h2>
-            <p>데스크톱 <code>herdr-chat-layout</code>, Android 서명 APK, iOS TestFlight 공개 베타가 하나의 세션과 크루를 공유합니다.</p>
+            <h2>전 기기 일관 경험</h2>
+            <p>데스크톱 채팅 레이아웃, iPad 2단 워크스페이스, Android APK, iOS TestFlight 공개 베타가 같은 세션·표·트리·크루를 공유합니다.</p>
           </div>
         </div>
       </div>
@@ -206,8 +206,8 @@
           <div class="mock-desktop" aria-label="Gild Desktop workspace preview">
             <div class="mock-topbar">
               <div class="mock-tb-left">
-                <span class="mock-tb-brand">herdr</span>
-                <strong class="mock-tb-title">gonowd · E2EE v2 동기화</strong>
+                <span class="mock-tb-brand">Gild</span>
+                <strong class="mock-tb-title">멀티 머신 · E2EE v2 동기화</strong>
                 <span class="mock-tb-badge">#workspace-core</span>
               </div>
               <div class="mock-tb-right">
@@ -233,8 +233,8 @@
                 <button id="mock-direct-row" class="mock-sb-direct" type="button">
                   <img id="mock-direct-icon" class="ico ico-emerald" src="assets/gild-icon.png" alt="" width="24" height="24">
                   <span class="mock-sb-direct-copy">
-                    <strong>Gild Direct</strong>
-                    <small>gonowd · hc native</small>
+                    <strong>Direct Bot</strong>
+                    <small>온라인 · 다이렉트 허브</small>
                   </span>
                   <em>› 1</em>
                 </button>
@@ -281,7 +281,7 @@
                 </div>
 
                 <div class="mock-subbar">
-                  <span class="mock-sub-title">gonowd · 청크 미디어 E2EE &amp; 마크다운 검증</span>
+                  <span class="mock-sub-title">E2EE 미디어 &amp; 마크다운 표 검증</span>
                   <div class="mock-sub-pills">
                     <span>local</span>
                     <span>4/4</span>
@@ -291,7 +291,7 @@
                 <div id="mock-chat-pane" class="mock-turns">
                   <div class="mock-user-wrap">
                     <div class="mock-user-meta">You · 09:42</div>
-                    <div class="mock-user-bubble">gonowd 청크 미디어 업로드랑 즉시 호스트 회수 상태 확인해줘</div>
+                    <div class="mock-user-bubble">미디어 암호화 전송이랑 호스트 접근 회수 상태 확인해줘</div>
                   </div>
 
                   <div class="mock-agent-row">
@@ -306,7 +306,7 @@
                         <code>&gt;_ cargo test --workspace  → passed</code>
                         <code>&gt;_ node --test services/relay/tests/*.test.mjs  → passed</code>
                       </div>
-                      <p><code>gonowd</code> 단일 Rust 데몬과 <code>gonow-e2ee-v2</code> 3-DH 핸드셰이크 연동이 정상입니다.</p>
+                      <p>호스트 에이전트와 <code>E2EE v2</code> 키 교환 연동이 정상 동작 중입니다.</p>
                     </div>
                   </div>
 
@@ -334,10 +334,10 @@
 
                 <div id="mock-term-pane" class="mock-term is-hidden" aria-label="Live PTY terminal view">
                   <div class="term-line"><span class="t-g">dev@host-alpha</span>:<span class="t-b">~/workspace/gild</span>$ cargo test --workspace</div>
-                  <div class="term-line t-ok">test result: ok · gonow-crypto · gonow-hc · gonowd</div>
+                  <div class="term-line t-ok">test result: ok · 68 passed · 0 failed</div>
                   <div class="term-line"><span class="t-g">dev@host-alpha</span>:<span class="t-b">~/workspace/gild</span>$ node --test services/relay/tests/*.test.mjs</div>
                   <div class="term-line t-ok">pass · e2ee-v2 handshake · chunked media · instant revoke</div>
-                  <div class="term-line t-dim">status: Zero-Doriterm · doriface-host compat ready</div>
+                  <div class="term-line t-dim">status: hc mesh connected · 3 hosts online</div>
                   <div class="term-line"><span class="t-a">❯</span> <span class="term-cursor"></span></div>
                 </div>
 
@@ -357,8 +357,8 @@
                 </div>
 
                 <div class="mock-statusbar">
-                  <span class="sb-model">gonowd</span>
-                  <span class="sb-perm">hc native</span>
+                  <span class="sb-model">Gild</span>
+                  <span class="sb-perm">hc mesh</span>
                   <span class="sb-pill is-ctx">e2ee-v2</span>
                   <span class="sb-pill">3-DH</span>
                   <span class="sb-pill">dag 2</span>
@@ -377,22 +377,22 @@
                   <div class="mock-card">
                     <div class="mock-card-head"><strong>런타임 구성</strong></div>
                     <div class="mock-pill-wrap">
-                      <span class="mp is-blue">gonowd</span>
-                      <span class="mp">hc native</span>
+                      <span class="mp is-blue">Gild Host</span>
+                      <span class="mp">hc mesh</span>
                       <span class="mp">AES-256-GCM</span>
                       <span class="mp is-green">revoke sync</span>
                     </div>
                   </div>
                   <div class="mock-card">
                     <div class="mock-card-head"><strong>SWARM × DAG</strong><span class="mp">3 runs</span></div>
-                    <div class="mock-swarm-row"><span>✓ rust-core</span><em>pass</em></div>
+                    <div class="mock-swarm-row"><span>✓ core</span><em>pass</em></div>
                     <div class="mock-swarm-row"><span>✓ relay-e2ee</span><em>pass</em></div>
                     <div class="mock-swarm-row"><span>✓ ui-theme</span><em>pass</em></div>
                   </div>
                   <div class="mock-card">
                     <div class="mock-card-head"><strong>GIT · 워크트리</strong><span class="mp is-blue">main</span></div>
                     <div class="mock-commit-row"><code>e2ee</code><span>chunked media upload parity</span></div>
-                    <div class="mock-commit-row"><code>core</code><span>Zero-Doriterm daemon path</span></div>
+                    <div class="mock-commit-row"><code>ui</code><span>monochrome crafted layout</span></div>
                   </div>
                 </div>
 
@@ -404,7 +404,7 @@
                       <span class="mp">워크트리</span>
                       <span class="mp">PR</span>
                     </div>
-                    <div class="mock-commit-row"><code>feat</code><span>gonow-e2ee-v2 media chunking</span></div>
+                    <div class="mock-commit-row"><code>feat</code><span>E2EE v2 media chunking</span></div>
                     <div class="mock-commit-row"><code>fix</code><span>revoked host trust sync</span></div>
                     <div class="mock-commit-row"><code>feat</code><span>Omarchy WCAG AA theme tokens</span></div>
                     <div class="mock-commit-row"><code>docs</code><span>OpenGestalt DESIGN.md</span></div>
@@ -442,7 +442,7 @@
               <img class="av av-juno" src="assets/teammate-juno.png" alt="" width="28" height="28">
               <div class="mock-phone-title">
                 <strong>Juno · #workspace</strong>
-                <span>Pragmatic Fixer · hc native</span>
+                <span>Pragmatic Fixer · local</span>
               </div>
               <div class="mock-mode-pill is-sm"><span class="is-on">채팅</span><span>터미널</span></div>
             </div>
@@ -459,11 +459,11 @@
                   <div class="mock-m-head"><strong>Juno</strong><span class="mp">Fixer</span><em>09:45</em></div>
                   <div class="mock-m-work">3 reads · 2 edits · 1 command</div>
                   <div class="mock-phone-bubble">
-                    <strong>연결됨 (<code>gonow-e2ee-v2</code>)</strong>
-                    <p>3-DH X25519 키 교환과 청크 미디어 복호화가 모바일에서도 동일하게 동작합니다.</p>
+                    <strong>연결됨 (<code>E2EE v2</code>)</strong>
+                    <p>기기 간 X25519 키 교환과 암호화 미디어 복호화가 모바일에서도 동일하게 동작합니다.</p>
                     <div class="mock-m-table">
                       <div><span>영역</span><span>상태</span></div>
-                      <div><span>호스트 데몬</span><span>gonowd · hc</span></div>
+                      <div><span>호스트 연결</span><span>Gild · hc</span></div>
                       <div><span>보안 계층</span><span>AES-256-GCM</span></div>
                     </div>
                   </div>
@@ -520,15 +520,15 @@
       <div class="container">
         <div class="section-head">
           <h2>릴레이조차 내용을 볼 수 없는 Zero-Trust 구조.</h2>
-          <p>모든 트래픽은 호스트의 <code>gonowd</code>와 클라이언트 사이에서만 복호화됩니다.</p>
+          <p>모든 트래픽은 내 컴퓨터의 Gild 호스트와 클라이언트 기기 사이에서만 복호화됩니다.</p>
         </div>
 
-        <figure class="wire-diagram" data-gestalt-domain-medium="true" aria-label="gonow-e2ee-v2 zero-knowledge flow">
+        <figure class="wire-diagram" data-gestalt-domain-medium="true" aria-label="Gild E2EE v2 zero-knowledge flow">
           <div class="wire-flow">
             <div class="wire-node">
               <span class="wire-role">CLIENT</span>
               <strong>Desktop · Mobile · iPad</strong>
-              <span class="wire-spec">3-DH X25519 + AES-256-GCM</span>
+              <span class="wire-spec">X25519 + AES-256-GCM</span>
             </div>
             <div class="wire-arrow" aria-hidden="true">
               <svg viewBox="0 0 56 20" width="56" height="20" focusable="false">
@@ -538,8 +538,8 @@
             </div>
             <div class="wire-node is-relay">
               <span class="wire-role is-muted">ZERO-KNOWLEDGE RELAY</span>
-              <strong>gonow-e2ee-v2</strong>
-              <span class="wire-spec">암호문·청크 미디어 중계 전용</span>
+              <strong>Gild Relay (E2EE v2)</strong>
+              <span class="wire-spec">암호문·미디어 중계 전용</span>
               <span class="wire-note">Revocation · GitHub Gate</span>
             </div>
             <div class="wire-arrow" aria-hidden="true">
@@ -549,25 +549,25 @@
               </svg>
             </div>
             <div class="wire-node">
-              <span class="wire-role">HOST DAEMON</span>
-              <strong>gonowd (Rust)</strong>
-              <span class="wire-spec">hc native · doriface compat</span>
+              <span class="wire-role">YOUR MACHINES</span>
+              <strong>Gild Host</strong>
+              <span class="wire-spec">hc · macOS · Linux · Windows</span>
             </div>
           </div>
         </figure>
 
         <div class="principles-grid">
           <div class="principle">
-            <h3>3-DH 종단간 암호화 &amp; 청크 미디어</h3>
-            <p><code>gonow-e2ee-v2</code>는 X25519 3-DH 키 교환과 HKDF-SHA256, AES-256-GCM으로 제어·PTY·청크 미디어를 암호화합니다. 평문 또는 v1 연결은 403/426으로 차단됩니다.</p>
+            <h3>종단간 암호화 (E2EE v2)</h3>
+            <p>X25519 키 교환과 HKDF-SHA256, AES-256-GCM으로 대화·터미널·미디어를 기기 간 직접 암호화합니다. 암호화되지 않은 구버전 연결은 차단됩니다.</p>
           </div>
           <div class="principle">
             <h3>초대 승인제 GitHub 게이트</h3>
-            <p>GitHub Device Flow로 신청하면 <code>pending</code> 상태로 접수됩니다. 운영자가 승인한 계정만 세션을 열 수 있으며, <code>revoke</code> 실행 시 즉시 호스트 신뢰 상태가 해제됩니다.</p>
+            <p>GitHub 기기 인증으로 신청하면 대기 상태로 접수됩니다. 승인된 계정만 워크스페이스에 접속할 수 있으며, 접근 회수 시 즉시 호스트 신뢰가 해제됩니다.</p>
           </div>
           <div class="principle">
             <h3>계정·호스트 완전 격리</h3>
-            <p>각 사용자는 본인 머신의 <code>gonowd</code> 데몬을 본인 계정에만 바인딩합니다. 타 사용자의 머신, 터미널 PTY, 아티팩트 파일은 릴레이 계층에서 원천 분리됩니다.</p>
+            <p>각 사용자는 본인 컴퓨터의 세션을 본인 계정에만 연결합니다. 타 사용자의 머신, 터미널, 아티팩트 파일은 릴레이 계층에서 원천 분리됩니다.</p>
           </div>
         </div>
       </div>
@@ -638,7 +638,7 @@
       <div class="footer-brand">
         <img src="assets/gild-icon.png" alt="" width="20" height="20">
         <strong>Gild</strong>
-        <span>gonowd · gonow-e2ee-v2 · herdr-chat-layout</span>
+        <span>Desktop · iPad · Mobile · E2EE v2</span>
       </div>
       <div class="footer-links">
         <a href="/install.sh">install.sh</a>

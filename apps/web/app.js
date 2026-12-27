@@ -494,7 +494,7 @@
           apkBtn.removeAttribute('aria-disabled');
           apkBtn.classList.remove('is-disabled');
         }
-        if (apkMeta) apkMeta.textContent = `${h.apkVersion || 'Signed Release'} · Android · gonow-e2ee-v2`;
+        if (apkMeta) apkMeta.textContent = `${h.apkVersion || 'Signed Release'} · Android · E2EE v2`;
       } else if (h.apkAvailable === false) {
         setApkUnavailable('APK 배포 준비 중 (릴레이 업로드 대기)');
       }
