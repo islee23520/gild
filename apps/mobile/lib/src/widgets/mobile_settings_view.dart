@@ -342,48 +342,45 @@ class _MobileSettingsViewState extends State<MobileSettingsView> {
                       ],
                     ),
                     const SizedBox(height: 10),
-                    SingleChildScrollView(
-                      scrollDirection: Axis.horizontal,
-                      child: Row(
-                        key: const Key('settings-user-avatar-presets'),
-                        children: [
-                          for (final preset in kUserAvatarPresets) ...[
-                            InkWell(
-                              key: Key('settings-user-preset-${preset.id}'),
-                              borderRadius: BorderRadius.circular(999),
-                              onTap: c.uploadingUserAvatar ? null : () => c.setUserAvatarPreset(preset.id),
-                              child: Container(
-                                padding: const EdgeInsets.all(2),
-                                decoration: BoxDecoration(
-                                  shape: BoxShape.circle,
-                                  border: Border.all(
-                                    color: (!c.hasCustomUserAvatar && c.userAvatarPreset == preset.id)
-                                        ? p.fg
-                                        : p.border,
-                                    width: (!c.hasCustomUserAvatar && c.userAvatarPreset == preset.id) ? 2.0 : 1.0,
-                                  ),
+                    Wrap(
+                      key: const Key('settings-user-avatar-presets'),
+                      spacing: 8,
+                      runSpacing: 8,
+                      children: [
+                        for (final preset in kUserAvatarPresets)
+                          InkWell(
+                            key: Key('settings-user-preset-${preset.id}'),
+                            borderRadius: BorderRadius.circular(999),
+                            onTap: c.uploadingUserAvatar ? null : () => c.setUserAvatarPreset(preset.id),
+                            child: Container(
+                              padding: const EdgeInsets.all(2),
+                              decoration: BoxDecoration(
+                                shape: BoxShape.circle,
+                                border: Border.all(
+                                  color: (!c.hasCustomUserAvatar && c.userAvatarPreset == preset.id)
+                                      ? p.fg
+                                      : p.border,
+                                  width: (!c.hasCustomUserAvatar && c.userAvatarPreset == preset.id) ? 2.0 : 1.0,
                                 ),
-                                child: ClipOval(
-                                  child: Image.asset(
-                                    preset.asset,
+                              ),
+                              child: ClipOval(
+                                child: Image.asset(
+                                  preset.asset,
+                                  width: 30,
+                                  height: 30,
+                                  fit: BoxFit.cover,
+                                  errorBuilder: (_, _, _) => Container(
                                     width: 30,
                                     height: 30,
-                                    fit: BoxFit.cover,
-                                    errorBuilder: (_, _, _) => Container(
-                                      width: 30,
-                                      height: 30,
-                                      color: p.surface,
-                                      alignment: Alignment.center,
-                                      child: Icon(Icons.person_rounded, size: 16, color: p.muted),
-                                    ),
+                                    color: p.surface,
+                                    alignment: Alignment.center,
+                                    child: Icon(Icons.person_rounded, size: 16, color: p.muted),
                                   ),
                                 ),
                               ),
                             ),
-                            const SizedBox(width: 8),
-                          ],
-                        ],
-                      ),
+                          ),
+                      ],
                     ),
                     const SizedBox(height: 10),
                     Wrap(
