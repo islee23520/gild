@@ -370,6 +370,7 @@ void main() {
       home: Scaffold(
         body: ThreadInboxView(
           controller: c,
+          isPad: false,
           onSelectThread: (_) {},
         ),
       ),
