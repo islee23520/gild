@@ -103,10 +103,11 @@ export const syncExternalSpaceTab = (view, cx, applyTargetView) => {
   if (!view.lastSpaceTabKey) { view.lastSpaceTabKey = key; return; }
   if (view.lastSpaceTabKey === key) return;
   const curSaved = shared(TARGET_KEY);
-  if (isExplicitTargetFresh(shared(TARGET_SET_AT_KEY), curSaved)) return;
+  const { tabItems, allItems } = buildChannelItems(ch, panes(), agents(), terminals().filter((tm) => tm.state === 'live'));
+  const savedBelongsToSpace = Boolean(curSaved && allItems.some((it) => it.address === curSaved));
+  if (isExplicitTargetFresh(shared(TARGET_SET_AT_KEY), curSaved) && savedBelongsToSpace) return;
   view.lastSpaceTabKey = key;
   if (isRoomAddress(curSaved) && roomSpaceIdFromAddress(curSaved) === spaceId) return;
-  const { tabItems, allItems } = buildChannelItems(ch, panes(), agents(), terminals().filter((tm) => tm.state === 'live'));
   if (curSaved && activeTabId && allItems.some((it) => it.address === curSaved && (it.tabId === activeTabId || it.isSubAgent))) return;
   const focTerm = focused()?.terminal || '';
   const item = (activeTabId && focTerm && tabItems.find((it) => it.tabId === activeTabId && it.address === focTerm))
