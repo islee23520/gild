@@ -43,9 +43,41 @@ tmp = tempfile.mkdtemp(prefix="hcl-stage-")
 try:
     with tarfile.open(tar_path, "r:gz") as tf:
         tf.extractall(tmp)
-    if os.path.exists(mod_dir):
-        shutil.rmtree(mod_dir)
-    shutil.copytree(os.path.join(tmp, "mods", "chat-layout"), mod_dir)
+    src_mod = os.path.join(tmp, "mods", "chat-layout")
+    os.makedirs(mod_dir, exist_ok=True)
+    expected = set()
+    def _atomic_copy(rel, touch_now=False):
+        s, d = os.path.join(src_mod, rel), os.path.join(mod_dir, rel)
+        os.makedirs(os.path.dirname(d), exist_ok=True)
+        fd, tn = tempfile.mkstemp(prefix=".hcl-tmp-", dir=os.path.dirname(d))
+        os.close(fd)
+        try:
+            shutil.copy2(s, tn)
+            if touch_now:
+                os.utime(tn, None)
+            os.replace(tn, d)
+        except Exception:
+            try: os.unlink(tn)
+            except OSError: pass
+            raise
+    for r, _ds, fs in os.walk(src_mod):
+        for fn in fs:
+            rel = os.path.relpath(os.path.join(r, fn), src_mod)
+            expected.add(rel)
+            if rel != "main.js":
+                _atomic_copy(rel, False)
+    for r, ds, fs in os.walk(mod_dir, topdown=False):
+        for fn in fs:
+            if fn.startswith(".hcl-tmp-"): continue
+            full = os.path.join(r, fn)
+            if os.path.relpath(full, mod_dir) not in expected:
+                try: os.unlink(full)
+                except OSError: pass
+        for dn in ds:
+            try: os.rmdir(os.path.join(r, dn))
+            except OSError: pass
+    if "main.js" in expected:
+        _atomic_copy("main.js", True)
     shutil.copy2(os.path.join(tmp, "layouts", "chat.json"), os.path.join(app_home, "layouts", "chat.json"))
     kp, pp = os.path.join(app_home, "keys.json"), os.path.join(tmp, "keys.chat.json")
     if os.path.isfile(pp):

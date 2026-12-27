@@ -3,6 +3,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:herdr_chat_mobile/src/app_controller.dart';
 import 'package:herdr_chat_mobile/src/demo_transport.dart';
+import 'package:herdr_chat_mobile/src/gateway_rpc.dart';
 import 'package:herdr_chat_mobile/src/models.dart';
 import 'package:herdr_chat_mobile/src/theme.dart';
 import 'package:herdr_chat_mobile/src/widgets/composer_bar.dart';
@@ -179,31 +180,54 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.byKey(const Key('drawer-close-t2')), findsOneWidget);
 
-    // Switch to Sessions tab -> loads multi-machine sessions
+    // Switch to Sessions tab -> loads unified multi-machine sessions across all installed agents
     await tester.tap(find.byKey(const Key('drawer-tab-sessions')));
     await tester.pumpAndSettle();
 
     expect(find.byKey(const Key('all-machine-sessions-tab')), findsOneWidget);
+    expect(find.byKey(const Key('all-sessions-filter-all')), findsNothing);
+    expect(find.byKey(const Key('all-sessions-filter-agy')), findsNothing);
+    expect(find.byKey(const Key('all-sessions-filter-codex')), findsNothing);
+    expect(find.byKey(const Key('all-sessions-filter-claude')), findsNothing);
+    expect(find.text('전체 머신 세션 · 6'), findsOneWidget);
+    expect(find.byKey(const Key('all-sessions-refresh-btn')), findsOneWidget);
+    expect(find.text('AGY'), findsWidgets);
+    expect(find.text('CDX'), findsOneWidget);
+    expect(find.text('CLD'), findsOneWidget);
+    expect(find.text('OMO'), findsOneWidget);
+    expect(find.text('OC'), findsOneWidget);
     expect(find.text('AGY 모바일 터미널 개선'), findsOneWidget);
+    expect(find.text('OmO 자동화 파이프라인 점검'), findsOneWidget);
+    expect(find.text('OpenCode 리팩터링 세션'), findsOneWidget);
     expect(find.text('Claude 문서 정리'), findsOneWidget);
 
     // Tap live session on workstation-a -> selects directly without resume RPC
+    await tester.ensureVisible(find.byKey(const Key('fleet-session-workstation-a-44444444-5555-4666-8777-888888888888')));
     await tester.tap(find.byKey(const Key('fleet-session-workstation-a-44444444-5555-4666-8777-888888888888')));
     await tester.pumpAndSettle();
     expect(c.activeAddress, 'workstation-a/t5');
     expect(spy.resumedPayloads, isEmpty);
 
-    // Tap non-live Claude session on workstation-a -> calls /api/sessions/resume
-    await tester.tap(find.byKey(const Key('fleet-session-workstation-a-33333333-4444-4555-8666-777777777777')));
+    // Tap non-live OmO session -> calls /api/sessions/resume with sessionFile forwarded
+    await tester.ensureVisible(find.byKey(const Key('fleet-session-__local__-55555555-6666-4777-8888-999999999999')));
+    await tester.tap(find.byKey(const Key('fleet-session-__local__-55555555-6666-4777-8888-999999999999')));
     await tester.pumpAndSettle();
     expect(spy.resumedPayloads.length, 1);
-    expect(spy.resumedPayloads.first['provider'], 'claude');
-    expect(spy.resumedPayloads.first['machine'], 'workstation-a');
-    expect(spy.resumedPayloads.first['cwd'], '~/workspace/herdr-chat-layout');
+    expect(spy.resumedPayloads.first['provider'], 'omo');
+    expect(spy.resumedPayloads.first['sessionFile'], '/demo/.omo/sessions/55555555.jsonl');
+
+    // Tap non-live Claude session on workstation-a -> calls /api/sessions/resume
+    await tester.ensureVisible(find.byKey(const Key('fleet-session-workstation-a-33333333-4444-4555-8666-777777777777')));
+    await tester.tap(find.byKey(const Key('fleet-session-workstation-a-33333333-4444-4555-8666-777777777777')));
+    await tester.pumpAndSettle();
+    expect(spy.resumedPayloads.length, 2);
+    expect(spy.resumedPayloads.last['provider'], 'claude');
+    expect(spy.resumedPayloads.last['machine'], 'workstation-a');
+    expect(spy.resumedPayloads.last['cwd'], '~/workspace/herdr-chat-layout');
     expect(tester.takeException(), isNull);
   });
 
-  testWidgets('Phone ThreadInboxView switches cleanly between 활성, 전체 세션, and 아카이브 tabs', (tester) async {
+  testWidgets('Phone ThreadInboxView shows unified All-Installed-Agents sessions and supports Archive & 1-tap Restore', (tester) async {
     final spy = _SpyDemoTransport();
     final c = HerdrAppController(demoTransport: spy, initialDemoMode: true);
     await c.init(enablePolling: false);
@@ -234,20 +258,50 @@ void main() {
     expect(find.byKey(const Key('inbox-tab-archived')), findsOneWidget);
     expect(find.byKey(const ValueKey('inbox-thread-t1')), findsOneWidget);
 
-    // Switch to 전체 세션 tab
+    // Switch to 전체 세션 tab -> unified list with NO provider sub-tabs
     await tester.tap(find.byKey(const Key('inbox-tab-sessions')));
     await tester.pumpAndSettle();
     expect(find.byKey(const Key('all-machine-sessions-tab')), findsOneWidget);
+    expect(find.byKey(const Key('all-sessions-filter-all')), findsNothing);
+    expect(find.byKey(const Key('all-sessions-filter-agy')), findsNothing);
+    expect(find.byKey(const Key('all-sessions-filter-codex')), findsNothing);
+    expect(find.byKey(const Key('all-sessions-filter-claude')), findsNothing);
+    expect(find.text('전체 머신 세션 · 6'), findsOneWidget);
+    expect(find.text('AGY'), findsWidgets);
+    expect(find.text('CDX'), findsOneWidget);
+    expect(find.text('OMO'), findsOneWidget);
+    expect(find.text('OC'), findsOneWidget);
     expect(find.text('AGY 모바일 터미널 개선'), findsOneWidget);
+    expect(find.text('OmO 자동화 파이프라인 점검'), findsOneWidget);
+    expect(find.text('OpenCode 리팩터링 세션'), findsOneWidget);
     expect(find.text('Claude 문서 정리'), findsOneWidget);
 
-    // Filter by Claude
-    await tester.tap(find.byKey(const Key('all-sessions-filter-claude')));
+    // Archive OmO session -> moves into 보관함 (1) with synced session: key
+    const omoArchKey = 'session:local:omo:55555555-6666-4777-8888-999999999999';
+    await tester.tap(find.byKey(const Key('fleet-session-archive-__local__-55555555-6666-4777-8888-999999999999')));
     await tester.pumpAndSettle();
-    expect(find.text('Claude 문서 정리'), findsOneWidget);
-    expect(find.text('AGY 모바일 터미널 개선'), findsNothing);
+    expect(c.sidebarState.archivedKeys.contains(omoArchKey), isTrue);
+    expect(find.text('전체 머신 세션 · 5'), findsOneWidget);
+    expect(find.byKey(const Key('fleet-session-__local__-55555555-6666-4777-8888-999999999999')), findsNothing);
+    expect(find.byKey(const Key('all-sessions-archived-toggle')), findsOneWidget);
+    expect(find.text('보관함 (1)'), findsOneWidget);
+
+    // Expand 보관함 (1) and 1-tap Restore -> brings session right back to active list
+    await tester.ensureVisible(find.byKey(const Key('all-sessions-archived-toggle')));
+    await tester.tap(find.byKey(const Key('all-sessions-archived-toggle')));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('fleet-session-unarchive-$omoArchKey')), findsOneWidget);
+
+    await tester.ensureVisible(find.byKey(const Key('fleet-session-unarchive-$omoArchKey')));
+    await tester.tap(find.byKey(const Key('fleet-session-unarchive-$omoArchKey')));
+    await tester.pumpAndSettle();
+    expect(c.sidebarState.archivedKeys.contains(omoArchKey), isFalse);
+    expect(find.text('전체 머신 세션 · 6'), findsOneWidget);
+    expect(find.byKey(const Key('all-sessions-archived-toggle')), findsNothing);
+    expect(find.byKey(const Key('fleet-session-__local__-55555555-6666-4777-8888-999999999999')), findsOneWidget);
 
     // Tap session -> resumes and triggers onSelectThread callback
+    await tester.ensureVisible(find.byKey(const Key('fleet-session-workstation-a-33333333-4444-4555-8666-777777777777')));
     await tester.tap(find.byKey(const Key('fleet-session-workstation-a-33333333-4444-4555-8666-777777777777')));
     await tester.pumpAndSettle();
     expect(opened, isNotNull);
@@ -267,6 +321,22 @@ void main() {
     await tester.pumpAndSettle();
     expect(c.sidebarState.archived.any((e) => e.id == 't9'), isFalse);
     expect(tester.takeException(), isNull);
+  });
+
+  test('archiveKeyForFleetSession matches Desktop key format across local and remote machines', () {
+    expect(
+      archiveKeyForFleetSession({'machine': null, 'isLocal': true, 'provider': 'AGY', 'id': 'ABC-123'}),
+      'session:local:agy:abc-123',
+    );
+    expect(
+      archiveKeyForFleetSession({'machine': '__local__', 'provider': 'OMO', 'id': 'Sess-42'}),
+      'session:local:omo:sess-42',
+    );
+    expect(
+      archiveKeyForFleetSession({'machine': 'workstation-a', 'isLocal': false, 'provider': 'OpenCode', 'id': 'OC-99'}),
+      'session:workstation-a:opencode:oc-99',
+    );
+    expect(archiveKeyForFleetSession({'machine': null, 'provider': 'agy', 'id': ''}), '');
   });
 
   test('refreshHealth parses voiceLive capabilities and loadAllMachineSessionHistory falls back on legacy relay', () async {

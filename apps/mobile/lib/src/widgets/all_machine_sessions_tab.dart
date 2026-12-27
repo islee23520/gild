@@ -44,8 +44,8 @@ class AllMachineSessionsTab extends StatefulWidget {
 }
 
 class _AllMachineSessionsTabState extends State<AllMachineSessionsTab> {
-  String _provider = 'all';
   String? _busyKey;
+  bool _archivedOpen = false;
   final Set<String> _folded = <String>{};
 
   @override
@@ -53,7 +53,7 @@ class _AllMachineSessionsTabState extends State<AllMachineSessionsTab> {
     super.initState();
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (mounted) {
-        widget.controller.loadAllMachineSessionHistory(provider: _provider);
+        widget.controller.loadAllMachineSessionHistory(provider: 'all');
       }
     });
   }
@@ -64,22 +64,20 @@ class _AllMachineSessionsTabState extends State<AllMachineSessionsTab> {
     if (oldWidget.controller != widget.controller) {
       WidgetsBinding.instance.addPostFrameCallback((_) {
         if (mounted) {
-          widget.controller.loadAllMachineSessionHistory(provider: _provider);
+          widget.controller.loadAllMachineSessionHistory(provider: 'all');
         }
       });
     }
   }
 
-  void _selectProvider(String next) {
-    if (_provider == next) return;
-    HapticFeedback.selectionClick();
-    setState(() => _provider = next);
-    widget.controller.loadAllMachineSessionHistory(provider: next);
-  }
-
   void _refresh() {
     HapticFeedback.selectionClick();
-    widget.controller.loadAllMachineSessionHistory(provider: _provider, force: true);
+    widget.controller.loadAllMachineSessionHistory(provider: 'all', force: true);
+  }
+
+  void _onToggleArchive(Map<String, dynamic> it) {
+    HapticFeedback.selectionClick();
+    widget.controller.toggleArchiveFleetSession(it);
   }
 
   String _itemKey(Map<String, dynamic> it) {
@@ -94,6 +92,7 @@ class _AllMachineSessionsTabState extends State<AllMachineSessionsTab> {
         'codex' => 'CDX',
         'claude' => 'CLD',
         'omo' => 'OMO',
+        'opencode' => 'OC',
         _ => prov.length > 3 ? prov.substring(0, 3).toUpperCase() : prov.toUpperCase(),
       };
 
@@ -101,6 +100,8 @@ class _AllMachineSessionsTabState extends State<AllMachineSessionsTab> {
         'agy' => p.accent,
         'codex' => p.green,
         'claude' => p.purple,
+        'omo' => p.yellow,
+        'opencode' => Color.lerp(p.accent, p.green, 0.5)!,
         _ => p.muted,
       };
 
@@ -131,10 +132,13 @@ class _AllMachineSessionsTabState extends State<AllMachineSessionsTab> {
     return locateSessionByAddress(liveAddr, c.doriInfo, c.terminals) != null;
   }
 
-  List<_MachineSessionGroup> _buildGroups(HerdrAppController c) {
+  ({List<_MachineSessionGroup> groups, List<Map<String, dynamic>> archivedItems}) _partitionSessions(
+    HerdrAppController c,
+  ) {
     final q = widget.query.trim().toLowerCase();
     final mf = widget.machineFilter;
     final localLabel = resolveLocalMachineLabel(c.machines);
+    final archivedKeys = c.sidebarState.archivedKeys;
 
     final onlineByKey = <String, bool>{};
     final labelByKey = <String, String>{};
@@ -155,9 +159,9 @@ class _AllMachineSessionsTabState extends State<AllMachineSessionsTab> {
     }
 
     final buckets = <String, List<Map<String, dynamic>>>{};
+    final archivedItems = <Map<String, dynamic>>[];
     for (final it in c.fleetSessionHistory) {
       final prov = '${it['provider'] ?? 'agy'}'.trim().toLowerCase();
-      if (_provider != 'all' && prov != _provider) continue;
       final rawMach = it['machine'];
       final machStr = rawMach == null ? '' : '$rawMach'.trim();
       final isLocal = it['isLocal'] == true || machStr.isEmpty || machStr == '__local__';
@@ -174,6 +178,12 @@ class _AllMachineSessionsTabState extends State<AllMachineSessionsTab> {
       if (q.isNotEmpty) {
         final hay = '${it['title'] ?? ''} ${it['spaceName'] ?? ''} ${it['cwd'] ?? ''} $machLabel $prov ${it['id'] ?? ''}'.toLowerCase();
         if (!hay.contains(q)) continue;
+      }
+
+      final archKey = archiveKeyForFleetSession(it);
+      if (archKey.isNotEmpty && archivedKeys.contains(archKey)) {
+        archivedItems.add(it);
+        continue;
       }
 
       labelByKey.putIfAbsent(key, () => machLabel);
@@ -202,7 +212,7 @@ class _AllMachineSessionsTabState extends State<AllMachineSessionsTab> {
         items: items,
       ));
     }
-    return groups;
+    return (groups: groups, archivedItems: archivedItems);
   }
 
   Future<void> _onTapItem(Map<String, dynamic> it) async {
@@ -238,52 +248,27 @@ class _AllMachineSessionsTabState extends State<AllMachineSessionsTab> {
       valueListenable: c.channels.chrome,
       builder: (context, _, _) {
         final p = HerdrPalette.of(context);
-        final groups = _buildGroups(c);
+        final part = _partitionSessions(c);
+        final groups = part.groups;
+        final archivedItems = part.archivedItems;
+        final activeCount = groups.fold<int>(0, (sum, g) => sum + g.items.length);
         final loading = c.fleetSessionHistoryLoading;
         final error = c.fleetSessionHistoryError;
 
-        final filterBar = Padding(
-          padding: EdgeInsets.fromLTRB(widget.compact ? 2 : 12, widget.compact ? 2 : 6, widget.compact ? 2 : 12, 6),
+        final headerBar = Padding(
+          padding: EdgeInsets.fromLTRB(widget.compact ? 4 : 14, widget.compact ? 2 : 6, widget.compact ? 2 : 12, 4),
           child: Row(
             children: [
               Expanded(
-                child: SingleChildScrollView(
-                  scrollDirection: Axis.horizontal,
-                  child: Row(
-                    children: [
-                      for (final entry in const [
-                        ('all', '전체'),
-                        ('agy', 'AGY'),
-                        ('codex', 'Codex'),
-                        ('claude', 'Claude'),
-                      ])
-                        Padding(
-                          padding: const EdgeInsets.only(right: 4),
-                          child: InkWell(
-                            key: Key('all-sessions-filter-${entry.$1}'),
-                            onTap: () => _selectProvider(entry.$1),
-                            borderRadius: BorderRadius.circular(6),
-                            child: Container(
-                              padding: const EdgeInsets.symmetric(horizontal: 7.5, vertical: 4),
-                              decoration: BoxDecoration(
-                                color: _provider == entry.$1 ? p.segActive : p.surface,
-                                borderRadius: BorderRadius.circular(6),
-                                border: Border.all(
-                                  color: _provider == entry.$1 ? p.dim.withValues(alpha: 0.45) : p.hairline,
-                                ),
-                              ),
-                              child: Text(
-                                entry.$2,
-                                style: TextStyle(
-                                  color: _provider == entry.$1 ? p.fg : p.dim,
-                                  fontSize: 10.5,
-                                  fontWeight: _provider == entry.$1 ? FontWeight.w700 : FontWeight.w500,
-                                ),
-                              ),
-                            ),
-                          ),
-                        ),
-                    ],
+                child: Text(
+                  '전체 머신 세션 · $activeCount',
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                    color: p.muted,
+                    fontSize: 11,
+                    fontWeight: FontWeight.w700,
+                    fontFeatures: const [FontFeature.tabularFigures()],
                   ),
                 ),
               ),
@@ -311,7 +296,7 @@ class _AllMachineSessionsTabState extends State<AllMachineSessionsTab> {
         );
 
         final bodyChildren = <Widget>[
-          if (loading && groups.isEmpty)
+          if (loading && groups.isEmpty && archivedItems.isEmpty)
             Padding(
               padding: const EdgeInsets.symmetric(vertical: 28, horizontal: 12),
               child: Center(
@@ -325,7 +310,7 @@ class _AllMachineSessionsTabState extends State<AllMachineSessionsTab> {
                 ),
               ),
             )
-          else if (error.isNotEmpty && groups.isEmpty)
+          else if (error.isNotEmpty && groups.isEmpty && archivedItems.isEmpty)
             Padding(
               padding: const EdgeInsets.symmetric(vertical: 20, horizontal: 12),
               child: Center(
@@ -345,7 +330,7 @@ class _AllMachineSessionsTabState extends State<AllMachineSessionsTab> {
                 ),
               ),
             )
-          else if (groups.isEmpty)
+          else if (groups.isEmpty && archivedItems.isEmpty)
             Padding(
               padding: const EdgeInsets.symmetric(vertical: 24, horizontal: 12),
               child: Center(
@@ -355,12 +340,26 @@ class _AllMachineSessionsTabState extends State<AllMachineSessionsTab> {
                 ),
               ),
             )
-          else
-            for (final grp in groups) ...[
-              _buildMachineHeader(p, grp),
-              if (!_folded.contains(grp.key))
-                for (final it in grp.items) _buildSessionRow(p, c, grp, it),
+          else ...[
+            if (groups.isEmpty)
+              Padding(
+                padding: const EdgeInsets.symmetric(vertical: 16, horizontal: 12),
+                child: Center(
+                  child: Text('활성 세션이 없습니다', style: TextStyle(color: p.dim, fontSize: 11.5)),
+                ),
+              )
+            else
+              for (final grp in groups) ...[
+                _buildMachineHeader(p, grp),
+                if (!_folded.contains(grp.key))
+                  for (final it in grp.items) _buildSessionRow(p, c, grp, it),
+              ],
+            if (archivedItems.isNotEmpty) ...[
+              _buildArchivedHeader(p, archivedItems.length),
+              if (_archivedOpen)
+                for (final it in archivedItems) _buildArchivedSessionRow(p, c, it),
             ],
+          ],
         ];
 
         if (widget.shrinkWrap) {
@@ -369,7 +368,7 @@ class _AllMachineSessionsTabState extends State<AllMachineSessionsTab> {
             crossAxisAlignment: CrossAxisAlignment.stretch,
             mainAxisSize: MainAxisSize.min,
             children: [
-              filterBar,
+              headerBar,
               ...bodyChildren,
             ],
           );
@@ -379,7 +378,7 @@ class _AllMachineSessionsTabState extends State<AllMachineSessionsTab> {
           key: const Key('all-machine-sessions-tab'),
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            filterBar,
+            headerBar,
             Expanded(
               child: ListView(
                 padding: const EdgeInsets.only(bottom: 18),
@@ -434,6 +433,146 @@ class _AllMachineSessionsTabState extends State<AllMachineSessionsTab> {
     );
   }
 
+  Widget _buildArchivedHeader(HerdrPalette p, int count) {
+    return Padding(
+      padding: EdgeInsets.fromLTRB(widget.compact ? 2 : 12, 10, widget.compact ? 2 : 12, 4),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Divider(height: 1, color: p.hairline),
+          const SizedBox(height: 6),
+          InkWell(
+            key: const Key('all-sessions-archived-toggle'),
+            onTap: () {
+              HapticFeedback.selectionClick();
+              setState(() => _archivedOpen = !_archivedOpen);
+            },
+            borderRadius: BorderRadius.circular(6),
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 5),
+              child: Row(
+                children: [
+                  Icon(_archivedOpen ? Icons.expand_more : Icons.chevron_right, size: 14, color: p.dim),
+                  const SizedBox(width: 4),
+                  Icon(Icons.archive_outlined, size: 13, color: p.dim),
+                  const SizedBox(width: 5),
+                  Expanded(
+                    child: Text(
+                      '보관함 ($count)',
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(color: p.dim, fontSize: 11, fontWeight: FontWeight.w700),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildArchivedSessionRow(
+    HerdrPalette p,
+    HerdrAppController c,
+    Map<String, dynamic> it,
+  ) {
+    final prov = '${it['provider'] ?? 'agy'}'.trim().toLowerCase();
+    final chip = _providerChipLabel(prov);
+    final chipTone = _providerChipTone(p, prov);
+    final id = '${it['id'] ?? ''}'.trim();
+    final shortId = id.length >= 8 ? id.substring(0, 8) : id;
+    final rawTitle = '${it['title'] ?? ''}'.trim();
+    final title = rawTitle.isNotEmpty ? rawTitle : '$chip · $shortId';
+    final space = _resolveSpaceLabel(it);
+    final machLabel = '${it['machineName'] ?? ''}'.trim();
+    final subParts = [
+      if (machLabel.isNotEmpty) machLabel,
+      if (space.isNotEmpty) '#$space',
+    ];
+    final archKey = archiveKeyForFleetSession(it);
+
+    return Padding(
+      padding: EdgeInsets.symmetric(horizontal: widget.compact ? 2 : 10, vertical: 2),
+      child: Container(
+        padding: EdgeInsets.symmetric(
+          horizontal: widget.compact ? 6 : 10,
+          vertical: widget.compact ? 6 : 7,
+        ),
+        decoration: BoxDecoration(
+          color: p.quietWash,
+          borderRadius: BorderRadius.circular(8),
+        ),
+        child: Row(
+          children: [
+            Container(
+              padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 2),
+              decoration: BoxDecoration(
+                color: chipTone.withValues(alpha: 0.1),
+                borderRadius: BorderRadius.circular(5),
+                border: Border.all(color: chipTone.withValues(alpha: 0.22)),
+              ),
+              child: Text(
+                chip,
+                style: TextStyle(
+                  color: chipTone.withValues(alpha: 0.8),
+                  fontSize: 9,
+                  fontWeight: FontWeight.w700,
+                ),
+              ),
+            ),
+            const SizedBox(width: 7),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Text(
+                    title,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(color: p.muted, fontSize: widget.compact ? 11.5 : 12.5, fontWeight: FontWeight.w600),
+                  ),
+                  if (subParts.isNotEmpty) ...[
+                    const SizedBox(height: 1.5),
+                    Text(
+                      subParts.join(' · '),
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(color: p.dim, fontSize: 10),
+                    ),
+                  ],
+                ],
+              ),
+            ),
+            const SizedBox(width: 6),
+            InkWell(
+              key: Key('fleet-session-unarchive-$archKey'),
+              onTap: () {
+                HapticFeedback.selectionClick();
+                c.unarchiveSidebarKey(archKey);
+              },
+              borderRadius: BorderRadius.circular(999),
+              child: Container(
+                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3.5),
+                decoration: BoxDecoration(
+                  color: p.tonalWash,
+                  borderRadius: BorderRadius.circular(999),
+                  border: Border.all(color: p.hairline),
+                ),
+                child: Text(
+                  '복원',
+                  style: TextStyle(color: p.fg, fontSize: 10.5, fontWeight: FontWeight.w600),
+                ),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
   Widget _buildSessionRow(
     HerdrPalette p,
     HerdrAppController c,
@@ -463,6 +602,7 @@ class _AllMachineSessionsTabState extends State<AllMachineSessionsTab> {
           child: InkWell(
             key: Key('fleet-session-${grp.key}-$id'),
             onTap: _busyKey != null ? null : () => _onTapItem(it),
+            onLongPress: _busyKey != null ? null : () => _onToggleArchive(it),
             borderRadius: BorderRadius.circular(8),
             child: Container(
               padding: EdgeInsets.symmetric(
@@ -545,7 +685,7 @@ class _AllMachineSessionsTabState extends State<AllMachineSessionsTab> {
                       height: 14,
                       child: CircularProgressIndicator(strokeWidth: 1.8, color: p.fg),
                     )
-                  else
+                  else ...[
                     Container(
                       padding: EdgeInsets.symmetric(horizontal: veryNarrow ? 5.5 : 7.5, vertical: 3),
                       decoration: BoxDecoration(
@@ -564,6 +704,22 @@ class _AllMachineSessionsTabState extends State<AllMachineSessionsTab> {
                         ),
                       ),
                     ),
+                    if (!veryNarrow) ...[
+                      const SizedBox(width: 4),
+                      Tooltip(
+                        message: '아카이브',
+                        child: InkWell(
+                          key: Key('fleet-session-archive-${grp.key}-$id'),
+                          onTap: () => _onToggleArchive(it),
+                          borderRadius: BorderRadius.circular(6),
+                          child: Padding(
+                            padding: const EdgeInsets.all(4),
+                            child: Icon(Icons.archive_outlined, size: 14.5, color: p.dim),
+                          ),
+                        ),
+                      ),
+                    ],
+                  ],
                 ],
               ),
             ),

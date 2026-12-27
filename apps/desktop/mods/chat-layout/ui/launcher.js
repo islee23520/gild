@@ -17,7 +17,7 @@ import {
   quickLaunchDefault as _quickLaunchDefault,
   resolveEffectiveLauncherFolder,
 } from '../lib/launcher-actions.js';
-import { badge, dot, icon, modalHeader, reloadBtn, uiIcon, uiSpinner } from './primitives.js';
+import { badge, dot, icon, modalHeader, reloadBtn, uiIcon, uiSpinner, withChild } from './primitives.js';
 import { openMachinesOverlay } from './machines-page.js';
 import { loadResumeCandidates, renderLauncherResumeTab } from './launcher-resume.js';
 
@@ -227,7 +227,7 @@ export const renderLauncherOverlay = (ctx) => {
               .child(uiIcon('folder', 11.5, t.muted))
               .child('폴더 선택')
           ))))
-      .when(tabMode === 'resume', (e) => e.child(renderLauncherResumeTab({ view, t, selectedNorm, activeSpaceObj, folder: effectiveFolder(), overlayId, cx: ctx.cx })))
+      .when(tabMode === 'resume', (e) => withChild(e, renderLauncherResumeTab({ view, t, selectedNorm, activeSpaceObj, folder: effectiveFolder(), overlayId, cx: ctx.cx })))
       .when(tabMode === 'new', (e) => e.child(v_flex().gap(6).child(stepHeader('3', '에이전트 · 셸', t))
         .when(Boolean(savedDef && defArgv), (e) => e.child(
           h_flex().id('ln-run-default').w_full().min_w(0).px(10).py(7).gap(8).items_center().rounded(8).cursor_pointer()

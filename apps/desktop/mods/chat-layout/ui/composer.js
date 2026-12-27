@@ -222,9 +222,9 @@ export const renderComposer = (ctx) => {
             ))
             .child(div().flex_1())
             .when((view.feedWidth || 640) >= 480, (e) => e
-              .child(div().id('composer-telemetry').flex_shrink(0).max_w(210).truncate().text_size(10).text_color(t.dim).child(formatComposerTelemetry(ctx.nativeState)))
+              .child(div().id('composer-telemetry').flex_shrink(0).max_w(210).truncate().text_size(10).text_color(t.dim).child(String(formatComposerTelemetry(ctx.nativeState) || '')))
               .child(div().w(1).h(12).mx(5).flex_shrink(0).bg(alpha(t.border, 0.6))))
-            .child(renderVoiceCallControls(ctx))
+            .when(true, (e) => withChild(e, renderVoiceCallControls(ctx)))
             .child(canStopAgent
               ? h_flex().id('stop-agent-btn').tooltip('에이전트 실행 중단 (Esc)').size(28).ml(4).flex_shrink(0).rounded(7).items_center().justify_center().cursor_pointer()
                   .bg(alpha(sem.blocked, 0.16)).border(1).border_color(alpha(sem.blocked, 0.45))

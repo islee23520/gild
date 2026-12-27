@@ -416,7 +416,7 @@ export const createRouter = ({ bridge, dataDir, authToken = '', githubAuth = nul
       if (p === '/api/sessions/resume' && req.method === 'POST') {
         const b = await readBodyJson(req);
         const out = bridge.resumeSession
-          ? await bridge.resumeSession({ provider: b.provider, id: b.id, machine: b.machine || null, cwd: b.cwd || '' })
+          ? await bridge.resumeSession({ provider: b.provider, id: b.id, machine: b.machine || null, cwd: b.cwd || '', sessionFile: b.sessionFile || '' })
           : { ok: false, status: 501, error: 'resume not supported' };
         return sendJson(res, out.status || (out.ok ? 200 : 502), out);
       }

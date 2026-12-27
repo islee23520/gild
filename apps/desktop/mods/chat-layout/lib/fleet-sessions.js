@@ -5,7 +5,7 @@ import { buildResumeArgv, validId, waitForTerminal } from './session-history.js'
 
 export const FLEET_SESSIONS_CACHE_MS = 25000;
 export const FLEET_SESSIONS_MAX = 120;
-const PROVIDERS = ['agy', 'codex', 'claude'];
+const PROVIDERS = ['agy', 'codex', 'claude', 'omo', 'opencode'];
 const exeName = (p) => String(p || '').split(/[\\/]/).pop().toLowerCase().replace(/\.(exe|cmd|bat)$/, '');
 
 export const collectOnlineFleetMachines = (machineList) =>
@@ -27,6 +27,8 @@ export const detectTerminalProvider = (tm) => {
   const hay = [tm?.report?.app, tm?.program?.key, tm?.agent, tm?.template, tm?.foreground?.name].filter(Boolean).join(' ').toLowerCase();
   if (/\bagy\b|antigravity/.test(hay)) return 'agy';
   if (/\bcodex\b/.test(hay)) return 'codex';
+  if (/\bopencode\b/.test(hay)) return 'opencode';
+  if (/\bomo\b/.test(hay)) return 'omo';
   return /\bclaude\b/.test(hay) ? 'claude' : '';
 };
 
@@ -42,11 +44,14 @@ export const extractTerminalSessionId = (tm) => {
     } else if (prov === 'agy') {
       const i = argv.findIndex((a) => a === '--resume' || a === '-r' || a === '--conversation');
       if (i >= 0) id = argv[i + 1];
+    } else if (prov === 'omo' || prov === 'opencode') {
+      const i = argv.findIndex((a) => a === '--session' || a === '-s');
+      if (i >= 0) id = argv[i + 1];
     }
-    if (validId(id)) return id.toLowerCase();
+    if (validId(id, prov)) return id.trim().toLowerCase();
   }
   const repId = tm?.report?.session_id || tm?.report?.conversation_id || tm?.session_id || '';
-  return validId(repId) ? repId.toLowerCase() : '';
+  return validId(repId, detectTerminalProvider(tm)) ? repId.trim().toLowerCase() : '';
 };
 
 export const matchLiveTerminalForSession = (session, liveTerminals = []) => {
@@ -78,9 +83,10 @@ export const mergeFleetSessions = ({ perMachineResults = [], liveTerminals = [] 
       const prev = byKey.get(key);
       if (prev && prev.time >= time) continue;
       const cwd = String(raw.cwd || '').trim(), folder = folderLabelFromCwd(cwd);
+      const sessionFile = String(raw.sessionFile || '').trim();
       const liveTerminal = matchLiveTerminalForSession({ id, provider, cwd, machine }, liveTerminals);
       byKey.set(key, {
-        key, id, provider, machine, machineLabel, cwd, folder, time,
+        key, id, provider, machine, machineLabel, cwd, folder, time, sessionFile,
         title: String(raw.title || '').trim() || folder || `${provider} · ${id.slice(0, 8)}`,
         isLive: Boolean(liveTerminal), liveAddress: liveTerminal?.address || '',
         liveStatus: liveTerminal?.status || '', liveTerminal: liveTerminal || null,
@@ -92,6 +98,26 @@ export const mergeFleetSessions = ({ perMachineResults = [], liveTerminals = [] 
     .slice(0, FLEET_SESSIONS_MAX);
 };
 
+export const archiveKeyForFleetSession = (session) => {
+  const id = String(session?.id || '').trim().toLowerCase();
+  const provider = String(session?.provider || '').trim().toLowerCase();
+  if (!id || !provider) return '';
+  const machineLabel = String(session?.machineLabel || normalizeMachine(session?.machine) || 'local').trim();
+  return `session:${machineLabel}:${provider}:${id}`;
+};
+
+export const partitionFleetSessions = (sessions, archivedSet = new Set()) => {
+  const set = archivedSet instanceof Set ? archivedSet : new Set(Array.isArray(archivedSet) ? archivedSet : []);
+  const active = [], archived = [];
+  for (const s of (Array.isArray(sessions) ? sessions : [])) {
+    const key = archiveKeyForFleetSession(s);
+    const isArch = Boolean(key && set.has(key));
+    if (isArch && !(s?.isLive && s?.liveStatus === 'blocked')) archived.push(s);
+    else active.push(s);
+  }
+  return { active, archived };
+};
+
 export const filterFleetSessions = (sessions, { provider = 'all', query = '' } = {}) => {
   const prov = String(provider || 'all').toLowerCase(), q = String(query || '').trim().toLowerCase();
   return (Array.isArray(sessions) ? sessions : []).filter((s) => {
@@ -101,7 +127,7 @@ export const filterFleetSessions = (sessions, { provider = 'all', query = '' } =
 };
 
 export const buildFleetResumeHcArgs = (session) => {
-  const argv = buildResumeArgv(session?.provider, session?.id, session?.cwd || '');
+  const argv = buildResumeArgv(session?.provider, session?.id, session?.cwd || '', session?.sessionFile || '');
   if (!argv) return null;
   const args = ['run', '--json', '--bg', '--keep', '--no-parent'];
   const machine = normalizeMachine(session?.machine), cwd = String(session?.cwd || '').trim();

@@ -1421,6 +1421,31 @@ class HerdrAppController extends ChangeNotifier {
     }
   }
   Future<void> toggleArchiveSession(TerminalSession s) => _syncSidebar(applyLocalToggleArchive(sidebarState, s), {'action': 'toggle', 'entry': SidebarArchiveEntry(key: archiveKeyForSession(s), kind: 'item', id: s.address, label: s.workspace.isNotEmpty ? s.workspace : s.effectiveName, folder: s.cwd).toJson()});
+  Future<void> toggleArchiveFleetSession(Map<String, dynamic> it) {
+    final key = archiveKeyForFleetSession(it);
+    if (key.isEmpty) return Future<void>.value();
+    final id = '${it['id'] ?? ''}'.trim();
+    final rawTitle = '${it['title'] ?? ''}'.trim();
+    final space = '${it['spaceName'] ?? ''}'.trim();
+    final label = rawTitle.isNotEmpty ? rawTitle : (space.isNotEmpty ? space : id);
+    final cwd = '${it['cwd'] ?? ''}'.trim();
+    final entry = SidebarArchiveEntry(
+      key: key,
+      kind: 'item',
+      id: id,
+      label: label,
+      folder: cwd,
+      archivedAt: DateTime.now().millisecondsSinceEpoch,
+    );
+    final exists = sidebarState.archivedKeys.contains(key);
+    final next = DesktopSidebarState(
+      viewMode: sidebarState.viewMode,
+      archived: exists
+          ? sidebarState.archived.where((e) => e.key != key).toList()
+          : [...sidebarState.archived, entry],
+    );
+    return _syncSidebar(next, {'action': 'toggle', 'entry': entry.toJson()});
+  }
   Future<void> unarchiveSidebarKey(String key) => _syncSidebar(DesktopSidebarState(viewMode: sidebarState.viewMode, archived: sidebarState.archived.where((e) => e.key != key).toList()), {'action': 'unarchive', 'key': key});
   Future<void> archiveCompletedSessions(List<TerminalSession> list) => _syncSidebar(applyLocalArchiveCompleted(sidebarState, list), {'action': 'archiveCompleted', 'entries': [for (final s in list.where((x) => x.status == 'idle' || x.status == 'done' || x.status == null)) {'key': archiveKeyForSession(s), 'kind': 'item', 'id': s.address, 'label': s.workspace.isNotEmpty ? s.workspace : s.effectiveName, 'folder': s.cwd, 'status': 'done'}]});
   Future<bool> submitArtifactReview({required String action, required String artifactName, required String artifactPath, String comment = ''}) async {
@@ -1600,7 +1625,8 @@ class HerdrAppController extends ChangeNotifier {
     final machStr = rawMach == null ? '' : '$rawMach'.trim();
     final machine = (machStr.isEmpty || machStr == '__local__') ? null : machStr;
     final cwd = '${item['cwd'] ?? ''}'.trim();
-    final res = await resumeSession(provider: prov, id: id, machine: machine, cwd: cwd);
+    final sessionFile = '${item['sessionFile'] ?? ''}'.trim();
+    final res = await resumeSession(provider: prov, id: id, machine: machine, cwd: cwd, sessionFile: sessionFile);
     if (res['ok'] == true) {
       _fleetHistoryFetchedAtMs = 0;
       return true;
@@ -1608,8 +1634,8 @@ class HerdrAppController extends ChangeNotifier {
     return false;
   }
 
-  Future<Map<String, dynamic>> resumeSession({required String provider, required String id, String? machine, String cwd = ''}) async {
-    final res = await dispatchResumeSession(_transport, activeProfile, provider: provider, id: id, machine: machine, cwd: cwd);
+  Future<Map<String, dynamic>> resumeSession({required String provider, required String id, String? machine, String cwd = '', String sessionFile = ''}) async {
+    final res = await dispatchResumeSession(_transport, activeProfile, provider: provider, id: id, machine: machine, cwd: cwd, sessionFile: sessionFile);
     final addr = '${res['address'] ?? ''}'.trim();
     if (res['ok'] == true) {
       await refreshAll();

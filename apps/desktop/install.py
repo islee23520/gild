@@ -103,16 +103,66 @@ def merge_keys(keys_path: Path, patch_path: Path) -> None:
         fh.write("\n")
 
 
+def sync_mod_tree_inplace(src_dir: Path, dst_dir: Path) -> int:
+    ignore_names = {"__pycache__", ".DS_Store", "gpui-kit.d.ts", "jsconfig.json"}
+    ignore_exts = (".pyc", ".pyo")
+    dst_dir.mkdir(parents=True, exist_ok=True)
+    src_files: list[Path] = []
+    expected_rels: set[Path] = set()
+    for p in sorted(src_dir.rglob("*")):
+        if not p.is_file():
+            continue
+        rel = p.relative_to(src_dir)
+        if any(part in ignore_names for part in rel.parts) or p.name.endswith(ignore_exts):
+            continue
+        expected_rels.add(rel)
+        src_files.append(rel)
+
+    def copy_atomic(rel: Path, touch_now: bool = False) -> None:
+        s = src_dir / rel
+        d = dst_dir / rel
+        d.parent.mkdir(parents=True, exist_ok=True)
+        fd, tmp_name = tempfile.mkstemp(prefix=".hcl-tmp-", dir=str(d.parent))
+        os.close(fd)
+        try:
+            shutil.copy2(s, tmp_name)
+            if touch_now:
+                os.utime(tmp_name, None)
+            os.replace(tmp_name, d)
+        except Exception:
+            try:
+                os.unlink(tmp_name)
+            except OSError:
+                pass
+            raise
+
+    for rel in src_files:
+        if rel != Path("main.js"):
+            copy_atomic(rel, touch_now=False)
+    for existing in sorted(dst_dir.rglob("*"), reverse=True):
+        rel = existing.relative_to(dst_dir)
+        if existing.is_file() or existing.is_symlink():
+            if rel.name.startswith(".hcl-tmp-"):
+                continue
+            if rel not in expected_rels:
+                try:
+                    existing.unlink()
+                except OSError:
+                    pass
+        elif existing.is_dir():
+            try:
+                existing.rmdir()
+            except OSError:
+                pass
+    if Path("main.js") in expected_rels:
+        copy_atomic(Path("main.js"), touch_now=True)
+    return len(src_files)
+
+
 def install_files(repo_dir: Path, app_home: Path) -> int:
     shutil.copy2(repo_dir / "layouts" / "chat.json", app_home / "layouts" / "chat.json")
     mod_dst = app_home / "mods" / "chat-layout"
-    if mod_dst.exists():
-        shutil.rmtree(mod_dst)
-    shutil.copytree(
-        repo_dir / "mods" / "chat-layout",
-        mod_dst,
-        ignore=shutil.ignore_patterns("__pycache__", "*.pyc", "*.pyo", "gpui-kit.d.ts", "jsconfig.json"),
-    )
+    count = sync_mod_tree_inplace(repo_dir / "mods" / "chat-layout", mod_dst)
     themes_src = repo_dir / "themes"
     if themes_src.is_dir():
         for theme_src in sorted(themes_src.glob("*.json")):
@@ -128,7 +178,7 @@ def install_files(repo_dir: Path, app_home: Path) -> int:
                 continue
             shutil.copy2(theme_src, theme_dst)
     merge_keys(app_home / "keys.json", repo_dir / "keys.chat.json")
-    return sum(1 for p in mod_dst.rglob("*") if p.is_file())
+    return count
 
 
 def build_preview(repo_dir: Path, dest: Path) -> None:

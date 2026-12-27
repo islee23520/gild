@@ -320,8 +320,34 @@ Future<List<Map<String, dynamic>>> fetchSessionHistoryRpc(HerdrTransport t, Gate
   return [for (final it in (res['items'] as List? ?? const [])) if (it is Map) Map<String, dynamic>.from(it)];
 }
 
-Future<Map<String, dynamic>> dispatchResumeSession(HerdrTransport t, GatewayProfile p, {required String provider, required String id, String? machine, String cwd = ''}) =>
-    t.postJson(p, '/api/sessions/resume', {'provider': provider, 'id': id, if (machine != null && machine.isNotEmpty) 'machine': machine, if (cwd.trim().isNotEmpty) 'cwd': cwd.trim()});
+String archiveKeyForFleetSession(Map<String, dynamic> it) {
+  final rawMach = it['machine'];
+  final machStr = rawMach == null ? '' : '$rawMach'.trim();
+  final isLocal = it['isLocal'] == true || machStr.isEmpty || machStr == '__local__';
+  final mach = isLocal ? 'local' : machStr;
+  final rawProv = '${it['provider'] ?? ''}'.trim().toLowerCase();
+  final prov = rawProv.isEmpty ? 'agy' : rawProv;
+  final id = '${it['id'] ?? ''}'.trim().toLowerCase();
+  if (id.isEmpty) return '';
+  return 'session:$mach:$prov:$id';
+}
+
+Future<Map<String, dynamic>> dispatchResumeSession(
+  HerdrTransport t,
+  GatewayProfile p, {
+  required String provider,
+  required String id,
+  String? machine,
+  String cwd = '',
+  String sessionFile = '',
+}) =>
+    t.postJson(p, '/api/sessions/resume', {
+      'provider': provider,
+      'id': id,
+      if (machine != null && machine.isNotEmpty) 'machine': machine,
+      if (cwd.trim().isNotEmpty) 'cwd': cwd.trim(),
+      if (sessionFile.trim().isNotEmpty) 'sessionFile': sessionFile.trim(),
+    });
 
 TerminalSession? locateSessionByAddress(String? address, DoriInfo? doriInfo, List<TerminalSession> terminals) {
   if (address == null) return null;

@@ -1,10 +1,17 @@
 const uuid = /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i;
-export const validId = id => typeof id === 'string' && uuid.test(id);
+const safeSid = /^[a-z0-9][a-z0-9._-]{2,80}$/i;
+export const validId = (id, prov = '') => {
+  if (typeof id !== 'string') return false;
+  const s = id.trim();
+  if (!s) return false;
+  const p = String(prov || '').trim().toLowerCase();
+  return (p === 'omo' || p === 'opencode') ? (uuid.test(s) || safeSid.test(s)) : uuid.test(s);
+};
 const local = (tm) => /^t[0-9a-z]+$/.test(tm.address) && !tm.machine;
 const keyOf = (tm) => tm.address + '-' + tm.created_ms;
 const executable = (path) => String(path || '').split(/[\\/]/).pop().toLowerCase().replace(/\.(exe|cmd|bat)$/, '');
 
-const RESUME_PROVIDERS = ['claude', 'codex', 'agy'];
+export const RESUME_PROVIDERS = ['claude', 'codex', 'agy', 'omo', 'opencode'];
 
 function identify(tm) {
   for (const argv of [tm.argv, tm.foreground?.argv]) {
@@ -15,19 +22,25 @@ function identify(tm) {
     if (provider === 'codex' && argv[1] === 'resume') id = argv[2] === '--all' ? argv[3] : argv[2];
     if (provider === 'claude' && ['--resume', '-r', '--session-id'].includes(argv[1]) && !argv.includes('--fork-session')) id = argv[2];
     if (provider === 'agy' && ['--resume', '-r', '--conversation'].includes(argv[1])) id = argv[2];
-    return { provider, id: validId(id) ? id.toLowerCase() : '' };
+    if ((provider === 'omo' || provider === 'opencode') && ['--session', '-s'].includes(argv[1])) id = argv[2];
+    return { provider, id: validId(id, provider) ? id.toLowerCase() : '' };
   }
   const app = tm.report?.app || tm.program?.key || tm.template || '';
-  const provider = /^(claude|codex|agy)(?:-|$)/.exec(app)?.[1];
+  const provider = /^(claude|codex|agy|omo|opencode)(?:-|$)/.exec(app)?.[1];
   return provider ? { provider, id: '' } : null;
 }
 
-export function buildResumeArgv(provider, id, cwd = '') {
-  const prov = String(provider || '').toLowerCase();
+export function buildResumeArgv(provider, id, cwd = '', sessionFile = '') {
+  const prov = String(provider || '').trim().toLowerCase();
   const sid = String(id || '').trim();
-  if (!validId(sid) || !RESUME_PROVIDERS.includes(prov)) return null;
+  if (!validId(sid, prov) || !RESUME_PROVIDERS.includes(prov)) return null;
   if (prov === 'codex') return cwd ? ['codex', 'resume', '--all', sid, '-C', cwd] : ['codex', 'resume', '--all', sid];
   if (prov === 'claude') return ['claude', '--resume', sid];
+  if (prov === 'omo') {
+    const sf = String(sessionFile || '').trim();
+    return ['omo', '--session', sf && !/[\r\n\0]/.test(sf) ? sf : sid];
+  }
+  if (prov === 'opencode') return ['opencode', '--session', sid];
   return ['agy', '--resume', sid];
 }
 
@@ -57,14 +70,16 @@ export function updateHistory(saved, terminals, now = Date.now()) {
 }
 
 export function resumeArgs(row, cwd, history, binary) {
-  if (!validId(row.id) || !RESUME_PROVIDERS.includes(row.provider)) throw Error('세션 ID를 확인하세요.');
+  if (!validId(row.id, row.provider) || !RESUME_PROVIDERS.includes(row.provider)) throw Error('세션 ID를 확인하세요.');
   if (!/^(?:[a-z]:[\\/]|\/)/i.test(cwd) || /[\r\n\0]/.test(cwd)) throw Error('작업 폴더를 선택하세요.');
   if (row.state === 'live' || history.some(other => other.state === 'live' && other.provider === row.provider && other.id === row.id))
     throw Error('이미 실행 중인 세션입니다.');
   if (!/^(?:[a-z]:[\\/]|\/)/i.test(binary) || executable(binary) !== row.provider) throw Error('CLI 경로를 확인하세요.');
   const args = row.provider === 'codex'
     ? [binary, 'resume', '--all', row.id, '-C', cwd]
-    : [binary, '--resume', row.id];
+    : (row.provider === 'omo' || row.provider === 'opencode')
+      ? [binary, '--session', row.provider === 'omo' && row.sessionFile ? row.sessionFile : row.id]
+      : [binary, '--resume', row.id];
   return ['run', '--json', '--bg', '--keep', '--no-parent', '--name', 'resume-' + row.id.slice(0, 18), '--cwd', cwd, '--', ...args];
 }
 

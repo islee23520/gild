@@ -1,21 +1,18 @@
+from contextlib import closing
 from datetime import datetime, timedelta
-import json
-import os
+import json, os, shutil, sqlite3, sys, urllib.parse
 from pathlib import Path
-import sqlite3
-import sys
-import urllib.parse
+
+ALL_PROVIDERS = ("agy", "codex", "claude", "omo", "opencode")
+_ENV_DIR = {"agy": "AGY_DATA_DIR", "codex": "CODEX_HOME", "claude": "CLAUDE_CONFIG_DIR", "omo": "OMO_HOME"}
 
 
 def _norm_path(p):
-    s = str(p or "").strip()
+    s = os.path.expanduser(str(p or "").strip())
     if not s:
         return ""
-    if s.startswith("~"):
-        s = os.path.expanduser(s)
     s = (s[0].lower() + ":" + s[2:].replace("\\", "/")) if (len(s) >= 2 and s[1] == ":" and s[0].isalpha()) else s.replace("\\", "/")
-    s = s.rstrip("/") or ("/" if s.startswith("/") else s)
-    return os.path.normcase(os.path.normpath(s))
+    return os.path.normcase(os.path.normpath(s.rstrip("/") or ("/" if s.startswith("/") else s)))
 
 
 def same(a, b):
@@ -33,15 +30,10 @@ def same(a, b):
 
 def _parse_file_uri(uri):
     s = str(uri or "").strip()
-    if not s:
-        return ""
-    if s.lower().startswith("file://"):
-        parsed = urllib.parse.urlparse(s)
-        path = urllib.parse.unquote(parsed.path or "")
-        if os.name == "nt" and len(path) >= 3 and path[0] == "/" and path[2] == ":":
-            path = path[1:]
-        return path
-    return s
+    if not s.lower().startswith("file://"):
+        return s
+    path = urllib.parse.unquote(urllib.parse.urlparse(s).path or "")
+    return path[1:] if (os.name == "nt" and len(path) >= 3 and path[0] == "/" and path[2] == ":") else path
 
 
 def _parse_iso_ms(raw):
@@ -50,23 +42,34 @@ def _parse_iso_ms(raw):
         return 0
     try:
         s = s.replace(" ", "T", 1)
-        if s.endswith("Z"):
-            s = s[:-1] + "+00:00"
+        s = (s[:-1] + "+00:00") if s.endswith("Z") else s
         dot = s.find(".")
         if dot != -1:
-            tz_pos = max(s.find("+", dot), s.find("-", dot))
-            frac = s[dot + 1:tz_pos] if tz_pos != -1 else s[dot + 1:]
-            tail = s[tz_pos:] if tz_pos != -1 else ""
-            s = f"{s[:dot]}.{frac[:6]}{tail}"
+            tz = max(s.find("+", dot), s.find("-", dot))
+            s = f"{s[:dot]}.{s[dot + 1:tz if tz != -1 else None][:6]}{s[tz:] if tz != -1 else ''}"
         return int(datetime.fromisoformat(s).timestamp() * 1000)
     except (ValueError, TypeError, OverflowError):
         return 0
 
 
+def _find_binary(provider):
+    if provider not in ALL_PROVIDERS:
+        return ""
+    hit = shutil.which(provider)
+    if hit:
+        return hit
+    home = Path.home()
+    extra = (home / ".local/bin", home / ".bun/bin", home / ".cargo/bin", Path("/usr/local/bin"), Path("/opt/homebrew/bin"))
+    exts = (".exe", ".cmd", "") if os.name == "nt" else ("",)
+    return next((str(c) for b in extra for e in exts if (c := b / f"{provider}{e}").is_file() and os.access(c, os.X_OK)), "")
+
+
+def installed_providers():
+    return [p for p in ALL_PROVIDERS if _find_binary(p)]
+
+
 def started_sessions(provider, cwd, created):
-    if not cwd or provider not in ("claude", "codex", "agy"):
-        return []
-    return list(candidates(provider, cwd, int(created)))[:2]
+    return list(candidates(provider, cwd, int(created)))[:2] if (cwd and provider in ALL_PROVIDERS) else []
 
 
 def launch_time(provider, obj):
@@ -75,124 +78,159 @@ def launch_time(provider, obj):
             return None
     elif obj.get("isSidechain") or obj.get("type") not in ("user", "assistant"):
         return None
-    stamp = obj.get("timestamp")
-    if not isinstance(stamp, str):
+    return _parse_iso_ms(obj.get("timestamp")) if isinstance(obj.get("timestamp"), str) else None
+
+
+def _query_sqlite(db_path, sql):
+    if not db_path.is_file():
+        return []
+    try:
+        with closing(sqlite3.connect(f"{db_path.resolve().as_uri()}?mode=ro", uri=True, timeout=0.6)) as conn:
+            return conn.execute(sql).fetchall()
+    except (sqlite3.Error, OSError):
+        return []
+
+
+def _tail_lines(path, max_bytes):
+    with path.open("rb") as fh:
+        fh.seek(0, os.SEEK_END)
+        start = max(0, fh.tell() - max_bytes)
+        fh.seek(start)
+        lines = fh.read().decode("utf-8", "replace").splitlines()
+        return lines[1:] if (start > 0 and lines) else lines
+
+
+def _json_dict(raw):
+    try:
+        obj = json.loads(raw)
+        return obj if isinstance(obj, dict) else None
+    except (ValueError, TypeError):
         return None
-    return _parse_iso_ms(stamp)
 
 
 def _agy_candidates(cwd, created=None):
-    agy_dir = Path(os.getenv("AGY_DATA_DIR") or Path.home() / ".gemini" / "antigravity-cli")
-    db_path = agy_dir / "conversation_summaries.db"
-    if not db_path.is_file():
-        return
-    conn = None
-    try:
-        conn = sqlite3.connect(f"{db_path.resolve().as_uri()}?mode=ro", uri=True, timeout=0.6)
-        limit = 1000 if cwd else 80
-        rows = conn.execute(
-            "SELECT conversation_id, title, workspace_uris, last_modified_time "
-            "FROM conversation_summaries "
-            "WHERE killed = 0 AND non_top_level = 0 AND (parent_conversation_id = '' OR parent_conversation_id IS NULL) "
-            f"ORDER BY last_modified_time DESC LIMIT {limit}"
-        ).fetchall()
-    except (sqlite3.Error, OSError):
-        return
-    finally:
-        if conn is not None:
-            try:
-                conn.close()
-            except sqlite3.Error:
-                pass
-    for cid, title, uris_raw, lm in rows:
+    db = Path(os.getenv("AGY_DATA_DIR") or Path.home() / ".gemini/antigravity-cli") / "conversation_summaries.db"
+    sql = ("SELECT conversation_id, title, workspace_uris, last_modified_time FROM conversation_summaries "
+           "WHERE killed = 0 AND non_top_level = 0 AND (parent_conversation_id = '' OR parent_conversation_id IS NULL) "
+           f"ORDER BY last_modified_time DESC LIMIT {1000 if cwd else 80}")
+    for cid, title, uris_raw, lm in _query_sqlite(db, sql):
         if not cid:
             continue
-        ws_path = ""
-        matched = not bool(cwd)
+        ws_path, matched = "", not bool(cwd)
         try:
-            uris = json.loads(uris_raw or "[]")
-            if isinstance(uris, list):
-                for u in uris:
-                    p = _parse_file_uri(u)
-                    if p:
-                        if not ws_path:
-                            ws_path = p
-                        if cwd and same(p, cwd):
-                            ws_path = p
-                            matched = True
-                            break
+            for p in (_parse_file_uri(u) for u in json.loads(uris_raw or "[]")):
+                if p:
+                    ws_path = ws_path or p
+                    if cwd and same(p, cwd):
+                        ws_path, matched = p, True
+                        break
         except (ValueError, TypeError):
             pass
-        if cwd and not matched:
-            continue
         ts_ms = _parse_iso_ms(lm)
-        if created is not None and (ts_ms <= 0 or not (created - 15000 <= ts_ms <= created + 20000)):
+        if (cwd and not matched) or (created is not None and (ts_ms <= 0 or not (created - 15000 <= ts_ms <= created + 20000))):
             continue
         yield {"id": str(cid), "time": ts_ms, "title": str(title or "").strip()[:120], "cwd": ws_path, "provider": "agy"}
 
 
-def _codex_title_map():
-    ch = Path(os.getenv("CODEX_HOME") or Path.home() / ".codex")
-    titles = {}
-    idx = ch / "session_index.jsonl"
-    if idx.is_file():
+def _omo_first_title(fh):
+    for _ in range(24):
+        ln = fh.readline(65536)
+        if not ln:
+            break
+        if b'"user"' not in ln and b'"text"' not in ln:
+            continue
+        m = _json_dict(ln)
+        txt = (m.get("text") or (m.get("message") or {}).get("content")) if m else None
+        if isinstance(txt, str) and txt.strip():
+            return txt.strip().splitlines()[0][:120]
+    return ""
+
+
+def _omo_candidates(cwd, created=None):
+    root = Path(os.getenv("OMO_HOME") or Path.home() / ".omo") / "agent/sessions"
+    if not root.is_dir():
+        return
+    files = sorted(root.rglob("*.jsonl"), key=lambda p: p.stat().st_mtime if p.is_file() else 0, reverse=True)[:80]
+    for path in files:
         try:
-            with idx.open("rb") as fh:
-                fh.seek(0, os.SEEK_END)
-                start = max(0, fh.tell() - 262144)
-                fh.seek(start)
-                lines = fh.read().decode("utf-8", "replace").splitlines()
-                if start > 0 and lines:
-                    lines = lines[1:]
-            for ln in lines:
-                try:
-                    obj = json.loads(ln)
-                except ValueError:
+            mt = int(path.stat().st_mtime * 1000)
+            if created is not None and mt < created:
+                continue
+            with path.open("rb") as fh:
+                obj = _json_dict(fh.readline(65536))
+                if not obj or obj.get("type") != "session":
                     continue
-                if isinstance(obj, dict) and obj.get("id") and (obj.get("thread_name") or obj.get("title")):
-                    titles[str(obj["id"])] = str(obj.get("thread_name") or obj.get("title")).strip()[:120]
-        except OSError:
-            pass
+                sid, scwd = str(obj.get("id") or "").strip(), str(obj.get("cwd") or "").strip()
+                if not sid or (cwd and not same(scwd, cwd)):
+                    continue
+                title = str(obj.get("title") or obj.get("name") or "").strip()[:120] or _omo_first_title(fh)
+                yield {"id": sid, "time": mt, "title": title, "cwd": scwd, "provider": "omo", "sessionFile": str(path)}
+        except (OSError, ValueError, TypeError):
+            continue
+
+
+def _opencode_candidates(cwd, created=None):
+    db = Path(os.getenv("XDG_DATA_HOME") or Path.home() / ".local/share") / "opencode/opencode.db"
+    sql = ("SELECT id, title, directory, time_updated, time_created FROM session "
+           "WHERE (parent_id IS NULL OR parent_id = '') AND time_archived IS NULL "
+           "ORDER BY COALESCE(time_updated, time_created) DESC LIMIT 80")
+    for sid, title, directory, tu, tc in _query_sqlite(db, sql):
+        scwd = str(directory or "").strip()
+        if not sid or (cwd and not same(scwd, cwd)):
+            continue
+        ts = int(tu or tc or 0)
+        ts = ts * 1000 if 0 < ts < 10**12 else ts
+        if created is not None and ts < created:
+            continue
+        yield {"id": str(sid), "time": ts, "title": str(title or "").strip()[:120], "cwd": scwd, "provider": "opencode"}
+
+
+def _codex_title_map():
+    idx = Path(os.getenv("CODEX_HOME") or Path.home() / ".codex") / "session_index.jsonl"
+    titles = {}
+    if not idx.is_file():
+        return titles
+    try:
+        for ln in _tail_lines(idx, 262144):
+            obj = _json_dict(ln)
+            name = (obj.get("thread_name") or obj.get("title")) if obj else None
+            if obj and obj.get("id") and name:
+                titles[str(obj["id"])] = str(name).strip()[:120]
+    except OSError:
+        pass
     return titles
 
 
 def _claude_title(path):
     try:
-        with path.open("rb") as fh:
-            fh.seek(0, os.SEEK_END)
-            fh.seek(max(0, fh.tell() - 65536))
-            lines = fh.read().decode("utf-8", "replace").splitlines()
-        for ln in reversed(lines):
+        for ln in reversed(_tail_lines(path, 65536)):
             if '"custom-title"' not in ln and '"summary"' not in ln:
                 continue
-            obj = json.loads(ln)
-            if not isinstance(obj, dict):
-                continue
-            if obj.get("type") == "custom-title" and obj.get("customTitle"):
-                return str(obj["customTitle"]).strip()[:120]
-            if obj.get("type") == "summary" and obj.get("summary"):
-                return str(obj["summary"]).strip()[:120]
-    except (OSError, ValueError):
+            obj = _json_dict(ln)
+            t = (obj.get("customTitle") if obj.get("type") == "custom-title" else obj.get("summary") if obj.get("type") == "summary" else "") if obj else ""
+            if t:
+                return str(t).strip()[:120]
+    except OSError:
         pass
     return ""
 
 
+_DIRECT = {"agy": _agy_candidates, "omo": _omo_candidates, "opencode": _opencode_candidates}
+
+
 def candidates(provider, cwd, created=None):
-    if provider == "agy":
-        yield from _agy_candidates(cwd, created)
+    if provider in _DIRECT:
+        yield from _DIRECT[provider](cwd, created)
         return
     if provider == "claude":
-        root = Path(os.getenv("CLAUDE_CONFIG_DIR") or Path.home() / ".claude") / "projects"
-        paths = root.glob("*/*.jsonl")
+        paths = (Path(os.getenv("CLAUDE_CONFIG_DIR") or Path.home() / ".claude") / "projects").glob("*/*.jsonl")
     elif provider == "codex":
         root = Path(os.getenv("CODEX_HOME") or Path.home() / ".codex") / "sessions"
-        paths = root.glob("*/*/*/rollout-*.jsonl")
+        day = datetime.fromtimestamp(created / 1000) if created is not None else None
+        paths = ((f for n in (-1, 0, 1) for f in (root / (day + timedelta(days=n)).strftime("%Y/%m/%d")).glob("rollout-*.jsonl"))
+                 if day else root.glob("*/*/*/rollout-*.jsonl"))
     else:
         return
-    if created is not None and provider == "codex":
-        day = datetime.fromtimestamp(created / 1000)
-        paths = (f for n in (-1, 0, 1) for f in
-                 (root / (day + timedelta(days=n)).strftime("%Y/%m/%d")).glob("rollout-*.jsonl"))
     codex_titles = _codex_title_map() if provider == "codex" else {}
     for path in paths:
         try:
@@ -228,39 +266,24 @@ def candidates(provider, cwd, created=None):
 
 
 def recent_all(cwd=""):
-    items = [entry for prov in ("agy", "codex", "claude") for entry in candidates(prov, cwd)]
+    provs = [p for p in ALL_PROVIDERS if _find_binary(p) or (p in _ENV_DIR and os.getenv(_ENV_DIR[p]))]
+    items = [entry for prov in provs for entry in candidates(prov, cwd)]
     items.sort(key=lambda r: -int(r.get("time") or 0))
-    return items[:40]
+    return items[:80]
 
 
 def resolve(provider, folder):
-    if provider not in ("claude", "codex", "agy") or not os.path.isdir(folder):
+    if provider not in ALL_PROVIDERS or not os.path.isdir(folder):
         return {"error": "작업 폴더를 찾지 못했습니다. 다른 폴더를 선택하세요."}
-    for entry in os.environ.get("PATH", "").split(os.pathsep):
-        if not os.path.isabs(entry):
-            continue
-        base = Path(entry)
-        options = [base / provider]
-        if os.name == "nt":
-            options = [base / (provider + ".exe"), base / (provider + ".cmd")]
-            if provider == "claude":
-                options.append(base / "node_modules/@anthropic-ai/claude-code/bin/claude.exe")
-        for option in options:
-            if option.is_file() and os.access(option, os.X_OK):
-                return {"binary": str(option)}
-    return {"error": "PATH에서 실행 파일을 찾지 못했습니다."}
+    hit = _find_binary(provider)
+    return {"binary": hit} if hit else {"error": "PATH에서 실행 파일을 찾지 못했습니다."}
 
 
 if __name__ == "__main__":
     cmd = sys.argv[1] if len(sys.argv) > 1 else ""
-    if cmd == "started":
-        print(json.dumps(started_sessions(*sys.argv[2:5])))
-        sys.exit(0)
-    if cmd == "resolve":
-        print(json.dumps(resolve(*sys.argv[2:4])))
-        sys.exit(0)
-    if cmd == "recent":
-        print(json.dumps(recent_all(sys.argv[2] if len(sys.argv) > 2 else "")))
-        sys.exit(0)
-    results = sorted(candidates(*sys.argv[1:3]), key=lambda r: -r["time"])
-    print(json.dumps(results[:30]))
+    out = (started_sessions(*sys.argv[2:5]) if cmd == "started"
+           else resolve(*sys.argv[2:4]) if cmd == "resolve"
+           else installed_providers() if cmd == "installed"
+           else recent_all(sys.argv[2] if len(sys.argv) > 2 else "") if cmd == "recent"
+           else sorted(candidates(*sys.argv[1:3]), key=lambda r: -r["time"])[:30])
+    print(json.dumps(out))

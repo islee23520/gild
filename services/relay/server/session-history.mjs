@@ -1,8 +1,15 @@
 const UUID_RE = /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i;
 const SAFE_SID_RE = /^[a-z0-9][a-z0-9._-]{2,80}$/i;
-const RESUME_PROVIDERS = new Set(['agy', 'codex', 'claude']);
+const RESUME_PROVIDERS = new Set(['agy', 'codex', 'claude', 'omo', 'opencode']);
 
-export const isValidSessionId = (id) => typeof id === 'string' && UUID_RE.test(id.trim());
+export const isValidSessionId = (id, provider = '') => {
+  if (typeof id !== 'string') return false;
+  const s = id.trim();
+  if (!s) return false;
+  const prov = String(provider || '').trim().toLowerCase();
+  if (prov === 'omo' || prov === 'opencode') return UUID_RE.test(s) || SAFE_SID_RE.test(s);
+  return UUID_RE.test(s);
+};
 
 export const extractResumeIdFromArgv = (argv) => {
   if (!Array.isArray(argv)) return '';
@@ -50,12 +57,17 @@ export const extractScreenHint = (rawScreenText) => {
   return picked.length ? picked.join('\n') : '__BLANK__';
 };
 
-export const buildResumeArgv = (provider, id, cwd = '') => {
+export const buildResumeArgv = (provider, id, cwd = '', sessionFile = '') => {
   const prov = String(provider || '').trim().toLowerCase();
   const sid = String(id || '').trim();
-  if (!RESUME_PROVIDERS.has(prov) || !isValidSessionId(sid)) return null;
+  if (!RESUME_PROVIDERS.has(prov) || !isValidSessionId(sid, prov)) return null;
   if (prov === 'codex') return cwd ? ['codex', 'resume', '--all', sid, '-C', cwd] : ['codex', 'resume', '--all', sid];
   if (prov === 'claude') return ['claude', '--resume', sid];
+  if (prov === 'omo') {
+    const sf = String(sessionFile || '').trim();
+    return ['omo', '--session', sf && !/[\r\n\0]/.test(sf) ? sf : sid];
+  }
+  if (prov === 'opencode') return ['opencode', '--session', sid];
   return ['agy', '--resume', sid];
 };
 
@@ -164,8 +176,8 @@ export const createSessionHistoryHelper = ({ runPy, loadProbe, execFn, hcBin, ca
     return { ok: true, machine: mach, cwd: scopeCwd, items: filtered.slice(0, 40) };
   };
 
-  const resumeSession = async ({ provider, id, machine = null, cwd = '' } = {}) => {
-    const argv = buildResumeArgv(provider, id, String(cwd || '').trim());
+  const resumeSession = async ({ provider, id, machine = null, cwd = '', sessionFile = '' } = {}) => {
+    const argv = buildResumeArgv(provider, id, String(cwd || '').trim(), String(sessionFile || '').trim());
     if (!argv) return { ok: false, status: 400, error: '유효하지 않은 프로바이더 또는 세션 UUID입니다.' };
     const mach = machine ? String(machine).trim() || null : null;
     const folder = String(cwd || '').trim();

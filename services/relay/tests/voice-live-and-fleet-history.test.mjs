@@ -9,7 +9,7 @@ import fs from 'node:fs/promises';
 import { PassThrough } from 'node:stream';
 import test from 'node:test';
 import { createRouter } from '../server/routes.mjs';
-import { createSessionHistoryHelper } from '../server/session-history.mjs';
+import { buildResumeArgv, createSessionHistoryHelper } from '../server/session-history.mjs';
 import { attachVoiceLiveUpgrade } from '../server/voice-live-ws.mjs';
 import { createWsFrameParser, encodeWsFrame } from '../server/ws-codec.mjs';
 
@@ -291,4 +291,7 @@ test('session-history: machine=all fans out across online machines and cross-mat
   const codexOnly = await helper.probeHistory({ machine: 'all', provider: 'codex' });
   assert.equal(codexOnly.items.length, 1);
   assert.equal(codexOnly.items[0].provider, 'codex');
+
+  assert.deepEqual(buildResumeArgv('omo', '01a23b08-8655-7068-ab66-d55b61bfff48', '/work/a', '/tmp/s.jsonl'), ['omo', '--session', '/tmp/s.jsonl']);
+  assert.deepEqual(buildResumeArgv('opencode', 'ses_abc123def456', '/work/a'), ['opencode', '--session', 'ses_abc123def456']);
 });

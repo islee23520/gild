@@ -202,26 +202,28 @@ export const renderSidebar = (ctx) => {
         const needs = renderNeedsYouSection({ view, t, blockedAgents, paneMap, liveTerminals, activeTarget, doriSelected });
         return needs ? el.child(needs) : el;
       })
-      .when(activeTab === 'spaces', (x) => x
-        .child(h_flex().id('sec-spaces-hdr').h(24).mt(4).px(12).gap(5).items_center()
+      .when(activeTab === 'spaces', (x) => withChild(
+        x.child(h_flex().id('sec-spaces-hdr').h(24).mt(4).px(12).gap(5).items_center()
           .child(div().text_size(10.5).font_semibold().text_color(t.dim).child('머신별 스페이스'))
           .child(div().flex_1())
           .child(h_flex().id('sec-spaces-add').tooltip('새 스페이스 열기').size(20).rounded(5).items_center().justify_center().cursor_pointer()
             .hover((s) => s.bg(alpha(t.foreground, 0.08)).text_color(t.foreground))
             .on_click((_e, cx) => { cx.stop_propagation(); openLauncherOverlay(channel); })
-            .child(uiIcon('plus', 11.5, t.dim))))
-        .child(renderHerdrSpacesSection({
+            .child(uiIcon('plus', 11.5, t.dim)))),
+        renderHerdrSpacesSection({
           view, t, col, model: spacesModel, activeTarget, doriSelected, spaceColors: shared('space.colors'),
-        })))
-      .when(activeTab === 'agents', (x) => x
-        .child(h_flex().id('sec-agents-hdr').h(24).mt(4).px(12).gap(6).items_center()
+        }),
+      ))
+      .when(activeTab === 'agents', (x) => withChild(
+        x.child(h_flex().id('sec-agents-hdr').h(24).mt(4).px(12).gap(6).items_center()
           .child(div().text_size(10.5).font_semibold().text_color(t.dim).child(agentsModel.needsCount > 0 ? `${agentsModel.needsCount} needs you` : '실행 중인 에이전트'))
-          .child(div().flex_1()))
-        .child(renderHerdrAgentsSection({
+          .child(div().flex_1())),
+        renderHerdrAgentsSection({
           view, t, col, model: agentsModel, activeTarget, doriSelected, paneMap,
-        })))
-      .when(activeTab === 'sessions', (x) => x.child(renderSidebarSessionsTab({
-        view, t, cx: view._renderCx, liveTerminals, query, activeTarget,
+        }),
+      ))
+      .when(activeTab === 'sessions', (x) => withChild(x, renderSidebarSessionsTab({
+        view, t, cx: view._renderCx, col, liveTerminals, query, activeTarget, sidebarState, archivedSet,
       }))))
     .when(Boolean(scrubRail), (el) => el.child(scrubRail))
     .child(h_flex().id('sidebar-machines-footer').tooltip('머신 · 메시 연결 상태 페이지 열기 · 스크롤로 세션 이동').h(32).flex_shrink(0).px(10).gap(5).items_center().min_w(0).overflow_hidden().cursor_pointer()
