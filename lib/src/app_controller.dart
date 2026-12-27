@@ -15,7 +15,7 @@ import 'theme_presets.dart';
 import 'ui_channels.dart';
 import 'viewport_layout.dart';
 
-const String kAppVersion = '0.2.32';
+const String kAppVersion = '0.2.33';
 const String _kGildRelayEnv = String.fromEnvironment('GILD_DEFAULT_RELAY_URL', defaultValue: '');
 const String _kLegacyRelayEnv = String.fromEnvironment('GONOW_DEFAULT_RELAY_URL', defaultValue: 'http://127.0.0.1:4178');
 const String kDefaultRelayUrl = _kGildRelayEnv != '' ? _kGildRelayEnv : _kLegacyRelayEnv;

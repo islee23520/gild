@@ -285,6 +285,7 @@ class _ChatFeedViewState extends State<ChatFeedView> {
                           ),
                         ),
                 ),
+                MobileTodoStrip(controller: c),
               ],
             ),
             if (_showZoomBadge)

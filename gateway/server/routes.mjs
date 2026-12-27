@@ -126,7 +126,9 @@ export const createRouter = ({ bridge, dataDir, authToken = '', githubAuth = nul
         e2eeSupported: true,
         apkAvailable: apk.available,
         apkVersion: apk.version,
-        desktopVersion: process.env.HERDR_DESKTOP_VERSION || '0.1.10',
+        iosTestflightUrl: String(process.env.HERDR_IOS_TESTFLIGHT_URL || 'https://testflight.apple.com/join/2sNkyq9s').trim(),
+        iosVersion: String(process.env.HERDR_IOS_VERSION || 'v0.2.32 (Build 44)').trim(),
+        desktopVersion: process.env.HERDR_DESKTOP_VERSION || '0.1.24',
         accountLogin: user?.login && user.login !== '__local__' ? user.login : '',
       });
     }

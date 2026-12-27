@@ -88,4 +88,35 @@ void main() {
 
     c.dispose();
   });
+
+  testWidgets('MobileTodoStrip renders active Todo count and expands checklist on tap', (tester) async {
+    final c = HerdrAppController(initialDemoMode: true);
+    await c.init(enablePolling: false);
+    c.inspector = const NativeInspectorState(
+      provider: 'omo',
+      model: 'gpt-6.3-astra',
+      todoDone: 1,
+      todoTotal: 2,
+      activeTodoPreview: '실기기 QA 검증',
+      todos: [
+        {'title': '프로브 수정', 'status': 'done'},
+        {'title': '실기기 QA 검증', 'status': 'in_progress'},
+      ],
+    );
+    c.channels.bump(c.channels.feed);
+
+    await tester.pumpWidget(MaterialApp(home: Scaffold(body: ChatFeedView(controller: c))));
+    await tester.pumpAndSettle();
+
+    expect(find.byKey(const Key('mobile-todo-strip')), findsOneWidget);
+    expect(find.text('Todo 1/2'), findsOneWidget);
+    expect(find.descendant(of: find.byKey(const Key('mobile-todo-strip')), matching: find.text('실기기 QA 검증')), findsOneWidget);
+
+    await tester.tap(find.byKey(const Key('mobile-todo-strip-toggle')));
+    await tester.pumpAndSettle();
+    expect(find.text('프로브 수정'), findsOneWidget);
+
+    await tester.pumpWidget(const SizedBox.shrink());
+    c.dispose();
+  });
 }

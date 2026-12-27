@@ -53,6 +53,7 @@
             <div class="installer-tabs" role="tablist" aria-label="Platform">
               <button class="tab-btn is-active" role="tab" aria-selected="true" data-os="unix" type="button">macOS / Linux</button>
               <button class="tab-btn" role="tab" aria-selected="false" data-os="windows" type="button">Windows</button>
+              <button class="tab-btn" role="tab" aria-selected="false" data-os="ios" type="button">iOS (TestFlight)</button>
               <button class="tab-btn" role="tab" aria-selected="false" data-os="android" type="button">Android 앱</button>
             </div>
 
@@ -64,6 +65,15 @@
               <code id="cmd-windows" class="cmd-line">irm https://gild.example/install.ps1 | iex</code>
               <button class="copy-btn" data-copy="cmd-windows" type="button">복사</button>
             </div>
+            <div class="installer-body is-hidden" data-panel="ios">
+              <div class="apk-row">
+                <span class="apk-meta">
+                  <strong>Gild iOS 공개 베타 (TestFlight)</strong>
+                  <span id="ios-version-meta">v0.2.32 (Build 44) · iPhone &amp; iPad</span>
+                </span>
+                <a id="ios-testflight-btn" class="btn btn-primary btn-sm" href="https://testflight.apple.com/join/2sNkyq9s" target="_blank" rel="noopener noreferrer">TestFlight 설치 ↗</a>
+              </div>
+            </div>
             <div class="installer-body is-hidden" data-panel="android">
               <div class="apk-row">
                 <span class="apk-meta">
@@ -74,7 +84,7 @@
               </div>
             </div>
             <p class="installer-foot">
-              데스크톱 레이아웃(<code>herdr-chat-layout</code>)과 <code>gild-host</code> E2EE 데몬, 자동 페어링까지 한 번에 설치됩니다.
+              데스크톱 레이아웃(<code>herdr-chat-layout</code>)과 <code>gild-host</code> E2EE 데몬 자동 설치, iOS TestFlight 및 Android APK를 모두 지원합니다.
             </p>
           </div>
         </div>
@@ -310,15 +320,21 @@
                 </div>
 
                 <div class="mock-composer-box">
-                  <div class="mock-composer-text">메시지 입력… <span class="mock-caret"></span></div>
+                  <div class="mock-composer-text">#herdr-chat에 메시지 보내기… <span class="mock-caret"></span></div>
                   <div class="mock-composer-bar">
                     <div class="mock-composer-tools">
-                      <span>+ 파일</span>
-                      <span>이미지</span>
-                      <span>통화</span>
-                      <span>F5</span>
+                      <span class="mock-plus-pill">+</span>
+                      <span>🖼</span>
+                      <span class="mock-tool-sep"></span>
+                      <span>@</span>
+                      <span>/</span>
                     </div>
-                    <span class="mock-send-btn" aria-hidden="true">↑</span>
+                    <div class="mock-composer-right">
+                      <span class="mock-enter-hint">Enter 전송</span>
+                      <span>🎙</span>
+                      <span>📞</span>
+                      <span class="mock-send-btn" aria-hidden="true">↑</span>
+                    </div>
                   </div>
                 </div>
 

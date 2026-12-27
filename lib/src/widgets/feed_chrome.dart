@@ -169,3 +169,141 @@ class LiveWorkingActivityBox extends StatelessWidget {
     );
   }
 }
+
+/// Compact docked Todo progress strip matching Desktop's plan-strip above the composer.
+class MobileTodoStrip extends StatefulWidget {
+  const MobileTodoStrip({super.key, required this.controller});
+  final HerdrAppController controller;
+
+  @override
+  State<MobileTodoStrip> createState() => _MobileTodoStripState();
+}
+
+class _MobileTodoStripState extends State<MobileTodoStrip> {
+  bool _open = false;
+
+  @override
+  Widget build(BuildContext context) {
+    final c = widget.controller;
+    final s = c.activeSession;
+    final st = c.inspector;
+    if (s == null || s.isDori || st == null) return const SizedBox.shrink();
+    final todos = st.todos;
+    final total = st.todoTotal > 0 ? st.todoTotal : todos.length;
+    if (total <= 0) return const SizedBox.shrink();
+    final done = st.todoDone.clamp(0, total);
+    final finished = done >= total;
+    final p = HerdrPalette.of(context);
+    final accent = finished ? p.green : p.accent;
+    String activeTitle = st.activeTodoPreview.trim();
+    if (activeTitle.isEmpty && todos.isNotEmpty) {
+      final cur = todos.firstWhere(
+        (x) => '${x['status'] ?? ''}' == 'in_progress',
+        orElse: () => todos.firstWhere(
+          (x) => '${x['status'] ?? ''}' != 'done' && '${x['status'] ?? ''}' != 'completed',
+          orElse: () => todos.last,
+        ),
+      );
+      activeTitle = '${cur['title'] ?? cur['text'] ?? ''}'.trim();
+    }
+    final pct = total > 0 ? (done / total).clamp(0.0, 1.0) : 0.0;
+
+    return Container(
+      key: const Key('mobile-todo-strip'),
+      margin: const EdgeInsets.fromLTRB(10, 4, 10, 4),
+      decoration: BoxDecoration(
+        color: p.chrome.withValues(alpha: 0.92),
+        borderRadius: BorderRadius.circular(10),
+        border: Border.all(color: p.border.withValues(alpha: 0.85)),
+      ),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          if (_open && todos.isNotEmpty)
+            Container(
+              constraints: const BoxConstraints(maxHeight: 168),
+              padding: const EdgeInsets.fromLTRB(10, 8, 10, 6),
+              decoration: BoxDecoration(border: Border(bottom: BorderSide(color: p.border.withValues(alpha: 0.6)))),
+              child: ListView.separated(
+                shrinkWrap: true,
+                itemCount: todos.length.clamp(0, 12),
+                separatorBuilder: (_, _) => const SizedBox(height: 5),
+                itemBuilder: (_, idx) {
+                  final item = todos[idx];
+                  final status = '${item['status'] ?? 'pending'}'.toLowerCase();
+                  final isDone = status == 'done' || status == 'completed';
+                  final isRun = status == 'in_progress';
+                  return Row(
+                    children: [
+                      Icon(
+                        isDone
+                            ? Icons.check_circle_rounded
+                            : (isRun ? Icons.timelapse_rounded : Icons.radio_button_unchecked_rounded),
+                        size: 14,
+                        color: isDone ? p.green : (isRun ? p.accent : p.dim),
+                      ),
+                      const SizedBox(width: 7),
+                      Expanded(
+                        child: Text(
+                          '${item['title'] ?? item['text'] ?? ''}',
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(
+                            color: isDone ? p.dim : (isRun ? p.fg : p.muted),
+                            fontSize: 11.5,
+                            fontWeight: isRun ? FontWeight.w600 : FontWeight.w400,
+                            decoration: isDone ? TextDecoration.lineThrough : null,
+                          ),
+                        ),
+                      ),
+                    ],
+                  );
+                },
+              ),
+            ),
+          InkWell(
+            key: const Key('mobile-todo-strip-toggle'),
+            borderRadius: BorderRadius.circular(10),
+            onTap: () => setState(() => _open = !_open),
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 7),
+              child: Row(
+                children: [
+                  Icon(finished ? Icons.check_circle_rounded : Icons.checklist_rounded, size: 14, color: accent),
+                  const SizedBox(width: 6),
+                  Text(
+                    finished ? '$total/$total 완료' : 'Todo $done/$total',
+                    style: TextStyle(color: finished ? p.green : p.fg, fontSize: 11, fontWeight: FontWeight.w700),
+                  ),
+                  const SizedBox(width: 7),
+                  SizedBox(
+                    width: 42,
+                    height: 4,
+                    child: ClipRRect(
+                      borderRadius: BorderRadius.circular(2),
+                      child: LinearProgressIndicator(
+                        value: pct,
+                        backgroundColor: p.border,
+                        valueColor: AlwaysStoppedAnimation<Color>(accent),
+                      ),
+                    ),
+                  ),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: Text(
+                      finished ? '모든 작업 완료' : (activeTitle.isNotEmpty ? activeTitle : '진행 중인 작업'),
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(color: p.muted, fontSize: 11.5),
+                    ),
+                  ),
+                  Icon(_open ? Icons.expand_more_rounded : Icons.expand_less_rounded, size: 16, color: p.dim),
+                ],
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}

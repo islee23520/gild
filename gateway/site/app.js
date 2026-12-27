@@ -171,6 +171,8 @@
   const statusPill = document.getElementById('relay-status-pill');
   const apkMeta = document.getElementById('apk-version-meta');
   const apkBtn = document.getElementById('apk-download-btn');
+  const iosMeta = document.getElementById('ios-version-meta');
+  const iosBtn = document.getElementById('ios-testflight-btn');
   const navAuthBtn = document.getElementById('nav-auth-btn');
   const navCtaBtn = document.getElementById('nav-cta-btn');
   const adminHeading = document.getElementById('admin-heading');
@@ -440,6 +442,12 @@
         apkMeta.textContent = `${h.apkVersion || 'Latest'} · Signed Android Release`;
       } else if (apkBtn && h.apkAvailable === false) {
         apkMeta.textContent = 'APK 배포 준비 중 (관리자 업로드 대기)';
+      }
+      if (h.iosTestflightUrl && iosBtn) {
+        iosBtn.setAttribute('href', h.iosTestflightUrl);
+      }
+      if (h.iosVersion && iosMeta) {
+        iosMeta.textContent = `${h.iosVersion} · TestFlight 공개 베타`;
       }
       session = { authorized: Boolean(h.authorized), isAdmin: Boolean(h.isAdmin), login: String(h.accountLogin || '') };
       updateSessionChrome();
