@@ -24,6 +24,7 @@ class SessionsDrawer extends StatefulWidget {
 
 class _SessionsDrawerState extends State<SessionsDrawer> {
   String _search = '';
+  String _drawerTab = 'spaces';
   bool _archivedOpen = false;
   bool _groupedBySpace = false;
   final Set<String> _folded = {};
@@ -152,57 +153,94 @@ class _SessionsDrawerState extends State<SessionsDrawer> {
                   _buildDoriRow(p, c, () => pick(c.doriInfo!.address)),
                   const SizedBox(height: 8),
                 ],
-                _sectionRow(
-                  p,
-                  title: 'Spaces',
-                  count: totalSpaces,
-                  trailing: doneRoots.isNotEmpty
-                      ? InkWell(
-                          onTap: () => c.archiveCompletedSessions(doneRoots),
-                          borderRadius: BorderRadius.circular(5),
-                          child: Padding(
-                            padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 2),
-                            child: Text('완료 정리', style: TextStyle(color: p.muted, fontSize: 10.5)),
-                          ),
-                        )
-                      : null,
-                ),
-                if (spaceMachines.isEmpty)
-                  Padding(padding: const EdgeInsets.only(left: 8, bottom: 8), child: Text('열린 스페이스 없음', style: TextStyle(color: p.dim, fontSize: 11.5)))
-                else
-                  for (final mg in spaceMachines) ...[
-                    if (spaceMachines.length > 1) _buildMachineHeader(p, c, mg),
-                    if (!_folded.contains('m:${mg.id}'))
-                      for (final sp in mg.spaces) _buildSpaceRow(p, c, sp, () => pick(sp.primarySession.address)),
-                  ],
-                Padding(padding: const EdgeInsets.symmetric(vertical: 8), child: Divider(height: 1, color: p.border)),
-                _sectionRow(
-                  p,
-                  title: 'Agents',
-                  count: visibleRoots.length,
-                  needsCount: needsCount,
-                  trailing: InkWell(
-                    key: const Key('drawer-agents-sort-toggle'),
-                    onTap: () => setState(() => _groupedBySpace = !_groupedBySpace),
-                    borderRadius: BorderRadius.circular(5),
-                    child: Container(
-                      padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
-                      decoration: BoxDecoration(color: p.chrome, borderRadius: BorderRadius.circular(5), border: Border.all(color: p.border)),
-                      child: Text(_groupedBySpace ? 'Grouped' : 'Priority', style: TextStyle(color: p.muted, fontSize: 10, fontWeight: FontWeight.w600)),
-                    ),
+                Container(
+                  margin: const EdgeInsets.only(bottom: 8),
+                  padding: const EdgeInsets.all(2),
+                  decoration: BoxDecoration(
+                    color: p.bg,
+                    borderRadius: BorderRadius.circular(9),
+                    border: Border.all(color: p.border),
+                  ),
+                  child: Row(
+                    children: [
+                      Expanded(
+                        child: _drawerSegTab(
+                          p,
+                          key: const Key('drawer-tab-spaces'),
+                          label: 'Spaces',
+                          count: totalSpaces,
+                          active: _drawerTab == 'spaces',
+                          onTap: () => setState(() => _drawerTab = 'spaces'),
+                        ),
+                      ),
+                      const SizedBox(width: 2),
+                      Expanded(
+                        child: _drawerSegTab(
+                          p,
+                          key: const Key('drawer-tab-agents'),
+                          label: 'Agents',
+                          count: visibleRoots.length,
+                          alertCount: needsCount,
+                          active: _drawerTab == 'agents',
+                          onTap: () => setState(() => _drawerTab = 'agents'),
+                        ),
+                      ),
+                    ],
                   ),
                 ),
-                if (agentGroups.isEmpty)
-                  Padding(padding: const EdgeInsets.only(left: 8, bottom: 8), child: Text('실행 중인 에이전트 없음', style: TextStyle(color: p.dim, fontSize: 11.5)))
-                else
-                  for (final grp in agentGroups) ...[
-                    _buildAgentGroupHeader(p, grp),
-                    if (!_folded.contains('ag:${grp.id}'))
-                      for (final s in grp.items) ...[
-                        _buildAgentRow(p, c, s, () => pick(s.address), groupedBySpace: _groupedBySpace && !s.isPinned),
-                        for (final sub in s.children) _buildSubAgentRow(p, c, sub, () => pick(sub.address)),
-                      ],
-                  ],
+                if (_drawerTab == 'spaces') ...[
+                  _sectionRow(
+                    p,
+                    title: '머신별 스페이스',
+                    count: totalSpaces,
+                    trailing: doneRoots.isNotEmpty
+                        ? InkWell(
+                            onTap: () => c.archiveCompletedSessions(doneRoots),
+                            borderRadius: BorderRadius.circular(5),
+                            child: Padding(
+                              padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 2),
+                              child: Text('완료 정리', style: TextStyle(color: p.muted, fontSize: 10.5)),
+                            ),
+                          )
+                        : null,
+                  ),
+                  if (spaceMachines.isEmpty)
+                    Padding(padding: const EdgeInsets.only(left: 8, bottom: 8), child: Text('열린 스페이스 없음', style: TextStyle(color: p.dim, fontSize: 11.5)))
+                  else
+                    for (final mg in spaceMachines) ...[
+                      if (spaceMachines.length > 1) _buildMachineHeader(p, c, mg),
+                      if (!_folded.contains('m:${mg.id}'))
+                        for (final sp in mg.spaces) _buildSpaceRow(p, c, sp, () => pick(sp.primarySession.address)),
+                    ],
+                ] else ...[
+                  _sectionRow(
+                    p,
+                    title: '실행 중인 에이전트',
+                    count: visibleRoots.length,
+                    needsCount: needsCount,
+                    trailing: InkWell(
+                      key: const Key('drawer-agents-sort-toggle'),
+                      onTap: () => setState(() => _groupedBySpace = !_groupedBySpace),
+                      borderRadius: BorderRadius.circular(5),
+                      child: Container(
+                        padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                        decoration: BoxDecoration(color: p.chrome, borderRadius: BorderRadius.circular(5), border: Border.all(color: p.border)),
+                        child: Text(_groupedBySpace ? 'Grouped' : 'Priority', style: TextStyle(color: p.muted, fontSize: 10, fontWeight: FontWeight.w600)),
+                      ),
+                    ),
+                  ),
+                  if (agentGroups.isEmpty)
+                    Padding(padding: const EdgeInsets.only(left: 8, bottom: 8), child: Text('실행 중인 에이전트 없음', style: TextStyle(color: p.dim, fontSize: 11.5)))
+                  else
+                    for (final grp in agentGroups) ...[
+                      _buildAgentGroupHeader(p, grp),
+                      if (!_folded.contains('ag:${grp.id}'))
+                        for (final s in grp.items) ...[
+                          _buildAgentRow(p, c, s, () => pick(s.address), groupedBySpace: _groupedBySpace && !s.isPinned),
+                          for (final sub in s.children) _buildSubAgentRow(p, c, sub, () => pick(sub.address)),
+                        ],
+                    ],
+                ],
                 if (c.sidebarState.archived.isNotEmpty) ...[
                   InkWell(
                     onTap: () => setState(() => _archivedOpen = !_archivedOpen),
@@ -239,6 +277,46 @@ class _SessionsDrawerState extends State<SessionsDrawer> {
         ? Container(width: 280, decoration: BoxDecoration(color: p.chrome, border: Border(right: BorderSide(color: p.border))), child: content)
         : Drawer(width: 305, child: content);
   }
+
+  Widget _drawerSegTab(
+    HerdrPalette p, {
+    required Key key,
+    required String label,
+    required int count,
+    int alertCount = 0,
+    required bool active,
+    required VoidCallback onTap,
+  }) =>
+      InkWell(
+        key: key,
+        onTap: onTap,
+        borderRadius: BorderRadius.circular(7),
+        child: Container(
+          height: 30,
+          alignment: Alignment.center,
+          decoration: BoxDecoration(
+            color: active ? p.raised : Colors.transparent,
+            borderRadius: BorderRadius.circular(7),
+            border: Border.all(color: active ? p.accent.withValues(alpha: 0.45) : Colors.transparent),
+          ),
+          child: Row(
+            mainAxisAlignment: MainAxisAlignment.center,
+            children: [
+              Text(label, style: TextStyle(color: active ? p.fg : p.muted, fontSize: 11.5, fontWeight: FontWeight.w700)),
+              const SizedBox(width: 4),
+              Text('$count', style: TextStyle(color: active ? p.accent : p.dim, fontSize: 10.5, fontWeight: FontWeight.w600)),
+              if (alertCount > 0) ...[
+                const SizedBox(width: 4),
+                Container(
+                  padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 1),
+                  decoration: BoxDecoration(color: p.yellow.withValues(alpha: 0.2), borderRadius: BorderRadius.circular(4)),
+                  child: Text('!$alertCount', style: TextStyle(color: p.yellow, fontSize: 9.5, fontWeight: FontWeight.w800)),
+                ),
+              ],
+            ],
+          ),
+        ),
+      );
 
   Widget _buildDoriRow(HerdrPalette p, HerdrAppController c, VoidCallback onTap) {
     final dori = c.doriInfo!;
@@ -443,6 +521,14 @@ class _SessionsDrawerState extends State<SessionsDrawer> {
             ],
             const SizedBox(width: 5),
             _statusGlyph(p, s.status, compactBlocked: !groupedBySpace && !s.isPinned),
+            IconButton(
+              key: Key('drawer-pin-${s.address}'),
+              padding: EdgeInsets.zero,
+              constraints: const BoxConstraints(minWidth: 22, minHeight: 22),
+              tooltip: s.isPinned ? '고정 해제' : '상단에 고정',
+              onPressed: () => c.togglePinSession(s),
+              icon: Icon(s.isPinned ? Icons.push_pin_rounded : Icons.push_pin_outlined, size: 13.5, color: s.isPinned ? p.accent : p.dim),
+            ),
             if (s.status != 'blocked')
               IconButton(
                 padding: EdgeInsets.zero,
