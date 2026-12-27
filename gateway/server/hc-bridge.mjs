@@ -11,7 +11,7 @@ import { createDoriHelper } from './dori-bridge.mjs';
 import { createFileIoHelper } from './file-io.mjs';
 import { createMachinesStatusHelper } from './machines-status.mjs';
 import { createProbeCache } from './probe-cache.mjs';
-import { createSessionHistoryHelper, extractResumeIdFromArgv, extractScreenHint, parseLaunchedAddress } from './session-history.mjs';
+import { createSessionHistoryHelper, extractResumeIdFromArgv, extractScreenHint, extractSessionDirFromArgv, parseLaunchedAddress } from './session-history.mjs';
 import { foldTerminalsAndWorkspaces } from './terminal-rules.mjs';
 
 export { foldTerminalsAndWorkspaces };
@@ -42,12 +42,14 @@ export const splitAddress = (addr) => {
 
 export const detectProvider = (tm) => {
   const fg = String(tm?.foreground?.name || tm?.program?.key || '').toLowerCase();
+  const app = String(tm?.status?.app || tm?.report?.app || tm?.app || '').toLowerCase();
+  const where = String(tm?.where || tm?.labels?.where || '').toLowerCase();
   const argv = Array.isArray(tm?.foreground?.argv) ? tm.foreground.argv.join(' ').toLowerCase() : '';
-  const hay = `${fg} ${argv} ${String(tm?.title || '').toLowerCase()} ${String(tm?.agent || tm?.template || '').toLowerCase()}`;
-  if (/\bagy\b|antigravity/.test(hay)) return 'agy';
-  if (/\bcodex\b/.test(hay)) return 'codex';
-  if (/\bomo\b/.test(hay)) return 'omo';
-  if (/\bclaude\b/.test(hay)) return 'claude';
+  const hay = `${fg} ${app} ${where} ${argv} ${String(tm?.title || '').toLowerCase()} ${String(tm?.agent || tm?.template || '').toLowerCase()}`;
+  if (app === 'antigravity' || app === 'agy' || /\bagy\b|antigravity/.test(hay)) return 'agy';
+  if (app === 'codex' || /\bcodex\b/.test(hay)) return 'codex';
+  if (app === 'omo' || app === 'omp' || app === 'senpi' || /\b(?:omo|omp|senpi)\b|omo-ai/.test(hay)) return 'omo';
+  if (app === 'claude' || app === 'claude-code' || /\bclaude\b/.test(hay)) return 'claude';
   return 'generic';
 };
 
@@ -60,15 +62,15 @@ export const isAgentTerminal = (tm) => {
 
 const PROBE_BUNDLES = {
   agy_probe: ['agy_discover.py', 'agy_subagents.py', 'agy_transcript.py', 'agy_swarm.py', 'agy_probe.py'],
-  codex_probe: ['codex_transcript.py', 'codex_probe.py'],
-  omo_probe: ['omo_transcript.py', 'omo_probe.py'],
+  codex_probe: ['probe_common.py', 'codex_transcript.py', 'codex_probe.py'],
+  omo_probe: ['probe_common.py', 'omo_transcript.py', 'omo_probe.py'],
   config_probe: ['config_helpers.py', 'omo_graph_helper.py', 'config_probe.py'],
 };
 
 const stripLocalImports = (code) =>
   code
     .replace(/^sys\.path\.insert\(.*$/gm, '')
-    .replace(/^from (?:agy_discover|agy_subagents|agy_transcript|agy_swarm|codex_transcript|omo_transcript|config_helpers|omo_graph_helper|git_manygit) import [\s\S]*?(?:\)|\n)/gm, '');
+    .replace(/^from (?:probe_common|agy_discover|agy_subagents|agy_transcript|agy_swarm|codex_transcript|omo_transcript|config_helpers|omo_graph_helper|git_manygit) import (?:\([\s\S]*?\)|[^\n]+)$/gm, '');
 
 export const createHcBridge = (execFn = defaultExec) => {
   const scriptCache = new Map(), zipCache = new Map(), pyBinCache = new Map();
@@ -158,6 +160,7 @@ export const createHcBridge = (execFn = defaultExec) => {
             doriLane: String(tm.labels?.['dori.lane'] || '').trim(),
             cwd: tm.foreground?.cwd || tm.cwd || '', fgPid: tm.foreground?.pid || 0, createdMs: tm.created_ms || 0,
             resumeId: extractResumeIdFromArgv(Array.isArray(tm.foreground?.argv) ? tm.foreground.argv : (Array.isArray(tm.argv) ? tm.argv : null)),
+            sessionDir: extractSessionDirFromArgv(Array.isArray(tm.foreground?.argv) ? tm.foreground.argv : (Array.isArray(tm.argv) ? tm.argv : null)),
             parent: tm.parent || null, provider, status: typeof tm.status === 'string' ? tm.status : (tm.status?.state || null),
             isAgent: isAgentTerminal(tm),
           };
@@ -219,6 +222,7 @@ export const createHcBridge = (execFn = defaultExec) => {
       createdMs: Number(meta.created_ms || tm.createdMs || 0),
       statusTitle,
       resumeId: tm.resumeId || extractResumeIdFromArgv(fgArgv),
+      sessionDir: tm.sessionDir || extractSessionDirFromArgv(fgArgv),
       provider: tm.provider && tm.provider !== 'generic' ? tm.provider : detectProvider({ ...tm, ...meta }),
     };
   };
@@ -234,17 +238,18 @@ export const createHcBridge = (execFn = defaultExec) => {
     const { machine, bare } = splitAddress(full.address);
     const screenHint = extractScreenHint(rawScreen);
     const resumeId = full.resumeId || extractResumeIdFromArgv(full.fgArgv);
+    const sessionDir = full.sessionDir || extractSessionDirFromArgv(full.fgArgv);
     const statusTitle = String(full.statusTitle || '').trim();
     return cache.getOrLoad(
-      `native:${full.address}|${full.provider}|${full.fgPid || 0}|${full.createdMs || 0}|${resumeId}|${full.cwd || ''}|${statusTitle}`, 2000,
-      async () => parseJsonSafe(await runPy(machine, await loadProbe(`${full.provider}_probe`), [full.cwd || '', bare, String(full.fgPid || ''), String(full.createdMs || ''), full.workspace || '', screenHint, resumeId, statusTitle]), null),
+      `native:${full.address}|${full.provider}|${full.fgPid || 0}|${full.createdMs || 0}|${resumeId}|${sessionDir}|${full.cwd || ''}|${statusTitle}`, 2000,
+      async () => parseJsonSafe(await runPy(machine, await loadProbe(`${full.provider}_probe`), [full.cwd || '', bare, String(full.fgPid || ''), String(full.createdMs || ''), full.workspace || '', screenHint, resumeId, statusTitle, sessionDir]), null),
       { force },
     );
   };
 
   const resolveContext = async (tm) => {
     if (!tm) return { cwd: '', convId: '' };
-    if (tm.provider === 'agy') {
+    if (['agy', 'omo', 'codex'].includes(tm.provider)) {
       const nat = await probeNative(tm);
       return { cwd: nat?.resolvedCwd || tm.cwd || '', convId: String(nat?.convId || '') };
     }
