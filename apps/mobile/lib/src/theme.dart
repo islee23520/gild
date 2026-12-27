@@ -35,36 +35,67 @@ class HerdrPalette extends ThemeExtension<HerdrPalette> {
   final Color purple;
 
   static const dark = HerdrPalette(
-    bg: Color(0xFF09090B),
-    chrome: Color(0xFF0E0E10),
-    raised: Color(0xFF18181B),
-    hover: Color(0xFF222226),
-    border: Color(0xFF232329),
-    fg: Color(0xFFECECEE),
-    muted: Color(0xFFA1A1AA),
-    dim: Color(0xFF63636B),
-    accent: Color(0xFF60A5FA),
-    green: Color(0xFF6EE7B7),
-    yellow: Color(0xFFFCD34D),
-    red: Color(0xFFFCA5A5),
-    purple: Color(0xFFC4B5FD),
+    bg: Color(0xFF0C0D10),
+    chrome: Color(0xFF111216),
+    raised: Color(0xFF15171C),
+    hover: Color(0xFF1C1F26),
+    border: Color(0xFF21232B),
+    fg: Color(0xFFF2F3F5),
+    muted: Color(0xFFB4B8C2),
+    dim: Color(0xFF8A909D),
+    accent: Color(0xFF7AA2F7),
+    green: Color(0xFF30A46C),
+    yellow: Color(0xFFE5A93C),
+    red: Color(0xFFC9353B),
+    purple: Color(0xFFA78BFA),
   );
 
   static const light = HerdrPalette(
     bg: Color(0xFFFFFFFF),
-    chrome: Color(0xFFFAFAFA),
-    raised: Color(0xFFF4F4F5),
-    hover: Color(0xFFE4E4E7),
-    border: Color(0xFFE4E4E7),
-    fg: Color(0xFF09090B),
-    muted: Color(0xFF52525B),
-    dim: Color(0xFF71717A),
+    chrome: Color(0xFFF7F7F9),
+    raised: Color(0xFFF0F1F4),
+    hover: Color(0xFFE5E7EC),
+    border: Color(0xFFE2E4EA),
+    fg: Color(0xFF0C0D10),
+    muted: Color(0xFF4B505C),
+    dim: Color(0xFF646A78),
     accent: Color(0xFF2563EB),
-    green: Color(0xFF059669),
-    yellow: Color(0xFFD97706),
-    red: Color(0xFFDC2626),
-    purple: Color(0xFF7C3AED),
+    green: Color(0xFF1F8A56),
+    yellow: Color(0xFFB7791F),
+    red: Color(0xFFC9353B),
+    purple: Color(0xFF6D28D9),
   );
+
+  bool get isDark => bg.computeLuminance() < 0.35;
+
+  /// Elevated composer / sticky banner surface (`#14161B` on default dark).
+  Color get surface => Color.lerp(chrome, raised, 0.75)!;
+
+  /// Secondary button background (`#1C1F26` on default dark).
+  Color get secondaryBtn => hover;
+
+  /// Active segmented control thumb (`#23262E` on default dark, crisp surface on light).
+  Color get segActive => isDark ? Color.lerp(hover, fg, 0.036)! : bg;
+
+  /// Crisp 1px hairline derived from foreground ink (`rgba(255,255,255,0.08)` on dark).
+  Color get hairline => fg.withValues(alpha: isDark ? 0.08 : 0.09);
+
+  /// Quiet 8% tonal wash for active borderless sidebar & list rows.
+  Color get tonalWash => fg.withValues(alpha: isDark ? 0.08 : 0.06);
+
+  /// Subtle 4% wash for low-emphasis chips and secondary strips.
+  Color get quietWash => fg.withValues(alpha: isDark ? 0.045 : 0.035);
+
+  /// Borderless user message bubble surface (`#181A20` on default dark).
+  Color get userBubble => isDark
+      ? Color.lerp(raised, hover, 0.42)!
+      : Color.lerp(raised, border, 0.35)!;
+
+  /// High-contrast monochrome primary CTA fill (`#F2F3F5` on dark, `#0C0D10` on light).
+  Color get monoPrimaryBg => fg;
+
+  /// High-contrast monochrome primary CTA text/icon (`#0C0D10` on dark, `#FFFFFF` on light).
+  Color get monoPrimaryFg => bg;
 
   static HerdrPalette of(BuildContext context) =>
       Theme.of(context).extension<HerdrPalette>() ??
@@ -453,13 +484,14 @@ class HostThemeTokens {
       brightness: safe.brightness,
       colorScheme: scheme,
       scaffoldBackgroundColor: p.bg,
-      dividerColor: p.border,
+      dividerColor: p.hairline,
       appBarTheme: AppBarTheme(
-        backgroundColor: p.chrome,
+        backgroundColor: p.bg,
         foregroundColor: p.fg,
         elevation: 0,
         scrolledUnderElevation: 0,
         centerTitle: false,
+        shape: Border(bottom: BorderSide(color: p.hairline, width: 1)),
       ),
       drawerTheme: DrawerThemeData(backgroundColor: p.chrome),
       pageTransitionsTheme: const PageTransitionsTheme(
@@ -504,13 +536,14 @@ ThemeData buildHerdrTheme(
     brightness: effectiveBrightness,
     colorScheme: scheme,
     scaffoldBackgroundColor: p.bg,
-    dividerColor: p.border,
+    dividerColor: p.hairline,
     appBarTheme: AppBarTheme(
-      backgroundColor: p.chrome,
+      backgroundColor: p.bg,
       foregroundColor: p.fg,
       elevation: 0,
       scrolledUnderElevation: 0,
       centerTitle: false,
+      shape: Border(bottom: BorderSide(color: p.hairline, width: 1)),
     ),
     drawerTheme: DrawerThemeData(backgroundColor: p.chrome),
     pageTransitionsTheme: const PageTransitionsTheme(

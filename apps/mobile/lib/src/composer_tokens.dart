@@ -1,4 +1,58 @@
+import 'package:flutter/material.dart';
+import 'theme.dart';
+
 typedef ComposerTokenHit = ({int start, int end, String query});
+
+/// Derived Crafted Edition design tokens for the Pro Composer and sticky banners.
+/// Always derived from [HerdrPalette] so Omarchy live sync and light themes stay accessible.
+@immutable
+class CraftedComposerTokens {
+  const CraftedComposerTokens({
+    required this.canvasBg,
+    required this.surfaceBg,
+    required this.secondaryBg,
+    required this.hairline,
+    required this.controlInk,
+    required this.activeControlInk,
+    required this.contextInk,
+    required this.sendBg,
+    required this.sendFg,
+    required this.approvalBar,
+    required this.quoteBar,
+    required this.inputRadius,
+    required this.coverPillRadius,
+  });
+
+  factory CraftedComposerTokens.fromPalette(HerdrPalette p) => CraftedComposerTokens(
+        canvasBg: p.bg,
+        surfaceBg: p.surface,
+        secondaryBg: p.secondaryBtn,
+        hairline: p.hairline,
+        controlInk: p.dim,
+        activeControlInk: p.fg,
+        contextInk: p.dim,
+        sendBg: p.monoPrimaryBg,
+        sendFg: p.monoPrimaryFg,
+        approvalBar: p.yellow,
+        quoteBar: p.accent,
+        inputRadius: 16.0,
+        coverPillRadius: 20.0,
+      );
+
+  final Color canvasBg;
+  final Color surfaceBg;
+  final Color secondaryBg;
+  final Color hairline;
+  final Color controlInk;
+  final Color activeControlInk;
+  final Color contextInk;
+  final Color sendBg;
+  final Color sendFg;
+  final Color approvalBar;
+  final Color quoteBar;
+  final double inputRadius;
+  final double coverPillRadius;
+}
 
 final _slashEndRe = RegExp(r'/([^\s/]*)$');
 final _atEndRe = RegExp(r'@([^\s@]*)$');

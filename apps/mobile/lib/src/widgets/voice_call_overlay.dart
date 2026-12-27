@@ -19,14 +19,16 @@ class VoiceCallToggleChip extends StatelessWidget {
         return InkWell(
           key: const Key('composer-voice-call-btn'),
           onTap: () => on ? voiceCall.setExpanded(true) : voiceCall.startCall(),
-          borderRadius: BorderRadius.circular(8),
+          borderRadius: BorderRadius.circular(7),
           child: Container(
-            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-            decoration: BoxDecoration(color: on ? p.green.withValues(alpha: 0.16) : Colors.transparent, borderRadius: BorderRadius.circular(8)),
+            padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 4),
+            decoration: BoxDecoration(color: on ? p.green.withValues(alpha: 0.14) : Colors.transparent, borderRadius: BorderRadius.circular(7)),
             child: Row(mainAxisSize: MainAxisSize.min, children: [
-              Icon(on ? Icons.graphic_eq_rounded : Icons.call_rounded, size: 14, color: on ? p.green : p.muted),
-              const SizedBox(width: 4),
-              Text(on ? '통화 중' : '통화', style: TextStyle(color: on ? p.green : p.muted, fontSize: 12, fontWeight: FontWeight.w600)),
+              Icon(on ? Icons.graphic_eq_rounded : Icons.mic_none_rounded, size: 16, color: on ? p.green : p.dim),
+              if (on) ...[
+                const SizedBox(width: 4),
+                Text('통화 중', style: TextStyle(color: p.green, fontSize: 11.5, fontWeight: FontWeight.w600)),
+              ],
             ]),
           ),
         );

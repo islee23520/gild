@@ -140,8 +140,8 @@ class _PadSidebarScrubBarState extends State<PadSidebarScrubBar> {
               height: 28,
               padding: const EdgeInsets.symmetric(horizontal: 10),
               decoration: BoxDecoration(
-                color: p.bg.withValues(alpha: 0.72),
-                border: Border(top: BorderSide(color: p.border)),
+                color: p.chrome,
+                border: Border(top: BorderSide(color: p.hairline)),
               ),
               child: Row(
                 children: [
@@ -156,10 +156,10 @@ class _PadSidebarScrubBarState extends State<PadSidebarScrubBar> {
                             height: 6,
                             decoration: BoxDecoration(
                               color: i == shownIdx
-                                  ? p.accent
+                                  ? p.fg
                                   : (list[i].status == 'blocked'
                                       ? p.yellow
-                                      : (list[i].status == 'working' ? p.accent.withValues(alpha: 0.55) : p.dim.withValues(alpha: 0.5))),
+                                      : (list[i].status == 'working' ? p.green.withValues(alpha: 0.7) : p.dim.withValues(alpha: 0.45))),
                               borderRadius: BorderRadius.circular(999),
                             ),
                           ),
@@ -246,9 +246,8 @@ class _PadTopQuickStripState extends State<PadTopQuickStrip> {
                 constraints: const BoxConstraints(maxWidth: 152),
                 padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
                 decoration: BoxDecoration(
-                  color: active ? p.raised : (s.isDori ? p.accent.withValues(alpha: 0.12) : p.chrome),
+                  color: active ? p.tonalWash : Colors.transparent,
                   borderRadius: BorderRadius.circular(7),
-                  border: Border.all(color: active ? p.accent : p.border),
                 ),
                 child: Row(
                   mainAxisSize: MainAxisSize.min,
@@ -263,7 +262,7 @@ class _PadTopQuickStripState extends State<PadTopQuickStrip> {
                         label,
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
-                        style: TextStyle(color: active || s.isDori ? p.fg : p.muted, fontSize: 11.5, fontWeight: active ? FontWeight.w700 : FontWeight.w500),
+                        style: TextStyle(color: active || s.isDori ? p.fg : p.dim, fontSize: 11.5, fontWeight: active ? FontWeight.w600 : FontWeight.w500),
                       ),
                     ),
                     if (s.status == 'blocked' || s.status == 'working') ...[
@@ -272,7 +271,7 @@ class _PadTopQuickStripState extends State<PadTopQuickStrip> {
                         width: 6,
                         height: 6,
                         decoration: BoxDecoration(
-                          color: s.status == 'blocked' ? p.yellow : p.accent,
+                          color: s.status == 'blocked' ? p.yellow : p.green,
                           shape: BoxShape.circle,
                         ),
                       ),

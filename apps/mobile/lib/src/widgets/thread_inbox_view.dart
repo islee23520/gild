@@ -122,8 +122,8 @@ class _ThreadInboxViewState extends State<ThreadInboxView> {
       key: Key(isPad ? 'pad-thread-inbox' : 'mobile-thread-inbox'),
       width: isPad ? 284 : double.infinity,
       decoration: BoxDecoration(
-        color: p.chrome,
-        border: isPad ? Border(right: BorderSide(color: p.border)) : null,
+        color: isPad ? p.chrome : p.bg,
+        border: isPad ? Border(right: BorderSide(color: p.hairline)) : null,
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -132,45 +132,44 @@ class _ThreadInboxViewState extends State<ThreadInboxView> {
             padding: const EdgeInsets.fromLTRB(14, 12, 12, 8),
             child: Row(
               children: [
-                Text('채팅방', style: TextStyle(color: p.fg, fontSize: 17, fontWeight: FontWeight.w800)),
-                const SizedBox(width: 8),
-                Container(
-                  padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
-                  decoration: BoxDecoration(color: p.raised, borderRadius: BorderRadius.circular(999)),
-                  child: Text('${groups.total}', style: TextStyle(color: p.muted, fontSize: 11, fontWeight: FontWeight.w700)),
-                ),
+                Text('채팅방', style: TextStyle(color: p.fg, fontSize: 17, fontWeight: FontWeight.w700, letterSpacing: -0.2)),
+                const SizedBox(width: 7),
+                Text('${groups.total}', style: TextStyle(color: p.dim, fontSize: 12, fontWeight: FontWeight.w600)),
                 const Spacer(),
                 InkWell(
                   key: const Key('inbox-machines-status-btn'),
                   onTap: () => openMachinesStatusPage(context, c),
-                  borderRadius: BorderRadius.circular(9),
+                  borderRadius: BorderRadius.circular(8),
                   child: Container(
-                    height: 36,
+                    height: 34,
                     padding: EdgeInsets.symmetric(horizontal: isPad ? 8 : 10),
-                    decoration: BoxDecoration(color: p.raised, borderRadius: BorderRadius.circular(9), border: Border.all(color: p.border)),
+                    decoration: BoxDecoration(color: p.surface, borderRadius: BorderRadius.circular(8)),
                     child: Row(
                       mainAxisSize: MainAxisSize.min,
                       children: [
-                        Icon(Icons.hub_outlined, size: 15, color: p.accent),
-                        const SizedBox(width: 4),
-                        Text(isPad ? '${c.machines.length}' : '머신 ${c.machines.length}', style: TextStyle(color: p.fg, fontSize: 12, fontWeight: FontWeight.w600)),
+                        Icon(Icons.hub_outlined, size: 15, color: p.muted),
+                        const SizedBox(width: 5),
+                        Text(isPad ? '${c.machines.length}' : '머신 ${c.machines.length}', style: TextStyle(color: p.fg, fontSize: 12, fontWeight: FontWeight.w500)),
                       ],
                     ),
                   ),
                 ),
                 const SizedBox(width: 6),
-                SizedBox(
-                  height: 36,
-                  child: OutlinedButton.icon(
-                    style: OutlinedButton.styleFrom(
-                      foregroundColor: p.fg,
-                      side: BorderSide(color: p.border),
-                      padding: const EdgeInsets.symmetric(horizontal: 10),
-                      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(9)),
+                InkWell(
+                  onTap: () => c.launchSession(machine: machineFilter == '__local__' ? null : machineFilter),
+                  borderRadius: BorderRadius.circular(8),
+                  child: Container(
+                    height: 34,
+                    padding: const EdgeInsets.symmetric(horizontal: 10),
+                    decoration: BoxDecoration(color: p.secondaryBtn, borderRadius: BorderRadius.circular(8)),
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Icon(Icons.add_rounded, size: 16, color: p.fg),
+                        const SizedBox(width: 4),
+                        Text('새 방', style: TextStyle(color: p.fg, fontSize: 12, fontWeight: FontWeight.w600)),
+                      ],
                     ),
-                    onPressed: () => c.launchSession(machine: machineFilter == '__local__' ? null : machineFilter),
-                    icon: const Icon(Icons.add_rounded, size: 16),
-                    label: const Text('새 방', style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600)),
                   ),
                 ),
               ],
@@ -286,70 +285,53 @@ class _ThreadInboxViewState extends State<ThreadInboxView> {
 
     return Padding(
       key: _keyFor(s.address),
-      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 3),
+      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 1),
       child: Material(
-        color: active ? p.raised : p.bg.withValues(alpha: 0.45),
-        borderRadius: BorderRadius.circular(15),
+        color: active ? p.tonalWash : Colors.transparent,
+        borderRadius: BorderRadius.circular(10),
         child: InkWell(
           key: ValueKey('inbox-thread-${s.address}'),
-          borderRadius: BorderRadius.circular(15),
+          borderRadius: BorderRadius.circular(10),
           onTap: () {
             c.selectSession(s.address);
             widget.onSelectThread?.call(s);
           },
           onLongPress: s.isDori ? null : () => showSessionActionsSheet(context, c, s),
-          child: AnimatedContainer(
-            duration: const Duration(milliseconds: 140),
-            constraints: const BoxConstraints(minHeight: 68),
-            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
-            decoration: BoxDecoration(
-              borderRadius: BorderRadius.circular(15),
-              border: Border.all(color: active ? p.accent.withValues(alpha: 0.72) : p.border.withValues(alpha: 0.6), width: active ? 1.2 : 1.0),
-            ),
+          child: Container(
+            constraints: const BoxConstraints(minHeight: 60),
+            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 9),
             child: Row(
               children: [
                 if (s.isDori)
-                  DoriAvatarBadge(controller: c, size: 40, showStatusDot: true)
+                  DoriAvatarBadge(controller: c, size: 36, showStatusDot: true)
                 else
-                  TeammateAvatarBadge(teammate: tm!, size: 40, status: s.status ?? 'idle'),
+                  TeammateAvatarBadge(teammate: tm!, size: 36, status: s.status ?? 'idle'),
                 const SizedBox(width: 11),
                 Expanded(
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      Text(headline, maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(color: p.fg, fontSize: 13.5, fontWeight: FontWeight.w700)),
-                      const SizedBox(height: 3),
+                      Text(headline, maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(color: p.fg, fontSize: 13.5, fontWeight: active ? FontWeight.w700 : FontWeight.w600)),
+                      const SizedBox(height: 2),
                       Row(
                         children: [
                           if (tm != null && !widget.isPad) ...[
-                            Flexible(
-                              flex: 0,
-                              child: Container(
-                                padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 1.5),
-                                decoration: BoxDecoration(
-                                  color: tm.accentColor.withValues(alpha: 0.14),
-                                  borderRadius: BorderRadius.circular(6),
-                                ),
-                                child: Text(tm.role, maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(color: tm.accentColor, fontSize: 10, fontWeight: FontWeight.w700)),
-                              ),
-                            ),
-                            const SizedBox(width: 6),
+                            Text(tm.role, maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(color: p.dim, fontSize: 11, fontWeight: FontWeight.w500)),
+                            Text('  ·  ', style: TextStyle(color: p.dim.withValues(alpha: 0.6), fontSize: 11)),
                           ],
                           Expanded(
-                            child: Text(subtitle, maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(color: p.muted, fontSize: 11.5)),
+                            child: Text(subtitle, maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(color: p.dim, fontSize: 11.5)),
                           ),
                         ],
                       ),
                     ],
                   ),
                 ),
-                if (s.status == 'blocked')
-                  Container(
-                    padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 3),
-                    decoration: BoxDecoration(color: p.accent.withValues(alpha: 0.16), borderRadius: BorderRadius.circular(6)),
-                    child: Text('승인', style: TextStyle(color: p.accent, fontSize: 11, fontWeight: FontWeight.w700)),
-                  )
-                else
+                if (s.status == 'blocked') ...[
+                  Container(width: 6, height: 6, decoration: BoxDecoration(color: p.yellow, shape: BoxShape.circle)),
+                  const SizedBox(width: 5),
+                  Text('승인', style: TextStyle(color: p.yellow, fontSize: 11, fontWeight: FontWeight.w600)),
+                ] else
                   Text(bareAddress(s.address), style: TextStyle(color: p.dim, fontSize: 10.5, fontFamily: 'monospace')),
                 if (!s.isDori) ...[
                   const SizedBox(width: 2),
@@ -364,8 +346,8 @@ class _ThreadInboxViewState extends State<ThreadInboxView> {
                     },
                     icon: Icon(
                       s.isPinned ? Icons.push_pin_rounded : Icons.push_pin_outlined,
-                      size: 16,
-                      color: s.isPinned ? p.yellow : p.dim,
+                      size: 15,
+                      color: s.isPinned ? p.fg : p.dim,
                     ),
                   ),
                   ConfirmCloseButton(

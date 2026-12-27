@@ -103,7 +103,7 @@ class _RightInspectorDrawerState extends State<RightInspectorDrawer> {
               children: [
                 Container(
                   padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
-                  decoration: BoxDecoration(border: Border(bottom: BorderSide(color: p.border))),
+                  decoration: BoxDecoration(border: Border(bottom: BorderSide(color: p.hairline))),
                   child: SingleChildScrollView(
                     scrollDirection: Axis.horizontal,
                     child: Row(
@@ -142,30 +142,36 @@ class _RightInspectorDrawerState extends State<RightInspectorDrawer> {
     );
 
     return isPermanent
-        ? Container(width: double.infinity, color: p.chrome, child: body)
+        ? Container(
+            width: double.infinity,
+            decoration: BoxDecoration(
+              color: p.chrome,
+              border: Border(left: BorderSide(color: p.hairline)),
+            ),
+            child: body,
+          )
         : Drawer(width: 340, child: body);
   }
 
   Widget _tabBtn(HerdrPalette p, InspectorTab tab, String label, [IconData? icon]) {
     final active = controller.inspectorTab == tab || (tab == InspectorTab.git && controller.inspectorTab == InspectorTab.diff);
     return Padding(
-      padding: const EdgeInsets.only(right: 5),
+      padding: const EdgeInsets.only(right: 4),
       child: InkWell(
         onTap: () { controller.setInspectorTab(tab); controller.refreshSidePanels(); },
-        borderRadius: BorderRadius.circular(8),
+        borderRadius: BorderRadius.circular(7),
         child: Container(
           padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 5),
           decoration: BoxDecoration(
-            color: active ? p.accent.withValues(alpha: 0.18) : p.raised,
-            borderRadius: BorderRadius.circular(8),
-            border: Border.all(color: active ? p.accent : p.border),
+            color: active ? p.tonalWash : Colors.transparent,
+            borderRadius: BorderRadius.circular(7),
           ),
           child: Row(
             mainAxisSize: MainAxisSize.min,
             children: [
-              if (icon != null) Icon(icon, size: 13, color: active ? p.accent : p.muted),
+              if (icon != null) Icon(icon, size: 13, color: active ? p.fg : p.dim),
               if (icon != null && label.isNotEmpty) const SizedBox(width: 4),
-              if (label.isNotEmpty) Text(label, style: TextStyle(color: active ? p.accent : p.fg, fontSize: 11.5, fontWeight: FontWeight.w700)),
+              if (label.isNotEmpty) Text(label, style: TextStyle(color: active ? p.fg : p.dim, fontSize: 11.5, fontWeight: active ? FontWeight.w600 : FontWeight.w500)),
             ],
           ),
         ),
@@ -245,12 +251,16 @@ class _RightInspectorDrawerState extends State<RightInspectorDrawer> {
         ? (a['machine'] as String).trim()
         : controller.activeSession?.machine;
     return Container(
-      margin: const EdgeInsets.only(bottom: 6),
-      decoration: BoxDecoration(color: p.raised, borderRadius: BorderRadius.circular(10), border: Border.all(color: p.border)),
+      margin: const EdgeInsets.only(bottom: 4),
+      decoration: BoxDecoration(
+        color: p.surface,
+        borderRadius: BorderRadius.circular(9),
+        border: Border.all(color: p.hairline),
+      ),
       child: ListTile(
         key: ValueKey('inspector-art-$idx-$path'),
         dense: true,
-        leading: Icon(isImg ? Icons.image_outlined : Icons.description_outlined, color: p.accent, size: 18),
+        leading: Icon(isImg ? Icons.image_outlined : Icons.description_outlined, color: p.muted, size: 17),
         title: Row(
           children: [
             Expanded(child: Text(name, maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(color: p.fg, fontSize: 12.5, fontWeight: FontWeight.w600))),
@@ -283,9 +293,13 @@ class _RightInspectorDrawerState extends State<RightInspectorDrawer> {
     final ctxPct = st?.ctxPct;
     return Container(
       key: const Key('inspector-quota-card'),
-      margin: const EdgeInsets.only(bottom: 10),
+      margin: const EdgeInsets.only(bottom: 8),
       padding: const EdgeInsets.all(11),
-      decoration: BoxDecoration(color: p.raised, borderRadius: BorderRadius.circular(12), border: Border.all(color: p.border)),
+      decoration: BoxDecoration(
+        color: p.surface,
+        borderRadius: BorderRadius.circular(10),
+        border: Border.all(color: p.hairline),
+      ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
@@ -293,14 +307,14 @@ class _RightInspectorDrawerState extends State<RightInspectorDrawer> {
             key: const ValueKey('overview-sec-config'),
             onTap: () => setState(() => collapsed ? _collapsed.remove('config') : _collapsed.add('config')),
             child: Row(children: [
-              Icon(collapsed ? Icons.chevron_right_rounded : Icons.keyboard_arrow_down_rounded, size: 16, color: p.muted),
+              Icon(collapsed ? Icons.chevron_right_rounded : Icons.keyboard_arrow_down_rounded, size: 16, color: p.dim),
               const SizedBox(width: 2),
-              Icon(Icons.speed_rounded, size: 14, color: p.accent),
+              Icon(Icons.speed_rounded, size: 14, color: p.muted),
               const SizedBox(width: 6),
-              Expanded(child: Text('모델 · 컨텍스트 · 쿼타', style: TextStyle(color: p.fg, fontSize: 12.5, fontWeight: FontWeight.w700))),
+              Expanded(child: Text('모델 · 컨텍스트 · 쿼타', style: TextStyle(color: p.fg, fontSize: 12.5, fontWeight: FontWeight.w600))),
               InkWell(
                 onTap: () { controller.setInspectorTab(InspectorTab.config); controller.refreshSidePanels(); },
-                child: Text('설정 →', style: TextStyle(color: p.accent, fontSize: 11.5, fontWeight: FontWeight.w600)),
+                child: Text('설정 →', style: TextStyle(color: p.muted, fontSize: 11.5, fontWeight: FontWeight.w500)),
               ),
             ]),
           ),
@@ -314,14 +328,14 @@ class _RightInspectorDrawerState extends State<RightInspectorDrawer> {
                   if (modelName.isNotEmpty)
                     Container(
                       padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 3),
-                      decoration: BoxDecoration(color: p.accent.withValues(alpha: 0.14), borderRadius: BorderRadius.circular(6), border: Border.all(color: p.accent.withValues(alpha: 0.35))),
-                      child: Text(modelName, style: TextStyle(color: p.fg, fontSize: 11, fontWeight: FontWeight.w700)),
+                      decoration: BoxDecoration(color: p.tonalWash, borderRadius: BorderRadius.circular(6)),
+                      child: Text(modelName, style: TextStyle(color: p.fg, fontSize: 11, fontWeight: FontWeight.w600)),
                     ),
                   if (mode.isNotEmpty)
                     Container(
                       padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 3),
-                      decoration: BoxDecoration(color: p.chrome, borderRadius: BorderRadius.circular(6), border: Border.all(color: p.border)),
-                      child: Text(mode, style: TextStyle(color: p.muted, fontSize: 11, fontWeight: FontWeight.w600)),
+                      decoration: BoxDecoration(color: p.quietWash, borderRadius: BorderRadius.circular(6)),
+                      child: Text(mode, style: TextStyle(color: p.muted, fontSize: 11, fontWeight: FontWeight.w500)),
                     ),
                 ],
               ),
@@ -377,9 +391,13 @@ class _RightInspectorDrawerState extends State<RightInspectorDrawer> {
     final key = target.name;
     final collapsed = _collapsed.contains(key);
     return Container(
-      margin: const EdgeInsets.only(bottom: 10),
+      margin: const EdgeInsets.only(bottom: 8),
       padding: const EdgeInsets.all(11),
-      decoration: BoxDecoration(color: p.raised, borderRadius: BorderRadius.circular(12), border: Border.all(color: p.border)),
+      decoration: BoxDecoration(
+        color: p.surface,
+        borderRadius: BorderRadius.circular(10),
+        border: Border.all(color: p.hairline),
+      ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
@@ -387,16 +405,16 @@ class _RightInspectorDrawerState extends State<RightInspectorDrawer> {
             key: ValueKey('overview-sec-$key'),
             onTap: () => setState(() => collapsed ? _collapsed.remove(key) : _collapsed.add(key)),
             child: Row(children: [
-              Icon(collapsed ? Icons.chevron_right_rounded : Icons.keyboard_arrow_down_rounded, size: 16, color: p.muted),
+              Icon(collapsed ? Icons.chevron_right_rounded : Icons.keyboard_arrow_down_rounded, size: 16, color: p.dim),
               const SizedBox(width: 2),
-              if (icon != null) ...[Icon(icon, size: 14, color: p.accent), const SizedBox(width: 6)],
-              Expanded(child: Text(title, style: TextStyle(color: p.fg, fontSize: 12.5, fontWeight: FontWeight.w700))),
-              InkWell(onTap: () { controller.setInspectorTab(target); controller.refreshSidePanels(); }, child: Text('열기 →', style: TextStyle(color: p.accent, fontSize: 11.5, fontWeight: FontWeight.w600))),
+              if (icon != null) ...[Icon(icon, size: 14, color: p.muted), const SizedBox(width: 6)],
+              Expanded(child: Text(title, style: TextStyle(color: p.fg, fontSize: 12.5, fontWeight: FontWeight.w600))),
+              InkWell(onTap: () { controller.setInspectorTab(target); controller.refreshSidePanels(); }, child: Text('열기 →', style: TextStyle(color: p.muted, fontSize: 11.5, fontWeight: FontWeight.w500))),
             ]),
           ),
           if (!collapsed) ...[
             const SizedBox(height: 5),
-            Text(summary, style: TextStyle(color: p.muted, fontSize: 12)),
+            Text(summary, style: TextStyle(color: p.dim, fontSize: 12)),
           ],
         ],
       ),

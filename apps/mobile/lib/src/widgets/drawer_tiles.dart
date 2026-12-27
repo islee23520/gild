@@ -20,58 +20,57 @@ Widget buildDrawerSessionTile({
 }) {
   final selected = c.activeAddress == s.address;
   final machLabel = showMachineChip ? formatFlatListMachine(s, localLabel: localLabel) : '';
-  final remote = showMachineChip && isRemoteSession(s);
   final ws = cleanSpaceName(s.workspace);
   final doriSub = c.doriInfo != null && c.doriInfo!.hcCount > 0 ? 'Direct · HC ${c.doriInfo!.hcCount}' : 'Direct 채널';
+  final isShell = !s.isDori && !s.isAgent;
   return InkWell(
     onTap: onTap,
     borderRadius: BorderRadius.circular(8),
     child: Container(
-      margin: const EdgeInsets.symmetric(vertical: 2),
+      margin: const EdgeInsets.symmetric(vertical: 1),
       padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 7),
       decoration: BoxDecoration(
-        color: selected ? p.raised : Colors.transparent,
+        color: selected ? p.tonalWash : Colors.transparent,
         borderRadius: BorderRadius.circular(8),
-        border: Border.all(color: selected ? p.border : Colors.transparent),
       ),
       child: Row(
         children: [
           if (isChild) Text('↳ ', style: TextStyle(color: p.dim, fontSize: 12)),
           if (s.isDori)
-            DoriAvatarBadge(controller: c, size: 18)
+            DoriAvatarBadge(controller: c, size: 18, showStatusDot: true)
+          else if (isShell)
+            Text('>_', style: TextStyle(color: p.dim, fontSize: 10.5, fontFamily: 'monospace', fontWeight: FontWeight.w600))
           else
-            Container(width: 8, height: 8, decoration: BoxDecoration(color: p.statusColor(s.status), shape: BoxShape.circle)),
+            Container(width: 6, height: 6, decoration: BoxDecoration(color: p.statusColor(s.status), shape: BoxShape.circle)),
           const SizedBox(width: 8),
           Expanded(
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Text(
-                  s.isDori ? s.name : '#${ws.isEmpty ? s.effectiveName : ws}',
+                  s.isDori ? s.name : (isShell ? (ws.isEmpty ? s.effectiveName : ws) : '#${ws.isEmpty ? s.effectiveName : ws}'),
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
-                  style: TextStyle(color: p.fg, fontSize: 12.5, fontWeight: selected ? FontWeight.w700 : FontWeight.w600),
+                  style: TextStyle(color: p.fg, fontSize: 12.5, fontWeight: selected ? FontWeight.w600 : FontWeight.w500),
                 ),
-                Text(s.isDori ? doriSub : formatSessionSubLabel(s), maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(color: p.muted, fontSize: 11)),
+                Text(s.isDori ? doriSub : formatSessionSubLabel(s), maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(color: p.dim, fontSize: 11)),
               ],
             ),
           ),
           if (showMachineChip && machLabel.isNotEmpty) ...[
             const SizedBox(width: 6),
-            Container(
+            ConstrainedBox(
               constraints: const BoxConstraints(maxWidth: 84),
-              padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 2),
-              decoration: BoxDecoration(color: remote ? p.chrome : p.raised, borderRadius: BorderRadius.circular(4), border: Border.all(color: p.border)),
-              child: Text(machLabel, maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(color: p.muted, fontSize: 9.5, fontWeight: FontWeight.w600)),
+              child: Text(machLabel, maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(color: p.dim, fontSize: 10.5, fontWeight: FontWeight.w500)),
             ),
           ],
-          if (s.children.isNotEmpty)
-            Container(
-              margin: const EdgeInsets.only(left: 5),
-              padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 1),
-              decoration: BoxDecoration(color: p.raised, borderRadius: BorderRadius.circular(4)),
-              child: Text('↳${s.children.length}', style: TextStyle(color: p.muted, fontSize: 10.5)),
+          if (s.children.isNotEmpty) ...[
+            const SizedBox(width: 6),
+            Text(
+              isShell ? '보조 셸 ${s.children.length}' : '↳${s.children.length}',
+              style: TextStyle(color: p.dim, fontSize: 10.5, fontWeight: FontWeight.w500),
             ),
+          ],
           if (onArchive != null && !s.isDori && s.status != 'blocked')
             IconButton(
               padding: EdgeInsets.zero,
@@ -115,7 +114,7 @@ Widget buildForegroundAlertBanner({
 Widget buildDrawerFooter(HerdrPalette p, HerdrAppController c) => Container(
       width: double.infinity,
       padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
-      decoration: BoxDecoration(border: Border(top: BorderSide(color: p.border))),
+      decoration: BoxDecoration(border: Border(top: BorderSide(color: p.hairline))),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [

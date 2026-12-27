@@ -507,11 +507,25 @@ class _HerdrHomeScreenState extends State<HerdrHomeScreen> with WidgetsBindingOb
                 ),
                 actions: isPad
                     ? [
-                        if (canTerminal)
+                        if (canTerminal) ...[
+                          TextButton(
+                            key: const Key('pad-header-diff-btn'),
+                            style: TextButton.styleFrom(
+                              padding: const EdgeInsets.symmetric(horizontal: 8),
+                              minimumSize: const Size(0, 32),
+                              tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                            ),
+                            onPressed: () => _openInspector(InspectorTab.diff, true, isWideDesktop),
+                            child: Text(
+                              c.diffFiles.isNotEmpty ? 'Diff · ${c.diffFiles.length}' : 'Diff',
+                              style: TextStyle(color: Theme.of(context).colorScheme.onSurface.withValues(alpha: 0.72), fontSize: 12, fontWeight: FontWeight.w500),
+                            ),
+                          ),
                           Padding(
                             padding: const EdgeInsets.only(right: 6),
                             child: Center(child: TopChatTerminalToggle(mode: c.activeViewMode, onChanged: c.setViewMode)),
                           ),
+                        ],
                         if (session != null && !session.isDori)
                           IconButton(key: const Key('session-actions-more-btn'), tooltip: '세션 메뉴', onPressed: () => showSessionActionsSheet(context, c, session), icon: const Icon(Icons.more_horiz_rounded)),
                         ValueListenableBuilder<int>(valueListenable: ch.chrome, builder: (_, _, _) => TopbarGithubPill(controller: c)),
@@ -523,6 +537,17 @@ class _HerdrHomeScreenState extends State<HerdrHomeScreen> with WidgetsBindingOb
                           Padding(
                             padding: const EdgeInsets.only(right: 2),
                             child: Center(child: TopChatTerminalToggle(mode: c.activeViewMode, onChanged: c.setViewMode, compact: vp.compactTopToggle)),
+                          ),
+                        if (_mobileTab == MobileShellTab.thread && canTerminal && !vp.isCover)
+                          TextButton(
+                            key: const Key('mobile-header-diff-btn'),
+                            style: TextButton.styleFrom(
+                              padding: const EdgeInsets.symmetric(horizontal: 6),
+                              minimumSize: const Size(0, 30),
+                              tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                            ),
+                            onPressed: () => _openInspector(InspectorTab.diff, false, false),
+                            child: Text('Diff', style: TextStyle(color: Theme.of(context).colorScheme.onSurface.withValues(alpha: 0.72), fontSize: 12, fontWeight: FontWeight.w500)),
                           ),
                         if (_mobileTab == MobileShellTab.inbox || _mobileTab == MobileShellTab.settings || session == null)
                           ValueListenableBuilder<int>(valueListenable: ch.chrome, builder: (_, _, _) => TopbarGithubPill(controller: c))

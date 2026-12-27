@@ -1,26 +1,16 @@
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart';
+
 import '../markdown_parser.dart';
 import '../theme.dart';
+import 'markdown_table_viewer.dart';
 
 export '../markdown_parser.dart';
+export 'markdown_table_viewer.dart' show showMarkdownBlockFullscreenViewer;
 
 final _brTagRe = RegExp(r'<br\s*/?>', caseSensitive: false);
 final _inlineTokenRe = RegExp(
   r'(`[^`\n]+`|\*\*[^*\n]+\*\*|~~[^~\n]+~~|\[[^\]]+\]\([^)\s]+\)|\*(?!\s)(?:[^\s*]|[^*\n]*[^\s*])\*)',
 );
-
-void _copyWithSnackBar(BuildContext context, String data, String message) {
-  Clipboard.setData(ClipboardData(text: data));
-  HapticFeedback.selectionClick();
-  final messenger = ScaffoldMessenger.maybeOf(context);
-  if (messenger != null) {
-    messenger.removeCurrentSnackBar();
-    messenger.showSnackBar(
-      SnackBar(content: Text(message), duration: const Duration(seconds: 1)),
-    );
-  }
-}
 
 List<InlineSpan> _buildInlineSpans(
   BuildContext context,
@@ -84,7 +74,11 @@ List<InlineSpan> _buildInlineSpans(
             behavior: HitTestBehavior.opaque,
             onTap: url.isEmpty
                 ? null
-                : () => _copyWithSnackBar(context, url, '링크가 복사되었습니다'),
+                : () => copyMarkdownWithSnackBar(
+                      context,
+                      url,
+                      '링크가 복사되었습니다',
+                    ),
             child: Text(
               label,
               style: base.copyWith(
@@ -128,6 +122,13 @@ String _fallbackTableMarkdown(
   return out.join('\n');
 }
 
+bool _hasWideLine(String text, {int threshold = 34}) {
+  for (final line in text.split('\n')) {
+    if (line.length >= threshold) return true;
+  }
+  return false;
+}
+
 ({Color color, IconData icon}) _calloutStyle(String kind, HerdrPalette p) {
   return switch (kind.toUpperCase()) {
     'TIP' => (color: p.green, icon: Icons.lightbulb_outline),
@@ -147,31 +148,37 @@ class MarkdownBlockView extends StatelessWidget {
     final p = HerdrPalette.of(context);
     final blocks = parseMarkdownBlocks(text);
     final baseStyle = TextStyle(color: p.fg, fontSize: 14, height: 1.45);
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        for (final b in blocks)
-          switch (b) {
-            MdHeading(:final level, :final text) => _buildHeading(context, level, text, baseStyle, p),
-            MdCode(:final lang, :final code) => _buildCodeBlock(context, lang, code, p),
-            MdStructure(:final text, :final kind) => _buildStructureBlock(context, text, kind, p),
-            MdTable(:final headers, :final rows, :final alignments, :final rawMarkdown) =>
-              _buildTableBlock(context, headers, rows, alignments, rawMarkdown, p),
-            MdQuote(:final text) => _buildQuoteBlock(context, text, baseStyle, p),
-            MdHorizontalRule() => Padding(
-                padding: const EdgeInsets.symmetric(vertical: 8),
-                child: Divider(height: 1, thickness: 1, color: p.border),
-              ),
-            MdCallout(:final kind, :final body) => _buildCalloutBlock(context, kind, body, baseStyle, p),
-            MdList(:final entries) => _buildListBlock(context, entries, baseStyle, p),
-            MdParagraph(:final text) => Padding(
-                padding: const EdgeInsets.symmetric(vertical: 2),
-                child: Text.rich(
-                  TextSpan(children: _buildInlineSpans(context, text, baseStyle, p)),
+    return SelectionArea(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          for (final b in blocks)
+            switch (b) {
+              MdHeading(:final level, :final text) =>
+                _buildHeading(context, level, text, baseStyle, p),
+              MdCode(:final lang, :final code) =>
+                _buildCodeBlock(context, lang, code, p),
+              MdStructure(:final text, :final kind) =>
+                _buildStructureBlock(context, text, kind, p),
+              MdTable(:final headers, :final rows, :final alignments, :final rawMarkdown) =>
+                _buildTableBlock(context, headers, rows, alignments, rawMarkdown, p),
+              MdQuote(:final text) => _buildQuoteBlock(context, text, baseStyle, p),
+              MdHorizontalRule() => Padding(
+                  padding: const EdgeInsets.symmetric(vertical: 8),
+                  child: Divider(height: 1, thickness: 1, color: p.border),
                 ),
-              ),
-          },
-      ],
+              MdCallout(:final kind, :final body) =>
+                _buildCalloutBlock(context, kind, body, baseStyle, p),
+              MdList(:final entries) => _buildListBlock(context, entries, baseStyle, p),
+              MdParagraph(:final text) => Padding(
+                  padding: const EdgeInsets.symmetric(vertical: 2),
+                  child: Text.rich(
+                    TextSpan(children: _buildInlineSpans(context, text, baseStyle, p)),
+                  ),
+                ),
+            },
+        ],
+      ),
     );
   }
 
@@ -202,7 +209,44 @@ class MarkdownBlockView extends StatelessWidget {
     );
   }
 
-  Widget _buildCodeBlock(BuildContext context, String lang, String code, HerdrPalette p) {
+  Widget _buildQuietAction({
+    required HerdrPalette p,
+    required String label,
+    required VoidCallback onTap,
+    IconData? icon,
+  }) {
+    return InkWell(
+      borderRadius: BorderRadius.circular(4),
+      onTap: onTap,
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 3),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            if (icon != null) ...[
+              Icon(icon, size: 11.5, color: p.muted),
+              const SizedBox(width: 3),
+            ],
+            Text(
+              label,
+              style: TextStyle(
+                color: p.muted,
+                fontSize: 11.5,
+                fontWeight: FontWeight.w600,
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _buildCodeBlock(
+    BuildContext context,
+    String lang,
+    String code,
+    HerdrPalette p,
+  ) {
     return Container(
       width: double.infinity,
       margin: const EdgeInsets.symmetric(vertical: 4),
@@ -214,34 +258,51 @@ class MarkdownBlockView extends StatelessWidget {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Container(
-            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
-            decoration: BoxDecoration(
-              border: Border(bottom: BorderSide(color: p.border.withValues(alpha: 0.6))),
-            ),
-            child: Row(
-              children: [
-                Text(
-                  lang.isEmpty ? 'code' : lang,
-                  style: TextStyle(color: p.muted, fontSize: 11, fontFamily: 'monospace'),
+          SelectionContainer.disabled(
+            child: Container(
+              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+              decoration: BoxDecoration(
+                border: Border(
+                  bottom: BorderSide(color: p.border.withValues(alpha: 0.6)),
                 ),
-                const Spacer(),
-                InkWell(
-                  onTap: () => _copyWithSnackBar(context, code, '코드가 복사되었습니다'),
-                  child: Text(
-                    '복사',
-                    style: TextStyle(color: p.accent, fontSize: 11, fontWeight: FontWeight.w600),
+              ),
+              child: Row(
+                children: [
+                  Text(
+                    lang.isEmpty ? 'code' : lang,
+                    style: TextStyle(
+                      color: p.muted,
+                      fontSize: 11,
+                      fontFamily: 'monospace',
+                    ),
                   ),
-                ),
-              ],
+                  const Spacer(),
+                  _buildQuietAction(
+                    p: p,
+                    label: '복사',
+                    onTap: () => copyMarkdownWithSnackBar(
+                      context,
+                      code,
+                      '코드가 복사되었습니다',
+                    ),
+                  ),
+                ],
+              ),
             ),
           ),
-          SingleChildScrollView(
-            scrollDirection: Axis.horizontal,
+          HorizontalScrollFadeBox(
+            initialHint: _hasWideLine(code, threshold: 42),
+            fadeColor: p.chrome,
             padding: const EdgeInsets.all(10),
-            child: SelectableText(
+            child: Text(
               code,
-              style: TextStyle(color: p.fg, fontSize: 12.5, fontFamily: 'monospace', height: 1.4),
+              softWrap: false,
+              style: TextStyle(
+                color: p.fg,
+                fontSize: 12.5,
+                fontFamily: 'monospace',
+                height: 1.4,
+              ),
             ),
           ),
         ],
@@ -249,52 +310,99 @@ class MarkdownBlockView extends StatelessWidget {
     );
   }
 
-  Widget _buildStructureBlock(BuildContext context, String text, String kind, HerdrPalette p) {
+  Widget _buildStructureBlock(
+    BuildContext context,
+    String text,
+    String kind,
+    HerdrPalette p,
+  ) {
     final isTree = kind == 'tree';
     final label = isTree ? '트리' : '구조';
+    final viewerTitle = isTree ? '트리 보기' : '구조 보기';
     final icon = isTree ? Icons.account_tree_outlined : Icons.schema_outlined;
+    final lineCount = text.split('\n').length;
+
     return Container(
       width: double.infinity,
-      margin: const EdgeInsets.symmetric(vertical: 5),
+      margin: const EdgeInsets.symmetric(vertical: 6),
       decoration: BoxDecoration(
-        color: p.chrome,
-        borderRadius: BorderRadius.circular(8),
-        border: Border.all(color: p.border),
+        color: p.chrome.withValues(alpha: 0.65),
+        border: Border.symmetric(
+          horizontal: BorderSide(color: p.border.withValues(alpha: 0.8), width: 1.0),
+        ),
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Container(
-            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
-            decoration: BoxDecoration(
-              color: p.raised.withValues(alpha: 0.65),
-              border: Border(bottom: BorderSide(color: p.border.withValues(alpha: 0.7))),
-            ),
-            child: Row(
-              children: [
-                Icon(icon, size: 13, color: p.muted),
-                const SizedBox(width: 5),
-                Text(
-                  label,
-                  style: TextStyle(color: p.muted, fontSize: 11, fontWeight: FontWeight.w600),
-                ),
-                const Spacer(),
-                InkWell(
-                  onTap: () => _copyWithSnackBar(context, text, '구조가 복사되었습니다'),
-                  child: Text(
-                    '복사',
-                    style: TextStyle(color: p.accent, fontSize: 11, fontWeight: FontWeight.w600),
+          SelectionContainer.disabled(
+            child: Padding(
+              padding: const EdgeInsets.fromLTRB(8, 5, 4, 3),
+              child: Row(
+                children: [
+                  Icon(icon, size: 13, color: p.muted),
+                  const SizedBox(width: 5),
+                  Text(
+                    label,
+                    style: TextStyle(
+                      color: p.muted,
+                      fontSize: 11,
+                      fontWeight: FontWeight.w600,
+                    ),
                   ),
-                ),
-              ],
+                  const Spacer(),
+                  _buildQuietAction(
+                    p: p,
+                    label: '복사',
+                    onTap: () => copyMarkdownWithSnackBar(
+                      context,
+                      text,
+                      '구조가 복사되었습니다',
+                    ),
+                  ),
+                  const SizedBox(width: 2),
+                  _buildQuietAction(
+                    p: p,
+                    label: '확대',
+                    icon: Icons.open_in_full_rounded,
+                    onTap: () => showMarkdownBlockFullscreenViewer(
+                      context: context,
+                      title: viewerTitle,
+                      subtitle: '$lineCount줄',
+                      copyPayload: text,
+                      copySuccessMessage: '구조가 복사되었습니다',
+                      contentBuilder: (viewerContext) {
+                        final vp = HerdrPalette.of(viewerContext);
+                        return Text(
+                          text,
+                          softWrap: false,
+                          style: TextStyle(
+                            color: vp.fg,
+                            fontSize: 13,
+                            fontFamily: 'monospace',
+                            height: 1.4,
+                          ),
+                        );
+                      },
+                    ),
+                  ),
+                ],
+              ),
             ),
           ),
-          SingleChildScrollView(
-            scrollDirection: Axis.horizontal,
-            padding: const EdgeInsets.all(10),
-            child: SelectableText(
+          HorizontalScrollFadeBox(
+            initialHint: _hasWideLine(text),
+            fadeColor: p.chrome,
+            fadeHintKey: const ValueKey('md-structure-scroll-fade'),
+            padding: const EdgeInsets.fromLTRB(10, 4, 10, 10),
+            child: Text(
               text,
-              style: TextStyle(color: p.fg, fontSize: 12, fontFamily: 'monospace', height: 1.35),
+              softWrap: false,
+              style: TextStyle(
+                color: p.fg,
+                fontSize: 12,
+                fontFamily: 'monospace',
+                height: 1.38,
+              ),
             ),
           ),
         ],
@@ -312,105 +420,78 @@ class MarkdownBlockView extends StatelessWidget {
   ) {
     if (headers.isEmpty) return const SizedBox.shrink();
     final colCount = headers.length;
-    final copyPayload =
-        rawMarkdown.isNotEmpty ? rawMarkdown : _fallbackTableMarkdown(headers, alignments, rows);
-    final headerStyle = TextStyle(
-      color: p.fg,
-      fontWeight: FontWeight.w700,
-      fontSize: 12.5,
-      height: 1.35,
-    );
-    final cellStyle = TextStyle(color: p.fg, fontSize: 12.5, height: 1.4);
+    final metaLabel = '$colCount열 · ${rows.length}행';
+    final copyPayload = rawMarkdown.isNotEmpty
+        ? rawMarkdown
+        : _fallbackTableMarkdown(headers, alignments, rows);
 
-    TextAlign colAlign(int ci) => ci < alignments.length ? alignments[ci] : TextAlign.left;
-
-    Widget buildCell(String content, TextStyle style, TextAlign align) {
-      return Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
-        child: ConstrainedBox(
-          constraints: const BoxConstraints(minWidth: 56, maxWidth: 260),
-          child: Text.rich(
-            TextSpan(children: _buildInlineSpans(context, content, style, p)),
-            textAlign: align,
-            softWrap: true,
-          ),
-        ),
-      );
-    }
-
-    return Container(
-      width: double.infinity,
-      margin: const EdgeInsets.symmetric(vertical: 6),
-      decoration: BoxDecoration(
-        color: p.bg,
-        border: Border.all(color: p.border),
-        borderRadius: BorderRadius.circular(8),
-      ),
-      child: ClipRRect(
-        borderRadius: BorderRadius.circular(7),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            Container(
-              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
-              decoration: BoxDecoration(
-                color: p.chrome,
-                border: Border(bottom: BorderSide(color: p.border)),
-              ),
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 6),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          SelectionContainer.disabled(
+            child: Padding(
+              padding: const EdgeInsets.only(bottom: 4),
               child: Row(
                 children: [
                   Text(
-                    '$colCount열 · ${rows.length}행',
-                    style: TextStyle(color: p.muted, fontSize: 11, fontWeight: FontWeight.w500),
+                    metaLabel,
+                    style: TextStyle(
+                      color: p.dim,
+                      fontSize: 11,
+                      fontWeight: FontWeight.w500,
+                      fontFeatures: const [FontFeature.tabularFigures()],
+                    ),
                   ),
                   const Spacer(),
-                  InkWell(
-                    onTap: () => _copyWithSnackBar(context, copyPayload, '표가 복사되었습니다'),
-                    child: Text(
-                      '복사',
-                      style: TextStyle(color: p.accent, fontSize: 11, fontWeight: FontWeight.w600),
+                  _buildQuietAction(
+                    p: p,
+                    label: '복사',
+                    onTap: () => copyMarkdownWithSnackBar(
+                      context,
+                      copyPayload,
+                      '표가 복사되었습니다',
                     ),
                   ),
-                ],
-              ),
-            ),
-            SingleChildScrollView(
-              scrollDirection: Axis.horizontal,
-              child: Table(
-                defaultColumnWidth: const IntrinsicColumnWidth(),
-                defaultVerticalAlignment: TableCellVerticalAlignment.top,
-                border: TableBorder.symmetric(
-                  inside: BorderSide(color: p.border.withValues(alpha: 0.55)),
-                ),
-                children: [
-                  TableRow(
-                    decoration: BoxDecoration(color: p.raised),
-                    children: [
-                      for (var ci = 0; ci < colCount; ci += 1)
-                        buildCell(headers[ci], headerStyle, colAlign(ci)),
-                    ],
-                  ),
-                  for (var ri = 0; ri < rows.length; ri += 1)
-                    TableRow(
-                      decoration: BoxDecoration(
-                        color: ri.isOdd
-                            ? p.chrome.withValues(alpha: 0.85)
-                            : p.bg,
+                  const SizedBox(width: 2),
+                  _buildQuietAction(
+                    p: p,
+                    label: '확대',
+                    icon: Icons.open_in_full_rounded,
+                    onTap: () => showMarkdownBlockFullscreenViewer(
+                      context: context,
+                      title: '표 보기',
+                      subtitle: metaLabel,
+                      copyPayload: copyPayload,
+                      copySuccessMessage: '표가 복사되었습니다',
+                      contentBuilder: (viewerContext) => CraftedMarkdownTable(
+                        headers: headers,
+                        rows: rows,
+                        alignments: alignments,
+                        palette: HerdrPalette.of(viewerContext),
+                        buildInlineSpans: _buildInlineSpans,
+                        maxCellWidth: 320,
                       ),
-                      children: [
-                        for (var ci = 0; ci < colCount; ci += 1)
-                          buildCell(
-                            ci < rows[ri].length ? rows[ri][ci] : '',
-                            cellStyle,
-                            colAlign(ci),
-                          ),
-                      ],
                     ),
+                  ),
                 ],
               ),
             ),
-          ],
-        ),
+          ),
+          HorizontalScrollFadeBox(
+            initialHint: colCount >= 4,
+            fadeColor: p.bg,
+            fadeHintKey: const ValueKey('md-table-scroll-fade'),
+            child: CraftedMarkdownTable(
+              headers: headers,
+              rows: rows,
+              alignments: alignments,
+              palette: p,
+              buildInlineSpans: _buildInlineSpans,
+            ),
+          ),
+        ],
       ),
     );
   }
@@ -428,7 +509,14 @@ class MarkdownBlockView extends StatelessWidget {
         border: Border(left: BorderSide(color: p.accent, width: 3)),
       ),
       child: Text.rich(
-        TextSpan(children: _buildInlineSpans(context, text, baseStyle.copyWith(color: p.muted), p)),
+        TextSpan(
+          children: _buildInlineSpans(
+            context,
+            text,
+            baseStyle.copyWith(color: p.muted),
+            p,
+          ),
+        ),
       ),
     );
   }
@@ -510,7 +598,9 @@ class MarkdownBlockView extends StatelessWidget {
                     Padding(
                       padding: const EdgeInsets.only(top: 2, right: 6),
                       child: Icon(
-                        item.checked! ? Icons.check_box : Icons.check_box_outline_blank,
+                        item.checked!
+                            ? Icons.check_box
+                            : Icons.check_box_outline_blank,
                         size: 16,
                         color: item.checked! ? p.green : p.muted,
                       ),
@@ -543,7 +633,9 @@ class MarkdownBlockView extends StatelessWidget {
                         children: _buildInlineSpans(
                           context,
                           item.text,
-                          item.checked == true ? baseStyle.copyWith(color: p.muted) : baseStyle,
+                          item.checked == true
+                              ? baseStyle.copyWith(color: p.muted)
+                              : baseStyle,
                           p,
                         ),
                       ),

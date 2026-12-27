@@ -35,8 +35,8 @@ HerdrPalette _derivePalette({
   final fgC = Color(fg);
   final raisedC = Color(raised);
   final hoverC = Color.lerp(raisedC, fgC, isDark ? 0.08 : 0.06)!;
-  final mutedC = Color.lerp(fgC, bgC, isDark ? 0.34 : 0.36)!;
-  final dimC = Color.lerp(fgC, bgC, isDark ? 0.56 : 0.52)!;
+  final mutedC = Color.lerp(fgC, bgC, isDark ? 0.30 : 0.34)!;
+  final dimC = Color.lerp(fgC, bgC, isDark ? 0.46 : 0.46)!;
   return HerdrPalette(
     bg: bgC,
     chrome: Color(chrome),
@@ -55,6 +55,7 @@ HerdrPalette _derivePalette({
 }
 
 final List<DesktopThemePreset> kDesktopThemePresets = List.unmodifiable([
+  const DesktopThemePreset(id: 'gild-crafted', label: 'Gild Crafted', brightness: Brightness.dark, palette: HerdrPalette.dark),
   const DesktopThemePreset(id: 'tokyo-night', label: 'Tokyo Night', brightness: Brightness.dark, palette: HerdrPalette.dark),
   DesktopThemePreset(
     id: 'catppuccin',

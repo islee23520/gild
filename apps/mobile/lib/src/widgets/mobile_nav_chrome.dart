@@ -70,18 +70,18 @@ class TopbarGithubPill extends StatelessWidget {
           onTap: () => showConnectionSheet(context, controller),
           borderRadius: BorderRadius.circular(999),
           child: Container(
-            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+            padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 5),
             decoration: BoxDecoration(
-              color: p.raised.withValues(alpha: 0.78),
-              borderRadius: BorderRadius.circular(999),
-              border: Border.all(color: p.border),
+              color: p.surface,
+              borderRadius: BorderRadius.circular(8),
+              border: Border.all(color: p.hairline),
             ),
             child: Row(
               mainAxisSize: MainAxisSize.min,
               children: [
                 Container(width: 6, height: 6, decoration: BoxDecoration(color: dotColor, shape: BoxShape.circle)),
                 const SizedBox(width: 6),
-                Text(label, style: TextStyle(color: p.fg, fontSize: 11.5, fontWeight: FontWeight.w600)),
+                Text(label, style: TextStyle(color: p.muted, fontSize: 11.5, fontWeight: FontWeight.w600)),
               ],
             ),
           ),
@@ -109,19 +109,25 @@ class TopChatTerminalToggle extends StatelessWidget {
         borderRadius: BorderRadius.circular(7),
         child: AnimatedContainer(
           duration: const Duration(milliseconds: 140),
-          padding: EdgeInsets.symmetric(horizontal: compact ? 6 : 8, vertical: compact ? 3 : 4),
+          padding: EdgeInsets.symmetric(horizontal: compact ? 7 : 9, vertical: compact ? 3 : 4),
           decoration: BoxDecoration(
-            color: active ? p.accent.withValues(alpha: 0.22) : Colors.transparent,
+            color: active ? p.segActive : Colors.transparent,
             borderRadius: BorderRadius.circular(7),
           ),
           child: Row(
             mainAxisSize: MainAxisSize.min,
             children: [
-              Icon(icon, size: compact ? 14 : 13, color: active ? p.fg : p.muted),
-              if (!compact) ...[
-                const SizedBox(width: 4),
-                Text(label, style: TextStyle(color: active ? p.fg : p.muted, fontSize: 11, fontWeight: active ? FontWeight.w700 : FontWeight.w500)),
-              ],
+              if (compact)
+                Icon(icon, size: 14, color: active ? p.fg : p.dim)
+              else
+                Text(
+                  label,
+                  style: TextStyle(
+                    color: active ? p.fg : p.dim,
+                    fontSize: 11.5,
+                    fontWeight: active ? FontWeight.w600 : FontWeight.w500,
+                  ),
+                ),
             ],
           ),
         ),
@@ -132,9 +138,9 @@ class TopChatTerminalToggle extends StatelessWidget {
       key: const Key('topbar-chat-term-toggle'),
       padding: const EdgeInsets.all(2),
       decoration: BoxDecoration(
-        color: p.raised,
+        color: p.surface,
         borderRadius: BorderRadius.circular(9),
-        border: Border.all(color: p.border),
+        border: Border.all(color: p.hairline),
       ),
       child: Row(
         mainAxisSize: MainAxisSize.min,
@@ -190,12 +196,14 @@ class MobileCompactHeaderTitle extends StatelessWidget {
     final space = cleanSpaceName(s.workspace);
     final primary = s.isDori
         ? s.name
-        : '${tm!.name} · ${space.isNotEmpty ? '#$space' : (s.effectiveName.isNotEmpty ? s.effectiveName : bareAddress(s.address))}';
+        : (space.isNotEmpty ? '# $space' : (s.effectiveName.isNotEmpty ? s.effectiveName : bareAddress(s.address)));
     final mach = formatFlatListMachine(s, localLabel: localMachineLabel);
-    final shortId = s.isDori ? '' : bareAddress(s.address);
+    final branch = controller.gitState.isRepo ? controller.gitState.branch.trim() : '';
     final subtitle = s.isDori
         ? (controller.doriInfo != null && controller.doriInfo!.hcCount > 0 ? 'Direct · HC ${controller.doriInfo!.hcCount} · $mach' : 'Direct · $mach')
-        : (s.effectiveTitle.isNotEmpty ? '${tm!.role} · ${s.effectiveTitle}' : '${tm!.role} · $mach${shortId.isNotEmpty ? ' · $shortId' : ''}');
+        : (branch.isNotEmpty
+            ? '$branch / $mach'
+            : (s.effectiveTitle.isNotEmpty ? '${s.effectiveTitle} / $mach' : '${tm!.name} / $mach'));
     return Column(
       key: const Key('mobile-compact-header'),
       crossAxisAlignment: CrossAxisAlignment.start,
@@ -204,18 +212,33 @@ class MobileCompactHeaderTitle extends StatelessWidget {
         Row(
           mainAxisSize: MainAxisSize.min,
           children: [
-            if (s.isDori)
-              DoriAvatarBadge(controller: controller, size: 22, showStatusDot: true)
-            else
-              TeammateAvatarBadge(teammate: tm!, size: 22, status: s.status ?? 'idle'),
-            const SizedBox(width: 7),
+            if (s.isDori) ...[
+              DoriAvatarBadge(controller: controller, size: 20, showStatusDot: true),
+              const SizedBox(width: 7),
+            ],
             Flexible(
-              child: Text(primary, maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(color: p.fg, fontSize: compact ? 13 : 14, fontWeight: FontWeight.w700, height: 1.15)),
+              child: Text(
+                primary,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(
+                  color: p.fg,
+                  fontSize: compact ? 13.5 : 14.5,
+                  fontWeight: FontWeight.w700,
+                  letterSpacing: -0.2,
+                  height: 1.15,
+                ),
+              ),
             ),
           ],
         ),
         if (!compact)
-          Text(subtitle, maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(color: p.muted, fontSize: 10.5, height: 1.2)),
+          Text(
+            subtitle,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: TextStyle(color: p.dim, fontSize: 11, height: 1.2),
+          ),
       ],
     );
   }
@@ -278,17 +301,17 @@ class _MobileBottomDockState extends State<MobileBottomDock> {
     final vp = widget.viewport ?? ViewportSpec.of(context);
     final showLabels = vp.showBottomDockLabels;
     final dockHeight = vp.bottomDockHeight;
-    final isDark = Theme.of(context).brightness == Brightness.dark;
-    final glassFill = (isDark ? const Color(0xFF161820) : const Color(0xFFFDFDFE)).withValues(alpha: isDark ? 0.78 : 0.82);
-    final glassRim = (isDark ? Colors.white : Colors.black).withValues(alpha: isDark ? 0.14 : 0.08);
-    final activePill = (isDark ? Colors.white : Colors.black).withValues(alpha: isDark ? 0.11 : 0.07);
-    final dragPill = p.accent.withValues(alpha: isDark ? 0.22 : 0.14);
+    final isDark = p.isDark;
+    final glassFill = p.chrome.withValues(alpha: isDark ? 0.92 : 0.94);
+    final glassRim = p.hairline;
+    final activePill = p.tonalWash;
+    final dragPill = p.fg.withValues(alpha: isDark ? 0.14 : 0.10);
     final effectiveActive = _dragTab ?? widget.activeTab;
 
     Widget tabBtn(Key key, MobileShellTab tab, Widget iconWidget, String label, {int badgeCount = 0, bool enabled = true}) {
       final active = effectiveActive == tab;
       final isDraggingHere = _dragTab == tab;
-      final color = !enabled ? p.dim.withValues(alpha: 0.4) : (active ? p.fg : p.muted);
+      final color = !enabled ? p.dim.withValues(alpha: 0.4) : (active ? p.fg : p.dim);
       return Expanded(
         child: GestureDetector(
           key: key,
@@ -300,8 +323,7 @@ class _MobileBottomDockState extends State<MobileBottomDock> {
             height: dockHeight,
             decoration: BoxDecoration(
               color: isDraggingHere ? dragPill : (active ? activePill : Colors.transparent),
-              borderRadius: BorderRadius.circular(showLabels ? 18 : 14),
-              border: active ? Border.all(color: isDraggingHere ? p.accent.withValues(alpha: 0.5) : glassRim, width: isDraggingHere ? 1.1 : 0.75) : null,
+              borderRadius: BorderRadius.circular(showLabels ? 16 : 12),
             ),
             child: Column(
               mainAxisAlignment: MainAxisAlignment.center,
@@ -315,8 +337,8 @@ class _MobileBottomDockState extends State<MobileBottomDock> {
                         right: -9,
                         top: -4,
                         child: Container(
-                          padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 1),
-                          decoration: BoxDecoration(color: p.accent, borderRadius: BorderRadius.circular(999)),
+                          padding: const EdgeInsets.symmetric(horizontal: 4.5, vertical: 1),
+                          decoration: BoxDecoration(color: p.red, borderRadius: BorderRadius.circular(999)),
                           child: Text('$badgeCount', style: const TextStyle(color: Colors.white, fontSize: 9, fontWeight: FontWeight.w800)),
                         ),
                       ),
@@ -324,7 +346,7 @@ class _MobileBottomDockState extends State<MobileBottomDock> {
                 ),
                 if (showLabels) ...[
                   const SizedBox(height: 2),
-                  Text(label, maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(color: color, fontSize: 10.5, fontWeight: active ? FontWeight.w700 : FontWeight.w500)),
+                  Text(label, maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(color: color, fontSize: 10.5, fontWeight: active ? FontWeight.w600 : FontWeight.w500)),
                 ],
               ],
             ),
@@ -335,7 +357,7 @@ class _MobileBottomDockState extends State<MobileBottomDock> {
 
     Icon stdIcon(MobileShellTab tab, IconData off, IconData on, {bool enabled = true}) {
       final active = effectiveActive == tab;
-      return Icon(active ? on : off, size: showLabels ? 19 : 18, color: !enabled ? p.dim.withValues(alpha: 0.4) : (active ? p.accent : p.muted));
+      return Icon(active ? on : off, size: showLabels ? 19 : 18, color: !enabled ? p.dim.withValues(alpha: 0.4) : (active ? p.fg : p.dim));
     }
 
     return Padding(
@@ -371,9 +393,9 @@ class _MobileBottomDockState extends State<MobileBottomDock> {
                 padding: EdgeInsets.symmetric(horizontal: showLabels ? 6 : 4, vertical: showLabels ? 4 : 3),
                 decoration: BoxDecoration(
                   color: glassFill,
-                  borderRadius: BorderRadius.circular(showLabels ? 24 : 18),
-                  border: Border.all(color: _dragTab != null ? p.accent.withValues(alpha: 0.45) : glassRim, width: 0.9),
-                  boxShadow: [BoxShadow(color: Colors.black.withValues(alpha: isDark ? 0.36 : 0.10), blurRadius: 20, offset: const Offset(0, 6))],
+                  borderRadius: BorderRadius.circular(showLabels ? 20 : 16),
+                  border: Border.all(color: _dragTab != null ? p.fg.withValues(alpha: 0.24) : glassRim, width: 1.0),
+                  boxShadow: [BoxShadow(color: Colors.black.withValues(alpha: isDark ? 0.34 : 0.08), blurRadius: 18, offset: const Offset(0, 6))],
                 ),
                 child: Row(
                   children: [

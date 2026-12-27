@@ -25,8 +25,8 @@ class UnifiedBottomStatusBar extends StatelessWidget {
         width: double.infinity,
         padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
         decoration: BoxDecoration(
-          color: p.chrome,
-          border: Border(top: BorderSide(color: p.border)),
+          color: p.bg,
+          border: Border(top: BorderSide(color: p.hairline)),
         ),
         child: Text(
           formatGenericStatusBarText(session),
@@ -47,13 +47,12 @@ class UnifiedBottomStatusBar extends StatelessWidget {
     Widget pill(String label, {Color? fg, Color? bg, VoidCallback? onTap, Key? key}) {
       final child = Container(
         key: key,
-        padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 3),
+        padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2.5),
         decoration: BoxDecoration(
-          color: bg ?? p.raised,
+          color: bg ?? Colors.transparent,
           borderRadius: BorderRadius.circular(5),
-          border: Border.all(color: p.border.withValues(alpha: 0.8)),
         ),
-        child: Text(label, style: TextStyle(color: fg ?? p.fg, fontSize: 11, fontWeight: FontWeight.w600)),
+        child: Text(label, style: TextStyle(color: fg ?? p.muted, fontSize: 11, fontWeight: FontWeight.w500)),
       );
       return onTap == null ? child : InkWell(onTap: onTap, borderRadius: BorderRadius.circular(5), child: child);
     }
@@ -61,21 +60,22 @@ class UnifiedBottomStatusBar extends StatelessWidget {
     return Container(
       key: const Key('unified-bottom-statusbar'),
       width: double.infinity,
-      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
       decoration: BoxDecoration(
-        color: p.chrome,
-        border: Border(top: BorderSide(color: p.border)),
+        color: p.bg,
+        border: Border(top: BorderSide(color: p.hairline)),
       ),
       child: SingleChildScrollView(
         scrollDirection: Axis.horizontal,
         child: Row(
           children: [
-            pill(provLabel, fg: p.accent, bg: p.accent.withValues(alpha: 0.14)),
+            pill(provLabel, fg: p.dim),
             if (st != null && st.cleanModel.isNotEmpty) ...[
               const SizedBox(width: 6),
               pill(
                 st.cleanModel,
                 key: const Key('status-model-pill'),
+                fg: p.fg,
                 onTap: () => onOpenInspectorTab(InspectorTab.config),
               ),
             ],
@@ -83,7 +83,7 @@ class UnifiedBottomStatusBar extends StatelessWidget {
               const SizedBox(width: 6),
               pill(
                 st.cycleMode,
-                fg: p.muted,
+                fg: p.dim,
                 onTap: () => controller.sendKeys(const ['shift-tab']),
               ),
             ],
@@ -91,7 +91,7 @@ class UnifiedBottomStatusBar extends StatelessWidget {
             pill(
               '⚙ 설정',
               key: const Key('status-config-pill'),
-              fg: p.accent,
+              fg: p.dim,
               onTap: () => onOpenInspectorTab(InspectorTab.config),
             ),
             if (st?.ctxPct != null) ...[
@@ -105,7 +105,7 @@ class UnifiedBottomStatusBar extends StatelessWidget {
               ],
             if (st != null && (st.ulwArmed || st.keywords.any((k) => k.toUpperCase().contains('ULW')))) ...[
               const SizedBox(width: 6),
-              pill('⚡ ULW', fg: p.yellow, bg: p.yellow.withValues(alpha: 0.16)),
+              pill('⚡ ULW', fg: p.yellow),
             ],
             if (controller.dagState.activeCount > 0) ...[
               const SizedBox(width: 6),
@@ -122,7 +122,7 @@ class UnifiedBottomStatusBar extends StatelessWidget {
             ],
             if (st != null && st.memText.isNotEmpty) ...[
               const SizedBox(width: 6),
-              pill(st.memText, fg: p.muted),
+              pill(st.memText, fg: p.dim),
             ],
           ],
         ),
@@ -135,28 +135,23 @@ Widget _ctxMiniPill(HerdrPalette p, double pct, {bool compact = false}) {
   final clamped = pct.clamp(0.0, 100.0);
   final c = p.ctxColor(clamped);
   final barW = compact ? 18.0 : 22.0;
-  return Container(
+  return Padding(
     key: const Key('quota-strip-ctx-pill'),
-    padding: EdgeInsets.symmetric(horizontal: compact ? 6 : 7, vertical: compact ? 2.5 : 3),
-    decoration: BoxDecoration(
-      color: c.withValues(alpha: 0.15),
-      borderRadius: BorderRadius.circular(6),
-      border: Border.all(color: c.withValues(alpha: 0.35)),
-    ),
+    padding: EdgeInsets.symmetric(horizontal: compact ? 4 : 5, vertical: 2),
     child: Row(
       mainAxisSize: MainAxisSize.min,
       children: [
-        Text('Ctx ', style: TextStyle(color: p.muted, fontSize: compact ? 10 : 10.5, fontWeight: FontWeight.w500)),
-        Text('${clamped.round()}%', style: TextStyle(color: c, fontSize: compact ? 10 : 10.5, fontWeight: FontWeight.w700)),
+        Text('Ctx ', style: TextStyle(color: p.dim, fontSize: compact ? 10 : 10.5, fontWeight: FontWeight.w500)),
+        Text('${clamped.round()}%', style: TextStyle(color: c, fontSize: compact ? 10 : 10.5, fontWeight: FontWeight.w600)),
         const SizedBox(width: 4),
         Container(
           width: barW,
-          height: 4,
-          decoration: BoxDecoration(color: p.border.withValues(alpha: 0.7), borderRadius: BorderRadius.circular(2)),
+          height: 3.5,
+          decoration: BoxDecoration(color: p.hairline, borderRadius: BorderRadius.circular(2)),
           alignment: Alignment.centerLeft,
           child: Container(
             width: (barW * (clamped / 100.0)).clamp(2.0, barW),
-            height: 4,
+            height: 3.5,
             decoration: BoxDecoration(color: c, borderRadius: BorderRadius.circular(2)),
           ),
         ),
@@ -167,18 +162,13 @@ Widget _ctxMiniPill(HerdrPalette p, double pct, {bool compact = false}) {
 
 Widget _quotaPill(HerdrPalette p, dynamic q, {bool compact = false, VoidCallback? onTap}) {
   final c = p.quotaColor(q.pct as int);
-  final child = Container(
-    padding: EdgeInsets.symmetric(horizontal: compact ? 6 : 7, vertical: compact ? 2.5 : 3),
-    decoration: BoxDecoration(
-      color: p.raised,
-      borderRadius: BorderRadius.circular(6),
-      border: Border.all(color: p.border.withValues(alpha: 0.8)),
-    ),
+  final child = Padding(
+    padding: EdgeInsets.symmetric(horizontal: compact ? 4 : 5, vertical: 2),
     child: Row(
       mainAxisSize: MainAxisSize.min,
       children: [
-        Text('${q.label} ', style: TextStyle(color: p.muted, fontSize: compact ? 10 : 10.5, fontWeight: FontWeight.w500)),
-        Text('${q.pct}%', style: TextStyle(color: c, fontSize: compact ? 10 : 10.5, fontWeight: FontWeight.w700)),
+        Text('${q.label} ', style: TextStyle(color: p.dim, fontSize: compact ? 10 : 10.5, fontWeight: FontWeight.w500)),
+        Text('${q.pct}%', style: TextStyle(color: c, fontSize: compact ? 10 : 10.5, fontWeight: FontWeight.w600)),
         if ((q.reset as String).isNotEmpty) ...[
           const SizedBox(width: 3),
           Text(q.reset as String, style: TextStyle(color: p.dim, fontSize: compact ? 9.5 : 10)),
@@ -214,8 +204,8 @@ class MobileQuotaStrip extends StatelessWidget {
       width: double.infinity,
       padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
       decoration: BoxDecoration(
-        color: p.chrome.withValues(alpha: 0.94),
-        border: Border(bottom: BorderSide(color: p.border.withValues(alpha: 0.75))),
+        color: p.bg,
+        border: Border(bottom: BorderSide(color: p.hairline)),
       ),
       child: SingleChildScrollView(
         scrollDirection: Axis.horizontal,
@@ -226,13 +216,8 @@ class MobileQuotaStrip extends StatelessWidget {
                 key: const Key('quota-strip-model-pill'),
                 onTap: () => onOpenInspectorTab(InspectorTab.config),
                 borderRadius: BorderRadius.circular(6),
-                child: Container(
-                  padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2.5),
-                  decoration: BoxDecoration(
-                    color: p.raised,
-                    borderRadius: BorderRadius.circular(6),
-                    border: Border.all(color: p.border.withValues(alpha: 0.8)),
-                  ),
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 2),
                   child: Row(
                     mainAxisSize: MainAxisSize.min,
                     children: [
@@ -241,13 +226,13 @@ class MobileQuotaStrip extends StatelessWidget {
                         height: 6,
                         decoration: BoxDecoration(color: p.statusColor(session.status), shape: BoxShape.circle),
                       ),
-                      const SizedBox(width: 4),
-                      Text(st.compactModel, style: TextStyle(color: p.fg, fontSize: 10, fontWeight: FontWeight.w700)),
+                      const SizedBox(width: 5),
+                      Text(st.compactModel, style: TextStyle(color: p.muted, fontSize: 10.5, fontWeight: FontWeight.w600)),
                     ],
                   ),
                 ),
               ),
-              const SizedBox(width: 5),
+              const SizedBox(width: 6),
             ],
             if (hasCtx) ...[
               _ctxMiniPill(p, st.ctxPct!, compact: true),

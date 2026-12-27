@@ -32,8 +32,8 @@ class SessionFeedBar extends StatelessWidget {
       width: double.infinity,
       padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
       decoration: BoxDecoration(
-        color: p.chrome,
-        border: Border(bottom: BorderSide(color: p.border)),
+        color: p.bg,
+        border: Border(bottom: BorderSide(color: p.hairline)),
       ),
       child: Row(
         children: [
@@ -182,20 +182,23 @@ class SessionGoalBar extends StatelessWidget {
       'goal' => p.accent,
       'swarm' => p.purple,
       'plan' => p.yellow,
-      _ => p.muted,
+      _ => p.dim,
     };
     return Container(
       key: const Key('session-goal-bar'),
       width: double.infinity,
-      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
       decoration: BoxDecoration(
-        color: p.raised.withValues(alpha: 0.72),
-        border: Border(bottom: BorderSide(color: p.border.withValues(alpha: 0.75))),
+        color: p.surface,
+        border: Border(
+          left: BorderSide(color: badgeTone, width: 2),
+          bottom: BorderSide(color: p.hairline),
+        ),
       ),
       child: Row(
         children: [
-          Icon(Icons.checklist_rounded, size: 13, color: p.accent),
-          const SizedBox(width: 6),
+          Icon(Icons.checklist_rounded, size: 13, color: p.dim),
+          const SizedBox(width: 7),
           Expanded(
             child: Text(
               summary.title,
@@ -205,30 +208,24 @@ class SessionGoalBar extends StatelessWidget {
             ),
           ),
           if (summary.badge.isNotEmpty) ...[
-            const SizedBox(width: 6),
+            const SizedBox(width: 8),
             InkWell(
               onTap: () => onOpenTab(summary.badgeKind == 'swarm' ? InspectorTab.dag : InspectorTab.todos),
-              borderRadius: BorderRadius.circular(4),
-              child: Container(
-                padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
-                decoration: BoxDecoration(
-                  color: badgeTone.withValues(alpha: 0.16),
-                  borderRadius: BorderRadius.circular(4),
-                  border: Border.all(color: badgeTone.withValues(alpha: 0.4)),
-                ),
-                child: Text(summary.badge, style: TextStyle(color: badgeTone, fontSize: 10, fontWeight: FontWeight.w700)),
+              borderRadius: BorderRadius.circular(5),
+              child: Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 2),
+                child: Text(summary.badge, style: TextStyle(color: badgeTone, fontSize: 10.5, fontWeight: FontWeight.w600)),
               ),
             ),
           ],
           if (summary.subagentCount > 0) ...[
-            const SizedBox(width: 5),
+            const SizedBox(width: 6),
             InkWell(
               onTap: () => onOpenTab(InspectorTab.subagents),
-              borderRadius: BorderRadius.circular(4),
-              child: Container(
-                padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
-                decoration: BoxDecoration(color: p.bg, borderRadius: BorderRadius.circular(4), border: Border.all(color: p.border)),
-                child: Text('서브 ${summary.subagentCount}', style: TextStyle(color: p.muted, fontSize: 10, fontWeight: FontWeight.w600)),
+              borderRadius: BorderRadius.circular(5),
+              child: Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 2),
+                child: Text('서브 ${summary.subagentCount}', style: TextStyle(color: p.dim, fontSize: 10.5, fontWeight: FontWeight.w500)),
               ),
             ),
           ],

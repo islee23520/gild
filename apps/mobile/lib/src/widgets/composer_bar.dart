@@ -260,8 +260,17 @@ class _ComposerBarState extends State<ComposerBar> {
       ),
     );
 
+    final tok = CraftedComposerTokens.fromPalette(p);
+    final st = c.inspector;
+    final ctxParts = <String>[
+      if (st != null && st.cycleMode.isNotEmpty) st.cycleMode,
+      if (st != null && st.compactModel.isNotEmpty) st.compactModel,
+      if (st?.ctxPct != null) 'Ctx ${st!.ctxPct!.round()}%',
+    ];
+    final contextSummary = (session != null && !session.isDori && ctxParts.isNotEmpty) ? ctxParts.join(' · ') : '';
+
     final sendButton = Material(
-      color: c.sending ? p.hover : p.fg,
+      color: c.sending ? p.secondaryBtn : tok.sendBg,
       shape: const CircleBorder(),
       child: InkWell(
         key: const Key('chat-send-button'),
@@ -271,17 +280,17 @@ class _ComposerBarState extends State<ComposerBar> {
           width: vp.compactComposer ? 30 : 34,
           height: vp.compactComposer ? 30 : 34,
           child: c.sending
-              ? Padding(padding: const EdgeInsets.all(8), child: CircularProgressIndicator(strokeWidth: 2, color: p.bg))
-              : Icon(Icons.arrow_upward_rounded, size: vp.compactComposer ? 16 : 18, color: p.bg),
+              ? Padding(padding: const EdgeInsets.all(8), child: CircularProgressIndicator(strokeWidth: 2, color: p.fg))
+              : Icon(Icons.arrow_upward_rounded, size: vp.compactComposer ? 16 : 18, color: tok.sendFg),
         ),
       ),
     );
 
     return Container(
-      padding: isCover ? const EdgeInsets.fromLTRB(6, 3, 6, 4) : const EdgeInsets.fromLTRB(10, 6, 10, 8),
+      padding: isCover ? const EdgeInsets.fromLTRB(6, 3, 6, 4) : const EdgeInsets.fromLTRB(12, 6, 12, 8),
       decoration: BoxDecoration(
-        color: p.chrome,
-        border: Border(top: BorderSide(color: p.border)),
+        color: tok.canvasBg,
+        border: Border(top: BorderSide(color: tok.hairline)),
       ),
       child: Column(
         mainAxisSize: MainAxisSize.min,
@@ -292,7 +301,7 @@ class _ComposerBarState extends State<ComposerBar> {
             Container(
               constraints: BoxConstraints(maxHeight: isCover ? 84 : 170),
               margin: const EdgeInsets.only(bottom: 4),
-              decoration: BoxDecoration(color: p.raised, borderRadius: BorderRadius.circular(10), border: Border.all(color: p.border)),
+              decoration: BoxDecoration(color: tok.surfaceBg, borderRadius: BorderRadius.circular(10), border: Border.all(color: tok.hairline)),
               child: ListView.builder(
                 shrinkWrap: true,
                 itemCount: filteredSlash.length,
@@ -301,8 +310,8 @@ class _ComposerBarState extends State<ComposerBar> {
                   final name = '${cmd['name'] ?? ''}';
                   return ListTile(
                     dense: true,
-                    title: Text(name, style: TextStyle(color: p.accent, fontWeight: FontWeight.w700, fontSize: 13)),
-                    subtitle: Text('${cmd['description'] ?? ''}', maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(color: p.muted, fontSize: 11.5)),
+                    title: Text(name, style: TextStyle(color: p.fg, fontWeight: FontWeight.w600, fontSize: 13)),
+                    subtitle: Text('${cmd['description'] ?? ''}', maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(color: p.dim, fontSize: 11.5)),
                     onTap: () => _insertToken(name, replaceSlash: true),
                   );
                 },
@@ -312,7 +321,7 @@ class _ComposerBarState extends State<ComposerBar> {
             Container(
               constraints: BoxConstraints(maxHeight: isCover ? 96 : 190),
               margin: const EdgeInsets.only(bottom: 4),
-              decoration: BoxDecoration(color: p.raised, borderRadius: BorderRadius.circular(10), border: Border.all(color: p.border)),
+              decoration: BoxDecoration(color: tok.surfaceBg, borderRadius: BorderRadius.circular(10), border: Border.all(color: tok.hairline)),
               child: ListView(
                 shrinkWrap: true,
                 children: [
@@ -321,14 +330,14 @@ class _ComposerBarState extends State<ComposerBar> {
                       key: const Key('composer-mention-dori'),
                       dense: true,
                       leading: DoriAvatarBadge(controller: c, size: 24, showStatusDot: true),
-                      title: Text('@$doriHandle · Direct 합류', style: TextStyle(color: p.green, fontSize: 12.5, fontWeight: FontWeight.w700)),
-                      subtitle: Text('이 채팅방에 $doriLabel을 불러와 함께 대화합니다', maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(color: p.muted, fontSize: 11)),
+                      title: Text('@$doriHandle · Direct 합류', style: TextStyle(color: p.fg, fontSize: 12.5, fontWeight: FontWeight.w600)),
+                      subtitle: Text('이 채팅방에 $doriLabel을 불러와 함께 대화합니다', maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(color: p.dim, fontSize: 11)),
                       onTap: () => _insertToken('$doriHandle '),
                     ),
                   for (final fp in filteredFiles)
                     ListTile(
                       dense: true,
-                      leading: Icon(Icons.insert_drive_file_outlined, size: 16, color: p.accent),
+                      leading: Icon(Icons.insert_drive_file_outlined, size: 15, color: p.dim),
                       title: Text(fp, style: TextStyle(color: p.fg, fontSize: 12.5, fontFamily: 'monospace')),
                       onTap: () => _insertToken(fp),
                     ),
@@ -339,23 +348,23 @@ class _ComposerBarState extends State<ComposerBar> {
             Padding(
               padding: const EdgeInsets.only(bottom: 6),
               child: SizedBox(
-                height: 30,
+                height: 28,
                 child: ListView(
                   key: const Key('composer-quick-aux-bar'),
                   scrollDirection: Axis.horizontal,
                   children: [
                     for (final k in kChatQuickAuxKeys)
                       Padding(
-                        padding: const EdgeInsets.only(right: 6),
+                        padding: const EdgeInsets.only(right: 5),
                         child: InkWell(
                           key: Key('composer-aux-${k.id}'),
                           onTap: () { HapticFeedback.selectionClick(); c.sendKeys([k.hcKey]); },
                           borderRadius: BorderRadius.circular(7),
                           child: Container(
-                            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                            padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 4),
                             alignment: Alignment.center,
-                            decoration: BoxDecoration(color: p.raised, borderRadius: BorderRadius.circular(7), border: Border.all(color: p.border)),
-                            child: Text(k.label, style: TextStyle(color: p.fg, fontSize: 11.5, fontFamily: 'monospace', fontWeight: FontWeight.w700)),
+                            decoration: BoxDecoration(color: tok.surfaceBg, borderRadius: BorderRadius.circular(7), border: Border.all(color: tok.hairline)),
+                            child: Text(k.label, style: TextStyle(color: p.muted, fontSize: 11, fontFamily: 'monospace', fontWeight: FontWeight.w600)),
                           ),
                         ),
                       ),
@@ -368,9 +377,9 @@ class _ComposerBarState extends State<ComposerBar> {
               key: const Key('cover-single-row-composer'),
               padding: const EdgeInsets.fromLTRB(8, 3, 4, 3),
               decoration: BoxDecoration(
-                color: p.raised,
-                borderRadius: BorderRadius.circular(20),
-                border: Border.all(color: p.border),
+                color: tok.surfaceBg,
+                borderRadius: BorderRadius.circular(tok.coverPillRadius),
+                border: Border.all(color: tok.hairline),
               ),
               child: Row(
                 crossAxisAlignment: CrossAxisAlignment.end,
@@ -381,7 +390,7 @@ class _ComposerBarState extends State<ComposerBar> {
                       borderRadius: BorderRadius.circular(8),
                       child: Padding(
                         padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 6),
-                        child: Text('@', style: TextStyle(color: _showFiles ? p.fg : p.muted, fontSize: 13, fontWeight: FontWeight.w700)),
+                        child: Text('@', style: TextStyle(color: _showFiles ? tok.activeControlInk : tok.controlInk, fontSize: 13, fontWeight: FontWeight.w600)),
                       ),
                     ),
                     InkWell(
@@ -389,7 +398,7 @@ class _ComposerBarState extends State<ComposerBar> {
                       borderRadius: BorderRadius.circular(8),
                       child: Padding(
                         padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 6),
-                        child: Text('/', style: TextStyle(color: _showSlash ? p.fg : p.muted, fontSize: 13, fontWeight: FontWeight.w700)),
+                        child: Text('/', style: TextStyle(color: _showSlash ? tok.activeControlInk : tok.controlInk, fontSize: 13, fontWeight: FontWeight.w600)),
                       ),
                     ),
                     const SizedBox(width: 2),
@@ -404,9 +413,9 @@ class _ComposerBarState extends State<ComposerBar> {
             Container(
               padding: const EdgeInsets.fromLTRB(12, 8, 8, 6),
               decoration: BoxDecoration(
-                color: p.raised,
-                borderRadius: BorderRadius.circular(16),
-                border: Border.all(color: p.border),
+                color: tok.surfaceBg,
+                borderRadius: BorderRadius.circular(tok.inputRadius),
+                border: Border.all(color: tok.hairline),
               ),
               child: Column(
                 mainAxisSize: MainAxisSize.min,
@@ -417,26 +426,41 @@ class _ComposerBarState extends State<ComposerBar> {
                     children: [
                       InkWell(
                         onTap: () => setState(() { _showFiles = !_showFiles; _showSlash = false; }),
-                        borderRadius: BorderRadius.circular(8),
+                        borderRadius: BorderRadius.circular(7),
                         child: Padding(
-                          padding: EdgeInsets.symmetric(horizontal: 8, vertical: vp.compactComposer ? 3 : 5),
-                          child: Text('@ 파일', style: TextStyle(color: _showFiles ? p.fg : p.muted, fontSize: 12, fontWeight: FontWeight.w500)),
+                          padding: EdgeInsets.symmetric(horizontal: 7, vertical: vp.compactComposer ? 3 : 5),
+                          child: Text('@', style: TextStyle(color: _showFiles ? tok.activeControlInk : tok.controlInk, fontSize: 13.5, fontWeight: FontWeight.w600)),
                         ),
                       ),
-                      const SizedBox(width: 4),
+                      const SizedBox(width: 2),
                       InkWell(
                         onTap: () => setState(() { _showSlash = !_showSlash; _showFiles = false; }),
-                        borderRadius: BorderRadius.circular(8),
+                        borderRadius: BorderRadius.circular(7),
                         child: Padding(
-                          padding: EdgeInsets.symmetric(horizontal: 8, vertical: vp.compactComposer ? 3 : 5),
-                          child: Text('/ 명령', style: TextStyle(color: _showSlash ? p.fg : p.muted, fontSize: 12, fontWeight: FontWeight.w500)),
+                          padding: EdgeInsets.symmetric(horizontal: 7, vertical: vp.compactComposer ? 3 : 5),
+                          child: Text('/', style: TextStyle(color: _showSlash ? tok.activeControlInk : tok.controlInk, fontSize: 13.5, fontWeight: FontWeight.w600)),
                         ),
                       ),
                       if (widget.voiceCall != null) ...[
-                        const SizedBox(width: 4),
+                        const SizedBox(width: 2),
                         VoiceCallToggleChip(voiceCall: widget.voiceCall!),
                       ],
-                      const Spacer(),
+                      const SizedBox(width: 8),
+                      Expanded(
+                        child: contextSummary.isNotEmpty
+                            ? Align(
+                                alignment: Alignment.centerRight,
+                                child: Text(
+                                  contextSummary,
+                                  key: const Key('composer-inline-context'),
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: TextStyle(color: tok.contextInk, fontSize: 11, fontWeight: FontWeight.w500),
+                                ),
+                              )
+                            : const SizedBox.shrink(),
+                      ),
+                      const SizedBox(width: 8),
                       sendButton,
                     ],
                   ),

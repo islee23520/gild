@@ -13,41 +13,47 @@ class DoriThreadFilterBar extends StatelessWidget {
   Widget build(BuildContext context) {
     final p = HerdrPalette.of(context);
     final hcCount = controller.doriInfo?.hcCount ?? controller.doriHcSessions.length;
+    Widget tabPill(String label, bool active, VoidCallback onTap) => InkWell(
+          onTap: onTap,
+          borderRadius: BorderRadius.circular(7),
+          child: Container(
+            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+            decoration: BoxDecoration(
+              color: active ? p.tonalWash : Colors.transparent,
+              borderRadius: BorderRadius.circular(7),
+            ),
+            child: Text(
+              label,
+              style: TextStyle(
+                color: active ? p.fg : p.dim,
+                fontSize: 11.5,
+                fontWeight: active ? FontWeight.w600 : FontWeight.w500,
+              ),
+            ),
+          ),
+        );
+
     return Container(
       key: const Key('dori-thread-filter-bar'),
       width: double.infinity,
       padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
-      decoration: BoxDecoration(color: p.chrome, border: Border(bottom: BorderSide(color: p.border))),
+      decoration: BoxDecoration(color: p.bg, border: Border(bottom: BorderSide(color: p.hairline))),
       child: SingleChildScrollView(
         scrollDirection: Axis.horizontal,
         child: Row(
           children: [
-            ChoiceChip(
-              label: const Text('다이렉트', style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.w600)),
-              selected: controller.doriSourceFilter == 'direct',
-              onSelected: (_) => controller.setDoriThreadIsolation(null),
-            ),
-            const SizedBox(width: 6),
-            ChoiceChip(
-              label: Text('전체 (${controller.turns.length})', style: const TextStyle(fontSize: 11.5, fontWeight: FontWeight.w600)),
-              selected: controller.doriSourceFilter == 'all',
-              onSelected: (_) {
-                controller.doriThreadKey = null;
-                controller.doriSourceFilter = 'all';
-                controller.refreshActiveChat();
-              },
-            ),
+            tabPill('다이렉트', controller.doriSourceFilter == 'direct', () => controller.setDoriThreadIsolation(null)),
+            const SizedBox(width: 4),
+            tabPill('전체 (${controller.turns.length})', controller.doriSourceFilter == 'all', () {
+              controller.doriThreadKey = null;
+              controller.doriSourceFilter = 'all';
+              controller.refreshActiveChat();
+            }),
             if (hcCount > 0) ...[
-              const SizedBox(width: 6),
-              Container(
-                padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 6),
-                decoration: BoxDecoration(
-                  color: p.green.withValues(alpha: 0.14),
-                  borderRadius: BorderRadius.circular(999),
-                  border: Border.all(color: p.green.withValues(alpha: 0.45)),
-                ),
-                child: Text('HC $hcCount', style: TextStyle(color: p.green, fontSize: 11, fontWeight: FontWeight.w700)),
-              ),
+              const SizedBox(width: 10),
+              Container(width: 6, height: 6, decoration: BoxDecoration(color: p.green, shape: BoxShape.circle)),
+              const SizedBox(width: 5),
+              Text('HC $hcCount', style: TextStyle(color: p.dim, fontSize: 11, fontWeight: FontWeight.w600)),
             ],
           ],
         ),
@@ -72,7 +78,6 @@ class LiveWorkingActivityBox extends StatelessWidget {
         ? (s.effectiveName.isNotEmpty ? s.effectiveName : 'Direct Bot')
         : (tm != null ? tm.name : (s.effectiveName.isNotEmpty ? s.effectiveName : '에이전트'));
     final phase = controller.channels.feed.value % 3;
-    final accent = s.isDori ? p.green : (tm?.accentColor ?? p.accent);
     final todoHint = controller.inspector?.activeTodoPreview.trim() ?? '';
     final lastTurn = controller.turns.isNotEmpty ? controller.turns.last : null;
     final toolHint = (lastTurn != null && lastTurn.role == 'agent' && lastTurn.work.isNotEmpty)
@@ -91,18 +96,8 @@ class LiveWorkingActivityBox extends StatelessWidget {
             TeammateAvatarBadge(teammate: tm!, size: 28, status: 'working'),
           const SizedBox(width: 8),
           Flexible(
-            child: Container(
-              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-              decoration: BoxDecoration(
-                color: p.raised,
-                borderRadius: const BorderRadius.only(
-                  topLeft: Radius.circular(6),
-                  topRight: Radius.circular(16),
-                  bottomLeft: Radius.circular(16),
-                  bottomRight: Radius.circular(16),
-                ),
-                border: Border.all(color: accent.withValues(alpha: 0.42)),
-              ),
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 4),
               child: Column(
                 mainAxisSize: MainAxisSize.min,
                 crossAxisAlignment: CrossAxisAlignment.start,
@@ -113,11 +108,11 @@ class LiveWorkingActivityBox extends StatelessWidget {
                       for (var i = 0; i < 3; i++)
                         AnimatedContainer(
                           duration: const Duration(milliseconds: 240),
-                          width: 6,
-                          height: 6,
+                          width: 5,
+                          height: 5,
                           margin: EdgeInsets.only(right: i < 2 ? 4 : 0),
                           decoration: BoxDecoration(
-                            color: accent.withValues(alpha: i == phase ? 0.96 : (i == (phase + 1) % 3 ? 0.58 : 0.28)),
+                            color: p.muted.withValues(alpha: i == phase ? 0.92 : (i == (phase + 1) % 3 ? 0.52 : 0.24)),
                             shape: BoxShape.circle,
                           ),
                         ),
@@ -127,7 +122,7 @@ class LiveWorkingActivityBox extends StatelessWidget {
                           '$who 입력 중…',
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
-                          style: TextStyle(color: p.muted, fontSize: 12, fontWeight: FontWeight.w600),
+                          style: TextStyle(color: p.muted, fontSize: 12.5, fontWeight: FontWeight.w500),
                         ),
                       ),
                     ],
@@ -210,11 +205,11 @@ class _MobileTodoStripState extends State<MobileTodoStrip> {
 
     return Container(
       key: const Key('mobile-todo-strip'),
-      margin: const EdgeInsets.fromLTRB(10, 4, 10, 4),
+      margin: const EdgeInsets.fromLTRB(12, 2, 12, 4),
       decoration: BoxDecoration(
-        color: p.chrome.withValues(alpha: 0.92),
+        color: p.surface,
         borderRadius: BorderRadius.circular(10),
-        border: Border.all(color: p.border.withValues(alpha: 0.85)),
+        border: Border.all(color: p.hairline),
       ),
       child: Column(
         mainAxisSize: MainAxisSize.min,
@@ -223,7 +218,7 @@ class _MobileTodoStripState extends State<MobileTodoStrip> {
             Container(
               constraints: const BoxConstraints(maxHeight: 168),
               padding: const EdgeInsets.fromLTRB(10, 8, 10, 6),
-              decoration: BoxDecoration(border: Border(bottom: BorderSide(color: p.border.withValues(alpha: 0.6)))),
+              decoration: BoxDecoration(border: Border(bottom: BorderSide(color: p.hairline))),
               child: ListView.separated(
                 shrinkWrap: true,
                 itemCount: todos.length.clamp(0, 12),

@@ -265,22 +265,20 @@ class _ChatFeedViewState extends State<ChatFeedView> {
                                 c.refreshActiveChat(force: true),
                               ]);
                             },
-                            child: LayoutBuilder(
-                              builder: (ctx, box) => ListView.builder(
-                                controller: _scroll,
-                                reverse: true,
-                                physics: const AlwaysScrollableScrollPhysics(),
-                                keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
-                                padding: const EdgeInsets.fromLTRB(12, 12, 12, 18),
-                                itemCount: list.length + (showTyping ? 1 : 0),
-                                itemBuilder: (ctx, revIdx) {
-                                  if (showTyping && revIdx == 0) {
-                                    return LiveWorkingActivityBox(controller: c, session: session);
-                                  }
-                                  final idx = list.length - 1 - (showTyping ? revIdx - 1 : revIdx);
-                                  return _buildTurnBubble(ctx, p, c, list[idx], idx, box.maxWidth);
-                                },
-                              ),
+                            child: ListView.builder(
+                              controller: _scroll,
+                              reverse: true,
+                              physics: const AlwaysScrollableScrollPhysics(),
+                              keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
+                              padding: const EdgeInsets.fromLTRB(14, 12, 14, 18),
+                              itemCount: list.length + (showTyping ? 1 : 0),
+                              itemBuilder: (ctx, revIdx) {
+                                if (showTyping && revIdx == 0) {
+                                  return LiveWorkingActivityBox(controller: c, session: session);
+                                }
+                                final idx = list.length - 1 - (showTyping ? revIdx - 1 : revIdx);
+                                return _buildTurnBubble(ctx, p, c, list[idx], idx);
+                              },
                             ),
                           ),
                         ),
@@ -301,22 +299,46 @@ class _ChatFeedViewState extends State<ChatFeedView> {
                 )),
               ),
             if (!_stickToBottom)
-              Positioned(right: 14, bottom: 12, child: FilledButton.tonalIcon(onPressed: _jumpBottom, icon: const Icon(Icons.arrow_downward_rounded, size: 15), label: const Text('최신', style: TextStyle(fontSize: 12)))),
+              Positioned(
+                right: 14,
+                bottom: 12,
+                child: Material(
+                  color: p.surface,
+                  borderRadius: BorderRadius.circular(999),
+                  child: InkWell(
+                    onTap: _jumpBottom,
+                    borderRadius: BorderRadius.circular(999),
+                    child: Container(
+                      padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 6),
+                      decoration: BoxDecoration(
+                        borderRadius: BorderRadius.circular(999),
+                        border: Border.all(color: p.hairline),
+                      ),
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Icon(Icons.arrow_downward_rounded, size: 14, color: p.fg),
+                          const SizedBox(width: 4),
+                          Text('최신', style: TextStyle(color: p.fg, fontSize: 12, fontWeight: FontWeight.w600)),
+                        ],
+                      ),
+                    ),
+                  ),
+                ),
+              ),
           ],
         ),
       ),
     );
   }
 
-  Widget _buildTurnBubble(BuildContext context, HerdrPalette p, HerdrAppController c, ChatTurn turn, int idx, double feedWidth) {
+  Widget _buildTurnBubble(BuildContext context, HerdrPalette p, HerdrAppController c, ChatTurn turn, int idx) {
     final isUser = turn.role == 'user';
     final isDoriSession = c.activeSession?.isDori == true;
     final isSummon = turn.source == 'dori-summon';
     final isSub = turn.role == 'subagent';
     final workOpen = _expandedWork.contains(idx);
     final timeStr = _shortTime(turn.at);
-    final availW = (feedWidth - 24).clamp(160.0, 960.0);
-    final maxBubbleW = (availW * (isUser ? 0.78 : 0.86)).clamp(120.0, 720.0);
 
     if (isUser) {
       final sysNotice = (!isDoriSession && !isSummon) ? classifySystemNoticeTurn(turn.text) : null;
@@ -328,14 +350,13 @@ class _ChatFeedViewState extends State<ChatFeedView> {
           child: InkWell(
             key: ValueKey('msg-sys-notice-$idx'),
             onTap: () => setState(() => open ? _expandedNotices.remove(idx) : _expandedNotices.add(idx)),
-            borderRadius: BorderRadius.circular(9),
+            borderRadius: BorderRadius.circular(8),
             child: Container(
               width: double.infinity,
-              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 7),
+              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
               decoration: BoxDecoration(
-                color: p.chrome.withValues(alpha: 0.72),
-                borderRadius: BorderRadius.circular(9),
-                border: Border.all(color: p.border.withValues(alpha: 0.75)),
+                color: p.quietWash,
+                borderRadius: BorderRadius.circular(8),
               ),
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
@@ -343,9 +364,9 @@ class _ChatFeedViewState extends State<ChatFeedView> {
                   Row(children: [
                     Icon(isRelay ? Icons.subdirectory_arrow_right_rounded : Icons.info_outline_rounded, size: 13, color: isRelay ? p.accent : p.dim),
                     const SizedBox(width: 6),
-                    Text(isRelay ? 'from ${sysNotice.sender}' : sysNotice.sender, style: TextStyle(color: isRelay ? p.accent : p.muted, fontSize: 11, fontWeight: FontWeight.w700)),
+                    Text(isRelay ? 'from ${sysNotice.sender}' : sysNotice.sender, style: TextStyle(color: isRelay ? p.accent : p.muted, fontSize: 11, fontWeight: FontWeight.w600)),
                     const SizedBox(width: 6),
-                    Expanded(child: Text(sysNotice.summary, maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(color: p.muted, fontSize: 11.5))),
+                    Expanded(child: Text(sysNotice.summary, maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(color: p.dim, fontSize: 11.5))),
                     Icon(open ? Icons.expand_less_rounded : Icons.expand_more_rounded, size: 15, color: p.dim),
                   ]),
                   if (open) ...[
@@ -358,49 +379,42 @@ class _ChatFeedViewState extends State<ChatFeedView> {
           ),
         );
       }
-      final bubbleTint = (isDoriSession || isSummon) ? p.green : p.accent;
+      final anchorRail = p.fg.withValues(alpha: p.isDark ? 0.28 : 0.24);
       return Padding(
-        padding: const EdgeInsets.only(bottom: 10),
-        child: Row(
-          mainAxisAlignment: MainAxisAlignment.end,
-          crossAxisAlignment: CrossAxisAlignment.end,
-          children: [
-            if (timeStr.isNotEmpty) ...[
-              Padding(
-                padding: const EdgeInsets.only(right: 6, bottom: 3),
-                child: Text(timeStr, style: TextStyle(color: p.dim, fontSize: 10)),
+        padding: const EdgeInsets.only(top: 4, bottom: 12),
+        child: GestureDetector(
+          onLongPress: () => _showBubbleActions(context, c, turn, senderLabel: '나'),
+          child: ClipRRect(
+            key: ValueKey('msg-user-bubble-$idx'),
+            borderRadius: BorderRadius.circular(8),
+            child: Container(
+              width: double.infinity,
+              padding: const EdgeInsets.fromLTRB(12, 9, 12, 10),
+              decoration: BoxDecoration(
+                color: p.quietWash,
+                border: Border(left: BorderSide(color: anchorRail, width: 2)),
               ),
-            ],
-            Flexible(
-              child: ConstrainedBox(
-                constraints: BoxConstraints(maxWidth: maxBubbleW),
-                child: GestureDetector(
-                  onLongPress: () => _showBubbleActions(context, c, turn),
-                  child: Container(
-                    key: ValueKey('msg-user-bubble-$idx'),
-                    padding: const EdgeInsets.symmetric(horizontal: 13, vertical: 10),
-                    decoration: BoxDecoration(
-                      color: bubbleTint.withValues(alpha: 0.18),
-                      borderRadius: const BorderRadius.only(
-                        topLeft: Radius.circular(18),
-                        topRight: Radius.circular(6),
-                        bottomLeft: Radius.circular(18),
-                        bottomRight: Radius.circular(18),
-                      ),
-                      border: Border.all(color: bubbleTint.withValues(alpha: 0.42)),
-                    ),
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.end,
-                      children: [
-                        if (turn.text.isNotEmpty) MarkdownBlockView(text: turn.text),
-                        TurnAttachmentsStrip(controller: c, turn: turn),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Row(
+                    children: [
+                      Text('나', style: TextStyle(color: p.fg, fontSize: 12.5, fontWeight: FontWeight.w700)),
+                      if (timeStr.isNotEmpty) ...[
+                        const SizedBox(width: 7),
+                        Text(timeStr, style: TextStyle(color: p.dim, fontSize: 10.5)),
                       ],
-                    ),
+                    ],
                   ),
-                ),
+                  if (turn.text.isNotEmpty) ...[
+                    const SizedBox(height: 4),
+                    MarkdownBlockView(text: turn.text),
+                  ],
+                  TurnAttachmentsStrip(controller: c, turn: turn),
+                ],
               ),
             ),
-          ],
+          ),
         ),
       );
     }
@@ -432,24 +446,18 @@ class _ChatFeedViewState extends State<ChatFeedView> {
                 : (turn.external
                     ? '외부'
                     : (isSub ? 'Sub · ${teammate?.role ?? 'Agent'}' : (teammate?.role ?? '')))));
-    final accent = isAgentResult
-        ? p.accent
-        : (isDelegation
-            ? p.yellow
-            : (isSummon || isDoriSession ? p.green : (turn.external ? p.purple : (teammate?.accentColor ?? p.accent))));
-
     return Padding(
-      padding: const EdgeInsets.only(bottom: 12),
+      padding: const EdgeInsets.only(bottom: 14),
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Padding(
-            padding: const EdgeInsets.only(top: 2),
+            padding: const EdgeInsets.only(top: 1),
             child: (isDoriSession || (isSummon && !isAgentResult))
-                ? DoriAvatarBadge(controller: c, size: 32)
-                : TeammateAvatarBadge(teammate: teammate!, size: 32),
+                ? DoriAvatarBadge(controller: c, size: 30, showStatusDot: true)
+                : TeammateAvatarBadge(teammate: teammate!, size: 30),
           ),
-          const SizedBox(width: 8),
+          const SizedBox(width: 10),
           Expanded(
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
@@ -461,192 +469,185 @@ class _ChatFeedViewState extends State<ChatFeedView> {
                         senderLabel,
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
-                        style: TextStyle(color: p.fg, fontWeight: FontWeight.w700, fontSize: 12),
+                        style: TextStyle(color: p.fg, fontWeight: FontWeight.w700, fontSize: 13),
                       ),
                     ),
                     if (badgeText.isNotEmpty) ...[
-                      const SizedBox(width: 6),
+                      const SizedBox(width: 7),
                       Flexible(
-                        child: Container(
-                          padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 1.5),
-                          decoration: BoxDecoration(
-                            color: accent.withValues(alpha: 0.16),
-                            borderRadius: BorderRadius.circular(6),
-                            border: Border.all(color: accent.withValues(alpha: 0.36)),
+                        child: Text(
+                          badgeText,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(
+                            color: isDelegation ? p.yellow : p.dim,
+                            fontSize: 11.5,
+                            fontWeight: FontWeight.w500,
                           ),
-                          child: Text(badgeText, maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(color: accent, fontSize: 10, fontWeight: FontWeight.w700)),
                         ),
                       ),
                     ],
                     if (timeStr.isNotEmpty) ...[
-                      const SizedBox(width: 6),
-                      Text(timeStr, style: TextStyle(color: p.dim, fontSize: 10)),
+                      const SizedBox(width: 7),
+                      Text(timeStr, style: TextStyle(color: p.dim, fontSize: 11)),
                     ],
                   ],
                 ),
                 if (isSummon && !isDelegation && turn.promptPreview.isNotEmpty)
-                  Container(
-                    margin: const EdgeInsets.only(top: 4),
-                    padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
-                    decoration: BoxDecoration(
-                      color: p.chrome,
-                      borderRadius: BorderRadius.circular(6),
-                      border: Border.all(color: p.border.withValues(alpha: 0.7)),
-                    ),
+                  Padding(
+                    padding: const EdgeInsets.only(top: 3),
                     child: Row(
                       mainAxisSize: MainAxisSize.min,
                       children: [
-                        Text('↩ ', style: TextStyle(color: p.dim, fontSize: 10.5)),
+                        Text('↩ ', style: TextStyle(color: p.dim, fontSize: 11)),
                         Flexible(
                           child: Text(
                             turn.promptPreview,
                             maxLines: 1,
                             overflow: TextOverflow.ellipsis,
-                            style: TextStyle(color: p.muted, fontSize: 10.5),
+                            style: TextStyle(color: p.dim, fontSize: 11),
                           ),
                         ),
                       ],
                     ),
                   ),
                 if (turn.work.isNotEmpty) ...[
-                  const SizedBox(height: 5),
+                  const SizedBox(height: 4),
                   InkWell(
                     onTap: () => setState(() => workOpen ? _expandedWork.remove(idx) : _expandedWork.add(idx)),
-                    borderRadius: BorderRadius.circular(999),
-                    child: Container(
-                      padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 4),
-                      decoration: BoxDecoration(
-                        color: p.chrome,
-                        borderRadius: BorderRadius.circular(999),
-                        border: Border.all(color: p.border.withValues(alpha: 0.8)),
-                      ),
+                    borderRadius: BorderRadius.circular(6),
+                    child: Padding(
+                      padding: const EdgeInsets.symmetric(vertical: 2),
                       child: Row(
                         mainAxisSize: MainAxisSize.min,
                         children: [
-                          Icon(Icons.bolt_rounded, size: 12, color: p.accent),
-                          const SizedBox(width: 4),
+                          Icon(
+                            workOpen ? Icons.keyboard_arrow_down_rounded : Icons.chevron_right_rounded,
+                            size: 15,
+                            color: p.dim,
+                          ),
+                          const SizedBox(width: 2),
                           Flexible(
                             child: Text(
-                              turn.workSummary.isNotEmpty ? turn.workSummary : '${turn.work.length} tools',
+                              turn.workSummary.isNotEmpty ? turn.workSummary : '${turn.work.length}개 도구',
                               maxLines: 1,
                               overflow: TextOverflow.ellipsis,
-                              style: TextStyle(color: p.muted, fontSize: 11, fontWeight: FontWeight.w600),
+                              style: TextStyle(color: p.dim, fontSize: 12, fontWeight: FontWeight.w500),
                             ),
                           ),
-                          const SizedBox(width: 3),
-                          Icon(workOpen ? Icons.expand_less : Icons.expand_more, size: 14, color: p.muted),
                         ],
                       ),
                     ),
                   ),
                   if (workOpen)
                     Container(
-                      margin: const EdgeInsets.only(top: 5),
-                      padding: const EdgeInsets.all(8),
-                      decoration: BoxDecoration(color: p.chrome, borderRadius: BorderRadius.circular(10), border: Border.all(color: p.border)),
+                      margin: const EdgeInsets.only(top: 4, left: 4),
+                      padding: const EdgeInsets.only(left: 10, top: 2, bottom: 2),
+                      decoration: BoxDecoration(
+                        border: Border(left: BorderSide(color: p.hairline, width: 2)),
+                      ),
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
                           for (final w in turn.work)
-                            Padding(padding: const EdgeInsets.symmetric(vertical: 2), child: Text('• ${w.name} ${w.summary}', style: TextStyle(color: p.muted, fontSize: 11, fontFamily: 'monospace'))),
+                            Padding(
+                              padding: const EdgeInsets.symmetric(vertical: 2),
+                              child: Text('${w.name} ${w.summary}', style: TextStyle(color: p.dim, fontSize: 11, fontFamily: 'monospace')),
+                            ),
                         ],
                       ),
                     ),
                 ],
                 if (turn.text.isNotEmpty || turn.media.isNotEmpty || turn.artifacts.isNotEmpty) ...[
-                  const SizedBox(height: 5),
-                  ConstrainedBox(
-                    constraints: BoxConstraints(maxWidth: maxBubbleW),
-                    child: GestureDetector(
-                      onLongPress: () => _showBubbleActions(context, c, turn, senderLabel: senderLabel, roleLabel: badgeText),
-                      child: Container(
-                        key: ValueKey('msg-agent-bubble-$idx'),
-                        padding: const EdgeInsets.symmetric(horizontal: 13, vertical: 10),
-                        decoration: BoxDecoration(
-                          color: isSummon ? p.green.withValues(alpha: 0.09) : p.raised,
-                          borderRadius: const BorderRadius.only(
-                            topLeft: Radius.circular(6),
-                            topRight: Radius.circular(18),
-                            bottomLeft: Radius.circular(18),
-                            bottomRight: Radius.circular(18),
-                          ),
-                          border: Border.all(color: isSummon ? p.green.withValues(alpha: 0.45) : (turn.external ? p.purple.withValues(alpha: 0.5) : p.border)),
-                        ),
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            if (turn.threadRootText.isNotEmpty && turn.external) ...[
-                              Text('원본: ${turn.threadRootText}', maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(color: p.muted, fontSize: 11)),
-                              const SizedBox(height: 4),
-                            ],
-                            if (turn.text.isNotEmpty) MarkdownBlockView(text: turn.text),
-                            TurnAttachmentsStrip(controller: c, turn: turn),
-                            if (turn.text.trim().isNotEmpty) ...[
-                              const SizedBox(height: 6),
-                              Wrap(
-                                spacing: 4,
-                                runSpacing: 4,
-                                crossAxisAlignment: WrapCrossAlignment.center,
-                                children: [
-                                  InkWell(
-                                    key: ValueKey('msg-quote-btn-$idx'),
-                                    borderRadius: BorderRadius.circular(8),
-                                    onTap: () {
-                                      HapticFeedback.selectionClick();
-                                      c.setQuoteReply(sender: senderLabel, role: badgeText, text: turn.text);
-                                    },
-                                    child: Padding(
-                                      padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 3),
-                                      child: Row(
-                                        mainAxisSize: MainAxisSize.min,
-                                        children: [
-                                          Icon(Icons.reply_rounded, size: 13, color: p.muted),
-                                          const SizedBox(width: 3),
-                                          Text('인용', style: TextStyle(color: p.muted, fontSize: 11, fontWeight: FontWeight.w600)),
-                                        ],
-                                      ),
-                                    ),
-                                  ),
-                                  InkWell(
-                                    key: ValueKey('msg-copy-btn-$idx'),
-                                    borderRadius: BorderRadius.circular(8),
-                                    onTap: () {
-                                      HapticFeedback.selectionClick();
-                                      Clipboard.setData(ClipboardData(text: turn.text));
-                                      ScaffoldMessenger.maybeOf(context)?.showSnackBar(const SnackBar(content: Text('복사됨'), duration: Duration(seconds: 1)));
-                                    },
-                                    child: Padding(
-                                      padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 3),
-                                      child: Row(
-                                        mainAxisSize: MainAxisSize.min,
-                                        children: [
-                                          Icon(Icons.content_copy_rounded, size: 12, color: p.dim),
-                                          const SizedBox(width: 3),
-                                          Text('복사', style: TextStyle(color: p.dim, fontSize: 11, fontWeight: FontWeight.w600)),
-                                        ],
-                                      ),
-                                    ),
-                                  ),
-                                  if (isSummon && attrKind == 'gonow-reply' && !isDoriSession)
-                                    InkWell(
-                                      key: ValueKey('summon-forward-$idx'),
-                                      borderRadius: BorderRadius.circular(8),
-                                      onTap: () => c.forwardToActiveSession(turn.text, invocationId: turn.invocationId, promptPreview: turn.promptPreview),
-                                      child: Container(
-                                        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
-                                        decoration: BoxDecoration(
-                                          color: p.yellow.withValues(alpha: 0.16),
-                                          borderRadius: BorderRadius.circular(8),
-                                          border: Border.all(color: p.yellow.withValues(alpha: 0.42)),
-                                        ),
-                                        child: Text('→ 담당 에이전트에 작업 요청', style: TextStyle(color: p.yellow, fontSize: 11, fontWeight: FontWeight.w700)),
-                                      ),
-                                    ),
-                                ],
-                              ),
-                            ],
+                  const SizedBox(height: 4),
+                  GestureDetector(
+                    onLongPress: () => _showBubbleActions(context, c, turn, senderLabel: senderLabel, roleLabel: badgeText),
+                    child: Container(
+                      key: ValueKey('msg-agent-bubble-$idx'),
+                      width: double.infinity,
+                      padding: isDelegation
+                          ? const EdgeInsets.fromLTRB(10, 6, 8, 6)
+                          : EdgeInsets.zero,
+                      decoration: isDelegation
+                          ? BoxDecoration(
+                              color: p.surface,
+                              borderRadius: BorderRadius.circular(8),
+                              border: Border(left: BorderSide(color: p.yellow, width: 2)),
+                            )
+                          : null,
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          if (turn.threadRootText.isNotEmpty && turn.external) ...[
+                            Text('원본: ${turn.threadRootText}', maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(color: p.dim, fontSize: 11)),
+                            const SizedBox(height: 4),
                           ],
-                        ),
+                          if (turn.text.isNotEmpty) MarkdownBlockView(text: turn.text),
+                          TurnAttachmentsStrip(controller: c, turn: turn),
+                          if (turn.text.trim().isNotEmpty) ...[
+                            const SizedBox(height: 5),
+                            Wrap(
+                              spacing: 6,
+                              runSpacing: 4,
+                              crossAxisAlignment: WrapCrossAlignment.center,
+                              children: [
+                                InkWell(
+                                  key: ValueKey('msg-quote-btn-$idx'),
+                                  borderRadius: BorderRadius.circular(6),
+                                  onTap: () {
+                                    HapticFeedback.selectionClick();
+                                    c.setQuoteReply(sender: senderLabel, role: badgeText, text: turn.text);
+                                  },
+                                  child: Padding(
+                                    padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 2),
+                                    child: Row(
+                                      mainAxisSize: MainAxisSize.min,
+                                      children: [
+                                        Icon(Icons.reply_rounded, size: 12.5, color: p.dim),
+                                        const SizedBox(width: 3),
+                                        Text('인용', style: TextStyle(color: p.dim, fontSize: 11, fontWeight: FontWeight.w500)),
+                                      ],
+                                    ),
+                                  ),
+                                ),
+                                InkWell(
+                                  key: ValueKey('msg-copy-btn-$idx'),
+                                  borderRadius: BorderRadius.circular(6),
+                                  onTap: () {
+                                    HapticFeedback.selectionClick();
+                                    Clipboard.setData(ClipboardData(text: turn.text));
+                                    ScaffoldMessenger.maybeOf(context)?.showSnackBar(const SnackBar(content: Text('복사됨'), duration: Duration(seconds: 1)));
+                                  },
+                                  child: Padding(
+                                    padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 2),
+                                    child: Row(
+                                      mainAxisSize: MainAxisSize.min,
+                                      children: [
+                                        Icon(Icons.content_copy_rounded, size: 11.5, color: p.dim),
+                                        const SizedBox(width: 3),
+                                        Text('복사', style: TextStyle(color: p.dim, fontSize: 11, fontWeight: FontWeight.w500)),
+                                      ],
+                                    ),
+                                  ),
+                                ),
+                                if (isSummon && attrKind == 'gonow-reply' && !isDoriSession)
+                                  InkWell(
+                                    key: ValueKey('summon-forward-$idx'),
+                                    borderRadius: BorderRadius.circular(7),
+                                    onTap: () => c.forwardToActiveSession(turn.text, invocationId: turn.invocationId, promptPreview: turn.promptPreview),
+                                    child: Container(
+                                      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                                      decoration: BoxDecoration(
+                                        color: p.secondaryBtn,
+                                        borderRadius: BorderRadius.circular(7),
+                                      ),
+                                      child: Text('→ 담당 에이전트에 작업 요청', style: TextStyle(color: p.fg, fontSize: 11, fontWeight: FontWeight.w600)),
+                                    ),
+                                  ),
+                              ],
+                            ),
+                          ],
+                        ],
                       ),
                     ),
                   ),

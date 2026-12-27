@@ -394,4 +394,254 @@ echo ok
       },
     );
   }
+
+  testWidgets(
+    'MarkdownBlockView mounts SelectionArea and keeps tap-to-copy links working',
+    (tester) async {
+      String? copiedClipboard;
+      TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+          .setMockMethodCallHandler(SystemChannels.platform, (call) async {
+        if (call.method == 'Clipboard.setData') {
+          final args = call.arguments as Map<dynamic, dynamic>;
+          copiedClipboard = args['text'] as String?;
+        }
+        return null;
+      });
+      addTearDown(() {
+        TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+            .setMockMethodCallHandler(SystemChannels.platform, null);
+      });
+
+      const sample = '''
+### Selection Check
+
+Paragraph text with [release guide](https://example.com/release-guide) inside.
+
+> Quoted line for drag selection
+
+- First item
+- Second item
+
+| Area | Result |
+| --- | ---: |
+| core | PASS |
+''';
+
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: buildHerdrTheme(Brightness.dark),
+          home: const Scaffold(
+            body: SingleChildScrollView(
+              padding: EdgeInsets.all(12),
+              child: MarkdownBlockView(text: sample),
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      expect(
+        find.descendant(
+          of: find.byType(MarkdownBlockView),
+          matching: find.byType(SelectionArea),
+        ),
+        findsOneWidget,
+      );
+      expect(find.byType(SelectableText), findsNothing);
+
+      final link = find.text('release guide');
+      expect(link, findsOneWidget);
+      await tester.tap(link);
+      await tester.pump();
+
+      expect(copiedClipboard, 'https://example.com/release-guide');
+      expect(find.text('링크가 복사되었습니다'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    },
+  );
+
+  for (final viewport in <(String, Size)>[
+    ('phone 390x844', const Size(390, 844)),
+    ('iPad 1024x768', const Size(1024, 768)),
+  ]) {
+    testWidgets(
+      '4-column borderless table expands into fullscreen InteractiveViewer and closes cleanly on ${viewport.$1}',
+      (tester) async {
+        String? copiedClipboard;
+        TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+            .setMockMethodCallHandler(SystemChannels.platform, (call) async {
+          if (call.method == 'Clipboard.setData') {
+            final args = call.arguments as Map<dynamic, dynamic>;
+            copiedClipboard = args['text'] as String?;
+          }
+          return null;
+        });
+
+        addTearDown(() {
+          TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+              .setMockMethodCallHandler(SystemChannels.platform, null);
+          tester.view.resetPhysicalSize();
+          tester.view.resetDevicePixelRatio();
+        });
+
+        tester.view.physicalSize = viewport.$2;
+        tester.view.devicePixelRatio = 1.0;
+
+        const wideTable = '''
+| Module | Verification Description | Latency | Status |
+| :--- | :--- | ---: | ---: |
+| core/e2ee | 3-DH session ratchet and replay protection check | 1.4ms | PASS |
+| apps/mobile | Borderless hairline table wrapping and zoom viewer | 2.1ms | OK |
+| scripts/mirror | Neutrality hygiene gate before public mirror push | 0.8ms | WARN |
+''';
+
+        await tester.pumpWidget(
+          MaterialApp(
+            theme: buildHerdrTheme(Brightness.dark),
+            home: const Scaffold(
+              body: SingleChildScrollView(
+                padding: EdgeInsets.all(12),
+                child: MarkdownBlockView(text: wideTable),
+              ),
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+        expect(tester.takeException(), isNull);
+
+        expect(find.text('4열 · 3행'), findsOneWidget);
+        if (viewport.$2.width <= 400) {
+          expect(find.byKey(const ValueKey('md-table-scroll-fade')), findsOneWidget);
+        }
+
+        final captionRow = find.ancestor(
+          of: find.text('4열 · 3행'),
+          matching: find.byType(Row),
+        );
+        final expandBtn = find.descendant(
+          of: captionRow,
+          matching: find.text('확대'),
+        );
+        expect(expandBtn, findsOneWidget);
+
+        await tester.tap(expandBtn);
+        await tester.pumpAndSettle();
+
+        final viewerFinder = find.byKey(const ValueKey('md-viewer-interactive'));
+        expect(viewerFinder, findsOneWidget);
+        final viewer = tester.widget<InteractiveViewer>(viewerFinder);
+        expect(viewer.minScale, 0.7);
+        expect(viewer.maxScale, 3.5);
+        expect(tester.takeException(), isNull);
+
+        await tester.tap(find.byKey(const ValueKey('md-viewer-copy-btn')));
+        await tester.pump();
+        expect(copiedClipboard, contains('| Module | Verification Description | Latency | Status |'));
+        expect(find.text('표가 복사되었습니다'), findsOneWidget);
+
+        await tester.tap(find.byKey(const ValueKey('md-viewer-close-btn')));
+        await tester.pumpAndSettle();
+        expect(find.byType(InteractiveViewer), findsNothing);
+        expect(tester.takeException(), isNull);
+      },
+    );
+  }
+
+  testWidgets(
+    'Status cells (PASS/FAIL/WARN/OK) and MdStructure tree render cleanly with copy and fullscreen expand controls',
+    (tester) async {
+      String? copiedClipboard;
+      TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+          .setMockMethodCallHandler(SystemChannels.platform, (call) async {
+        if (call.method == 'Clipboard.setData') {
+          final args = call.arguments as Map<dynamic, dynamic>;
+          copiedClipboard = args['text'] as String?;
+        }
+        return null;
+      });
+
+      addTearDown(() {
+        TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+            .setMockMethodCallHandler(SystemChannels.platform, null);
+        tester.view.resetPhysicalSize();
+        tester.view.resetDevicePixelRatio();
+      });
+
+      tester.view.physicalSize = const Size(390, 844);
+      tester.view.devicePixelRatio = 1.0;
+
+      const sample = '''
+| Check | Verdict |
+| :--- | ---: |
+| crypto | PASS |
+| parser | FAIL |
+| quota | WARN |
+| sync | OK |
+
+├── apps/mobile/lib/src/widgets/
+│   ├── markdown_view.dart (borderless hairline tables + SelectionArea)
+│   └── markdown_table_viewer.dart (interactive fullscreen zoom modal)
+└── apps/mobile/test/
+    └── markdown_parser_test.dart
+''';
+
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: buildHerdrTheme(Brightness.dark),
+          home: const Scaffold(
+            body: SingleChildScrollView(
+              padding: EdgeInsets.all(12),
+              child: MarkdownBlockView(text: sample),
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(tester.takeException(), isNull);
+
+      for (final token in ['PASS', 'FAIL', 'WARN', 'OK']) {
+        expect(find.text(token), findsOneWidget);
+        final dotFinder = find.byKey(ValueKey('md-status-dot-$token'));
+        expect(dotFinder, findsOneWidget);
+        expect(tester.getSize(dotFinder), const Size(6, 6));
+      }
+
+      // Tree structure renders with fade hint, copy, and fullscreen expand controls.
+      expect(find.text('트리'), findsOneWidget);
+      expect(find.byKey(const ValueKey('md-structure-scroll-fade')), findsOneWidget);
+
+      final treeHeaderRow = find.ancestor(
+        of: find.text('트리'),
+        matching: find.byType(Row),
+      );
+      final treeCopyBtn = find.descendant(
+        of: treeHeaderRow,
+        matching: find.text('복사'),
+      );
+      final treeExpandBtn = find.descendant(
+        of: treeHeaderRow,
+        matching: find.text('확대'),
+      );
+      expect(treeCopyBtn, findsOneWidget);
+      expect(treeExpandBtn, findsOneWidget);
+
+      await tester.ensureVisible(treeCopyBtn);
+      await tester.pumpAndSettle();
+      await tester.tap(treeCopyBtn);
+      await tester.pump();
+      expect(copiedClipboard, contains('markdown_table_viewer.dart'));
+      expect(find.text('구조가 복사되었습니다'), findsOneWidget);
+
+      await tester.tap(treeExpandBtn);
+      await tester.pumpAndSettle();
+      expect(find.byType(InteractiveViewer), findsOneWidget);
+      expect(find.text('트리 보기'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+
+      await tester.tap(find.byKey(const ValueKey('md-viewer-close-btn')));
+      await tester.pumpAndSettle();
+      expect(find.byType(InteractiveViewer), findsNothing);
+      expect(tester.takeException(), isNull);
+    },
+  );
 }

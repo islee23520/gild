@@ -24,12 +24,12 @@ class PadMachineRail extends StatelessWidget {
 
     return Container(
       key: const Key('pad-machine-rail'),
-      width: 60,
+      width: 56,
       decoration: BoxDecoration(
-        color: p.bg,
-        border: Border(right: BorderSide(color: p.border)),
+        color: p.chrome,
+        border: Border(right: BorderSide(color: p.hairline)),
       ),
-      padding: const EdgeInsets.symmetric(vertical: 12),
+      padding: const EdgeInsets.symmetric(vertical: 10),
       child: Column(
         children: [
           _railButton(
@@ -37,16 +37,16 @@ class PadMachineRail extends StatelessWidget {
             key: const Key('pad-rail-all'),
             label: '전체',
             selected: selectedMachine == null,
-            accentDot: c.blockedAgents.isNotEmpty ? p.accent : null,
+            accentDot: c.blockedAgents.isNotEmpty ? p.yellow : null,
             onTap: () => onSelectMachine(null),
           ),
-          const SizedBox(height: 8),
+          const SizedBox(height: 6),
           Expanded(
             child: ListView(
               children: [
                 for (final m in c.machines)
                   Padding(
-                    padding: const EdgeInsets.only(bottom: 8),
+                    padding: const EdgeInsets.only(bottom: 6),
                     child: Center(
                       child: _railButton(
                         p: p,
@@ -83,24 +83,24 @@ class PadMachineRail extends StatelessWidget {
     Color? accentDot,
   }) =>
       Material(
-        color: selected ? p.accent : p.raised,
-        borderRadius: BorderRadius.circular(13),
+        color: selected ? p.tonalWash : Colors.transparent,
+        borderRadius: BorderRadius.circular(10),
         child: InkWell(
           key: key,
-          borderRadius: BorderRadius.circular(13),
+          borderRadius: BorderRadius.circular(10),
           onTap: onTap,
           child: SizedBox(
-            width: 44,
-            height: 44,
+            width: 40,
+            height: 40,
             child: Stack(
               alignment: Alignment.center,
               children: [
                 Text(
                   label,
                   style: TextStyle(
-                    color: selected ? Colors.white : p.muted,
+                    color: selected ? p.fg : p.dim,
                     fontSize: 11.5,
-                    fontWeight: FontWeight.w800,
+                    fontWeight: selected ? FontWeight.w700 : FontWeight.w600,
                     letterSpacing: -0.2,
                   ),
                 ),
@@ -109,10 +109,10 @@ class PadMachineRail extends StatelessWidget {
                     right: 5,
                     top: 5,
                     child: Container(
-                      width: 7,
-                      height: 7,
+                      width: 6,
+                      height: 6,
                       decoration: BoxDecoration(
-                        color: selected ? Colors.white : accentDot,
+                        color: accentDot,
                         shape: BoxShape.circle,
                       ),
                     ),

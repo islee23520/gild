@@ -219,35 +219,34 @@ class _SessionsDrawerState extends State<SessionsDrawer> {
   Widget _statusGlyph(HerdrPalette p, String? status, {bool compactBlocked = false}) {
     final st = (status ?? 'idle').toLowerCase();
     if (st == 'working') {
-      return SizedBox(
-        width: 12,
-        height: 12,
-        child: CircularProgressIndicator(strokeWidth: 1.8, color: p.accent),
+      return Container(
+        width: 6,
+        height: 6,
+        margin: const EdgeInsets.symmetric(horizontal: 2),
+        decoration: BoxDecoration(color: p.green, shape: BoxShape.circle),
       );
     }
     if (st == 'blocked') {
-      return compactBlocked
-          ? Container(
-              width: 16,
-              height: 16,
-              alignment: Alignment.center,
-              decoration: BoxDecoration(color: p.yellow.withValues(alpha: 0.2), borderRadius: BorderRadius.circular(4)),
-              child: Text('!', style: TextStyle(color: p.yellow, fontSize: 10.5, fontWeight: FontWeight.w800)),
-            )
-          : Container(
-              padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
-              decoration: BoxDecoration(color: p.yellow.withValues(alpha: 0.2), borderRadius: BorderRadius.circular(4)),
-              child: Text('Needs you', style: TextStyle(color: p.yellow, fontSize: 9.5, fontWeight: FontWeight.w700)),
-            );
+      return Container(
+        width: 6,
+        height: 6,
+        margin: const EdgeInsets.symmetric(horizontal: 2),
+        decoration: BoxDecoration(color: p.yellow, shape: BoxShape.circle),
+      );
     }
     if (st == 'done') {
-      return Container(width: 7, height: 7, margin: const EdgeInsets.symmetric(horizontal: 2), decoration: BoxDecoration(color: p.green, shape: BoxShape.circle));
+      return Container(
+        width: 6,
+        height: 6,
+        margin: const EdgeInsets.symmetric(horizontal: 2),
+        decoration: BoxDecoration(color: p.green.withValues(alpha: 0.72), shape: BoxShape.circle),
+      );
     }
     return Container(
-      width: 7,
-      height: 7,
+      width: 6,
+      height: 6,
       margin: const EdgeInsets.symmetric(horizontal: 2),
-      decoration: BoxDecoration(shape: BoxShape.circle, border: Border.all(color: p.dim, width: 1.5)),
+      decoration: BoxDecoration(color: p.dim.withValues(alpha: 0.4), shape: BoxShape.circle),
     );
   }
 
@@ -299,52 +298,51 @@ class _SessionsDrawerState extends State<SessionsDrawer> {
       child: Column(
         children: [
           Padding(
-            padding: const EdgeInsets.fromLTRB(12, 10, 12, 6),
+            padding: const EdgeInsets.fromLTRB(12, 10, 10, 6),
             child: Row(
               children: [
                 Expanded(
                   child: InkWell(
                     onTap: () => showConnectionSheet(context, c),
                     borderRadius: BorderRadius.circular(8),
-                    child: Container(
-                      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 7),
-                      decoration: BoxDecoration(color: p.raised, borderRadius: BorderRadius.circular(8), border: Border.all(color: p.border)),
+                    child: Padding(
+                      padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 6),
                       child: Row(
                         children: [
-                          Container(width: 8, height: 8, decoration: BoxDecoration(color: c.demoMode ? p.yellow : p.green, shape: BoxShape.circle)),
-                          const SizedBox(width: 7),
-                          Expanded(child: Text(c.demoMode ? '데모 모드 · 게이트웨이 연결' : c.activeProfile.name, maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(color: p.fg, fontSize: 12, fontWeight: FontWeight.w600))),
-                          Icon(Icons.tune_rounded, size: 15, color: p.muted),
+                          Container(width: 6, height: 6, decoration: BoxDecoration(color: c.demoMode ? p.yellow : p.green, shape: BoxShape.circle)),
+                          const SizedBox(width: 8),
+                          Expanded(
+                            child: Text(
+                              c.demoMode ? '데모 모드 · 게이트웨이 연결' : c.activeProfile.name,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: TextStyle(color: p.fg, fontSize: 13, fontWeight: FontWeight.w700, letterSpacing: -0.15),
+                            ),
+                          ),
                         ],
                       ),
                     ),
                   ),
                 ),
-                const SizedBox(width: 6),
-                IconButton.outlined(
+                IconButton(
                   tooltip: '머신 · 메시 연결 상태',
-                  style: widget.isPermanent
-                      ? IconButton.styleFrom(
-                          minimumSize: const Size(34, 34),
-                          padding: EdgeInsets.zero,
-                          tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                        )
-                      : null,
+                  style: IconButton.styleFrom(
+                    minimumSize: const Size(32, 32),
+                    padding: EdgeInsets.zero,
+                    tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                  ),
                   onPressed: () => openMachinesStatusPage(context, c),
-                  icon: Icon(Icons.hub_outlined, size: 17, color: p.muted),
+                  icon: Icon(Icons.hub_outlined, size: 17, color: p.dim),
                 ),
-                const SizedBox(width: 4),
-                IconButton.filledTonal(
+                IconButton(
                   tooltip: '새 에이전트 실행',
-                  style: widget.isPermanent
-                      ? IconButton.styleFrom(
-                          minimumSize: const Size(34, 34),
-                          padding: EdgeInsets.zero,
-                          tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                        )
-                      : null,
+                  style: IconButton.styleFrom(
+                    minimumSize: const Size(32, 32),
+                    padding: EdgeInsets.zero,
+                    tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                  ),
                   onPressed: () => showLaunchSessionSheet(context, c),
-                  icon: const Icon(Icons.add_rounded, size: 18),
+                  icon: Icon(Icons.edit_square, size: 17, color: p.muted),
                 ),
               ],
             ),
@@ -357,11 +355,13 @@ class _SessionsDrawerState extends State<SessionsDrawer> {
               decoration: InputDecoration(
                 hintText: '스페이스 · 에이전트 검색...',
                 hintStyle: TextStyle(color: p.dim, fontSize: 12),
-                prefixIcon: Icon(Icons.search_rounded, size: 17, color: p.dim),
+                prefixIcon: Icon(Icons.search_rounded, size: 16, color: p.dim),
                 isDense: true,
                 filled: true,
-                fillColor: p.bg,
-                border: OutlineInputBorder(borderRadius: BorderRadius.circular(9), borderSide: BorderSide(color: p.border)),
+                fillColor: p.surface,
+                enabledBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(8), borderSide: BorderSide(color: p.hairline)),
+                focusedBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(8), borderSide: BorderSide(color: p.dim)),
+                border: OutlineInputBorder(borderRadius: BorderRadius.circular(8), borderSide: BorderSide(color: p.hairline)),
               ),
             ),
           ),
@@ -379,9 +379,9 @@ class _SessionsDrawerState extends State<SessionsDrawer> {
                     margin: const EdgeInsets.only(bottom: 8),
                     padding: const EdgeInsets.all(2),
                     decoration: BoxDecoration(
-                      color: p.bg,
-                      borderRadius: BorderRadius.circular(9),
-                      border: Border.all(color: p.border),
+                      color: p.surface,
+                      borderRadius: BorderRadius.circular(8),
+                      border: Border.all(color: p.hairline),
                     ),
                     child: Row(
                       children: [
@@ -492,7 +492,7 @@ class _SessionsDrawerState extends State<SessionsDrawer> {
     Widget wrapPermanent(double effectiveWidth, Widget? child) => Container(
           key: const Key('pad-sessions-sidebar'),
           width: effectiveWidth,
-          decoration: BoxDecoration(color: p.chrome, border: Border(right: BorderSide(color: p.border))),
+          decoration: BoxDecoration(color: p.chrome, border: Border(right: BorderSide(color: p.hairline))),
           child: child,
         );
     final notifier = widget.widthNotifier;
@@ -527,28 +527,27 @@ class _SessionsDrawerState extends State<SessionsDrawer> {
         onTap: onTap,
         borderRadius: BorderRadius.circular(7),
         child: Container(
-          height: 30,
+          height: 28,
           padding: const EdgeInsets.symmetric(horizontal: 4),
           alignment: Alignment.center,
           decoration: BoxDecoration(
-            color: active ? p.raised : Colors.transparent,
-            borderRadius: BorderRadius.circular(7),
-            border: Border.all(color: active ? p.accent.withValues(alpha: 0.45) : Colors.transparent),
+            color: active ? p.segActive : Colors.transparent,
+            borderRadius: BorderRadius.circular(6),
           ),
           child: FittedBox(
             fit: BoxFit.scaleDown,
             child: Row(
               mainAxisAlignment: MainAxisAlignment.center,
               children: [
-                Text(label, style: TextStyle(color: active ? p.fg : p.muted, fontSize: 11.5, fontWeight: FontWeight.w700)),
+                Text(label, style: TextStyle(color: active ? p.fg : p.dim, fontSize: 11.5, fontWeight: active ? FontWeight.w600 : FontWeight.w500)),
                 const SizedBox(width: 4),
-                Text('$count', style: TextStyle(color: active ? p.accent : p.dim, fontSize: 10.5, fontWeight: FontWeight.w600)),
+                Text('$count', style: TextStyle(color: active ? p.muted : p.dim, fontSize: 10.5, fontWeight: FontWeight.w500)),
                 if (alertCount > 0) ...[
-                  const SizedBox(width: 4),
+                  const SizedBox(width: 5),
                   Container(
-                    padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 1),
-                    decoration: BoxDecoration(color: p.yellow.withValues(alpha: 0.2), borderRadius: BorderRadius.circular(4)),
-                    child: Text('!$alertCount', style: TextStyle(color: p.yellow, fontSize: 9.5, fontWeight: FontWeight.w800)),
+                    padding: const EdgeInsets.symmetric(horizontal: 4.5, vertical: 0.5),
+                    decoration: BoxDecoration(color: p.red, borderRadius: BorderRadius.circular(999)),
+                    child: Text('$alertCount', style: const TextStyle(color: Colors.white, fontSize: 9.5, fontWeight: FontWeight.w700)),
                   ),
                 ],
               ],
@@ -564,23 +563,27 @@ class _SessionsDrawerState extends State<SessionsDrawer> {
       onTap: onTap,
       borderRadius: BorderRadius.circular(8),
       child: Container(
-        padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 7),
+        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 7),
         decoration: BoxDecoration(
-          color: selected ? p.raised : p.bg,
+          color: selected ? p.tonalWash : Colors.transparent,
           borderRadius: BorderRadius.circular(8),
-          border: Border.all(color: selected ? p.accent.withValues(alpha: 0.5) : p.border),
         ),
         child: Row(
           children: [
-            DoriAvatarBadge(controller: c, size: 20),
-            const SizedBox(width: 8),
-            Expanded(child: Text(dori.label, maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(color: p.fg, fontSize: 12.5, fontWeight: FontWeight.w600))),
-            if (dori.hcCount > 0)
-              Container(
-                padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
-                decoration: BoxDecoration(color: p.accent.withValues(alpha: 0.16), borderRadius: BorderRadius.circular(5)),
-                child: Text('HC ${dori.hcCount}', style: TextStyle(color: p.accent, fontSize: 10, fontWeight: FontWeight.w700)),
+            DoriAvatarBadge(controller: c, size: 22, showStatusDot: true),
+            const SizedBox(width: 9),
+            Expanded(
+              child: Text(
+                dori.label,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(color: p.fg, fontSize: 13, fontWeight: FontWeight.w600),
               ),
+            ),
+            Text(
+              dori.hcCount > 0 ? 'Hub · ${dori.hcCount}' : 'Hub',
+              style: TextStyle(color: p.dim, fontSize: 11, fontWeight: FontWeight.w500),
+            ),
           ],
         ),
       ),
@@ -634,45 +637,68 @@ class _SessionsDrawerState extends State<SessionsDrawer> {
 
   Widget _buildSpaceRow(HerdrPalette p, HerdrAppController c, HerdrSpaceEntry sp, VoidCallback onTap) {
     final selected = sp.sessions.any((s) => s.address == c.activeAddress);
-    final fill = herdrSpaceMarkColor(sp.key);
+    final agentCount = sp.sessions.where((s) => s.isAgent).length;
+    final shellCount = sp.sessions.where((s) => !s.isAgent).length;
+    final isShellOnly = agentCount == 0 && shellCount > 0;
+    final hasChildShell = sp.sessions.any((s) => !s.isAgent && ((s.parent ?? '').trim().isNotEmpty || s.isSubAgent));
+    final auxLabel = isShellOnly
+        ? (hasChildShell ? '보조 셸 $shellCount' : '셸 $shellCount')
+        : (shellCount > 0 ? '보조 셸 $shellCount' : (sp.sessions.length > 1 ? '${sp.sessions.length}' : ''));
+    final dotColor = sp.hasBlocked
+        ? p.yellow
+        : (sp.hasWorking || sp.sessions.any((s) => s.status == 'done') ? p.green : null);
+
     return InkWell(
       key: Key('drawer-space-${sp.name}'),
       onTap: onTap,
       borderRadius: BorderRadius.circular(8),
       child: Container(
         margin: const EdgeInsets.symmetric(vertical: 1),
-        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
+        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6.5),
         decoration: BoxDecoration(
-          color: selected ? p.raised : Colors.transparent,
+          color: selected ? p.tonalWash : Colors.transparent,
           borderRadius: BorderRadius.circular(8),
         ),
         child: Row(
           children: [
-            Container(
-              width: 18,
-              height: 18,
-              alignment: Alignment.center,
-              decoration: BoxDecoration(color: fill, borderRadius: BorderRadius.circular(5)),
-              child: Text(herdrSpaceMarkGlyph(sp.name), style: const TextStyle(color: Colors.white, fontSize: 10.5, fontWeight: FontWeight.w800)),
+            SizedBox(
+              width: 16,
+              child: Text(
+                isShellOnly ? '>_' : '#',
+                textAlign: TextAlign.center,
+                style: TextStyle(
+                  color: selected ? p.muted : p.dim,
+                  fontSize: isShellOnly ? 10.5 : 13,
+                  fontFamily: isShellOnly ? 'monospace' : null,
+                  fontWeight: FontWeight.w600,
+                ),
+              ),
             ),
-            const SizedBox(width: 9),
+            const SizedBox(width: 7),
             Expanded(
               child: Text(
                 sp.name,
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
-                style: TextStyle(color: p.fg, fontSize: 12.5, fontWeight: selected ? FontWeight.w700 : FontWeight.w500),
+                style: TextStyle(
+                  color: selected ? p.fg : (isShellOnly ? p.muted : p.fg.withValues(alpha: 0.92)),
+                  fontSize: 12.5,
+                  fontWeight: selected ? FontWeight.w600 : FontWeight.w500,
+                ),
               ),
             ),
-            if (sp.sessions.length > 1)
-              Container(
-                margin: const EdgeInsets.only(right: 4),
-                padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 1),
-                decoration: BoxDecoration(color: p.accent.withValues(alpha: 0.14), borderRadius: BorderRadius.circular(4)),
-                child: Text('${sp.sessions.length}', style: TextStyle(color: p.muted, fontSize: 10, fontWeight: FontWeight.w700)),
+            if (auxLabel.isNotEmpty) ...[
+              const SizedBox(width: 6),
+              Text(
+                auxLabel,
+                style: TextStyle(color: p.dim, fontSize: 10.5, fontWeight: FontWeight.w500),
               ),
-            if (sp.hasBlocked)
-              Container(width: 6, height: 6, margin: const EdgeInsets.only(right: 4), decoration: BoxDecoration(color: p.yellow, shape: BoxShape.circle)),
+            ],
+            if (dotColor != null) ...[
+              const SizedBox(width: 6),
+              Container(width: 6, height: 6, decoration: BoxDecoration(color: dotColor, shape: BoxShape.circle)),
+            ],
+            const SizedBox(width: 2),
             Tooltip(
               message: '${sp.name}에서 새 세션 열기',
               child: InkWell(
@@ -730,7 +756,7 @@ class _SessionsDrawerState extends State<SessionsDrawer> {
       child: Container(
         margin: const EdgeInsets.symmetric(vertical: 1),
         padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
-        decoration: BoxDecoration(color: selected ? p.raised : Colors.transparent, borderRadius: BorderRadius.circular(8)),
+        decoration: BoxDecoration(color: selected ? p.tonalWash : Colors.transparent, borderRadius: BorderRadius.circular(8)),
         child: Row(
           children: [
             TeammateAvatarBadge(teammate: tm, size: 19, showRing: false),
@@ -829,7 +855,7 @@ class _SessionsDrawerState extends State<SessionsDrawer> {
       child: Container(
         margin: const EdgeInsets.only(left: 24, top: 1, bottom: 1),
         padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-        decoration: BoxDecoration(color: selected ? p.raised : Colors.transparent, borderRadius: BorderRadius.circular(6)),
+        decoration: BoxDecoration(color: selected ? p.tonalWash : Colors.transparent, borderRadius: BorderRadius.circular(6)),
         child: Row(
           children: [
             Text('└ ', style: TextStyle(color: p.dim, fontSize: 11)),

@@ -15,37 +15,32 @@ class TopLocationChip extends StatelessWidget {
   Widget build(BuildContext context) {
     final p = HerdrPalette.of(context);
     if (location.kind == TopBarLocationKind.dori) {
-      return Container(
+      return Padding(
         key: const Key('top-location-chip'),
-        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-        decoration: BoxDecoration(
-          color: p.accent.withValues(alpha: 0.12),
-          borderRadius: BorderRadius.circular(7),
-          border: Border.all(color: p.accent.withValues(alpha: 0.4)),
-        ),
+        padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 3),
         child: Row(
           mainAxisSize: MainAxisSize.min,
           children: [
-            MainAgentIconBadge(presetId: mainAgentIcon, size: 17),
-            const SizedBox(width: 6),
+            MainAgentIconBadge(presetId: mainAgentIcon, size: 18),
+            const SizedBox(width: 7),
             Flexible(
               child: Text(
                 location.botLabel,
                 key: const Key('top-loc-bot'),
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
-                style: TextStyle(color: p.fg, fontSize: 13.5, fontWeight: FontWeight.w700),
+                style: TextStyle(color: p.fg, fontSize: 14, fontWeight: FontWeight.w700, letterSpacing: -0.2),
               ),
             ),
-            Text(' · ', style: TextStyle(color: p.dim, fontSize: 12)),
+            Text('  ·  ', style: TextStyle(color: p.dim, fontSize: 12)),
             ConstrainedBox(
-              constraints: const BoxConstraints(maxWidth: 110),
+              constraints: const BoxConstraints(maxWidth: 120),
               child: Text(
                 location.machineLabel,
                 key: const Key('top-loc-machine'),
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
-                style: TextStyle(color: p.accent, fontSize: 12, fontWeight: FontWeight.w600),
+                style: TextStyle(color: p.dim, fontSize: 12, fontWeight: FontWeight.w500),
               ),
             ),
           ],
@@ -57,60 +52,40 @@ class TopLocationChip extends StatelessWidget {
       return Row(
         key: const Key('top-location-chip'),
         children: [
-          Container(
-            key: const Key('top-loc-machine'),
-            constraints: const BoxConstraints(maxWidth: 132),
-            padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 3),
-            decoration: BoxDecoration(
-              color: location.isRemote ? p.accent.withValues(alpha: 0.16) : p.raised,
-              borderRadius: BorderRadius.circular(6),
-              border: Border.all(color: location.isRemote ? p.accent.withValues(alpha: 0.5) : p.border),
-            ),
-            child: Row(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Icon(
-                  location.isRemote ? Icons.public_rounded : Icons.terminal_rounded,
-                  size: 12,
-                  color: location.isRemote ? p.accent : p.muted,
-                ),
-                const SizedBox(width: 4),
-                Flexible(
-                  child: Text(
-                    location.machineLabel,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: TextStyle(
-                      color: location.isRemote ? p.accent : p.fg,
-                      fontSize: 11.5,
-                      fontWeight: FontWeight.w700,
-                    ),
-                  ),
-                ),
-              ],
-            ),
-          ),
-          Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 6),
-            child: Text('/', style: TextStyle(color: p.dim, fontSize: 13, fontWeight: FontWeight.w600)),
-          ),
-          Expanded(
+          Flexible(
             child: Text(
               location.spaceDisplay,
               key: const Key('top-loc-space'),
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
-              style: TextStyle(color: p.fg, fontSize: 14.5, fontWeight: FontWeight.w700),
+              style: TextStyle(color: p.fg, fontSize: 14.5, fontWeight: FontWeight.w700, letterSpacing: -0.2),
+            ),
+          ),
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 7),
+            child: Text('/', style: TextStyle(color: p.dim.withValues(alpha: 0.65), fontSize: 12.5, fontWeight: FontWeight.w500)),
+          ),
+          ConstrainedBox(
+            key: const Key('top-loc-machine'),
+            constraints: const BoxConstraints(maxWidth: 136),
+            child: Text(
+              location.machineLabel,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: TextStyle(
+                color: p.dim,
+                fontSize: 12,
+                fontWeight: FontWeight.w500,
+              ),
             ),
           ),
         ],
       );
     }
 
-    return Container(
+    return Padding(
       key: const Key('top-location-chip'),
-      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-      decoration: BoxDecoration(color: p.raised, borderRadius: BorderRadius.circular(6), border: Border.all(color: p.border)),
+      padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 3),
       child: Text(location.machineLabel, style: TextStyle(color: p.muted, fontSize: 12.5, fontWeight: FontWeight.w600)),
     );
   }
@@ -129,8 +104,8 @@ class QuickWorkspaceStrip extends StatelessWidget {
       width: double.infinity,
       padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
       decoration: BoxDecoration(
-        color: p.chrome,
-        border: Border(bottom: BorderSide(color: p.border)),
+        color: p.bg,
+        border: Border(bottom: BorderSide(color: p.hairline)),
       ),
       child: SingleChildScrollView(
         scrollDirection: Axis.horizontal,
@@ -156,9 +131,8 @@ class QuickWorkspaceStrip extends StatelessWidget {
         child: Container(
           padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
           decoration: BoxDecoration(
-            color: active ? p.accent.withValues(alpha: 0.2) : p.raised,
+            color: active ? p.tonalWash : Colors.transparent,
             borderRadius: BorderRadius.circular(7),
-            border: Border.all(color: active ? p.accent : p.border),
           ),
           child: Row(
             mainAxisSize: MainAxisSize.min,
@@ -167,29 +141,22 @@ class QuickWorkspaceStrip extends StatelessWidget {
                 MainAgentIconBadge(presetId: controller.mainAgentIcon, size: 15)
               else
                 Container(
-                  width: 7,
-                  height: 7,
+                  width: 6,
+                  height: 6,
                   decoration: BoxDecoration(
                     color: p.statusColor(agent.status),
                     shape: BoxShape.circle,
                   ),
                 ),
-              const SizedBox(width: 5),
+              const SizedBox(width: 6),
               Text(
                 label.isEmpty ? agent.name : label,
-                style: TextStyle(color: active ? p.fg : p.muted, fontSize: 11.5, fontWeight: FontWeight.w600),
+                style: TextStyle(color: active ? p.fg : p.muted, fontSize: 11.5, fontWeight: active ? FontWeight.w600 : FontWeight.w500),
               ),
               const SizedBox(width: 5),
-              Container(
-                padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 1),
-                decoration: BoxDecoration(
-                  color: remote ? p.accent.withValues(alpha: 0.16) : p.bg,
-                  borderRadius: BorderRadius.circular(4),
-                ),
-                child: Text(
-                  machLabel,
-                  style: TextStyle(color: remote ? p.accent : p.dim, fontSize: 9.5, fontWeight: FontWeight.w600),
-                ),
+              Text(
+                machLabel,
+                style: TextStyle(color: remote ? p.muted : p.dim, fontSize: 10, fontWeight: FontWeight.w500),
               ),
             ],
           ),
