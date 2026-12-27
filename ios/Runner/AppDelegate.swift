@@ -1,11 +1,13 @@
 import Flutter
+import PhotosUI
 import UIKit
 import UserNotifications
 
 @main
-@objc class AppDelegate: FlutterAppDelegate, FlutterImplicitEngineDelegate {
+@objc class AppDelegate: FlutterAppDelegate, FlutterImplicitEngineDelegate, PHPickerViewControllerDelegate {
   private var voiceCallHandler: VoiceCallHandler?
   private var secureStoreHandler: SecureStoreHandler?
+  private var pendingAvatarResult: FlutterResult?
   private static let presetToIconName: [String: String?] = [
     "default": nil,
     "agy": "AppIconAgy",
@@ -162,8 +164,58 @@ import UserNotifications
           }
         }
       }
+    case "pickAvatarImage":
+      DispatchQueue.main.async {
+        self.pendingAvatarResult?(nil)
+        self.pendingAvatarResult = result
+        var config = PHPickerConfiguration()
+        config.selectionLimit = 1
+        config.filter = .images
+        let picker = PHPickerViewController(configuration: config)
+        picker.delegate = self
+        guard let root = UIApplication.shared.connectedScenes
+          .compactMap({ $0 as? UIWindowScene })
+          .flatMap({ $0.windows })
+          .first(where: { $0.isKeyWindow })?.rootViewController else {
+          self.pendingAvatarResult = nil
+          result(nil)
+          return
+        }
+        var top = root
+        while let presented = top.presentedViewController { top = presented }
+        top.present(picker, animated: true)
+      }
     default:
       result(FlutterMethodNotImplemented)
+    }
+  }
+
+  func picker(_ picker: PHPickerViewController, didFinishPicking results: [PHPickerResult]) {
+    picker.dismiss(animated: true)
+    guard let cb = pendingAvatarResult else { return }
+    pendingAvatarResult = nil
+    guard let provider = results.first?.itemProvider, provider.canLoadObject(ofClass: UIImage.self) else {
+      cb(nil)
+      return
+    }
+    provider.loadObject(ofClass: UIImage.self) { object, _ in
+      guard let img = object as? UIImage else {
+        DispatchQueue.main.async { cb(nil) }
+        return
+      }
+      let maxDim: CGFloat = 512
+      let scale = min(1.0, maxDim / max(img.size.width, img.size.height))
+      let targetSize = CGSize(width: max(1, img.size.width * scale), height: max(1, img.size.height * scale))
+      let renderer = UIGraphicsImageRenderer(size: targetSize)
+      let resized = renderer.image { _ in img.draw(in: CGRect(origin: .zero, size: targetSize)) }
+      let png = resized.pngData()
+      DispatchQueue.main.async {
+        if let png = png {
+          cb(["bytes": FlutterStandardTypedData(bytes: png), "mime": "image/png"])
+        } else {
+          cb(nil)
+        }
+      }
     }
   }
 }

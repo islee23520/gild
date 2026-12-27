@@ -406,22 +406,37 @@ class _ChatFeedViewState extends State<ChatFeedView> {
     }
 
     final doriName = (c.doriInfo?.label.trim().isNotEmpty == true) ? c.doriInfo!.label.trim() : 'Direct Bot';
-    final teammate = (isDoriSession || isSummon)
+    final attrKind = isSummon ? (turn.attributionKind.isNotEmpty ? turn.attributionKind : 'gonow-reply') : '';
+    final isDelegation = isSummon && attrKind == 'gonow-to-agent';
+    final isAgentResult = isSummon && attrKind == 'agent-to-gonow';
+    final teammate = (isDoriSession || (isSummon && !isAgentResult))
         ? null
         : (isSub && turn.sender.isNotEmpty ? teammateForKey(turn.sender) : teammateForSession(c.activeSession));
-    final senderLabel = isSummon
-        ? doriName
-        : (turn.external
-            ? '${turn.channelName} · @${turn.sender}'
-            : (isDoriSession
-                ? (c.activeSession?.effectiveName.isNotEmpty == true ? c.activeSession!.effectiveName : doriName)
-                : (teammate?.name ?? c.activeSession?.effectiveName ?? 'Agent')));
-    final badgeText = isSummon
-        ? 'Direct 합류'
-        : (turn.external
-            ? '외부'
-            : (isSub ? 'Sub · ${teammate?.role ?? 'Agent'}' : (teammate?.role ?? '')));
-    final accent = isSummon || isDoriSession ? p.green : (turn.external ? p.purple : (teammate?.accentColor ?? p.accent));
+    final senderLabel = isAgentResult
+        ? '${turn.sender.isNotEmpty ? turn.sender : (c.activeSession?.effectiveName ?? '담당 에이전트')} → ${turn.recipientLabel.isNotEmpty ? turn.recipientLabel : doriName}'
+        : (isDelegation
+            ? '${turn.sender.isNotEmpty ? turn.sender : doriName} → ${turn.recipientLabel.isNotEmpty ? turn.recipientLabel : (c.activeSession?.effectiveName ?? '담당 에이전트')}'
+            : (isSummon
+                ? (turn.sender.isNotEmpty ? turn.sender : doriName)
+                : (turn.external
+                    ? '${turn.channelName} · @${turn.sender}'
+                    : (isDoriSession
+                        ? (c.activeSession?.effectiveName.isNotEmpty == true ? c.activeSession!.effectiveName : doriName)
+                        : (teammate?.name ?? c.activeSession?.effectiveName ?? 'Agent')))));
+    final badgeText = isAgentResult
+        ? '결과'
+        : (isDelegation
+            ? '작업 요청'
+            : (isSummon
+                ? (turn.provisional ? '호출 전달됨' : '답변')
+                : (turn.external
+                    ? '외부'
+                    : (isSub ? 'Sub · ${teammate?.role ?? 'Agent'}' : (teammate?.role ?? '')))));
+    final accent = isAgentResult
+        ? p.accent
+        : (isDelegation
+            ? p.yellow
+            : (isSummon || isDoriSession ? p.green : (turn.external ? p.purple : (teammate?.accentColor ?? p.accent))));
 
     return Padding(
       padding: const EdgeInsets.only(bottom: 12),
@@ -430,7 +445,7 @@ class _ChatFeedViewState extends State<ChatFeedView> {
         children: [
           Padding(
             padding: const EdgeInsets.only(top: 2),
-            child: (isDoriSession || isSummon)
+            child: (isDoriSession || (isSummon && !isAgentResult))
                 ? DoriAvatarBadge(controller: c, size: 32)
                 : TeammateAvatarBadge(teammate: teammate!, size: 32),
           ),
@@ -469,6 +484,30 @@ class _ChatFeedViewState extends State<ChatFeedView> {
                     ],
                   ],
                 ),
+                if (isSummon && !isDelegation && turn.promptPreview.isNotEmpty)
+                  Container(
+                    margin: const EdgeInsets.only(top: 4),
+                    padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                    decoration: BoxDecoration(
+                      color: p.chrome,
+                      borderRadius: BorderRadius.circular(6),
+                      border: Border.all(color: p.border.withValues(alpha: 0.7)),
+                    ),
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Text('↩ ', style: TextStyle(color: p.dim, fontSize: 10.5)),
+                        Flexible(
+                          child: Text(
+                            turn.promptPreview,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: TextStyle(color: p.muted, fontSize: 10.5),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
                 if (turn.work.isNotEmpty) ...[
                   const SizedBox(height: 5),
                   InkWell(
@@ -544,9 +583,10 @@ class _ChatFeedViewState extends State<ChatFeedView> {
                             TurnAttachmentsStrip(controller: c, turn: turn),
                             if (turn.text.trim().isNotEmpty) ...[
                               const SizedBox(height: 6),
-                              Row(
-                                mainAxisAlignment: MainAxisAlignment.end,
-                                mainAxisSize: MainAxisSize.min,
+                              Wrap(
+                                spacing: 4,
+                                runSpacing: 4,
+                                crossAxisAlignment: WrapCrossAlignment.center,
                                 children: [
                                   InkWell(
                                     key: ValueKey('msg-quote-btn-$idx'),
@@ -567,7 +607,6 @@ class _ChatFeedViewState extends State<ChatFeedView> {
                                       ),
                                     ),
                                   ),
-                                  const SizedBox(width: 4),
                                   InkWell(
                                     key: ValueKey('msg-copy-btn-$idx'),
                                     borderRadius: BorderRadius.circular(8),
@@ -588,23 +627,21 @@ class _ChatFeedViewState extends State<ChatFeedView> {
                                       ),
                                     ),
                                   ),
-                                  if (isSummon && !isDoriSession) ...[
-                                    const SizedBox(width: 6),
+                                  if (isSummon && attrKind == 'gonow-reply' && !isDoriSession)
                                     InkWell(
                                       key: ValueKey('summon-forward-$idx'),
                                       borderRadius: BorderRadius.circular(8),
-                                      onTap: () => c.forwardToActiveSession(turn.text),
+                                      onTap: () => c.forwardToActiveSession(turn.text, invocationId: turn.invocationId, promptPreview: turn.promptPreview),
                                       child: Container(
                                         padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
                                         decoration: BoxDecoration(
-                                          color: p.green.withValues(alpha: 0.16),
+                                          color: p.yellow.withValues(alpha: 0.16),
                                           borderRadius: BorderRadius.circular(8),
-                                          border: Border.all(color: p.green.withValues(alpha: 0.4)),
+                                          border: Border.all(color: p.yellow.withValues(alpha: 0.42)),
                                         ),
-                                        child: Text('→ 이 세션에 전달', style: TextStyle(color: p.green, fontSize: 11, fontWeight: FontWeight.w700)),
+                                        child: Text('→ 담당 에이전트에 작업 요청', style: TextStyle(color: p.yellow, fontSize: 11, fontWeight: FontWeight.w700)),
                                       ),
                                     ),
-                                  ],
                                 ],
                               ),
                             ],

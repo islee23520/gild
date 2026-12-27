@@ -325,11 +325,27 @@ export const createRouter = ({ bridge, dataDir, authToken = '', githubAuth = nul
         const out = bridge.probeMachinesStatus ? await bridge.probeMachinesStatus(force) : { ok: true, machines: [], devices: [], revoked: [], summary: { total: 0, connected: 0, issues: 0, activeAgents: 0 } };
         return sendJson(res, 200, out);
       }
+      if (p === '/api/dori-avatar/meta' && req.method === 'GET') {
+        const out = bridge.fetchDoriAvatarMeta ? await bridge.fetchDoriAvatarMeta(await bridge.getDori(await bridge.listMachines())) : { ok: true, hasCustom: false, version: 0 };
+        return sendJson(res, 200, out);
+      }
       if (p === '/api/dori-avatar' && req.method === 'GET') {
         const out = bridge.fetchDoriAvatar ? await bridge.fetchDoriAvatar(await bridge.getDori(await bridge.listMachines())) : { ok: false, error: 'not supported' };
         if (!out?.ok) return sendJson(res, 404, { error: out?.error || 'avatar not found' });
-        res.writeHead(200, { ...buildCorsHeaders(req), 'content-type': out.mime || 'image/jpeg', 'cache-control': 'private, max-age=600' });
+        res.writeHead(200, { ...buildCorsHeaders(req), 'content-type': out.mime || 'image/png', 'cache-control': 'private, max-age=60' });
         return res.end(out.data);
+      }
+      if (p === '/api/dori-avatar' && req.method === 'POST') {
+        const b = await readBodyJson(req, 3 * 1024 * 1024);
+        const dori = await bridge.getDori(await bridge.listMachines());
+        const out = b?.action === 'reset'
+          ? (bridge.deleteDoriAvatar ? await bridge.deleteDoriAvatar(dori) : { ok: false, error: 'not supported' })
+          : (bridge.uploadDoriAvatar ? await bridge.uploadDoriAvatar(dori, b?.base64 || b?.dataUrl || '') : { ok: false, error: 'not supported' });
+        return sendJson(res, out?.ok ? 200 : 400, out);
+      }
+      if (p === '/api/dori-avatar' && req.method === 'DELETE') {
+        const out = bridge.deleteDoriAvatar ? await bridge.deleteDoriAvatar(await bridge.getDori(await bridge.listMachines())) : { ok: false, error: 'not supported' };
+        return sendJson(res, out?.ok ? 200 : 400, out);
       }
       if (p === '/api/image' && req.method === 'GET') {
         const out = await bridge.readImage(String(url.searchParams.get('path') || ''), url.searchParams.get('machine') || null);

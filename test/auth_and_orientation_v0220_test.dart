@@ -167,21 +167,41 @@ void main() {
 
     expect(c.viewportSpec?.tier, ViewportTier.wideDesktop);
     expect(find.byKey(const Key('pad-toggle-sidebar-btn')), findsOneWidget);
-    expect(find.byKey(const Key('pad-thread-inbox')), findsOneWidget);
-    expect(find.byKey(const Key('session-feed-bar')), findsOneWidget);
+    expect(find.byKey(const Key('pad-sessions-sidebar')), findsOneWidget);
+    expect(find.byKey(const Key('pad-sidebar-scrub-bar')), findsOneWidget);
+    expect(find.byKey(const Key('pad-machine-rail')), findsNothing);
+    expect(find.byKey(const Key('session-feed-bar')), findsNothing);
+    expect(find.byKey(const Key('topbar-chat-term-toggle')), findsOneWidget);
+    expect(find.byKey(const Key('pad-settings-btn')), findsOneWidget);
+    // Right Inspector starts closed by default on iPad
+    expect(find.byKey(const Key('tools-horizontal-swipe-zone')), findsNothing);
+    expect(tester.takeException(), isNull);
+
+    // Toggle Right Inspector open & closed
+    await tester.tap(find.byKey(const Key('open-inspector-drawer-btn')));
+    await tester.pumpAndSettle();
     expect(find.byKey(const Key('tools-horizontal-swipe-zone')), findsOneWidget);
-    expect(find.text('DIRECT BOT'), findsOneWidget);
-    expect(tester.takeException(), isNull);
+    await tester.tap(find.byKey(const Key('open-inspector-drawer-btn')));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('tools-horizontal-swipe-zone')), findsNothing);
 
-    // Collapse & restore left sidebar like Desktop
+    // Collapse & restore left sidebar like Desktop (shows top quick strip when collapsed)
     await tester.tap(find.byKey(const Key('pad-toggle-sidebar-btn')));
     await tester.pumpAndSettle();
-    expect(find.byKey(const Key('pad-thread-inbox')), findsNothing);
+    expect(find.byKey(const Key('pad-sessions-sidebar')), findsNothing);
+    expect(find.byKey(const Key('pad-top-quick-strip')), findsOneWidget);
     expect(tester.takeException(), isNull);
 
     await tester.tap(find.byKey(const Key('pad-toggle-sidebar-btn')));
     await tester.pumpAndSettle();
-    expect(find.byKey(const Key('pad-thread-inbox')), findsOneWidget);
+    expect(find.byKey(const Key('pad-sessions-sidebar')), findsOneWidget);
+    expect(find.byKey(const Key('pad-top-quick-strip')), findsNothing);
+    expect(tester.takeException(), isNull);
+
+    // Open Settings modal sheet from iPad Top Bar
+    await tester.tap(find.byKey(const Key('pad-settings-btn')));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('pad-settings-sheet')), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
 }

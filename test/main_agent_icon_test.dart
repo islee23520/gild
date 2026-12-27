@@ -187,10 +187,10 @@ void main() {
     await ctrl.selectSession('dori://local');
     await tester.pumpAndSettle();
 
-    // Direct Bot header, chat feed, and composer target bar render codex badges
-    final codexBadges = tester.widgetList<MainAgentIconBadge>(find.byType(MainAgentIconBadge));
-    expect(codexBadges.length, greaterThanOrEqualTo(3));
-    expect(codexBadges.every((b) => b.presetId == 'codex'), isTrue);
+    // Direct Bot avatar stays pinned to official Gild default icon while app icon preset updates cleanly
+    final badges = tester.widgetList<MainAgentIconBadge>(find.byType(MainAgentIconBadge));
+    expect(badges.length, greaterThanOrEqualTo(3));
+    expect(badges.any((b) => b.presetId == 'default'), isTrue);
 
     await tester.tap(find.byKey(const Key('mobile-nav-changes')));
     await tester.pumpAndSettle();

@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import '../app_controller.dart';
 import '../main_agent_icon.dart';
 import '../theme.dart';
+import 'dori_avatar_badge.dart';
 import 'main_agent_icon_badge.dart';
 
 export 'main_agent_icon_badge.dart';
@@ -140,20 +141,81 @@ Future<void> showMainAgentIconSheet(BuildContext context, HerdrAppController con
                     ),
                     Row(
                       children: [
-                        MainAgentIconBadge(presetId: activeId, size: 32),
+                        DoriAvatarBadge(controller: controller, size: 36),
                         const SizedBox(width: 10),
                         Expanded(
                           child: Column(
                             crossAxisAlignment: CrossAxisAlignment.start,
                             children: [
-                              Text('메인 에이전트 아이콘 프리셋', style: TextStyle(color: p.fg, fontSize: 15.5, fontWeight: FontWeight.w800)),
-                              Text('선택한 프리셋이 앱 UI 및 홈 화면 아이콘에 연동됩니다.', style: TextStyle(color: p.muted, fontSize: 11.5)),
+                              Text('다이렉트 봇 아바타 · 앱 아이콘', style: TextStyle(color: p.fg, fontSize: 15.5, fontWeight: FontWeight.w800)),
+                              Text('커스텀 사진 업로드 시 모든 머신·모바일에 자동 동기화됩니다.', style: TextStyle(color: p.muted, fontSize: 11.5)),
                             ],
                           ),
                         ),
                       ],
                     ),
                     const SizedBox(height: 12),
+                    Container(
+                      key: const Key('custom-dori-avatar-card'),
+                      width: double.infinity,
+                      padding: const EdgeInsets.all(12),
+                      margin: const EdgeInsets.only(bottom: 12),
+                      decoration: BoxDecoration(
+                        color: p.raised,
+                        borderRadius: BorderRadius.circular(12),
+                        border: Border.all(color: p.border),
+                      ),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Row(
+                            children: [
+                              DoriAvatarBadge(controller: controller, size: 42),
+                              const SizedBox(width: 10),
+                              Expanded(
+                                child: Column(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  children: [
+                                    Text('커스텀 다이렉트 봇 사진', style: TextStyle(color: p.fg, fontSize: 13, fontWeight: FontWeight.w700)),
+                                    Text(
+                                      controller.customDoriAvatarVersion > 0 ? '사용자 업로드 사진 적용 중 · 전 머신 동기화' : '공식 Gild 기본 아이콘 사용 중',
+                                      style: TextStyle(color: p.muted, fontSize: 11),
+                                    ),
+                                  ],
+                                ),
+                              ),
+                            ],
+                          ),
+                          const SizedBox(height: 10),
+                          Row(
+                            children: [
+                              Expanded(
+                                child: FilledButton.tonalIcon(
+                                  key: const Key('custom-dori-avatar-upload-btn'),
+                                  onPressed: controller.uploadingCustomAvatar ? null : () => controller.pickAndUploadCustomDoriAvatar(),
+                                  icon: const Icon(Icons.photo_library_outlined, size: 16),
+                                  label: Text(controller.uploadingCustomAvatar ? '업로드 중…' : '사진 / 아이콘 업로드', style: const TextStyle(fontSize: 12)),
+                                ),
+                              ),
+                              if (controller.customDoriAvatarVersion > 0) ...[
+                                const SizedBox(width: 8),
+                                OutlinedButton(
+                                  key: const Key('custom-dori-avatar-reset-btn'),
+                                  onPressed: controller.uploadingCustomAvatar ? null : () => controller.resetCustomDoriAvatar(),
+                                  child: const Text('Gild 기본', style: TextStyle(fontSize: 12)),
+                                ),
+                              ],
+                            ],
+                          ),
+                          if (controller.customAvatarMessage != null) ...[
+                            const SizedBox(height: 6),
+                            Text(controller.customAvatarMessage!, style: TextStyle(color: p.accent, fontSize: 11)),
+                          ],
+                        ],
+                      ),
+                    ),
+                    Text('홈 화면 앱 아이콘 프리셋', style: TextStyle(color: p.muted, fontSize: 11.5, fontWeight: FontWeight.w700)),
+                    const SizedBox(height: 8),
                     for (final preset in kMainAgentIconPresets) ...[
                       InkWell(
                         key: ValueKey('main-agent-icon-option-${preset.id}'),

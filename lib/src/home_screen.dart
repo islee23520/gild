@@ -12,13 +12,12 @@ import 'widgets/bottom_status_bar.dart';
 import 'widgets/chat_feed_view.dart';
 import 'widgets/composer_bar.dart';
 import 'widgets/connection_sheet.dart';
-import 'widgets/main_agent_icon_picker.dart';
 import 'widgets/mobile_nav_chrome.dart';
 import 'widgets/mobile_settings_view.dart';
-import 'widgets/pad_machine_rail.dart';
+import 'widgets/pad_focus_strip.dart';
 import 'widgets/right_inspector_drawer.dart';
 import 'widgets/session_actions_sheet.dart';
-import 'widgets/session_context_bars.dart';
+import 'widgets/sessions_drawer.dart';
 import 'widgets/terminal_view.dart';
 import 'widgets/thread_inbox_view.dart';
 import 'widgets/top_location_chip.dart';
@@ -45,7 +44,7 @@ class _HerdrHomeScreenState extends State<HerdrHomeScreen> with WidgetsBindingOb
   String? _lastNonDoriAddress;
   bool _padSidebarOpen = true;
   bool _padInspectorOpen = false;
-  bool _padWideInspectorDismissed = false;
+  bool _padWideInspectorDismissed = true;
   bool? _lastPhoneFormFactor;
   ViewportSpec? _lastViewportSpec;
   int _metricsRev = 0;
@@ -202,14 +201,24 @@ class _HerdrHomeScreenState extends State<HerdrHomeScreen> with WidgetsBindingOb
     c.setActiveNavTab(_navTabName(tab));
   }
 
+  void _openPadSettingsSheet(HerdrAppController c) {
+    showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      useSafeArea: true,
+      showDragHandle: true,
+      constraints: const BoxConstraints(maxWidth: 560),
+      builder: (_) => SizedBox(
+        key: const Key('pad-settings-sheet'),
+        height: MediaQuery.sizeOf(context).height * 0.78,
+        child: MobileSettingsView(controller: c),
+      ),
+    );
+  }
+
   Widget _buildPadThreadCanvas(HerdrAppController c, bool isWideDesktop) {
     final ch = c.channels;
     return Column(children: [
-      ValueListenableBuilder<int>(valueListenable: ch.chrome, builder: (_, _, _) => SessionFeedBar(controller: c)),
-      ValueListenableBuilder<int>(valueListenable: ch.status, builder: (_, _, _) {
-        final g = resolveSessionGoalBar(session: c.activeSession, inspector: c.inspector);
-        return g == null ? const SizedBox.shrink() : SessionGoalBar(summary: g, onOpenTab: (tab) => _openInspector(tab, true, isWideDesktop));
-      }),
       VoiceCallBanner(call: _voiceCall),
       Expanded(child: RepaintBoundary(child: ValueListenableBuilder<int>(valueListenable: ch.feed, builder: (_, _, _) => c.activeViewMode == ChatViewMode.terminal ? NativeTerminalView(controller: c) : ChatFeedView(controller: c)))),
       ValueListenableBuilder<int>(valueListenable: ch.feed, builder: (_, _, _) => NeedsAnswerCard(controller: c)),
@@ -442,6 +451,12 @@ class _HerdrHomeScreenState extends State<HerdrHomeScreen> with WidgetsBindingOb
                         child: Padding(padding: const EdgeInsets.symmetric(vertical: 2), child: MobileCompactHeaderTitle(controller: c, activeTab: _mobileTab, localMachineLabel: localLabel, compact: vp.isCompactHeight)),
                       );
                     }
+                    if (!_padSidebarOpen) {
+                      return PadTopQuickStrip(
+                        controller: c,
+                        onSelectAddress: (addr) => c.selectSession(addr),
+                      );
+                    }
                     final loc = resolveTopBarLocation(session: c.activeSession, doriInfo: c.doriInfo, localLabel: localLabel);
                     return InkWell(
                       onTap: () => showConnectionSheet(context, c),
@@ -452,9 +467,16 @@ class _HerdrHomeScreenState extends State<HerdrHomeScreen> with WidgetsBindingOb
                 ),
                 actions: isPad
                     ? [
-                        ValueListenableBuilder<int>(valueListenable: ch.chrome, builder: (_, _, _) => IconButton(key: const Key('topbar-main-agent-icon-btn'), tooltip: '앱 아이콘 프리셋', onPressed: () => showMainAgentIconSheet(context, c), icon: MainAgentIconBadge(presetId: c.mainAgentIcon, size: 22))),
+                        if (canTerminal)
+                          Padding(
+                            padding: const EdgeInsets.only(right: 6),
+                            child: Center(child: TopChatTerminalToggle(mode: c.activeViewMode, onChanged: c.setViewMode)),
+                          ),
+                        if (session != null && !session.isDori)
+                          IconButton(key: const Key('session-actions-more-btn'), tooltip: '세션 메뉴', onPressed: () => showSessionActionsSheet(context, c, session), icon: const Icon(Icons.more_horiz_rounded)),
                         ValueListenableBuilder<int>(valueListenable: ch.chrome, builder: (_, _, _) => TopbarGithubPill(controller: c)),
-                        IconButton(key: const Key('open-inspector-drawer-btn'), tooltip: '우측 인스펙터', onPressed: () => _openInspector(c.inspectorTab, true, isWideDesktop), icon: const Icon(Icons.vertical_split_rounded)),
+                        IconButton(key: const Key('pad-settings-btn'), tooltip: '설정', onPressed: () => _openPadSettingsSheet(c), icon: const Icon(Icons.settings_outlined, size: 20)),
+                        IconButton(key: const Key('open-inspector-drawer-btn'), tooltip: showPadInspector ? '우측 패널 닫기' : '우측 패널 열기', onPressed: () => _openInspector(c.inspectorTab, true, isWideDesktop), icon: Icon(showPadInspector ? Icons.view_sidebar_rounded : Icons.view_sidebar_outlined)),
                       ]
                     : [
                         if (_mobileTab == MobileShellTab.thread && canTerminal)
@@ -474,10 +496,8 @@ class _HerdrHomeScreenState extends State<HerdrHomeScreen> with WidgetsBindingOb
                 top: vp.hideAppBar,
                 child: isPad
                     ? Row(children: [
-                        if (_padSidebarOpen) ...[
-                          ValueListenableBuilder<int>(valueListenable: ch.chrome, builder: (_, _, _) => PadMachineRail(controller: c, selectedMachine: _machineFilter, onSelectMachine: (m) => setState(() => _machineFilter = m))),
-                          ValueListenableBuilder<int>(valueListenable: ch.chrome, builder: (_, _, _) => ThreadInboxView(controller: c, isPad: true, machineFilter: _machineFilter, onMachineFilterChanged: (m) => setState(() => _machineFilter = m))),
-                        ],
+                        if (_padSidebarOpen)
+                          ValueListenableBuilder<int>(valueListenable: ch.chrome, builder: (_, _, _) => SessionsDrawer(controller: c, isPermanent: true)),
                         Expanded(child: _buildPadThreadCanvas(c, isWideDesktop)),
                         if (showPadInspector)
                           ValueListenableBuilder<int>(valueListenable: ch.inspector, builder: (_, _, _) => SizedBox(width: isWideDesktop ? 336 : 300, child: RightInspectorDrawer(controller: c, isPermanent: true))),

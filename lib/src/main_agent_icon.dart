@@ -3,6 +3,12 @@ import 'package:flutter/services.dart';
 const String kDefaultMainAgentIcon = 'default';
 const String kAppIconChannelName = 'herdr_chat_mobile/app_icon';
 
+class PickedAvatarImage {
+  const PickedAvatarImage({required this.bytes, required this.mime});
+  final Uint8List bytes;
+  final String mime;
+}
+
 class MainAgentIconPresetInfo {
   const MainAgentIconPresetInfo({
     required this.id,
@@ -141,6 +147,21 @@ class AppIconChannel {
     try {
       final raw = await _channel.invokeMethod<String>('getCurrentIcon');
       return raw == null ? null : normalizeMainAgentIconId(raw);
+    } on MissingPluginException {
+      return null;
+    } on PlatformException {
+      return null;
+    }
+  }
+
+  Future<PickedAvatarImage?> pickAvatarImage() async {
+    try {
+      final res = await _channel.invokeMapMethod<String, dynamic>('pickAvatarImage');
+      final bytes = res?['bytes'];
+      if (bytes is Uint8List && bytes.length >= 12) {
+        return PickedAvatarImage(bytes: bytes, mime: '${res?['mime'] ?? 'image/png'}');
+      }
+      return null;
     } on MissingPluginException {
       return null;
     } on PlatformException {

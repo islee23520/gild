@@ -342,7 +342,9 @@ export const createHcBridge = (execFn = defaultExec) => {
   const sessionHistory = createSessionHistoryHelper({ runPy, loadProbe, execFn, hcBin: HC_BIN, cache });
 
   return {
-    listMachines, listTerminals, getDori, fetchDoriFeed: dori.fetchDoriFeed, sendDori: dori.sendDori, fetchDoriAvatar: doriAvatar.fetchDoriAvatar,
+    listMachines, listTerminals, getDori, fetchDoriFeed: dori.fetchDoriFeed, sendDori: dori.sendDori,
+    fetchDoriAvatar: doriAvatar.fetchDoriAvatar, fetchDoriAvatarMeta: doriAvatar.fetchDoriAvatarMeta,
+    uploadDoriAvatar: doriAvatar.uploadDoriAvatar, deleteDoriAvatar: doriAvatar.deleteDoriAvatar,
     probeMachinesStatus: machinesStatus.probeMachinesStatus,
     probeSessionHistory: sessionHistory.probeHistory,
     resumeSession: sessionHistory.resumeSession,

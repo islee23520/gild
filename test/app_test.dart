@@ -128,12 +128,12 @@ void main() {
     expect(find.text('dag 1'), findsOneWidget);
     expect(find.text('⚡ ULW'), findsOneWidget);
 
-    await tester.tap(find.text('Term'));
+    await tester.tap(find.byKey(const Key('topbar-mode-term')));
     await tester.pumpAndSettle();
     expect(find.byKey(const Key('native-terminal-screen')), findsOneWidget);
     expect(find.byKey(const Key('unified-bottom-statusbar')), findsOneWidget);
 
-    await tester.tap(find.text('Chat'));
+    await tester.tap(find.byKey(const Key('topbar-mode-chat')));
     await tester.pumpAndSettle();
     await tester.enterText(find.byKey(const Key('chat-composer-input')), '모바일 전송 테스트');
     await tester.pump();

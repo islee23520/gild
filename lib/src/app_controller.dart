@@ -1,10 +1,14 @@
 import 'dart:async';
+import 'dart:convert';
 import 'dart:io' show Platform;
 import 'dart:math';
+import 'dart:typed_data';
 import 'package:flutter/material.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 import 'api_client.dart';
 import 'gateway_rpc.dart';
 import 'github_auth_client.dart';
+import 'gonow_attribution.dart';
 import 'input_keys.dart';
 import 'main_agent_icon.dart';
 import 'models.dart';
@@ -15,7 +19,7 @@ import 'theme_presets.dart';
 import 'ui_channels.dart';
 import 'viewport_layout.dart';
 
-const String kAppVersion = '0.2.33';
+const String kAppVersion = '0.2.34';
 const String _kGildRelayEnv = String.fromEnvironment('GILD_DEFAULT_RELAY_URL', defaultValue: '');
 const String _kLegacyRelayEnv = String.fromEnvironment('GONOW_DEFAULT_RELAY_URL', defaultValue: 'http://127.0.0.1:4178');
 const String kDefaultRelayUrl = _kGildRelayEnv != '' ? _kGildRelayEnv : _kLegacyRelayEnv;
@@ -58,6 +62,11 @@ class HerdrAppController extends ChangeNotifier {
   double terminalFontSize = 12.0, chatTextScale = 1.0, terminalFitZoom = 1.0;
   AgentAlertEvent? latestAlert;
   bool gitAllBranches = true, gitShowRemotes = true, loadingCommit = false;
+  int customDoriAvatarVersion = 0;
+  Uint8List? localDemoCustomAvatarBytes;
+  bool uploadingCustomAvatar = false;
+  String? customAvatarMessage;
+  int _lastAvatarMetaSyncMs = 0;
   String? connectionError, activeAddress, doriThreadKey;
   int _consecutiveStateErrors = 0;
 
@@ -228,6 +237,7 @@ class HerdrAppController extends ChangeNotifier {
     );
     if (saved != null) {
       _localPrefsLoaded = true;
+      await _hydrateGonowAttributions();
       _hasSavedMainAgentIcon = saved.hasSavedMainAgentIcon;
       profiles = saved.profiles; activeProfile = saved.activeProfile; demoMode = saved.demoMode;
       mobileDeviceId = saved.mobileDeviceId;
@@ -561,6 +571,7 @@ class HerdrAppController extends ChangeNotifier {
       if (_disposed || reqSeq != _stateReqSeq) return;
       final prevAddr = activeAddress;
       machines = snap.machines; terminals = snap.terminals; doriInfo = snap.doriInfo;
+      if (doriInfo != null) unawaited(refreshCustomDoriAvatarMeta());
       accountLogin = snap.accountLogin; multiTenant = snap.multiTenant; hostConnected = snap.hostConnected; relayHosts = snap.hosts;
       final stillPresent = prevAddr != null && prevAddr.isNotEmpty && locateSessionByAddress(prevAddr, doriInfo, terminals) != null;
       if (stillPresent) { _missedActivePolls = 0; _missingRecheckTimer?.cancel(); _missingRecheckTimer = null; activeAddress = prevAddr; }
@@ -727,27 +738,176 @@ class HerdrAppController extends ChangeNotifier {
     }
   }
 
-  final Map<String, List<ChatTurn>> _summonedTurnsByAddr = <String, List<ChatTurn>>{};
+  final Map<String, List<GonowAttributionRecord>> _attributionsByAddr = <String, List<GonowAttributionRecord>>{};
 
   List<TerminalSession> get doriHcSessions => terminals.where((t) => t.isDoriInternal).toList();
 
-  List<ChatTurn> summonedTurnsFor(String? address) {
-    if (address == null || address.isEmpty) return const [];
-    return List.unmodifiable(_summonedTurnsByAddr[address] ?? const []);
+  Future<void> refreshCustomDoriAvatarMeta({bool force = false}) async {
+    if (demoMode || activeProfile.cleanBaseUrl.isEmpty || doriInfo == null) return;
+    final now = DateTime.now().millisecondsSinceEpoch;
+    if (!force && now - _lastAvatarMetaSyncMs < 20000) return;
+    _lastAvatarMetaSyncMs = now;
+    try {
+      final res = await _transport.getJson(activeProfile, '/api/dori-avatar/meta');
+      final nextVer = res['hasCustom'] == true ? asIntVal(res['version']) : 0;
+      if (nextVer != customDoriAvatarVersion) {
+        customDoriAvatarVersion = nextVer;
+        channels.bump(channels.chrome);
+        channels.bump(channels.feed);
+        _emit();
+      }
+    } catch (_) {}
   }
 
-  /// Summons Direct Bot (GoNow / Dori) inline into ANY active coding agent session
-  /// without leaving the room, forwarding concise session context and rendering
-  /// Direct Bot's reply right inside this session's chat feed.
+  Future<bool> pickAndUploadCustomDoriAvatar() async {
+    if (uploadingCustomAvatar) return false;
+    final picked = await _appIconChannel.pickAvatarImage();
+    if (picked == null) return false;
+    return uploadCustomDoriAvatarBytes(picked.bytes, mime: picked.mime);
+  }
+
+  Future<bool> uploadCustomDoriAvatarBytes(Uint8List bytes, {String mime = 'image/png'}) async {
+    if (bytes.length < 12 || bytes.length > 2 * 1024 * 1024) {
+      customAvatarMessage = '2MB 이하의 PNG/JPG/WEBP 이미지만 업로드할 수 있습니다.';
+      channels.bump(channels.chrome);
+      _emit();
+      return false;
+    }
+    uploadingCustomAvatar = true;
+    customAvatarMessage = null;
+    channels.bump(channels.chrome);
+    _emit();
+    try {
+      if (demoMode) {
+        localDemoCustomAvatarBytes = bytes;
+        customDoriAvatarVersion = DateTime.now().millisecondsSinceEpoch;
+        customAvatarMessage = '커스텀 아바타가 적용되었습니다. (데모 모드)';
+        channels.bump(channels.feed);
+        return true;
+      }
+      final res = await _transport.postJson(activeProfile, '/api/dori-avatar', {
+        'base64': base64Encode(bytes),
+        'mime': mime,
+      });
+      if (res['ok'] == true) {
+        customDoriAvatarVersion = asIntVal(res['version'], DateTime.now().millisecondsSinceEpoch);
+        customAvatarMessage = '모든 머신과 모바일에 커스텀 아바타가 동기화되었습니다.';
+        channels.bump(channels.feed);
+        return true;
+      }
+      customAvatarMessage = '${res['error'] ?? '아바타 업로드에 실패했습니다.'}';
+      return false;
+    } catch (_) {
+      customAvatarMessage = '아바타 업로드 중 연결 오류가 발생했습니다.';
+      return false;
+    } finally {
+      uploadingCustomAvatar = false;
+      channels.bump(channels.chrome);
+      _emit();
+    }
+  }
+
+  Future<bool> resetCustomDoriAvatar() async {
+    if (uploadingCustomAvatar) return false;
+    uploadingCustomAvatar = true;
+    channels.bump(channels.chrome);
+    _emit();
+    try {
+      if (!demoMode) {
+        await _transport.postJson(activeProfile, '/api/dori-avatar', {'action': 'reset'});
+      }
+      localDemoCustomAvatarBytes = null;
+      customDoriAvatarVersion = 0;
+      customAvatarMessage = '공식 Gild 기본 아이콘으로 복원되었습니다.';
+      channels.bump(channels.feed);
+      return true;
+    } catch (_) {
+      customAvatarMessage = '기본 아이콘 복원 중 오류가 발생했습니다.';
+      return false;
+    } finally {
+      uploadingCustomAvatar = false;
+      channels.bump(channels.chrome);
+      _emit();
+    }
+  }
+
+  Future<void> _hydrateGonowAttributions() async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      final decoded = decodeAttributionMap(prefs.getString(kGonowAttrPrefsKey));
+      if (decoded.isEmpty) return;
+      decoded.forEach((addr, list) {
+        final merged = reconcileMobileAttributions(
+          sessionAddress: addr,
+          existing: _attributionsByAddr[addr] ?? const [],
+          incomingRaw: [for (final r in list) r.toJson()],
+        );
+        if (merged.isNotEmpty) _attributionsByAddr[addr] = merged;
+      });
+    } catch (_) {}
+  }
+
+  Future<void> _persistGonowAttributions() async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.setString(kGonowAttrPrefsKey, encodeAttributionMap(_attributionsByAddr));
+    } catch (_) {}
+  }
+
+  List<ChatTurn> summonedTurnsFor(String? address) {
+    if (address == null || address.isEmpty) return const [];
+    final recs = _attributionsByAddr[address];
+    if (recs == null || recs.isEmpty) return const [];
+    return List.unmodifiable([for (final r in recs) r.toChatTurn()]);
+  }
+
+  void ingestGonowAttributionEvents(String sessionAddr, List<Map<String, dynamic>> rawEvents) {
+    if (sessionAddr.isEmpty || rawEvents.isEmpty) return;
+    final next = reconcileMobileAttributions(
+      sessionAddress: sessionAddr,
+      existing: _attributionsByAddr[sessionAddr] ?? const [],
+      incomingRaw: rawEvents,
+    );
+    if (next.isEmpty) return;
+    _attributionsByAddr[sessionAddr] = next;
+    _persistGonowAttributions().ignore();
+    channels.onChat();
+    _emit();
+  }
+
+  /// Summons Direct Bot inline into ANY active coding agent session with ID-based
+  /// attribution (persisted across refresh/reconnect) so direct replies and agent
+  /// handoffs stay distinct from normal user/agent turns.
   Future<bool> summonDoriInSession(String sessionAddr, String prompt, {String handle = 'Direct Bot'}) async {
     final cleanPrompt = prompt.trim();
     if (sessionAddr.isEmpty || cleanPrompt.isEmpty || sending) return false;
     final sess = activeSession;
     final doriName = (doriInfo?.label.trim().isNotEmpty == true) ? doriInfo!.label.trim() : handle;
+    final doriId = (doriInfo?.address.trim().isNotEmpty == true) ? doriInfo!.address.trim() : 'dori://local';
+    final invId = 'mob_${DateTime.now().millisecondsSinceEpoch}_${Random().nextInt(99999)}';
     final nowIso = DateTime.now().toIso8601String();
-    final bucket = _summonedTurnsByAddr.putIfAbsent(sessionAddr, () => <ChatTurn>[]);
-    bucket.add(ChatTurn(role: 'user', text: '@$handle $cleanPrompt', at: nowIso, source: 'dori-summon'));
-    if (bucket.length > 24) bucket.removeRange(0, bucket.length - 24);
+    final prev = _attributionsByAddr[sessionAddr] ?? const <GonowAttributionRecord>[];
+    final callRec = GonowAttributionRecord(
+      id: '$invId:user-call',
+      invocationId: invId,
+      sessionAddress: sessionAddr,
+      kind: 'user-call',
+      senderId: 'owner',
+      recipientId: doriId,
+      senderLabel: 'You',
+      recipientLabel: doriName,
+      replyToId: invId,
+      promptPreview: cleanPrompt,
+      text: '@$handle $cleanPrompt',
+      at: nowIso,
+      seq: prev.length + 1,
+    );
+    _attributionsByAddr[sessionAddr] = reconcileMobileAttributions(
+      sessionAddress: sessionAddr,
+      existing: prev,
+      incomingRaw: [callRec.toJson()],
+    );
+    _persistGonowAttributions().ignore();
     sending = true;
     channels.onChat();
     channels.bump(channels.composer);
@@ -760,13 +920,27 @@ class HerdrAppController extends ChangeNotifier {
         .join(' | ');
 
     if (demoMode) {
-      bucket.add(ChatTurn(
-        role: 'agent',
-        text: '[$doriName 합류] `${sess?.workspace.isNotEmpty == true ? sess!.workspace : sessionAddr}` 맥락 확인했습니다: "$cleanPrompt"',
+      final repRec = GonowAttributionRecord(
+        id: '$invId:gonow-reply:$doriId',
+        invocationId: invId,
+        sessionAddress: sessionAddr,
+        kind: 'gonow-reply',
+        senderId: doriId,
+        recipientId: 'owner',
+        senderLabel: doriName,
+        recipientLabel: 'You',
+        replyToId: invId,
+        promptPreview: cleanPrompt,
+        text: '`${sess?.workspace.isNotEmpty == true ? sess!.workspace : sessionAddr}` 맥락 확인했습니다: "$cleanPrompt"',
         at: DateTime.now().toIso8601String(),
-        source: 'dori-summon',
-        sender: doriName,
-      ));
+        seq: prev.length + 2,
+      );
+      _attributionsByAddr[sessionAddr] = reconcileMobileAttributions(
+        sessionAddress: sessionAddr,
+        existing: _attributionsByAddr[sessionAddr] ?? const [],
+        incomingRaw: [repRec.toJson()],
+      );
+      await _persistGonowAttributions();
       sending = false;
       channels.onChat();
       channels.bump(channels.composer);
@@ -776,6 +950,7 @@ class HerdrAppController extends ChangeNotifier {
 
     try {
       final res = await _transport.postJson(activeProfile, '/api/dori/summon', {
+        'invocationId': invId,
         'sessionAddress': sessionAddr,
         'workspace': sess?.workspace ?? '',
         'sessionTitle': sess?.effectiveTitle ?? '',
@@ -783,17 +958,33 @@ class HerdrAppController extends ChangeNotifier {
         'prompt': cleanPrompt,
         'contextSummary': recentContext,
       });
-      final replyText = '${res['reply'] ?? ''}'.trim();
-      final noticeText = replyText.isNotEmpty
+      final replyText = sanitizePublicAttributionText('${res['reply'] ?? ''}');
+      final hasReply = replyText.isNotEmpty;
+      final noticeText = hasReply
           ? replyText
-          : '$doriName에게 현재 세션(${sess?.workspace.isNotEmpty == true ? sess!.workspace : sessionAddr}) 맥락과 함께 전달했습니다. 다이렉트 탭에서도 이어서 확인할 수 있습니다.';
-      bucket.add(ChatTurn(
-        role: 'agent',
+          : '$doriName에게 현재 세션(${sess?.workspace.isNotEmpty == true ? sess!.workspace : sessionAddr}) 맥락과 함께 호출을 전달했습니다. 답변이 도착하면 이 대화에 표시됩니다.';
+      final repRec = GonowAttributionRecord(
+        id: hasReply ? '$invId:gonow-reply:$doriId' : '$invId:gonow-reply:pending',
+        invocationId: invId,
+        sessionAddress: sessionAddr,
+        kind: 'gonow-reply',
+        senderId: doriId,
+        recipientId: 'owner',
+        senderLabel: doriName,
+        recipientLabel: 'You',
+        replyToId: invId,
+        promptPreview: cleanPrompt,
         text: noticeText,
         at: DateTime.now().toIso8601String(),
-        source: 'dori-summon',
-        sender: doriName,
-      ));
+        seq: prev.length + 2,
+        provisional: !hasReply,
+      );
+      _attributionsByAddr[sessionAddr] = reconcileMobileAttributions(
+        sessionAddress: sessionAddr,
+        existing: _attributionsByAddr[sessionAddr] ?? const [],
+        incomingRaw: [repRec.toJson()],
+      );
+      await _persistGonowAttributions();
       return true;
     } catch (_) {
       final doriAddr = doriInfo?.address;
@@ -801,13 +992,28 @@ class HerdrAppController extends ChangeNotifier {
         final ctxTag = '[세션 합류 · ${sess?.workspace.isNotEmpty == true ? sess!.workspace : sessionAddr}]';
         final bridged = recentContext.isNotEmpty ? '$ctxTag\n맥락: $recentContext\n요청: $cleanPrompt' : '$ctxTag $cleanPrompt';
         await dispatchChatMessage(_transport, activeProfile, address: doriAddr, text: bridged, threadTarget: null, replyExternal: false).catchError((_) {});
-        bucket.add(ChatTurn(
-          role: 'agent',
+        final repRec = GonowAttributionRecord(
+          id: '$invId:gonow-reply:pending',
+          invocationId: invId,
+          sessionAddress: sessionAddr,
+          kind: 'gonow-reply',
+          senderId: doriId,
+          recipientId: 'owner',
+          senderLabel: doriName,
+          recipientLabel: 'You',
+          replyToId: invId,
+          promptPreview: cleanPrompt,
           text: '$doriName에게 현재 세션 맥락과 함께 호출을 전달했습니다. (다이렉트 채널 연동)',
           at: DateTime.now().toIso8601String(),
-          source: 'dori-summon',
-          sender: doriName,
-        ));
+          seq: prev.length + 2,
+          provisional: true,
+        );
+        _attributionsByAddr[sessionAddr] = reconcileMobileAttributions(
+          sessionAddress: sessionAddr,
+          existing: _attributionsByAddr[sessionAddr] ?? const [],
+          incomingRaw: [repRec.toJson()],
+        );
+        await _persistGonowAttributions();
         return true;
       }
       return false;
@@ -819,13 +1025,46 @@ class HerdrAppController extends ChangeNotifier {
     }
   }
 
-  /// Forwards an inline summoned Direct Bot insight straight into the active coding session.
-  Future<bool> forwardToActiveSession(String insight) async {
+  /// Delegates a Direct Bot task to the active coding session as a typed
+  /// `gonow-to-agent` attribution event instead of faking a plain owner message.
+  Future<bool> forwardToActiveSession(String insight, {String invocationId = '', String promptPreview = ''}) async {
     final addr = activeAddress;
-    final clean = insight.trim();
+    final clean = sanitizePublicAttributionText(insight);
     if (addr == null || addr.isEmpty || addr.startsWith('dori://') || clean.isEmpty) return false;
+    final sess = activeSession;
     final doriName = (doriInfo?.label.trim().isNotEmpty == true) ? doriInfo!.label.trim() : 'Direct Bot';
-    return sendMessage('[$doriName 의견 전달]\n$clean', addr);
+    final doriId = (doriInfo?.address.trim().isNotEmpty == true) ? doriInfo!.address.trim() : 'dori://local';
+    final agentLabel = (sess?.workspace.trim().isNotEmpty == true) ? sess!.workspace.trim() : (sess?.effectiveName ?? '담당 에이전트');
+    final inv = invocationId.isNotEmpty
+        ? invocationId
+        : ((_attributionsByAddr[addr]?.isNotEmpty == true) ? _attributionsByAddr[addr]!.last.invocationId : '');
+    if (inv.isNotEmpty) {
+      final delRec = GonowAttributionRecord(
+        id: '$inv:gonow-to-agent:${DateTime.now().millisecondsSinceEpoch}',
+        invocationId: inv,
+        sessionAddress: addr,
+        kind: 'gonow-to-agent',
+        senderId: doriId,
+        recipientId: addr,
+        senderLabel: doriName,
+        recipientLabel: agentLabel,
+        replyToId: inv,
+        promptPreview: promptPreview,
+        text: clean,
+        at: DateTime.now().toIso8601String(),
+        seq: (_attributionsByAddr[addr]?.length ?? 0) + 1,
+      );
+      _attributionsByAddr[addr] = reconcileMobileAttributions(
+        sessionAddress: addr,
+        existing: _attributionsByAddr[addr] ?? const [],
+        incomingRaw: [delRec.toJson()],
+      );
+      await _persistGonowAttributions();
+      channels.onChat();
+      _emit();
+    }
+    if (demoMode) return true;
+    return dispatchChatMessage(_transport, activeProfile, address: addr, text: '[$doriName → 작업 요청]\n$clean', threadTarget: null, replyExternal: false).then((_) => true).catchError((_) => false);
   }
 
   Future<bool> sendMessage([String? explicitText, String? expectedAddress]) async {

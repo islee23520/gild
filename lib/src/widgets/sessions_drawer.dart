@@ -1,3 +1,4 @@
+import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import '../app_controller.dart';
 import '../herdr_sidebar_model.dart';
@@ -11,6 +12,7 @@ import 'dori_avatar_badge.dart';
 import 'drawer_tiles.dart';
 import 'launch_sheet.dart';
 import 'machines_status_page.dart';
+import 'pad_focus_strip.dart';
 import 'session_actions_sheet.dart';
 
 class SessionsDrawer extends StatefulWidget {
@@ -26,8 +28,9 @@ class _SessionsDrawerState extends State<SessionsDrawer> {
   String _search = '';
   String _drawerTab = 'spaces';
   bool _archivedOpen = false;
-  bool _groupedBySpace = false;
   final Set<String> _folded = {};
+  final Set<String> _expandedSubs = {};
+  final WheelFocusStepper _wheel = WheelFocusStepper();
 
   Widget _statusGlyph(HerdrPalette p, String? status, {bool compactBlocked = false}) {
     final st = (status ?? 'idle').toLowerCase();
@@ -89,12 +92,23 @@ class _SessionsDrawerState extends State<SessionsDrawer> {
       activeAddress: c.activeAddress,
     );
     final totalSpaces = spaceMachines.fold<int>(0, (acc, m) => acc + m.spaces.length);
-    final agentGroups = buildMobileAgentsModel(sessions: visibleRoots, groupedBySpace: _groupedBySpace);
+    final agentGroups = buildMobileAgentsModel(sessions: visibleRoots, stableOrder: true);
     final needsCount = visibleRoots.where((s) => !s.isDori && s.status == 'blocked').length;
+    final scrubTargets = buildPadScrubTargets(c);
 
     void pick(String addr) {
       c.selectSession(addr);
       if (!widget.isPermanent && Navigator.of(context).canPop()) Navigator.of(context).pop();
+    }
+
+    void stepWheel(PointerSignalEvent event) {
+      if (event is! PointerScrollEvent || scrubTargets.length < 2) return;
+      final dir = _wheel.step(event.scrollDelta.dx, event.scrollDelta.dy);
+      if (dir == 0) return;
+      final curIdx = scrubTargets.indexWhere((s) => s.address == c.activeAddress);
+      final base = curIdx < 0 ? 0 : curIdx;
+      final nextIdx = (base + dir).clamp(0, scrubTargets.length - 1);
+      if (nextIdx != base || curIdx < 0) pick(scrubTargets[nextIdx].address);
     }
 
     final content = SafeArea(
@@ -153,39 +167,42 @@ class _SessionsDrawerState extends State<SessionsDrawer> {
                   _buildDoriRow(p, c, () => pick(c.doriInfo!.address)),
                   const SizedBox(height: 8),
                 ],
-                Container(
-                  margin: const EdgeInsets.only(bottom: 8),
-                  padding: const EdgeInsets.all(2),
-                  decoration: BoxDecoration(
-                    color: p.bg,
-                    borderRadius: BorderRadius.circular(9),
-                    border: Border.all(color: p.border),
-                  ),
-                  child: Row(
-                    children: [
-                      Expanded(
-                        child: _drawerSegTab(
-                          p,
-                          key: const Key('drawer-tab-spaces'),
-                          label: 'Spaces',
-                          count: totalSpaces,
-                          active: _drawerTab == 'spaces',
-                          onTap: () => setState(() => _drawerTab = 'spaces'),
+                Listener(
+                  onPointerSignal: stepWheel,
+                  child: Container(
+                    margin: const EdgeInsets.only(bottom: 8),
+                    padding: const EdgeInsets.all(2),
+                    decoration: BoxDecoration(
+                      color: p.bg,
+                      borderRadius: BorderRadius.circular(9),
+                      border: Border.all(color: p.border),
+                    ),
+                    child: Row(
+                      children: [
+                        Expanded(
+                          child: _drawerSegTab(
+                            p,
+                            key: const Key('drawer-tab-spaces'),
+                            label: 'Spaces',
+                            count: totalSpaces,
+                            active: _drawerTab == 'spaces',
+                            onTap: () => setState(() => _drawerTab = 'spaces'),
+                          ),
                         ),
-                      ),
-                      const SizedBox(width: 2),
-                      Expanded(
-                        child: _drawerSegTab(
-                          p,
-                          key: const Key('drawer-tab-agents'),
-                          label: 'Agents',
-                          count: visibleRoots.length,
-                          alertCount: needsCount,
-                          active: _drawerTab == 'agents',
-                          onTap: () => setState(() => _drawerTab = 'agents'),
+                        const SizedBox(width: 2),
+                        Expanded(
+                          child: _drawerSegTab(
+                            p,
+                            key: const Key('drawer-tab-agents'),
+                            label: 'Agents',
+                            count: visibleRoots.length,
+                            alertCount: needsCount,
+                            active: _drawerTab == 'agents',
+                            onTap: () => setState(() => _drawerTab = 'agents'),
+                          ),
                         ),
-                      ),
-                    ],
+                      ],
+                    ),
                   ),
                 ),
                 if (_drawerTab == 'spaces') ...[
@@ -218,16 +235,6 @@ class _SessionsDrawerState extends State<SessionsDrawer> {
                     title: '실행 중인 에이전트',
                     count: visibleRoots.length,
                     needsCount: needsCount,
-                    trailing: InkWell(
-                      key: const Key('drawer-agents-sort-toggle'),
-                      onTap: () => setState(() => _groupedBySpace = !_groupedBySpace),
-                      borderRadius: BorderRadius.circular(5),
-                      child: Container(
-                        padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
-                        decoration: BoxDecoration(color: p.chrome, borderRadius: BorderRadius.circular(5), border: Border.all(color: p.border)),
-                        child: Text(_groupedBySpace ? 'Grouped' : 'Priority', style: TextStyle(color: p.muted, fontSize: 10, fontWeight: FontWeight.w600)),
-                      ),
-                    ),
                   ),
                   if (agentGroups.isEmpty)
                     Padding(padding: const EdgeInsets.only(left: 8, bottom: 8), child: Text('실행 중인 에이전트 없음', style: TextStyle(color: p.dim, fontSize: 11.5)))
@@ -236,8 +243,9 @@ class _SessionsDrawerState extends State<SessionsDrawer> {
                       _buildAgentGroupHeader(p, grp),
                       if (!_folded.contains('ag:${grp.id}'))
                         for (final s in grp.items) ...[
-                          _buildAgentRow(p, c, s, () => pick(s.address), groupedBySpace: _groupedBySpace && !s.isPinned),
-                          for (final sub in s.children) _buildSubAgentRow(p, c, sub, () => pick(sub.address)),
+                          _buildAgentRow(p, c, s, () => pick(s.address)),
+                          if (s.children.isNotEmpty && _expandedSubs.contains(s.address))
+                            for (final sub in s.children) _buildSubAgentRow(p, c, sub, () => pick(sub.address)),
                         ],
                     ],
                 ],
@@ -268,13 +276,14 @@ class _SessionsDrawerState extends State<SessionsDrawer> {
               ],
             ),
           ),
-          buildDrawerFooter(p, c),
+          PadSidebarScrubBar(controller: c, entries: scrubTargets, onSelectAddress: pick),
+          Listener(onPointerSignal: stepWheel, child: buildDrawerFooter(p, c)),
         ],
       ),
     );
 
     return widget.isPermanent
-        ? Container(width: 280, decoration: BoxDecoration(color: p.chrome, border: Border(right: BorderSide(color: p.border))), child: content)
+        ? Container(key: const Key('pad-sessions-sidebar'), width: 272, decoration: BoxDecoration(color: p.chrome, border: Border(right: BorderSide(color: p.border))), child: content)
         : Drawer(width: 305, child: content);
   }
 
@@ -352,12 +361,12 @@ class _SessionsDrawerState extends State<SessionsDrawer> {
         padding: const EdgeInsets.fromLTRB(6, 2, 4, 4),
         child: Row(
           children: [
-            Text(title, style: TextStyle(color: p.dim, fontSize: 11.5, fontWeight: FontWeight.w700)),
+            Flexible(child: Text(title, maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(color: p.dim, fontSize: 11.5, fontWeight: FontWeight.w700))),
             const SizedBox(width: 5),
             Text('$count', style: TextStyle(color: p.dim.withValues(alpha: 0.8), fontSize: 11)),
             if (needsCount > 0) ...[
               const SizedBox(width: 6),
-              Text('$needsCount needs you', style: TextStyle(color: p.yellow, fontSize: 10.5, fontWeight: FontWeight.w700)),
+              Text('$needsCount needs', style: TextStyle(color: p.yellow, fontSize: 10.5, fontWeight: FontWeight.w700)),
             ],
             const Spacer(),
             ?trailing,
@@ -475,14 +484,15 @@ class _SessionsDrawerState extends State<SessionsDrawer> {
     );
   }
 
-  Widget _buildAgentRow(HerdrPalette p, HerdrAppController c, TerminalSession s, VoidCallback onTap, {required bool groupedBySpace}) {
+  Widget _buildAgentRow(HerdrPalette p, HerdrAppController c, TerminalSession s, VoidCallback onTap) {
     final selected = c.activeAddress == s.address;
     final ws = cleanSpaceName(s.workspace);
     final detail = resolveMobileAgentDetail(s);
-    final primary = groupedBySpace ? detail : (ws.isNotEmpty ? ws : detail);
-    final secondary = groupedBySpace ? '' : (ws.isNotEmpty && detail.toLowerCase() != ws.toLowerCase() ? '· $detail' : '');
+    final primary = ws.isNotEmpty ? ws : detail;
+    final secondary = ws.isNotEmpty && detail.toLowerCase() != ws.toLowerCase() ? '· $detail' : '';
     final tm = teammateForSession(s);
     final remote = isRemoteSession(s);
+    final subsOpen = _expandedSubs.contains(s.address);
     return InkWell(
       key: Key('drawer-agent-${s.address}'),
       onTap: onTap,
@@ -517,27 +527,64 @@ class _SessionsDrawerState extends State<SessionsDrawer> {
             ),
             if (remote && (s.machine ?? '').isNotEmpty) ...[
               const SizedBox(width: 4),
-              Text(s.machine!, style: TextStyle(color: p.dim, fontSize: 9.5)),
-            ],
-            const SizedBox(width: 5),
-            _statusGlyph(p, s.status, compactBlocked: !groupedBySpace && !s.isPinned),
-            IconButton(
-              key: Key('drawer-pin-${s.address}'),
-              padding: EdgeInsets.zero,
-              constraints: const BoxConstraints(minWidth: 22, minHeight: 22),
-              tooltip: s.isPinned ? '고정 해제' : '상단에 고정',
-              onPressed: () => c.togglePinSession(s),
-              icon: Icon(s.isPinned ? Icons.push_pin_rounded : Icons.push_pin_outlined, size: 13.5, color: s.isPinned ? p.accent : p.dim),
-            ),
-            if (s.status != 'blocked')
-              IconButton(
-                padding: EdgeInsets.zero,
-                constraints: const BoxConstraints(minWidth: 22, minHeight: 22),
-                tooltip: '아카이브',
-                onPressed: () => c.toggleArchiveSession(s),
-                icon: Icon(Icons.visibility_off_outlined, size: 13, color: p.dim),
+              ConstrainedBox(
+                constraints: const BoxConstraints(maxWidth: 52),
+                child: Text(s.machine!, maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(color: p.dim, fontSize: 9.5)),
               ),
-            ConfirmCloseButton(onConfirm: () => c.closeSession(s.address, mode: 'tab'), tooltip: '탭 닫기', confirmLabel: '닫기?'),
+            ],
+            if (s.children.isNotEmpty) ...[
+              const SizedBox(width: 3),
+              InkWell(
+                key: Key('drawer-sub-fold-${s.address}'),
+                onTap: () => setState(() {
+                  if (subsOpen) {
+                    _expandedSubs.remove(s.address);
+                  } else {
+                    _expandedSubs.add(s.address);
+                  }
+                }),
+                borderRadius: BorderRadius.circular(4),
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 3, vertical: 1),
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Icon(subsOpen ? Icons.expand_more : Icons.chevron_right, size: 12, color: p.dim),
+                      if (!subsOpen) Text('${s.children.length}', style: TextStyle(color: p.dim, fontSize: 10)),
+                    ],
+                  ),
+                ),
+              ),
+            ],
+            const SizedBox(width: 3),
+            _statusGlyph(p, s.status, compactBlocked: true),
+            const SizedBox(width: 2),
+            Tooltip(
+              message: s.isPinned ? '고정 해제' : '상단에 고정',
+              child: InkWell(
+                key: Key('drawer-pin-${s.address}'),
+                borderRadius: BorderRadius.circular(4),
+                onTap: () => c.togglePinSession(s),
+                child: Padding(
+                  padding: const EdgeInsets.all(3),
+                  child: Icon(s.isPinned ? Icons.push_pin_rounded : Icons.push_pin_outlined, size: 13.5, color: s.isPinned ? p.accent : p.dim),
+                ),
+              ),
+            ),
+            if (!widget.isPermanent && s.status != 'blocked')
+              Tooltip(
+                message: '아카이브',
+                child: InkWell(
+                  borderRadius: BorderRadius.circular(4),
+                  onTap: () => c.toggleArchiveSession(s),
+                  child: Padding(
+                    padding: const EdgeInsets.all(3),
+                    child: Icon(Icons.visibility_off_outlined, size: 13, color: p.dim),
+                  ),
+                ),
+              ),
+            if (!widget.isPermanent)
+              ConfirmCloseButton(onConfirm: () => c.closeSession(s.address, mode: 'tab'), tooltip: '탭 닫기', confirmLabel: '닫기?'),
           ],
         ),
       ),

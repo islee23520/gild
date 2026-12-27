@@ -167,7 +167,8 @@ List<HerdrMachineSpaces> buildMobileSpacesModel({
 
 List<HerdrAgentGroup> buildMobileAgentsModel({
   required List<TerminalSession> sessions,
-  required bool groupedBySpace,
+  bool groupedBySpace = false,
+  bool stableOrder = false,
 }) {
   final list = sessions.where((s) => !s.isDori).toList();
   final pinned = list.where((s) => s.isPinned).toList();
@@ -175,6 +176,12 @@ List<HerdrAgentGroup> buildMobileAgentsModel({
   final groups = <HerdrAgentGroup>[];
   if (pinned.isNotEmpty) {
     groups.add(HerdrAgentGroup(id: 'pinned', label: 'Pinned', status: null, items: pinned));
+  }
+  if (stableOrder) {
+    if (rest.isNotEmpty) {
+      groups.add(HerdrAgentGroup(id: 'all', label: 'Agents', status: null, items: rest));
+    }
+    return groups;
   }
   if (groupedBySpace) {
     final bySpace = <String, List<TerminalSession>>{};

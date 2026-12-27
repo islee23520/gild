@@ -316,7 +316,7 @@ void main() {
     expect(find.text('shot_b.png'), findsWidgets);
   });
 
-  testWidgets('Pad layout (1024x768) renders Amp 2-Pane Split with Machine Rail and Thread Inbox', (tester) async {
+  testWidgets('Pad layout (1024x768) renders Desktop-parity 3-Area Sidebar (Spaces | Agents) without Machine Rail', (tester) async {
     tester.view.physicalSize = const Size(1024, 768);
     tester.view.devicePixelRatio = 1.0;
     addTearDown(tester.view.resetPhysicalSize);
@@ -328,16 +328,18 @@ void main() {
     await tester.pumpWidget(HerdrChatMobileApp(controller: ctrl));
     await tester.pumpAndSettle();
 
-    expect(find.byKey(const Key('pad-machine-rail')), findsOneWidget);
-    expect(find.byKey(const Key('pad-thread-inbox')), findsOneWidget);
+    expect(find.byKey(const Key('pad-machine-rail')), findsNothing);
+    expect(find.byKey(const Key('pad-sessions-sidebar')), findsOneWidget);
+    expect(find.byKey(const Key('pad-sidebar-scrub-bar')), findsOneWidget);
+    expect(find.byKey(const Key('drawer-tab-spaces')), findsOneWidget);
+    expect(find.byKey(const Key('drawer-tab-agents')), findsOneWidget);
     expect(find.byKey(const Key('mobile-bottom-nav')), findsNothing);
-    expect(find.byKey(const Key('inline-github-handoff-card')), findsOneWidget);
 
-    // Filter Pad Inbox by remote machine via Machine Rail
-    await tester.tap(find.byKey(const ValueKey('pad-rail-workstation-a')));
-    await tester.pumpAndSettle();
-    expect(find.byKey(const ValueKey('inbox-thread-workstation-a/t5')), findsOneWidget);
-    expect(find.byKey(const ValueKey('inbox-thread-t1')), findsNothing);
+    // Switch to Agents tab & verify no Priority/Grouped sort button clutter
+    await tester.tap(find.byKey(const Key('drawer-tab-agents')));
+    await tester.pump(const Duration(milliseconds: 250));
+    expect(find.byKey(const Key('drawer-agents-sort-toggle')), findsNothing);
+    expect(find.byKey(const Key('drawer-agent-t1')), findsOneWidget);
   });
 
   testWidgets('GitHub Device Flow survives transient SocketException (Android background abort) and authorizes on retry', (tester) async {

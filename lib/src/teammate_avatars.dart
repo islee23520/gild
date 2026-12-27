@@ -107,20 +107,42 @@ const List<TeammateProfile> kTeammateCast = [
   ),
 ];
 
+/// Exact 32-bit unsigned multiply matching JavaScript `Math.imul(a, b) >>> 0`.
+int _imul32(int a, int b) {
+  final ah = (a >> 16) & 0xffff;
+  final al = a & 0xffff;
+  final bh = (b >> 16) & 0xffff;
+  final bl = b & 0xffff;
+  return (al * bl + (((ah * bl + al * bh) & 0xffff) << 16)) & 0xffffffff;
+}
+
 /// FNV-1a 32-bit hash matching Desktop `mods/chat-layout/lib/teammate-avatars.js` 1:1.
 int fnv1a32(String input) {
   var hash = 0x811c9dc5;
   for (var i = 0; i < input.length; i++) {
     hash ^= input.codeUnitAt(i);
-    hash = (hash * 0x01000193) & 0xffffffff;
+    hash = _imul32(hash, 0x01000193);
   }
-  return hash;
+  return hash & 0xffffffff;
 }
+
+/// Murmur3 32-bit avalanche finalizer matching Desktop `fmix32` 1:1.
+int fmix32(int input) {
+  var h = input & 0xffffffff;
+  h = (h ^ (h >> 16)) & 0xffffffff;
+  h = _imul32(h, 0x85ebca6b);
+  h = (h ^ (h >> 13)) & 0xffffffff;
+  h = _imul32(h, 0xc2b2ae35);
+  h = (h ^ (h >> 16)) & 0xffffffff;
+  return h;
+}
+
+int hashTeammateSeed(String rawKey) => fmix32(fnv1a32(rawKey.trim().toLowerCase()));
 
 TeammateProfile teammateForKey(String rawKey) {
   final key = rawKey.trim().toLowerCase();
   if (key.isEmpty) return kTeammateCast.first;
-  return kTeammateCast[fnv1a32(key) % kTeammateCast.length];
+  return kTeammateCast[hashTeammateSeed(key) % kTeammateCast.length];
 }
 
 TeammateProfile teammateForSession(TerminalSession? session) {

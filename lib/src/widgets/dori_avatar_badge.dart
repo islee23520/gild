@@ -1,9 +1,10 @@
 import 'package:flutter/material.dart';
 import '../app_controller.dart';
+import '../main_agent_icon.dart';
 import 'main_agent_icon_badge.dart';
 
-/// Displays the live direct-bot avatar from `/api/dori-avatar` so mobile matches
-/// the Desktop `herdr-chat-layout` direct-bot portrait 1:1, with a clean fallback.
+/// Displays the official bundled Gild default icon for Direct Bot across all
+/// mobile and iPad surfaces so Slack profile photos or caches never override it.
 class DoriAvatarBadge extends StatelessWidget {
   const DoriAvatarBadge({
     super.key,
@@ -18,24 +19,37 @@ class DoriAvatarBadge extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final fallback = MainAgentIconBadge(presetId: kDefaultMainAgentIcon, size: size);
+    final radius = BorderRadius.circular(size >= 28 ? size * 0.24 : size * 0.26);
     final profile = controller.activeProfile;
-    final canFetch = !controller.demoMode && profile.cleanBaseUrl.isNotEmpty && controller.doriInfo != null;
-    final radius = BorderRadius.circular(size * 0.30);
-    final fallback = MainAgentIconBadge(presetId: controller.mainAgentIcon, size: size);
-
-    final Widget core = canFetch
-        ? ClipRRect(
-            borderRadius: radius,
-            child: Image.network(
-              '${profile.cleanBaseUrl}/api/dori-avatar',
-              width: size,
-              height: size,
-              fit: BoxFit.cover,
-              headers: profile.token.trim().isNotEmpty ? {'Authorization': 'Bearer ${profile.token.trim()}'} : null,
-              errorBuilder: (_, _, _) => fallback,
-            ),
-          )
-        : fallback;
+    final customVer = controller.customDoriAvatarVersion;
+    final Widget core;
+    if (controller.demoMode && controller.localDemoCustomAvatarBytes != null && customVer > 0) {
+      core = ClipRRect(
+        borderRadius: radius,
+        child: Image.memory(
+          controller.localDemoCustomAvatarBytes!,
+          width: size,
+          height: size,
+          fit: BoxFit.cover,
+          errorBuilder: (_, _, _) => fallback,
+        ),
+      );
+    } else if (!controller.demoMode && customVer > 0 && profile.cleanBaseUrl.isNotEmpty) {
+      core = ClipRRect(
+        borderRadius: radius,
+        child: Image.network(
+          '${profile.cleanBaseUrl}/api/dori-avatar?v=$customVer',
+          width: size,
+          height: size,
+          fit: BoxFit.cover,
+          headers: profile.token.trim().isNotEmpty ? {'Authorization': 'Bearer ${profile.token.trim()}'} : null,
+          errorBuilder: (_, _, _) => fallback,
+        ),
+      );
+    } else {
+      core = fallback;
+    }
 
     if (!showStatusDot) return core;
     return SizedBox(

@@ -124,7 +124,7 @@ void main() {
     expect(find.byKey(const Key('session-goal-bar')), findsNothing);
     expect(find.byKey(const Key('unified-bottom-statusbar')), findsNothing);
 
-    // Pad (1024x768) preserves full 7-Region layout
+    // Pad (1024x768) uses clean Desktop 1:1 3-area layout (single top bar, no stacked feed/goal bars)
     tester.view.physicalSize = const Size(1024, 768);
     await tester.pumpWidget(HerdrChatMobileApp(controller: ctrl));
     await tester.pumpAndSettle();
@@ -132,13 +132,10 @@ void main() {
     expect(find.byKey(const Key('top-location-chip')), findsOneWidget);
     expect(find.descendant(of: find.byKey(const Key('top-loc-machine')), matching: find.text('local'), matchRoot: true), findsOneWidget);
     expect(tester.widget<Text>(find.byKey(const Key('top-loc-space'))).data, '#herdr-chat-mobile');
-    expect(find.byKey(const Key('session-feed-bar')), findsOneWidget);
-    expect(tester.widget<Text>(find.byKey(const Key('feed-bar-short-id'))).data, 't1');
-
-    final goalBar = find.byKey(const Key('session-goal-bar'));
-    expect(goalBar, findsOneWidget);
-    expect(find.descendant(of: goalBar, matching: find.text('Verify Android APK & iOS native build')), findsOneWidget);
-    expect(find.descendant(of: goalBar, matching: find.text('GOAL G001 3/5')), findsOneWidget);
+    expect(find.byKey(const Key('pad-sessions-sidebar')), findsOneWidget);
+    expect(find.byKey(const Key('topbar-chat-term-toggle')), findsOneWidget);
+    expect(find.byKey(const Key('session-feed-bar')), findsNothing);
+    expect(find.byKey(const Key('session-goal-bar')), findsNothing);
 
     final statusBar = find.byKey(const Key('unified-bottom-statusbar'));
     expect(statusBar, findsOneWidget);
@@ -153,7 +150,6 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.descendant(of: find.byKey(const Key('top-loc-machine')), matching: find.text('workstation-a'), matchRoot: true), findsOneWidget);
     expect(tester.widget<Text>(find.byKey(const Key('top-loc-space'))).data, '#core-service');
-    expect(tester.widget<Text>(find.byKey(const Key('feed-bar-short-id'))).data, 't5');
 
     await ctrl.selectSession('dori://local');
     await tester.pumpAndSettle();

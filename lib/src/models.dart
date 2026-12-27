@@ -213,13 +213,22 @@ class ChatTurn {
     this.sender = '',
     this.threadKey = '',
     this.external = false,
+    this.attributionKind = '',
+    this.invocationId = '',
+    this.replyToId = '',
+    this.senderId = '',
+    this.recipientId = '',
+    this.recipientLabel = '',
+    this.promptPreview = '',
+    this.provisional = false,
   });
 
   final String role, text, at, model, workSummary, source, channel, channelName, thread, threadTime, threadRootText, sender, threadKey;
+  final String attributionKind, invocationId, replyToId, senderId, recipientId, recipientLabel, promptPreview;
   final List<WorkItem> work;
   final List<Map<String, dynamic>> media;
   final List<Map<String, dynamic>> artifacts;
-  final bool external;
+  final bool external, provisional;
 
   factory ChatTurn.fromJson(Map<String, dynamic> j) => ChatTurn(
         role: '${j['role'] ?? 'agent'}',
@@ -239,6 +248,14 @@ class ChatTurn {
         sender: '${j['sender'] ?? ''}',
         threadKey: '${j['threadKey'] ?? ''}',
         external: j['external'] == true,
+        attributionKind: '${j['attributionKind'] ?? j['kind'] ?? ''}',
+        invocationId: '${j['invocationId'] ?? ''}',
+        replyToId: '${j['replyToId'] ?? ''}',
+        senderId: '${j['senderId'] ?? ''}',
+        recipientId: '${j['recipientId'] ?? ''}',
+        recipientLabel: '${j['recipientLabel'] ?? ''}',
+        promptPreview: '${j['promptPreview'] ?? ''}',
+        provisional: j['provisional'] == true,
       );
 }
 

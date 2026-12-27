@@ -1,6 +1,7 @@
 package dev.herdr.chatmobile.herdr_chat_mobile
 
 import android.Manifest
+import android.app.Activity
 import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
@@ -11,6 +12,8 @@ import android.content.Intent
 import android.content.pm.ActivityInfo
 import android.content.pm.PackageManager
 import android.content.res.Configuration
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
@@ -18,6 +21,7 @@ import android.util.Log
 import io.flutter.embedding.android.FlutterActivity
 import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.MethodChannel
+import java.io.ByteArrayOutputStream
 
 class MainActivity : FlutterActivity() {
     companion object {
@@ -27,6 +31,7 @@ class MainActivity : FlutterActivity() {
         private const val NOTIF_CHANNEL = "herdr_chat_mobile/notifications"
         private const val ALERT_CHANNEL_ID = "gonow_agent_alerts"
         private const val REQ_NOTIF_PERM = 4178
+        private const val REQ_PICK_AVATAR = 4179
         private const val PREFS_NAME = "herdr_app_icon_prefs"
         private const val KEY_PENDING_PRESET = "pending_preset"
         private const val DEFAULT_PRESET = "default"
@@ -41,6 +46,7 @@ class MainActivity : FlutterActivity() {
 
     private var pendingPreset: String? = null
     private var deferIconSwitchForExternalUrl: Boolean = false
+    private var pendingAvatarResult: MethodChannel.Result? = null
     private var voiceCallHandler: VoiceCallHandler? = null
     private var secureStoreHandler: SecureStoreHandler? = null
 
@@ -217,6 +223,37 @@ class MainActivity : FlutterActivity() {
         return true
     }
 
+    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+        if (requestCode == REQ_PICK_AVATAR) {
+            val cb = pendingAvatarResult
+            pendingAvatarResult = null
+            if (resultCode != Activity.RESULT_OK || data?.data == null) {
+                cb?.success(null)
+                return
+            }
+            try {
+                val raw = contentResolver.openInputStream(data.data!!)?.use { it.readBytes() }
+                val bmp = if (raw != null) BitmapFactory.decodeByteArray(raw, 0, raw.size) else null
+                if (bmp == null) {
+                    cb?.success(null)
+                    return
+                }
+                val maxDim = 512
+                val scaled = if (bmp.width > maxDim || bmp.height > maxDim) {
+                    val ratio = maxDim.toFloat() / maxOf(bmp.width, bmp.height).toFloat()
+                    Bitmap.createScaledBitmap(bmp, (bmp.width * ratio).toInt().coerceAtLeast(1), (bmp.height * ratio).toInt().coerceAtLeast(1), true)
+                } else bmp
+                val baos = ByteArrayOutputStream()
+                scaled.compress(Bitmap.CompressFormat.PNG, 92, baos)
+                cb?.success(mapOf("bytes" to baos.toByteArray(), "mime" to "image/png"))
+            } catch (_: Exception) {
+                cb?.success(null)
+            }
+            return
+        }
+        super.onActivityResult(requestCode, resultCode, data)
+    }
+
     override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, grantResults: IntArray) {
         if (voiceCallHandler?.onRequestPermissionsResult(requestCode, grantResults) == true) return
         super.onRequestPermissionsResult(requestCode, permissions, grantResults)
@@ -267,6 +304,17 @@ class MainActivity : FlutterActivity() {
                     "isSupported" -> result.success(true)
                     "getCurrentIcon" -> result.success(pendingPreset ?: detectActivePreset())
                     "setIcon" -> result.success(queuePresetSwitch(call.argument<String>("preset")))
+                    "pickAvatarImage" -> {
+                        pendingAvatarResult?.success(null)
+                        pendingAvatarResult = result
+                        val intent = Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
+                            addCategory(Intent.CATEGORY_OPENABLE)
+                            type = "image/*"
+                        }
+                        deferIconSwitchForExternalUrl = true
+                        @Suppress("DEPRECATION")
+                        startActivityForResult(intent, REQ_PICK_AVATAR)
+                    }
                     else -> result.notImplemented()
                 }
             }
