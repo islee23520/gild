@@ -69,22 +69,30 @@ export const clearSessionDraft = (view, addr, { setShared } = {}) => {
   publishDraftMap(view.draftsByAddr, setShared);
 };
 
-export const syncExternalDraftClear = (view, addr, sharedObj) => {
+const applyTaValue = (view, expectedDraft, defer) => {
+  if (!view?.ta?.set_value) return;
+  const val = String(expectedDraft || '');
+  const run = () => {
+    if (String(view.draft || '') !== val) return;
+    if (typeof view.ta.value === 'function' && view.ta.value() === val) return;
+    view.syncingDraft = true;
+    try { view.ta.set_value(val); } finally { view.syncingDraft = false; }
+  };
+  if (typeof defer === 'function') defer(run);
+  else run();
+};
+
+export const syncExternalDraftClear = (view, addr, sharedObj, { defer = null } = {}) => {
   if (!view || !addr || !view.draft) return false;
   if (!sharedObj || typeof sharedObj !== 'object' || Array.isArray(sharedObj)) return false;
   if (sharedObj[addr]) return false;
   view.draft = '';
   if (view.draftsByAddr instanceof Map) view.draftsByAddr.delete(addr);
-  view.syncingDraft = true;
-  try {
-    view.ta?.set_value?.('');
-  } finally {
-    view.syncingDraft = false;
-  }
+  applyTaValue(view, '', defer);
   return true;
 };
 
-export const switchViewDraftState = (view, prevAddr, nextAddr, { setShared, shared } = {}) => {
+export const switchViewDraftState = (view, prevAddr, nextAddr, { setShared, shared, defer = null } = {}) => {
   if (!view) return;
   if (!(view.draftsByAddr instanceof Map)) view.draftsByAddr = new Map();
   if (!(view.attachmentsByAddr instanceof Map)) view.attachmentsByAddr = new Map();
@@ -111,12 +119,7 @@ export const switchViewDraftState = (view, prevAddr, nextAddr, { setShared, shar
     view.fileTop = 0;
     view.draft = nextDraft;
     view.attachments = nextAtts;
-    view.syncingDraft = true;
-    try {
-      view.ta?.set_value?.(nextDraft);
-    } finally {
-      view.syncingDraft = false;
-    }
+    applyTaValue(view, nextDraft, defer);
     publishDraftMap(view.draftsByAddr, setShared);
   }
 };

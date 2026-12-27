@@ -33,16 +33,19 @@ const SEARCH_PLACEHOLDERS = {
   hc: 'HC 세션 검색… (레인 · 주소 · 모델 · 상태)', rooms: '룸 · 에이전트 검색…',
 };
 
-const getTabSearchInput = (view, tab) => {
+const getTabSearchInput = (view, tab, deferCx = null) => {
   const inp = view._searchInputs?.get?.(tab) || view.artifactSearchInput || null;
   if (!inp) return null;
   if (view._lastSearchTab !== tab) {
     view._lastSearchTab = tab;
     const curVal = String(view.artifactQuery || '');
-    if (inp.value?.() !== curVal) {
+    const syncVal = () => {
+      if (view._lastSearchTab !== tab || inp.value?.() === curVal) return;
       view._syncingSearchInput = true;
       try { inp.set_value?.(curVal); } finally { view._syncingSearchInput = false; }
-    }
+    };
+    if (deferCx?.timer?.after) deferCx.timer.after(0, syncVal);
+    else syncVal();
   }
   view.artifactSearchInput = inp;
   return inp;
@@ -145,7 +148,7 @@ export const renderRightSidebar = (ctx) => {
   const hasArtFilter = activeTab === 'artifacts';
   const defaultSearchOpen = activeTab === 'artifacts';
   const searchOpen = Boolean(searching || (view.sideSearchOpen != null ? view.sideSearchOpen : defaultSearchOpen));
-  const activeSearchInput = searchOpen ? getTabSearchInput(view, activeTab) : null;
+  const activeSearchInput = searchOpen ? getTabSearchInput(view, activeTab, cx) : null;
 
   const workBadge = subTotal + dagActiveCount + (todoTotal > todoDone ? (todoTotal - todoDone) : 0);
   const tabsStrip = h_flex().id('rs-tabs-scroll').flex_1().min_w(0).overflow_x_scroll().gap(3).items_center()

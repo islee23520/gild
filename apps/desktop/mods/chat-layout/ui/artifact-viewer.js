@@ -86,7 +86,11 @@ export const renderArtifactViewer = (ctx, isSidebar = false) => {
     view.artReviewOpen = true;
   }
   view._artReviewCtx = canApprove ? { session: reviewSession, name, path } : null;
-  const reviewInput = canApprove && view.artReviewOpen ? ensureReviewInput(view) : null;
+  if (canApprove && view.artReviewOpen && !view.artifactReviewInput && view._renderCx?.timer?.after && !view._artReviewInitQueued) {
+    view._artReviewInitQueued = true;
+    view._renderCx.timer.after(0, (ncx) => { view._artReviewInitQueued = false; ensureReviewInput(view); ncx?.notify?.(); });
+  }
+  const reviewInput = canApprove && view.artReviewOpen ? (view.artifactReviewInput || null) : null;
   const onReview = (mode) => (_ev, nextCx) => {
     if (mode === 'review-toggle') {
       view.artReviewOpen = !view.artReviewOpen;

@@ -89,7 +89,11 @@ export const renderFeedArtifactDepth = (ctx) => {
   const canApprove = !imgMode && Boolean(reviewSession);
   if (art.openReview && view._artReviewOpenedFor !== `${path}|${art.seq || 0}`) { view._artReviewOpenedFor = `${path}|${art.seq || 0}`; view.artReviewOpen = true; }
   view._artReviewCtx = canApprove ? { session: reviewSession, name, path } : null;
-  const reviewInput = canApprove && view.artReviewOpen ? ensureDepthReviewInput(view) : null;
+  if (canApprove && view.artReviewOpen && !view.artifactReviewInput && cx?.timer?.after && !view._depthReviewInitQueued) {
+    view._depthReviewInitQueued = true;
+    cx.timer.after(0, (ncx) => { view._depthReviewInitQueued = false; ensureDepthReviewInput(view); ncx?.notify?.(); });
+  }
+  const reviewInput = canApprove && view.artReviewOpen ? (view.artifactReviewInput || null) : null;
   const onReview = (mode) => (_ev, nextCx) => {
     if (mode === 'review-toggle') {
       view.artReviewOpen = !view.artReviewOpen;

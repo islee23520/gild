@@ -50,11 +50,16 @@ const applyPendingComposerInsert = (view, cx, activeTarget, req) => {
   view.lastComposerInsertSeq = req.seq;
   const cur = String(view.draft || '');
   const next = cur.trim() ? `${cur.trimEnd()} ${req.text} ` : `${req.text} `;
-  view.syncingDraft = true;
-  try { view.ta?.set_value?.(next); } finally { view.syncingDraft = false; }
   updateActiveDraft(view, activeTarget?.address, next, { setShared });
-  if (cx?.timer?.after) cx.timer.after(0, (cx2) => view.focusComposer?.(cx2, true));
-  else view.focusComposer?.(cx, true);
+  const apply = (cx2) => {
+    if (String(view.draft || '') === next && view.ta?.set_value) {
+      view.syncingDraft = true;
+      try { view.ta.set_value(next); } finally { view.syncingDraft = false; }
+    }
+    view.focusComposer?.(cx2, true);
+  };
+  if (cx?.timer?.after) cx.timer.after(0, apply);
+  else apply(cx);
 };
 
 export const openConfigPanel = (cx = null) => {
@@ -145,14 +150,15 @@ export const syncFeedOnRender = (view, cx, activeTarget) => {
     pulse: shared(REFRESH_PULSE_KEY),
     lastPulseSeq: view.lastPulseSeq,
   });
+  const defer = cx?.timer?.after ? (fn) => cx.timer.after(0, () => fn()) : null;
   if (!d.switched && !d.pulsed) {
-    syncExternalDraftClear(view, activeTarget.address, shared(DRAFTS_KEY));
+    syncExternalDraftClear(view, activeTarget.address, shared(DRAFTS_KEY), { defer });
     return;
   }
   if (d.switched) {
     const openDepth = shared(FEED_ARTIFACT_KEY);
     if (openDepth?.ownerAddr && openDepth.ownerAddr !== activeTarget.address) setShared(FEED_ARTIFACT_KEY, null);
-    switchViewDraftState(view, prevAddr, activeTarget.address, { setShared, shared });
+    switchViewDraftState(view, prevAddr, activeTarget.address, { setShared, shared, defer });
     view.roomFilterPersonaAddr = '';
     view.roomDefaultTargetAddr = '';
     view.roomReplyTarget = null;

@@ -78,7 +78,14 @@ export const renderAnswerCard = (ctx) => {
   const stepKey = `${target.address}:${draft?.sig || ''}:${step}`;
   if (view.answerInput && view.answerInputStepKey !== stepKey) {
     view.answerInputStepKey = stepKey;
-    if (!view.answerInputFocused) view.answerInput.set_value(customText || '');
+    const nextVal = customText || '';
+    const applyAns = () => {
+      if (!view.answerInputFocused && view.answerInputStepKey === stepKey && view.answerInput?.value?.() !== nextVal) {
+        view.answerInput?.set_value?.(nextVal);
+      }
+    };
+    if (view._renderCx?.timer?.after) view._renderCx.timer.after(0, applyAns);
+    else applyAns();
   }
 
   const stripeColor = liveMode ? t.accent : ((isArtApproval || isChoice) ? sem.working : sem.blocked);
