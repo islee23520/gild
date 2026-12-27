@@ -1,13 +1,13 @@
 //! Extended drop-in `routes.mjs` handlers for git, files, prefs, sessions, avatar, and images.
 
 use std::fs;
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 
-use gonow_crypto::MAX_MEDIA_TOTAL_BYTES;
 use gonow_probes::{git_diff, git_short_log, git_status};
 use serde_json::{json, Value};
 
 use crate::events::now_epoch_ms;
+use crate::file_guard::{read_guarded_artifact, read_guarded_image};
 use crate::rpc_data::RpcResponse;
 use crate::rpc_terminal::{
     handle_device_control, handle_device_control_ack, handle_device_presence_get,
@@ -39,7 +39,7 @@ pub(crate) async fn handle_extra_rpc(
         ("GET", "/api/slash") => Some(RpcResponse::json(200, &json!({ "commands": [] }))),
         ("GET", "/api/config") => Some(RpcResponse::json(200, &json!({ "ok": true, "config": {} }))),
         ("POST", "/api/config") => Some(RpcResponse::json(200, &json!({ "ok": true }))),
-        ("GET", "/api/artifact") => Some(handle_artifact_read(query)),
+        ("GET", "/api/artifact") => Some(handle_artifact_read(state, query)),
         ("POST", "/api/artifact/review") => Some(RpcResponse::json(200, &json!({ "ok": true }))),
         ("POST", "/api/sidebar/archive") => Some(handle_prefs_toggle(state, body, "archived")),
         ("POST", "/api/session/pin") => Some(handle_prefs_toggle(state, body, "pins")),
@@ -53,7 +53,7 @@ pub(crate) async fn handle_extra_rpc(
         ("POST", "/api/dori-avatar") | ("DELETE", "/api/dori-avatar") => {
             Some(RpcResponse::json(501, &json!({ "ok": false, "error": "avatar mutation not enabled" })))
         }
-        ("GET", "/api/image") => Some(handle_image_get(query)),
+        ("GET", "/api/image") => Some(handle_image_get(state, query)),
         ("GET", "/api/prefs") => Some(RpcResponse::json(200, &state.load_prefs())),
         ("POST", "/api/prefs") => Some(handle_prefs_post(state, body)),
         ("POST", "/api/device/presence") => Some(handle_device_presence_post(state, body)),
@@ -114,47 +114,18 @@ fn handle_files(query: &str) -> RpcResponse {
     RpcResponse::json(200, &json!({ "files": files }))
 }
 
-fn handle_artifact_read(query: &str) -> RpcResponse {
+fn handle_artifact_read(state: &DaemonState, query: &str) -> RpcResponse {
     let Some(raw) = query_param(query, "path").filter(|s| !s.is_empty()) else {
         return RpcResponse::json(400, &json!({ "ok": false, "error": "path required" }));
     };
-    match fs::read_to_string(Path::new(&raw)) {
-        Ok(content) => RpcResponse::json(200, &json!({ "ok": true, "path": raw, "content": content })),
-        Err(err) => RpcResponse::json(404, &json!({ "ok": false, "error": err.to_string() })),
-    }
+    read_guarded_artifact(state, &raw)
 }
 
-fn handle_image_get(query: &str) -> RpcResponse {
+fn handle_image_get(state: &DaemonState, query: &str) -> RpcResponse {
     let Some(raw) = query_param(query, "path").filter(|s| !s.is_empty()) else {
         return RpcResponse::json(400, &json!({ "ok": false, "error": "path required" }));
     };
-    let path = Path::new(&raw);
-    let Ok(meta) = fs::metadata(path) else {
-        return RpcResponse::json(404, &json!({ "ok": false, "error": "image not found" }));
-    };
-    if meta.len() > u64::try_from(MAX_MEDIA_TOTAL_BYTES).unwrap_or(u64::MAX) {
-        return RpcResponse::json(413, &json!({ "ok": false, "code": "media_limit_exceeded" }));
-    }
-    match fs::read(path) {
-        Ok(bytes) => RpcResponse::bytes(200, detect_image_mime(path), bytes),
-        Err(err) => RpcResponse::json(404, &json!({ "ok": false, "error": err.to_string() })),
-    }
-}
-
-fn detect_image_mime(path: &Path) -> &'static str {
-    match path
-        .extension()
-        .and_then(|s| s.to_str())
-        .unwrap_or("")
-        .to_ascii_lowercase()
-        .as_str()
-    {
-        "png" => "image/png",
-        "jpg" | "jpeg" => "image/jpeg",
-        "webp" => "image/webp",
-        "gif" => "image/gif",
-        _ => "application/octet-stream",
-    }
+    read_guarded_image(state, &raw)
 }
 
 fn handle_dori_summon(state: &DaemonState) -> RpcResponse {

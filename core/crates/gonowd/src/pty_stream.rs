@@ -23,6 +23,7 @@ pub struct PtyQuery {
     pub sid: Option<String>,
     pub e2ee: Option<String>,
     pub format: Option<String>,
+    pub stream_id: Option<String>,
 }
 
 struct PtySessionParams {
@@ -32,6 +33,7 @@ struct PtySessionParams {
     observe: bool,
     e2ee_sid: Option<String>,
     use_binary: bool,
+    expected_stream_id: Option<String>,
 }
 
 pub async fn pty_ws(
@@ -54,6 +56,7 @@ pub async fn pty_ws(
         observe: query.observe.as_deref() != Some("0") && query.observe.as_deref() != Some("false"),
         e2ee_sid,
         use_binary: query.format.as_deref() == Some("binary"),
+        expected_stream_id: query.stream_id.filter(|s| !s.trim().is_empty()),
     };
     ws.on_upgrade(move |socket| run_pty_ws(state, socket, params))
 }
@@ -91,6 +94,7 @@ async fn run_pty_ws(state: DaemonState, mut socket: WebSocket, params: PtySessio
         return;
     }
 
+    let mut bound_stream_id = params.expected_stream_id.clone();
     loop {
         tokio::select! {
             frame = attach.next_frame() => match frame {
@@ -115,7 +119,7 @@ async fn run_pty_ws(state: DaemonState, mut socket: WebSocket, params: PtySessio
             },
             incoming = socket.recv() => match incoming {
                 Some(Ok(msg)) => {
-                    if !handle_pty_inbound(&state, &mut attach, params.e2ee_sid.as_deref(), msg).await {
+                    if !handle_pty_inbound(&state, &mut attach, params.e2ee_sid.as_deref(), &mut bound_stream_id, msg).await {
                         break;
                     }
                 }
@@ -132,28 +136,30 @@ async fn handle_pty_inbound(
     state: &DaemonState,
     attach: &mut gonow_hc::AttachSession,
     e2ee_sid: Option<&str>,
+    bound_stream_id: &mut Option<String>,
     msg: Message,
 ) -> bool {
-    let payload = match (e2ee_sid, msg) {
+    let (kind, payload) = match (e2ee_sid, msg) {
         (_, Message::Close(_)) => return false,
         (_, Message::Ping(_) | Message::Pong(_)) => return true,
         (Some(sid), Message::Binary(bin)) => {
             let Ok(env) = SessionCipher::decode_compact_pty_frame(&bin) else { return false; };
-            if env.sid != sid { return false; }
-            let Ok((_, _, pt)) = state.e2ee.open_c2h(&env) else { return false; };
-            pt
+            let Some(pt) = open_and_verify_pty_env(state, sid, bound_stream_id, &env) else { return false; };
+            (env.kind, pt)
         }
         (Some(sid), Message::Text(txt)) => {
             let Ok(env) = serde_json::from_str::<Envelope>(txt.as_str()) else { return false; };
-            if env.sid != sid { return false; }
-            let Ok((_, _, pt)) = state.e2ee.open_c2h(&env) else { return false; };
-            pt
+            let Some(pt) = open_and_verify_pty_env(state, sid, bound_stream_id, &env) else { return false; };
+            (env.kind, pt)
         }
-        (None, Message::Text(txt)) => txt.as_bytes().to_vec(),
+        (None, Message::Text(txt)) => (FrameKind::PtyCtrl, txt.as_bytes().to_vec()),
         (None, Message::Binary(bin)) => return attach.send_data(&bin).await.is_ok(),
     };
-    let Ok(ctrl) = serde_json::from_slice::<Value>(&payload) else {
+    if kind == FrameKind::PtyData {
         return attach.send_data(&payload).await.is_ok();
+    }
+    let Ok(ctrl) = serde_json::from_slice::<Value>(&payload) else {
+        return e2ee_sid.is_none() && attach.send_data(&payload).await.is_ok();
     };
     match ctrl.get("type").and_then(Value::as_str) {
         Some("input") => {
@@ -186,6 +192,27 @@ async fn send_pty_ctrl(
 ) -> Result<(), ()> {
     let raw = serde_json::to_vec(payload).unwrap_or_else(|_| b"{}".to_vec());
     send_pty_frame(state, socket, params, FrameKind::PtyCtrl, &raw).await
+}
+
+fn open_and_verify_pty_env(
+    state: &DaemonState,
+    e2ee_sid: &str,
+    bound_stream_id: &mut Option<String>,
+    env: &Envelope,
+) -> Option<Vec<u8>> {
+    if env.sid != e2ee_sid || !matches!(env.kind, FrameKind::PtyData | FrameKind::PtyCtrl) {
+        return None;
+    }
+    if env.stream_id.is_empty() {
+        return None;
+    }
+    let (_, _, pt) = state.e2ee.open_c2h(env).ok()?;
+    match bound_stream_id {
+        Some(expected) if expected != &env.stream_id => return None,
+        Some(_) => {}
+        None => *bound_stream_id = Some(env.stream_id.clone()),
+    }
+    Some(pt)
 }
 
 async fn send_pty_frame(

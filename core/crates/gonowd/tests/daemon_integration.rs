@@ -478,15 +478,20 @@ async fn mock_relay_session(
     assert_eq!(hello_msg["hostCoreId"], core_id);
     assert_eq!(hello_msg["e2eeVersion"], SUITE_V2);
     assert_eq!(hello_msg["hcVerified"], true);
+    socket.send(AxumWsMsg::Text(json!({ "type": "welcome", "trusted": true }).to_string().into())).await.expect("trusted welcome");
 
     socket.send(AxumWsMsg::Text(json!({ "type": "rpc_req", "id": "plain-1", "method": "GET", "path": "/api/state" }).to_string().into())).await.expect("plain rpc");
     let plain_res: Value = serde_json::from_str(&socket.recv().await.expect("plain res").expect("ok").into_text().expect("txt")).expect("json");
+    assert_eq!(plain_res["type"], "rpc_res", "expected rpc_res, not duplicate hello loop: {plain_res}");
     assert_eq!(plain_res["status"], 403);
 
     let (cid, ceph, cnonce, e2ee_hello) = client_handshake(&core_id, "relay-dev");
-    socket.send(AxumWsMsg::Text(serde_json::to_string(&e2ee_hello).expect("ser").into())).await.expect("send e2ee_hello");
-    let ack: E2eeHelloAck = serde_json::from_str(&socket.recv().await.expect("ack").expect("ok").into_text().expect("txt")).expect("json");
-    let (sid, mut cipher) = finish_client_cipher(&core_id, "relay-dev", &cid, &ceph, cnonce, &ack);
+    socket.send(AxumWsMsg::Text(json!({ "type": "e2ee_handshake", "id": "hs-1", "message": e2ee_hello }).to_string().into())).await.expect("send e2ee_handshake");
+    let hs_res: Value = serde_json::from_str(&socket.recv().await.expect("hs res").expect("ok").into_text().expect("txt")).expect("json");
+    assert_eq!(hs_res["type"], "e2ee_handshake_res");
+    assert_eq!(hs_res["id"], "hs-1");
+    let ack: E2eeHelloAck = serde_json::from_value(hs_res["message"].clone()).expect("ack");
+    let (_sid, mut cipher) = finish_client_cipher(&core_id, "relay-dev", &cid, &ceph, cnonce, &ack);
     let reg = SessionRegistry::new();
 
     let req_env = cipher.seal_envelope(Direction::C2h, 1, FrameKind::RpcReq, "r1", br#"{"method":"GET","path":"/api/state"}"#).expect("seal");
@@ -497,18 +502,20 @@ async fn mock_relay_session(
     let inner: Value = serde_json::from_slice(&pt).expect("inner");
     assert_eq!(inner["status"], 200);
 
-    socket.send(AxumWsMsg::Text(json!({ "type": "sse_subscribe", "subId": "s1", "e2eeSid": sid }).to_string().into())).await.expect("sse sub");
-    socket.send(AxumWsMsg::Text(json!({ "type": "pty_open", "sid": "p1", "e2eeSid": sid, "address": "t1", "observe": false }).to_string().into())).await.expect("pty open");
+    socket.send(AxumWsMsg::Text(json!({ "type": "sse_open", "sid": "s1", "deviceId": "relay-dev", "e2ee": true }).to_string().into())).await.expect("sse open");
+    socket.send(AxumWsMsg::Text(json!({ "type": "pty_open", "sid": "p1", "deviceId": "relay-dev", "address": "t1", "observe": false }).to_string().into())).await.expect("pty open");
     let in_env = cipher.seal_envelope(Direction::C2h, 2, FrameKind::PtyCtrl, "p1", br#"{"type":"input","data":"ping"}"#).expect("seal in");
-    socket.send(AxumWsMsg::Text(json!({ "type": "pty_frame", "sid": "p1", "e2ee": in_env }).to_string().into())).await.expect("pty in");
+    socket.send(AxumWsMsg::Text(json!({ "type": "pty_e2ee_frame", "sid": "p1", "e2ee": in_env }).to_string().into())).await.expect("pty in");
     let mut saw_pty = false;
     let mut saw_sse = false;
     let mut notified_sse = false;
     while !(saw_pty && saw_sse) {
         let out_msg: Value = serde_json::from_str(&socket.recv().await.expect("out").expect("ok").into_text().expect("txt")).expect("json");
+        assert_ne!(out_msg["type"], "hello", "must not resend hello");
         let out_env: Envelope = serde_json::from_value(out_msg["e2ee"].clone()).expect("env");
         let out_pt = cipher.open_envelope(Direction::H2c, &out_env, &reg).expect("open out");
-        if out_msg["type"] == "pty_frame" {
+        if out_msg["type"] == "pty_e2ee_frame" {
+            assert_eq!(out_msg["sid"], "p1");
             assert_eq!(out_pt, b"ECHO:ping");
             saw_pty = true;
             if !notified_sse {
@@ -518,6 +525,7 @@ async fn mock_relay_session(
                 }
             }
         } else if out_msg["type"] == "sse_event" {
+            assert_eq!(out_msg["sid"], "s1");
             let ev: Value = serde_json::from_slice(&out_pt).expect("ev json");
             assert_eq!(ev["type"], "theme.changed");
             saw_sse = true;
@@ -553,4 +561,91 @@ async fn manual_verified_update_enforces_sha256_match() {
 
     let no_hash = run_cli(&["update".to_owned()]).await;
     assert!(no_hash.is_err());
+}
+
+#[tokio::test]
+async fn security_guards_revoke_auth_file_guard_and_bounded_e2ee_maps() {
+    let home = tempdir().expect("home");
+    let cfg_dir = tempdir().expect("cfg");
+    let mut cfg = DaemonConfig::with_defaults(
+        home.path().to_path_buf(),
+        cfg_dir.path().to_path_buf(),
+        "127.0.0.1:0".parse().expect("addr"),
+    );
+    cfg.require_e2ee = true;
+    cfg.auto_approve_pairing = true;
+    cfg.relay_token = Some("host-secret-tok".to_owned());
+    let state = DaemonState::new_with_path_env(cfg, Some(OsStr::new(""))).expect("state");
+    let core_id = state.core_id.clone();
+
+    assert_eq!(
+        gonowd::evaluate_e2ee_gate(true, "/api/auth/devices/revoke", None),
+        gonowd::E2eePolicyDecision::RejectE2eeRequired { status: 403, code: "e2ee_required" }
+    );
+
+    let router = build_router(state.clone());
+    let unauth_req = axum::http::Request::builder()
+        .method("POST")
+        .uri("/api/auth/devices/revoke")
+        .header("content-type", "application/json")
+        .body(axum::body::Body::from(r#"{"deviceId":"dev-x"}"#))
+        .expect("req");
+    let unauth_res = tower::ServiceExt::oneshot(router.clone(), unauth_req).await.expect("oneshot");
+    assert_eq!(unauth_res.status(), axum::http::StatusCode::FORBIDDEN);
+
+    let auth_req = axum::http::Request::builder()
+        .method("POST")
+        .uri("/api/auth/devices/revoke")
+        .header("content-type", "application/json")
+        .header("authorization", "Bearer host-secret-tok")
+        .body(axum::body::Body::from(r#"{"deviceId":"dev-x"}"#))
+        .expect("req");
+    let auth_res = tower::ServiceExt::oneshot(router, auth_req).await.expect("oneshot");
+    assert_eq!(auth_res.status(), axum::http::StatusCode::OK);
+
+    let (addr, shutdown) = spawn_http_server(state.clone()).await;
+    let (cid, ceph, cnonce, hello) = client_handshake(&core_id, "guard-dev");
+    let (st, ack_body) = http_req(addr, "POST", "/api/e2ee/handshake", &[], Some(&serde_json::to_string(&hello).expect("ser"))).await;
+    assert_eq!(st, 200);
+    let ack: E2eeHelloAck = serde_json::from_str(&ack_body).expect("ack");
+    let (_sid, mut cipher) = finish_client_cipher(&core_id, "guard-dev", &cid, &ceph, cnonce, &ack);
+    let reg = SessionRegistry::new();
+
+    let secret_path = cfg_dir.path().join("e2ee-v2-identity.json");
+    let art_inner = json!({ "method": "GET", "path": format!("/api/artifact?path={}", secret_path.display()) }).to_string();
+    let req1 = cipher.seal_envelope(Direction::C2h, 1, FrameKind::RpcReq, "g1", art_inner.as_bytes()).expect("seal");
+    let (_, res1_raw) = http_req(addr, "POST", "/api/e2ee/rpc", &[], Some(&json!({ "e2ee": req1 }).to_string())).await;
+    let res1_env: Envelope = serde_json::from_value(serde_json::from_str::<Value>(&res1_raw).expect("j")["e2ee"].clone()).expect("env");
+    let res1_inner: Value = serde_json::from_slice(&cipher.open_envelope(Direction::H2c, &res1_env, &reg).expect("open")).expect("inner");
+    assert_eq!(res1_inner["status"], 403);
+
+    let txt_path = home.path().join("notes.txt");
+    std::fs::write(&txt_path, b"not-an-image").expect("write txt");
+    let img_inner = json!({ "method": "GET", "path": format!("/api/image?path={}", txt_path.display()) }).to_string();
+    let req2 = cipher.seal_envelope(Direction::C2h, 2, FrameKind::RpcReq, "g2", img_inner.as_bytes()).expect("seal");
+    let (_, res2_raw) = http_req(addr, "POST", "/api/e2ee/rpc", &[], Some(&json!({ "e2ee": req2 }).to_string())).await;
+    let res2_env: Envelope = serde_json::from_value(serde_json::from_str::<Value>(&res2_raw).expect("j")["e2ee"].clone()).expect("env");
+    let res2_inner: Value = serde_json::from_slice(&cipher.open_envelope(Direction::H2c, &res2_env, &reg).expect("open")).expect("inner");
+    assert_eq!(res2_inner["status"], 403);
+
+    let bad_kind = cipher.seal_envelope(Direction::C2h, 3, FrameKind::PtyCtrl, "g3", br#"{"type":"input","data":"x"}"#).expect("seal");
+    let (st, _) = http_req(addr, "POST", "/api/e2ee/rpc", &[], Some(&json!({ "e2ee": bad_kind }).to_string())).await;
+    assert_eq!(st, 403);
+
+    let mut upload_cipher = cipher;
+    for i in 0..40u32 {
+        let chunks = upload_cipher
+            .seal_media_chunks(Direction::C2h, 10 + u64::from(i) * 2, &format!("up-{i}"), &vec![1u8; 70_000])
+            .expect("seal upload");
+        let _ = state.e2ee.push_media_chunk_c2h(&chunks[0]).expect("push chunk0");
+    }
+    assert!(state.e2ee.media_upload_count() <= 32, "media_uploads exceeded 32: {}", state.e2ee.media_upload_count());
+
+    for i in 0..140u32 {
+        let (_, _, _, h) = client_handshake(&core_id, &format!("cap-dev-{i}"));
+        let _ = state.e2ee.handle_hello(&h).expect("cap hello");
+    }
+    assert!(state.e2ee.session_count() <= 128, "sessions exceeded 128: {}", state.e2ee.session_count());
+
+    let _ = shutdown.send(true);
 }

@@ -367,6 +367,8 @@ const mkMockV2Host = async ({ port, token, hostId, hostCoreId, hostLabel, pairin
   };
 };
 
+const sessionsGet = (host, sid) => host.sessions.get(sid);
+
 test('e2ee-v2 matches core/spec/e2ee-v2-vectors.json byte-for-byte (positive + negative)', async () => {
   const vectors = JSON.parse(await fs.readFile(VECTORS_PATH, 'utf8'));
   const h = vectors.handshake;
@@ -779,7 +781,15 @@ test('gonow-relay HERDR_REQUIRE_E2EE=1 fail-closed allowlist, opaque RPC/SSE/PTY
     }).toString('utf8'));
     assert.equal(ssePlainA.text, sentinels[0]);
 
-    // Resync event passes cleanly
+    // Resync event passes cleanly + CRLF in SSE event header is sanitized
+    host1.ws.sendJson({ type: 'sse_event', sid: sseSidB, id: `${coreId1}:69`, event: 'bad\r\ninjected: yes', e2ee: encryptV2Envelope({
+      key: sessionsGet(host1, sessB.sessionId).h2cKey, sessionId: sessB.sessionId, hostCoreId: coreId1, deviceId: devB.deviceId,
+      dir: 'h2c', seq: (sessionsGet(host1, sessB.sessionId).sendSeq += 1), kind: 'sse_event', streamId: 'sse',
+      plaintext: JSON.stringify({ type: 'crlf_check' }),
+    }) });
+    const crlfRaw = await sseB.waitEvent((e) => e.includes(':69'));
+    assert.equal(crlfRaw.includes('injected:'), false);
+    assert.equal(crlfRaw.includes('\r'), false);
     host1.pushSseResync(sseSidB, `${coreId1}:70`, 70);
     const resyncRaw = await sseB.waitEvent((e) => e.includes('event: resync'));
     assert.ok(resyncRaw.includes('"type":"resync"') && resyncRaw.includes('"latestSeq":70'));
@@ -868,7 +878,7 @@ test('gonow-relay HERDR_REQUIRE_E2EE=1 fail-closed allowlist, opaque RPC/SSE/PTY
     const liveB = await sseB.waitEvent((e) => e.includes('id: ') && e.includes(':71'));
     assert.ok(liveB.includes(':71'));
 
-    // Per-host revocation: revoke Host 1 ONLY -> Host 2 stays online!
+    // Per-host revocation: revoke Host 1 ONLY -> Host 2 stays online AND Host 1 cannot reconnect!
     const revH1 = await (await fetch(`${baseUrl}/api/hosts/revoke`, {
       method: 'POST', headers: hdrB, body: JSON.stringify({ hostCoreId: coreId1 }),
     })).json();
@@ -877,6 +887,14 @@ test('gonow-relay HERDR_REQUIRE_E2EE=1 fail-closed allowlist, opaque RPC/SSE/PTY
     const hostsAfter = await (await fetch(`${baseUrl}/api/hosts`, { headers: hdrB })).json();
     assert.equal(hostsAfter.hosts.length, 1);
     assert.equal(hostsAfter.hosts[0].hostCoreId, coreId2);
+    const reconnectH1 = await openWs({
+      port,
+      pathWithQuery: `/api/host/ws?hostId=host-one&hostCoreId=${encodeURIComponent(coreId1)}&label=Workstation&platform=linux`,
+      headers: { Authorization: `Bearer ${hostTok1.token}` },
+    });
+    assert.equal(reconnectH1.ok, false);
+    assert.equal(reconnectH1.status, 403);
+    assert.equal(JSON.parse(reconnectH1.body).code, 'host_revoked');
 
     // Zero-knowledge audit log scrub check
     if (isSqliteAvailable()) {

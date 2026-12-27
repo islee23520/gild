@@ -1,9 +1,7 @@
-//! Outbound WSS relay tunnel client (`/api/host/ws`) using `tokio-tungstenite` and `rustls`.
-
 use std::time::Duration;
 
 use futures_util::{SinkExt, StreamExt};
-use gonow_crypto::{SessionCipher, SUITE_V2};
+use gonow_crypto::SUITE_V2;
 use serde_json::{json, Value};
 use tokio::sync::{mpsc, watch};
 use tokio_tungstenite::connect_async;
@@ -14,9 +12,9 @@ use tokio_tungstenite::tungstenite::Message as WsMessage;
 use crate::doctor::probe_hc_version;
 use crate::e2ee_sessions::E2eeHello;
 use crate::events::now_epoch_ms;
-use crate::relay_streams::{
-    handle_pty_open, handle_relay_rpc, handle_sse_subscribe, send_relay_json, TunnelStreams,
-};
+use crate::relay_pty::{forward_pty_text_frame, handle_pty_open, handle_relay_binary};
+use crate::relay_rpc::{handle_relay_handshake, handle_relay_rpc, send_relay_json};
+use crate::relay_streams::{handle_sse_subscribe, TunnelStreams};
 use crate::runtime::DaemonState;
 use crate::DaemonError;
 
@@ -76,9 +74,7 @@ pub async fn run_relay_tunnel(
         }
         tokio::select! {
             _ = shutdown_rx.changed() => {
-                if *shutdown_rx.borrow() {
-                    break;
-                }
+                if *shutdown_rx.borrow() { break; }
             }
             () = tokio::time::sleep(Duration::from_millis(backoff_ms)) => {}
         }
@@ -115,6 +111,7 @@ async fn connect_and_serve(
     let (mut sink, mut stream) = ws_stream.split();
     let (out_tx, mut out_rx) = mpsc::channel::<WsMessage>(256);
     let mut streams = TunnelStreams::default();
+    let mut hello_sent = false;
 
     loop {
         tokio::select! {
@@ -126,11 +123,11 @@ async fn connect_and_serve(
             }
             incoming = stream.next() => match incoming {
                 Some(Ok(WsMessage::Text(txt))) => {
-                    handle_relay_text(state, &out_tx, &mut streams, txt.as_str()).await;
+                    if !handle_relay_text(state, &out_tx, &mut streams, &mut hello_sent, txt.as_str()).await {
+                        break;
+                    }
                 }
-                Some(Ok(WsMessage::Binary(bin))) => {
-                    handle_relay_binary(state, &streams, &bin).await;
-                }
+                Some(Ok(WsMessage::Binary(bin))) => handle_relay_binary(state, &streams, &bin),
                 Some(Ok(WsMessage::Ping(data))) => {
                     if let Err(err) = out_tx.try_send(WsMessage::Pong(data)) {
                         tracing::trace!(%err, "dropped relay pong on full queue");
@@ -152,11 +149,16 @@ async fn handle_relay_text(
     state: &DaemonState,
     out_tx: &mpsc::Sender<WsMessage>,
     streams: &mut TunnelStreams,
+    hello_sent: &mut bool,
     raw: &str,
-) {
-    let Ok(msg) = serde_json::from_str::<Value>(raw) else { return; };
+) -> bool {
+    let Ok(msg) = serde_json::from_str::<Value>(raw) else { return true; };
     match msg.get("type").and_then(Value::as_str) {
         Some("welcome") => {
+            if *hello_sent || msg.get("trusted").and_then(Value::as_bool) == Some(true) {
+                return true;
+            }
+            *hello_sent = true;
             let hc_version = state.config.hc_bin.as_deref().and_then(probe_hc_version).unwrap_or_default();
             let hello = json!({
                 "type": "hello",
@@ -172,20 +174,19 @@ async fn handle_relay_text(
             });
             send_relay_json(out_tx, &hello).await;
         }
+        Some("e2ee_handshake") => handle_relay_handshake(state, out_tx, &msg).await,
         Some("e2ee_hello") => {
             if let Ok(hello) = serde_json::from_value::<E2eeHello>(msg) {
                 match state.e2ee.handle_hello(&hello) {
                     Ok(ack) => send_relay_json(out_tx, &serde_json::to_value(ack).unwrap_or(json!({}))).await,
-                    Err(err) => {
-                        send_relay_json(out_tx, &json!({ "type": "e2ee_error", "code": err.code(), "error": err.to_string() })).await;
-                    }
+                    Err(err) => send_relay_json(out_tx, &json!({ "type": "e2ee_error", "code": err.code(), "error": err.to_string() })).await,
                 }
             }
         }
         Some("rpc_req") => handle_relay_rpc(state, out_tx, &msg).await,
-        Some("sse_subscribe") => handle_sse_subscribe(state, out_tx, streams, &msg),
-        Some("sse_unsubscribe") => {
-            if let Some(sub_id) = msg.get("subId").and_then(Value::as_str) {
+        Some("sse_open" | "sse_subscribe") => handle_sse_subscribe(state, out_tx, streams, &msg),
+        Some("sse_close" | "sse_unsubscribe") => {
+            if let Some(sub_id) = msg.get("sid").or_else(|| msg.get("subId")).and_then(Value::as_str) {
                 if let Some(sse) = streams.sses.remove(sub_id) {
                     if sse.stop_tx.send(true).is_err() {
                         tracing::trace!(sub_id, "sse already stopped");
@@ -194,18 +195,10 @@ async fn handle_relay_text(
             }
         }
         Some("pty_open") => handle_pty_open(state, out_tx, streams, &msg),
-        Some("pty_frame") => {
-            if let (Some(stream_id), Some(env)) = (msg.get("sid").and_then(Value::as_str), msg.get("e2ee")) {
-                if let Some(active) = streams.ptys.get(stream_id) {
-                    if let Err(err) = active.tx.try_send(env.clone()) {
-                        tracing::debug!(%err, "dropped inbound relay pty frame");
-                    }
-                }
-            }
-        }
+        Some("pty_e2ee_frame" | "pty_frame") => forward_pty_text_frame(streams, &msg),
         Some("pty_close") => {
             if let Some(stream_id) = msg.get("sid").and_then(Value::as_str) {
-                streams.ptys.remove(stream_id);
+                streams.remove_pty(stream_id);
             }
         }
         Some("device_revoked" | "revoked") => {
@@ -213,23 +206,14 @@ async fn handle_relay_text(
                 state.e2ee.revoke_device(dev_id);
                 streams.revoke_device(dev_id);
                 state.events.publish_json("revoked", &json!({ "type": "revoked", "deviceId": dev_id, "ts": now_epoch_ms() }));
+            } else if matches!(msg.get("scope").and_then(Value::as_str), Some("host" | "account")) {
+                return false;
             }
         }
+        Some("error") => tracing::warn!(code = ?msg.get("code"), error = ?msg.get("error"), "relay error received"),
         _ => {}
     }
-}
-
-async fn handle_relay_binary(state: &DaemonState, streams: &TunnelStreams, bin: &[u8]) {
-    let Ok(env) = SessionCipher::decode_compact_pty_frame(bin) else { return; };
-    if let Some(active) = streams.ptys.get(&env.stream_id) {
-        if active.e2ee_sid == env.sid && state.e2ee.has_active_session(&env.sid).is_some() {
-            if let Ok(val) = serde_json::to_value(env) {
-                if let Err(err) = active.tx.try_send(val) {
-                    tracing::debug!(%err, "dropped inbound binary relay pty frame");
-                }
-            }
-        }
-    }
+    true
 }
 
 fn encode_query(raw: &str) -> String {

@@ -1,4 +1,7 @@
 use std::fs;
+use std::io::ErrorKind;
+#[cfg(unix)]
+use std::io::Write;
 #[cfg(unix)]
 use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
@@ -11,26 +14,73 @@ use gonow_hc::{
 };
 use serde_json::{json, Value};
 use tempfile::tempdir;
+use tokio::sync::RwLock;
+
+static SPAWN_GATE: RwLock<()> = RwLock::const_new(());
 
 #[cfg(unix)]
-fn write_fake_hc(dir: &Path, body: &str) -> PathBuf {
+async fn write_fake_hc(dir: &Path, body: &str) -> PathBuf {
+    let _guard = SPAWN_GATE.write().await;
+    let tmp = dir.join("fake-hc.tmp");
     let script = dir.join("fake-hc");
     let content = format!("#!/usr/bin/env python3\n{body}");
-    fs::write(&script, content).expect("write fake hc script");
-    let mut perms = fs::metadata(&script).expect("stat script").permissions();
+    {
+        let mut file = fs::File::create(&tmp).expect("create fake hc tmp script");
+        file.write_all(content.as_bytes())
+            .expect("write fake hc tmp script");
+        file.sync_all().expect("sync fake hc tmp script");
+    }
+    let mut perms = fs::metadata(&tmp).expect("stat tmp script").permissions();
     perms.set_mode(0o755);
-    fs::set_permissions(&script, perms).expect("chmod script");
+    fs::set_permissions(&tmp, perms).expect("chmod tmp script");
+    fs::rename(&tmp, &script).expect("rename fake hc script");
     script
 }
 
 #[cfg(windows)]
-fn write_fake_hc(dir: &Path, body: &str) -> PathBuf {
+async fn write_fake_hc(dir: &Path, body: &str) -> PathBuf {
+    let _guard = SPAWN_GATE.write().await;
     let py = dir.join("fake-hc.py");
     fs::write(&py, body).expect("write fake hc python script");
     let cmd = dir.join("fake-hc.cmd");
     fs::write(&cmd, "@echo off\r\npython -B -u \"%~dp0fake-hc.py\" %*\r\n")
         .expect("write fake hc cmd wrapper");
     cmd
+}
+
+fn is_executable_file_busy(err: &HcError) -> bool {
+    match err {
+        HcError::Io(io_err) => io_err.kind() == ErrorKind::ExecutableFileBusy,
+        HcError::HcNotFound { .. }
+        | HcError::NeedsFramed
+        | HcError::Rpc { .. }
+        | HcError::Disconnected
+        | HcError::Protocol(_) => false,
+    }
+}
+
+async fn connect_retry(config: HcClientConfig) -> Result<HcClient, HcError> {
+    connect_with_reconnect_retry(config, ReconnectPolicy::default()).await
+}
+
+async fn connect_with_reconnect_retry(
+    config: HcClientConfig,
+    policy: ReconnectPolicy,
+) -> Result<HcClient, HcError> {
+    let mut attempt = 0usize;
+    loop {
+        let res = {
+            let _guard = SPAWN_GATE.read().await;
+            HcClient::connect_with_reconnect(config.clone(), policy).await
+        };
+        match res {
+            Err(err) if is_executable_file_busy(&err) && attempt < 4 => {
+                attempt += 1;
+                tokio::time::sleep(Duration::from_millis(10)).await;
+            }
+            other => return other,
+        }
+    }
 }
 
 const FAKE_HELPERS: &str = r#"
@@ -137,14 +187,15 @@ async fn needs_framed_error_and_herdr_hc_bin_env_override() {
         &format!(
             "{FAKE_HELPERS}\nreq = read_line()\nassert req['method'] == 'hello' and req['params']['framed'] is True\nreply = {{'jsonrpc': '2.0', 'id': req['id'], 'error': {{'code': -32000, 'message': 'needs_framed', 'data': {{'kind': 'needs_framed'}}}}}}\nos.write(out_fd, (json.dumps(reply) + '\\n').encode())\n"
         ),
-    );
+    )
+    .await;
     let _guard = EnvGuard {
         key: "HERDR_HC_BIN",
         prev: std::env::var_os("HERDR_HC_BIN"),
     };
     std::env::set_var("HERDR_HC_BIN", &script);
 
-    let err = HcClient::connect(HcClientConfig::default())
+    let err = connect_retry(HcClientConfig::default())
         .await
         .expect_err("needs_framed reply must fail");
     assert!(matches!(err, HcError::NeedsFramed));
@@ -182,9 +233,10 @@ while True:
 "#,
             log = log_path.display().to_string()
         ),
-    );
+    )
+    .await;
 
-    let client = HcClient::connect(HcClientConfig {
+    let client = connect_retry(HcClientConfig {
         bin_override: Some(script),
     })
     .await
@@ -269,8 +321,9 @@ send_frame(1, 0, part2)
 read_frame()
 "#
         ),
-    );
-    let client = HcClient::connect(HcClientConfig {
+    )
+    .await;
+    let client = connect_retry(HcClientConfig {
         bin_override: Some(script),
     })
     .await
@@ -316,8 +369,9 @@ send_frame(0, 0, json.dumps({{"jsonrpc": "2.0", "id": msg["id"], "result": {{"co
 "#,
             counter = counter_path.display().to_string()
         ),
-    );
-    let client = HcClient::connect_with_reconnect(
+    )
+    .await;
+    let client = connect_with_reconnect_retry(
         HcClientConfig {
             bin_override: Some(script),
         },
@@ -367,8 +421,9 @@ while True:
     send_frame(0, 0, json.dumps({{"jsonrpc": "2.0", "id": msg["id"], "result": res}}).encode())
 "#
         ),
-    );
-    let client = HcClient::connect(HcClientConfig {
+    )
+    .await;
+    let client = connect_retry(HcClientConfig {
         bin_override: Some(script),
     })
     .await

@@ -1,5 +1,3 @@
-//! Local `axum` router exposing drop-in `routes.mjs` HTTP/SSE/WS endpoints and E2EE gate.
-
 use axum::body::{to_bytes, Body};
 use axum::extract::{Request, State};
 use axum::http::{header, HeaderValue, StatusCode};
@@ -7,14 +5,19 @@ use axum::middleware::{self, Next};
 use axum::response::{IntoResponse, Response};
 use axum::routing::{get, post};
 use axum::{Json, Router};
-use gonow_crypto::{Envelope, FrameKind, SUITE_V2};
+use gonow_crypto::{Envelope, FrameKind};
 use serde_json::{json, Value};
 
+use crate::e2ee_media::seal_rpc_or_media;
 use crate::e2ee_sessions::E2eeHello;
-use crate::events::now_epoch_ms;
 use crate::policy::{evaluate_e2ee_gate, is_api_path, is_control_plane_path, E2eePolicyDecision};
+pub(crate) use crate::routes_control::build_health_json;
+use crate::routes_control::{
+    access_request, admin_audit, auth_info, auth_revoke_device, health, hosts, hosts_approve,
+    hosts_pairing_code, hosts_trusted,
+};
 use crate::rpc_data::{dispatch_inner_rpc, RpcResponse};
-use crate::runtime::{DaemonState, APP_VERSION};
+use crate::runtime::DaemonState;
 use crate::streams::{events_ws, pty_ws, sse_events};
 
 const MAX_RPC_BODY_BYTES: usize = 16 * 1024 * 1024;
@@ -51,13 +54,13 @@ async fn require_e2ee_middleware(
     if !state.config.require_e2ee || !is_api_path(&path) || is_control_plane_path(&path) {
         return next.run(req).await;
     }
-    if matches!(path.as_str(), "/api/events" | "/api/events/ws" | "/api/pty/ws") {
+    if matches!(
+        path.as_str(),
+        "/api/events" | "/api/events/ws" | "/api/pty/ws" | "/api/auth/devices/revoke"
+    ) {
         return next.run(req).await;
     }
-    let header_ver = req
-        .headers()
-        .get("x-gonow-e2ee")
-        .and_then(|v| v.to_str().ok());
+    let header_ver = req.headers().get("x-gonow-e2ee").and_then(|v| v.to_str().ok());
     let gate_ver = match header_ver.map(str::trim) {
         Some("v1" | "gonow-e2ee-v1") => Some("gonow-e2ee-v1"),
         _ => None,
@@ -77,98 +80,7 @@ async fn require_e2ee_middleware(
     }
 }
 
-async fn health(State(state): State<DaemonState>) -> Json<Value> {
-    let dori_detected = state.dori.detect().ok().flatten().is_some();
-    Json(json!({
-        "ok": true,
-        "version": APP_VERSION,
-        "coreId": state.core_id,
-        "e2eeSupported": true,
-        "e2eeVersion": SUITE_V2,
-        "e2eeSafetyCode": state.e2ee.safety_code(),
-        "e2eePubKey": state.e2ee.public_b64url(),
-        "capabilities": ["rpc_v2", "sse_v2", "events_ws_loopback", "pty_credit_v2", "media_chunk_v2"],
-        "dorifaceStatus": state.doriface_status().as_str(),
-        "doriDetected": dori_detected,
-        "hcConnected": state.is_hc_connected(),
-        "requireE2ee": state.config.require_e2ee,
-    }))
-}
-
-async fn hosts(State(state): State<DaemonState>) -> Json<Value> {
-    let list: Vec<Value> = state
-        .transport_router()
-        .deduplicated_machines()
-        .into_iter()
-        .map(|m| {
-            json!({
-                "hostId": state.config.host_id,
-                "hostCoreId": m.host_core_id,
-                "hostLabel": m.label,
-                "transport": m.transport,
-                "healthy": m.healthy,
-                "latencyMs": m.latency_ms,
-                "e2eePubKey": state.e2ee.public_b64url(),
-                "e2eeSafetyCode": state.e2ee.safety_code(),
-            })
-        })
-        .collect();
-    Json(json!({ "ok": true, "hosts": list }))
-}
-
-async fn hosts_trusted(State(state): State<DaemonState>) -> Json<Value> {
-    Json(json!({
-        "ok": true,
-        "hosts": [{ "hostCoreId": state.core_id, "hostLabel": state.config.host_label }],
-        "requireHcHost": true,
-        "requireDoriHost": true,
-    }))
-}
-
-async fn hosts_pairing_code() -> Json<Value> {
-    Json(json!({ "ok": true, "code": "", "expiresInSec": 0 }))
-}
-
-async fn hosts_approve() -> Json<Value> {
-    Json(json!({ "ok": true }))
-}
-
-async fn auth_info(State(state): State<DaemonState>) -> Json<Value> {
-    Json(json!({
-        "ok": true,
-        "e2eeVersion": SUITE_V2,
-        "requireE2ee": state.config.require_e2ee,
-    }))
-}
-
-async fn auth_revoke_device(
-    State(state): State<DaemonState>,
-    Json(body): Json<Value>,
-) -> Response {
-    let dev_id = body.get("deviceId").and_then(Value::as_str).unwrap_or("").trim();
-    if dev_id.is_empty() {
-        return (StatusCode::BAD_REQUEST, Json(json!({ "ok": false, "error": "deviceId required" }))).into_response();
-    }
-    state.e2ee.revoke_device(dev_id);
-    state.events.publish_json(
-        "revoked",
-        &json!({ "type": "revoked", "deviceId": dev_id, "ts": now_epoch_ms() }),
-    );
-    Json(json!({ "ok": true, "deviceId": dev_id, "revoked": true })).into_response()
-}
-
-async fn access_request() -> Json<Value> {
-    Json(json!({ "ok": true, "status": "local_mode" }))
-}
-
-async fn admin_audit() -> Json<Value> {
-    Json(json!({ "ok": true, "entries": [] }))
-}
-
-async fn e2ee_handshake(
-    State(state): State<DaemonState>,
-    Json(hello): Json<E2eeHello>,
-) -> Response {
+async fn e2ee_handshake(State(state): State<DaemonState>, Json(hello): Json<E2eeHello>) -> Response {
     match state.e2ee.handle_hello(&hello) {
         Ok(ack) => Json(ack).into_response(),
         Err(err) => (
@@ -179,10 +91,7 @@ async fn e2ee_handshake(
     }
 }
 
-async fn e2ee_rpc(
-    State(state): State<DaemonState>,
-    Json(body): Json<Value>,
-) -> Response {
+async fn e2ee_rpc(State(state): State<DaemonState>, Json(body): Json<Value>) -> Response {
     let Some(env_val) = body.get("e2ee") else {
         return (StatusCode::FORBIDDEN, Json(json!({ "ok": false, "code": "e2ee_required", "error": "E2EE v2 envelope required" }))).into_response();
     };
@@ -198,6 +107,9 @@ async fn e2ee_rpc(
             return (StatusCode::FORBIDDEN, Json(json!({ "ok": false, "code": err.code(), "error": err.to_string() }))).into_response();
         }
     };
+    if envelope.kind != FrameKind::RpcReq {
+        return (StatusCode::FORBIDDEN, Json(json!({ "ok": false, "code": "invalid_kind", "error": "expected rpc_req envelope" }))).into_response();
+    }
     let Ok(inner) = serde_json::from_slice::<Value>(&plaintext) else {
         return (StatusCode::BAD_REQUEST, Json(json!({ "ok": false, "code": "invalid_frame", "error": "inner RPC payload must be JSON" }))).into_response();
     };
@@ -205,17 +117,13 @@ async fn e2ee_rpc(
     let path = inner.get("path").and_then(Value::as_str).unwrap_or("/api/state");
     let inner_body = inner.get("body").and_then(Value::as_str);
     let rpc_res = dispatch_inner_rpc(&state, method, path, inner_body).await;
-    let payload = serde_json::to_vec(&rpc_res.to_e2ee_payload()).unwrap_or_else(|_| b"{}".to_vec());
-    match state.e2ee.seal_h2c(&sid, FrameKind::RpcRes, &envelope.stream_id, &payload) {
+    match seal_rpc_or_media(&state, &sid, &envelope.stream_id, path, &rpc_res) {
         Ok(res_env) => Json(json!({ "ok": true, "e2ee": res_env })).into_response(),
         Err(err) => (StatusCode::INTERNAL_SERVER_ERROR, Json(json!({ "ok": false, "code": err.code(), "error": err.to_string() }))).into_response(),
     }
 }
 
-async fn e2ee_media(
-    State(state): State<DaemonState>,
-    Json(body): Json<Value>,
-) -> Response {
+async fn e2ee_media(State(state): State<DaemonState>, Json(body): Json<Value>) -> Response {
     let Some(env_val) = body.get("e2ee") else {
         return (StatusCode::FORBIDDEN, Json(json!({ "ok": false, "code": "e2ee_required" }))).into_response();
     };

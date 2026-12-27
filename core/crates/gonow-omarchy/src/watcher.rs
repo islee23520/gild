@@ -1,19 +1,17 @@
 //! Omarchy theme state loader with `theme.generation` deduplication and static fallback.
 
-use std::fs;
-use std::io::ErrorKind;
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 
 use crate::hyprland::{discover_live_hyprland_socket, query_hyprland_rounding, ReconnectBackoff};
 use crate::live::LiveThemeWatcher;
 use crate::palette::{clamp_radius, normalize_palette, static_fallback_tokens, NormalizeRequest};
+use crate::snapshot::{
+    hash_opt_str, hash_str, parse_generation_u64, read_consistent_snapshot, read_optional_file,
+};
 use crate::toml_parse::parse_shell_font_base_size;
 use crate::{OmarchyError, OmarchyPaths, ThemeChangedEvent, ThemeSource, ThemeTokens};
 
 const THEME_CHANGED_EVENT_TYPE: &str = "theme.changed";
-const FNV_OFFSET_BASIS: u64 = 0xcbf2_9ce4_8422_2325;
-const FNV_PRIME: u64 = 0x0000_0100_0000_01b3;
-const JS_SAFE_INT_MASK: u64 = (1u64 << 53) - 1;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 enum LoadedState {
@@ -23,6 +21,8 @@ enum LoadedState {
     },
     Omarchy {
         generation_raw: String,
+        colors_hash: u64,
+        name_hash: u64,
         theme_shell_hash: u64,
         user_shell_hash: u64,
         radius_bits: u64,
@@ -189,12 +189,11 @@ impl OmarchyThemeWatcher {
         &mut self,
         suppress_transient_missing: bool,
     ) -> Result<Option<ThemeTokens>, OmarchyError> {
-        let colors_path = self.paths.state_current_dir.join("theme").join("colors.toml");
         let user_shell_opt = read_optional_file(&self.paths.config_dir.join("shell.toml"))?;
         let user_shell_hash = hash_opt_str(user_shell_opt.as_deref());
         let radius_bits = self.radius.to_bits();
 
-        let Some(colors_toml) = read_optional_file(&colors_path)? else {
+        let Some(snapshot) = read_consistent_snapshot(&self.paths.state_current_dir)? else {
             if suppress_transient_missing
                 && matches!(self.last_state, Some(LoadedState::Omarchy { .. }))
             {
@@ -218,19 +217,26 @@ impl OmarchyThemeWatcher {
             return Ok(Some(tokens));
         };
 
-        let theme_shell_opt =
-            read_optional_file(&self.paths.state_current_dir.join("theme").join("shell.toml"))?;
-        let theme_shell_hash = hash_opt_str(theme_shell_opt.as_deref());
-        let gen_opt = read_optional_file(&self.paths.state_current_dir.join("theme.generation"))?;
+        let colors_hash = hash_str(&snapshot.colors_toml);
+        let theme_shell_hash = hash_opt_str(snapshot.theme_shell_opt.as_deref());
+        let name = snapshot
+            .name_opt
+            .as_deref()
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .unwrap_or("omarchy");
+        let name_hash = hash_str(name);
         let (generation_raw, generation_u64) = resolve_generation(
-            gen_opt.as_deref(),
-            &colors_toml,
+            snapshot.gen_opt.as_deref(),
+            colors_hash,
             self.last_generation,
             self.last_state.as_ref(),
         );
 
         let next_state = LoadedState::Omarchy {
             generation_raw,
+            colors_hash,
+            name_hash,
             theme_shell_hash,
             user_shell_hash,
             radius_bits,
@@ -239,16 +245,11 @@ impl OmarchyThemeWatcher {
             return Ok(None);
         }
 
-        let name = read_optional_file(&self.paths.state_current_dir.join("theme.name"))?
-            .map(|s| s.trim().to_owned())
-            .filter(|s| !s.is_empty())
-            .unwrap_or_else(|| "omarchy".to_owned());
-
         let tokens = normalize_palette(&NormalizeRequest {
-            name: &name,
+            name,
             generation: generation_u64,
-            colors_toml: &colors_toml,
-            theme_shell_toml: theme_shell_opt.as_deref(),
+            colors_toml: &snapshot.colors_toml,
+            theme_shell_toml: snapshot.theme_shell_opt.as_deref(),
             user_shell_toml: user_shell_opt.as_deref(),
             radius: self.radius,
             source: ThemeSource::Omarchy,
@@ -260,53 +261,20 @@ impl OmarchyThemeWatcher {
     }
 }
 
-fn read_optional_file(path: &Path) -> Result<Option<String>, OmarchyError> {
-    match fs::read_to_string(path) {
-        Ok(content) => Ok(Some(content)),
-        Err(err) if err.kind() == ErrorKind::NotFound => Ok(None),
-        Err(err) => Err(OmarchyError::Io(err)),
-    }
-}
-
 fn resolve_generation(
     raw_gen_file: Option<&str>,
-    colors_toml: &str,
+    colors_hash: u64,
     last_gen: Option<u64>,
     last_state: Option<&LoadedState>,
 ) -> (String, u64) {
     if let Some(trimmed) = raw_gen_file.map(str::trim).filter(|s| !s.is_empty()) {
         return (trimmed.to_owned(), parse_generation_u64(trimmed));
     }
-    let content_key = format!("hash:{:016x}", fnv1a_64(colors_toml.as_bytes()));
+    let content_key = format!("hash:{colors_hash:016x}");
     let unchanged = matches!(
         last_state,
         Some(LoadedState::Omarchy { generation_raw, .. }) if generation_raw == &content_key
     );
     let num = if unchanged { last_gen.unwrap_or(1) } else { last_gen.unwrap_or(0).saturating_add(1) };
     (content_key, num)
-}
-
-fn parse_generation_u64(raw: &str) -> u64 {
-    if let Ok(exact) = raw.parse::<u64>() {
-        return exact;
-    }
-    if let Some(tail) = raw.rsplit('-').next() {
-        if let Ok(ts) = tail.parse::<u64>() {
-            return ts;
-        }
-    }
-    fnv1a_64(raw.as_bytes()) & JS_SAFE_INT_MASK
-}
-
-fn hash_opt_str(value: Option<&str>) -> u64 {
-    value.map_or(0, |s| fnv1a_64(s.as_bytes()))
-}
-
-fn fnv1a_64(bytes: &[u8]) -> u64 {
-    let mut hash = FNV_OFFSET_BASIS;
-    for &b in bytes {
-        hash ^= u64::from(b);
-        hash = hash.wrapping_mul(FNV_PRIME);
-    }
-    hash
 }

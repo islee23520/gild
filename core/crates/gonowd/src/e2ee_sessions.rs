@@ -1,8 +1,6 @@
-//! Host-side `gonow-e2ee-v2` handshake, session cipher store, revocation, and media sealing.
-
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
-use std::sync::{Arc, Mutex, MutexGuard};
+use std::sync::{Arc, Mutex};
 
 use base64::engine::general_purpose::URL_SAFE_NO_PAD;
 use base64::Engine as _;
@@ -11,20 +9,17 @@ use gonow_crypto::{
     MediaReassembler, SessionCipher, SessionRegistry, KEY_BYTES, SESSION_ID_BYTES, SUITE_V2,
 };
 
+use crate::e2ee_media::{
+    evict_media_downloads, evict_media_uploads, fetch_or_seal_media_chunk, MediaChunkRequest,
+    MediaUploadEntry,
+};
+use crate::e2ee_store::{
+    evict_sessions_if_full, lock_store, next_order, persist_registry, remove_session_entries,
+    LiveSession, SessionStore,
+};
+pub use crate::e2ee_store::MAX_LIVE_SESSIONS;
+use crate::e2ee_types::{decode_fixed, parse_hello_keys, HelloKeys};
 pub use crate::e2ee_types::{E2eeHello, E2eeHelloAck};
-use crate::e2ee_types::decode_fixed;
-
-struct LiveSession {
-    device_id: String,
-    cipher: SessionCipher,
-    next_h2c_seq: u64,
-}
-
-struct SessionStore {
-    registry: SessionRegistry,
-    sessions: HashMap<[u8; SESSION_ID_BYTES], LiveSession>,
-    media_uploads: HashMap<([u8; SESSION_ID_BYTES], String), MediaReassembler>,
-}
 
 #[derive(Clone)]
 pub struct E2eeSessionManager {
@@ -66,6 +61,8 @@ impl E2eeSessionManager {
                 registry,
                 sessions: HashMap::new(),
                 media_uploads: HashMap::new(),
+                media_downloads: HashMap::new(),
+                order_seq: 0,
             })),
         })
     }
@@ -80,11 +77,7 @@ impl E2eeSessionManager {
         IdentityKeypair::safety_code(&self.identity.public_bytes())
     }
 
-    pub fn approve_device(
-        &self,
-        device_id: &str,
-        client_id_pub: [u8; KEY_BYTES],
-    ) -> Result<(), CryptoError> {
+    pub fn approve_device(&self, device_id: &str, client_id_pub: [u8; KEY_BYTES]) -> Result<(), CryptoError> {
         let mut guard = lock_store(&self.store);
         guard.registry.approve_device(device_id, client_id_pub)?;
         persist_registry(&guard.registry, &self.registry_path);
@@ -101,8 +94,7 @@ impl E2eeSessionManager {
             .map(|(sid, _)| *sid)
             .collect();
         for sid in dropped {
-            guard.sessions.remove(&sid);
-            guard.media_uploads.retain(|(msid, _), _| *msid != sid);
+            remove_session_entries(&mut guard, sid);
         }
         persist_registry(&guard.registry, &self.registry_path);
     }
@@ -119,9 +111,7 @@ impl E2eeSessionManager {
         if hello.host_core_id != self.host_core_id {
             return Err(CryptoError::AuthFailed);
         }
-        let client_id_pub = decode_fixed::<KEY_BYTES>(&hello.client_id_pub, "clientIdPub")?;
-        let client_eph_pub = decode_fixed::<KEY_BYTES>(&hello.client_eph_pub, "clientEphPub")?;
-        let client_nonce = decode_fixed::<16>(&hello.client_nonce, "clientNonce")?;
+        let HelloKeys { client_id_pub, client_eph_pub, client_nonce } = parse_hello_keys(hello)?;
         let host_eph = IdentityKeypair::generate();
         let host_nonce = generate_nonce();
 
@@ -129,9 +119,7 @@ impl E2eeSessionManager {
         if guard.registry.is_revoked(&hello.device_id) {
             return Err(CryptoError::DeviceRevoked);
         }
-        if self.auto_approve_pairing
-            && guard.registry.approved_device_key(&hello.device_id).is_none()
-        {
+        if self.auto_approve_pairing && guard.registry.approved_device_key(&hello.device_id).is_none() {
             guard.registry.approve_device(&hello.device_id, client_id_pub)?;
         } else {
             guard.registry.verify_device_key(&hello.device_id, &client_id_pub)?;
@@ -139,35 +127,29 @@ impl E2eeSessionManager {
         guard.registry.register_client_nonce(&hello.device_id, client_nonce)?;
 
         let params = HandshakeParams {
-            host_core_id: self.host_core_id.clone(),
-            device_id: hello.device_id.clone(),
-            host_id_pub: self.identity.public_bytes(),
-            client_id_pub,
-            host_eph_pub: host_eph.public_bytes(),
-            client_eph_pub,
-            client_nonce,
-            host_nonce,
+            host_core_id: self.host_core_id.clone(), device_id: hello.device_id.clone(),
+            host_id_pub: self.identity.public_bytes(), client_id_pub,
+            host_eph_pub: host_eph.public_bytes(), client_eph_pub, client_nonce, host_nonce,
         };
         let keys = self.identity.derive_host_session(&host_eph, &params)?;
         let session_id = keys.session_id;
         guard.registry.register_session(session_id)?;
         let confirm_host = URL_SAFE_NO_PAD.encode(keys.confirm_host);
         let cipher = SessionCipher::new(self.host_core_id.clone(), hello.device_id.clone(), keys);
+
+        evict_sessions_if_full(&mut guard);
+        let tick = next_order(&mut guard.order_seq);
         guard.sessions.insert(
             session_id,
-            LiveSession { device_id: hello.device_id.clone(), cipher, next_h2c_seq: 1 },
+            LiveSession { device_id: hello.device_id.clone(), cipher, next_h2c_seq: 1, created_order: tick, last_used: tick },
         );
         persist_registry(&guard.registry, &self.registry_path);
 
         Ok(E2eeHelloAck {
-            msg_type: "e2ee_hello_ack".to_owned(),
-            v: SUITE_V2.to_owned(),
-            host_core_id: self.host_core_id.clone(),
-            device_id: hello.device_id.clone(),
-            host_id_pub: self.identity.public_b64url(),
-            host_eph_pub: host_eph.public_b64url(),
-            host_nonce: URL_SAFE_NO_PAD.encode(host_nonce),
-            session_id: URL_SAFE_NO_PAD.encode(session_id),
+            msg_type: "e2ee_hello_ack".to_owned(), v: SUITE_V2.to_owned(),
+            host_core_id: self.host_core_id.clone(), device_id: hello.device_id.clone(),
+            host_id_pub: self.identity.public_b64url(), host_eph_pub: host_eph.public_b64url(),
+            host_nonce: URL_SAFE_NO_PAD.encode(host_nonce), session_id: URL_SAFE_NO_PAD.encode(session_id),
             confirm_host,
         })
     }
@@ -179,24 +161,48 @@ impl E2eeSessionManager {
         (!guard.registry.is_revoked(&sess.device_id)).then(|| sess.device_id.clone())
     }
 
+    #[must_use]
+    pub fn latest_session_for_device(&self, device_id: &str) -> Option<String> {
+        if device_id.is_empty() {
+            return None;
+        }
+        let guard = lock_store(&self.store);
+        if guard.registry.is_revoked(device_id) {
+            return None;
+        }
+        guard
+            .sessions
+            .iter()
+            .filter(|(_, s)| s.device_id == device_id)
+            .max_by_key(|(_, s)| s.created_order)
+            .map(|(sid, _)| URL_SAFE_NO_PAD.encode(sid))
+    }
+
+    #[must_use]
+    pub fn session_count(&self) -> usize {
+        lock_store(&self.store).sessions.len()
+    }
+
+    #[must_use]
+    pub fn media_upload_count(&self) -> usize {
+        lock_store(&self.store).media_uploads.len()
+    }
+
     pub fn open_c2h(&self, envelope: &Envelope) -> Result<(String, String, Vec<u8>), CryptoError> {
         let sid = decode_fixed::<SESSION_ID_BYTES>(&envelope.sid, "sid")?;
         let mut guard = lock_store(&self.store);
+        let tick = next_order(&mut guard.order_seq);
         let SessionStore { registry, sessions, .. } = &mut *guard;
         let sess = sessions.get_mut(&sid).ok_or(CryptoError::AuthFailed)?;
         let pt = sess.cipher.open_envelope(Direction::C2h, envelope, registry)?;
+        sess.last_used = tick;
         Ok((envelope.sid.clone(), sess.device_id.clone(), pt))
     }
 
-    pub fn seal_h2c(
-        &self,
-        sid_b64url: &str,
-        kind: FrameKind,
-        stream_id: &str,
-        plaintext: &[u8],
-    ) -> Result<Envelope, CryptoError> {
+    pub fn seal_h2c(&self, sid_b64url: &str, kind: FrameKind, stream_id: &str, plaintext: &[u8]) -> Result<Envelope, CryptoError> {
         let sid = decode_fixed::<SESSION_ID_BYTES>(sid_b64url, "sid")?;
         let mut guard = lock_store(&self.store);
+        let tick = next_order(&mut guard.order_seq);
         let SessionStore { registry, sessions, .. } = &mut *guard;
         let sess = sessions.get_mut(&sid).ok_or(CryptoError::AuthFailed)?;
         if registry.is_revoked(&sess.device_id) {
@@ -205,62 +211,57 @@ impl E2eeSessionManager {
         let seq = sess.next_h2c_seq;
         let env = sess.cipher.seal_envelope(Direction::H2c, seq, kind, stream_id, plaintext)?;
         sess.next_h2c_seq = seq.checked_add(1).ok_or(CryptoError::InvalidSeq)?;
+        sess.last_used = tick;
         Ok(env)
     }
 
-    pub fn seal_media_h2c(
-        &self,
-        sid_b64url: &str,
-        stream_id: &str,
-        bytes: &[u8],
-    ) -> Result<Vec<Envelope>, CryptoError> {
+    pub fn seal_media_chunk_h2c(&self, sid_b64url: &str, stream_id: &str, bytes: &[u8], chunk_index: u32) -> Result<Envelope, CryptoError> {
         let sid = decode_fixed::<SESSION_ID_BYTES>(sid_b64url, "sid")?;
         let mut guard = lock_store(&self.store);
-        let SessionStore { registry, sessions, .. } = &mut *guard;
+        let tick = next_order(&mut guard.order_seq);
+        let SessionStore { registry, sessions, media_downloads, .. } = &mut *guard;
+        if !sessions.contains_key(&sid) {
+            return Err(CryptoError::AuthFailed);
+        }
+        evict_media_downloads(media_downloads, sessions, 0);
         let sess = sessions.get_mut(&sid).ok_or(CryptoError::AuthFailed)?;
         if registry.is_revoked(&sess.device_id) {
             return Err(CryptoError::DeviceRevoked);
         }
-        let start_seq = sess.next_h2c_seq;
-        let envs = sess.cipher.seal_media_chunks(Direction::H2c, start_seq, stream_id, bytes)?;
-        let count = u64::try_from(envs.len()).map_err(|_| CryptoError::InvalidSeq)?;
-        sess.next_h2c_seq = start_seq.checked_add(count).ok_or(CryptoError::InvalidSeq)?;
-        Ok(envs)
+        let env = fetch_or_seal_media_chunk(
+            media_downloads,
+            &mut sess.cipher,
+            &mut sess.next_h2c_seq,
+            MediaChunkRequest { sid, access_seq: tick, stream_id, bytes, chunk_index },
+        )?;
+        sess.last_used = tick;
+        Ok(env)
     }
 
-    pub fn push_media_chunk_c2h(
-        &self,
-        envelope: &Envelope,
-    ) -> Result<Option<(String, Vec<u8>)>, CryptoError> {
+    pub fn push_media_chunk_c2h(&self, envelope: &Envelope) -> Result<Option<(String, Vec<u8>)>, CryptoError> {
         let sid = decode_fixed::<SESSION_ID_BYTES>(&envelope.sid, "sid")?;
         let mut guard = lock_store(&self.store);
-        let SessionStore { registry, sessions, media_uploads } = &mut *guard;
+        let tick = next_order(&mut guard.order_seq);
+        let SessionStore { registry, sessions, media_uploads, .. } = &mut *guard;
         let sess = sessions.get_mut(&sid).ok_or(CryptoError::AuthFailed)?;
         let chunk = sess.cipher.open_media_chunk(Direction::C2h, envelope, registry)?;
+        sess.last_used = tick;
+        let device_id = sess.device_id.clone();
         let key = (sid, envelope.stream_id.clone());
-        let reasm = media_uploads
+        if !media_uploads.contains_key(&key) {
+            evict_media_uploads(media_uploads, sessions);
+        }
+        let entry = media_uploads
             .entry(key.clone())
-            .or_insert_with(|| MediaReassembler::new(envelope.stream_id.clone()));
-        reasm.push_chunk(envelope, chunk)?;
+            .or_insert_with(|| MediaUploadEntry { last_used: tick, reasm: MediaReassembler::new(envelope.stream_id.clone()) });
+        entry.last_used = tick;
+        entry.reasm.push_chunk(envelope, chunk)?;
         if envelope.is_final == Some(true) {
             let done = media_uploads
                 .remove(&key)
                 .ok_or_else(|| CryptoError::InvalidMediaChunk("missing media stream".to_owned()))?;
-            return Ok(Some((sess.device_id.clone(), done.finish()?)));
+            return Ok(Some((device_id, done.reasm.finish()?)));
         }
         Ok(None)
-    }
-}
-
-fn lock_store(store: &Mutex<SessionStore>) -> MutexGuard<'_, SessionStore> {
-    match store.lock() {
-        Ok(g) => g,
-        Err(poisoned) => poisoned.into_inner(),
-    }
-}
-
-fn persist_registry(registry: &SessionRegistry, path: &Path) {
-    if let Err(err) = registry.save_to_path(path) {
-        tracing::warn!(%err, "failed to persist e2ee-v2 session registry");
     }
 }

@@ -8,6 +8,7 @@ use serde_json::{json, Value};
 
 use crate::events::now_epoch_ms;
 use crate::policy::is_control_plane_path;
+use crate::routes::build_health_json;
 use crate::rpc_extra::handle_extra_rpc;
 use crate::rpc_terminal::{handle_keys, handle_launch, handle_send, query_param, split_path_query};
 use crate::runtime::{DaemonState, LEGACY_STATE_VERSION};
@@ -66,6 +67,10 @@ pub async fn dispatch_inner_rpc(
     body: Option<&str>,
 ) -> RpcResponse {
     let (path, query) = split_path_query(path_and_query);
+    let upper = method.to_ascii_uppercase();
+    if upper == "GET" && path == "/api/health" {
+        return RpcResponse::json(200, &build_health_json(state));
+    }
     if is_control_plane_path(path) {
         return RpcResponse::json(
             403,
@@ -73,7 +78,6 @@ pub async fn dispatch_inner_rpc(
         );
     }
 
-    let upper = method.to_ascii_uppercase();
     match (upper.as_str(), path) {
         ("GET", "/api/state") => handle_state(state).await,
         ("GET", "/api/dori") => handle_dori(state),

@@ -116,6 +116,63 @@ fn theme_and_user_shell_toml_precedence_and_compound_generation_dedup() {
 }
 
 #[test]
+fn torn_read_same_generation_still_emits_when_colors_or_name_change() {
+    let root = tempdir().expect("tempdir");
+    let current = root.path().join("state/current");
+    let config_dir = root.path().join("config");
+    fs::create_dir_all(current.join("theme")).expect("mkdir theme");
+    fs::create_dir_all(&config_dir).expect("mkdir config");
+
+    fs::write(current.join("theme.name"), "dark-theme\n").expect("write initial name");
+    fs::write(current.join("theme.generation"), "10\n").expect("write gen 10");
+    fs::write(
+        current.join("theme/colors.toml"),
+        "mode = \"dark\"\nbackground = \"#05182e\"\nforeground = \"#f6dcac\"\n",
+    )
+    .expect("write dark colors");
+
+    let mut watcher = OmarchyThemeWatcher::new(OmarchyPaths {
+        state_current_dir: current.clone(),
+        config_dir,
+        xdg_runtime_dir: None,
+        hyprland_instance_signature: None,
+    })
+    .expect("init watcher");
+
+    let initial = watcher.load_current().expect("load initial").expect("emit initial");
+    assert_eq!(initial.generation, 10);
+    assert_eq!(initial.mode, ThemeMode::Dark);
+    assert_eq!(initial.name, "dark-theme");
+
+    fs::write(current.join("theme.generation"), "11\n").expect("write gen 11 early");
+    let torn = watcher.load_current().expect("load torn").expect("emit gen 11");
+    assert_eq!(torn.generation, 11);
+    assert_eq!(torn.mode, ThemeMode::Dark);
+
+    fs::write(
+        current.join("theme/colors.toml"),
+        "mode = \"light\"\nbackground = \"#f8fafc\"\nforeground = \"#0f172a\"\n",
+    )
+    .expect("write light colors");
+    let settled = watcher
+        .load_current()
+        .expect("load settled light")
+        .expect("same generation with changed colors.toml must still emit Light tokens");
+    assert_eq!(settled.generation, 11);
+    assert_eq!(settled.mode, ThemeMode::Light);
+
+    fs::write(current.join("theme.name"), "light-theme\n").expect("write light name");
+    let renamed = watcher
+        .load_current()
+        .expect("load settled name")
+        .expect("same generation with changed theme.name must still emit updated name");
+    assert_eq!(renamed.generation, 11);
+    assert_eq!(renamed.name, "light-theme");
+
+    assert!(watcher.load_current().expect("dedup settled").is_none());
+}
+
+#[test]
 fn reconnect_backoff_grows_bounded_and_resets_and_parses_hyprland_events() {
     let mut backoff = ReconnectBackoff::new(Duration::from_millis(25), Duration::from_millis(80));
     assert_eq!(backoff.next_delay(), Duration::from_millis(25));

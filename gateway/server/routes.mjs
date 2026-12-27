@@ -59,6 +59,9 @@ export const createRouter = ({ bridge, dataDir, authToken = '', githubAuth = nul
   const localSec = createLocalSecretManager(dataDir);
   localSec.ensure().catch(() => {});
   const trustStore = hostTrustStore || createHostTrustStore(dataDir, { saasStore });
+  if (relayHub?.attachRevokedStore && dataDir) {
+    relayHub.attachRevokedStore(path.join(dataDir, 'revoked-hosts.json'));
+  }
   const loadPrefs = async () => {
     try { const parsed = JSON.parse(await fs.readFile(prefsPath, 'utf8')); return { ...DEFAULT_PREFS, ...(parsed && typeof parsed === 'object' ? parsed : {}) }; }
     catch (err) { if (err && (err.code === 'ENOENT' || err instanceof SyntaxError)) return { ...DEFAULT_PREFS }; throw err; }
@@ -441,13 +444,24 @@ export const createRouter = ({ bridge, dataDir, authToken = '', githubAuth = nul
       if (p === '/api/hosts/approve' && req.method === 'POST') {
         const b = await readBodyJson(req);
         const out = await trustStore.approveHost(authUser.login, b?.hostCoreId || b?.hostId || '');
+        if (out.ok && relayHub?.unrevokeHost) {
+          relayHub.unrevokeHost(authUser.login, [out.host?.hostId, out.host?.hostCoreId, b?.hostId, b?.hostCoreId]);
+        }
         return sendJson(res, out.ok ? 200 : 404, out);
       }
       if (p === '/api/hosts/revoke' && req.method === 'POST') {
         const b = await readBodyJson(req);
         const target = String(b?.hostCoreId || b?.hostId || '').trim();
         if (!target) return sendJson(res, 400, { ok: false, error: 'hostId or hostCoreId required' });
-        const out = relayHub?.revokeHost ? relayHub.revokeHost(authUser.login, target) : { disconnectedHosts: 0, disconnectedClients: 0 };
+        const trusted = trustStore?.listTrustedHosts ? await trustStore.listTrustedHosts(authUser.login) : [];
+        const extraIds = [];
+        for (const h of trusted) {
+          if (h.hostId === target || (h.hostCoreId && h.hostCoreId === target)) {
+            if (h.hostId) extraIds.push(h.hostId);
+            if (h.hostCoreId) extraIds.push(h.hostCoreId);
+          }
+        }
+        const out = relayHub?.revokeHost ? relayHub.revokeHost(authUser.login, target, extraIds) : { disconnectedHosts: 0, disconnectedClients: 0, revoked: true };
         return sendJson(res, 200, { ok: true, ...out });
       }
       if (p === '/api/events' && req.method === 'GET') return handleSseEvents(req, res, bridge, { deviceControl: dcHub, authUser, deviceId: String(url.searchParams.get('deviceId') || req.headers['x-gonow-device-id'] || '') });

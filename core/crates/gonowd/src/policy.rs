@@ -14,6 +14,9 @@ pub const CONTROL_PLANE_PREFIXES: &[&str] = &[
     "/api/e2ee/",
 ];
 
+/// Explicit control-plane exact paths excluded from unauthenticated prefix allowlist.
+pub const CONTROL_PLANE_DENY_EXACT: &[&str] = &["/api/auth/devices/revoke"];
+
 /// Decision returned by the fail-closed `HERDR_REQUIRE_E2EE=1` policy gate.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum E2eePolicyDecision {
@@ -27,6 +30,9 @@ pub enum E2eePolicyDecision {
 pub fn is_control_plane_path(path: &str) -> bool {
     let base = path.split('?').next().unwrap_or(path);
     if !base.starts_with('/') || base.starts_with("//") || has_parent_segment(base) {
+        return false;
+    }
+    if CONTROL_PLANE_DENY_EXACT.contains(&base) {
         return false;
     }
     if CONTROL_PLANE_EXACT.contains(&base) {

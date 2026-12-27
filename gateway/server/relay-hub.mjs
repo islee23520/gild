@@ -1,4 +1,6 @@
 import crypto from 'node:crypto';
+import fs from 'node:fs';
+import path from 'node:path';
 import {
   classifyRelayEnvelope,
   computeSafetyCode,
@@ -13,6 +15,7 @@ import { computeWsAccept, createWsFrameParser, encodeWsFrame } from './ws-codec.
 const RPC_TIMEOUT_MS = 28000;
 const SSE_KEEPALIVE_MS = 15000;
 const SAFE_REASON_RE = /^[a-z0-9_.:-]{1,48}$/i;
+const SAFE_EVENT_NAME_RE = /^[a-z0-9_.:-]{1,64}$/i;
 
 const encodeWsClose = (code = 1000, reason = '') => {
   const reasonBuf = Buffer.from(String(reason || '').slice(0, 64), 'utf8');
@@ -39,6 +42,81 @@ const relayError = (code, status, message = code) => {
 export const createRelayHub = ({ hostTrustStore = null, saasGuard = null } = {}) => {
   const byLogin = new Map();
   const activeClients = new Map(); // login -> Set<{ deviceId, hostId, hostCoreId, kind, close }>
+  const revokedHostsByLogin = new Map(); // login -> Set<hostId | hostCoreId>
+  let revokedStorePath = '';
+
+  const saveRevokedStore = () => {
+    if (!revokedStorePath) return;
+    try {
+      const obj = {};
+      for (const [k, set] of revokedHostsByLogin.entries()) {
+        if (set.size > 0) obj[k] = [...set];
+      }
+      fs.mkdirSync(path.dirname(revokedStorePath), { recursive: true });
+      const tmp = `${revokedStorePath}.${crypto.randomBytes(4).toString('hex')}.tmp`;
+      fs.writeFileSync(tmp, `${JSON.stringify({ revoked: obj }, null, 2)}\n`, { encoding: 'utf8', mode: 0o600 });
+      fs.renameSync(tmp, revokedStorePath);
+    } catch {}
+  };
+
+  const attachRevokedStore = (filePath) => {
+    revokedStorePath = String(filePath || '').trim();
+    if (!revokedStorePath) return;
+    try {
+      const parsed = JSON.parse(fs.readFileSync(revokedStorePath, 'utf8'));
+      const rec = parsed && typeof parsed === 'object' && parsed.revoked && typeof parsed.revoked === 'object' ? parsed.revoked : {};
+      for (const [k, arr] of Object.entries(rec)) {
+        if (!Array.isArray(arr)) continue;
+        const cleanLogin = String(k || '').trim().toLowerCase();
+        if (!cleanLogin) continue;
+        if (!revokedHostsByLogin.has(cleanLogin)) revokedHostsByLogin.set(cleanLogin, new Set());
+        const set = revokedHostsByLogin.get(cleanLogin);
+        for (const id of arr) {
+          const clean = String(id || '').trim();
+          if (clean) set.add(clean);
+        }
+      }
+    } catch {}
+  };
+
+  const markHostRevoked = (login, ids = []) => {
+    const key = String(login || '').trim().toLowerCase();
+    if (!key) return;
+    let changed = false;
+    for (const raw of ids) {
+      const id = String(raw || '').trim();
+      if (!id) continue;
+      if (!revokedHostsByLogin.has(key)) revokedHostsByLogin.set(key, new Set());
+      const set = revokedHostsByLogin.get(key);
+      if (!set.has(id)) {
+        set.add(id);
+        changed = true;
+      }
+    }
+    if (changed) saveRevokedStore();
+  };
+
+  const unrevokeHost = (login, ids = []) => {
+    const key = String(login || '').trim().toLowerCase();
+    const set = revokedHostsByLogin.get(key);
+    if (!set) return;
+    let changed = false;
+    for (const raw of ids) {
+      const id = String(raw || '').trim();
+      if (id && set.delete(id)) changed = true;
+    }
+    if (set.size === 0) revokedHostsByLogin.delete(key);
+    if (changed) saveRevokedStore();
+  };
+
+  const isHostRevoked = (login, hostId = '', hostCoreId = '') => {
+    const key = String(login || '').trim().toLowerCase();
+    const set = revokedHostsByLogin.get(key);
+    if (!set || set.size === 0) return false;
+    const h = String(hostId || '').trim();
+    const c = String(hostCoreId || '').trim();
+    return Boolean((h && set.has(h)) || (c && set.has(c)));
+  };
 
   const registerClientSocket = (login, conn) => {
     const key = String(login || '').trim().toLowerCase();
@@ -136,14 +214,14 @@ export const createRelayHub = ({ hostTrustStore = null, saasGuard = null } = {})
     return { disconnectedClients, disconnectedHosts, notifiedHosts };
   };
 
-  const revokeHost = (login, hostIdOrCoreId) => {
+  const revokeHost = (login, hostIdOrCoreId, extraIds = []) => {
     const key = String(login || '').trim().toLowerCase();
     const target = String(hostIdOrCoreId || '').trim();
     if (!key || !target) return { disconnectedHosts: 0, disconnectedClients: 0 };
     const map = byLogin.get(key);
     let disconnectedHosts = 0;
     let disconnectedClients = 0;
-    const matchedIds = new Set();
+    const matchedIds = new Set([target, ...extraIds.map((v) => String(v || '').trim()).filter(Boolean)]);
     if (map) {
       for (const [hid, h] of [...map.entries()]) {
         if (h.hostId === target || (h.hostCoreId && h.hostCoreId === target)) {
@@ -157,6 +235,7 @@ export const createRelayHub = ({ hostTrustStore = null, saasGuard = null } = {})
       }
       if (map.size === 0) byLogin.delete(key);
     }
+    markHostRevoked(key, [...matchedIds]);
     const clients = activeClients.get(key);
     if (clients && matchedIds.size > 0) {
       for (const c of [...clients]) {
@@ -168,7 +247,7 @@ export const createRelayHub = ({ hostTrustStore = null, saasGuard = null } = {})
       }
       if (clients.size === 0) activeClients.delete(key);
     }
-    return { disconnectedHosts, disconnectedClients };
+    return { disconnectedHosts, disconnectedClients, revoked: true };
   };
 
   const pickHost = (login, preferredHostId = '') => {
@@ -204,6 +283,12 @@ export const createRelayHub = ({ hostTrustStore = null, saasGuard = null } = {})
     const hostCoreId = String(url.searchParams.get('hostCoreId') || url.searchParams.get('coreId') || '').trim().slice(0, 128);
     const hostLabel = String(url.searchParams.get('label') || authUser.deviceName || hostId).slice(0, 64);
     const platform = String(url.searchParams.get('platform') || 'unknown').slice(0, 32);
+
+    if (isHostRevoked(login, hostId, hostCoreId)) {
+      const body = JSON.stringify({ ok: false, code: 'host_revoked', error: 'Host has been revoked and must be re-paired' });
+      try { socket.write(`HTTP/1.1 403 Forbidden\r\nContent-Type: application/json\r\nContent-Length: ${Buffer.byteLength(body)}\r\nConnection: close\r\n\r\n${body}`); } catch {}
+      return socket.destroy();
+    }
 
     const existingBucket = byLogin.get(login);
     const isReconnect = Boolean(existingBucket && (existingBucket.has(hostId) || (hostCoreId && [...existingBucket.values()].some((h) => h.hostCoreId === hostCoreId))));
@@ -301,6 +386,12 @@ export const createRelayHub = ({ hostTrustStore = null, saasGuard = null } = {})
         const pub = typeof msg.e2eePubKey === 'string' && isValidPublicKey(msg.e2eePubKey) ? msg.e2eePubKey.trim() : '';
         entry.e2eePubKey = pub;
         entry.e2eeSafetyCode = pub ? computeSafetyCode(pub) : '';
+        if (isHostRevoked(login, entry.hostId, entry.hostCoreId)) {
+          sendJson({ type: 'error', code: 'host_revoked', error: 'Host has been revoked and must be re-paired' });
+          cleanup();
+          try { socket.end(); } catch {}
+          return;
+        }
         if (hostTrustStore) {
           hostTrustStore.verifyHostHandshake({
             login, hostId: entry.hostId, hostCoreId: entry.hostCoreId, hostLabel: entry.hostLabel,
@@ -439,7 +530,8 @@ export const createRelayHub = ({ hostTrustStore = null, saasGuard = null } = {})
       deviceId: String(deviceId || ''),
       onEvent: (msg) => {
         if (closed) return;
-        const eventName = msg.type === 'sse_resync' || msg.event === 'resync' ? 'resync' : String(msg.event || '').trim();
+        const rawEvent = msg.type === 'sse_resync' || msg.event === 'resync' ? 'resync' : String(msg.event || '').trim();
+        const eventName = !/[\r\n]/.test(rawEvent) && SAFE_EVENT_NAME_RE.test(rawEvent) ? rawEvent : '';
         const eventId = typeof msg.id === 'string' && /^[\x20-\x7e]{1,160}$/.test(msg.id) && !/[\r\n]/.test(msg.id) ? msg.id : '';
         let dataLine = '';
         if (msg.e2ee && isE2eeV2Envelope(msg.e2ee)) {
@@ -590,6 +682,7 @@ export const createRelayHub = ({ hostTrustStore = null, saasGuard = null } = {})
   return {
     listHosts, pickHost, handleHostUpgrade, forwardHttp, forwardHandshake,
     subscribeSse, proxyPtySocket, disconnectUserHosts, revokeDevice, revokeHost,
+    attachRevokedStore, isHostRevoked, markHostRevoked, unrevokeHost,
     registerClientSocket, getActivePtyCount,
   };
 };

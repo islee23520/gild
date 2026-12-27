@@ -8,6 +8,7 @@ import 'package:herdr_chat_mobile/src/api_client.dart';
 import 'package:herdr_chat_mobile/src/app_controller.dart';
 import 'package:herdr_chat_mobile/src/main_agent_icon.dart';
 import 'package:herdr_chat_mobile/src/models.dart';
+import 'package:herdr_chat_mobile/src/widgets/dori_avatar_badge.dart';
 import 'package:herdr_chat_mobile/src/widgets/main_agent_icon_badge.dart';
 
 class _PrefsRecordingTransport extends DemoHerdrTransport {
@@ -232,15 +233,48 @@ void main() {
     await tester.pumpWidget(HerdrChatMobileApp(controller: ctrl));
     await tester.pumpAndSettle();
 
-    // Selecting preset 'claude' on iPad must switch BOTH OS icon AND Direct Bot face
-    await ctrl.setMainAgentIcon('claude');
+    // Open the real iPad UI icon picker via session actions -> 앱 아이콘 프리셋 and tap 'claude'
+    expect(find.byKey(const Key('session-actions-more-btn')), findsOneWidget);
+    await tester.tap(find.byKey(const Key('session-actions-more-btn')));
+    await tester.pumpAndSettle();
+
+    final presetAction = find.text('앱 아이콘 프리셋');
+    expect(presetAction, findsOneWidget);
+    await tester.ensureVisible(presetAction);
+    await tester.tap(presetAction);
+    await tester.pumpAndSettle();
+
+    final claudeOption = find.byKey(const ValueKey('main-agent-icon-option-claude'));
+    expect(claudeOption, findsOneWidget);
+    await tester.ensureVisible(claudeOption);
+    await tester.tap(claudeOption);
     await tester.pumpAndSettle();
 
     expect(appliedPresets, contains('claude'));
     expect(ctrl.mainAgentIcon, 'claude');
     expect(ctrl.customDoriAvatarVersion, 0);
-    final padBadges = tester.widgetList<MainAgentIconBadge>(find.byType(MainAgentIconBadge));
-    expect(padBadges.isNotEmpty, isTrue);
-    expect(padBadges.every((b) => b.presetId == 'claude'), isTrue);
+
+    // Dismiss the icon sheet and verify visible iPad DoriAvatarBadge widgets switched to 'claude'
+    Navigator.of(tester.element(claudeOption)).pop();
+    await tester.pumpAndSettle();
+
+    final padDoriAvatars = find.byType(DoriAvatarBadge);
+    expect(padDoriAvatars, findsWidgets);
+    final padDoriBadges = tester.widgetList<MainAgentIconBadge>(
+      find.descendant(of: padDoriAvatars, matching: find.byType(MainAgentIconBadge)),
+    );
+    expect(padDoriBadges.isNotEmpty, isTrue);
+    expect(padDoriBadges.every((b) => b.presetId == 'claude'), isTrue);
+
+    // Also switch to Direct Bot session on iPad and verify feed/composer/sidebar/focus strip DoriAvatarBadges
+    await ctrl.selectSession('dori://local');
+    await tester.pumpAndSettle();
+    final directDoriAvatars = find.byType(DoriAvatarBadge);
+    expect(directDoriAvatars, findsWidgets);
+    final directDoriBadges = tester.widgetList<MainAgentIconBadge>(
+      find.descendant(of: directDoriAvatars, matching: find.byType(MainAgentIconBadge)),
+    );
+    expect(directDoriBadges.length, greaterThanOrEqualTo(2));
+    expect(directDoriBadges.every((b) => b.presetId == 'claude'), isTrue);
   });
 }

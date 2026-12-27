@@ -4,6 +4,7 @@ mod color;
 mod hyprland;
 mod live;
 mod palette;
+mod snapshot;
 mod toml_parse;
 mod watcher;
 

@@ -2,15 +2,21 @@
 
 pub mod cli;
 pub mod doctor;
+pub mod e2ee_media;
 pub mod e2ee_sessions;
+pub mod e2ee_store;
 pub mod e2ee_types;
 pub mod events;
+pub mod file_guard;
 pub mod live_sync;
 pub mod policy;
 pub mod pty_stream;
 pub mod relay_client;
+pub mod relay_pty;
+pub mod relay_rpc;
 pub mod relay_streams;
 pub mod routes;
+pub mod routes_control;
 pub mod rpc_data;
 pub mod rpc_extra;
 pub mod rpc_terminal;

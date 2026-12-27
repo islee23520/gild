@@ -33,6 +33,20 @@ pub struct E2eeHelloAck {
     pub confirm_host: String,
 }
 
+pub(crate) struct HelloKeys {
+    pub(crate) client_id_pub: [u8; 32],
+    pub(crate) client_eph_pub: [u8; 32],
+    pub(crate) client_nonce: [u8; 16],
+}
+
+pub(crate) fn parse_hello_keys(hello: &E2eeHello) -> Result<HelloKeys, CryptoError> {
+    Ok(HelloKeys {
+        client_id_pub: decode_fixed::<32>(&hello.client_id_pub, "clientIdPub")?,
+        client_eph_pub: decode_fixed::<32>(&hello.client_eph_pub, "clientEphPub")?,
+        client_nonce: decode_fixed::<16>(&hello.client_nonce, "clientNonce")?,
+    })
+}
+
 pub(crate) fn decode_fixed<const N: usize>(
     encoded: &str,
     label: &str,
