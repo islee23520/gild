@@ -276,16 +276,13 @@ fn has_binary_on_path(bin: &str, path_env: Option<&OsStr>) -> bool {
             return false;
         }
         let candidate = dir.join(bin);
-        if candidate.is_file() {
-            return true;
-        }
         #[cfg(windows)]
         {
-            return dir.join(format!("{bin}.exe")).is_file();
+            candidate.is_file() || dir.join(format!("{bin}.exe")).is_file()
         }
         #[cfg(not(windows))]
         {
-            false
+            candidate.is_file()
         }
     })
 }

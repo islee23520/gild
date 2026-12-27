@@ -13,7 +13,9 @@ use crate::doctor::probe_hc_version;
 use crate::e2ee_sessions::E2eeHello;
 use crate::events::now_epoch_ms;
 use crate::relay_pty::{forward_pty_text_frame, handle_pty_open, handle_relay_binary};
-use crate::relay_rpc::{handle_relay_handshake, handle_relay_rpc, send_relay_json};
+use crate::relay_rpc::{
+    handle_relay_e2ee_media, handle_relay_handshake, handle_relay_rpc, send_relay_json,
+};
 use crate::relay_streams::{handle_sse_subscribe, TunnelStreams};
 use crate::runtime::DaemonState;
 use crate::DaemonError;
@@ -184,6 +186,7 @@ async fn handle_relay_text(
             }
         }
         Some("rpc_req") => handle_relay_rpc(state, out_tx, &msg).await,
+        Some("e2ee_media") => handle_relay_e2ee_media(state, out_tx, &msg).await,
         Some("sse_open" | "sse_subscribe") => handle_sse_subscribe(state, out_tx, streams, &msg),
         Some("sse_close" | "sse_unsubscribe") => {
             if let Some(sub_id) = msg.get("sid").or_else(|| msg.get("subId")).and_then(Value::as_str) {

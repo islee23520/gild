@@ -649,3 +649,109 @@ async fn security_guards_revoke_auth_file_guard_and_bounded_e2ee_maps() {
 
     let _ = shutdown.send(true);
 }
+
+#[tokio::test]
+async fn relay_e2ee_media_upload_and_kind_guards() {
+    let home = tempdir().expect("home");
+    let cfg_dir = tempdir().expect("cfg");
+    let (relay_tx, mut relay_rx) = tokio::sync::mpsc::channel::<Value>(4);
+    let relay_listener = TcpListener::bind("127.0.0.1:0").await.expect("relay bind");
+    let relay_addr = relay_listener.local_addr().expect("relay addr");
+    let (done_tx, done_rx) = tokio::sync::oneshot::channel::<()>();
+
+    let mut cfg = DaemonConfig::with_defaults(
+        home.path().to_path_buf(),
+        cfg_dir.path().to_path_buf(),
+        "127.0.0.1:0".parse().expect("addr"),
+    );
+    cfg.hc_bin = Some(home.path().join("missing-hc"));
+    cfg.require_e2ee = true;
+    cfg.auto_approve_pairing = true;
+    let state = DaemonState::new_with_path_env(cfg, Some(OsStr::new(""))).expect("state");
+    let core_id = state.core_id.clone();
+    let expected_core = core_id.clone();
+
+    let relay_app = Router::new().route(
+        "/api/host/ws",
+        get(move |ws: WebSocketUpgrade| {
+            let core = expected_core.clone();
+            let tx = relay_tx.clone();
+            async move {
+                ws.on_upgrade(move |mut socket: WebSocket| async move {
+                    socket.send(AxumWsMsg::Text(json!({ "type": "welcome" }).to_string().into())).await.expect("welcome");
+                    let _hello = socket.recv().await.expect("hello").expect("ok");
+                    socket.send(AxumWsMsg::Text(json!({ "type": "welcome", "trusted": true }).to_string().into())).await.expect("trusted");
+
+                    let (cid, ceph, cnonce, e2ee_hello) = client_handshake(&core, "media-dev");
+                    socket.send(AxumWsMsg::Text(json!({ "type": "e2ee_handshake", "id": "hs-m", "message": e2ee_hello }).to_string().into())).await.expect("hs");
+                    let hs_res: Value = serde_json::from_str(&socket.recv().await.expect("hs res").expect("ok").into_text().expect("txt")).expect("json");
+                    let ack: E2eeHelloAck = serde_json::from_value(hs_res["message"].clone()).expect("ack");
+                    let (_sid, mut cipher) = finish_client_cipher(&core, "media-dev", &cid, &ceph, cnonce, &ack);
+                    let reg = SessionRegistry::new();
+
+                    let payload = vec![0x5Au8; 70 * 1024];
+                    let chunks = cipher.seal_media_chunks(Direction::C2h, 1, "up-relay-1", &payload).expect("seal media");
+                    assert_eq!(chunks.len(), 2);
+
+                    socket.send(AxumWsMsg::Text(json!({ "type": "rpc_req", "id": "bad-rpc", "e2ee": chunks[0] }).to_string().into())).await.expect("bad rpc");
+                    let bad_rpc: Value = serde_json::from_str(&socket.recv().await.expect("bad rpc res").expect("ok").into_text().expect("txt")).expect("json");
+                    assert_eq!(bad_rpc["type"], "rpc_res");
+                    assert_eq!(bad_rpc["id"], "bad-rpc");
+                    assert_eq!(bad_rpc["status"], 403);
+                    assert_eq!(bad_rpc["code"], "invalid_kind");
+
+                    let pty_env = cipher.seal_envelope(Direction::C2h, 3, FrameKind::PtyCtrl, "p1", br#"{"type":"input","data":"x"}"#).expect("seal pty");
+                    socket.send(AxumWsMsg::Text(json!({ "type": "e2ee_media", "id": "bad-med", "e2ee": pty_env }).to_string().into())).await.expect("bad med");
+                    let bad_med: Value = serde_json::from_str(&socket.recv().await.expect("bad med res").expect("ok").into_text().expect("txt")).expect("json");
+                    assert_eq!(bad_med["type"], "rpc_res");
+                    assert_eq!(bad_med["id"], "bad-med");
+                    assert_eq!(bad_med["status"], 403);
+                    assert_eq!(bad_med["ok"], false);
+                    assert_eq!(bad_med["code"], "invalid_kind");
+
+                    socket.send(AxumWsMsg::Text(json!({ "type": "e2ee_media", "id": "med-0", "e2ee": chunks[0] }).to_string().into())).await.expect("med 0");
+                    let r0: Value = serde_json::from_str(&socket.recv().await.expect("r0").expect("ok").into_text().expect("txt")).expect("json");
+                    assert_eq!(r0["type"], "rpc_res");
+                    assert_eq!(r0["id"], "med-0");
+                    assert_eq!(r0["status"], 200);
+                    assert_eq!(r0["ok"], true);
+                    assert_eq!(r0["complete"], false);
+                    assert!(r0.get("e2ee").is_none());
+
+                    socket.send(AxumWsMsg::Text(json!({ "type": "e2ee_media", "id": "med-1", "e2ee": chunks[1] }).to_string().into())).await.expect("med 1");
+                    let r1: Value = serde_json::from_str(&socket.recv().await.expect("r1").expect("ok").into_text().expect("txt")).expect("json");
+                    assert_eq!(r1["type"], "rpc_res");
+                    assert_eq!(r1["id"], "med-1");
+                    assert_eq!(r1["status"], 200);
+                    assert_eq!(r1["ok"], true);
+                    assert_eq!(r1["complete"], true);
+                    let ack_env: Envelope = serde_json::from_value(r1["e2ee"].clone()).expect("ack env");
+                    assert_eq!(ack_env.kind, FrameKind::RpcRes);
+                    let ack_pt = cipher.open_envelope(Direction::H2c, &ack_env, &reg).expect("open ack");
+                    let ack_json: Value = serde_json::from_slice(&ack_pt).expect("ack json");
+                    assert_eq!(ack_json["ok"], true);
+                    assert_eq!(ack_json["complete"], true);
+                    assert_eq!(ack_json["bytes"], 70 * 1024);
+
+                    let _ = tx.send(json!({ "ok": true })).await;
+                })
+            }
+        }),
+    );
+    tokio::spawn(async move {
+        axum::serve(relay_listener, relay_app)
+            .with_graceful_shutdown(async { let _ = done_rx.await; })
+            .await
+            .expect("relay serve");
+    });
+
+    let (_http_addr, shutdown) = spawn_http_server(state.clone()).await;
+    tokio::spawn(run_relay_tunnel(state, format!("http://{relay_addr}"), Some("tok".to_owned()), shutdown.subscribe()));
+    let outcome = tokio::time::timeout(Duration::from_secs(3), relay_rx.recv())
+        .await
+        .expect("relay media timeout")
+        .expect("relay media result");
+    assert_eq!(outcome["ok"], true);
+    let _ = shutdown.send(true);
+    let _ = done_tx.send(());
+}
