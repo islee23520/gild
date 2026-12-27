@@ -456,7 +456,7 @@ class _ComposerBarState extends State<ComposerBar> {
             Column(
               mainAxisSize: MainAxisSize.min,
               children: [
-                if (hasTelemetry)
+                if (hasTelemetry && !vp.isPad)
                   Padding(
                     padding: const EdgeInsets.fromLTRB(2, 0, 2, 6),
                     child: SizedBox(

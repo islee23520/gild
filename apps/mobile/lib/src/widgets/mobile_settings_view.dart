@@ -88,7 +88,7 @@ class _MobileSettingsViewState extends State<MobileSettingsView> {
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
                       Text('연결된 머신 ${c.machines.length}대 · 릴레이/메시 점검', style: TextStyle(color: p.fg, fontSize: 13, fontWeight: FontWeight.w700)),
-                      Text('doriface-host uplink, 피어 상태, 트래픽 및 페어링 기기 보기', style: TextStyle(color: p.muted, fontSize: 11.5)),
+                      Text('연결된 머신 상태 · 릴레이 지연 및 페어링 기기 확인', style: TextStyle(color: p.muted, fontSize: 11.5)),
                     ],
                   ),
                 ),
