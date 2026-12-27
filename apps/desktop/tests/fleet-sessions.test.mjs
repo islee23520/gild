@@ -334,10 +334,15 @@ test('all touched and newly added chat-layout files stay <= 250 pure LOC and exp
     'lib/voice-call.js',
     'lib/voice-call-actions.js',
     'lib/fleet-sessions.js',
+    'lib/fleet-sessions-data.js',
+    'lib/fleet-sessions-groups.js',
+    'lib/error-logger.js',
+    'ui/error-log-card.js',
     'ui/voice-call-bar.js',
     'ui/composer.js',
     'ui/sidebar.js',
     'ui/sidebar-sessions-tab.js',
+    'ui/sidebar-sessions-rows.js',
     'ui/members-panel.js',
     'ui/persona-editor.js',
     'ui/persona-mention-menu.js',
@@ -355,10 +360,15 @@ test('all touched and newly added chat-layout files stay <= 250 pure LOC and exp
     assert.ok(loc <= 250, `${rel} exceeded 250 pure LOC (${loc})`);
   }
   const sessionsTabSrc = await fs.readFile(path.join(ROOT, 'mods', 'chat-layout', 'ui', 'sidebar-sessions-tab.js'), 'utf8');
-  assert.doesNotMatch(sessionsTabSrc, /PROV_TABS|sb-sess-filters/);
-  assert.match(sessionsTabSrc, /sb-sess-arch-/);
-  assert.match(sessionsTabSrc, /sb-sess-restore-/);
-  assert.match(sessionsTabSrc, /보관함 \(/);
+  const sessionsRowsSrc = await fs.readFile(path.join(ROOT, 'mods', 'chat-layout', 'ui', 'sidebar-sessions-rows.js'), 'utf8');
+  const combinedSessionsSrc = `${sessionsTabSrc}\n${sessionsRowsSrc}`;
+  assert.doesNotMatch(combinedSessionsSrc, /PROV_TABS|sb-sess-filters/);
+  assert.match(combinedSessionsSrc, /sb-sess-arch-/);
+  assert.match(combinedSessionsSrc, /sb-sess-restore-/);
+  assert.match(combinedSessionsSrc, /sb-sess-batch-archive/);
+  assert.match(combinedSessionsSrc, /sb-sess-grp-/);
+  assert.match(combinedSessionsSrc, /id: 'workspace'/);
+  assert.match(combinedSessionsSrc, /보관함 \(/);
   const sidebarSrc = await fs.readFile(path.join(ROOT, 'mods', 'chat-layout', 'ui', 'sidebar.js'), 'utf8');
   assert.match(sidebarSrc, /sb-tab-sessions/);
 });

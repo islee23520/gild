@@ -45,11 +45,21 @@ export const unarchiveKey = (state, key) => {
   return { ...cur, archived: cur.archived.filter((e) => e.key !== key) };
 };
 
+export const unarchiveKeys = (state, keys) => {
+  const drop = new Set((Array.isArray(keys) ? keys : []).map((k) => String(k || '').trim()).filter(Boolean));
+  const cur = normalizeSidebarState(state);
+  if (!drop.size) return cur;
+  return { ...cur, archived: cur.archived.filter((e) => !drop.has(e.key)) };
+};
+
 const addEntries = (state, entries) => {
   const cur = normalizeSidebarState(state);
   const added = entries.map((e) => ({ ...e, archivedAt: e.archivedAt || Date.now() }));
   return normalizeSidebarState({ ...cur, archived: [...cur.archived, ...added] });
 };
+
+export const archiveEntries = (state, entries) =>
+  addEntries(state, (Array.isArray(entries) ? entries : []).filter((e) => e?.key));
 
 export const toggleArchiveEntry = (state, entry) =>
   (isArchived(state, entry?.key) ? unarchiveKey(state, entry.key) : addEntries(state, [entry]));
@@ -110,7 +120,9 @@ const updateAndSave = async (change, deps) => {
   return persistSidebarState(change(deps.shared(SIDEBAR_STATE_KEY)), deps);
 };
 export const toggleArchiveAndSave = (entry, deps) => updateAndSave((s) => toggleArchiveEntry(s, entry), deps);
+export const archiveEntriesAndSave = (entries, deps) => updateAndSave((s) => archiveEntries(s, entries), deps);
 export const unarchiveAndSave = (key, deps) => updateAndSave((s) => unarchiveKey(s, key), deps);
+export const unarchiveKeysAndSave = (keys, deps) => updateAndSave((s) => unarchiveKeys(s, keys), deps);
 export const setViewModeAndSave = (mode, deps) => updateAndSave((s) => setSidebarViewMode(s, mode), deps);
 export const setSpaceOrderAndSave = (order, deps) => updateAndSave((s) => setSidebarSpaceOrder(s, order), deps);
 export const archiveCompletedAndSave = (entries, deps) => updateAndSave((s) => archiveCompletedEntries(s, entries), deps);

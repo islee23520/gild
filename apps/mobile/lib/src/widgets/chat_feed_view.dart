@@ -403,6 +403,8 @@ class _ChatFeedViewState extends State<ChatFeedView> {
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     Row(
+                      crossAxisAlignment: CrossAxisAlignment.baseline,
+                      textBaseline: TextBaseline.alphabetic,
                       children: [
                         Flexible(
                           child: Text(
@@ -420,8 +422,16 @@ class _ChatFeedViewState extends State<ChatFeedView> {
                     ),
                     if (turn.text.isNotEmpty || turn.media.isNotEmpty || turn.artifacts.isNotEmpty) ...[
                       const SizedBox(height: 4),
-                      if (turn.text.isNotEmpty) MarkdownBlockView(text: turn.text),
-                      TurnAttachmentsStrip(controller: c, turn: turn),
+                      SizedBox(
+                        width: double.infinity,
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            if (turn.text.isNotEmpty) MarkdownBlockView(text: turn.text),
+                            TurnAttachmentsStrip(controller: c, turn: turn),
+                          ],
+                        ),
+                      ),
                     ],
                   ],
                 ),
@@ -476,6 +486,8 @@ class _ChatFeedViewState extends State<ChatFeedView> {
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Row(
+                  crossAxisAlignment: CrossAxisAlignment.baseline,
+                  textBaseline: TextBaseline.alphabetic,
                   children: [
                     Flexible(
                       child: Text(
@@ -612,7 +624,7 @@ class _ChatFeedViewState extends State<ChatFeedView> {
                                     c.setQuoteReply(sender: senderLabel, role: badgeText, text: turn.text);
                                   },
                                   child: Padding(
-                                    padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 2),
+                                    padding: const EdgeInsets.fromLTRB(0, 2, 6, 2),
                                     child: Row(
                                       mainAxisSize: MainAxisSize.min,
                                       children: [
@@ -632,7 +644,7 @@ class _ChatFeedViewState extends State<ChatFeedView> {
                                     ScaffoldMessenger.maybeOf(context)?.showSnackBar(const SnackBar(content: Text('복사됨'), duration: Duration(seconds: 1)));
                                   },
                                   child: Padding(
-                                    padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 2),
+                                    padding: const EdgeInsets.fromLTRB(0, 2, 6, 2),
                                     child: Row(
                                       mainAxisSize: MainAxisSize.min,
                                       children: [

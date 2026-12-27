@@ -56,8 +56,9 @@ export const loadFleetSessions = (view, cx, deps = {}, { force = false, notifySt
           const res = await runMachineHistoryProbe(m, { exec: deps.exec, appHomePath, scriptPath, getSource });
           const parsed = res?.stdout ? JSON.parse(res.stdout) : [];
           byMachine.set(key, { machine: m.name, items: Array.isArray(parsed) ? parsed : [] });
-        } catch {
+        } catch (err) {
           failed.push(m.label || 'local');
+          deps.onError?.(err, { scope: 'fleet-sessions', role: 'sidebar', level: 'warn', machine: m.name || 'local' });
           byMachine.set(key, { machine: m.name, items: [] });
         }
         flush();
@@ -106,6 +107,7 @@ export const openOrResumeFleetSession = (view, session, cx, deps = {}) => {
       focusFleetTerminal(addr, deps, false);
       deps.notify?.({ title: '세션 워크스페이스 연결', body: `${session.machineLabel} · ${session.folder ? `#${session.folder}` : session.title}`, level: 'info' });
     } catch (err) {
+      deps.onError?.(err, { scope: 'fleet-resume', role: 'sidebar', machine: session.machineLabel });
       deps.notify?.({ title: '세션 이어가기 실패', body: String(err?.message || err), level: 'error' });
     } finally {
       st.resumingKey = '';

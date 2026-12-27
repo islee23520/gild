@@ -354,4 +354,73 @@ void main() {
     expect(c.fleetSessionHistory.any((e) => e['id'] == 'legacy-local-1' && e['isLocal'] == true), isTrue);
     expect(c.fleetSessionHistory.any((e) => e['id'] == 'legacy-ws-1' && e['machine'] == 'workstation-a'), isTrue);
   });
+
+  testWidgets('AllMachineSessionsTab supports Machine/Workspace/Recent grouping and multi-select batch archive & restore', (tester) async {
+    final spy = _SpyDemoTransport();
+    final c = HerdrAppController(demoTransport: spy, initialDemoMode: true);
+    await c.init(enablePolling: false);
+    addTearDown(c.dispose);
+
+    tester.view.devicePixelRatio = 1.0;
+    tester.view.physicalSize = const Size(412, 900);
+    addTearDown(tester.view.reset);
+
+    await tester.pumpWidget(MaterialApp(
+      theme: buildHerdrTheme(Brightness.dark),
+      home: Scaffold(
+        body: ThreadInboxView(
+          controller: c,
+          onSelectThread: (_) {},
+        ),
+      ),
+    ));
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.byKey(const Key('inbox-tab-sessions')));
+    await tester.pumpAndSettle();
+
+    // Switch grouping modes: 머신별 -> 워크스페이스 -> 최근 -> 머신별
+    expect(find.byKey(const Key('all-sessions-group-machine')), findsOneWidget);
+    expect(find.byKey(const Key('all-sessions-group-workspace')), findsOneWidget);
+    expect(find.byKey(const Key('all-sessions-group-recent')), findsOneWidget);
+
+    await tester.tap(find.byKey(const Key('all-sessions-group-workspace')));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('all-sessions-group-workspace')), findsOneWidget);
+
+    await tester.tap(find.byKey(const Key('all-sessions-group-recent')));
+    await tester.pumpAndSettle();
+    expect(find.text('AGY 모바일 터미널 개선'), findsOneWidget);
+
+    await tester.tap(find.byKey(const Key('all-sessions-group-machine')));
+    await tester.pumpAndSettle();
+
+    // Enter multi-select mode -> select 2 sessions -> batch archive
+    await tester.tap(find.byKey(const Key('all-sessions-select-toggle')));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('all-sessions-batch-bar')), findsOneWidget);
+
+    const k1 = 'session:local:omo:55555555-6666-4777-8888-999999999999';
+    const k2 = 'session:local:opencode:66666666-7777-4888-9999-000000000000';
+    await tester.ensureVisible(find.byKey(const Key('fleet-session-__local__-55555555-6666-4777-8888-999999999999')));
+    await tester.tap(find.byKey(const Key('fleet-session-__local__-55555555-6666-4777-8888-999999999999')));
+    await tester.ensureVisible(find.byKey(const Key('fleet-session-__local__-66666666-7777-4888-9999-000000000000')));
+    await tester.tap(find.byKey(const Key('fleet-session-__local__-66666666-7777-4888-9999-000000000000')));
+    await tester.pumpAndSettle();
+
+    expect(find.text('2개 선택'), findsOneWidget);
+    await tester.tap(find.byKey(const Key('all-sessions-batch-archive')));
+    await tester.pumpAndSettle();
+
+    expect(c.sidebarState.archivedKeys.contains(k1), isTrue);
+    expect(c.sidebarState.archivedKeys.contains(k2), isTrue);
+    expect(find.text('보관함 (2)'), findsOneWidget);
+
+    // Batch restore via controller
+    await c.unarchiveSidebarKeysBatch([k1, k2]);
+    await tester.pumpAndSettle();
+    expect(c.sidebarState.archivedKeys.contains(k1), isFalse);
+    expect(c.sidebarState.archivedKeys.contains(k2), isFalse);
+    expect(tester.takeException(), isNull);
+  });
 }

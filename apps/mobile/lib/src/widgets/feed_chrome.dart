@@ -89,16 +89,18 @@ class LiveWorkingActivityBox extends StatelessWidget {
       key: const Key('live-typing-bubble'),
       padding: const EdgeInsets.only(top: 4, bottom: 10),
       child: Row(
-        crossAxisAlignment: CrossAxisAlignment.center,
+        crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          if (s.isDori)
-            DoriAvatarBadge(controller: controller, size: 28, showStatusDot: true)
-          else
-            TeammateAvatarBadge(teammate: tm!, size: 28, status: 'working'),
-          const SizedBox(width: 8),
-          Flexible(
+          Padding(
+            padding: const EdgeInsets.only(top: 1),
+            child: s.isDori
+                ? DoriAvatarBadge(controller: controller, size: 28, showStatusDot: true)
+                : TeammateAvatarBadge(teammate: tm!, size: 28, status: 'working'),
+          ),
+          const SizedBox(width: 10),
+          Expanded(
             child: Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 4),
+              padding: const EdgeInsets.only(top: 4),
               child: Column(
                 mainAxisSize: MainAxisSize.min,
                 crossAxisAlignment: CrossAxisAlignment.start,

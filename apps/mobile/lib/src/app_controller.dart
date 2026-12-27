@@ -1446,6 +1446,44 @@ class HerdrAppController extends ChangeNotifier {
     );
     return _syncSidebar(next, {'action': 'toggle', 'entry': entry.toJson()});
   }
+  Future<void> archiveFleetSessionsBatch(List<Map<String, dynamic>> items) {
+    final now = DateTime.now().millisecondsSinceEpoch;
+    final entries = <SidebarArchiveEntry>[];
+    final seen = Set<String>.from(sidebarState.archivedKeys);
+    for (final it in items) {
+      final key = archiveKeyForFleetSession(it);
+      if (key.isEmpty || !seen.add(key)) continue;
+      final id = '${it['id'] ?? ''}'.trim();
+      final rawTitle = '${it['title'] ?? ''}'.trim();
+      final space = '${it['spaceName'] ?? ''}'.trim();
+      entries.add(SidebarArchiveEntry(
+        key: key,
+        kind: 'item',
+        id: id,
+        label: rawTitle.isNotEmpty ? rawTitle : (space.isNotEmpty ? space : id),
+        folder: '${it['cwd'] ?? ''}'.trim(),
+        archivedAt: now,
+      ));
+    }
+    if (entries.isEmpty) return Future<void>.value();
+    final next = DesktopSidebarState(
+      viewMode: sidebarState.viewMode,
+      archived: [...sidebarState.archived, ...entries],
+    );
+    return _syncSidebar(next, {
+      'action': 'archiveBatch',
+      'entries': [for (final e in entries) e.toJson()],
+    });
+  }
+  Future<void> unarchiveSidebarKeysBatch(List<String> keys) {
+    final drop = keys.map((k) => k.trim()).where((k) => k.isNotEmpty).toSet();
+    if (drop.isEmpty) return Future<void>.value();
+    final next = DesktopSidebarState(
+      viewMode: sidebarState.viewMode,
+      archived: sidebarState.archived.where((e) => !drop.contains(e.key)).toList(),
+    );
+    return _syncSidebar(next, {'action': 'unarchiveBatch', 'keys': drop.toList()});
+  }
   Future<void> unarchiveSidebarKey(String key) => _syncSidebar(DesktopSidebarState(viewMode: sidebarState.viewMode, archived: sidebarState.archived.where((e) => e.key != key).toList()), {'action': 'unarchive', 'key': key});
   Future<void> archiveCompletedSessions(List<TerminalSession> list) => _syncSidebar(applyLocalArchiveCompleted(sidebarState, list), {'action': 'archiveCompleted', 'entries': [for (final s in list.where((x) => x.status == 'idle' || x.status == 'done' || x.status == null)) {'key': archiveKeyForSession(s), 'kind': 'item', 'id': s.address, 'label': s.workspace.isNotEmpty ? s.workspace : s.effectiveName, 'folder': s.cwd, 'status': 'done'}]});
   Future<bool> submitArtifactReview({required String action, required String artifactName, required String artifactPath, String comment = ''}) async {

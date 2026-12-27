@@ -151,35 +151,40 @@ class MarkdownBlockView extends StatelessWidget {
     final blocks = parseMarkdownBlocks(text);
     final baseStyle = TextStyle(color: p.fg, fontSize: 14, height: 1.45);
     return SelectionArea(
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          for (final b in blocks)
-            switch (b) {
-              MdHeading(:final level, :final text) =>
-                _buildHeading(context, level, text, baseStyle, p),
-              MdCode(:final lang, :final code) =>
-                _buildCodeBlock(context, lang, code, p),
-              MdStructure(:final text, :final kind) =>
-                _buildStructureBlock(context, text, kind, p),
-              MdTable(:final headers, :final rows, :final alignments, :final rawMarkdown) =>
-                _buildTableBlock(context, headers, rows, alignments, rawMarkdown, p),
-              MdQuote(:final text) => _buildQuoteBlock(context, text, baseStyle, p),
-              MdHorizontalRule() => Padding(
-                  padding: const EdgeInsets.symmetric(vertical: 8),
-                  child: Divider(height: 1, thickness: 1, color: p.border),
-                ),
-              MdCallout(:final kind, :final body) =>
-                _buildCalloutBlock(context, kind, body, baseStyle, p),
-              MdList(:final entries) => _buildListBlock(context, entries, baseStyle, p),
-              MdParagraph(:final text) => Padding(
-                  padding: const EdgeInsets.symmetric(vertical: 2),
-                  child: Text.rich(
-                    TextSpan(children: _buildInlineSpans(context, text, baseStyle, p)),
+      child: SizedBox(
+        width: double.infinity,
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            for (final b in blocks)
+              switch (b) {
+                MdHeading(:final level, :final text) =>
+                  _buildHeading(context, level, text, baseStyle, p),
+                MdCode(:final lang, :final code) =>
+                  _buildCodeBlock(context, lang, code, p),
+                MdStructure(:final text, :final kind) =>
+                  _buildStructureBlock(context, text, kind, p),
+                MdTable(:final headers, :final rows, :final alignments, :final rawMarkdown) =>
+                  _buildTableBlock(context, headers, rows, alignments, rawMarkdown, p),
+                MdQuote(:final text) => _buildQuoteBlock(context, text, baseStyle, p),
+                MdHorizontalRule() => Padding(
+                    padding: const EdgeInsets.symmetric(vertical: 8),
+                    child: Divider(height: 1, thickness: 1, color: p.border),
                   ),
-                ),
-            },
-        ],
+                MdCallout(:final kind, :final body) =>
+                  _buildCalloutBlock(context, kind, body, baseStyle, p),
+                MdList(:final entries) => _buildListBlock(context, entries, baseStyle, p),
+                MdParagraph(:final text) => Padding(
+                    padding: const EdgeInsets.symmetric(vertical: 2),
+                    child: Text.rich(
+                      TextSpan(children: _buildInlineSpans(context, text, baseStyle, p)),
+                      textAlign: TextAlign.start,
+                    ),
+                  ),
+              },
+          ],
+        ),
       ),
     );
   }
@@ -207,6 +212,7 @@ class MarkdownBlockView extends StatelessWidget {
       padding: const EdgeInsets.only(top: 6, bottom: 4),
       child: Text.rich(
         TextSpan(children: _buildInlineSpans(context, text, headingStyle, p)),
+        textAlign: TextAlign.start,
       ),
     );
   }

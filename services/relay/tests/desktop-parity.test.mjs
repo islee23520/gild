@@ -219,6 +219,31 @@ test('HCL-HIDE-DORI address-reuse guard preserves newer user session and /api/si
     assert.equal(arch.sidebarState.archived.some((e) => e.key === 'item:t1'), true);
     assert.equal(pushed.some((p) => p.sidebarState), true);
 
+    const batchArch = await (await fetch(`http://127.0.0.1:${port}/api/sidebar/archive`, {
+      method: 'POST', headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({
+        action: 'archiveBatch',
+        entries: [
+          { key: 'session:local:agy:s1', kind: 'item', id: 's1', label: 'Session 1', folder: '/work/a' },
+          { key: 'session:macbook:codex:s2', kind: 'item', id: 's2', label: 'Session 2', folder: '/work/b' },
+        ],
+      }),
+    })).json();
+    assert.equal(batchArch.ok, true);
+    assert.equal(batchArch.sidebarState.archived.some((e) => e.key === 'session:local:agy:s1'), true);
+    assert.equal(batchArch.sidebarState.archived.some((e) => e.key === 'session:macbook:codex:s2'), true);
+
+    const batchUnarch = await (await fetch(`http://127.0.0.1:${port}/api/sidebar/archive`, {
+      method: 'POST', headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({
+        action: 'unarchiveBatch',
+        keys: ['session:local:agy:s1', 'session:macbook:codex:s2'],
+      }),
+    })).json();
+    assert.equal(batchUnarch.ok, true);
+    assert.equal(batchUnarch.sidebarState.archived.some((e) => e.key === 'session:local:agy:s1'), false);
+    assert.equal(batchUnarch.sidebarState.archived.some((e) => e.key === 'session:macbook:codex:s2'), false);
+
     const appMenu = await (await fetch(`http://127.0.0.1:${port}/api/artifact/review`, {
       method: 'POST', headers: { 'content-type': 'application/json' },
       body: JSON.stringify({ address: 't1', action: 'approve', artifactName: 'plan.md' }),

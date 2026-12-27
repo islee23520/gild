@@ -34,6 +34,18 @@ export const applySidebarArchiveAction = (prevState, body = {}) => {
     const key = String(body.key || '').trim();
     return { ...cur, archived: cur.archived.filter((e) => e.key !== key) };
   }
+  if (action === 'unarchiveBatch') {
+    const keys = new Set((Array.isArray(body.keys) ? body.keys : []).map((k) => String(k || '').trim()).filter(Boolean));
+    if (!keys.size) return cur;
+    return { ...cur, archived: cur.archived.filter((e) => !keys.has(e.key)) };
+  }
+  if (action === 'archiveBatch') {
+    const entries = Array.isArray(body.entries) ? body.entries : [];
+    const added = entries
+      .filter((e) => e && typeof e === 'object' && e.key)
+      .map((e) => ({ ...e, kind: KINDS.has(e.kind) ? e.kind : 'item', archivedAt: e.archivedAt || Date.now() }));
+    return normalizeSidebarState({ ...cur, archived: [...cur.archived, ...added] });
+  }
   if (action === 'archiveCompleted') {
     const entries = Array.isArray(body.entries) ? body.entries : [];
     const added = entries

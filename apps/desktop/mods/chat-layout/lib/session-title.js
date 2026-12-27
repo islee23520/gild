@@ -10,8 +10,9 @@ const EXE_PATH_RE = /^(?:[A-Za-z]:[\\/]|\\\\|\/).+\.(?:exe|cmd|bat|ps1|com|sh|ap
 const SHELL_EXE_RE = /(?:^|[\\/])(?:pwsh|powershell|cmd|bash|zsh|fish|sh|wsl|wt|conhost|node|python3?)(?:\.exe)?$/i;
 const GENERIC_TITLE_RE = /^(?:agent|session|terminal|shell|powershell|pwsh|cmd|bash|zsh|fish|agy|claude|codex|omo)$/i;
 const UUID_TITLE_RE = /(?:resume\s+conversation|conversation)\s+[0-9a-f-]{8,}/i;
+const ERROR_DUMP_RE = /^(?:this view could not be re-rendered\b|child\(value\)\s+expects\b|\[chat-layout:[^\]]+\]|at\s+(?:<anonymous>|[A-Za-z_$][\w$]*)\s*\()/i;
 
-const isNoiseTitle = (s) => !s || PATH_ONLY_RE.test(s) || EXE_PATH_RE.test(s) || SHELL_EXE_RE.test(s) || GENERIC_TITLE_RE.test(s) || UUID_TITLE_RE.test(s);
+const isNoiseTitle = (s) => !s || PATH_ONLY_RE.test(s) || EXE_PATH_RE.test(s) || SHELL_EXE_RE.test(s) || GENERIC_TITLE_RE.test(s) || UUID_TITLE_RE.test(s) || ERROR_DUMP_RE.test(s);
 
 const cleanLine = (raw, maxLen = 58) => {
   const line = String(raw || '')
@@ -19,7 +20,7 @@ const cleanLine = (raw, maxLen = 58) => {
     .replace(/[`*_#]+/g, ' ')
     .split(/\r?\n/)
     .map((s) => s.trim())
-    .find((s) => s && !PATH_ONLY_RE.test(s) && !EXE_PATH_RE.test(s) && !SHELL_EXE_RE.test(s) && !s.startsWith('[hc]')) || '';
+    .find((s) => s && !PATH_ONLY_RE.test(s) && !EXE_PATH_RE.test(s) && !SHELL_EXE_RE.test(s) && !ERROR_DUMP_RE.test(s) && !s.startsWith('[hc]')) || '';
   const collapsed = line.replace(/\s+/g, ' ').trim();
   if (!collapsed) return '';
   return collapsed.length > maxLen ? `${collapsed.slice(0, maxLen - 1).trimEnd()}…` : collapsed;
@@ -82,7 +83,8 @@ export const deriveSessionTitle = ({ target = null, nativeState = null, transcri
 export const getSessionTitle = (address, { shared } = {}) => {
   if (!address || typeof shared !== 'function') return '';
   const map = shared(SESSION_TITLES_KEY);
-  return map && typeof map === 'object' ? String(map[address] || '') : '';
+  const raw = map && typeof map === 'object' ? String(map[address] || '') : '';
+  return isNoiseTitle(raw) ? '' : raw;
 };
 
 export const publishSessionTitle = (address, title, { shared, setShared } = {}) => {

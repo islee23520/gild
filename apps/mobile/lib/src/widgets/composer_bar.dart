@@ -586,6 +586,8 @@ class _ComposerBarState extends State<ComposerBar> {
                     const SizedBox(width: 6),
                     Expanded(
                       child: Container(
+                        constraints: BoxConstraints(minHeight: btnSize),
+                        alignment: Alignment.centerLeft,
                         padding: EdgeInsets.symmetric(horizontal: 14, vertical: vp.compactComposer ? 4 : 6),
                         decoration: BoxDecoration(
                           color: tok.surfaceBg,
