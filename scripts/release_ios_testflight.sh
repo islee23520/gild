@@ -48,8 +48,9 @@ EOF
 
 cd "$ROOT_DIR"
 rm -rf "$ARCHIVE_PATH" "$IPA_DIR"
+RELAY_URL="${GILD_DEFAULT_RELAY_URL:-https://gild.islee.dev/gonow-relay}"
 flutter pub get
-flutter build ios --release --config-only
+flutter build ios --release --config-only --dart-define="GILD_DEFAULT_RELAY_URL=$RELAY_URL"
 
 XCODE_AUTH_ARGS=(
   -allowProvisioningUpdates
