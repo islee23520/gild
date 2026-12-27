@@ -16,12 +16,28 @@ TerminalTheme buildOvisTerminalTheme(HerdrPalette p) => TerminalTheme(
     );
 
 class TerminalStatusPill extends StatelessWidget {
-  const TerminalStatusPill({super.key, required this.dotColor, required this.fitWidth, this.cols = 0, this.rows = 0, required this.fontSize, required this.showReconnect, required this.onToggleFit, required this.onStepZoom, required this.onReconnect});
+  const TerminalStatusPill({
+    super.key,
+    required this.dotColor,
+    required this.fitWidth,
+    this.cols = 0,
+    this.rows = 0,
+    required this.fontSize,
+    required this.showReconnect,
+    required this.onToggleFit,
+    required this.onStepZoom,
+    required this.onReconnect,
+    this.selectionMode = false,
+    this.onToggleSelectionMode,
+    this.imageCount = 0,
+    this.onOpenGallery,
+  });
   final Color dotColor;
-  final bool fitWidth, showReconnect;
-  final int cols, rows;
+  final bool fitWidth, showReconnect, selectionMode;
+  final int cols, rows, imageCount;
   final double fontSize;
   final VoidCallback onToggleFit, onReconnect;
+  final VoidCallback? onToggleSelectionMode, onOpenGallery;
   final ValueChanged<double> onStepZoom;
 
   @override
@@ -35,6 +51,46 @@ class TerminalStatusPill extends StatelessWidget {
         Container(width: 6, height: 6, decoration: BoxDecoration(color: dotColor, shape: BoxShape.circle)),
         const SizedBox(width: 5),
         InkWell(key: const Key('terminal-fit-toggle'), onTap: onToggleFit, child: Text(fitWidth ? '화면 축소' : '자동 폭$sizeTag', style: TextStyle(color: p.fg, fontSize: 10.5, fontFamily: 'monospace', fontWeight: FontWeight.w700))),
+        if (onToggleSelectionMode != null) ...[
+          const SizedBox(width: 6),
+          InkWell(
+            key: const Key('terminal-select-mode-toggle'),
+            onTap: onToggleSelectionMode,
+            child: Container(
+              padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 1),
+              decoration: BoxDecoration(
+                color: selectionMode ? p.accent.withValues(alpha: 0.22) : Colors.transparent,
+                borderRadius: BorderRadius.circular(6),
+                border: selectionMode ? Border.all(color: p.accent.withValues(alpha: 0.65)) : null,
+              ),
+              child: Row(mainAxisSize: MainAxisSize.min, children: [
+                Icon(Icons.text_fields_rounded, size: 11.5, color: selectionMode ? p.accent : p.muted),
+                const SizedBox(width: 2),
+                Text('선택', style: TextStyle(color: selectionMode ? p.accent : p.muted, fontSize: 10, fontWeight: FontWeight.w700)),
+              ]),
+            ),
+          ),
+        ],
+        if (imageCount > 0 && onOpenGallery != null) ...[
+          const SizedBox(width: 6),
+          InkWell(
+            key: const Key('terminal-images-badge'),
+            onTap: onOpenGallery,
+            child: Container(
+              padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 1),
+              decoration: BoxDecoration(
+                color: p.accent.withValues(alpha: 0.18),
+                borderRadius: BorderRadius.circular(6),
+                border: Border.all(color: p.accent.withValues(alpha: 0.55)),
+              ),
+              child: Row(mainAxisSize: MainAxisSize.min, children: [
+                Icon(Icons.image_rounded, size: 11, color: p.accent),
+                const SizedBox(width: 3),
+                Text('$imageCount', style: TextStyle(color: p.accent, fontSize: 10, fontFamily: 'monospace', fontWeight: FontWeight.w800)),
+              ]),
+            ),
+          ),
+        ],
         const SizedBox(width: 6),
         InkWell(onTap: () => onStepZoom(-1.0), child: Text('A-', style: TextStyle(color: p.muted, fontSize: 10.5, fontWeight: FontWeight.w700))),
         const SizedBox(width: 6),

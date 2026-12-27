@@ -6,11 +6,14 @@ import '../api_client.dart';
 import '../app_controller.dart';
 import '../input_keys.dart';
 import '../pty_socket.dart';
+import '../terminal_graphics.dart';
 import '../terminal_viewport.dart';
 import '../theme.dart';
 import '../viewport_layout.dart';
 import 'keybar_settings_sheet.dart';
+import 'terminal_graphics_overlay.dart';
 import 'terminal_keybar.dart';
+import 'terminal_selection_overlay.dart';
 
 /// Herdr/Ovis-parity mobile PTY terminal:
 /// - Exact monospace cell metrics + `autoResize: false` to eliminate garbled ANSI TUI wrapping.
@@ -39,6 +42,8 @@ class _NativeTerminalViewState extends State<NativeTerminalView> {
   final TransformationController _zoomCtrl = TransformationController();
   final TouchLineAccumulator _lineAcc = TouchLineAccumulator();
   final Map<int, Offset> _pointers = {};
+  final TerminalGraphicsParser _gfxParser = TerminalGraphicsParser();
+  final List<TerminalInlineImage> _inlineImages = [];
 
   String _attachedAddr = '', _lastFallback = '';
   PtyLinkState _linkState = PtyLinkState.disconnected;
@@ -46,6 +51,7 @@ class _NativeTerminalViewState extends State<NativeTerminalView> {
   int _lastSentCols = 0, _lastSentRows = 0;
   bool _fitWidth = false, _ctrlArmed = false, _ctrlLocked = false, _altArmed = false;
   bool _scrolledUp = false, _pinching = false, _directInput = false, _imeOpen = false, _receivedPty = false;
+  bool _selectionMode = false, _draggingSelectionHandle = false;
   double _zoomFontSize = 12.5, _pinchStartSize = 12.5, _pinchStartDist = 0, _fitZoomScale = 1.0;
   double _lastViewportW = 390.0, _lastViewportH = 560.0;
   Timer? _badgeTimer;
@@ -60,7 +66,7 @@ class _NativeTerminalViewState extends State<NativeTerminalView> {
     if (_fitWidth && _fitZoomScale > 1.01) {
       _zoomCtrl.value = Matrix4.diagonal3Values(_fitZoomScale, _fitZoomScale, 1.0);
     }
-    _termCtrl = TerminalController();
+    _termCtrl = TerminalController()..addListener(_onSelectionChanged);
     _terminal = Terminal(maxLines: 5000)..onOutput = _onTerminalOutput;
     _vScroll.addListener(_onVScroll);
     widget.controller.channels.chrome.addListener(_syncSession);
@@ -70,9 +76,11 @@ class _NativeTerminalViewState extends State<NativeTerminalView> {
         if (!mounted) return;
         if (!_receivedPty) {
           _receivedPty = true;
+          _gfxParser.reset();
+          _inlineImages.clear();
           _terminal.write('\x1b[2J\x1b[H');
         }
-        _terminal.write(chunk);
+        _writeParsedChunk(chunk);
       },
       onMeta: (cols, rows, dCols, dRows) {
         if (!mounted) return;
@@ -122,6 +130,7 @@ class _NativeTerminalViewState extends State<NativeTerminalView> {
   void dispose() {
     widget.controller.channels.chrome.removeListener(_syncSession);
     widget.controller.channels.feed.removeListener(_syncDisplayPrefs);
+    _termCtrl.removeListener(_onSelectionChanged);
     _badgeTimer?.cancel(); _resizeDebounce?.cancel(); _pty.dispose(); _termCtrl.dispose();
     _focusNode.dispose(); _imeFocus.dispose(); _imeCtrl.dispose();
     _vScroll.dispose(); _zoomCtrl.dispose();
@@ -173,7 +182,90 @@ class _NativeTerminalViewState extends State<NativeTerminalView> {
     if (up != _scrolledUp) setState(() => _scrolledUp = up);
   }
 
-  void _resetInputControls() { _imeCtrl.clear(); _ctrlArmed = false; _ctrlLocked = false; _altArmed = false; }
+  void _resetInputControls() { _imeCtrl.clear(); _ctrlArmed = false; _ctrlLocked = false; _altArmed = false; _selectionMode = false; }
+
+  void _onSelectionChanged() {
+    if (mounted) setState(() {});
+  }
+
+  void _writeParsedChunk(String rawChunk, {bool notifyUi = true}) {
+    final res = _gfxParser.feed(rawChunk);
+    for (final reply in res.queryReplies) {
+      if (_linkState == PtyLinkState.live) _pty.sendInput(reply);
+    }
+    var gfxChanged = false;
+    if (res.clearedScreen && _inlineImages.isNotEmpty) {
+      _inlineImages.clear();
+      gfxChanged = true;
+    }
+    for (final del in res.deletes) {
+      if (del.all) {
+        if (_inlineImages.isNotEmpty) {
+          _inlineImages.clear();
+          gfxChanged = true;
+        }
+      } else if (del.imageId != null) {
+        final before = _inlineImages.length;
+        _inlineImages.removeWhere((img) => img.imageId == del.imageId);
+        if (_inlineImages.length != before) gfxChanged = true;
+      }
+    }
+    if (res.cleanText.isNotEmpty) {
+      _terminal.write(res.cleanText);
+    }
+    if (res.images.isNotEmpty) {
+      final anchorCol = _terminal.buffer.cursorX.clamp(0, (_cols - 1).clamp(0, 512));
+      final anchorRow = _terminal.buffer.absoluteCursorY.clamp(0, 100000);
+      for (final img in res.images) {
+        _inlineImages.add(img.withAnchor(col: anchorCol, row: anchorRow));
+      }
+      while (_inlineImages.length > 24) {
+        _inlineImages.removeAt(0);
+      }
+      gfxChanged = true;
+    }
+    if (gfxChanged && notifyUi && mounted) setState(() {});
+  }
+
+  String _selectedText() {
+    final sel = _termCtrl.selection;
+    if (sel == null) return '';
+    try {
+      return _terminal.buffer.getText(sel).trimRight();
+    } catch (_) {
+      return '';
+    }
+  }
+
+  Future<void> _copySelection() async {
+    final text = _selectedText();
+    if (text.isEmpty) return;
+    await Clipboard.setData(ClipboardData(text: text));
+    HapticFeedback.lightImpact();
+    _termCtrl.clearSelection();
+    if (mounted) {
+      setState(() => _selectionMode = false);
+      ScaffoldMessenger.of(context)
+        ..hideCurrentSnackBar()
+        ..showSnackBar(SnackBar(content: Text('터미널 텍스트 복사됨 (${text.length}자)'), duration: const Duration(milliseconds: 1400)));
+    }
+  }
+
+  void _quoteSelectionToChat() {
+    final text = _selectedText();
+    if (text.isEmpty) return;
+    final c = widget.controller;
+    final sender = c.activeSession?.name.isNotEmpty == true ? c.activeSession!.name : 'Terminal';
+    c.setQuoteReply(sender: sender, role: 'Terminal', text: text);
+    _termCtrl.clearSelection();
+    if (mounted) setState(() => _selectionMode = false);
+    c.setViewMode(ChatViewMode.chat);
+  }
+
+  void _openImageGallery([int initialIndex = 0]) {
+    if (_inlineImages.isEmpty) return;
+    showTerminalImageGallery(context, images: List<TerminalInlineImage>.from(_inlineImages), controller: widget.controller, initialIndex: initialIndex);
+  }
 
   void _syncSession() {
     final c = widget.controller, addr = c.activeAddress ?? '';
@@ -184,19 +276,25 @@ class _NativeTerminalViewState extends State<NativeTerminalView> {
       if (addr != _attachedAddr || raw != _lastFallback) {
         if (addr != _attachedAddr) _resetInputControls();
         _attachedAddr = addr; _lastFallback = raw;
-        _terminal.write('\x1b[2J\x1b[H${raw.replaceAll('\r\n', '\n').replaceAll('\n', '\r\n')}');
+        _gfxParser.reset();
+        _inlineImages.clear();
+        _terminal.write('\x1b[2J\x1b[H');
+        _writeParsedChunk(raw.replaceAll('\r\n', '\n').replaceAll('\n', '\r\n'), notifyUi: false);
       }
       return;
     }
     if (addr != _attachedAddr) {
       _resetInputControls();
+      _termCtrl.clearSelection();
+      _gfxParser.reset();
+      _inlineImages.clear();
       _attachedAddr = addr; _lastFallback = ''; _receivedPty = false;
       _lastSentCols = 0; _lastSentRows = 0;
       _fitZoomScale = widget.controller.terminalFitZoom;
       _zoomCtrl.value = (_fitWidth && _fitZoomScale > 1.01) ? Matrix4.diagonal3Values(_fitZoomScale, _fitZoomScale, 1.0) : Matrix4.identity();
       _terminal.write('\x1b[2J\x1b[H');
       final seed = sameRaw.trim();
-      if (seed.isNotEmpty) _terminal.write(seed.replaceAll('\r\n', '\n').replaceAll('\n', '\r\n'));
+      if (seed.isNotEmpty) _writeParsedChunk(seed.replaceAll('\r\n', '\n').replaceAll('\n', '\r\n'), notifyUi: false);
       _pty.connect(c.activeProfile, addr);
     }
   }
@@ -351,7 +449,7 @@ class _NativeTerminalViewState extends State<NativeTerminalView> {
     }
     if (_pointers.length != 1) return;
     final dy = e.position.dy - prev.dy;
-    if (dy.abs() > 0.5 && _terminal.isUsingAltBuffer && _linkState == PtyLinkState.live) {
+    if (!_draggingSelectionHandle && !_selectionMode && dy.abs() > 0.5 && _terminal.isUsingAltBuffer && _linkState == PtyLinkState.live) {
       final steps = _lineAcc.consume(dy, (_fitWidth ? _fitBaseFont : _zoomFontSize) * 1.24);
       if (steps != 0) {
         final seq = encodeSgrWheel(steps > 0 ? -1 : 1, col: 1, row: 1);
@@ -400,32 +498,74 @@ class _NativeTerminalViewState extends State<NativeTerminalView> {
             final fitScale = (constraints.maxWidth / exactW).clamp(0.25, 1.0);
             final exactH = _fitWidth ? (constraints.maxHeight / fitScale).clamp(constraints.maxHeight, 3600.0) : constraints.maxHeight;
 
+            final canvasW = _fitWidth ? exactW : constraints.maxWidth;
+            final canvasH = exactH;
             final tv = MediaQuery(
               data: MediaQuery.of(context).copyWith(textScaler: TextScaler.noScaling),
               child: SizedBox(
-                width: _fitWidth ? exactW : constraints.maxWidth,
-                height: exactH,
-                child: TerminalView(
-                  _terminal,
-                  key: _termViewKey,
-                  controller: _termCtrl,
-                  focusNode: _focusNode,
-                  scrollController: _vScroll,
-                  theme: buildOvisTerminalTheme(p),
-                  textStyle: TerminalStyle(fontSize: activeFont, height: 1.25, fontFamily: 'monospace'),
-                  padding: const EdgeInsets.fromLTRB(8, 6, 8, 6),
-                  keyboardType: TextInputType.text,
-                  autofocus: false,
-                  autoResize: false,
-                  hardwareKeyboardOnly: !_directInput,
-                  deleteDetection: true,
-                  onTapUp: (_, _) {
-                    if (_directInput) {
-                      _focusNode.requestFocus();
-                      _termViewKey.currentState?.requestKeyboard();
-                    }
-                  },
-                ),
+                width: canvasW,
+                height: canvasH,
+                child: Stack(clipBehavior: Clip.none, children: [
+                  Positioned.fill(
+                    child: TerminalView(
+                      _terminal,
+                      key: _termViewKey,
+                      controller: _termCtrl,
+                      focusNode: _focusNode,
+                      scrollController: _vScroll,
+                      theme: buildOvisTerminalTheme(p),
+                      textStyle: TerminalStyle(fontSize: activeFont, height: 1.25, fontFamily: 'monospace'),
+                      padding: const EdgeInsets.fromLTRB(8, 6, 8, 6),
+                      keyboardType: TextInputType.text,
+                      autofocus: false,
+                      autoResize: false,
+                      hardwareKeyboardOnly: !_directInput,
+                      deleteDetection: true,
+                      onTapUp: (_, _) {
+                        if (_termCtrl.selection != null) {
+                          _termCtrl.clearSelection();
+                          return;
+                        }
+                        if (_directInput) {
+                          _focusNode.requestFocus();
+                          _termViewKey.currentState?.requestKeyboard();
+                        }
+                      },
+                    ),
+                  ),
+                  if (_inlineImages.isNotEmpty)
+                    Positioned.fill(
+                      child: TerminalGraphicsOverlay(
+                        images: _inlineImages,
+                        controller: widget.controller,
+                        termViewKey: _termViewKey,
+                        scrollController: _vScroll,
+                        cellWidth: cell.w,
+                        cellHeight: cell.h,
+                        canvasWidth: canvasW,
+                        canvasHeight: canvasH,
+                        onTapImage: _openImageGallery,
+                      ),
+                    ),
+                  Positioned.fill(
+                    child: TerminalSelectionHandlesLayer(
+                      terminal: _terminal,
+                      termCtrl: _termCtrl,
+                      termViewKey: _termViewKey,
+                      scrollController: _vScroll,
+                      cellWidth: cell.w,
+                      cellHeight: cell.h,
+                      canvasWidth: canvasW,
+                      canvasHeight: canvasH,
+                      selectionMode: _selectionMode,
+                      onHandleDragChanged: (dragging) {
+                        if (_draggingSelectionHandle != dragging && mounted) {
+                          setState(() => _draggingSelectionHandle = dragging);
+                        }
+                      },
+                    ),
+                  ),
+                ]),
               ),
             );
 
@@ -441,8 +581,8 @@ class _NativeTerminalViewState extends State<NativeTerminalView> {
                           transformationController: _zoomCtrl,
                           minScale: 1.0,
                           maxScale: 3.5,
-                          panEnabled: true,
-                          scaleEnabled: true,
+                          panEnabled: !_draggingSelectionHandle && !_selectionMode,
+                          scaleEnabled: !_draggingSelectionHandle,
                           onInteractionUpdate: (_) {
                             final s = _zoomCtrl.value.getMaxScaleOnAxis();
                             if ((s - _fitZoomScale).abs() > 0.04) { _fitZoomScale = s; _showZoomBadge(); }
@@ -465,10 +605,33 @@ class _NativeTerminalViewState extends State<NativeTerminalView> {
                 top: 8, right: 10,
                 child: TerminalStatusPill(
                   dotColor: dotColor, fitWidth: _fitWidth, cols: _cols, rows: _rows, fontSize: _zoomFontSize, showReconnect: !widget.controller.demoMode && !isLive,
+                  selectionMode: _selectionMode,
+                  onToggleSelectionMode: () => setState(() {
+                    _selectionMode = !_selectionMode;
+                    if (!_selectionMode) _termCtrl.clearSelection();
+                  }),
+                  imageCount: _inlineImages.length,
+                  onOpenGallery: () => _openImageGallery(_inlineImages.length - 1),
                   onToggleFit: _toggleFitMode, onStepZoom: _stepZoom,
                   onReconnect: () { final a = widget.controller.activeAddress; if (a != null && a.isNotEmpty) _pty.connect(widget.controller.activeProfile, a); },
                 ),
               ),
+              if (_termCtrl.selection != null)
+                Positioned(
+                  top: 44, left: 10, right: 10,
+                  child: Center(
+                    child: TerminalSelectionActionBar(
+                      charCount: _selectedText().length,
+                      onCopy: _copySelection,
+                      onQuote: _quoteSelectionToChat,
+                      onSelectAll: () => selectAllTerminalText(_terminal, _termCtrl),
+                      onClear: () {
+                        _termCtrl.clearSelection();
+                        setState(() => _selectionMode = false);
+                      },
+                    ),
+                  ),
+                ),
               if (_pinching)
                 Positioned(
                   top: 46, left: 0, right: 0,
