@@ -1,8 +1,12 @@
 import 'dart:convert';
+import 'dart:io' show Platform;
 import 'dart:math';
 import 'dart:typed_data';
 
 import 'package:cryptography/cryptography.dart';
+import 'package:cryptography_flutter/cryptography_flutter.dart';
+import 'package:flutter/foundation.dart' show kIsWeb, visibleForTesting;
+import 'package:flutter/services.dart' show MissingPluginException, PlatformException;
 
 import 'secure_store.dart';
 
@@ -29,11 +33,94 @@ const String kE2eeDeviceIdStoreKey = 'gonow_e2ee_v2_device_id';
 const String kE2eePinnedHostsStoreKey = 'gonow_e2ee_v2_pinned_hosts';
 const String kE2eeSeenSessionsStoreKey = 'gonow_e2ee_v2_seen_sessions';
 
-final X25519 _x25519 = X25519();
-final Sha256 _sha256 = Sha256();
-final Hmac _hmacSha256 = Hmac.sha256();
-final Hkdf _hkdfSha256 = Hkdf(hmac: Hmac.sha256(), outputLength: kE2eeKeyBytes);
-final AesGcm _aesGcm256 = AesGcm.with256bits();
+bool _nativeCryptoChecked = false;
+bool _nativeCryptoEnabled = false;
+
+bool _isNativeCryptoRuntimePlatform() {
+  if (kIsWeb) return false;
+  try {
+    if (Platform.environment.containsKey('FLUTTER_TEST')) return false;
+    return Platform.isIOS || Platform.isMacOS || Platform.isAndroid;
+  } catch (_) {
+    return false;
+  }
+}
+
+/// Enables native platform cryptography (`cryptography_flutter`: Apple CryptoKit
+/// on iOS/macOS, platform APIs on Android) once the plugin is registered,
+/// falling back cleanly to pure-Dart `cryptography` in headless tests or
+/// unsupported hosts.
+bool ensureNativeCryptographyInitialized({
+  bool Function()? isSupportedPlatform,
+  void Function()? enableNative,
+}) {
+  final isDefaultCall = isSupportedPlatform == null && enableNative == null;
+  if (isDefaultCall && _nativeCryptoChecked) {
+    return _nativeCryptoEnabled;
+  }
+  final supported = (isSupportedPlatform ?? _isNativeCryptoRuntimePlatform)();
+  var enabled = false;
+  if (supported) {
+    try {
+      if (enableNative != null) {
+        enableNative();
+        enabled = true;
+      } else if (FlutterCryptography.isPluginPresent) {
+        if (Cryptography.instance is! FlutterCryptography) {
+          Cryptography.instance = FlutterCryptography.defaultInstance;
+        }
+        enabled = Cryptography.instance is FlutterCryptography;
+      }
+    } on MissingPluginException {
+      enabled = false;
+    } on UnsupportedError {
+      enabled = false;
+    } on PlatformException {
+      enabled = false;
+    }
+  }
+  if (isDefaultCall) {
+    if (enabled || !supported) {
+      _nativeCryptoChecked = true;
+    }
+    _nativeCryptoEnabled = enabled;
+  }
+  return enabled;
+}
+
+@visibleForTesting
+bool get isNativeCryptographyEnabled => _nativeCryptoEnabled;
+
+@visibleForTesting
+void resetNativeCryptographyForTest() {
+  _nativeCryptoChecked = false;
+  _nativeCryptoEnabled = false;
+}
+
+X25519 get _x25519 {
+  ensureNativeCryptographyInitialized();
+  return X25519();
+}
+
+Sha256 get _sha256 {
+  ensureNativeCryptographyInitialized();
+  return Sha256();
+}
+
+Hmac get _hmacSha256 {
+  ensureNativeCryptographyInitialized();
+  return Hmac.sha256();
+}
+
+Hkdf get _hkdfSha256 {
+  ensureNativeCryptographyInitialized();
+  return Hkdf(hmac: Hmac.sha256(), outputLength: kE2eeKeyBytes);
+}
+
+AesGcm get _aesGcm256 {
+  ensureNativeCryptographyInitialized();
+  return AesGcm.with256bits();
+}
 final BigInt _u64Mask = (BigInt.one << kE2eeReplayWindowSize) - BigInt.one;
 final Uint8List _confirmHostLabel = Uint8List.fromList(utf8.encode('confirm-host'));
 final Uint8List _confirmClientLabel = Uint8List.fromList(utf8.encode('confirm-client'));
@@ -371,17 +458,44 @@ class SeenSessionIdStore {
     String storageKey = kE2eeSeenSessionsStoreKey,
   }) async {
     if (_loaded) return;
-    _loaded = true;
-    final raw = await store.read(storageKey);
-    if (raw == null || raw.trim().isEmpty) return;
+    final String? raw;
     try {
-      final decoded = jsonDecode(raw);
-      if (decoded is List) {
-        for (final item in decoded) {
-          if (item is String && item.isNotEmpty) _insert(item);
-        }
+      raw = await store.read(storageKey);
+    } on E2eeV2Exception {
+      rethrow;
+    } catch (err) {
+      throw E2eeV2Exception('storage_error', 'Failed to read seen session IDs: $err');
+    }
+    if (raw == null || raw.trim().isEmpty) {
+      _loaded = true;
+      return;
+    }
+    final Object? decoded;
+    try {
+      decoded = jsonDecode(raw);
+    } on FormatException catch (err) {
+      throw E2eeV2Exception('storage_error', 'Corrupt seen session IDs JSON: $err');
+    }
+    if (decoded is! List) {
+      throw const E2eeV2Exception(
+        'storage_error',
+        'Invalid seen session IDs schema: expected JSON array',
+      );
+    }
+    final loaded = <String>[];
+    for (final item in decoded) {
+      if (item is! String || item.isEmpty) {
+        throw const E2eeV2Exception(
+          'storage_error',
+          'Invalid seen session ID entry: expected non-empty string',
+        );
       }
-    } catch (_) {}
+      loaded.add(item);
+    }
+    for (final sid in loaded) {
+      _insert(sid);
+    }
+    _loaded = true;
   }
 
   void claim(String sessionIdB64Url) {
@@ -425,19 +539,52 @@ class PinnedHostStore {
     String storageKey = kE2eePinnedHostsStoreKey,
   }) async {
     if (_loaded) return;
-    _loaded = true;
-    final raw = await store.read(storageKey);
-    if (raw == null || raw.trim().isEmpty) return;
+    final String? raw;
     try {
-      final decoded = jsonDecode(raw);
-      if (decoded is Map) {
-        decoded.forEach((k, v) {
-          if (k is String && v is String && k.isNotEmpty && v.isNotEmpty) {
-            _pins[k] = v;
-          }
-        });
+      raw = await store.read(storageKey);
+    } on E2eeV2Exception {
+      rethrow;
+    } catch (err) {
+      throw E2eeV2Exception('storage_error', 'Failed to read pinned host keys: $err');
+    }
+    if (raw == null || raw.trim().isEmpty) {
+      _loaded = true;
+      return;
+    }
+    final Object? decoded;
+    try {
+      decoded = jsonDecode(raw);
+    } on FormatException catch (err) {
+      throw E2eeV2Exception('storage_error', 'Corrupt pinned host keys JSON: $err');
+    }
+    if (decoded is! Map) {
+      throw const E2eeV2Exception(
+        'storage_error',
+        'Invalid pinned host keys schema: expected JSON object',
+      );
+    }
+    final loaded = <String, String>{};
+    for (final entry in decoded.entries) {
+      final k = entry.key;
+      final v = entry.value;
+      if (k is! String || v is! String || k.isEmpty || v.isEmpty) {
+        throw const E2eeV2Exception(
+          'storage_error',
+          'Invalid pinned host entry: expected non-empty string key and public key',
+        );
       }
-    } catch (_) {}
+      try {
+        _decodeFixedB64Url(v, kE2eeKeyBytes, 'pinnedHostIdPub');
+      } on E2eeV2Exception catch (err) {
+        throw E2eeV2Exception(
+          'storage_error',
+          'Invalid pinned host public key for $k: ${err.message}',
+        );
+      }
+      loaded[k] = v;
+    }
+    _pins.addAll(loaded);
+    _loaded = true;
   }
 
   void verifyOrPin(String hostCoreId, String hostIdPubB64Url) {
@@ -988,7 +1135,9 @@ class E2eeSessionCipher {
     required this.deviceId,
     required this.keys,
     DateTime? createdAt,
-  }) : createdAt = createdAt ?? DateTime.now();
+  }) : createdAt = createdAt ?? DateTime.now() {
+    ensureNativeCryptographyInitialized();
+  }
 
   final String hostCoreId;
   final String deviceId;

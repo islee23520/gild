@@ -36,6 +36,15 @@ Future<E2eeHandshakeParams> _vectorParams(Map<String, dynamic> hs) async {
 
 class _RealHttpOverrides extends HttpOverrides {}
 
+class _ThrowingSecureStore extends SecureStoreChannel {
+  const _ThrowingSecureStore(this.error) : super(null, true);
+
+  final Object error;
+
+  @override
+  Future<String?> read(String key) async => throw error;
+}
+
 class _MockV2RelayHost {
   _MockV2RelayHost({
     required this.hostId,
@@ -685,6 +694,176 @@ void main() {
       expect(await kp2.safetyCode(), await kp1.safetyCode());
       kp1.dispose();
       kp2.dispose();
+    });
+
+    test('ensureNativeCryptographyInitialized safely falls back in headless tests and on plugin errors', () {
+      resetNativeCryptographyForTest();
+      expect(ensureNativeCryptographyInitialized(), isFalse);
+      expect(isNativeCryptographyEnabled, isFalse);
+
+      var skipped = true;
+      expect(
+        ensureNativeCryptographyInitialized(
+          isSupportedPlatform: () => false,
+          enableNative: () {
+            skipped = false;
+          },
+        ),
+        isFalse,
+      );
+      expect(skipped, isTrue);
+
+      for (final err in <Object>[
+        MissingPluginException('cryptography_flutter'),
+        UnsupportedError('no native crypto'),
+        PlatformException(code: 'unavailable'),
+      ]) {
+        expect(
+          ensureNativeCryptographyInitialized(
+            isSupportedPlatform: () => true,
+            enableNative: () => throw err,
+          ),
+          isFalse,
+        );
+      }
+
+      expect(
+        ensureNativeCryptographyInitialized(isSupportedPlatform: () => true),
+        isFalse,
+      );
+
+      var calls = 0;
+      expect(
+        ensureNativeCryptographyInitialized(
+          isSupportedPlatform: () => true,
+          enableNative: () {
+            calls++;
+          },
+        ),
+        isTrue,
+      );
+      expect(calls, 1);
+    });
+
+    test('SeenSessionIdStore and PinnedHostStore fail closed on corrupt JSON, invalid schema, and read errors', () async {
+      final backing = <String, String>{};
+      const ch = MethodChannel('herdr_chat_mobile/secure_store_e2ee_fail_closed_test');
+      TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger.setMockMethodCallHandler(ch, (call) async {
+        final args = Map<String, dynamic>.from(call.arguments as Map);
+        final key = args['key'] as String;
+        switch (call.method) {
+          case 'read':
+            return backing[key];
+          case 'write':
+            backing[key] = args['value'] as String;
+            return true;
+          case 'delete':
+            backing.remove(key);
+            return true;
+        }
+        return null;
+      });
+      addTearDown(() {
+        TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger.setMockMethodCallHandler(ch, null);
+      });
+
+      final store = SecureStoreChannel(ch, true);
+      final validHostKey = b64UrlEncodeNoPad(List<int>.filled(kE2eeKeyBytes, 0x11));
+      final otherHostKey = b64UrlEncodeNoPad(List<int>.filled(kE2eeKeyBytes, 0x22));
+
+      // Absent and blank storage values initialize cleanly.
+      final emptySeen = SeenSessionIdStore();
+      await emptySeen.ensureLoaded(store);
+      expect(emptySeen.contains('sid_a'), isFalse);
+
+      backing[kE2eeSeenSessionsStoreKey] = '   ';
+      final blankSeen = SeenSessionIdStore();
+      await blankSeen.ensureLoaded(store);
+      expect(blankSeen.contains('sid_a'), isFalse);
+
+      // Valid persisted replay history loads and blocks reuse.
+      backing[kE2eeSeenSessionsStoreKey] = jsonEncode(['sid_existing']);
+      final validSeen = SeenSessionIdStore();
+      await validSeen.ensureLoaded(store);
+      expect(validSeen.contains('sid_existing'), isTrue);
+      expect(
+        () => validSeen.claim('sid_existing'),
+        throwsA(isA<E2eeV2Exception>().having((e) => e.code, 'code', 'session_id_reused')),
+      );
+
+      // Corrupt JSON / wrong schema / invalid entry throw storage_error without marking loaded.
+      for (final bad in <String>['{not-json', '{"sid":true}', '["sid_ok", 123]', '[""]']) {
+        backing[kE2eeSeenSessionsStoreKey] = bad;
+        final s = SeenSessionIdStore();
+        await expectLater(
+          () => s.ensureLoaded(store),
+          throwsA(isA<E2eeV2Exception>().having((e) => e.code, 'code', 'storage_error')),
+          reason: 'SeenSessionIdStore should reject $bad',
+        );
+        expect(s.contains('sid_ok'), isFalse, reason: 'Failed load must not mutate seen set for $bad');
+        await expectLater(
+          () => s.ensureLoaded(store),
+          throwsA(isA<E2eeV2Exception>().having((e) => e.code, 'code', 'storage_error')),
+          reason: 'SeenSessionIdStore must remain unloaded after failure for $bad',
+        );
+      }
+
+      // Read exception throws storage_error.
+      final errSeen = SeenSessionIdStore();
+      await expectLater(
+        () => errSeen.ensureLoaded(_ThrowingSecureStore(StateError('keystore unavailable'))),
+        throwsA(isA<E2eeV2Exception>().having((e) => e.code, 'code', 'storage_error')),
+      );
+
+      // PinnedHostStore: absent and blank values initialize cleanly.
+      final emptyPins = PinnedHostStore();
+      await emptyPins.ensureLoaded(store);
+      expect(emptyPins.getPin('host_a'), isNull);
+
+      backing[kE2eePinnedHostsStoreKey] = '';
+      final blankPins = PinnedHostStore();
+      await blankPins.ensureLoaded(store);
+      expect(blankPins.getPin('host_a'), isNull);
+
+      // Valid persisted host pin loads and blocks key substitution.
+      backing[kE2eePinnedHostsStoreKey] = jsonEncode({'host_a': validHostKey});
+      final validPins = PinnedHostStore();
+      await validPins.ensureLoaded(store);
+      expect(validPins.getPin('host_a'), validHostKey);
+      expect(
+        () => validPins.verifyOrPin('host_a', otherHostKey),
+        throwsA(isA<E2eeV2Exception>().having((e) => e.code, 'code', 'host_key_mismatch')),
+      );
+
+      // Corrupt JSON / wrong schema / invalid entry / bad key length throw storage_error without marking loaded.
+      for (final bad in <String>[
+        '[broken-json',
+        '["host_a"]',
+        jsonEncode({'host_a': validHostKey, 'host_b': ''}),
+        jsonEncode({'host_a': 42}),
+        jsonEncode({'host_a': validHostKey, 'host_b': 'not-32-bytes'}),
+      ]) {
+        backing[kE2eePinnedHostsStoreKey] = bad;
+        final p = PinnedHostStore();
+        await expectLater(
+          () => p.ensureLoaded(store),
+          throwsA(isA<E2eeV2Exception>().having((e) => e.code, 'code', 'storage_error')),
+          reason: 'PinnedHostStore should reject $bad',
+        );
+        expect(p.getPin('host_a'), isNull, reason: 'Failed load must not partially apply pins for $bad');
+        await expectLater(
+          () => p.ensureLoaded(store),
+          throwsA(isA<E2eeV2Exception>().having((e) => e.code, 'code', 'storage_error')),
+          reason: 'PinnedHostStore must remain unloaded after failure for $bad',
+        );
+      }
+
+      // Read exception throws storage_error.
+      final errPins = PinnedHostStore();
+      await expectLater(
+        () => errPins.ensureLoaded(_ThrowingSecureStore(StateError('keychain locked'))),
+        throwsA(isA<E2eeV2Exception>().having((e) => e.code, 'code', 'storage_error')),
+      );
     });
   });
 
