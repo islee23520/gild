@@ -13,7 +13,6 @@ class DoriThreadFilterBar extends StatelessWidget {
   Widget build(BuildContext context) {
     final p = HerdrPalette.of(context);
     final hcCount = controller.doriInfo?.hcCount ?? controller.doriHcSessions.length;
-    final slackCount = controller.doriThreads.length;
     return Container(
       key: const Key('dori-thread-filter-bar'),
       width: double.infinity,
@@ -25,31 +24,19 @@ class DoriThreadFilterBar extends StatelessWidget {
           children: [
             ChoiceChip(
               label: const Text('다이렉트', style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.w600)),
-              selected: controller.doriThreadKey == null && controller.doriSourceFilter == 'direct',
+              selected: controller.doriSourceFilter == 'direct',
               onSelected: (_) => controller.setDoriThreadIsolation(null),
             ),
             const SizedBox(width: 6),
             ChoiceChip(
               label: Text('전체 (${controller.turns.length})', style: const TextStyle(fontSize: 11.5, fontWeight: FontWeight.w600)),
-              selected: controller.doriThreadKey == null && controller.doriSourceFilter == 'all',
+              selected: controller.doriSourceFilter == 'all',
               onSelected: (_) {
                 controller.doriThreadKey = null;
                 controller.doriSourceFilter = 'all';
                 controller.refreshActiveChat();
               },
             ),
-            if (slackCount > 0) ...[
-              const SizedBox(width: 6),
-              ChoiceChip(
-                label: Text('Slack $slackCount', style: const TextStyle(fontSize: 11.5, fontWeight: FontWeight.w600)),
-                selected: controller.doriThreadKey == null && controller.doriSourceFilter == 'slack',
-                onSelected: (_) {
-                  controller.doriThreadKey = null;
-                  controller.doriSourceFilter = 'slack';
-                  controller.channels.onDoriThread();
-                },
-              ),
-            ],
             if (hcCount > 0) ...[
               const SizedBox(width: 6),
               Container(
@@ -60,14 +47,6 @@ class DoriThreadFilterBar extends StatelessWidget {
                   border: Border.all(color: p.green.withValues(alpha: 0.45)),
                 ),
                 child: Text('HC $hcCount', style: TextStyle(color: p.green, fontSize: 11, fontWeight: FontWeight.w700)),
-              ),
-            ],
-            for (final th in controller.doriThreads) ...[
-              const SizedBox(width: 6),
-              ChoiceChip(
-                label: Text('${th.channelName} · ${th.topic}', style: const TextStyle(fontSize: 11.5)),
-                selected: controller.doriThreadKey == th.key,
-                onSelected: (_) => controller.setDoriThreadIsolation(th.key, replyExternal: true),
               ),
             ],
           ],

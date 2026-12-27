@@ -187,13 +187,9 @@ class _ChatFeedViewState extends State<ChatFeedView> {
   List<ChatTurn> _visibleTurns() {
     final c = widget.controller, s = c.activeSession;
     final base = s?.isDori == true
-        ? (c.doriThreadKey != null
-            ? c.turns.where((t) => t.threadKey == c.doriThreadKey).toList()
-            : (c.doriSourceFilter == 'direct'
-                ? c.turns.where((t) => !t.external && t.threadKey.isEmpty).toList()
-                : (c.doriSourceFilter == 'slack'
-                    ? c.turns.where((t) => t.external || t.threadKey.isNotEmpty).toList()
-                    : c.turns)))
+        ? (c.doriSourceFilter == 'direct'
+            ? c.turns.where((t) => !t.external && t.threadKey.isEmpty).toList()
+            : c.turns)
         : c.turns;
     final summoned = s?.isDori == true ? const <ChatTurn>[] : c.summonedTurnsFor(c.activeAddress);
     return summoned.isEmpty ? base : [...base, ...summoned];
@@ -426,7 +422,7 @@ class _ChatFeedViewState extends State<ChatFeedView> {
     final badgeText = isSummon
         ? 'Direct 합류'
         : (turn.external
-            ? 'Slack'
+            ? '외부'
             : (isSub ? 'Sub · ${teammate?.role ?? 'Agent'}' : (teammate?.role ?? '')));
     final accent = isSummon || isDoriSession ? p.green : (turn.external ? p.purple : (teammate?.accentColor ?? p.accent));
 
@@ -473,13 +469,6 @@ class _ChatFeedViewState extends State<ChatFeedView> {
                     if (timeStr.isNotEmpty) ...[
                       const SizedBox(width: 6),
                       Text(timeStr, style: TextStyle(color: p.dim, fontSize: 10)),
-                    ],
-                    if (turn.external && turn.threadKey.isNotEmpty && c.doriThreadKey != turn.threadKey) ...[
-                      const Spacer(),
-                      InkWell(
-                        onTap: () => c.setDoriThreadIsolation(turn.threadKey, replyExternal: true),
-                        child: Text('스레드 →', style: TextStyle(color: p.accent, fontSize: 11, fontWeight: FontWeight.w600)),
-                      ),
                     ],
                   ],
                 ),

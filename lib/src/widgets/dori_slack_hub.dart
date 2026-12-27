@@ -15,14 +15,13 @@ class DoriSlackHubView extends StatefulWidget {
 }
 
 class _DoriSlackHubViewState extends State<DoriSlackHubView> {
-  int _subTab = 0; // 0 = Slack & 허브, 1 = HC 세션
+  int _subTab = 0; // 0 = 허브, 1 = HC 세션
   double _dragDx = 0.0;
 
   @override
   Widget build(BuildContext context) {
     final p = HerdrPalette.of(context);
     final controller = widget.controller;
-    final threads = controller.doriThreads;
     final hcSessions = controller.doriHcSessions;
     final doriName = (controller.doriInfo?.label.trim().isNotEmpty == true) ? controller.doriInfo!.label.trim() : 'Direct Bot';
 
@@ -71,7 +70,7 @@ class _DoriSlackHubViewState extends State<DoriSlackHubView> {
               const SizedBox(height: 8),
               Row(
                 children: [
-                  tabPill(0, 'Slack (${threads.length})'),
+                  tabPill(0, '허브'),
                   const SizedBox(width: 6),
                   tabPill(1, 'HC 세션 (${hcSessions.length})'),
                 ],
@@ -133,44 +132,25 @@ class _DoriSlackHubViewState extends State<DoriSlackHubView> {
                     children: [
                       MainAgentIconPickerSection(controller: controller),
                       const SizedBox(height: 10),
-                      for (final th in threads)
-                        Container(
-                          margin: const EdgeInsets.only(bottom: 10),
-                          padding: const EdgeInsets.all(11),
-                          decoration: BoxDecoration(color: p.raised, borderRadius: BorderRadius.circular(10), border: Border.all(color: p.border)),
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              Text('${th.channelName} · ${th.threadTime}', style: TextStyle(color: p.purple, fontSize: 12, fontWeight: FontWeight.w700)),
-                              const SizedBox(height: 4),
-                              Text(th.topic, style: TextStyle(color: p.fg, fontSize: 13, fontWeight: FontWeight.w600)),
-                              if (th.participants.isNotEmpty) ...[
-                                const SizedBox(height: 3),
-                                Text('참여자: ${th.participants.join(', ')}', style: TextStyle(color: p.muted, fontSize: 11.5)),
-                              ],
-                              const SizedBox(height: 8),
-                              Wrap(
-                                spacing: 6,
-                                children: [
-                                  FilledButton.tonal(
-                                    onPressed: () {
-                                      controller.setDoriThreadIsolation(th.key, replyExternal: true);
-                                      widget.onCloseDrawer();
-                                    },
-                                    child: const Text('↗ Slack 회신', style: TextStyle(fontSize: 11.5)),
-                                  ),
-                                  OutlinedButton(
-                                    onPressed: () {
-                                      controller.setDoriThreadIsolation(th.key, replyExternal: false);
-                                      widget.onCloseDrawer();
-                                    },
-                                    child: const Text('내부 대화', style: TextStyle(fontSize: 11.5)),
-                                  ),
-                                ],
-                              ),
-                            ],
-                          ),
+                      Container(
+                        padding: const EdgeInsets.all(12),
+                        decoration: BoxDecoration(
+                          color: p.raised,
+                          borderRadius: BorderRadius.circular(10),
+                          border: Border.all(color: p.border),
                         ),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text('$doriName 다이렉트 채널', style: TextStyle(color: p.fg, fontSize: 13, fontWeight: FontWeight.w700)),
+                            const SizedBox(height: 4),
+                            Text(
+                              '활성 HC 세션 ${hcSessions.length}개 · 어느 에이전트 방에서든 @$doriName 로 바로 합류할 수 있습니다.',
+                              style: TextStyle(color: p.muted, fontSize: 11.5),
+                            ),
+                          ],
+                        ),
+                      ),
                     ],
                   ),
           ),

@@ -13,7 +13,7 @@ class DemoHerdrTransport implements HerdrTransport {
         {'name': 'edit_file', 'summary': 'lib/src/home_screen.dart', 'category': 'edit'},
         {'name': 'run_command', 'summary': 'flutter test', 'category': 'command'},
       ],
-      'text': '### 준비 완료 (`v0.0.2`)\n\n상단 **게이트웨이 연결** 버튼을 눌러 Tailscale 또는 로컬 `herdr-chat-mobile` 게이트웨이(`4178`)에 연결하면 실시간 `herdr-core (hc)` 머신과 즉시 동기화됩니다.\n\n| 영역 | 상태 |\n| --- | --- |\n| 통합 하단 스테이터스 바 | Chat · Term 공통 하단 (`dag 1`) |\n| 우측 인스펙터 | 홈 · DAG · Git 베지어 · Config · Diff · Slack |\n',
+      'text': '### 준비 완료 (`v0.0.2`)\n\n상단 **게이트웨이 연결** 버튼을 눌러 Tailscale 또는 로컬 `herdr-chat-mobile` 게이트웨이(`4178`)에 연결하면 실시간 `herdr-core (hc)` 머신과 즉시 동기화됩니다.\n\n| 영역 | 상태 |\n| --- | --- |\n| 통합 하단 스테이터스 바 | Chat · Term 공통 하단 (`dag 1`) |\n| 우측 인스펙터 | 홈 · DAG · Git 베지어 · Config · Diff |\n',
     },
   ];
 

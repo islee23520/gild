@@ -22,7 +22,7 @@ Widget buildDrawerSessionTile({
   final machLabel = showMachineChip ? formatFlatListMachine(s, localLabel: localLabel) : '';
   final remote = showMachineChip && isRemoteSession(s);
   final ws = cleanSpaceName(s.workspace);
-  final doriSub = c.doriInfo != null && c.doriInfo!.hcCount > 0 ? 'Direct · HC ${c.doriInfo!.hcCount} · Slack 허브' : 'Direct · Slack 스레드 허브';
+  final doriSub = c.doriInfo != null && c.doriInfo!.hcCount > 0 ? 'Direct · HC ${c.doriInfo!.hcCount}' : 'Direct 채널';
   return InkWell(
     onTap: onTap,
     borderRadius: BorderRadius.circular(8),

@@ -1,7 +1,7 @@
 name: herdr_chat_mobile
 description: "고나우 (GoNow) — Native iOS & Android mobile client for herdr-chat-layout and herdr-core (hc) meshes."
 publish_to: 'none'
-version: 0.2.25+37
+version: 0.2.26+38
 
 environment:
   sdk: ^3.11.5

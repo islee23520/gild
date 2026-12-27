@@ -183,7 +183,7 @@ void main() {
     expect(find.byKey(const Key('git-commit-details-card')), findsOneWidget);
   });
 
-  testWidgets('Blocked session renders NEEDS ANSWER card and Direct Bot isolates Slack threads with real names', (tester) async {
+  testWidgets('Blocked session renders NEEDS ANSWER card and Direct Bot shows clean Direct/All hub without Slack tabs', (tester) async {
     tester.view.physicalSize = const Size(1280, 900);
     tester.view.devicePixelRatio = 1.0;
     addTearDown(tester.view.resetPhysicalSize);
@@ -201,7 +201,8 @@ void main() {
 
     await ctrl.selectSession('dori://local');
     await tester.pumpAndSettle();
-    expect(find.textContaining('#release-ops'), findsWidgets);
+    expect(find.byKey(const Key('dori-thread-filter-bar')), findsOneWidget);
+    expect(find.textContaining('Slack'), findsNothing);
   });
 
   testWidgets('GitHub App Device Flow sheet issues code, polls to authorized, and saves live Bearer token', (tester) async {
