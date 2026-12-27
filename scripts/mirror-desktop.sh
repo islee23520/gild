@@ -39,11 +39,13 @@ SPLIT_SHA="$(git subtree split --prefix=apps/desktop HEAD)"
 echo "split_sha=$SPLIT_SHA"
 
 TMP_DIR="$(mktemp -d)"
-cleanup() { rm -rf "$TMP_DIR"; }
+cleanup() {
+  git -C "$REPO_ROOT" worktree remove --force "$TMP_DIR/mirror" >/dev/null 2>&1 || true
+  rm -rf "$TMP_DIR"
+}
 trap cleanup EXIT
 
-git clone --no-checkout "$REPO_ROOT" "$TMP_DIR/mirror" >/dev/null 2>&1
-git -C "$TMP_DIR/mirror" checkout -q "$SPLIT_SHA"
+git worktree add --detach -q "$TMP_DIR/mirror" "$SPLIT_SHA"
 
 (cd "$TMP_DIR/mirror" && PYTHONDONTWRITEBYTECODE=1 node --test tests/*.test.mjs >/dev/null)
 echo "desktop_tests=PASS"
