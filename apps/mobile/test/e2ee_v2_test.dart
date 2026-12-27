@@ -12,8 +12,13 @@ import 'package:herdr_chat_mobile/src/pty_socket.dart';
 import 'package:herdr_chat_mobile/src/secure_store.dart';
 
 Map<String, dynamic> _loadVectors() {
-  final file = File('core/spec/e2ee-v2-vectors.json');
-  return jsonDecode(file.readAsStringSync()) as Map<String, dynamic>;
+  for (final p in ['../../core/spec/e2ee-v2-vectors.json', 'core/spec/e2ee-v2-vectors.json']) {
+    final f = File(p);
+    if (f.existsSync()) {
+      return jsonDecode(f.readAsStringSync()) as Map<String, dynamic>;
+    }
+  }
+  throw StateError('Unable to locate core/spec/e2ee-v2-vectors.json');
 }
 
 Future<E2eeHandshakeParams> _vectorParams(Map<String, dynamic> hs) async {

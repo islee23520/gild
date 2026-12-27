@@ -5,8 +5,11 @@ build/
 .flutter-plugins-dependencies
 .packages
 pubspec.lock
-ios/Podfile.lock
+**/ios/Podfile.lock
 coverage/
+
+# Rust build artifacts
+core/target/
 
 # Release artifacts & local signing credentials (never commit)
 dist/
@@ -16,13 +19,13 @@ dist/
 *.jks
 *.keystore
 *.p8
-android/key.properties
-ios/Flutter/Signing.local.xcconfig
-ios/ExportOptions.local.plist
+**/android/key.properties
+**/ios/Flutter/Signing.local.xcconfig
+**/ios/ExportOptions*.plist
 
-# Local agent / IDE metadata
+# Local agent / IDE / design harness metadata
 .omo/
-AGENTS.md
+.gestalt/
 .idea/
 .vscode/
 *.iml
@@ -31,5 +34,7 @@ AGENTS.md
 # Python & Node runtime state
 *.pyc
 __pycache__/
+services/relay/data/
+services/relay/node_modules/
 gateway/data/
 gateway/node_modules/

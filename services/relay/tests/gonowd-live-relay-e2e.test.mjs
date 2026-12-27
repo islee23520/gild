@@ -23,7 +23,11 @@ import { createSaasGuard } from '../server/saas-guard.mjs';
 import { createSaasStore } from '../server/saas-store.mjs';
 import { createWsFrameParser, encodeWsFrame } from '../server/ws-codec.mjs';
 
-const GONOWD_BIN = path.resolve(import.meta.dirname, '../../core/target/release/gonowd');
+const GONOWD_BIN_CANDIDATES = [
+  path.resolve(import.meta.dirname, '../../../core/target/release/gonowd'),
+  path.resolve(import.meta.dirname, '../../core/target/release/gonowd'),
+];
+const GONOWD_BIN = GONOWD_BIN_CANDIDATES.find((p) => fs.existsSync(p)) || GONOWD_BIN_CANDIDATES[0];
 const CORE_ID = 'aa11bb22cc33dd44ee55ff6677889900';
 
 const FAKE_HC_PY = `#!/usr/bin/env python3

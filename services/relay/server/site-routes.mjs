@@ -1,6 +1,6 @@
 import { execFile } from 'node:child_process';
 import crypto from 'node:crypto';
-import { readFileSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -9,11 +9,23 @@ import { promisify } from 'node:util';
 const execFileAsync = promisify(execFile);
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const GATEWAY_ROOT = path.resolve(__dirname, '..');
-const SITE_DIR = path.join(GATEWAY_ROOT, 'site');
+const resolveSiteDir = () => {
+  const candidates = [
+    process.env.HERDR_SITE_DIR ? path.resolve(process.env.HERDR_SITE_DIR) : '',
+    path.resolve(GATEWAY_ROOT, '..', '..', 'apps', 'web'),
+    path.join(GATEWAY_ROOT, 'site'),
+  ].filter(Boolean);
+  for (const dir of candidates) {
+    if (existsSync(dir)) return dir;
+  }
+  return path.join(GATEWAY_ROOT, 'site');
+};
+const SITE_DIR = resolveSiteDir();
 const INSTALLERS_DIR = path.join(GATEWAY_ROOT, 'installers');
 
 const readAppVersion = () => {
   const candidates = [
+    path.resolve(GATEWAY_ROOT, '..', '..', 'VERSION'),
     path.resolve(GATEWAY_ROOT, '..', 'VERSION'),
     path.join(GATEWAY_ROOT, 'VERSION'),
   ];

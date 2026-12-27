@@ -2,8 +2,11 @@
 set -euo pipefail
 
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-VERSION="$(tr -d '[:space:]' < "$ROOT_DIR/VERSION")"
-OUT_DIR="$ROOT_DIR/dist/v${VERSION}"
+REPO_ROOT="$(cd "$ROOT_DIR/../.." && pwd)"
+VERSION_FILE="$REPO_ROOT/VERSION"
+[ -f "$VERSION_FILE" ] || VERSION_FILE="$ROOT_DIR/VERSION"
+VERSION="$(tr -d '[:space:]' < "$VERSION_FILE")"
+OUT_DIR="$REPO_ROOT/dist/v${VERSION}"
 mkdir -p "$OUT_DIR"
 
 if [ ! -f "$ROOT_DIR/android/key.properties" ] && [ "${ALLOW_DEBUG_SIGNING:-0}" != "1" ]; then
