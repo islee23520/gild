@@ -172,6 +172,9 @@ void main() {
     expect(find.text('NEEDS YOU'), findsOneWidget);
     expect(find.byKey(const Key('drawer-needs-you-badge')), findsOneWidget);
     expect(find.byKey(const Key('drawer-needs-you-workstation-a/t5')), findsOneWidget);
+    expect(find.byKey(const Key('drawer-machines-footer')), findsOneWidget);
+    expect(find.byType(SegmentedButton<ThemeMode>), findsNothing);
+    expect(find.byType(FilterChip), findsNothing);
 
     await tester.tap(find.byKey(const Key('drawer-needs-you-workstation-a/t5')));
     await tester.pumpAndSettle();

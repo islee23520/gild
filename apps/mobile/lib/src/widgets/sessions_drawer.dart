@@ -488,7 +488,10 @@ class _SessionsDrawerState extends State<SessionsDrawer> {
             ),
           ),
           PadSidebarScrubBar(controller: c, entries: scrubTargets, onSelectAddress: pick),
-          Listener(onPointerSignal: stepWheel, child: buildDrawerFooter(p, c)),
+          Listener(
+            onPointerSignal: stepWheel,
+            child: buildDrawerFooter(p, c, onTap: () => openMachinesStatusPage(context, c)),
+          ),
         ],
       ),
     );

@@ -111,71 +111,67 @@ Widget buildForegroundAlertBanner({
       ),
     );
 
-Widget buildDrawerFooter(HerdrPalette p, HerdrAppController c) => Container(
-      width: double.infinity,
-      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
-      decoration: BoxDecoration(border: Border(top: BorderSide(color: p.hairline))),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          if (c.syncSources.isNotEmpty)
-            Padding(
-              padding: const EdgeInsets.only(bottom: 6),
-              child: Row(
-                children: [
-                  Icon(Icons.sync_rounded, size: 12, color: p.dim),
-                  const SizedBox(width: 5),
-                  Expanded(
-                    child: Text('데스크탑 동기화 · ${c.syncSources.join(', ')}', maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(color: p.dim, fontSize: 10.5)),
-                  ),
-                  InkWell(
-                    onTap: c.syncDesktopSettingsNow,
-                    borderRadius: BorderRadius.circular(4),
-                    child: Padding(
-                      padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 2),
-                      child: Text('동기화', style: TextStyle(color: p.muted, fontSize: 10.5, fontWeight: FontWeight.w600)),
-                    ),
-                  ),
-                ],
-              ),
-            ),
-          Wrap(
-            spacing: 6,
-            runSpacing: 6,
-            alignment: WrapAlignment.spaceBetween,
-            crossAxisAlignment: WrapCrossAlignment.center,
+Widget buildDrawerFooter(
+  HerdrPalette p,
+  HerdrAppController c, {
+  VoidCallback? onTap,
+}) {
+  final agents = c.rootSessions.where((s) => s.isAgent && !s.isDori).toList();
+  final workingCount = agents.where((s) => s.status == 'working').length;
+  final blockedCount = agents.where((s) => s.status == 'blocked').length;
+  final machineCount = c.machines.isNotEmpty ? c.machines.length : 1;
+  final aggStatus = blockedCount > 0 ? 'blocked' : (workingCount > 0 ? 'working' : 'done');
+
+  return LayoutBuilder(
+    builder: (context, constraints) {
+      final tight = constraints.maxWidth < 215;
+      return InkWell(
+        key: const Key('drawer-machines-footer'),
+        onTap: onTap,
+        child: Container(
+          width: double.infinity,
+          height: 34,
+          padding: const EdgeInsets.symmetric(horizontal: 10),
+          decoration: BoxDecoration(
+            color: p.chrome,
+            border: Border(top: BorderSide(color: p.hairline)),
+          ),
+          child: Row(
             children: [
-              SegmentedButton<ThemeMode>(
-                showSelectedIcon: false,
-                style: const ButtonStyle(
-                  visualDensity: VisualDensity.compact,
-                  tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                  padding: WidgetStatePropertyAll(EdgeInsets.symmetric(horizontal: 8, vertical: 4)),
+              Container(
+                width: 6,
+                height: 6,
+                decoration: BoxDecoration(color: p.statusColor(aggStatus), shape: BoxShape.circle),
+              ),
+              const SizedBox(width: 6),
+              Icon(Icons.public_rounded, size: 12.5, color: p.muted),
+              const SizedBox(width: 5),
+              Expanded(
+                child: Text(
+                  tight ? '머신 $machineCount · ${agents.length}' : '머신 $machineCount · 에이전트 ${agents.length}',
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(color: p.muted, fontSize: 11, fontWeight: FontWeight.w500),
                 ),
-                segments: const [
-                  ButtonSegment(value: ThemeMode.system, label: Text('Auto', style: TextStyle(fontSize: 11))),
-                  ButtonSegment(value: ThemeMode.dark, label: Text('Dark', style: TextStyle(fontSize: 11))),
-                  ButtonSegment(value: ThemeMode.light, label: Text('Light', style: TextStyle(fontSize: 11))),
-                ],
-                selected: {c.themeMode},
-                onSelectionChanged: (s) => c.setThemeMode(s.first),
               ),
-              FilterChip(
-                visualDensity: VisualDensity.compact,
-                materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                label: const Text('Verbose', style: TextStyle(fontSize: 11)),
-                selected: c.verbose,
-                onSelected: (_) => c.toggleVerbose(),
-              ),
-              FilterChip(
-                visualDensity: VisualDensity.compact,
-                materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                label: const Text('알림', style: TextStyle(fontSize: 11)),
-                selected: c.alertsEnabled,
-                onSelected: (_) => c.toggleAlerts(),
-              ),
+              if (workingCount > 0) ...[
+                const SizedBox(width: 6),
+                Text(
+                  tight ? '$workingCount 활성' : '$workingCount 응답 중',
+                  style: TextStyle(color: p.yellow, fontSize: 10.5, fontWeight: FontWeight.w600),
+                ),
+              ],
+              if (blockedCount > 0) ...[
+                const SizedBox(width: 6),
+                Text(
+                  '$blockedCount 대기',
+                  style: TextStyle(color: p.red, fontSize: 10.5, fontWeight: FontWeight.w600),
+                ),
+              ],
             ],
           ),
-        ],
-      ),
-    );
+        ),
+      );
+    },
+  );
+}
