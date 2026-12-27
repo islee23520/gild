@@ -140,6 +140,9 @@ class HerdrAppController extends ChangeNotifier {
   DagWorkspaceState dagState = const DagWorkspaceState();
   Map<String, dynamic>? selectedCommitDetail;
   List<Map<String, dynamic>> diffFiles = const [], configFields = const [], slashCommands = const [];
+  String configPath = '';
+  List<String> configExtraPaths = const [];
+  Map<String, dynamic>? configOrchestrationGraph;
   List<String> workspaceFiles = const [];
   Timer? _pollTimer, _draftSaveTimer, _missingRecheckTimer, _presenceTimer, _presenceHeartbeat, _sseRetryTimer, _postSendTimer;
   StreamSubscription<Map<String, dynamic>>? _sseSub;
@@ -611,10 +614,10 @@ class HerdrAppController extends ChangeNotifier {
     try {
       final snap = await fetchSidePanelsSnapshot(_transport, activeProfile, addr, allBranches: gitAllBranches, showRemotes: gitShowRemotes);
       if (_disposed || sideSeq != _sideReqSeq || activeAddress != addr) return;
-      final sig = '$addr|${sidePanelsSignature(gitState: snap.gitState, dagState: snap.dagState, diffFiles: snap.diffFiles, configFields: snap.configFields, slashCommands: snap.slashCommands, workspaceFiles: snap.workspaceFiles)}';
+      final sig = '$addr|${sidePanelsSignature(gitState: snap.gitState, dagState: snap.dagState, diffFiles: snap.diffFiles, configFields: snap.configFields, slashCommands: snap.slashCommands, workspaceFiles: snap.workspaceFiles)}|${snap.configPath}|${snap.configOrchestrationGraph?.length ?? 0}';
       if (sig == _lastSideSig) return;
       final compChanged = snap.slashCommands.length != slashCommands.length || snap.workspaceFiles.length != workspaceFiles.length;
-      _lastSideSig = sig; gitState = snap.gitState; dagState = snap.dagState; diffFiles = snap.diffFiles; configFields = snap.configFields; slashCommands = snap.slashCommands; workspaceFiles = snap.workspaceFiles;
+      _lastSideSig = sig; gitState = snap.gitState; dagState = snap.dagState; diffFiles = snap.diffFiles; configFields = snap.configFields; configPath = snap.configPath; configExtraPaths = snap.configExtraPaths; configOrchestrationGraph = snap.configOrchestrationGraph; slashCommands = snap.slashCommands; workspaceFiles = snap.workspaceFiles;
       channels.onSide(composerChanged: compChanged); _emit();
     } catch (_) {}
   }

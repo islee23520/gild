@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import '../app_controller.dart';
 import '../theme.dart';
+import 'orchestration_graph_card.dart';
 import 'git_graph_painter.dart';
 
 class GitInspectorTab extends StatefulWidget {
@@ -162,50 +163,71 @@ class ConfigInspectorTab extends StatelessWidget {
   Widget build(BuildContext context) {
     final p = HerdrPalette.of(context);
     final fields = controller.configFields;
-    if (fields.isEmpty) {
+    final graph = controller.configOrchestrationGraph;
+    if (fields.isEmpty && graph == null) {
       return Center(child: Text('불러온 TUI 설정 항목이 없습니다.', style: TextStyle(color: p.dim, fontSize: 13)));
     }
-    return ListView.builder(
+    return ListView(
       padding: const EdgeInsets.all(12),
-      itemCount: fields.length,
-      itemBuilder: (_, idx) {
-        final f = fields[idx];
-        final key = '${f['key'] ?? ''}';
-        final val = f['value'];
-        final opts = (f['options'] is List) ? (f['options'] as List).map((e) => '$e').toList() : const <String>[];
-        return Container(
-          margin: const EdgeInsets.only(bottom: 10),
-          padding: const EdgeInsets.all(10),
-          decoration: BoxDecoration(color: p.raised, borderRadius: BorderRadius.circular(8), border: Border.all(color: p.border)),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        if (graph != null)
+          OrchestrationGraphCard(
+            graph: graph,
+            provider: controller.activeSession?.provider ?? 'agy',
+            configPath: controller.configPath,
+            extraPaths: controller.configExtraPaths,
+          ),
+        for (final f in fields) _buildFieldCard(f, p),
+      ],
+    );
+  }
+
+  Widget _buildFieldCard(Map<String, dynamic> f, HerdrPalette p) {
+    final key = '${f['key'] ?? ''}';
+    final section = '${f['section'] ?? ''}'.trim();
+    final val = f['value'];
+    final opts = (f['options'] is List) ? (f['options'] as List).map((e) => '$e').toList() : const <String>[];
+    return Container(
+      margin: const EdgeInsets.only(bottom: 10),
+      padding: const EdgeInsets.all(10),
+      decoration: BoxDecoration(color: p.raised, borderRadius: BorderRadius.circular(8), border: Border.all(color: p.border)),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
             children: [
-              Text('${f['label'] ?? key}', style: TextStyle(color: p.fg, fontSize: 13, fontWeight: FontWeight.w700)),
-              const SizedBox(height: 6),
-              if (val is bool)
-                SwitchListTile(
-                  dense: true,
-                  contentPadding: EdgeInsets.zero,
-                  title: Text(key, style: TextStyle(color: p.muted, fontSize: 11.5, fontFamily: 'monospace')),
-                  value: val,
-                  onChanged: (next) => controller.updateConfigField(key, next),
-                )
-              else if (opts.isNotEmpty)
-                DropdownButtonFormField<String>(
-                  initialValue: opts.contains('$val') ? '$val' : opts.first,
-                  isDense: true,
-                  decoration: const InputDecoration(border: OutlineInputBorder()),
-                  items: [for (final o in opts) DropdownMenuItem(value: o, child: Text(o, style: const TextStyle(fontSize: 12.5)))],
-                  onChanged: (next) {
-                    if (next != null) controller.updateConfigField(key, next);
-                  },
-                )
-              else
-                Text('$val', style: TextStyle(color: p.accent, fontSize: 12.5, fontFamily: 'monospace')),
+              Expanded(child: Text('${f['label'] ?? key}', style: TextStyle(color: p.fg, fontSize: 13, fontWeight: FontWeight.w700))),
+              if (section.isNotEmpty)
+                Container(
+                  padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                  decoration: BoxDecoration(color: p.chrome, borderRadius: BorderRadius.circular(4), border: Border.all(color: p.border)),
+                  child: Text(section, style: TextStyle(color: p.dim, fontSize: 10)),
+                ),
             ],
           ),
-        );
-      },
+          const SizedBox(height: 6),
+          if (val is bool)
+            SwitchListTile(
+              dense: true,
+              contentPadding: EdgeInsets.zero,
+              title: Text(key, style: TextStyle(color: p.muted, fontSize: 11.5, fontFamily: 'monospace')),
+              value: val,
+              onChanged: (next) => controller.updateConfigField(key, next),
+            )
+          else if (opts.isNotEmpty)
+            DropdownButtonFormField<String>(
+              initialValue: opts.contains('$val') ? '$val' : opts.first,
+              isDense: true,
+              decoration: const InputDecoration(border: OutlineInputBorder()),
+              items: [for (final o in opts) DropdownMenuItem(value: o, child: Text(o, style: const TextStyle(fontSize: 12.5)))],
+              onChanged: (next) {
+                if (next != null) controller.updateConfigField(key, next);
+              },
+            )
+          else
+            Text('$val', style: TextStyle(color: p.accent, fontSize: 12.5, fontFamily: 'monospace')),
+        ],
+      ),
     );
   }
 }

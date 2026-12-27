@@ -67,6 +67,9 @@ class SidePanelsSnapshot {
     required this.dagState,
     required this.diffFiles,
     required this.configFields,
+    this.configPath = '',
+    this.configExtraPaths = const [],
+    this.configOrchestrationGraph,
     required this.slashCommands,
     required this.workspaceFiles,
   });
@@ -75,6 +78,9 @@ class SidePanelsSnapshot {
   final DagWorkspaceState dagState;
   final List<Map<String, dynamic>> diffFiles;
   final List<Map<String, dynamic>> configFields;
+  final String configPath;
+  final List<String> configExtraPaths;
+  final Map<String, dynamic>? configOrchestrationGraph;
   final List<Map<String, dynamic>> slashCommands;
   final List<String> workspaceFiles;
 }
@@ -180,10 +186,15 @@ Future<SidePanelsSnapshot> fetchSidePanelsSnapshot(
     transport.getJson(profile, '/api/files?$qp').catchError((_) => <String, dynamic>{}),
     transport.getJson(profile, '/api/dags?$qp').catchError((_) => <String, dynamic>{}),
   ]);
+  final cfgRaw = r[2];
+  final orchRaw = cfgRaw['orchestrationGraph'];
   return SidePanelsSnapshot(
     gitState: GitRepoState.fromJson(r[0]),
     diffFiles: asListVal(r[1]['files']),
-    configFields: asListVal(r[2]['fields']),
+    configFields: asListVal(cfgRaw['fields']),
+    configPath: '${cfgRaw['configPath'] ?? ''}'.trim(),
+    configExtraPaths: ((cfgRaw['extraPaths'] as List?) ?? const []).map((e) => '$e').where((e) => e.isNotEmpty).toList(),
+    configOrchestrationGraph: orchRaw is Map ? Map<String, dynamic>.from(orchRaw) : null,
     slashCommands: asListVal(r[3]['commands']),
     workspaceFiles: ((r[4]['files'] as List?) ?? const []).map((e) => '$e').toList(),
     dagState: DagWorkspaceState.fromJson(r[5]),

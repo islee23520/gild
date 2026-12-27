@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import '../app_controller.dart';
 import '../theme.dart';
+import '../workspace_folder_memory.dart';
 
 class LaunchResumeTab extends StatelessWidget {
   const LaunchResumeTab({
@@ -8,6 +9,7 @@ class LaunchResumeTab extends StatelessWidget {
     required this.controller,
     required this.providerFilter,
     required this.allFolders,
+    this.currentCwd = '',
     required this.loading,
     required this.busy,
     required this.error,
@@ -23,6 +25,7 @@ class LaunchResumeTab extends StatelessWidget {
   final HerdrAppController controller;
   final String providerFilter;
   final bool allFolders, loading, busy;
+  final String currentCwd;
   final String error;
   final List<Map<String, dynamic>> items;
   final TextEditingController searchCtrl;
@@ -53,23 +56,33 @@ class LaunchResumeTab extends StatelessWidget {
       mainAxisSize: MainAxisSize.min,
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        Row(
+        Wrap(
+          spacing: 6,
+          runSpacing: 4,
+          crossAxisAlignment: WrapCrossAlignment.center,
           children: [
             for (final entry in const [('all', '전체'), ('agy', 'AGY'), ('codex', 'Codex'), ('claude', 'Claude')])
-              Padding(
-                padding: const EdgeInsets.only(right: 6),
-                child: ChoiceChip(
-                  key: Key('resume-filter-${entry.$1}'),
-                  label: Text(entry.$2, style: const TextStyle(fontSize: 11.5)),
-                  selected: providerFilter == entry.$1,
-                  onSelected: (_) => onFilterChanged(entry.$1),
-                  visualDensity: VisualDensity.compact,
+              ChoiceChip(
+                key: Key('resume-filter-${entry.$1}'),
+                label: Text(entry.$2, style: const TextStyle(fontSize: 11.5)),
+                selected: providerFilter == entry.$1,
+                onSelected: (_) => onFilterChanged(entry.$1),
+                visualDensity: VisualDensity.compact,
+              ),
+            FilterChip(
+              key: const Key('resume-folder-scope'),
+              label: ConstrainedBox(
+                constraints: const BoxConstraints(maxWidth: 140),
+                child: Text(
+                  allFolders
+                      ? '전체 폴더'
+                      : (currentCwd.isNotEmpty ? '폴더: ${shortFolderLabel(currentCwd)}' : '현재 폴더'),
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: const TextStyle(fontSize: 11),
                 ),
               ),
-            const Spacer(),
-            FilterChip(
-              label: Text(allFolders ? '전체 폴더' : '현재 폴더', style: const TextStyle(fontSize: 11)),
-              selected: !allFolders,
+              selected: !allFolders && currentCwd.isNotEmpty,
               onSelected: (_) => onToggleAllFolders(),
               visualDensity: VisualDensity.compact,
             ),
@@ -116,7 +129,7 @@ class LaunchResumeTab extends StatelessWidget {
           child: loading
               ? const Center(child: Padding(padding: EdgeInsets.all(24), child: CircularProgressIndicator(strokeWidth: 2)))
               : filtered.isEmpty
-                  ? Center(child: Padding(padding: const EdgeInsets.all(20), child: Text(allFolders ? '기록된 이전 세션이 없습니다.' : '현재 폴더의 이전 세션이 없습니다.\n"현재 폴더" 필터를 끄면 전체 폴더를 조회합니다.', textAlign: TextAlign.center, style: TextStyle(color: p.muted, fontSize: 12.5))))
+                  ? Center(child: Padding(padding: const EdgeInsets.all(20), child: Text(allFolders ? '기록된 이전 세션이 없습니다.' : '선택한 폴더(${currentCwd.isNotEmpty ? currentCwd : '미지정'})의 이전 세션이 없습니다.\n우측 폴더 필터를 끄면 전체 폴더를 조회합니다.', textAlign: TextAlign.center, style: TextStyle(color: p.muted, fontSize: 12.5))))
                   : ListView.separated(
                       shrinkWrap: true,
                       itemCount: filtered.length,

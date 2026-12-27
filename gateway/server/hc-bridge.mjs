@@ -62,13 +62,13 @@ const PROBE_BUNDLES = {
   agy_probe: ['agy_discover.py', 'agy_subagents.py', 'agy_transcript.py', 'agy_swarm.py', 'agy_probe.py'],
   codex_probe: ['codex_transcript.py', 'codex_probe.py'],
   omo_probe: ['omo_transcript.py', 'omo_probe.py'],
-  config_probe: ['config_helpers.py', 'config_probe.py'],
+  config_probe: ['config_helpers.py', 'omo_graph_helper.py', 'config_probe.py'],
 };
 
 const stripLocalImports = (code) =>
   code
     .replace(/^sys\.path\.insert\(.*$/gm, '')
-    .replace(/^from (?:agy_discover|agy_subagents|agy_transcript|agy_swarm|codex_transcript|omo_transcript|config_helpers|git_manygit) import [\s\S]*?(?:\)|\n)/gm, '');
+    .replace(/^from (?:agy_discover|agy_subagents|agy_transcript|agy_swarm|codex_transcript|omo_transcript|config_helpers|omo_graph_helper|git_manygit) import [\s\S]*?(?:\)|\n)/gm, '');
 
 export const createHcBridge = (execFn = defaultExec) => {
   const scriptCache = new Map(), zipCache = new Map(), pyBinCache = new Map();
@@ -286,11 +286,11 @@ export const createHcBridge = (execFn = defaultExec) => {
     return Array.isArray(parsed?.files) ? parsed.files : [];
   });
   const readConfig = (tm) => cache.getOrLoad(`cfg:${tm?.address || ''}|${tm?.provider || 'agy'}`, 10000, async () =>
-    parseJsonSafe(await runPy(splitAddress(tm?.address).machine, await loadProbe('config_probe'), [await resolveEffectiveCwd(tm), tm?.provider || 'agy', 'read']), { fields: [] }));
-  const writeConfig = async (tm, key, value, scope = 'user') => {
+    parseJsonSafe(await runPy(splitAddress(tm?.address).machine, await loadProbe('config_probe'), ['read', tm?.provider || 'agy'], 12000), { fields: [] }));
+  const writeConfig = async (tm, key, value) => {
     cache.invalidatePrefix(`cfg:${tm?.address || ''}`);
     cache.invalidatePrefix(`native:${tm?.address || ''}`);
-    return parseJsonSafe(await runPy(splitAddress(tm?.address).machine, await loadProbe('config_probe'), [await resolveEffectiveCwd(tm), tm?.provider || 'agy', 'write', String(key), JSON.stringify(value), scope]), { ok: false });
+    return parseJsonSafe(await runPy(splitAddress(tm?.address).machine, await loadProbe('config_probe'), ['set', tm?.provider || 'agy', JSON.stringify({ [String(key)]: value })], 12000), { ok: false });
   };
 
   const collectNativeTitles = async (rawList = [], force = false) => {

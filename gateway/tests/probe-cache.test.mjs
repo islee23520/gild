@@ -36,7 +36,7 @@ test('createHcBridge caches listMachines and invalidates config/dag probes on wr
       counts.configRead += 1;
       return { code: 0, stdout: JSON.stringify({ fields: [{ key: 'model', value: 'v1' }] }), stderr: '' };
     }
-    if (args.includes('write')) {
+    if (args.includes('set')) {
       counts.configWrite += 1;
       return { code: 0, stdout: JSON.stringify({ ok: true }), stderr: '' };
     }
