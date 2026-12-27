@@ -138,7 +138,17 @@ class _HerdrHomeScreenState extends State<HerdrHomeScreen> with WidgetsBindingOb
   }
 
   @override
-  void didChangeAppLifecycleState(AppLifecycleState state) => widget.controller.setAppActive(state == AppLifecycleState.resumed);
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed) {
+      widget.controller.setAppActive(true);
+    } else if (state == AppLifecycleState.paused ||
+        state == AppLifecycleState.hidden ||
+        state == AppLifecycleState.detached) {
+      widget.controller.setAppActive(false);
+    }
+    // Transient `inactive` (e.g. Flip cover<->inner fold/unfold handoff) keeps
+    // active SSE and E2EE sessions alive without reconnect drops.
+  }
 
   @override
   void didChangeMetrics() {

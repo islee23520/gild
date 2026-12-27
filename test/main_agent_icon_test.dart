@@ -187,10 +187,10 @@ void main() {
     await ctrl.selectSession('dori://local');
     await tester.pumpAndSettle();
 
-    // Direct Bot avatar stays pinned to official Gild default icon while app icon preset updates cleanly
+    // Direct Bot face & app icon both switch to the chosen preset ('codex') immediately
     final badges = tester.widgetList<MainAgentIconBadge>(find.byType(MainAgentIconBadge));
     expect(badges.length, greaterThanOrEqualTo(3));
-    expect(badges.any((b) => b.presetId == 'default'), isTrue);
+    expect(badges.every((b) => b.presetId == 'codex'), isTrue);
 
     await tester.tap(find.byKey(const Key('mobile-nav-changes')));
     await tester.pumpAndSettle();
@@ -198,5 +198,49 @@ void main() {
     await tester.tap(find.byKey(const ValueKey('main-agent-icon-chip-omo')));
     await tester.pumpAndSettle();
     expect(ctrl.mainAgentIcon, 'omo');
+    final doriBadges = tester.widgetList<MainAgentIconBadge>(
+      find.descendant(of: find.byKey(const Key('mobile-nav-direct')), matching: find.byType(MainAgentIconBadge)),
+    );
+    expect(doriBadges.isNotEmpty, isTrue);
+    expect(doriBadges.every((b) => b.presetId == 'omo'), isTrue);
+  });
+
+  testWidgets('iPad layout updates both Direct Bot face and OS app icon preset together and clears custom photo override', (tester) async {
+    tester.view.physicalSize = const Size(1180, 820);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.resetPhysicalSize);
+
+    final appliedPresets = <String>[];
+    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger.setMockMethodCallHandler(channel, (call) async {
+      if (call.method == 'getCurrentIcon') return 'default';
+      if (call.method == 'setIcon') {
+        final preset = '${(call.arguments as Map?)?['preset']}';
+        appliedPresets.add(preset);
+        return {'ok': true, 'supported': true, 'applied': true, 'deferred': false, 'preset': preset};
+      }
+      return null;
+    });
+
+    final ctrl = HerdrAppController(initialDemoMode: true);
+    await ctrl.init(enablePolling: false);
+    addTearDown(ctrl.dispose);
+
+    // Simulate previously uploaded custom photo
+    await ctrl.uploadCustomDoriAvatarBytes(Uint8List.fromList(List<int>.filled(32, 7)));
+    expect(ctrl.customDoriAvatarVersion, greaterThan(0));
+
+    await tester.pumpWidget(HerdrChatMobileApp(controller: ctrl));
+    await tester.pumpAndSettle();
+
+    // Selecting preset 'claude' on iPad must switch BOTH OS icon AND Direct Bot face
+    await ctrl.setMainAgentIcon('claude');
+    await tester.pumpAndSettle();
+
+    expect(appliedPresets, contains('claude'));
+    expect(ctrl.mainAgentIcon, 'claude');
+    expect(ctrl.customDoriAvatarVersion, 0);
+    final padBadges = tester.widgetList<MainAgentIconBadge>(find.byType(MainAgentIconBadge));
+    expect(padBadges.isNotEmpty, isTrue);
+    expect(padBadges.every((b) => b.presetId == 'claude'), isTrue);
   });
 }

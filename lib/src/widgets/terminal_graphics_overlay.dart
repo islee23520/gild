@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:xterm/xterm.dart';
 import '../app_controller.dart';
+import '../media_e2ee_cache.dart';
 import '../terminal_graphics.dart';
 import '../theme.dart';
 
@@ -137,6 +138,19 @@ class _TerminalImageContent extends StatelessWidget {
     if ((image.remotePath ?? '').isNotEmpty) {
       final addr = controller.activeAddress ?? '';
       final machine = addr.contains('/') ? addr.split('/').first : '';
+      if (controller.isE2eeMediaActive) {
+        return E2eeMemoryImage(
+          cache: controller.mediaCache,
+          profile: controller.activeProfile,
+          pathWithQuery: controller.buildImageApiPath(image.remotePath!, machine.isNotEmpty ? machine : null),
+          fetcher: controller.effectiveMediaFetcher,
+          fit: fit,
+          errorBuilder: (_, _) => Center(
+            key: const Key('e2ee-image-error-placeholder'),
+            child: Icon(Icons.broken_image_rounded, color: p.muted, size: 22),
+          ),
+        );
+      }
       final qp = Uri(queryParameters: {
         'path': image.remotePath!,
         if (machine.isNotEmpty) 'machine': machine,

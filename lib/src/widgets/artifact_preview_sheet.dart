@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import '../app_controller.dart';
+import '../media_e2ee_cache.dart';
 import '../theme.dart';
 import '../viewport_layout.dart';
 import 'markdown_view.dart';
@@ -219,27 +220,46 @@ class _AdaptiveImageViewerDialogState extends State<_AdaptiveImageViewerDialog> 
                         ],
                       ),
                     )
-                  : Image.network(
-                      url,
-                      key: ValueKey('img-net-$_curPath'),
-                      headers: headers,
-                      fit: BoxFit.contain,
-                      width: constraints.maxWidth,
-                      height: constraints.maxHeight,
-                      loadingBuilder: (_, child, progress) {
-                        if (progress == null) return child;
-                        final frac = progress.expectedTotalBytes != null && progress.expectedTotalBytes! > 0
-                            ? progress.cumulativeBytesLoaded / progress.expectedTotalBytes!
-                            : null;
-                        return Center(child: CircularProgressIndicator(value: frac, color: p.accent, strokeWidth: 2.5));
-                      },
-                      errorBuilder: (_, _, _) => Center(
-                        child: Padding(
-                          padding: const EdgeInsets.all(24),
-                          child: Text('이미지를 불러올 수 없습니다 (오프라인 또는 권한 확인)', textAlign: TextAlign.center, style: TextStyle(color: p.red, fontSize: 13)),
-                        ),
-                      ),
-                    ),
+                  : (widget.controller.isE2eeMediaActive
+                      ? E2eeMemoryImage(
+                          key: ValueKey('img-e2ee-$_curPath'),
+                          cache: widget.controller.mediaCache,
+                          profile: widget.controller.activeProfile,
+                          pathWithQuery: widget.controller.buildImageApiPath(_curPath, _curMachine),
+                          fetcher: widget.controller.effectiveMediaFetcher,
+                          fit: BoxFit.contain,
+                          width: constraints.maxWidth,
+                          height: constraints.maxHeight,
+                          loadingBuilder: (_) => Center(child: CircularProgressIndicator(color: p.accent, strokeWidth: 2.5)),
+                          errorBuilder: (_, _) => Center(
+                            key: const Key('e2ee-image-error-placeholder'),
+                            child: Padding(
+                              padding: const EdgeInsets.all(24),
+                              child: Text('암호화 이미지를 불러올 수 없습니다 (무결성 검증 또는 권한 확인)', textAlign: TextAlign.center, style: TextStyle(color: p.red, fontSize: 13)),
+                            ),
+                          ),
+                        )
+                      : Image.network(
+                          url,
+                          key: ValueKey('img-net-$_curPath'),
+                          headers: headers,
+                          fit: BoxFit.contain,
+                          width: constraints.maxWidth,
+                          height: constraints.maxHeight,
+                          loadingBuilder: (_, child, progress) {
+                            if (progress == null) return child;
+                            final frac = progress.expectedTotalBytes != null && progress.expectedTotalBytes! > 0
+                                ? progress.cumulativeBytesLoaded / progress.expectedTotalBytes!
+                                : null;
+                            return Center(child: CircularProgressIndicator(value: frac, color: p.accent, strokeWidth: 2.5));
+                          },
+                          errorBuilder: (_, _, _) => Center(
+                            child: Padding(
+                              padding: const EdgeInsets.all(24),
+                              child: Text('이미지를 불러올 수 없습니다 (오프라인 또는 권한 확인)', textAlign: TextAlign.center, style: TextStyle(color: p.red, fontSize: 13)),
+                            ),
+                          ),
+                        )),
             ),
           );
           return GestureDetector(
@@ -616,15 +636,30 @@ class _ArtifactPreviewSheetBodyState extends State<_ArtifactPreviewSheetBody> {
                                             ],
                                           ),
                                         )
-                                      : Image.network(
-                                          _imageUrlFor(c, _curPath, _curMachine),
-                                          key: ValueKey('sheet-img-$_curPath'),
-                                          headers: _authHeadersFor(c),
-                                          fit: BoxFit.contain,
-                                          width: box.maxWidth,
-                                          height: box.maxHeight,
-                                          errorBuilder: (_, _, _) => Center(child: Text('이미지를 불러올 수 없습니다', style: TextStyle(color: p.red, fontSize: 12.5))),
-                                        ),
+                                      : (c.isE2eeMediaActive
+                                          ? E2eeMemoryImage(
+                                              key: ValueKey('sheet-e2ee-img-$_curPath'),
+                                              cache: c.mediaCache,
+                                              profile: c.activeProfile,
+                                              pathWithQuery: c.buildImageApiPath(_curPath, _curMachine),
+                                              fetcher: c.effectiveMediaFetcher,
+                                              fit: BoxFit.contain,
+                                              width: box.maxWidth,
+                                              height: box.maxHeight,
+                                              errorBuilder: (_, _) => Center(
+                                                key: const Key('e2ee-image-error-placeholder'),
+                                                child: Text('암호화 이미지를 불러올 수 없습니다', style: TextStyle(color: p.red, fontSize: 12.5)),
+                                              ),
+                                            )
+                                          : Image.network(
+                                              _imageUrlFor(c, _curPath, _curMachine),
+                                              key: ValueKey('sheet-img-$_curPath'),
+                                              headers: _authHeadersFor(c),
+                                              fit: BoxFit.contain,
+                                              width: box.maxWidth,
+                                              height: box.maxHeight,
+                                              errorBuilder: (_, _, _) => Center(child: Text('이미지를 불러올 수 없습니다', style: TextStyle(color: p.red, fontSize: 12.5))),
+                                            )),
                                 ),
                               ),
                             ),

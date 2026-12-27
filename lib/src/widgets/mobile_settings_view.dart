@@ -110,7 +110,27 @@ class _MobileSettingsViewState extends State<MobileSettingsView> {
                   modeChip('light', '라이트', Icons.light_mode_rounded, ThemeMode.light),
                 ],
               ),
-              const SizedBox(height: 12),
+              const SizedBox(height: 6),
+              SwitchListTile(
+                key: const Key('settings-sync-host-theme'),
+                dense: true,
+                visualDensity: const VisualDensity(vertical: -3),
+                contentPadding: EdgeInsets.zero,
+                title: Text('호스트 테마 자동 동기화', style: TextStyle(color: p.fg, fontSize: 12.5, fontWeight: FontWeight.w600)),
+                subtitle: Text(
+                  c.syncHostTheme
+                      ? (c.latestHostThemeTokens != null
+                          ? '데스크탑 테마 적용 중 · ${c.latestHostThemeTokens!.name}'
+                          : '데스크탑 테마 변경 자동 반영 (WCAG AA)')
+                      : '기본 꺼짐 · 기기 OS 라이트/다크 유지',
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(color: p.muted, fontSize: 11),
+                ),
+                value: c.syncHostTheme,
+                onChanged: c.setSyncHostTheme,
+              ),
+              const SizedBox(height: 4),
               Row(
                 children: [
                   for (final entry in const [('all', '전체'), ('dark', '다크'), ('light', '라이트')]) ...[

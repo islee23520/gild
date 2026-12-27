@@ -11,11 +11,13 @@ import 'github_auth_client.dart';
 import 'gonow_attribution.dart';
 import 'input_keys.dart';
 import 'main_agent_icon.dart';
+import 'media_e2ee_cache.dart';
 import 'models.dart';
 import 'notifications.dart';
 import 'prefs_store.dart';
+import 'sse_client.dart';
 import 'state_diff.dart';
-import 'theme_presets.dart';
+import 'theme.dart';
 import 'ui_channels.dart';
 import 'viewport_layout.dart';
 
@@ -48,16 +50,46 @@ class _CachedFeedSnapshot {
 }
 
 class HerdrAppController extends ChangeNotifier {
-  HerdrAppController({HerdrTransport? liveTransport, HerdrTransport? demoTransport, AppIconChannel? appIconChannel, AgentAlertChannel? alertChannel, bool initialDemoMode = true})
-      : _liveTransport = liveTransport ?? HttpHerdrTransport(), _demoTransport = demoTransport ?? DemoHerdrTransport(), _appIconChannel = appIconChannel ?? const AppIconChannel(), _alertChannel = alertChannel ?? const AgentAlertChannel(), demoMode = initialDemoMode;
+  HerdrAppController({
+    HerdrTransport? liveTransport,
+    HerdrTransport? demoTransport,
+    AppIconChannel? appIconChannel,
+    AgentAlertChannel? alertChannel,
+    MediaE2eeCache? mediaCache,
+    MediaChunkFetcher? mediaChunkFetcher,
+    Duration sseInitialBackoff = const Duration(seconds: 2),
+    bool initialDemoMode = true,
+  })  : _liveTransport = liveTransport ?? HttpHerdrTransport(),
+        _demoTransport = demoTransport ?? DemoHerdrTransport(),
+        _appIconChannel = appIconChannel ?? const AppIconChannel(),
+        _alertChannel = alertChannel ?? const AgentAlertChannel(),
+        mediaCache = mediaCache ?? MediaE2eeCache(),
+        _ownsMediaCache = mediaCache == null,
+        _mediaChunkFetcher = mediaChunkFetcher,
+        demoMode = initialDemoMode {
+    _sseClient = EncryptedSseClient(
+      onEvent: _handleSseEvent,
+      onResync: _handleSseResync,
+      onRevoked: _handleSseRevoked,
+      initialBackoff: sseInitialBackoff,
+    );
+  }
 
   final HerdrTransport _liveTransport, _demoTransport;
   final AppIconChannel _appIconChannel;
   final AgentAlertChannel _alertChannel;
+  final MediaE2eeCache mediaCache;
+  final bool _ownsMediaCache;
+  final MediaChunkFetcher? _mediaChunkFetcher;
+  late final EncryptedSseClient _sseClient;
   final AgentAlertTracker _alertTracker = AgentAlertTracker();
   final UiChannels channels = UiChannels();
   bool demoMode, connecting = false, sending = false, verbose = true, doriReplyExternal = true, alertsEnabled = true;
   bool enterToSend = false, showComposerAuxBar = false, terminalFitWidth = false;
+  bool syncHostTheme = false;
+  HostThemeTokens? latestHostThemeTokens;
+  int sseResyncCount = 0;
+  bool sseRevoked = false;
   List<String> terminalAuxKeyIds = List<String>.from(kDefaultAuxKeyIds);
   double terminalFontSize = 12.0, chatTextScale = 1.0, terminalFitZoom = 1.0;
   AgentAlertEvent? latestAlert;
@@ -162,10 +194,9 @@ class HerdrAppController extends ChangeNotifier {
   List<String> configExtraPaths = const [];
   Map<String, dynamic>? configOrchestrationGraph;
   List<String> workspaceFiles = const [];
-  Timer? _pollTimer, _draftSaveTimer, _missingRecheckTimer, _presenceTimer, _presenceHeartbeat, _sseRetryTimer, _postSendTimer;
-  StreamSubscription<Map<String, dynamic>>? _sseSub;
+  Timer? _pollTimer, _draftSaveTimer, _missingRecheckTimer, _presenceTimer, _presenceHeartbeat, _postSendTimer;
   bool _disposed = false, _stateBusy = false, _chatBusy = false, _pollingEnabled = false, _appActive = true, _localPrefsLoaded = false, _hasSavedMainAgentIcon = false;
-  int _stateBusySinceMs = 0, _chatBusySinceMs = 0, _sseRetrySec = 2;
+  int _stateBusySinceMs = 0, _chatBusySinceMs = 0;
   Future<void> _saveQueue = Future<void>.value();
   int _chatReqSeq = 0, _sideReqSeq = 0, _stateReqSeq = 0, _missedActivePolls = 0;
   DateTime _lastSelectedAt = DateTime.fromMillisecondsSinceEpoch(0);
@@ -175,6 +206,53 @@ class HerdrAppController extends ChangeNotifier {
 
   HerdrTransport get _transport => demoMode ? _demoTransport : _liveTransport;
   HerdrTransport get liveTransport => _liveTransport;
+  EncryptedSseClient get sseClient => _sseClient;
+  String? get activeE2eeSessionId =>
+      _sseClient.activeSessionId ??
+      (_liveTransport is HttpHerdrTransport
+          ? _liveTransport.currentE2eeSession(activeProfile)?.sessionIdB64Url
+          : null);
+  bool get isE2eeMediaActive {
+    if (demoMode) return false;
+    if (_mediaChunkFetcher != null) return true;
+    if (_liveTransport is HttpHerdrTransport) {
+      return _liveTransport.isE2eeActive(activeProfile) ||
+          _liveTransport.isE2eeRequired(activeProfile);
+    }
+    return false;
+  }
+
+  MediaChunkFetcher? get effectiveMediaFetcher {
+    if (_mediaChunkFetcher != null) return _mediaChunkFetcher;
+    if (_liveTransport is HttpHerdrTransport) {
+      return _liveTransport.fetchEncryptedMedia;
+    }
+    return null;
+  }
+
+  String buildImageApiPath(String filePath, String? machine) {
+    final effMachine =
+        (machine != null && machine.trim().isNotEmpty) ? machine.trim() : activeSession?.machine;
+    final qp = Uri(queryParameters: {
+      'path': filePath,
+      if (effMachine != null && effMachine.isNotEmpty) 'machine': effMachine,
+    }).query;
+    return '/api/image?$qp';
+  }
+
+  String buildDoriAvatarApiPath(int version) => '/api/dori-avatar?v=$version';
+
+  ThemeMode get effectiveThemeMode =>
+      (syncHostTheme && latestHostThemeTokens != null)
+          ? (latestHostThemeTokens!.isDark ? ThemeMode.dark : ThemeMode.light)
+          : themeMode;
+
+  ThemeData buildActiveTheme(Brightness brightness) => buildHerdrTheme(
+        brightness,
+        presetId: themePreset,
+        hostTokens: latestHostThemeTokens,
+        syncHostTheme: syncHostTheme,
+      );
   List<TerminalSession> get rootSessions => terminals.where((t) => !t.isSubAgent && !t.isDoriInternal).toList();
   List<TerminalSession> get navigableRootAgents => [if (doriInfo != null) doriInfo!.toSession(), ...terminals.where((t) => t.isAgent && !t.isSubAgent && !t.isDoriInternal)];
   List<TerminalSession> get blockedAgents => terminals.where((t) => t.isAgent && !t.isDoriInternal && t.status == 'blocked').toList();
@@ -212,6 +290,7 @@ class HerdrAppController extends ChangeNotifier {
       enterToSend: enterToSend,
       showComposerAuxBar: showComposerAuxBar,
       terminalAuxKeyIds: terminalAuxKeyIds,
+      syncHostTheme: syncHostTheme,
       saveTokens: doTokens,
       explicitDemo: explicitDemo,
     ));
@@ -241,7 +320,7 @@ class HerdrAppController extends ChangeNotifier {
       _hasSavedMainAgentIcon = saved.hasSavedMainAgentIcon;
       profiles = saved.profiles; activeProfile = saved.activeProfile; demoMode = saved.demoMode;
       mobileDeviceId = saved.mobileDeviceId;
-      themeMode = saved.themeMode; themePreset = saved.themePreset; verbose = saved.verbose; mainAgentIcon = saved.mainAgentIcon; terminalFontSize = saved.terminalFontSize; chatTextScale = saved.chatTextScale; terminalFitWidth = saved.terminalFitWidth; terminalFitZoom = saved.terminalFitZoom; globalViewMode = saved.viewMode == 'terminal' ? ChatViewMode.terminal : ChatViewMode.chat; alertsEnabled = saved.alertsEnabled; _localPrefTouchAt = saved.localPrefTouchAt; enterToSend = saved.enterToSend; showComposerAuxBar = saved.showComposerAuxBar; terminalAuxKeyIds = List<String>.from(saved.terminalAuxKeyIds); _drafts..clear()..addAll(saved.drafts);
+      themeMode = saved.themeMode; themePreset = saved.themePreset; syncHostTheme = saved.syncHostTheme; verbose = saved.verbose; mainAgentIcon = saved.mainAgentIcon; terminalFontSize = saved.terminalFontSize; chatTextScale = saved.chatTextScale; terminalFitWidth = saved.terminalFitWidth; terminalFitZoom = saved.terminalFitZoom; globalViewMode = saved.viewMode == 'terminal' ? ChatViewMode.terminal : ChatViewMode.chat; alertsEnabled = saved.alertsEnabled; _localPrefTouchAt = saved.localPrefTouchAt; enterToSend = saved.enterToSend; showComposerAuxBar = saved.showComposerAuxBar; terminalAuxKeyIds = List<String>.from(saved.terminalAuxKeyIds); _drafts..clear()..addAll(saved.drafts);
       channels.onTheme();
       channels.bumpAll();
       _emit();
@@ -283,10 +362,8 @@ class HerdrAppController extends ChangeNotifier {
     if (!active) {
       _pollTimer?.cancel(); _pollTimer = null;
       _presenceHeartbeat?.cancel(); _presenceHeartbeat = null;
-      _sseRetryTimer?.cancel(); _sseRetryTimer = null;
-      _sseSub?.cancel(); _sseSub = null;
+      _sseClient.stop();
     } else if (_pollingEnabled) {
-      _sseRetrySec = 2;
       if (activeAddress != null && activeAddress!.isNotEmpty) {
         chatRefreshing = true;
         channels.bump(channels.feed);
@@ -297,34 +374,56 @@ class HerdrAppController extends ChangeNotifier {
       schedulePresenceReport();
     }
   }
-  void _scheduleSseReconnect() {
-    if (_disposed || demoMode || !_appActive || !_pollingEnabled) return;
-    _sseRetryTimer?.cancel();
-    final delaySec = _sseRetrySec;
-    _sseRetrySec = (_sseRetrySec * 2).clamp(2, 15);
-    _sseRetryTimer = Timer(Duration(seconds: delaySec), () {
-      if (!_disposed && _appActive && _pollingEnabled && !demoMode) _restartSse();
-    });
+
+  void _handleSseEvent(Map<String, dynamic> evt) {
+    if (_disposed) return;
+    final type = '${evt['type'] ?? ''}'.trim();
+    if (type == 'theme.changed') {
+      handleIncomingThemeChanged(evt);
+    } else if (type == 'state' || type == 'sessions' || type == 'session' || type == 'machines') {
+      unawaited(refreshStateOnly());
+    } else if (type == 'transcript' || type == 'chat' || type == 'feed') {
+      final targetAddr = '${evt['address'] ?? ''}'.trim();
+      if (targetAddr.isEmpty || targetAddr == activeAddress) {
+        unawaited(refreshActiveChat(force: true));
+      }
+    } else if (type == 'device_control' && evt['command'] is Map) {
+      unawaited(handleRemoteControlCommand(Map<String, dynamic>.from(evt['command'] as Map)));
+    }
   }
-  void _restartSse() {
-    _sseRetryTimer?.cancel();
-    _sseRetryTimer = null;
-    _sseSub?.cancel();
-    _sseSub = null;
+
+  void _handleSseResync(Map<String, dynamic> payload) {
+    if (_disposed) return;
+    sseResyncCount += 1;
+    unawaited(refreshAll());
+  }
+
+  void _handleSseRevoked(Object reason) {
+    if (_disposed) return;
+    sseRevoked = true;
+    if (_liveTransport is HttpHerdrTransport) {
+      _liveTransport.clearE2eeSession(activeProfile);
+    }
+    connectionError = '403 Device revoked: $reason';
+    channels.bumpAll();
+    _emit();
+  }
+
+  void connectRealtimeSse({bool forceRestart = false}) {
+    if (_disposed || demoMode || !_appActive) return;
+    _sseClient.start(
+      activeProfile,
+      deviceId: mobileDeviceId,
+      transport: _transport,
+      forceRestart: forceRestart,
+    );
+  }
+
+  void _restartSse({bool forceRestart = false}) {
     if (!demoMode && _appActive && _pollingEnabled) {
-      _sseSub = _transport.subscribeEvents(activeProfile, deviceId: mobileDeviceId).listen(
-        (evt) {
-          _sseRetrySec = 2;
-          final type = '${evt['type'] ?? ''}';
-          if (type == 'state') { refreshStateOnly(); }
-          else if (type == 'device_control' && evt['command'] is Map) {
-            unawaited(handleRemoteControlCommand(Map<String, dynamic>.from(evt['command'] as Map)));
-          }
-        },
-        onError: (_) => _scheduleSseReconnect(),
-        onDone: _scheduleSseReconnect,
-        cancelOnError: true,
-      );
+      connectRealtimeSse(forceRestart: forceRestart);
+    } else {
+      _sseClient.stop();
     }
   }
 
@@ -446,10 +545,12 @@ class HerdrAppController extends ChangeNotifier {
     connecting = true; connectionError = null; _emit();
     try {
       if (!useDemo) { final authErr = await verifyGatewayAccess(_liveTransport, profile); if (authErr != null) { connectionError = authErr; return false; } }
-      demoMode = useDemo; activeProfile = profile; _localPrefsLoaded = true;
+      demoMode = useDemo; activeProfile = profile; _localPrefsLoaded = true; sseRevoked = false;
+      mediaCache.clear();
+      _sseClient.stop(clearCursor: true);
       final idx = profiles.indexWhere((p) => p.cleanBaseUrl == profile.cleanBaseUrl);
       profiles = idx >= 0 ? ([...profiles]..[idx] = profile) : [profile, ...profiles];
-      await _save(saveTokens: true, explicitDemo: useDemo); if (!useDemo) unawaited(_transport.refreshMediaTicket(profile)); _restartSse(); await refreshAll(); schedulePresenceReport(); return true;
+      await _save(saveTokens: true, explicitDemo: useDemo); if (!useDemo) unawaited(_transport.refreshMediaTicket(profile)); _restartSse(forceRestart: true); await refreshAll(); schedulePresenceReport(); return true;
     } catch (err) { connectionError = '$err'; return false; }
     finally { connecting = false; channels.bumpAll(); _emit(); }
   }
@@ -1228,12 +1329,57 @@ class HerdrAppController extends ChangeNotifier {
     channels.onTheme();
     _emit();
   }
+
+  /// Toggles opt-in desktop host theme synchronization (default OFF).
+  ///
+  /// When turned ON, immediately applies the latest cached `theme.changed` tokens
+  /// if available; when OFF, reverts to the device's own `themeMode` + `themePreset`.
+  void setSyncHostTheme(bool enabled) {
+    if (syncHostTheme == enabled) return;
+    _localPrefTouchAt = DateTime.now().millisecondsSinceEpoch;
+    syncHostTheme = enabled;
+    _save(saveTokens: false);
+    channels.onTheme();
+    _emit();
+  }
+
+  /// Handles an incoming `theme.changed` SSE payload conforming to `theme-tokens-v1.schema.json`.
+  ///
+  /// Always stores the latest valid tokens in memory so toggling [syncHostTheme] ON applies
+  /// immediately, while NEVER overriding the active UI theme while [syncHostTheme] is OFF.
+  bool handleIncomingThemeChanged(Map<String, dynamic> event) {
+    final parsed = HostThemeTokens.tryParse(event);
+    if (parsed == null) return false;
+    final prev = latestHostThemeTokens;
+    if (prev != null &&
+        prev.hostCoreId.isNotEmpty &&
+        prev.hostCoreId == parsed.hostCoreId &&
+        parsed.generation < prev.generation) {
+      return false;
+    }
+    latestHostThemeTokens = parsed.normalizedForWcagAa();
+    if (!syncHostTheme) {
+      return false;
+    }
+    channels.onTheme();
+    _emit();
+    return true;
+  }
   void toggleVerbose() { _localPrefTouchAt = DateTime.now().millisecondsSinceEpoch; verbose = !verbose; _save(saveTokens: false); _transport.postJson(activeProfile, '/api/prefs', {'verbose': verbose}).ignore(); channels.onViewMode(); }
   void dismissAlert() { if (latestAlert != null) { latestAlert = null; channels.bump(channels.chrome); } }
   Future<void> toggleAlerts() async { alertsEnabled = !alertsEnabled; _save(saveTokens: false); if (alertsEnabled) await _alertChannel.requestPermission(); channels.bump(channels.chrome); _emit(); }
   Future<AppIconSyncResult> setMainAgentIcon(String presetId) async {
     _localPrefTouchAt = DateTime.now().millisecondsSinceEpoch; final seq = ++_iconSyncSeq, target = normalizeMainAgentIconId(presetId);
     _hasSavedMainAgentIcon = true;
+    final hadCustomAvatar = customDoriAvatarVersion > 0 || localDemoCustomAvatarBytes != null;
+    if (hadCustomAvatar) {
+      localDemoCustomAvatarBytes = null;
+      customDoriAvatarVersion = 0;
+      customAvatarMessage = null;
+      if (!demoMode) {
+        _transport.postJson(activeProfile, '/api/dori-avatar', {'action': 'reset'}).ignore();
+      }
+    }
     mainAgentIcon = target; channels.onMainAgentIcon(); _emit(); await _save(saveTokens: false); _transport.postJson(activeProfile, '/api/prefs', {'mainAgentIcon': target}).ignore();
     final res = await _appIconChannel.applyPreset(target);
     if (!_disposed && seq == _iconSyncSeq) { lastAppIconSync = res; channels.onMainAgentIcon(); _emit(); }
@@ -1243,5 +1389,18 @@ class HerdrAppController extends ChangeNotifier {
   void setDoriThreadIsolation(String? threadKey, {bool? replyExternal}) { doriThreadKey = threadKey; doriSourceFilter = threadKey == null ? 'direct' : 'thread'; if (replyExternal != null) doriReplyExternal = replyExternal; channels.onDoriThread(); }
 
   @override
-  void dispose() { _disposed = true; _pollTimer?.cancel(); _draftSaveTimer?.cancel(); _missingRecheckTimer?.cancel(); _presenceTimer?.cancel(); _presenceHeartbeat?.cancel(); _sseRetryTimer?.cancel(); _postSendTimer?.cancel(); _sseSub?.cancel(); _liveTransport.close(); channels.dispose(); super.dispose(); }
+  void dispose() {
+    _disposed = true;
+    _pollTimer?.cancel();
+    _draftSaveTimer?.cancel();
+    _missingRecheckTimer?.cancel();
+    _presenceTimer?.cancel();
+    _presenceHeartbeat?.cancel();
+    _postSendTimer?.cancel();
+    _sseClient.dispose();
+    if (_ownsMediaCache) mediaCache.zeroizeAndClear();
+    _liveTransport.close();
+    channels.dispose();
+    super.dispose();
+  }
 }

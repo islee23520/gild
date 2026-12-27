@@ -2,7 +2,6 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'src/app_controller.dart';
 import 'src/home_screen.dart';
-import 'src/theme.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
@@ -23,9 +22,9 @@ class HerdrChatMobileApp extends StatelessWidget {
       builder: (_, _, _) => MaterialApp(
         title: 'Gild',
         debugShowCheckedModeBanner: false,
-        themeMode: controller.themeMode,
-        theme: buildHerdrTheme(Brightness.light, presetId: controller.themePreset),
-        darkTheme: buildHerdrTheme(Brightness.dark, presetId: controller.themePreset),
+        themeMode: controller.effectiveThemeMode,
+        theme: controller.buildActiveTheme(Brightness.light),
+        darkTheme: controller.buildActiveTheme(Brightness.dark),
         home: HerdrHomeScreen(controller: controller),
       ),
     );

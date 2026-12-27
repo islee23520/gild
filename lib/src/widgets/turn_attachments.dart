@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import '../app_controller.dart';
+import '../media_e2ee_cache.dart';
 import '../models.dart';
 import '../theme.dart';
 import 'artifact_preview_sheet.dart';
@@ -87,23 +88,47 @@ class TurnAttachmentsStrip extends StatelessWidget {
               width: 148,
               child: controller.demoMode
                   ? Center(child: Icon(Icons.image_outlined, color: p.muted, size: 28))
-                  : Image.network(
-                      url,
-                      headers: _authHeaders(),
-                      fit: BoxFit.cover,
-                      errorBuilder: (_, _, _) => Container(
-                        color: p.raised,
-                        padding: const EdgeInsets.all(8),
-                        child: Column(
-                          mainAxisAlignment: MainAxisAlignment.center,
-                          children: [
-                            Icon(Icons.cloud_off_rounded, size: 18, color: p.dim),
-                            const SizedBox(height: 4),
-                            Text('이미지 로드 실패 (오프라인·인증 확인)', textAlign: TextAlign.center, style: TextStyle(color: p.dim, fontSize: 9.5)),
-                          ],
-                        ),
-                      ),
-                    ),
+                  : (controller.isE2eeMediaActive
+                      ? E2eeMemoryImage(
+                          key: ValueKey('turn-e2ee-img-$path'),
+                          cache: controller.mediaCache,
+                          profile: controller.activeProfile,
+                          pathWithQuery: controller.buildImageApiPath(path, machine),
+                          fetcher: controller.effectiveMediaFetcher,
+                          fit: BoxFit.cover,
+                          width: 148,
+                          height: 92,
+                          errorBuilder: (_, _) => Container(
+                            key: const Key('e2ee-image-error-placeholder'),
+                            color: p.raised,
+                            padding: const EdgeInsets.all(8),
+                            child: Column(
+                              mainAxisAlignment: MainAxisAlignment.center,
+                              children: [
+                                Icon(Icons.cloud_off_rounded, size: 18, color: p.dim),
+                                const SizedBox(height: 4),
+                                Text('암호화 이미지 로드 실패', textAlign: TextAlign.center, style: TextStyle(color: p.dim, fontSize: 9.5)),
+                              ],
+                            ),
+                          ),
+                        )
+                      : Image.network(
+                          url,
+                          headers: _authHeaders(),
+                          fit: BoxFit.cover,
+                          errorBuilder: (_, _, _) => Container(
+                            color: p.raised,
+                            padding: const EdgeInsets.all(8),
+                            child: Column(
+                              mainAxisAlignment: MainAxisAlignment.center,
+                              children: [
+                                Icon(Icons.cloud_off_rounded, size: 18, color: p.dim),
+                                const SizedBox(height: 4),
+                                Text('이미지 로드 실패 (오프라인·인증 확인)', textAlign: TextAlign.center, style: TextStyle(color: p.dim, fontSize: 9.5)),
+                              ],
+                            ),
+                          ),
+                        )),
             ),
             Padding(
               padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 4),

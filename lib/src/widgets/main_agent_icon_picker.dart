@@ -178,7 +178,9 @@ Future<void> showMainAgentIconSheet(BuildContext context, HerdrAppController con
                                   children: [
                                     Text('커스텀 다이렉트 봇 사진', style: TextStyle(color: p.fg, fontSize: 13, fontWeight: FontWeight.w700)),
                                     Text(
-                                      controller.customDoriAvatarVersion > 0 ? '사용자 업로드 사진 적용 중 · 전 머신 동기화' : '공식 Gild 기본 아이콘 사용 중',
+                                      controller.customDoriAvatarVersion > 0
+                                          ? '사용자 업로드 사진 적용 중 · 전 머신 동기화'
+                                          : '${mainAgentIconPresetOf(activeId).label} 프리셋 적용 중 · 앱 아이콘 + 얼굴 동기화',
                                       style: TextStyle(color: p.muted, fontSize: 11),
                                     ),
                                   ],

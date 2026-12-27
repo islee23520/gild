@@ -72,6 +72,14 @@ class _NativeTerminalViewState extends State<NativeTerminalView> {
     widget.controller.channels.chrome.addListener(_syncSession);
     widget.controller.channels.feed.addListener(_syncDisplayPrefs);
     _pty = PtySocketClient(
+      sessionProvider: (profile) async {
+        final live = widget.controller.liveTransport;
+        if (live is HttpHerdrTransport &&
+            (live.isE2eeActive(profile) || live.isE2eeRequired(profile))) {
+          return live.ensureE2eeSession(profile);
+        }
+        return null;
+      },
       onData: (chunk) {
         if (!mounted) return;
         if (!_receivedPty) {
@@ -295,7 +303,13 @@ class _NativeTerminalViewState extends State<NativeTerminalView> {
       _terminal.write('\x1b[2J\x1b[H');
       final seed = sameRaw.trim();
       if (seed.isNotEmpty) _writeParsedChunk(seed.replaceAll('\r\n', '\n').replaceAll('\n', '\r\n'), notifyUi: false);
-      _pty.connect(c.activeProfile, addr);
+      final http = c.liveTransport is HttpHerdrTransport ? c.liveTransport as HttpHerdrTransport : null;
+      _pty.connect(
+        c.activeProfile,
+        addr,
+        requireE2ee: http?.isE2eeRequired(c.activeProfile),
+        hostId: http?.currentHostId(c.activeProfile),
+      );
     }
   }
 
@@ -613,7 +627,20 @@ class _NativeTerminalViewState extends State<NativeTerminalView> {
                   imageCount: _inlineImages.length,
                   onOpenGallery: () => _openImageGallery(_inlineImages.length - 1),
                   onToggleFit: _toggleFitMode, onStepZoom: _stepZoom,
-                  onReconnect: () { final a = widget.controller.activeAddress; if (a != null && a.isNotEmpty) _pty.connect(widget.controller.activeProfile, a); },
+                  onReconnect: () {
+                    final a = widget.controller.activeAddress;
+                    if (a != null && a.isNotEmpty) {
+                      final http = widget.controller.liveTransport is HttpHerdrTransport
+                          ? widget.controller.liveTransport as HttpHerdrTransport
+                          : null;
+                      _pty.connect(
+                        widget.controller.activeProfile,
+                        a,
+                        requireE2ee: http?.isE2eeRequired(widget.controller.activeProfile),
+                        hostId: http?.currentHostId(widget.controller.activeProfile),
+                      );
+                    }
+                  },
                 ),
               ),
               if (_termCtrl.selection != null)
