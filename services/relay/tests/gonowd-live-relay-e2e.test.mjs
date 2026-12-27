@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
 import crypto from 'node:crypto';
+import { existsSync } from 'node:fs';
 import fs from 'node:fs/promises';
 import net from 'node:net';
 import os from 'node:os';
@@ -27,7 +28,7 @@ const GONOWD_BIN_CANDIDATES = [
   path.resolve(import.meta.dirname, '../../../core/target/release/gonowd'),
   path.resolve(import.meta.dirname, '../../core/target/release/gonowd'),
 ];
-const GONOWD_BIN = GONOWD_BIN_CANDIDATES.find((p) => fs.existsSync(p)) || GONOWD_BIN_CANDIDATES[0];
+const GONOWD_BIN = GONOWD_BIN_CANDIDATES.find((p) => existsSync(p)) || GONOWD_BIN_CANDIDATES[0];
 const CORE_ID = 'aa11bb22cc33dd44ee55ff6677889900';
 
 const FAKE_HC_PY = `#!/usr/bin/env python3

@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import crypto from 'node:crypto';
+import { existsSync } from 'node:fs';
 import fs from 'node:fs/promises';
 import net from 'node:net';
 import os from 'node:os';
@@ -31,7 +32,7 @@ const VECTORS_CANDIDATES = [
   path.resolve(import.meta.dirname, '../../../core/spec/e2ee-v2-vectors.json'),
   path.resolve(import.meta.dirname, '../../core/spec/e2ee-v2-vectors.json'),
 ];
-const VECTORS_PATH = VECTORS_CANDIDATES.find((p) => fs.existsSync(p)) || VECTORS_CANDIDATES[0];
+const VECTORS_PATH = VECTORS_CANDIDATES.find((p) => existsSync(p)) || VECTORS_CANDIDATES[0];
 
 const openWs = ({ port, pathWithQuery, headers = {} }) => new Promise((resolve, reject) => {
   const sock = net.connect(port, '127.0.0.1', () => {
