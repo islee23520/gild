@@ -173,30 +173,53 @@ class _AdaptiveImageViewerDialogState extends State<_AdaptiveImageViewerDialog> 
           final url = _imageUrlFor(widget.controller, _curPath, _curMachine);
           final headers = _authHeadersFor(widget.controller);
           final canSwipe = widget.items.length > 1 && _scale <= 1.05;
-          final inner = widget.controller.demoMode
-              ? Center(
-                  child: Column(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      Icon(Icons.image_outlined, size: 72, color: p.muted),
-                      const SizedBox(height: 10),
-                      Text(_curTitle, style: TextStyle(color: p.muted, fontSize: 13)),
-                    ],
-                  ),
-                )
-              : InteractiveViewer(
-                  transformationController: _tx,
-                  minScale: 0.8,
-                  maxScale: 6.0,
-                  boundaryMargin: const EdgeInsets.all(48),
-                  onInteractionUpdate: (_) {
-                    final s = _tx.value.getMaxScaleOnAxis();
-                    if ((s - _scale).abs() > 0.05) setState(() => _scale = s);
-                  },
-                  child: SizedBox(
-                    width: constraints.maxWidth,
-                    height: constraints.maxHeight,
-                    child: Image.network(
+          final inner = InteractiveViewer(
+            key: const Key('image-pinch-viewer'),
+            transformationController: _tx,
+            minScale: 0.8,
+            maxScale: 6.0,
+            panEnabled: true,
+            scaleEnabled: true,
+            boundaryMargin: const EdgeInsets.all(80),
+            clipBehavior: Clip.none,
+            onInteractionStart: (d) {
+              _swipeDx = 0.0;
+            },
+            onInteractionUpdate: (d) {
+              final s = _tx.value.getMaxScaleOnAxis();
+              if ((s - _scale).abs() > 0.03) setState(() => _scale = s);
+              if (canSwipe && d.pointerCount == 1 && s <= 1.05) {
+                _swipeDx += d.focalPointDelta.dx;
+              } else {
+                _swipeDx = 0.0;
+              }
+            },
+            onInteractionEnd: (d) {
+              final s = _tx.value.getMaxScaleOnAxis();
+              if ((s - _scale).abs() > 0.01) setState(() => _scale = s);
+              if (canSwipe && s <= 1.05) {
+                final vx = d.velocity.pixelsPerSecond.dx;
+                if (_swipeDx.abs() >= 64 || vx.abs() >= 420) {
+                  _stepItem((_swipeDx != 0 ? _swipeDx : vx) < 0 ? 1 : -1);
+                }
+              }
+              _swipeDx = 0.0;
+            },
+            child: SizedBox(
+              width: constraints.maxWidth,
+              height: constraints.maxHeight,
+              child: widget.controller.demoMode
+                  ? Center(
+                      child: Column(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Icon(Icons.image_outlined, size: 72, color: p.muted),
+                          const SizedBox(height: 10),
+                          Text(_curTitle, style: TextStyle(color: p.muted, fontSize: 13)),
+                        ],
+                      ),
+                    )
+                  : Image.network(
                       url,
                       key: ValueKey('img-net-$_curPath'),
                       headers: headers,
@@ -217,19 +240,11 @@ class _AdaptiveImageViewerDialogState extends State<_AdaptiveImageViewerDialog> 
                         ),
                       ),
                     ),
-                  ),
-                );
+            ),
+          );
           return GestureDetector(
+            behavior: HitTestBehavior.translucent,
             onDoubleTapDown: (d) => _toggleDoubleTapZoom(d.localPosition, vp),
-            onHorizontalDragStart: canSwipe ? (_) => _swipeDx = 0.0 : null,
-            onHorizontalDragUpdate: canSwipe ? (d) => _swipeDx += d.delta.dx : null,
-            onHorizontalDragEnd: canSwipe
-                ? (d) {
-                    final vx = d.primaryVelocity ?? 0.0;
-                    if (_swipeDx.abs() < 56 && vx.abs() < 320) return;
-                    _stepItem((_swipeDx != 0 ? _swipeDx : vx) < 0 ? 1 : -1);
-                  }
-                : null,
             child: inner,
           );
         },
@@ -397,6 +412,7 @@ void showArtifactPreviewSheet(
   showModalBottomSheet<void>(
     context: context,
     isScrollControlled: true,
+    enableDrag: false,
     backgroundColor: p.chrome,
     shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(14))),
     builder: (ctx) => _ArtifactPreviewSheetBody(
@@ -433,6 +449,8 @@ class _ArtifactPreviewSheetBody extends StatefulWidget {
 
 class _ArtifactPreviewSheetBodyState extends State<_ArtifactPreviewSheetBody> {
   final TextEditingController _commentCtrl = TextEditingController();
+  final TransformationController _imgTx = TransformationController();
+  double _imgScale = 1.0;
   late int _index;
   Future<String>? _docFuture;
   double _headerSwipeDx = 0.0;
@@ -447,7 +465,25 @@ class _ArtifactPreviewSheetBodyState extends State<_ArtifactPreviewSheetBody> {
   @override
   void dispose() {
     _commentCtrl.dispose();
+    _imgTx.dispose();
     super.dispose();
+  }
+
+  void _resetSheetZoom() {
+    _imgTx.value = Matrix4.identity();
+    if (_imgScale != 1.0) setState(() => _imgScale = 1.0);
+  }
+
+  void _toggleSheetDoubleTap(Offset tap, Size vp) {
+    if (_imgScale > 1.08) {
+      _resetSheetZoom();
+      return;
+    }
+    const target = 2.5;
+    final dx = (vp.width / 2 - tap.dx * target).clamp(-(vp.width * (target - 1)), 0.0);
+    final dy = (vp.height / 2 - tap.dy * target).clamp(-(vp.height * (target - 1)), 0.0);
+    _imgTx.value = Matrix4.identity()..translateByDouble(dx, dy, 0.0, 1.0)..scaleByDouble(target, target, 1.0, 1.0);
+    setState(() => _imgScale = target);
   }
 
   Map<String, dynamic> get _cur => widget.items[_index];
@@ -467,7 +503,9 @@ class _ArtifactPreviewSheetBodyState extends State<_ArtifactPreviewSheetBody> {
   void _stepItem(int delta) {
     if (widget.items.length < 2) return;
     HapticFeedback.selectionClick();
+    _imgTx.value = Matrix4.identity();
     setState(() {
+      _imgScale = 1.0;
       _index = (_index + delta + widget.items.length) % widget.items.length;
       _loadCurrent();
     });
@@ -540,27 +578,78 @@ class _ArtifactPreviewSheetBodyState extends State<_ArtifactPreviewSheetBody> {
             Divider(height: 1, color: p.border),
             Expanded(
               child: _isImg
-                  ? Center(
-                      child: c.demoMode
-                          ? Column(
-                              mainAxisSize: MainAxisSize.min,
-                              children: [
-                                Icon(Icons.image_outlined, size: 64, color: p.muted),
-                                const SizedBox(height: 8),
-                                Text(_curTitle, style: TextStyle(color: p.muted, fontSize: 12.5)),
-                              ],
-                            )
-                          : InteractiveViewer(
-                              minScale: 0.8,
-                              maxScale: 5.0,
-                              child: Image.network(
-                                _imageUrlFor(c, _curPath, _curMachine),
-                                key: ValueKey('sheet-img-$_curPath'),
-                                headers: _authHeadersFor(c),
-                                fit: BoxFit.contain,
-                                errorBuilder: (_, _, _) => Text('이미지를 불러올 수 없습니다', style: TextStyle(color: p.red, fontSize: 12.5)),
+                  ? LayoutBuilder(
+                      builder: (_, box) {
+                        final vp = Size(box.maxWidth, box.maxHeight);
+                        return Stack(children: [
+                          Positioned.fill(
+                            child: GestureDetector(
+                              behavior: HitTestBehavior.translucent,
+                              onDoubleTapDown: (d) => _toggleSheetDoubleTap(d.localPosition, vp),
+                              child: InteractiveViewer(
+                                key: const Key('sheet-image-pinch-viewer'),
+                                transformationController: _imgTx,
+                                minScale: 0.8,
+                                maxScale: 6.0,
+                                panEnabled: true,
+                                scaleEnabled: true,
+                                boundaryMargin: const EdgeInsets.all(64),
+                                onInteractionUpdate: (_) {
+                                  final s = _imgTx.value.getMaxScaleOnAxis();
+                                  if ((s - _imgScale).abs() > 0.03) setState(() => _imgScale = s);
+                                },
+                                onInteractionEnd: (_) {
+                                  final s = _imgTx.value.getMaxScaleOnAxis();
+                                  if ((s - _imgScale).abs() > 0.01) setState(() => _imgScale = s);
+                                },
+                                child: SizedBox(
+                                  width: box.maxWidth,
+                                  height: box.maxHeight,
+                                  child: c.demoMode
+                                      ? Center(
+                                          child: Column(
+                                            mainAxisSize: MainAxisSize.min,
+                                            children: [
+                                              Icon(Icons.image_outlined, size: 64, color: p.muted),
+                                              const SizedBox(height: 8),
+                                              Text(_curTitle, style: TextStyle(color: p.muted, fontSize: 12.5)),
+                                            ],
+                                          ),
+                                        )
+                                      : Image.network(
+                                          _imageUrlFor(c, _curPath, _curMachine),
+                                          key: ValueKey('sheet-img-$_curPath'),
+                                          headers: _authHeadersFor(c),
+                                          fit: BoxFit.contain,
+                                          width: box.maxWidth,
+                                          height: box.maxHeight,
+                                          errorBuilder: (_, _, _) => Center(child: Text('이미지를 불러올 수 없습니다', style: TextStyle(color: p.red, fontSize: 12.5))),
+                                        ),
+                                ),
                               ),
                             ),
+                          ),
+                          if (_imgScale > 1.05)
+                            Positioned(
+                              right: 10,
+                              bottom: 10,
+                              child: InkWell(
+                                key: const Key('sheet-image-zoom-reset'),
+                                onTap: _resetSheetZoom,
+                                borderRadius: BorderRadius.circular(999),
+                                child: Container(
+                                  padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                                  decoration: BoxDecoration(
+                                    color: p.bg.withValues(alpha: 0.88),
+                                    borderRadius: BorderRadius.circular(999),
+                                    border: Border.all(color: p.border),
+                                  ),
+                                  child: Text('${(_imgScale * 100).round()}% · 리셋', style: TextStyle(color: p.fg, fontSize: 11, fontFamily: 'monospace', fontWeight: FontWeight.w700)),
+                                ),
+                              ),
+                            ),
+                        ]);
+                      },
                     )
                   : FutureBuilder<String>(
                       key: ValueKey('sheet-doc-$_curPath'),

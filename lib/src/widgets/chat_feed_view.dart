@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import '../app_controller.dart';
 import '../models.dart';
+import '../system_notice.dart';
 import '../teammate_avatars.dart';
 import '../terminal_viewport.dart';
 import '../theme.dart';
@@ -23,6 +24,7 @@ class ChatFeedView extends StatefulWidget {
 class _ChatFeedViewState extends State<ChatFeedView> {
   final ScrollController _scroll = ScrollController();
   final Set<int> _expandedWork = {};
+  final Set<int> _expandedNotices = {};
   bool _stickToBottom = true;
   bool _userDragging = false;
   double _lastScrollOffset = 0.0;
@@ -361,6 +363,45 @@ class _ChatFeedViewState extends State<ChatFeedView> {
     final maxBubbleW = (availW * (isUser ? 0.78 : 0.86)).clamp(120.0, 720.0);
 
     if (isUser) {
+      final sysNotice = (!isDoriSession && !isSummon) ? classifySystemNoticeTurn(turn.text) : null;
+      if (sysNotice != null) {
+        final open = _expandedNotices.contains(idx);
+        final isRelay = sysNotice.kind == 'relay';
+        return Padding(
+          padding: const EdgeInsets.only(bottom: 8),
+          child: InkWell(
+            key: ValueKey('msg-sys-notice-$idx'),
+            onTap: () => setState(() => open ? _expandedNotices.remove(idx) : _expandedNotices.add(idx)),
+            borderRadius: BorderRadius.circular(9),
+            child: Container(
+              width: double.infinity,
+              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 7),
+              decoration: BoxDecoration(
+                color: p.chrome.withValues(alpha: 0.72),
+                borderRadius: BorderRadius.circular(9),
+                border: Border.all(color: p.border.withValues(alpha: 0.75)),
+              ),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Row(children: [
+                    Icon(isRelay ? Icons.subdirectory_arrow_right_rounded : Icons.info_outline_rounded, size: 13, color: isRelay ? p.accent : p.dim),
+                    const SizedBox(width: 6),
+                    Text(isRelay ? 'from ${sysNotice.sender}' : sysNotice.sender, style: TextStyle(color: isRelay ? p.accent : p.muted, fontSize: 11, fontWeight: FontWeight.w700)),
+                    const SizedBox(width: 6),
+                    Expanded(child: Text(sysNotice.summary, maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(color: p.muted, fontSize: 11.5))),
+                    Icon(open ? Icons.expand_less_rounded : Icons.expand_more_rounded, size: 15, color: p.dim),
+                  ]),
+                  if (open) ...[
+                    const SizedBox(height: 6),
+                    SelectableText(sysNotice.fullText, style: TextStyle(color: p.muted, fontSize: 11.5, height: 1.45)),
+                  ],
+                ],
+              ),
+            ),
+          ),
+        );
+      }
       final bubbleTint = (isDoriSession || isSummon) ? p.green : p.accent;
       return Padding(
         padding: const EdgeInsets.only(bottom: 10),
