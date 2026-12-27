@@ -189,6 +189,71 @@ export const maybeRouteViaTenantHub = async ({
     return true;
   }
 
+  if (pathName === '/api/e2ee/media' && req.method === 'POST') {
+    let bodyText = '';
+    try { bodyText = await readRawBody(req, maxBytes); } catch (err) {
+      sendJson(res, err.status || 413, { ok: false, code: err.code || 'rpc_too_large', error: err.message }, req);
+      return true;
+    }
+    let parsed = {};
+    try { parsed = bodyText ? JSON.parse(bodyText) : {}; } catch {
+      sendJson(res, 400, { ok: false, error: 'Invalid JSON' }, req);
+      return true;
+    }
+    if (!parsed.e2ee || typeof parsed.e2ee !== 'object') {
+      rejectE2ee(res, req);
+      return true;
+    }
+    const cls = classifyRelayEnvelope(parsed.e2ee);
+    if (cls !== 'v2') {
+      rejectE2ee(res, req, cls);
+      return true;
+    }
+    if (parsed.e2ee.kind !== 'media_chunk') {
+      sendJson(res, 403, { ok: false, code: 'invalid_kind', error: 'media_chunk envelope required' }, req);
+      return true;
+    }
+    const targetHost = String(parsed.hostId || hostId || '').trim();
+    const tunnel = login && relayHub ? relayHub.pickHost(login, targetHost) : null;
+    if (!tunnel) {
+      sendJson(res, 503, { ok: false, code: 'host_offline', error: '호스트 터널 연결이 끊겼습니다.' }, req);
+      return true;
+    }
+    try {
+      const reply = await relayHub.forwardE2eeMedia({ login, hostId: targetHost, e2ee: parsed.e2ee });
+      if (!reply) {
+        sendJson(res, 503, { ok: false, code: 'host_offline', error: '호스트 터널 연결이 끊겼습니다.' }, req);
+        return true;
+      }
+      const status = Number(reply.status) || 200;
+      if (reply.ok === false || status >= 400) {
+        sendJson(res, status >= 400 ? status : 403, {
+          ok: false,
+          hostId: tunnel.hostId,
+          hostCoreId: tunnel.hostCoreId || '',
+          ...(reply.code ? { code: String(reply.code) } : { code: 'media_failed' }),
+          ...(reply.error ? { error: String(reply.error) } : {}),
+        }, req);
+        return true;
+      }
+      if (reply.e2ee && !isE2eeV2Envelope(reply.e2ee)) {
+        sendJson(res, 502, { ok: false, code: 'e2ee_required', error: 'Invalid E2EE v2 response envelope' }, req);
+        return true;
+      }
+      const complete = Boolean(reply.complete ?? reply.e2ee);
+      sendJson(res, status, {
+        ok: true,
+        complete,
+        hostId: tunnel.hostId,
+        hostCoreId: tunnel.hostCoreId || '',
+        ...(reply.e2ee ? { e2ee: reply.e2ee } : {}),
+      }, req);
+    } catch (err) {
+      sendJson(res, err.status || 502, { ok: false, code: err.code || 'media_failed', error: String(err?.message || 'media failed') }, req);
+    }
+    return true;
+  }
+
   if (pathName === '/api/e2ee/events' && req.method === 'GET') {
     const tunnel = login && relayHub ? relayHub.pickHost(login, hostId) : null;
     if (!tunnel) {

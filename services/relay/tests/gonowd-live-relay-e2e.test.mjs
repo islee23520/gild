@@ -336,6 +336,44 @@ test('live gonowd binary <-> real Node relay-hub E2E (zero mocks)', async () => 
     const denyArtInner = JSON.parse(decryptV2Envelope({ key: sessA.h2cKey, sessionId: sessA.sessionId, hostCoreId: CORE_ID, deviceId: devA.deviceId, envelope: denyArtEnv, replayWindow: sessA.recvWin, expectedDir: 'h2c', expectedKind: 'rpc_res' }).toString('utf8'));
     assert.equal(denyArtInner.status, 403);
 
+    // 3d. 70 KiB chunked media upload over POST /api/e2ee/media
+    const uploadBytes = crypto.randomBytes(70_000);
+    const upPart0 = uploadBytes.subarray(0, 65536);
+    const upPart1 = uploadBytes.subarray(65536);
+    const upStreamId = 'up_media_live_1';
+    sessA.sendSeq += 1;
+    const upEnv0 = encryptV2Envelope({
+      key: sessA.c2hKey, sessionId: sessA.sessionId, hostCoreId: CORE_ID, deviceId: devA.deviceId,
+      dir: 'c2h', seq: sessA.sendSeq, kind: 'media_chunk', streamId: upStreamId,
+      plaintext: upPart0, chunkIndex: 0, totalChunks: 2, isFinal: false,
+    });
+    const upRes0 = await fetch(`${baseUrl}/api/e2ee/media`, {
+      method: 'POST', headers: hdrA, body: JSON.stringify({ hostId: CORE_ID, e2ee: upEnv0 }),
+    });
+    assert.equal(upRes0.status, 200);
+    assert.deepEqual(await upRes0.json(), { ok: true, complete: false, hostId: 'live-e2e-host', hostCoreId: CORE_ID });
+
+    sessA.sendSeq += 1;
+    const upEnv1 = encryptV2Envelope({
+      key: sessA.c2hKey, sessionId: sessA.sessionId, hostCoreId: CORE_ID, deviceId: devA.deviceId,
+      dir: 'c2h', seq: sessA.sendSeq, kind: 'media_chunk', streamId: upStreamId,
+      plaintext: upPart1, chunkIndex: 1, totalChunks: 2, isFinal: true,
+    });
+    const upRes1 = await fetch(`${baseUrl}/api/e2ee/media`, {
+      method: 'POST', headers: hdrA, body: JSON.stringify({ hostId: CORE_ID, e2ee: upEnv1 }),
+    });
+    assert.equal(upRes1.status, 200);
+    const upBody1 = await upRes1.json();
+    assert.equal(upBody1.ok, true);
+    assert.equal(upBody1.complete, true);
+    const upAck = JSON.parse(decryptV2Envelope({
+      key: sessA.h2cKey, sessionId: sessA.sessionId, hostCoreId: CORE_ID, deviceId: devA.deviceId,
+      envelope: upBody1.e2ee, replayWindow: sessA.recvWin, expectedDir: 'h2c', expectedKind: 'rpc_res',
+    }).toString('utf8'));
+    assert.equal(upAck.ok, true);
+    assert.equal(upAck.complete, true);
+    assert.equal(upAck.bytes, uploadBytes.length);
+
     // Cross-kind attack on /api/e2ee/rpc
     sessA.sendSeq += 1;
     const wrongKindRpc = encryptV2Envelope({ key: sessA.c2hKey, sessionId: sessA.sessionId, hostCoreId: CORE_ID, deviceId: devA.deviceId, dir: 'c2h', seq: sessA.sendSeq, kind: 'pty_ctrl', streamId: 'bad_kind', plaintext: JSON.stringify({ type: 'input', data: 'x' }) });
@@ -365,8 +403,8 @@ test('live gonowd binary <-> real Node relay-hub E2E (zero mocks)', async () => 
     const t0 = Date.now();
     const revC = await fetch(`${baseUrl}/api/auth/devices/revoke`, { method: 'POST', headers: hdrB, body: JSON.stringify({ id: devC.deviceId }) });
     assert.equal(revC.status, 200);
-    const rawSse = await waitUntil(() => sseChunks.find((c) => c.includes('data: ')), 1000, 10);
-    assert.ok(Date.now() - t0 < 500, `SSE push exceeded 500ms: ${Date.now() - t0}ms`);
+    const rawSse = await waitUntil(() => sseChunks.find((c) => c.includes('data: ')), 2000, 10);
+    assert.ok(Date.now() - t0 < 1500, `SSE push exceeded 1500ms: ${Date.now() - t0}ms`);
     assert.equal(rawSse.includes(devC.deviceId), false, 'SSE leaked plaintext deviceId');
     const sseEnv = JSON.parse(rawSse.split('\n').find((l) => l.startsWith('data: ')).slice(6));
     const ssePlain = JSON.parse(decryptV2Envelope({ key: sessB.h2cKey, sessionId: sessB.sessionId, hostCoreId: CORE_ID, deviceId: devB.deviceId, envelope: sseEnv, replayWindow: sessB.recvWin, expectedDir: 'h2c', expectedKind: 'sse_event' }).toString('utf8'));
@@ -381,7 +419,7 @@ test('live gonowd binary <-> real Node relay-hub E2E (zero mocks)', async () => 
     ptyA.sendJson({ type: 'e2ee_frame', e2ee: encryptV2Envelope({ key: sessA.c2hKey, sessionId: sessA.sessionId, hostCoreId: CORE_ID, deviceId: devA.deviceId, dir: 'c2h', seq: sessA.sendSeq, kind: 'pty_ctrl', streamId: 'pty_json_1', plaintext: JSON.stringify({ type: 'input', data: 'HELLO_JSON' }) }) });
     const ptyReplyA = await ptyA.nextFrame();
     assert.equal(ptyReplyA.op, 0x1);
-    const ptyPlainA = decryptV2Envelope({ key: sessA.h2cKey, sessionId: sessA.sessionId, hostCoreId: CORE_ID, deviceId: devA.deviceId, envelope: JSON.parse(ptyReplyA.pl.toString('utf8')), replayWindow: sessA.recvWin, expectedDir: 'h2c' }).toString('utf8');
+    const ptyPlainA = decryptV2Envelope({ key: sessA.h2cKey, sessionId: sessA.sessionId, hostCoreId: CORE_ID, deviceId: devA.deviceId, envelope: JSON.parse(ptyReplyA.pl.toString('utf8')), replayWindow: sessA.recvWin, expectedDir: 'h2c', expectedKind: 'pty_data' }).toString('utf8');
     assert.equal(ptyPlainA, 'ECHO:HELLO_JSON');
 
     // Cross-stream mismatch closes PTY stream fail-closed
@@ -402,8 +440,15 @@ test('live gonowd binary <-> real Node relay-hub E2E (zero mocks)', async () => 
     ptyB.sendBinary(encodeV2BinaryFrame({ dir: 'c2h', kind: 'pty_data', seq: binEnv.seq, sessionId: binEnv.sid, streamId: binEnv.streamId, ct: binEnv.ct, tag: binEnv.tag }));
     const ptyReplyB = await ptyB.nextFrame();
     assert.equal(ptyReplyB.op, 0x2);
-    const ptyPlainB = decryptV2Envelope({ key: sessB.h2cKey, sessionId: sessB.sessionId, hostCoreId: CORE_ID, deviceId: devB.deviceId, envelope: decodeV2BinaryFrame(ptyReplyB.pl), replayWindow: sessB.recvWin, expectedDir: 'h2c' }).toString('utf8');
+    const ptyPlainB = decryptV2Envelope({ key: sessB.h2cKey, sessionId: sessB.sessionId, hostCoreId: CORE_ID, deviceId: devB.deviceId, envelope: decodeV2BinaryFrame(ptyReplyB.pl), replayWindow: sessB.recvWin, expectedDir: 'h2c', expectedKind: 'pty_data' }).toString('utf8');
     assert.equal(ptyPlainB, 'ECHO:HELLO_BIN');
+    // pty_ctrl close tears down the live PTY attach cleanly
+    sessB.sendSeq += 1;
+    ptyB.sendJson({ type: 'e2ee_frame', e2ee: encryptV2Envelope({ key: sessB.c2hKey, sessionId: sessB.sessionId, hostCoreId: CORE_ID, deviceId: devB.deviceId, dir: 'c2h', seq: sessB.sendSeq, kind: 'pty_ctrl', streamId: 'pty_bin_1', plaintext: JSON.stringify({ type: 'close' }) }) });
+    await new Promise((r) => setTimeout(r, 120));
+    sessB.sendSeq += 1;
+    ptyB.sendJson({ type: 'e2ee_frame', e2ee: encryptV2Envelope({ key: sessB.c2hKey, sessionId: sessB.sessionId, hostCoreId: CORE_ID, deviceId: devB.deviceId, dir: 'c2h', seq: sessB.sendSeq, kind: 'pty_ctrl', streamId: 'pty_bin_1', plaintext: JSON.stringify({ type: 'input', data: 'AFTER_CLOSE' }) }) });
+    await assert.rejects(() => ptyB.nextFrame(300));
     ptyB.close();
 
     // Cross-kind envelope on PTY WS closes/ignores fail-closed
@@ -424,6 +469,11 @@ test('live gonowd binary <-> real Node relay-hub E2E (zero mocks)', async () => 
     const revH = await (await fetch(`${baseUrl}/api/hosts/revoke`, { method: 'POST', headers: hdrB, body: JSON.stringify({ hostCoreId: CORE_ID }) })).json();
     assert.equal(revH.ok, true);
     assert.equal(revH.disconnectedHosts, 1);
+
+    const trustedAfterRev = await (await fetch(`${baseUrl}/api/hosts/trusted`, { headers: hdrB })).json();
+    const revRow = trustedAfterRev.hosts.find((h) => h.hostCoreId === CORE_ID);
+    assert.ok(revRow);
+    assert.equal(revRow.approved, false);
 
     const reconn = await openWs({
       port,

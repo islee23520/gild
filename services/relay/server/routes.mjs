@@ -462,6 +462,9 @@ export const createRouter = ({ bridge, dataDir, authToken = '', githubAuth = nul
           }
         }
         const out = relayHub?.revokeHost ? relayHub.revokeHost(authUser.login, target, extraIds) : { disconnectedHosts: 0, disconnectedClients: 0, revoked: true };
+        if (trustStore?.revokeHost) {
+          await trustStore.revokeHost(authUser.login, [target, ...extraIds]);
+        }
         return sendJson(res, 200, { ok: true, ...out });
       }
       if (p === '/api/events' && req.method === 'GET') return handleSseEvents(req, res, bridge, { deviceControl: dcHub, authUser, deviceId: String(url.searchParams.get('deviceId') || req.headers['x-gonow-device-id'] || '') });

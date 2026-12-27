@@ -212,6 +212,30 @@ export const createHostTrustStore = (dataDir, { requireDoriHost = process.env.HE
     return { ok: true, host: hit };
   };
 
+  const revokeHost = async (login, ids = []) => {
+    await load();
+    const cleanLogin = String(login || '').trim().toLowerCase();
+    const idSet = new Set(
+      (Array.isArray(ids) ? ids : [ids])
+        .map((v) => String(v || '').trim())
+        .filter(Boolean),
+    );
+    if (!cleanLogin || idSet.size === 0) return { ok: false, updated: 0 };
+    let updated = 0;
+    const nowIso = new Date().toISOString();
+    for (const h of Object.values(hosts)) {
+      if (h.login !== cleanLogin) continue;
+      if (idSet.has(h.hostId) || (h.hostCoreId && idSet.has(h.hostCoreId))) {
+        h.approved = false;
+        delete h.approvedAt;
+        h.revokedAt = nowIso;
+        await save(h);
+        updated += 1;
+      }
+    }
+    return { ok: true, updated };
+  };
+
   const removeAccountHosts = async (login) => {
     await load();
     const cleanLogin = String(login || '').trim().toLowerCase();
@@ -236,7 +260,7 @@ export const createHostTrustStore = (dataDir, { requireDoriHost = process.env.HE
   };
 
   return {
-    issuePairingCode, verifyHostHandshake, approveHost, listTrustedHosts,
+    issuePairingCode, verifyHostHandshake, approveHost, revokeHost, listTrustedHosts,
     removeAccountHosts, requireDoriHost: enforceHc, requireHcHost: enforceHc,
   };
 };

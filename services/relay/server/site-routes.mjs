@@ -163,7 +163,7 @@ export async function handleSiteRequest(req, res, pathname, { dataDir = '', base
     try {
       const raw = await fs.readFile(file, 'utf8');
       const relayUrl = resolvePublicBaseUrl(req) + (usedBase ? basePath : '');
-      const layoutRepo = String(process.env.HERDR_LAYOUT_REPO || 'https://github.com/herdr-dev/herdr-chat-layout.git').trim();
+      const layoutRepo = String(process.env.HERDR_LAYOUT_REPO || 'https://github.com/islee23520/herdr-chat-layout.git').trim();
       const body = raw.replaceAll('{{RELAY_URL}}', relayUrl).replaceAll('{{LAYOUT_REPO}}', layoutRepo);
       res.writeHead(200, {
         'content-type': relPath.endsWith('.ps1') ? 'text/plain; charset=utf-8' : 'text/x-shellscript; charset=utf-8',

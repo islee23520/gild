@@ -24,6 +24,7 @@ import {
 } from '../server/e2ee.mjs';
 import { createGithubAuth } from '../server/github-auth.mjs';
 import { startServer } from '../server/index.mjs';
+import { createRelayHub } from '../server/relay-hub.mjs';
 import { createSaasGuard } from '../server/saas-guard.mjs';
 import { createSaasStore, isSqliteAvailable } from '../server/saas-store.mjs';
 import { createWsFrameParser, encodeWsFrame } from '../server/ws-codec.mjs';
@@ -157,6 +158,7 @@ const mkMockV2Host = async ({ port, token, hostId, hostCoreId, hostLabel, pairin
   const deviceRevocations = [];
   const ptyReceived = [];
   const activeSse = new Set();
+  const mediaUploads = new Map();
   let mediaChunksToServe = null;
   let lastPtySid = '';
 
@@ -288,6 +290,47 @@ const mkMockV2Host = async ({ port, token, hostId, hostCoreId, hostLabel, pairin
               });
             }
             ws.sendJson({ type: 'rpc_res', id: msg.id, status: 200, e2ee: resEnv });
+          } else if (msg.type === 'e2ee_media' && msg.e2ee) {
+            const sess = sessions.get(msg.e2ee.sid);
+            if (!sess) {
+              ws.sendJson({ type: 'rpc_res', id: msg.id, status: 403, ok: false, code: 'unknown_session' });
+              continue;
+            }
+            if (msg.e2ee.kind !== 'media_chunk') {
+              ws.sendJson({ type: 'rpc_res', id: msg.id, status: 403, ok: false, code: 'invalid_kind', error: 'media_chunk envelope required' });
+              continue;
+            }
+            const chunkBuf = decryptV2Envelope({
+              key: sess.c2hKey,
+              sessionId: msg.e2ee.sid,
+              hostCoreId,
+              deviceId: sess.deviceId,
+              envelope: msg.e2ee,
+              replayWindow: sess.recvWin,
+              expectedDir: 'c2h',
+              expectedKind: 'media_chunk',
+            });
+            if (!msg.e2ee.isFinal) {
+              mediaUploads.set(msg.e2ee.streamId, [...(mediaUploads.get(msg.e2ee.streamId) || []), chunkBuf]);
+              ws.sendJson({ type: 'rpc_res', id: msg.id, status: 200, ok: true, complete: false });
+            } else {
+              const allChunks = [...(mediaUploads.get(msg.e2ee.streamId) || []), chunkBuf];
+              mediaUploads.delete(msg.e2ee.streamId);
+              const totalBytes = Buffer.concat(allChunks).length;
+              sess.sendSeq += 1;
+              const ackEnv = encryptV2Envelope({
+                key: sess.h2cKey,
+                sessionId: msg.e2ee.sid,
+                hostCoreId,
+                deviceId: sess.deviceId,
+                dir: 'h2c',
+                seq: sess.sendSeq,
+                kind: 'rpc_res',
+                streamId: msg.e2ee.streamId,
+                plaintext: JSON.stringify({ ok: true, complete: true, bytes: totalBytes }),
+              });
+              ws.sendJson({ type: 'rpc_res', id: msg.id, status: 200, ok: true, complete: true, e2ee: ackEnv });
+            }
           } else if (msg.type === 'pty_open') {
             lastPtySid = msg.sid;
             ptyReceived.push(msg);
@@ -367,6 +410,9 @@ const mkMockV2Host = async ({ port, token, hostId, hostCoreId, hostLabel, pairin
     },
     pushPlaintextPtyData: (sid) => {
       ws.sendJson({ type: 'pty_data', sid: sid || lastPtySid, b64: Buffer.from('LEAK_PLAINTEXT_PTY').toString('base64') });
+    },
+    pushPtyExit: (sid, code = 0) => {
+      ws.sendJson({ type: 'pty_exit', sid: sid || lastPtySid, code });
     },
     close: () => ws.close(),
   };
@@ -723,6 +769,69 @@ test('gonow-relay HERDR_REQUIRE_E2EE=1 fail-closed allowlist, opaque RPC/SSE/PTY
     }
     assert.equal(Buffer.concat(receivedMedia).equals(mediaBuf), true);
 
+    // Chunked media upload via POST /api/e2ee/media (rejects plaintext/v1/invalid_kind; forwards media_chunk)
+    const ptMedia = await fetch(`${baseUrl}/api/e2ee/media`, {
+      method: 'POST', headers: hdrA, body: JSON.stringify({ hostId: coreId1, data: 'plaintext' }),
+    });
+    assert.equal(ptMedia.status, 403);
+    assert.equal((await ptMedia.json()).code, 'e2ee_required');
+
+    const v1Media = await fetch(`${baseUrl}/api/e2ee/media`, {
+      method: 'POST', headers: hdrA, body: JSON.stringify({ hostId: coreId1, e2ee: v1Env }),
+    });
+    assert.equal(v1Media.status, 426);
+    assert.equal((await v1Media.json()).code, 'upgrade_required');
+
+    sessA.sendSeq += 1;
+    const wrongKindMedia = encryptV2Envelope({
+      key: sessA.c2hKey, sessionId: sessA.sessionId, hostCoreId: coreId1, deviceId: devA.deviceId,
+      dir: 'c2h', seq: sessA.sendSeq, kind: 'rpc_req', streamId: 'bad_media_kind',
+      plaintext: JSON.stringify({ method: 'GET', path: '/api/health' }),
+    });
+    const badMediaKindRes = await fetch(`${baseUrl}/api/e2ee/media`, {
+      method: 'POST', headers: hdrA, body: JSON.stringify({ hostId: coreId1, e2ee: wrongKindMedia }),
+    });
+    assert.equal(badMediaKindRes.status, 403);
+    assert.equal((await badMediaKindRes.json()).code, 'invalid_kind');
+
+    const uploadMediaBuf = crypto.randomBytes(65664);
+    const upPart0 = uploadMediaBuf.subarray(0, 65536);
+    const upPart1 = uploadMediaBuf.subarray(65536);
+    sessA.sendSeq += 1;
+    const upChunk0 = encryptV2Envelope({
+      key: sessA.c2hKey, sessionId: sessA.sessionId, hostCoreId: coreId1, deviceId: devA.deviceId,
+      dir: 'c2h', seq: sessA.sendSeq, kind: 'media_chunk', streamId: 'up_stream_1',
+      plaintext: upPart0, chunkIndex: 0, totalChunks: 2, isFinal: false,
+    });
+    const upHttp0 = await fetch(`${baseUrl}/api/e2ee/media`, {
+      method: 'POST', headers: hdrA, body: JSON.stringify({ hostId: coreId1, e2ee: upChunk0 }),
+    });
+    assert.equal(upHttp0.status, 200);
+    const upJson0 = await upHttp0.json();
+    assert.equal(upJson0.ok, true);
+    assert.equal(upJson0.complete, false);
+
+    sessA.sendSeq += 1;
+    const upChunk1 = encryptV2Envelope({
+      key: sessA.c2hKey, sessionId: sessA.sessionId, hostCoreId: coreId1, deviceId: devA.deviceId,
+      dir: 'c2h', seq: sessA.sendSeq, kind: 'media_chunk', streamId: 'up_stream_1',
+      plaintext: upPart1, chunkIndex: 1, totalChunks: 2, isFinal: true,
+    });
+    const upHttp1 = await fetch(`${baseUrl}/api/e2ee/media`, {
+      method: 'POST', headers: hdrA, body: JSON.stringify({ hostId: coreId1, e2ee: upChunk1 }),
+    });
+    assert.equal(upHttp1.status, 200);
+    const upJson1 = await upHttp1.json();
+    assert.equal(upJson1.ok, true);
+    assert.equal(upJson1.complete, true);
+    const upAck = JSON.parse(decryptV2Envelope({
+      key: sessA.h2cKey, sessionId: sessA.sessionId, hostCoreId: coreId1, deviceId: devA.deviceId,
+      envelope: upJson1.e2ee, replayWindow: sessA.recvWin, expectedDir: 'h2c', expectedKind: 'rpc_res',
+    }).toString('utf8'));
+    assert.equal(upAck.ok, true);
+    assert.equal(upAck.complete, true);
+    assert.equal(upAck.bytes, uploadMediaBuf.length);
+
     // Opaque encrypted SSE (/api/e2ee/events) with Last-Event-ID, <200ms latency & resync
     const openSseClient = async (token, lastEventId) => {
       const ac = new AbortController();
@@ -883,12 +992,30 @@ test('gonow-relay HERDR_REQUIRE_E2EE=1 fail-closed allowlist, opaque RPC/SSE/PTY
     const liveB = await sseB.waitEvent((e) => e.includes('id: ') && e.includes(':71'));
     assert.ok(liveB.includes(':71'));
 
-    // Per-host revocation: revoke Host 1 ONLY -> Host 2 stays online AND Host 1 cannot reconnect!
+    // Per-host revocation: revoke Host 1 ONLY -> Host 2 stays online AND Host 1 cannot reconnect AND trusted list flips approved=false!
     const revH1 = await (await fetch(`${baseUrl}/api/hosts/revoke`, {
       method: 'POST', headers: hdrB, body: JSON.stringify({ hostCoreId: coreId1 }),
     })).json();
     assert.equal(revH1.ok, true);
     assert.equal(revH1.disconnectedHosts, 1);
+    const trustedAfterRev = await (await fetch(`${baseUrl}/api/hosts/trusted`, { headers: hdrB })).json();
+    const revTrustedRow = trustedAfterRev.hosts.find((h) => h.hostCoreId === coreId1);
+    assert.ok(revTrustedRow);
+    assert.equal(revTrustedRow.approved, false);
+
+    // Host-initiated pty_exit on Host 2 closes client PTY WS cleanly (1000)
+    const ptyExitSock = await openWs({
+      port, pathWithQuery: `/api/pty/ws?address=t1&hostId=${coreId2}&e2ee=${E2EE_V2_VERSION}`,
+      headers: { Authorization: `Bearer ${devB.token}` },
+    });
+    assert.equal(ptyExitSock.ok, true);
+    for (let i = 0; i < 40 && !host2.ptyReceived.some((m) => m.type === 'pty_open'); i += 1) {
+      await new Promise((r) => setTimeout(r, 10));
+    }
+    const openMsg = host2.ptyReceived.find((m) => m.type === 'pty_open');
+    assert.ok(openMsg?.sid);
+    host2.pushPtyExit(openMsg.sid, 0);
+    assert.equal(await ptyExitSock.waitClose(), 1000);
     const hostsAfter = await (await fetch(`${baseUrl}/api/hosts`, { headers: hdrB })).json();
     assert.equal(hostsAfter.hosts.length, 1);
     assert.equal(hostsAfter.hosts[0].hostCoreId, coreId2);
@@ -982,6 +1109,30 @@ test('index.mjs wires saasGuard.checkPtyQuota into attachPtyUpgrade', async () =
     ws1.close();
   } finally {
     await new Promise((r) => server.close(r));
+    await fs.rm(dir, { recursive: true, force: true });
+  }
+});
+
+test('attachRevokedStore fails closed on corrupt revoked-hosts.json and ignores ENOENT', async () => {
+  const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'gonow-revoked-corrupt-'));
+  try {
+    const missingPath = path.join(dir, 'does-not-exist.json');
+    const cleanHub = createRelayHub();
+    assert.doesNotThrow(() => cleanHub.attachRevokedStore(missingPath));
+    assert.equal(cleanHub.isHostRevoked('alice', 'h1', 'c1'), false);
+
+    const corruptPath = path.join(dir, 'revoked-hosts.json');
+    await fs.writeFile(corruptPath, '{not-valid-json', 'utf8');
+    const corruptHub = createRelayHub();
+    assert.throws(() => corruptHub.attachRevokedStore(corruptPath));
+    assert.equal(corruptHub.isHostRevoked('alice', 'any-host', 'any-core'), true);
+
+    const badSchemaPath = path.join(dir, 'bad-schema.json');
+    await fs.writeFile(badSchemaPath, JSON.stringify({ revoked: { alice: 'not-an-array' } }), 'utf8');
+    const badSchemaHub = createRelayHub();
+    assert.throws(() => badSchemaHub.attachRevokedStore(badSchemaPath));
+    assert.equal(badSchemaHub.isHostRevoked('alice', 'any-host', 'any-core'), true);
+  } finally {
     await fs.rm(dir, { recursive: true, force: true });
   }
 });

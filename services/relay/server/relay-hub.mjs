@@ -44,6 +44,7 @@ export const createRelayHub = ({ hostTrustStore = null, saasGuard = null } = {})
   const activeClients = new Map(); // login -> Set<{ deviceId, hostId, hostCoreId, kind, close }>
   const revokedHostsByLogin = new Map(); // login -> Set<hostId | hostCoreId>
   let revokedStorePath = '';
+  let revokedStoreCorrupt = false;
 
   const saveRevokedStore = () => {
     if (!revokedStorePath) return;
@@ -56,17 +57,42 @@ export const createRelayHub = ({ hostTrustStore = null, saasGuard = null } = {})
       const tmp = `${revokedStorePath}.${crypto.randomBytes(4).toString('hex')}.tmp`;
       fs.writeFileSync(tmp, `${JSON.stringify({ revoked: obj }, null, 2)}\n`, { encoding: 'utf8', mode: 0o600 });
       fs.renameSync(tmp, revokedStorePath);
-    } catch {}
+      revokedStoreCorrupt = false;
+    } catch (err) {
+      revokedStoreCorrupt = true;
+      console.error(`[relay-hub] failed to save revoked-hosts store (${revokedStorePath}):`, err?.message || err);
+      throw err;
+    }
   };
 
   const attachRevokedStore = (filePath) => {
     revokedStorePath = String(filePath || '').trim();
+    revokedStoreCorrupt = false;
     if (!revokedStorePath) return;
+    let raw = '';
     try {
-      const parsed = JSON.parse(fs.readFileSync(revokedStorePath, 'utf8'));
-      const rec = parsed && typeof parsed === 'object' && parsed.revoked && typeof parsed.revoked === 'object' ? parsed.revoked : {};
+      raw = fs.readFileSync(revokedStorePath, 'utf8');
+    } catch (err) {
+      if (err?.code === 'ENOENT') return;
+      revokedStoreCorrupt = true;
+      console.error(`[relay-hub] failed to read revoked-hosts store (${revokedStorePath}):`, err?.message || err);
+      throw err;
+    }
+    try {
+      const parsed = JSON.parse(raw);
+      if (
+        !parsed ||
+        typeof parsed !== 'object' ||
+        Array.isArray(parsed) ||
+        (parsed.revoked !== undefined && (typeof parsed.revoked !== 'object' || parsed.revoked === null || Array.isArray(parsed.revoked)))
+      ) {
+        throw new Error('Malformed revoked-hosts store structure');
+      }
+      const rec = parsed.revoked || {};
       for (const [k, arr] of Object.entries(rec)) {
-        if (!Array.isArray(arr)) continue;
+        if (!Array.isArray(arr)) {
+          throw new Error(`Malformed revoked-hosts entry for ${k}`);
+        }
         const cleanLogin = String(k || '').trim().toLowerCase();
         if (!cleanLogin) continue;
         if (!revokedHostsByLogin.has(cleanLogin)) revokedHostsByLogin.set(cleanLogin, new Set());
@@ -76,7 +102,11 @@ export const createRelayHub = ({ hostTrustStore = null, saasGuard = null } = {})
           if (clean) set.add(clean);
         }
       }
-    } catch {}
+    } catch (err) {
+      revokedStoreCorrupt = true;
+      console.error(`[relay-hub] corrupt revoked-hosts store (${revokedStorePath}):`, err?.message || err);
+      throw err;
+    }
   };
 
   const markHostRevoked = (login, ids = []) => {
@@ -110,6 +140,7 @@ export const createRelayHub = ({ hostTrustStore = null, saasGuard = null } = {})
   };
 
   const isHostRevoked = (login, hostId = '', hostCoreId = '') => {
+    if (revokedStoreCorrupt) return true;
     const key = String(login || '').trim().toLowerCase();
     const set = revokedHostsByLogin.get(key);
     if (!set || set.size === 0) return false;
@@ -407,7 +438,11 @@ export const createRelayHub = ({ hostTrustStore = null, saasGuard = null } = {})
             }
             entry.trusted = true;
             sendJson({ type: 'welcome', login, hostId: entry.hostId, hostCoreId: entry.hostCoreId, trusted: true });
-          }).catch(() => { cleanup(); try { socket.end(); } catch {} });
+          }).catch((err) => {
+            console.error('[relay-hub] verifyHostHandshake failed:', err?.message || err);
+            cleanup();
+            try { socket.end(); } catch {}
+          });
           return;
         }
         sendJson({ type: 'welcome', login, hostId: entry.hostId, hostCoreId: entry.hostCoreId });
@@ -462,6 +497,31 @@ export const createRelayHub = ({ hostTrustStore = null, saasGuard = null } = {})
       timer.unref?.();
       host.pendingRpc.set(id, { resolve, reject, timer });
       host.sendJson(e2ee ? { type: 'rpc_req', id, e2ee } : { type: 'rpc_req', id, method, path: pathWithQuery, body: bodyText });
+    });
+  };
+
+  const forwardE2eeMedia = async ({ login, hostId = '', e2ee = null }) => {
+    if (!e2ee || typeof e2ee !== 'object') throw relayError('e2ee_required', 403, 'E2EE v2 envelope required');
+    const cls = classifyRelayEnvelope(e2ee);
+    if (cls === 'v1') throw relayError('upgrade_required', 426, 'gonow-e2ee-v2 required');
+    if (cls !== 'v2') throw relayError('e2ee_required', 403, 'E2EE v2 envelope required');
+    if (e2ee.kind !== 'media_chunk') throw relayError('invalid_kind', 403, 'media_chunk envelope required');
+    const payloadSize = Buffer.byteLength(JSON.stringify(e2ee), 'utf8');
+    if (saasGuard?.checkRpcSize) {
+      const sz = saasGuard.checkRpcSize(payloadSize);
+      if (!sz.ok) throw relayError(sz.code, 413, sz.error);
+    }
+    const host = pickHost(login, hostId);
+    if (!host) return null;
+    const id = crypto.randomBytes(10).toString('hex');
+    return new Promise((resolve, reject) => {
+      const timer = setTimeout(() => {
+        host.pendingRpc.delete(id);
+        reject(new Error('host media timeout'));
+      }, RPC_TIMEOUT_MS);
+      timer.unref?.();
+      host.pendingRpc.set(id, { resolve, reject, timer });
+      host.sendJson({ type: 'e2ee_media', id, e2ee });
     });
   };
 
@@ -680,7 +740,7 @@ export const createRelayHub = ({ hostTrustStore = null, saasGuard = null } = {})
   };
 
   return {
-    listHosts, pickHost, handleHostUpgrade, forwardHttp, forwardHandshake,
+    listHosts, pickHost, handleHostUpgrade, forwardHttp, forwardE2eeMedia, forwardHandshake,
     subscribeSse, proxyPtySocket, disconnectUserHosts, revokeDevice, revokeHost,
     attachRevokedStore, isHostRevoked, markHostRevoked, unrevokeHost,
     registerClientSocket, getActivePtyCount,
