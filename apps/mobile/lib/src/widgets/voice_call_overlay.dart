@@ -21,10 +21,10 @@ class VoiceCallToggleChip extends StatelessWidget {
           onTap: () => on ? voiceCall.setExpanded(true) : voiceCall.startCall(),
           borderRadius: BorderRadius.circular(7),
           child: Container(
-            padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 4),
-            decoration: BoxDecoration(color: on ? p.green.withValues(alpha: 0.14) : Colors.transparent, borderRadius: BorderRadius.circular(7)),
+            padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 6),
+            decoration: BoxDecoration(color: on ? p.green.withValues(alpha: 0.14) : Colors.transparent, borderRadius: BorderRadius.circular(999)),
             child: Row(mainAxisSize: MainAxisSize.min, children: [
-              Icon(on ? Icons.graphic_eq_rounded : Icons.mic_none_rounded, size: 16, color: on ? p.green : p.dim),
+              Icon(on ? Icons.graphic_eq_rounded : Icons.mic_none_rounded, size: 19, color: on ? p.green : p.dim),
               if (on) ...[
                 const SizedBox(width: 4),
                 Text('통화 중', style: TextStyle(color: p.green, fontSize: 11.5, fontWeight: FontWeight.w600)),

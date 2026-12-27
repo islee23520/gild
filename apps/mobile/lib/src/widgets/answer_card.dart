@@ -40,7 +40,10 @@ class _NeedsAnswerCardState extends State<NeedsAnswerCard> {
       foregroundColor: p.fg,
       padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 8),
       minimumSize: const Size(0, 32),
-      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(8),
+        side: BorderSide(color: p.hairline),
+      ),
       elevation: 0,
     );
 
@@ -50,139 +53,153 @@ class _NeedsAnswerCardState extends State<NeedsAnswerCard> {
       child: ClipRRect(
         borderRadius: BorderRadius.circular(10),
         child: Container(
-          padding: const EdgeInsets.fromLTRB(12, 10, 12, 10),
           decoration: BoxDecoration(
             color: p.surface,
-            border: Border(left: BorderSide(color: p.yellow, width: 2)),
+            borderRadius: BorderRadius.circular(10),
+            border: Border.all(color: p.hairline),
           ),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
+          child: Stack(
             children: [
-              Row(
-                children: [
-                  Container(width: 6, height: 6, decoration: BoxDecoration(color: p.yellow, shape: BoxShape.circle)),
-                  const SizedBox(width: 7),
-                  Expanded(
-                    child: Text(
-                      prompt.title,
-                      maxLines: 2,
-                      overflow: TextOverflow.ellipsis,
-                      style: TextStyle(color: p.fg, fontSize: 13, fontWeight: FontWeight.w600),
-                    ),
-                  ),
-                  TextButton(
-                    style: TextButton.styleFrom(
-                      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-                      minimumSize: const Size(0, 28),
-                      tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                    ),
-                    onPressed: () => widget.controller.sendKeys(const ['esc']),
-                    child: Text('Esc', style: TextStyle(color: p.dim, fontSize: 12, fontWeight: FontWeight.w500)),
-                  ),
-                ],
+              Positioned(
+                left: 0,
+                top: 0,
+                bottom: 0,
+                width: 2,
+                child: ColoredBox(color: p.yellow),
               ),
-              if (prompt.options.isNotEmpty) ...[
-                const SizedBox(height: 8),
-                Wrap(
-                  spacing: 7,
-                  runSpacing: 6,
+              Padding(
+                padding: const EdgeInsets.fromLTRB(14, 10, 12, 10),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    for (var i = 0; i < prompt.options.length; i++)
-                      Builder(
-                        builder: (_) {
-                          final opt = prompt.options[i];
-                          final isPrimary = opt.recommended || (!prompt.options.any((o) => o.recommended) && i == 0);
-                          return FilledButton(
-                            style: isPrimary ? primaryStyle : secondaryStyle,
-                            onPressed: () {
-                              HapticFeedback.lightImpact();
-                              if (opt.keys.isNotEmpty) {
-                                widget.controller.sendKeys(opt.keys);
-                              } else {
-                                widget.controller.sendMessage('${opt.index}');
-                              }
-                            },
-                            child: Text(
-                              '${opt.index}. ${opt.label}',
-                              style: TextStyle(fontSize: 12, fontWeight: isPrimary ? FontWeight.w700 : FontWeight.w500),
-                            ),
-                          );
-                        },
-                      ),
-                    TextButton(
-                      style: TextButton.styleFrom(
-                        foregroundColor: p.muted,
-                        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
-                        minimumSize: const Size(0, 32),
-                      ),
-                      onPressed: () => setState(() => _showWriteIn = !_showWriteIn),
-                      child: const Text('직접 입력', style: TextStyle(fontSize: 12, fontWeight: FontWeight.w500)),
-                    ),
-                  ],
-                ),
-              ] else ...[
-                const SizedBox(height: 8),
-                Wrap(
-                  spacing: 7,
-                  runSpacing: 6,
-                  children: [
-                    FilledButton(
-                      style: primaryStyle,
-                      onPressed: () => widget.controller.sendKeys(const ['y', 'enter']),
-                      child: const Text('Yes (y)', style: TextStyle(fontSize: 12, fontWeight: FontWeight.w700)),
-                    ),
-                    FilledButton(
-                      style: secondaryStyle,
-                      onPressed: () => widget.controller.sendKeys(const ['n', 'enter']),
-                      child: const Text('No (n)', style: TextStyle(fontSize: 12, fontWeight: FontWeight.w500)),
-                    ),
-                    TextButton(
-                      style: TextButton.styleFrom(
-                        foregroundColor: p.muted,
-                        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
-                        minimumSize: const Size(0, 32),
-                      ),
-                      onPressed: () => widget.controller.sendKeys(const ['enter']),
-                      child: const Text('Enter', style: TextStyle(fontSize: 12, fontWeight: FontWeight.w500)),
-                    ),
-                  ],
-                ),
-              ],
-              if (_showWriteIn) ...[
-                const SizedBox(height: 8),
-                Row(
-                  children: [
-                    Expanded(
-                      child: TextField(
-                        controller: _writeIn,
-                        style: TextStyle(color: p.fg, fontSize: 13),
-                        decoration: InputDecoration(
-                          hintText: '직접 답변 입력...',
-                          hintStyle: TextStyle(color: p.dim),
-                          isDense: true,
-                          filled: true,
-                          fillColor: p.bg,
-                          enabledBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(8), borderSide: BorderSide(color: p.hairline)),
-                          focusedBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(8), borderSide: BorderSide(color: p.dim)),
-                          border: OutlineInputBorder(borderRadius: BorderRadius.circular(8), borderSide: BorderSide(color: p.hairline)),
+                    Row(
+                      children: [
+                        Container(width: 6, height: 6, decoration: BoxDecoration(color: p.yellow, shape: BoxShape.circle)),
+                        const SizedBox(width: 7),
+                        Expanded(
+                          child: Text(
+                            prompt.title,
+                            maxLines: 2,
+                            overflow: TextOverflow.ellipsis,
+                            style: TextStyle(color: p.fg, fontSize: 13, fontWeight: FontWeight.w600),
+                          ),
                         ),
+                        TextButton(
+                          style: TextButton.styleFrom(
+                            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+                            minimumSize: const Size(0, 28),
+                            tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                          ),
+                          onPressed: () => widget.controller.sendKeys(const ['esc']),
+                          child: Text('Esc', style: TextStyle(color: p.dim, fontSize: 12, fontWeight: FontWeight.w500)),
+                        ),
+                      ],
+                    ),
+                    if (prompt.options.isNotEmpty) ...[
+                      const SizedBox(height: 8),
+                      Wrap(
+                        spacing: 7,
+                        runSpacing: 6,
+                        children: [
+                          for (var i = 0; i < prompt.options.length; i++)
+                            Builder(
+                              builder: (_) {
+                                final opt = prompt.options[i];
+                                final isPrimary = opt.recommended || (!prompt.options.any((o) => o.recommended) && i == 0);
+                                return FilledButton(
+                                  style: isPrimary ? primaryStyle : secondaryStyle,
+                                  onPressed: () {
+                                    HapticFeedback.lightImpact();
+                                    if (opt.keys.isNotEmpty) {
+                                      widget.controller.sendKeys(opt.keys);
+                                    } else {
+                                      widget.controller.sendMessage('${opt.index}');
+                                    }
+                                  },
+                                  child: Text(
+                                    '${opt.index}. ${opt.label}',
+                                    style: TextStyle(fontSize: 12, fontWeight: isPrimary ? FontWeight.w700 : FontWeight.w500),
+                                  ),
+                                );
+                              },
+                            ),
+                          TextButton(
+                            style: TextButton.styleFrom(
+                              foregroundColor: p.dim,
+                              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+                              minimumSize: const Size(0, 32),
+                            ),
+                            onPressed: () => setState(() => _showWriteIn = !_showWriteIn),
+                            child: const Text('직접 입력', style: TextStyle(fontSize: 12, fontWeight: FontWeight.w500)),
+                          ),
+                        ],
                       ),
-                    ),
-                    const SizedBox(width: 8),
-                    FilledButton(
-                      style: primaryStyle,
-                      onPressed: () {
-                        final v = _writeIn.text.trim();
-                        if (v.isEmpty) return;
-                        widget.controller.sendMessage(v);
-                        _writeIn.clear();
-                        setState(() => _showWriteIn = false);
-                      },
-                      child: const Text('전송', style: TextStyle(fontSize: 12, fontWeight: FontWeight.w700)),
-                    ),
+                    ] else ...[
+                      const SizedBox(height: 8),
+                      Wrap(
+                        spacing: 7,
+                        runSpacing: 6,
+                        children: [
+                          FilledButton(
+                            style: primaryStyle,
+                            onPressed: () => widget.controller.sendKeys(const ['y', 'enter']),
+                            child: const Text('Yes (y)', style: TextStyle(fontSize: 12, fontWeight: FontWeight.w700)),
+                          ),
+                          FilledButton(
+                            style: secondaryStyle,
+                            onPressed: () => widget.controller.sendKeys(const ['n', 'enter']),
+                            child: const Text('No (n)', style: TextStyle(fontSize: 12, fontWeight: FontWeight.w500)),
+                          ),
+                          TextButton(
+                            style: TextButton.styleFrom(
+                              foregroundColor: p.dim,
+                              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+                              minimumSize: const Size(0, 32),
+                            ),
+                            onPressed: () => widget.controller.sendKeys(const ['enter']),
+                            child: const Text('Enter', style: TextStyle(fontSize: 12, fontWeight: FontWeight.w500)),
+                          ),
+                        ],
+                      ),
+                    ],
+                    if (_showWriteIn) ...[
+                      const SizedBox(height: 8),
+                      Row(
+                        children: [
+                          Expanded(
+                            child: TextField(
+                              controller: _writeIn,
+                              style: TextStyle(color: p.fg, fontSize: 13),
+                              decoration: InputDecoration(
+                                hintText: '직접 답변 입력...',
+                                hintStyle: TextStyle(color: p.dim),
+                                isDense: true,
+                                filled: true,
+                                fillColor: p.bg,
+                                enabledBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(8), borderSide: BorderSide(color: p.hairline)),
+                                focusedBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(8), borderSide: BorderSide(color: p.dim)),
+                                border: OutlineInputBorder(borderRadius: BorderRadius.circular(8), borderSide: BorderSide(color: p.hairline)),
+                              ),
+                            ),
+                          ),
+                          const SizedBox(width: 8),
+                          FilledButton(
+                            style: primaryStyle,
+                            onPressed: () {
+                              final v = _writeIn.text.trim();
+                              if (v.isEmpty) return;
+                              widget.controller.sendMessage(v);
+                              _writeIn.clear();
+                              setState(() => _showWriteIn = false);
+                            },
+                            child: const Text('전송', style: TextStyle(fontSize: 12, fontWeight: FontWeight.w700)),
+                          ),
+                        ],
+                      ),
+                    ],
                   ],
                 ),
-              ],
+              ),
             ],
           ),
         ),

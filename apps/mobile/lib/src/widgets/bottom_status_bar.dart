@@ -133,25 +133,33 @@ class UnifiedBottomStatusBar extends StatelessWidget {
 
 Widget _ctxMiniPill(HerdrPalette p, double pct, {bool compact = false}) {
   final clamped = pct.clamp(0.0, 100.0);
-  final c = p.ctxColor(clamped);
-  final barW = compact ? 18.0 : 22.0;
+  final c = compact ? (clamped >= 85 ? p.red : (clamped >= 65 ? p.yellow : p.muted)) : p.ctxColor(clamped);
+  final barW = compact ? 16.0 : 22.0;
   return Padding(
     key: const Key('quota-strip-ctx-pill'),
-    padding: EdgeInsets.symmetric(horizontal: compact ? 4 : 5, vertical: 2),
+    padding: EdgeInsets.symmetric(horizontal: compact ? 3 : 5, vertical: compact ? 0 : 2),
     child: Row(
       mainAxisSize: MainAxisSize.min,
       children: [
         Text('Ctx ', style: TextStyle(color: p.dim, fontSize: compact ? 10 : 10.5, fontWeight: FontWeight.w500)),
-        Text('${clamped.round()}%', style: TextStyle(color: c, fontSize: compact ? 10 : 10.5, fontWeight: FontWeight.w600)),
+        Text(
+          '${clamped.round()}%',
+          style: TextStyle(
+            color: c,
+            fontSize: compact ? 10 : 10.5,
+            fontWeight: FontWeight.w600,
+            fontFeatures: const [FontFeature.tabularFigures()],
+          ),
+        ),
         const SizedBox(width: 4),
         Container(
           width: barW,
-          height: 3.5,
+          height: compact ? 3.0 : 3.5,
           decoration: BoxDecoration(color: p.hairline, borderRadius: BorderRadius.circular(2)),
           alignment: Alignment.centerLeft,
           child: Container(
             width: (barW * (clamped / 100.0)).clamp(2.0, barW),
-            height: 3.5,
+            height: compact ? 3.0 : 3.5,
             decoration: BoxDecoration(color: c, borderRadius: BorderRadius.circular(2)),
           ),
         ),
@@ -161,14 +169,23 @@ Widget _ctxMiniPill(HerdrPalette p, double pct, {bool compact = false}) {
 }
 
 Widget _quotaPill(HerdrPalette p, dynamic q, {bool compact = false, VoidCallback? onTap}) {
-  final c = p.quotaColor(q.pct as int);
+  final pct = q.pct as int;
+  final c = compact ? (pct <= 15 ? p.red : (pct <= 35 ? p.yellow : p.muted)) : p.quotaColor(pct);
   final child = Padding(
-    padding: EdgeInsets.symmetric(horizontal: compact ? 4 : 5, vertical: 2),
+    padding: EdgeInsets.symmetric(horizontal: compact ? 3 : 5, vertical: compact ? 0 : 2),
     child: Row(
       mainAxisSize: MainAxisSize.min,
       children: [
         Text('${q.label} ', style: TextStyle(color: p.dim, fontSize: compact ? 10 : 10.5, fontWeight: FontWeight.w500)),
-        Text('${q.pct}%', style: TextStyle(color: c, fontSize: compact ? 10 : 10.5, fontWeight: FontWeight.w600)),
+        Text(
+          '$pct%',
+          style: TextStyle(
+            color: c,
+            fontSize: compact ? 10 : 10.5,
+            fontWeight: FontWeight.w600,
+            fontFeatures: const [FontFeature.tabularFigures()],
+          ),
+        ),
         if ((q.reset as String).isNotEmpty) ...[
           const SizedBox(width: 3),
           Text(q.reset as String, style: TextStyle(color: p.dim, fontSize: compact ? 9.5 : 10)),
@@ -176,7 +193,7 @@ Widget _quotaPill(HerdrPalette p, dynamic q, {bool compact = false, VoidCallback
       ],
     ),
   );
-  return onTap == null ? child : InkWell(onTap: onTap, borderRadius: BorderRadius.circular(6), child: child);
+  return onTap == null ? child : InkWell(onTap: onTap, borderRadius: BorderRadius.circular(4), child: child);
 }
 
 class MobileQuotaStrip extends StatelessWidget {
@@ -202,7 +219,9 @@ class MobileQuotaStrip extends StatelessWidget {
     return Container(
       key: const Key('mobile-quota-strip'),
       width: double.infinity,
-      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+      height: 22,
+      padding: const EdgeInsets.symmetric(horizontal: 12),
+      alignment: Alignment.centerLeft,
       decoration: BoxDecoration(
         color: p.bg,
         border: Border(bottom: BorderSide(color: p.hairline)),
@@ -215,19 +234,19 @@ class MobileQuotaStrip extends StatelessWidget {
               InkWell(
                 key: const Key('quota-strip-model-pill'),
                 onTap: () => onOpenInspectorTab(InspectorTab.config),
-                borderRadius: BorderRadius.circular(6),
+                borderRadius: BorderRadius.circular(4),
                 child: Padding(
-                  padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 2),
+                  padding: const EdgeInsets.symmetric(horizontal: 2),
                   child: Row(
                     mainAxisSize: MainAxisSize.min,
                     children: [
                       Container(
-                        width: 6,
-                        height: 6,
+                        width: 5,
+                        height: 5,
                         decoration: BoxDecoration(color: p.statusColor(session.status), shape: BoxShape.circle),
                       ),
                       const SizedBox(width: 5),
-                      Text(st.compactModel, style: TextStyle(color: p.muted, fontSize: 10.5, fontWeight: FontWeight.w600)),
+                      Text(st.compactModel, style: TextStyle(color: p.dim, fontSize: 10, fontWeight: FontWeight.w600)),
                     ],
                   ),
                 ),

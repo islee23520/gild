@@ -276,7 +276,8 @@ class _SessionsDrawerState extends State<SessionsDrawer> {
     );
     final totalSpaces = spaceMachines.fold<int>(0, (acc, m) => acc + m.spaces.length);
     final agentGroups = buildMobileAgentsModel(sessions: visibleRoots, stableOrder: true);
-    final needsCount = visibleRoots.where((s) => !s.isDori && s.status == 'blocked').length;
+    final blockedRoots = visibleRoots.where((s) => !s.isDori && s.status == 'blocked').toList();
+    final needsCount = blockedRoots.length;
     final scrubTargets = buildPadScrubTargets(c);
 
     void pick(String addr) {
@@ -371,6 +372,10 @@ class _SessionsDrawerState extends State<SessionsDrawer> {
               children: [
                 if (c.doriInfo != null) ...[
                   _buildDoriRow(p, c, () => pick(c.doriInfo!.address)),
+                  const SizedBox(height: 8),
+                ],
+                if (blockedRoots.isNotEmpty) ...[
+                  _buildNeedsYouSection(p, c, blockedRoots, pick),
                   const SizedBox(height: 8),
                 ],
                 Listener(
@@ -555,6 +560,129 @@ class _SessionsDrawerState extends State<SessionsDrawer> {
           ),
         ),
       );
+
+  Widget _buildNeedsYouSection(
+    HerdrPalette p,
+    HerdrAppController c,
+    List<TerminalSession> blocked,
+    void Function(String addr) onPick,
+  ) {
+    return Column(
+      key: const Key('drawer-needs-you-section'),
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Padding(
+          padding: const EdgeInsets.fromLTRB(6, 2, 4, 4),
+          child: Row(
+            children: [
+              Expanded(
+                child: Text(
+                  'NEEDS YOU',
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                    color: p.dim,
+                    fontSize: 10.5,
+                    fontWeight: FontWeight.w700,
+                    letterSpacing: 0.6,
+                  ),
+                ),
+              ),
+              Container(
+                key: const Key('drawer-needs-you-badge'),
+                padding: const EdgeInsets.symmetric(horizontal: 5.5, vertical: 1),
+                decoration: BoxDecoration(color: p.red, borderRadius: BorderRadius.circular(999)),
+                child: Text(
+                  '${blocked.length}',
+                  style: const TextStyle(color: Colors.white, fontSize: 10, fontWeight: FontWeight.w700),
+                ),
+              ),
+            ],
+          ),
+        ),
+        for (final s in blocked) _buildNeedsYouRow(p, c, s, () => onPick(s.address)),
+      ],
+    );
+  }
+
+  Widget _buildNeedsYouRow(
+    HerdrPalette p,
+    HerdrAppController c,
+    TerminalSession s,
+    VoidCallback onTap,
+  ) {
+    final selected = c.activeAddress == s.address;
+    final ws = cleanSpaceName(s.workspace);
+    final detail = resolveMobileAgentDetail(s);
+    final title = s.effectiveTitle.trim().isNotEmpty ? s.effectiveTitle.trim() : '승인 대기';
+    final sub = detail.isNotEmpty && detail != title ? detail : (ws.isNotEmpty ? '#$ws' : s.effectiveName);
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final compact = constraints.maxWidth < 205;
+        return InkWell(
+          key: Key('drawer-needs-you-${s.address}'),
+          onTap: onTap,
+          borderRadius: BorderRadius.circular(8),
+          child: Container(
+            margin: const EdgeInsets.symmetric(vertical: 1),
+            padding: EdgeInsets.symmetric(horizontal: compact ? 6 : 8, vertical: 6),
+            decoration: BoxDecoration(
+              color: selected ? p.tonalWash : Colors.transparent,
+              borderRadius: BorderRadius.circular(8),
+            ),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Row(
+                  children: [
+                    Container(
+                      width: 6,
+                      height: 6,
+                      decoration: BoxDecoration(color: p.yellow, shape: BoxShape.circle),
+                    ),
+                    const SizedBox(width: 7),
+                    Expanded(
+                      child: Text(
+                        title,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(color: p.fg, fontSize: 12, fontWeight: FontWeight.w600),
+                      ),
+                    ),
+                    if (!compact && ws.isNotEmpty) ...[
+                      const SizedBox(width: 6),
+                      Flexible(
+                        flex: 0,
+                        child: Text(
+                          '#$ws',
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(color: p.dim, fontSize: 10.5, fontWeight: FontWeight.w500),
+                        ),
+                      ),
+                    ],
+                  ],
+                ),
+                if (sub.isNotEmpty) ...[
+                  const SizedBox(height: 2),
+                  Padding(
+                    padding: const EdgeInsets.only(left: 13),
+                    child: Text(
+                      sub,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(color: p.dim, fontSize: 11),
+                    ),
+                  ),
+                ],
+              ],
+            ),
+          ),
+        );
+      },
+    );
+  }
 
   Widget _buildDoriRow(HerdrPalette p, HerdrAppController c, VoidCallback onTap) {
     final dori = c.doriInfo!;

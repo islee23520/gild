@@ -5,6 +5,7 @@ import '../composer_tokens.dart';
 import '../input_keys.dart';
 import '../teammate_avatars.dart';
 import '../theme.dart';
+import '../ui_regions.dart';
 import '../viewport_layout.dart';
 import '../voice_call_controller.dart';
 import 'composer_banners.dart';
@@ -165,6 +166,64 @@ class _ComposerBarState extends State<ComposerBar> {
     });
   }
 
+  void _openQuickActionsSheet(HerdrPalette p, HerdrAppController c, bool isDori) {
+    HapticFeedback.selectionClick();
+    showModalBottomSheet<void>(
+      context: context,
+      backgroundColor: p.chrome,
+      shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(16))),
+      builder: (ctx) => SafeArea(
+        top: false,
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            ListTile(
+              key: const Key('composer-action-slash'),
+              leading: Icon(Icons.terminal_rounded, size: 18, color: p.muted),
+              title: Text('슬래시 명령어', style: TextStyle(color: p.fg, fontSize: 13.5, fontWeight: FontWeight.w600)),
+              subtitle: Text('입력창에 / 입력 시에도 자동 완성됩니다', style: TextStyle(color: p.dim, fontSize: 11.5)),
+              onTap: () {
+                Navigator.of(ctx).pop();
+                setState(() { _showSlash = true; _showFiles = false; });
+                _inputFocusNode.requestFocus();
+              },
+            ),
+            ListTile(
+              key: const Key('composer-action-mention'),
+              leading: Icon(Icons.alternate_email_rounded, size: 18, color: p.muted),
+              title: Text('파일 · 에이전트 호출', style: TextStyle(color: p.fg, fontSize: 13.5, fontWeight: FontWeight.w600)),
+              subtitle: Text('입력창에 @ 입력 시에도 자동 완성됩니다', style: TextStyle(color: p.dim, fontSize: 11.5)),
+              onTap: () {
+                Navigator.of(ctx).pop();
+                setState(() { _showFiles = true; _showSlash = false; });
+                _inputFocusNode.requestFocus();
+              },
+            ),
+            ListTile(
+              key: const Key('composer-action-resume'),
+              leading: Icon(Icons.history_rounded, size: 18, color: p.muted),
+              title: Text('이전 세션 재개', style: TextStyle(color: p.fg, fontSize: 13.5, fontWeight: FontWeight.w600)),
+              onTap: () {
+                Navigator.of(ctx).pop();
+                showLaunchSessionSheet(context, c, initialTab: 'resume');
+              },
+            ),
+            if (!isDori)
+              ListTile(
+                key: const Key('composer-action-aux-toggle'),
+                leading: Icon(Icons.keyboard_command_key_rounded, size: 18, color: p.muted),
+                title: Text(c.showComposerAuxBar ? '빠른 보조키 바 숨기기' : '빠른 보조키 바 표시', style: TextStyle(color: p.fg, fontSize: 13.5, fontWeight: FontWeight.w600)),
+                onTap: () {
+                  Navigator.of(ctx).pop();
+                  c.setShowComposerAuxBar(!c.showComposerAuxBar);
+                },
+              ),
+          ],
+        ),
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final p = HerdrPalette.of(context);
@@ -192,6 +251,8 @@ class _ComposerBarState extends State<ComposerBar> {
         .toList();
     final teammate = (session != null && !session.isDori) ? teammateForSession(session) : null;
     final recipientName = session == null ? '' : (session.isDori ? doriLabel : (teammate?.name ?? session.name));
+    final spaceName = session == null ? '' : cleanSpaceName(session.workspace);
+    final channelHint = spaceName.isNotEmpty ? '#$spaceName' : recipientName;
 
     final vp = widget.viewport ?? ViewportSpec.of(context);
     final isCover = vp.singleRowComposer;
@@ -251,23 +312,24 @@ class _ComposerBarState extends State<ComposerBar> {
                   ? '$recipientName에게 메시지 입력'
                   : (session.isDori
                       ? '$recipientName에게 바로 말 걸기…'
-                      : (c.enterToSend ? '$recipientName에게 입력 (@$doriHandle 합류 가능)' : '$recipientName에게 입력 (↑ 전송 · @$doriHandle 합류)'))),
+                      : '$channelHint 메시지 · @$doriHandle')),
           hintStyle: TextStyle(color: p.dim, fontSize: vp.compactComposer ? 12.5 : 13.5),
           isDense: true,
           border: InputBorder.none,
-          contentPadding: EdgeInsets.symmetric(horizontal: 2, vertical: isCover ? 4 : (vp.compactComposer ? 2 : 4)),
+          contentPadding: EdgeInsets.symmetric(horizontal: 2, vertical: isCover ? 4 : (vp.compactComposer ? 2 : 3)),
         ),
       ),
     );
 
     final tok = CraftedComposerTokens.fromPalette(p);
     final st = c.inspector;
-    final ctxParts = <String>[
-      if (st != null && st.cycleMode.isNotEmpty) st.cycleMode,
+    final leftTelemetryParts = <String>[
       if (st != null && st.compactModel.isNotEmpty) st.compactModel,
-      if (st?.ctxPct != null) 'Ctx ${st!.ctxPct!.round()}%',
+      if (st != null && st.cycleMode.isNotEmpty) st.cycleMode,
     ];
-    final contextSummary = (session != null && !session.isDori && ctxParts.isNotEmpty) ? ctxParts.join(' · ') : '';
+    final leftTelemetry = (session != null && !session.isDori) ? leftTelemetryParts.join(' · ') : '';
+    final rightTelemetry = (session != null && !session.isDori && st?.ctxPct != null) ? 'Ctx ${st!.ctxPct!.round()}%' : '';
+    final hasTelemetry = leftTelemetry.isNotEmpty || rightTelemetry.isNotEmpty;
 
     final sendButton = Material(
       color: c.sending ? p.secondaryBtn : tok.sendBg,
@@ -375,7 +437,7 @@ class _ComposerBarState extends State<ComposerBar> {
           if (isCover)
             Container(
               key: const Key('cover-single-row-composer'),
-              padding: const EdgeInsets.fromLTRB(8, 3, 4, 3),
+              padding: const EdgeInsets.fromLTRB(10, 3, 4, 3),
               decoration: BoxDecoration(
                 color: tok.surfaceBg,
                 borderRadius: BorderRadius.circular(tok.coverPillRadius),
@@ -384,25 +446,6 @@ class _ComposerBarState extends State<ComposerBar> {
               child: Row(
                 crossAxisAlignment: CrossAxisAlignment.end,
                 children: [
-                  if (!coverTyping) ...[
-                    InkWell(
-                      onTap: () => setState(() { _showFiles = !_showFiles; _showSlash = false; }),
-                      borderRadius: BorderRadius.circular(8),
-                      child: Padding(
-                        padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 6),
-                        child: Text('@', style: TextStyle(color: _showFiles ? tok.activeControlInk : tok.controlInk, fontSize: 13, fontWeight: FontWeight.w600)),
-                      ),
-                    ),
-                    InkWell(
-                      onTap: () => setState(() { _showSlash = !_showSlash; _showFiles = false; }),
-                      borderRadius: BorderRadius.circular(8),
-                      child: Padding(
-                        padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 6),
-                        child: Text('/', style: TextStyle(color: _showSlash ? tok.activeControlInk : tok.controlInk, fontSize: 13, fontWeight: FontWeight.w600)),
-                      ),
-                    ),
-                    const SizedBox(width: 2),
-                  ],
                   Expanded(child: inputFocus),
                   const SizedBox(width: 6),
                   sendButton,
@@ -410,62 +453,80 @@ class _ComposerBarState extends State<ComposerBar> {
               ),
             )
           else
-            Container(
-              padding: const EdgeInsets.fromLTRB(12, 8, 8, 6),
-              decoration: BoxDecoration(
-                color: tok.surfaceBg,
-                borderRadius: BorderRadius.circular(tok.inputRadius),
-                border: Border.all(color: tok.hairline),
-              ),
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  inputFocus,
-                  SizedBox(height: vp.compactComposer ? 3 : 6),
-                  Row(
-                    children: [
-                      InkWell(
-                        onTap: () => setState(() { _showFiles = !_showFiles; _showSlash = false; }),
-                        borderRadius: BorderRadius.circular(7),
-                        child: Padding(
-                          padding: EdgeInsets.symmetric(horizontal: 7, vertical: vp.compactComposer ? 3 : 5),
-                          child: Text('@', style: TextStyle(color: _showFiles ? tok.activeControlInk : tok.controlInk, fontSize: 13.5, fontWeight: FontWeight.w600)),
-                        ),
+            Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                if (hasTelemetry)
+                  Padding(
+                    padding: const EdgeInsets.fromLTRB(2, 0, 2, 6),
+                    child: SizedBox(
+                      height: 18,
+                      child: Row(
+                        children: [
+                          if (leftTelemetry.isNotEmpty)
+                            Expanded(
+                              child: Text(
+                                leftTelemetry,
+                                key: const Key('composer-inline-context'),
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: TextStyle(color: tok.contextInk, fontSize: 11, fontWeight: FontWeight.w500),
+                              ),
+                            )
+                          else
+                            const Spacer(),
+                          if (rightTelemetry.isNotEmpty) ...[
+                            const SizedBox(width: 8),
+                            Text(
+                              rightTelemetry,
+                              key: leftTelemetry.isEmpty ? const Key('composer-inline-context') : null,
+                              maxLines: 1,
+                              style: TextStyle(
+                                color: tok.contextInk,
+                                fontSize: 11,
+                                fontWeight: FontWeight.w500,
+                                fontFeatures: const [FontFeature.tabularFigures()],
+                              ),
+                            ),
+                          ],
+                        ],
                       ),
-                      const SizedBox(width: 2),
-                      InkWell(
-                        onTap: () => setState(() { _showSlash = !_showSlash; _showFiles = false; }),
-                        borderRadius: BorderRadius.circular(7),
-                        child: Padding(
-                          padding: EdgeInsets.symmetric(horizontal: 7, vertical: vp.compactComposer ? 3 : 5),
-                          child: Text('/', style: TextStyle(color: _showSlash ? tok.activeControlInk : tok.controlInk, fontSize: 13.5, fontWeight: FontWeight.w600)),
-                        ),
-                      ),
-                      if (widget.voiceCall != null) ...[
-                        const SizedBox(width: 2),
-                        VoiceCallToggleChip(voiceCall: widget.voiceCall!),
-                      ],
-                      const SizedBox(width: 8),
-                      Expanded(
-                        child: contextSummary.isNotEmpty
-                            ? Align(
-                                alignment: Alignment.centerRight,
-                                child: Text(
-                                  contextSummary,
-                                  key: const Key('composer-inline-context'),
-                                  maxLines: 1,
-                                  overflow: TextOverflow.ellipsis,
-                                  style: TextStyle(color: tok.contextInk, fontSize: 11, fontWeight: FontWeight.w500),
-                                ),
-                              )
-                            : const SizedBox.shrink(),
-                      ),
-                      const SizedBox(width: 8),
-                      sendButton,
-                    ],
+                    ),
                   ),
-                ],
-              ),
+                Row(
+                  crossAxisAlignment: CrossAxisAlignment.end,
+                  children: [
+                    InkWell(
+                      key: const Key('composer-plus-btn'),
+                      onTap: () => _openQuickActionsSheet(p, c, session?.isDori == true),
+                      customBorder: const CircleBorder(),
+                      child: SizedBox(
+                        width: vp.compactComposer ? 30 : 34,
+                        height: vp.compactComposer ? 30 : 34,
+                        child: Icon(Icons.add_rounded, size: vp.compactComposer ? 19 : 21, color: tok.controlInk),
+                      ),
+                    ),
+                    const SizedBox(width: 6),
+                    Expanded(
+                      child: Container(
+                        padding: EdgeInsets.symmetric(horizontal: 14, vertical: vp.compactComposer ? 4 : 6),
+                        decoration: BoxDecoration(
+                          color: tok.surfaceBg,
+                          borderRadius: BorderRadius.circular(22),
+                          border: Border.all(color: tok.hairline),
+                        ),
+                        child: inputFocus,
+                      ),
+                    ),
+                    if (widget.voiceCall != null) ...[
+                      const SizedBox(width: 4),
+                      VoiceCallToggleChip(voiceCall: widget.voiceCall!),
+                    ],
+                    const SizedBox(width: 6),
+                    sendButton,
+                  ],
+                ),
+              ],
             ),
         ],
       ),

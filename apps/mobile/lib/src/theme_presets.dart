@@ -55,8 +55,13 @@ HerdrPalette _derivePalette({
 }
 
 final List<DesktopThemePreset> kDesktopThemePresets = List.unmodifiable([
-  const DesktopThemePreset(id: 'gild-crafted', label: 'Gild Crafted', brightness: Brightness.dark, palette: HerdrPalette.dark),
-  const DesktopThemePreset(id: 'tokyo-night', label: 'Tokyo Night', brightness: Brightness.dark, palette: HerdrPalette.dark),
+  const DesktopThemePreset(id: 'gild-obsidian', label: 'Gild Obsidian', brightness: Brightness.dark, palette: HerdrPalette.dark),
+  DesktopThemePreset(
+    id: 'tokyo-night',
+    label: 'Tokyo Night',
+    brightness: Brightness.dark,
+    palette: _derivePalette(bg: 0xFF1A1B26, chrome: 0xFF16161E, raised: 0xFF24283B, border: 0xFF3B4261, fg: 0xFFC0CAF5, accent: 0xFF7AA2F7, red: 0xFFF7768E, green: 0xFF9ECE6A, yellow: 0xFFE0AF68, purple: 0xFFBB9AF7, isDark: true),
+  ),
   DesktopThemePreset(
     id: 'catppuccin',
     label: 'Catppuccin',
@@ -207,6 +212,7 @@ final List<DesktopThemePreset> kDesktopThemePresets = List.unmodifiable([
 String normalizeThemePresetId(String? raw) {
   final clean = (raw ?? '').trim().toLowerCase();
   if (clean.isEmpty || clean == kDefaultThemePreset) return kDefaultThemePreset;
+  if (clean == 'gild-crafted') return 'gild-obsidian';
   for (final p in kDesktopThemePresets) {
     if (p.id == clean) return p.id;
   }

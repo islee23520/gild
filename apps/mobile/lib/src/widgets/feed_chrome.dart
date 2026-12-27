@@ -165,7 +165,20 @@ class LiveWorkingActivityBox extends StatelessWidget {
   }
 }
 
-/// Compact docked Todo progress strip matching Desktop's plan-strip above the composer.
+/// Returns whether [MobileTodoStrip] should be shown (hidden once all todos finish).
+bool hasActiveMobileTodoStrip(HerdrAppController c) {
+  final s = c.activeSession;
+  final st = c.inspector;
+  if (s == null || s.isDori || st == null) return false;
+  final total = st.todoTotal > 0 ? st.todoTotal : st.todos.length;
+  if (total <= 0) return false;
+  final done = st.todoDone.clamp(0, total);
+  final hasInProgress = st.todos.any((x) => '${x['status'] ?? ''}'.toLowerCase() == 'in_progress');
+  return done < total || hasInProgress;
+}
+
+/// Compact docked Todo progress hairline matching Desktop's plan-strip above the composer.
+/// Automatically hides when all todos are completed so it never blocks the chat feed.
 class MobileTodoStrip extends StatefulWidget {
   const MobileTodoStrip({super.key, required this.controller});
   final HerdrAppController controller;
@@ -180,16 +193,12 @@ class _MobileTodoStripState extends State<MobileTodoStrip> {
   @override
   Widget build(BuildContext context) {
     final c = widget.controller;
-    final s = c.activeSession;
-    final st = c.inspector;
-    if (s == null || s.isDori || st == null) return const SizedBox.shrink();
+    if (!hasActiveMobileTodoStrip(c)) return const SizedBox.shrink();
+    final st = c.inspector!;
     final todos = st.todos;
     final total = st.todoTotal > 0 ? st.todoTotal : todos.length;
-    if (total <= 0) return const SizedBox.shrink();
     final done = st.todoDone.clamp(0, total);
-    final finished = done >= total;
     final p = HerdrPalette.of(context);
-    final accent = finished ? p.green : p.accent;
     String activeTitle = st.activeTodoPreview.trim();
     if (activeTitle.isEmpty && todos.isNotEmpty) {
       final cur = todos.firstWhere(
@@ -205,11 +214,10 @@ class _MobileTodoStripState extends State<MobileTodoStrip> {
 
     return Container(
       key: const Key('mobile-todo-strip'),
-      margin: const EdgeInsets.fromLTRB(12, 2, 12, 4),
+      width: double.infinity,
       decoration: BoxDecoration(
         color: p.surface,
-        borderRadius: BorderRadius.circular(10),
-        border: Border.all(color: p.hairline),
+        border: Border(top: BorderSide(color: p.hairline)),
       ),
       child: Column(
         mainAxisSize: MainAxisSize.min,
@@ -217,7 +225,7 @@ class _MobileTodoStripState extends State<MobileTodoStrip> {
           if (_open && todos.isNotEmpty)
             Container(
               constraints: const BoxConstraints(maxHeight: 168),
-              padding: const EdgeInsets.fromLTRB(10, 8, 10, 6),
+              padding: const EdgeInsets.fromLTRB(12, 8, 12, 6),
               decoration: BoxDecoration(border: Border(bottom: BorderSide(color: p.hairline))),
               child: ListView.separated(
                 shrinkWrap: true,
@@ -234,8 +242,8 @@ class _MobileTodoStripState extends State<MobileTodoStrip> {
                         isDone
                             ? Icons.check_circle_rounded
                             : (isRun ? Icons.timelapse_rounded : Icons.radio_button_unchecked_rounded),
-                        size: 14,
-                        color: isDone ? p.green : (isRun ? p.accent : p.dim),
+                        size: 13.5,
+                        color: isDone ? p.green : (isRun ? p.fg : p.dim),
                       ),
                       const SizedBox(width: 7),
                       Expanded(
@@ -258,41 +266,45 @@ class _MobileTodoStripState extends State<MobileTodoStrip> {
             ),
           InkWell(
             key: const Key('mobile-todo-strip-toggle'),
-            borderRadius: BorderRadius.circular(10),
             onTap: () => setState(() => _open = !_open),
             child: Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 7),
+              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
               child: Row(
                 children: [
-                  Icon(finished ? Icons.check_circle_rounded : Icons.checklist_rounded, size: 14, color: accent),
+                  Icon(Icons.checklist_rounded, size: 13, color: p.dim),
                   const SizedBox(width: 6),
                   Text(
-                    finished ? '$total/$total 완료' : 'Todo $done/$total',
-                    style: TextStyle(color: finished ? p.green : p.fg, fontSize: 11, fontWeight: FontWeight.w700),
+                    'Todo $done/$total',
+                    style: TextStyle(
+                      color: p.fg,
+                      fontSize: 11,
+                      fontWeight: FontWeight.w600,
+                      fontFeatures: const [FontFeature.tabularFigures()],
+                    ),
                   ),
                   const SizedBox(width: 7),
                   SizedBox(
-                    width: 42,
-                    height: 4,
+                    width: 36,
+                    height: 3,
                     child: ClipRRect(
                       borderRadius: BorderRadius.circular(2),
                       child: LinearProgressIndicator(
                         value: pct,
-                        backgroundColor: p.border,
-                        valueColor: AlwaysStoppedAnimation<Color>(accent),
+                        backgroundColor: p.hairline,
+                        valueColor: AlwaysStoppedAnimation<Color>(p.muted),
                       ),
                     ),
                   ),
                   const SizedBox(width: 8),
                   Expanded(
                     child: Text(
-                      finished ? '모든 작업 완료' : (activeTitle.isNotEmpty ? activeTitle : '진행 중인 작업'),
+                      activeTitle.isNotEmpty ? activeTitle : '진행 중인 작업',
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
-                      style: TextStyle(color: p.muted, fontSize: 11.5),
+                      style: TextStyle(color: p.dim, fontSize: 11),
                     ),
                   ),
-                  Icon(_open ? Icons.expand_more_rounded : Icons.expand_less_rounded, size: 16, color: p.dim),
+                  Icon(_open ? Icons.expand_more_rounded : Icons.expand_less_rounded, size: 15, color: p.dim),
                 ],
               ),
             ),

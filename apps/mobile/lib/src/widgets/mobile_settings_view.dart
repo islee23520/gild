@@ -149,7 +149,7 @@ class _MobileSettingsViewState extends State<MobileSettingsView> {
                   ],
                   const Spacer(),
                   Text(
-                    findThemePreset(c.themePreset)?.label ?? (c.themeMode == ThemeMode.system ? '자동' : (c.themeMode == ThemeMode.dark ? 'Tokyo Night' : 'Clean Light')),
+                    findThemePreset(c.themePreset)?.label ?? (c.themeMode == ThemeMode.system ? '자동' : (c.themeMode == ThemeMode.dark ? 'Gild Obsidian' : 'Clean Light')),
                     style: TextStyle(color: p.accent, fontSize: 11.5, fontWeight: FontWeight.w700),
                   ),
                 ],

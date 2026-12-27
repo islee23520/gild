@@ -303,16 +303,19 @@ class _ChatFeedViewState extends State<ChatFeedView> {
               ),
             if (!_stickToBottom)
               Positioned(
-                right: 14,
-                bottom: 12,
+                right: 12,
+                bottom: hasActiveMobileTodoStrip(c) ? 40 : 10,
                 child: Material(
                   color: p.surface,
+                  elevation: 2,
+                  shadowColor: Colors.black.withValues(alpha: p.isDark ? 0.36 : 0.10),
                   borderRadius: BorderRadius.circular(999),
                   child: InkWell(
+                    key: const Key('chat-jump-latest-btn'),
                     onTap: _jumpBottom,
                     borderRadius: BorderRadius.circular(999),
                     child: Container(
-                      padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 6),
+                      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
                       decoration: BoxDecoration(
                         borderRadius: BorderRadius.circular(999),
                         border: Border.all(color: p.hairline),
@@ -320,9 +323,9 @@ class _ChatFeedViewState extends State<ChatFeedView> {
                       child: Row(
                         mainAxisSize: MainAxisSize.min,
                         children: [
-                          Icon(Icons.arrow_downward_rounded, size: 14, color: p.fg),
+                          Icon(Icons.arrow_downward_rounded, size: 13, color: p.fg),
                           const SizedBox(width: 4),
-                          Text('최신', style: TextStyle(color: p.fg, fontSize: 12, fontWeight: FontWeight.w600)),
+                          Text('최신', style: TextStyle(color: p.fg, fontSize: 11.5, fontWeight: FontWeight.w600)),
                         ],
                       ),
                     ),

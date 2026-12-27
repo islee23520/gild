@@ -5,6 +5,7 @@ import 'app_controller.dart';
 import 'back_nav.dart';
 import 'inbox_model.dart';
 import 'models.dart';
+import 'theme.dart';
 import 'ui_regions.dart';
 import 'viewport_layout.dart';
 import 'voice_call_controller.dart';
@@ -252,6 +253,57 @@ class _HerdrHomeScreenState extends State<HerdrHomeScreen> with WidgetsBindingOb
         key: const Key('pad-settings-sheet'),
         height: MediaQuery.sizeOf(context).height * 0.78,
         child: MobileSettingsView(controller: c),
+      ),
+    );
+  }
+
+  Widget _buildPadCollapsedInspectorRail(HerdrAppController c, bool isWideDesktop) {
+    final p = HerdrPalette.of(context);
+    final hasActivity = c.diffFiles.isNotEmpty || c.dagState.activeCount > 0 || (c.inspector?.todos.isNotEmpty ?? false);
+    final dotColor = c.blockedAgents.isNotEmpty ? p.yellow : (hasActivity ? p.green : null);
+    return Tooltip(
+      message: '우측 인스펙터 열기',
+      child: Material(
+        color: p.chrome,
+        child: InkWell(
+          key: const Key('pad-collapsed-inspector-rail'),
+          onTap: () => _openInspector(c.inspectorTab, true, isWideDesktop),
+          child: Container(
+            width: 34.0,
+            decoration: BoxDecoration(
+              border: Border(left: BorderSide(color: p.hairline)),
+            ),
+            padding: const EdgeInsets.symmetric(vertical: 12),
+            child: Column(
+              children: [
+                Icon(Icons.chevron_left_rounded, size: 15, color: p.dim),
+                const SizedBox(height: 10),
+                RotatedBox(
+                  quarterTurns: 1,
+                  child: Text(
+                    'INSPECT',
+                    style: TextStyle(
+                      color: p.dim,
+                      fontSize: 10,
+                      fontWeight: FontWeight.w600,
+                      letterSpacing: 1.4,
+                    ),
+                  ),
+                ),
+                if (dotColor != null) ...[
+                  const SizedBox(height: 10),
+                  Container(
+                    width: 6,
+                    height: 6,
+                    decoration: BoxDecoration(color: dotColor, shape: BoxShape.circle),
+                  ),
+                ],
+                const Spacer(),
+                Icon(Icons.view_sidebar_outlined, size: 16, color: p.dim),
+              ],
+            ),
+          ),
+        ),
       ),
     );
   }
@@ -563,7 +615,7 @@ class _HerdrHomeScreenState extends State<HerdrHomeScreen> with WidgetsBindingOb
                     ? LayoutBuilder(
                         builder: (context, constraints) {
                           final bodyWidth = constraints.maxWidth.isFinite ? constraints.maxWidth : vp.width;
-                          final rightInspectorWidth = showPadInspector ? (isWideDesktop ? 336.0 : 300.0) : 0.0;
+                          final rightInspectorWidth = showPadInspector ? (isWideDesktop ? 336.0 : 300.0) : 34.0;
                           return Stack(
                             children: [
                               Row(children: [
@@ -586,6 +638,11 @@ class _HerdrHomeScreenState extends State<HerdrHomeScreen> with WidgetsBindingOb
                                       width: rightInspectorWidth,
                                       child: RightInspectorDrawer(controller: c, isPermanent: true),
                                     ),
+                                  )
+                                else
+                                  ValueListenableBuilder<int>(
+                                    valueListenable: ch.inspector,
+                                    builder: (_, _, _) => _buildPadCollapsedInspectorRail(c, isWideDesktop),
                                   ),
                               ]),
                               if (_padSidebarOpen)

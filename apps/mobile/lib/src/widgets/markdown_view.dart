@@ -32,8 +32,9 @@ List<InlineSpan> _buildInlineSpans(
           text: tok.substring(1, tok.length - 1),
           style: base.copyWith(
             fontFamily: 'monospace',
-            color: p.purple,
-            backgroundColor: p.chrome.withValues(alpha: 0.7),
+            fontSize: (base.fontSize ?? 14) - 0.8,
+            color: p.fg,
+            backgroundColor: p.raised,
           ),
         ),
       );
@@ -66,6 +67,7 @@ List<InlineSpan> _buildInlineSpans(
       final idx = tok.indexOf('](');
       final label = idx > 1 ? tok.substring(1, idx) : tok;
       final url = idx > 1 ? tok.substring(idx + 2, tok.length - 1) : '';
+      final linkColor = p.isDark ? const Color(0xFF93C5FD) : const Color(0xFF2563EB);
       spans.add(
         WidgetSpan(
           alignment: PlaceholderAlignment.baseline,
@@ -82,9 +84,9 @@ List<InlineSpan> _buildInlineSpans(
             child: Text(
               label,
               style: base.copyWith(
-                color: p.accent,
+                color: linkColor,
                 decoration: TextDecoration.underline,
-                decorationColor: p.accent,
+                decorationColor: linkColor.withValues(alpha: 0.55),
               ),
             ),
           ),
@@ -506,7 +508,7 @@ class MarkdownBlockView extends StatelessWidget {
       margin: const EdgeInsets.symmetric(vertical: 4),
       padding: const EdgeInsets.only(left: 10, top: 4, bottom: 4),
       decoration: BoxDecoration(
-        border: Border(left: BorderSide(color: p.accent, width: 3)),
+        border: Border(left: BorderSide(color: p.dim.withValues(alpha: 0.65), width: 2.5)),
       ),
       child: Text.rich(
         TextSpan(
@@ -611,8 +613,8 @@ class MarkdownBlockView extends StatelessWidget {
                       child: Text(
                         '${item.ordinal ?? 1}.',
                         style: baseStyle.copyWith(
-                          color: p.accent,
-                          fontWeight: FontWeight.w700,
+                          color: p.dim,
+                          fontWeight: FontWeight.w600,
                         ),
                       ),
                     )
@@ -622,8 +624,8 @@ class MarkdownBlockView extends StatelessWidget {
                       child: Text(
                         item.indent == 0 ? '•' : (item.indent == 1 ? '◦' : '▪'),
                         style: baseStyle.copyWith(
-                          color: p.accent,
-                          fontWeight: FontWeight.w700,
+                          color: p.dim,
+                          fontWeight: FontWeight.w600,
                         ),
                       ),
                     ),
