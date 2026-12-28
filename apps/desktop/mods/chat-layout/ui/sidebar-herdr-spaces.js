@@ -94,6 +94,7 @@ export const renderHerdrSpacesSection = ({
     for (const sp of grp.spaces) {
       const isSelected = Boolean(!doriSelected && (
         (activeTarget?.spaceId && activeTarget.spaceId === sp.id)
+        || (sp.isUnassigned && activeTarget?.address && activeTarget.address === sp.unassignedAddress)
         || (activeTarget?.isRoom && String(activeTarget.address || '').startsWith(`room://${sp.id}`))
         || (!activeTarget && sp.active)
       ));

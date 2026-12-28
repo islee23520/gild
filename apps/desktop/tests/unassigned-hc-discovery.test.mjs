@@ -132,3 +132,47 @@ test('herdr-discovery27: surfaces unassigned local and remote HC sessions (shell
   });
   assert.deepEqual(afterClose.groups.find((g) => g.name === null).spaces.map((s) => s.unassignedAddress || s.id), ['sp-existing', 't75']);
 });
+
+test('herdr-discovery27 v0.1.49: recovers orphaned live children, ignores stale panes, and keeps host-alias live parents folded', () => {
+  const spaceList = [
+    { id: 'sp-live', name: 'live-proj', machine: null, active: true, tabs: [{ id: 'tb1', index: 1, active: true }] },
+  ];
+  const allPanes = [
+    { pane: 'p1', space: 'sp-live', tab: 'tb1', terminal: 't1', cwd: '/work/live-proj', program: { name: 'AGY', agent: true } },
+    // Stale pane pointing to a removed/non-existent space
+    { pane: 'p-stale', space: 'sp-removed', tab: 'tb-gone', terminal: 't-stale-term', cwd: '/work/stale' },
+  ];
+  const allAgents = [
+    { address: 't1', space: 'sp-live', space_name: 'live-proj', tab: 'tb1', pane: 'p1', status: 'working', program: { name: 'AGY', agent: true } },
+    { address: 'remote-a/t10', space: 'sp-live', space_name: 'live-proj', tab: 'tb1', pane: 'p1', status: 'done', program: { name: 'AGY', agent: true } },
+  ];
+  const liveTerminals = [
+    { address: 't1', state: 'live', parent: null, agent: 'antigravity', cwd: '/work/live-proj', labels: {} },
+    { address: 'remote-a/t10', state: 'live', parent: null, agent: 'antigravity', cwd: '/srv/proj', labels: {} },
+    // Orphaned child whose parent t-dead exited -> MUST surface as unassigned root
+    { address: 't-orphan', state: 'live', parent: 't-dead', name: 'orphan-worker', agent: 'codex', status: 'working', cwd: '/work/orphan', labels: {} },
+    // Live child referencing live remote parent via host alias (remote-a-alias/t10 -> remote-a/t10) -> MUST stay folded
+    { address: 'remote-b/t20', state: 'live', parent: 'remote-a-alias/t10', name: 'alias-child', agent: 'zsh', cwd: '/srv/build', labels: {} },
+    // Live terminal whose only pane entry is stale (sp-removed not in spaceList) -> MUST surface
+    { address: 't-stale-term', state: 'live', parent: null, name: 'recovered-from-stale', agent: 'claude', status: 'idle', cwd: '/work/stale', labels: {} },
+  ];
+
+  const spacesModel = buildHerdrSpacesModel({
+    machineList: [{ name: 'remote-a', layout: 'ready' }, { name: 'remote-b', layout: 'ready' }],
+    spaceList,
+    allPanes,
+    liveTerminals,
+    allAgents,
+    hiddenAddrs: new Set(),
+  });
+  const localIds = spacesModel.groups.find((g) => g.name === null)?.spaces.map((s) => s.unassignedAddress || s.id) || [];
+  assert.deepEqual(localIds, ['sp-live', 't-orphan', 't-stale-term']);
+  const remoteBIds = spacesModel.groups.find((g) => g.name === 'remote-b')?.spaces.map((s) => s.unassignedAddress || s.id) || [];
+  assert.deepEqual(remoteBIds, []);
+
+  // Clicking orphaned child resolves as unassigned root (not dead sub-agent) without adopting
+  const resolved = resolveActiveTarget(spaceList[0], [], allAgents, new Map(), 't-orphan', null, null, null, liveTerminals);
+  assert.equal(resolved?.address, 't-orphan');
+  assert.equal(resolved?.isUnassigned, true);
+  assert.equal(resolved?.paneId, null);
+});

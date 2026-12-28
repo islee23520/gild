@@ -169,7 +169,7 @@ export const buildHerdrSpacesModel = ({
   }
 
   totalSpaces += appendUnassignedSpaceRows({
-    liveTerminals, allPanes, allAgents, hiddenAddrs, archivedSet, query: q, ensureMachine,
+    liveTerminals, allPanes, allAgents, spaceList, machineList, hiddenAddrs, archivedSet, query: q, ensureMachine,
   });
 
   const groups = [...machineMap.values()]
@@ -216,7 +216,7 @@ export const buildHerdrAgentsModel = ({
     }
   }
 
-  const mergedAgents = mergeUnassignedAgents({ chatAgents, liveTerminals, paneMap, hiddenAddrs });
+  const mergedAgents = mergeUnassignedAgents({ chatAgents, liveTerminals, paneMap, machineList, hiddenAddrs });
 
   const { nestedAddrs, subsByParent } = buildAgentSubTrees({
     chatAgents: mergedAgents, liveTerminals, termByAddr, hiddenAddrs, parentIdx, resolveParentAddress,

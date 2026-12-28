@@ -185,7 +185,7 @@ export const groupSessionsByMachine = ({
     }
   }
 
-  appendUnassignedOrphanAgents({ liveTerminals, allPanes, allAgents, hiddenAddrs: hidden, coveredAddrs, ensureGroup });
+  appendUnassignedOrphanAgents({ liveTerminals, allPanes, allAgents, spaceList: spaces, machineList, hiddenAddrs: hidden, coveredAddrs, ensureGroup });
 
   return [...byId.values()].sort((a, b) => {
     if (a.name === null && b.name !== null) return -1;

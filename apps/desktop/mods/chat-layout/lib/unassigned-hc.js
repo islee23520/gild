@@ -1,3 +1,4 @@
+import { buildParentIndex, resolveParentAddress } from './dori-visibility.js';
 import { bareAddr, shortPath } from './format.js';
 import { normalizeMachine } from './launcher.js';
 
@@ -65,20 +66,36 @@ export const describeUnassignedTerminal = (tm) => {
   };
 };
 
+export const hasLiveParentTerminal = (tm, liveTerminals = [], parentIdx = null) => {
+  if (!tm?.parent) return false;
+  const idx = parentIdx || buildParentIndex((Array.isArray(liveTerminals) ? liveTerminals : []).filter((t) => t?.address && t.state === 'live'));
+  return Boolean(resolveParentAddress(tm.parent, tm.address, idx));
+};
+
 export const collectUnassignedHcTerminals = ({
   liveTerminals = [],
   allPanes = [],
   allAgents = [],
+  spaceList = null,
+  machineList = [],
   hiddenAddrs = new Set(),
 } = {}) => {
-  const paneTerms = new Set((allPanes || []).map((p) => p?.terminal).filter(Boolean));
-  const placedAgents = new Set((allAgents || []).filter((a) => a?.address && (a.pane || a.space)).map((a) => a.address));
+  const liveOnly = (Array.isArray(liveTerminals) ? liveTerminals : []).filter((t) => t?.address && t.state === 'live');
+  const parentIdx = buildParentIndex(liveOnly, machineList);
+  const validSpaces = Array.isArray(spaceList) ? new Set(spaceList.map((s) => s?.id).filter(Boolean)) : null;
+  const validPanes = (allPanes || []).filter((p) => p && (!validSpaces || !p.space || validSpaces.has(p.space)));
+  const paneTerms = new Set(validPanes.map((p) => p?.terminal).filter(Boolean));
+  const validPaneIds = new Set(validPanes.map((p) => p?.pane).filter(Boolean));
+  const placedAgents = new Set((allAgents || []).filter((a) => a?.address && (
+    (a.pane && (validSpaces ? validPaneIds.has(a.pane) : true))
+    || (a.space && (!validSpaces || validSpaces.has(a.space)))
+  )).map((a) => a.address));
   const seen = new Set();
   const out = [];
-  for (const tm of Array.isArray(liveTerminals) ? liveTerminals : []) {
+  for (const tm of liveOnly) {
     const addr = String(tm?.address || '').trim();
-    if (!addr || seen.has(addr) || tm.state !== 'live') continue;
-    if (tm.parent) continue;
+    if (!addr || seen.has(addr)) continue;
+    if (hasLiveParentTerminal(tm, liveOnly, parentIdx)) continue;
     if (paneTerms.has(addr) || placedAgents.has(addr)) continue;
     if (hiddenAddrs?.has?.(addr) || isInternalHiddenTerminal(tm)) continue;
     seen.add(addr);
@@ -100,12 +117,12 @@ export const collectUnassignedHcTerminals = ({
 };
 
 export const appendUnassignedSpaceRows = ({
-  liveTerminals = [], allPanes = [], allAgents = [], hiddenAddrs = new Set(),
+  liveTerminals = [], allPanes = [], allAgents = [], spaceList = null, machineList = [], hiddenAddrs = new Set(),
   archivedSet = new Set(), query = '', ensureMachine,
 }) => {
   const q = String(query || '').trim().toLowerCase();
   let added = 0;
-  for (const u of collectUnassignedHcTerminals({ liveTerminals, allPanes, allAgents, hiddenAddrs })) {
+  for (const u of collectUnassignedHcTerminals({ liveTerminals, allPanes, allAgents, spaceList, machineList, hiddenAddrs })) {
     if (archivedSet.has(u.archiveKey)) continue;
     const hay = `${u.name} ${u.address} ${u.cwd} ${u.terminal?.agent || ''} ${u.machine || 'local'}`.toLowerCase();
     if (q && !hay.includes(q)) continue;
@@ -121,16 +138,16 @@ export const appendUnassignedSpaceRows = ({
   return added;
 };
 
-export const mergeUnassignedAgents = ({ chatAgents = [], liveTerminals = [], paneMap = new Map(), hiddenAddrs = new Set() }) => {
+export const mergeUnassignedAgents = ({ chatAgents = [], liveTerminals = [], paneMap = new Map(), spaceList = null, machineList = [], hiddenAddrs = new Set() }) => {
   const listed = new Set(chatAgents.map((a) => a?.address).filter(Boolean));
-  const extra = collectUnassignedHcTerminals({ liveTerminals, allPanes: [...paneMap.values()], allAgents: chatAgents, hiddenAddrs })
+  const extra = collectUnassignedHcTerminals({ liveTerminals, allPanes: [...paneMap.values()], allAgents: chatAgents, spaceList, machineList, hiddenAddrs })
     .filter((u) => u.isAgent && !listed.has(u.address))
     .map((u) => ({ ...u.info, space: `hc:${u.address}`, space_name: u.name, pane: null, pinned: false }));
   return extra.length ? [...chatAgents, ...extra] : chatAgents;
 };
 
-export const appendUnassignedOrphanAgents = ({ liveTerminals = [], allPanes = [], allAgents = [], hiddenAddrs = new Set(), coveredAddrs = new Set(), ensureGroup }) => {
-  for (const u of collectUnassignedHcTerminals({ liveTerminals, allPanes, allAgents, hiddenAddrs })) {
+export const appendUnassignedOrphanAgents = ({ liveTerminals = [], allPanes = [], allAgents = [], spaceList = null, machineList = [], hiddenAddrs = new Set(), coveredAddrs = new Set(), ensureGroup }) => {
+  for (const u of collectUnassignedHcTerminals({ liveTerminals, allPanes, allAgents, spaceList, machineList, hiddenAddrs })) {
     if (!u.isAgent || coveredAddrs.has(u.address)) continue;
     coveredAddrs.add(u.address);
     const mg = ensureGroup(u.machine);

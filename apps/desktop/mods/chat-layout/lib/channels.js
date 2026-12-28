@@ -1,5 +1,5 @@
 import { shortPath } from './format.js';
-import { describeUnassignedTerminal } from './unassigned-hc.js';
+import { describeUnassignedTerminal, hasLiveParentTerminal } from './unassigned-hc.js';
 
 export const TARGET_KEY = 'chat-layout.target';
 export const TARGET_SET_AT_KEY = 'chat-layout.target-set-at';
@@ -263,7 +263,7 @@ export const resolveActiveTarget = (channel, allItems, allAgents, paneMap, saved
       const base = describeAgent(matchedAgent, paneMap || new Map()), cwd = liveTm?.foreground?.cwd || base.cwd || liveTm?.cwd || null;
       return { ...base, paneId: paneMap?.has(matchedAgent.pane) ? base.paneId : null, cwd, folder: shortPath(cwd) || base.folder, fgPid: liveTm?.foreground?.pid || null, fgArgv: Array.isArray(liveTm?.foreground?.argv) ? liveTm.foreground.argv : (Array.isArray(liveTm?.argv) ? liveTm.argv : null), createdMs: liveTm?.created_ms || null, tmAgent: liveTm?.agent || null, tmTemplate: liveTm?.template || null };
     }
-    if (liveTm) return liveTm.parent ? describeSubTerminal(liveTm, null) : describeUnassignedTerminal(liveTm);
+    if (liveTm) return hasLiveParentTerminal(liveTm, liveTerminals) ? describeSubTerminal(liveTm, null) : describeUnassignedTerminal(liveTm);
   }
   return resolveTargetItem(channel, allItems, savedAddr, focusedTerm, opts);
 };
