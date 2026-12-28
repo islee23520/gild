@@ -81,7 +81,7 @@ const START_REC_PY = [
 ].join('\n');
 
 const STOP_STT_PY = [
-  'import json,os,signal,subprocess,sys,time,urllib.request',
+  'import json,os,shlex,signal,subprocess,sys,time,urllib.request',
   'stt,wav,pidf,lang,custom,api_url,model=sys.argv[1:8]',
   'if os.path.isfile(pidf):',
   ' try: os.kill(int(open(pidf).read().strip()),signal.SIGTERM)',
@@ -96,8 +96,10 @@ const STOP_STT_PY = [
   'out=""',
   'try:',
   ' if stt=="custom" and custom:',
-  '  r=subprocess.run(custom.replace("{file}",wav),shell=True,capture_output=True,text=True,timeout=60)',
-  '  out=(r.stdout or "").strip()',
+  '  argv=[tok.replace("{file}",wav) for tok in shlex.split(custom)]',
+  '  if argv:',
+  '   r=subprocess.run(argv,shell=False,capture_output=True,text=True,timeout=60)',
+  '   out=(r.stdout or "").strip()',
   ' elif stt in ("whisper","mlx_whisper"):',
   '  cmd=[stt,wav,"--output_format","txt","--output_dir",os.path.dirname(wav)]',
   '  if lang: cmd+=["--language",lang]',

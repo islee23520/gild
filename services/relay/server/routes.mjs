@@ -1,5 +1,6 @@
 import fs from 'node:fs/promises';
 import path from 'node:path';
+import { handleAgentSummon, handleAgentSummonPoll } from './agent-summon.mjs';
 import { handleArtifactReview, handleDoriSummon, handleSessionClose, handleSessionPin, handleSidebarArchive } from './artifact-review.mjs';
 import { buildCorsHeaders, extractBearer, handleAuthAndSetupRoutes, readBodyJson, sendJson, sendJsonWithEtag } from './auth-routes.mjs';
 import { createDeviceControlHub } from './device-control.mjs';
@@ -92,7 +93,9 @@ export const createRouter = ({ bridge, dataDir, authToken = '', githubAuth = nul
     if (isTicketPath(url.pathname)) {
       const qTkt = url.searchParams.get('ticket') || '';
       const cMatch = url.pathname.startsWith('/api/html-asset/') ? /(?:^|;\s*)gild_asset_tkt=([^;]+)/.exec(String(req.headers.cookie || '')) : null;
-      const tUser = tickets.verify(qTkt || (cMatch ? decodeURIComponent(cMatch[1]) : ''));
+      let cTkt = '';
+      if (cMatch) { try { cTkt = decodeURIComponent(cMatch[1]); } catch { cTkt = ''; } }
+      const tUser = tickets.verify(qTkt || cTkt);
       if (tUser) return tUser;
     }
     const tok = extractBearer(req, url, { allowQueryToken: isTicketPath(url.pathname) && process.env.HERDR_ALLOW_QUERY_TOKEN === '1', allowCookie: true });
@@ -350,6 +353,8 @@ export const createRouter = ({ bridge, dataDir, authToken = '', githubAuth = nul
       if (p === '/api/sidebar/archive' && req.method === 'POST') { const r = await handleSidebarArchive({ body: await readBodyJson(req), bridge, loadPrefs, savePrefs }); return sendJson(res, r.status, r.payload); }
       if (p === '/api/session/pin' && req.method === 'POST') { const r = await handleSessionPin({ body: await readBodyJson(req), bridge, loadPrefs, savePrefs }); return sendJson(res, r.status, r.payload); }
       if (p === '/api/dori/summon' && req.method === 'POST') { const r = await handleDoriSummon({ body: await readBodyJson(req), bridge }); return sendJson(res, r.status, r.payload); }
+      if (p === '/api/agent/summon' && req.method === 'POST') { const r = await handleAgentSummon({ body: await readBodyJson(req), bridge }); return sendJson(res, r.status, r.payload); }
+      if (p === '/api/agent/summon/poll' && req.method === 'GET') { const r = await handleAgentSummonPoll({ url, bridge }); return sendJson(res, r.status, r.payload); }
       if (p === '/api/session/close' && req.method === 'POST') { const r = await handleSessionClose({ body: await readBodyJson(req), bridge }); return sendJson(res, r.status, r.payload); }
 
       if (p === '/api/machines/status' && req.method === 'GET') {

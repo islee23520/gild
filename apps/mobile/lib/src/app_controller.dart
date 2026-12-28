@@ -5,6 +5,7 @@ import 'dart:math';
 import 'dart:typed_data';
 import 'package:flutter/material.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import 'agent_summon.dart';
 import 'api_client.dart';
 import 'gateway_rpc.dart';
 import 'github_auth_client.dart';
@@ -198,6 +199,7 @@ class HerdrAppController extends ChangeNotifier {
   final Map<String, String> _drafts = {};
   final Map<String, QuotedReply> _quotes = {};
   int _quoteFocusSeq = 0;
+  int _composerFocusSeq = 0;
   final Map<String, List<OptimisticTurnEntry>> _pendingSent = {};
   final Map<String, _CachedFeedSnapshot> _feedCache = {};
   List<String> renderedSessionOrder = const [];
@@ -319,6 +321,13 @@ class HerdrAppController extends ChangeNotifier {
   String get currentDraft => _drafts[activeAddress ?? ''] ?? '';
   QuotedReply? get currentQuote => _quotes[activeAddress ?? ''];
   int get quoteFocusSeq => _quoteFocusSeq;
+  int get composerFocusSeq => _composerFocusSeq;
+
+  void requestComposerFocus() {
+    _composerFocusSeq += 1;
+    channels.bump(channels.composer);
+    _emit();
+  }
 
   ChatViewMode get activeViewMode {
     final s = activeSession;
@@ -1213,6 +1222,221 @@ class HerdrAppController extends ChangeNotifier {
     _persistGonowAttributions().ignore();
     channels.onChat();
     _emit();
+  }
+
+  /// Summons another live coding agent (across workspaces or machines) via `#target`
+  /// or `@target`, dispatches the request through `/api/agent/summon`, and polls
+  /// `/api/agent/summon/poll` until the target replies inline in the active chat.
+  Future<bool> summonAgentInSession(String sessionAddr, CrossAgentSummonMatch match) async {
+    final cleanPrompt = match.prompt.trim();
+    if (sessionAddr.isEmpty || cleanPrompt.isEmpty || sending) return false;
+    final sess = activeSession;
+    final invId = 'xs_${DateTime.now().millisecondsSinceEpoch}_${Random().nextInt(99999)}';
+    final nowIso = DateTime.now().toIso8601String();
+    final prev = _attributionsByAddr[sessionAddr] ?? const <GonowAttributionRecord>[];
+    final callRec = GonowAttributionRecord(
+      id: '$invId:user-call',
+      invocationId: invId,
+      sessionAddress: sessionAddr,
+      kind: 'user-call',
+      senderId: 'owner',
+      recipientId: match.targetAddress,
+      senderLabel: 'You',
+      recipientLabel: match.targetLabel,
+      replyToId: invId,
+      promptPreview: cleanPrompt,
+      text: '${match.sigil}${match.rawTag} $cleanPrompt',
+      at: nowIso,
+      seq: prev.length + 1,
+    );
+    _attributionsByAddr[sessionAddr] = reconcileMobileAttributions(
+      sessionAddress: sessionAddr,
+      existing: prev,
+      incomingRaw: [callRec.toJson()],
+    );
+    _persistGonowAttributions().ignore();
+    sending = true;
+    channels.onChat();
+    channels.bump(channels.composer);
+    _emit();
+
+    final recentContext = turns.reversed.take(4).toList().reversed
+        .map((t) => '${t.role == 'user' ? 'User' : 'Agent'}: ${t.text.trim().replaceAll('\n', ' ')}')
+        .where((s) => s.length > 8)
+        .map((s) => s.length > 160 ? '${s.substring(0, 160)}…' : s)
+        .join(' | ');
+
+    if (demoMode) {
+      final repRec = GonowAttributionRecord(
+        id: '$invId:gonow-reply:${match.targetAddress}',
+        invocationId: invId,
+        sessionAddress: sessionAddr,
+        kind: 'gonow-reply',
+        senderId: match.targetAddress,
+        recipientId: 'owner',
+        senderLabel: match.targetLabel,
+        recipientLabel: 'You',
+        replyToId: invId,
+        promptPreview: cleanPrompt,
+        text: '${match.targetLabel} 응답(데모): "$cleanPrompt" 확인했습니다.',
+        at: DateTime.now().toIso8601String(),
+        seq: prev.length + 2,
+      );
+      _attributionsByAddr[sessionAddr] = reconcileMobileAttributions(
+        sessionAddress: sessionAddr,
+        existing: _attributionsByAddr[sessionAddr] ?? const [],
+        incomingRaw: [repRec.toJson()],
+      );
+      await _persistGonowAttributions();
+      sending = false;
+      channels.onChat();
+      channels.bump(channels.composer);
+      _emit();
+      return true;
+    }
+
+    try {
+      final res = await _transport.postJson(activeProfile, '/api/agent/summon', {
+        'invocationId': invId,
+        'fromAddress': sessionAddr,
+        'fromWorkspace': sess?.workspace ?? '',
+        'targetAddress': match.targetAddress,
+        'targetWorkspace': match.targetWorkspace,
+        'prompt': cleanPrompt,
+        'contextSummary': recentContext,
+      });
+      final targetAddr = '${res['targetAddress'] ?? match.targetAddress}'.trim();
+      final targetLabel = '${res['targetLabel'] ?? match.targetLabel}'.trim();
+      final baseCount = res['baselineTurnCount'] is num ? (res['baselineTurnCount'] as num).toInt() : 0;
+      final baseText = '${res['baselineLastText'] ?? ''}'.trim();
+      final pendingRec = GonowAttributionRecord(
+        id: '$invId:gonow-reply:pending',
+        invocationId: invId,
+        sessionAddress: sessionAddr,
+        kind: 'gonow-reply',
+        senderId: targetAddr,
+        recipientId: 'owner',
+        senderLabel: targetLabel,
+        recipientLabel: 'You',
+        replyToId: invId,
+        promptPreview: cleanPrompt,
+        text: '$targetLabel에 요청을 전달했습니다. 응답을 기다리는 중…',
+        at: DateTime.now().toIso8601String(),
+        seq: prev.length + 2,
+        provisional: true,
+      );
+      _attributionsByAddr[sessionAddr] = reconcileMobileAttributions(
+        sessionAddress: sessionAddr,
+        existing: _attributionsByAddr[sessionAddr] ?? const [],
+        incomingRaw: [pendingRec.toJson()],
+      );
+      await _persistGonowAttributions();
+      sending = false;
+      channels.onChat();
+      channels.bump(channels.composer);
+      _emit();
+      _pollCrossAgentReply(
+        sessionAddr: sessionAddr,
+        invId: invId,
+        targetAddr: targetAddr,
+        targetLabel: targetLabel,
+        cleanPrompt: cleanPrompt,
+        baseCount: baseCount,
+        baseText: baseText,
+        seq: prev.length + 2,
+      ).ignore();
+      return true;
+    } catch (e) {
+      final errRec = GonowAttributionRecord(
+        id: '$invId:gonow-reply:err',
+        invocationId: invId,
+        sessionAddress: sessionAddr,
+        kind: 'gonow-reply',
+        senderId: match.targetAddress,
+        recipientId: 'owner',
+        senderLabel: match.targetLabel,
+        recipientLabel: 'You',
+        replyToId: invId,
+        promptPreview: cleanPrompt,
+        text: '호출 전달 실패: $e',
+        at: DateTime.now().toIso8601String(),
+        seq: prev.length + 2,
+      );
+      _attributionsByAddr[sessionAddr] = reconcileMobileAttributions(
+        sessionAddress: sessionAddr,
+        existing: _attributionsByAddr[sessionAddr] ?? const [],
+        incomingRaw: [errRec.toJson()],
+      );
+      await _persistGonowAttributions();
+      sending = false;
+      channels.onChat();
+      channels.bump(channels.composer);
+      _emit();
+      return false;
+    }
+  }
+
+  Future<void> _pollCrossAgentReply({
+    required String sessionAddr,
+    required String invId,
+    required String targetAddr,
+    required String targetLabel,
+    required String cleanPrompt,
+    required int baseCount,
+    required String baseText,
+    required int seq,
+  }) async {
+    String lastCand = '';
+    int stable = 0;
+    for (var tick = 0; tick < 40; tick++) {
+      await Future<void>.delayed(const Duration(milliseconds: 2500));
+      if (_disposed) return;
+      try {
+        final qs = Uri(queryParameters: {
+          'address': targetAddr,
+          'baselineTurnCount': '$baseCount',
+          if (baseText.isNotEmpty) 'baselineLastText': baseText,
+        }).query;
+        final res = await _transport.getJson(activeProfile, '/api/agent/summon/poll?$qs');
+        final reply = sanitizePublicAttributionText('${res['reply'] ?? ''}');
+        final ready = res['ready'] == true;
+        if (reply.isNotEmpty) {
+          if (reply == lastCand) {
+            stable += 1;
+          } else {
+            lastCand = reply;
+            stable = 0;
+          }
+          if (ready || stable >= 2) {
+            final finalRec = GonowAttributionRecord(
+              id: '$invId:gonow-reply:$targetAddr',
+              invocationId: invId,
+              sessionAddress: sessionAddr,
+              kind: 'gonow-reply',
+              senderId: targetAddr,
+              recipientId: 'owner',
+              senderLabel: targetLabel,
+              recipientLabel: 'You',
+              replyToId: invId,
+              promptPreview: cleanPrompt,
+              text: reply,
+              at: DateTime.now().toIso8601String(),
+              seq: seq,
+              provisional: false,
+            );
+            _attributionsByAddr[sessionAddr] = reconcileMobileAttributions(
+              sessionAddress: sessionAddr,
+              existing: _attributionsByAddr[sessionAddr] ?? const [],
+              incomingRaw: [finalRec.toJson()],
+            );
+            await _persistGonowAttributions();
+            channels.onChat();
+            _emit();
+            return;
+          }
+        }
+      } catch (_) {}
+    }
   }
 
   /// Summons Direct Bot inline into ANY active coding agent session with ID-based

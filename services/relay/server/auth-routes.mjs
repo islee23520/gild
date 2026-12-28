@@ -73,6 +73,10 @@ export const readBodyJson = async (req, limit = 16 * 1024 * 1024) => {
 
 export const SESSION_COOKIE = 'gild_session';
 
+const safeDecode = (s) => {
+  try { return decodeURIComponent(s); } catch { return ''; }
+};
+
 export const parseCookies = (cookieHeader = '') => {
   const out = {};
   for (const part of String(cookieHeader || '').split(';')) {
@@ -80,7 +84,7 @@ export const parseCookies = (cookieHeader = '') => {
     if (idx <= 0) continue;
     const k = part.slice(0, idx).trim();
     const v = part.slice(idx + 1).trim();
-    if (k) out[k] = decodeURIComponent(v);
+    if (k) out[k] = safeDecode(v);
   }
   return out;
 };

@@ -216,7 +216,8 @@ export const buildHerdrAgentsModel = ({
     }
   }
 
-  const mergedAgents = mergeUnassignedAgents({ chatAgents, liveTerminals, paneMap, machineList, hiddenAddrs });
+  const realChatAgents = (Array.isArray(chatAgents) ? chatAgents : []).filter((a) => isRealAgent(a));
+  const mergedAgents = mergeUnassignedAgents({ chatAgents: realChatAgents, liveTerminals, paneMap, machineList, hiddenAddrs });
 
   const { nestedAddrs, subsByParent } = buildAgentSubTrees({
     chatAgents: mergedAgents, liveTerminals, termByAddr, hiddenAddrs, parentIdx, resolveParentAddress,

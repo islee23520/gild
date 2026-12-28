@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import '../app_controller.dart';
+import '../models.dart';
 import '../theme.dart';
 
 class NeedsAnswerCard extends StatefulWidget {
@@ -14,6 +15,10 @@ class NeedsAnswerCard extends StatefulWidget {
 class _NeedsAnswerCardState extends State<NeedsAnswerCard> {
   final TextEditingController _writeIn = TextEditingController();
   bool _showWriteIn = false;
+  bool _submitting = false;
+  String _promptSig = '';
+  int _step = 0;
+  final Map<int, List<int>> _selections = <int, List<int>>{};
 
   @override
   void dispose() {
@@ -21,11 +26,113 @@ class _NeedsAnswerCardState extends State<NeedsAnswerCard> {
     super.dispose();
   }
 
+  String _signatureOf(PendingPrompt prompt) {
+    final qs = _questionsOf(prompt);
+    return '${prompt.kind}|${prompt.title}|${qs.map((q) => '${q.question}:${q.options.map((o) => o.label).join('~')}').join('||')}';
+  }
+
+  List<PendingQuestion> _questionsOf(PendingPrompt prompt) {
+    if (prompt.questions.isNotEmpty) return prompt.questions;
+    if (prompt.options.isNotEmpty) {
+      return [PendingQuestion(question: prompt.title, options: prompt.options, multi: prompt.multi)];
+    }
+    return const [];
+  }
+
+  void _syncPromptState(PendingPrompt prompt) {
+    final sig = _signatureOf(prompt);
+    if (sig != _promptSig) {
+      _promptSig = sig;
+      _step = 0;
+      _selections.clear();
+      _showWriteIn = false;
+      _submitting = false;
+    }
+  }
+
+  Future<void> _submitAllQuestions(List<PendingQuestion> questions) async {
+    if (_submitting || questions.isEmpty) return;
+    setState(() => _submitting = true);
+    try {
+      for (var qi = 0; qi < questions.length; qi++) {
+        final q = questions[qi];
+        final picked = _selections[qi] ?? const <int>[];
+        if (picked.isEmpty) continue;
+        if (q.multi) {
+          for (final idx in picked) {
+            await widget.controller.sendKeys([idx.toString()]);
+            await Future<void>.delayed(const Duration(milliseconds: 140));
+          }
+          await widget.controller.sendKeys(const ['enter']);
+        } else {
+          final opt = q.options.where((o) => o.index == picked.first).firstOrNull;
+          final keys = (opt != null && opt.keys.isNotEmpty) ? opt.keys : [picked.first.toString(), 'enter'];
+          await widget.controller.sendKeys(keys);
+        }
+        if (qi + 1 < questions.length) {
+          await Future<void>.delayed(const Duration(milliseconds: 280));
+        }
+      }
+      if (questions.length > 1) {
+        await Future<void>.delayed(const Duration(milliseconds: 300));
+        await widget.controller.sendKeys(const ['enter']);
+      }
+    } finally {
+      if (mounted) setState(() => _submitting = false);
+    }
+  }
+
+  void _onTapOption(List<PendingQuestion> questions, int qIdx, PromptOption opt) {
+    if (_submitting) return;
+    HapticFeedback.lightImpact();
+    final q = questions[qIdx];
+    final isMultiQuestion = questions.length > 1;
+    if (!isMultiQuestion && !q.multi) {
+      if (opt.keys.isNotEmpty) {
+        widget.controller.sendKeys(opt.keys);
+      } else {
+        widget.controller.sendMessage('${opt.index}');
+      }
+      return;
+    }
+    setState(() {
+      final cur = List<int>.from(_selections[qIdx] ?? const <int>[]);
+      if (q.multi) {
+        if (cur.contains(opt.index)) {
+          cur.remove(opt.index);
+        } else {
+          cur.add(opt.index);
+          cur.sort();
+        }
+        _selections[qIdx] = cur;
+      } else {
+        _selections[qIdx] = [opt.index];
+        if (qIdx + 1 < questions.length) {
+          _step = qIdx + 1;
+        }
+      }
+    });
+  }
+
   @override
   Widget build(BuildContext context) {
     final prompt = widget.controller.pendingPrompt;
     if (prompt == null) return const SizedBox.shrink();
+    _syncPromptState(prompt);
     final p = HerdrPalette.of(context);
+    final questions = _questionsOf(prompt);
+    final hasQuestions = questions.isNotEmpty;
+    final clampedStep = hasQuestions ? _step.clamp(0, questions.length - 1) : 0;
+    final curQ = hasQuestions ? questions[clampedStep] : null;
+    final curOptions = curQ?.options ?? prompt.options;
+    final isMultiQuestion = questions.length > 1;
+    final isMultiSelect = curQ?.multi ?? prompt.multi;
+    final curSelected = _selections[clampedStep] ?? const <int>[];
+    final answeredCount = [
+      for (var i = 0; i < questions.length; i++)
+        if ((_selections[i] ?? const <int>[]).isNotEmpty) i,
+    ].length;
+    final allAnswered = questions.isNotEmpty && answeredCount == questions.length;
 
     final primaryStyle = FilledButton.styleFrom(
       backgroundColor: p.monoPrimaryBg,
@@ -80,9 +187,24 @@ class _NeedsAnswerCardState extends State<NeedsAnswerCard> {
                           child: Container(width: 6, height: 6, decoration: BoxDecoration(color: p.yellow, shape: BoxShape.circle)),
                         ),
                         const SizedBox(width: 7),
+                        if (isMultiQuestion) ...[
+                          Container(
+                            key: const Key('answer-question-step-badge'),
+                            margin: const EdgeInsets.only(top: 1, right: 6),
+                            padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                            decoration: BoxDecoration(
+                              color: p.accent.withValues(alpha: 0.16),
+                              borderRadius: BorderRadius.circular(5),
+                            ),
+                            child: Text(
+                              'Q ${clampedStep + 1}/${questions.length}',
+                              style: TextStyle(color: p.accent, fontSize: 10.5, fontWeight: FontWeight.w700),
+                            ),
+                          ),
+                        ],
                         Expanded(
                           child: Text(
-                            prompt.title,
+                            curQ?.question ?? prompt.title,
                             softWrap: true,
                             style: TextStyle(color: p.fg, fontSize: 13, fontWeight: FontWeight.w600, height: 1.4),
                           ),
@@ -98,7 +220,44 @@ class _NeedsAnswerCardState extends State<NeedsAnswerCard> {
                         ),
                       ],
                     ),
-                    if (prompt.options.isNotEmpty) ...[
+                    if (isMultiQuestion) ...[
+                      const SizedBox(height: 6),
+                      Wrap(
+                        spacing: 6,
+                        runSpacing: 4,
+                        children: [
+                          for (var qi = 0; qi < questions.length; qi++)
+                            InkWell(
+                              key: Key('answer-q-tab-$qi'),
+                              borderRadius: BorderRadius.circular(6),
+                              onTap: () => setState(() => _step = qi),
+                              child: Container(
+                                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                                decoration: BoxDecoration(
+                                  color: qi == clampedStep
+                                      ? p.accent.withValues(alpha: 0.18)
+                                      : ((_selections[qi] ?? const <int>[]).isNotEmpty
+                                          ? p.green.withValues(alpha: 0.14)
+                                          : p.secondaryBtn),
+                                  borderRadius: BorderRadius.circular(6),
+                                  border: Border.all(
+                                    color: qi == clampedStep ? p.accent : p.hairline,
+                                  ),
+                                ),
+                                child: Text(
+                                  '${qi + 1}${(_selections[qi] ?? const <int>[]).isNotEmpty ? ' ✓' : ''}',
+                                  style: TextStyle(
+                                    color: qi == clampedStep ? p.accent : p.fg,
+                                    fontSize: 11,
+                                    fontWeight: FontWeight.w600,
+                                  ),
+                                ),
+                              ),
+                            ),
+                        ],
+                      ),
+                    ],
+                    if (curOptions.isNotEmpty) ...[
                       const SizedBox(height: 8),
                       ConstrainedBox(
                         constraints: const BoxConstraints(maxHeight: 280),
@@ -106,23 +265,18 @@ class _NeedsAnswerCardState extends State<NeedsAnswerCard> {
                           child: Column(
                             crossAxisAlignment: CrossAxisAlignment.stretch,
                             children: [
-                              for (var i = 0; i < prompt.options.length; i++) ...[
+                              for (var i = 0; i < curOptions.length; i++) ...[
                                 if (i > 0) const SizedBox(height: 6),
                                 Builder(
                                   builder: (_) {
-                                    final opt = prompt.options[i];
-                                    final isPrimary = opt.recommended || (!prompt.options.any((o) => o.recommended) && i == 0);
+                                    final opt = curOptions[i];
+                                    final isPicked = curSelected.contains(opt.index);
+                                    final isPrimary = isPicked ||
+                                        (!isMultiQuestion && !isMultiSelect && (opt.recommended || (!curOptions.any((o) => o.recommended) && i == 0)));
                                     return InkWell(
                                       key: Key('answer-option-${opt.index}'),
                                       borderRadius: BorderRadius.circular(8),
-                                      onTap: () {
-                                        HapticFeedback.lightImpact();
-                                        if (opt.keys.isNotEmpty) {
-                                          widget.controller.sendKeys(opt.keys);
-                                        } else {
-                                          widget.controller.sendMessage('${opt.index}');
-                                        }
-                                      },
+                                      onTap: () => _onTapOption(questions, clampedStep, opt),
                                       child: Container(
                                         width: double.infinity,
                                         padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 9),
@@ -135,7 +289,7 @@ class _NeedsAnswerCardState extends State<NeedsAnswerCard> {
                                           crossAxisAlignment: CrossAxisAlignment.start,
                                           children: [
                                             Text(
-                                              '${opt.index}.',
+                                              isMultiSelect ? (isPicked ? '☑' : '☐') : '${opt.index}.',
                                               style: TextStyle(
                                                 color: isPrimary ? p.monoPrimaryFg : p.muted,
                                                 fontSize: 12.5,
@@ -181,18 +335,32 @@ class _NeedsAnswerCardState extends State<NeedsAnswerCard> {
                                   },
                                 ),
                               ],
-                              const SizedBox(height: 4),
-                              Align(
-                                alignment: Alignment.centerLeft,
-                                child: TextButton(
-                                  style: TextButton.styleFrom(
-                                    foregroundColor: p.dim,
-                                    padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
-                                    minimumSize: const Size(0, 30),
+                              const SizedBox(height: 6),
+                              Row(
+                                children: [
+                                  TextButton(
+                                    style: TextButton.styleFrom(
+                                      foregroundColor: p.dim,
+                                      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+                                      minimumSize: const Size(0, 30),
+                                    ),
+                                    onPressed: () => setState(() => _showWriteIn = !_showWriteIn),
+                                    child: const Text('직접 입력', style: TextStyle(fontSize: 12, fontWeight: FontWeight.w500)),
                                   ),
-                                  onPressed: () => setState(() => _showWriteIn = !_showWriteIn),
-                                  child: const Text('직접 입력', style: TextStyle(fontSize: 12, fontWeight: FontWeight.w500)),
-                                ),
+                                  const Spacer(),
+                                  if (isMultiQuestion || isMultiSelect)
+                                    FilledButton(
+                                      key: const Key('answer-submit-all-btn'),
+                                      style: primaryStyle,
+                                      onPressed: (_submitting || !allAnswered) ? null : () => _submitAllQuestions(questions),
+                                      child: Text(
+                                        _submitting
+                                            ? '제출 중…'
+                                            : (isMultiQuestion ? '답변 제출 ($answeredCount/${questions.length})' : '선택 제출'),
+                                        style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w700),
+                                      ),
+                                    ),
+                                ],
                               ),
                             ],
                           ),

@@ -23,7 +23,7 @@ export const renderFileMentionMenu = (ctx) => {
   return v_flex().id('file-mention-menu').mx(18).mb(4).p(4).rounded(8)
     .bg(t.popover).border(1).border_color(t.border).shadow_md()
     .child(h_flex().px(8).pt(2).pb(5).mb(2).gap(6).items_center().border_b(1).border_color(alpha(t.border, 0.5))
-      .child(div().text_size(11).font_semibold().text_color(t.accent).child('@ 파일 참조'))
+      .child(div().text_size(11).font_semibold().text_color(t.accent).child('@ 에이전트 호출 · 파일 참조'))
       .child(badge(String(n), t, true))
       .child(div().flex_1())
       .child(div().text_size(10).text_color(t.dim).child('↑↓ · Tab/Enter · Esc'))
@@ -54,6 +54,18 @@ export const renderFileMentionMenu = (ctx) => {
             .child(div().flex_shrink(0).text_size(11.5).font_semibold().text_color(sem.done).child(`@${fp.handle}`))
             .child(badge('Direct 합류', t, true))
             .child(div().flex_1().min_w(0).truncate().text_size(10).text_color(t.muted).child(`이 세션에 ${fp.label} 불러오기`));
+        }
+        if (fp && typeof fp === 'object' && fp.kind === 'agent-summon') {
+          return h_flex().id(`file-row-${idx}`).h(30).px(8).gap(6).items_center().rounded(6).cursor_pointer()
+            .bg(on ? t.selected : alpha(t.accent, 0.07))
+            .border(1).border_color(on ? t.accent : alpha(t.accent, 0.25))
+            .hover((st) => st.bg(on ? t.selected : t.hover))
+            .on_click((_e, cx) => { cx.stop_propagation(); insertFileMention(view, fileDet, fp, cx); })
+            .child(uiIcon('bot', 13, t.accent))
+            .child(div().flex_shrink(0).text_size(11.5).font_semibold().text_color(t.accent).child(`@${fp.handle}`))
+            .child(badge(`#${fp.label}`, t, false))
+            .when(Boolean(fp.machine), (el) => el.child(badge(fp.machine, t, false)))
+            .child(div().flex_1().min_w(0).truncate().text_size(10).text_color(t.muted).child('다른 에이전트 불러와 요청·응답 받기'));
         }
         const { dir, base } = splitDirBase(fp);
         return h_flex().id(`file-row-${idx}`).h(28).px(8).gap(6).items_center().rounded(6).cursor_pointer()

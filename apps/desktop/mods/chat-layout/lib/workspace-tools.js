@@ -1,0 +1,180 @@
+import { isRealAgent } from './channels.js';
+import { bareAddr, shortPath, stripAnsi } from './format.js';
+import { normalizeMachine } from './launcher.js';
+import { isInternalHiddenTerminal, isUnassignedAgentTerminal } from './unassigned-hc.js';
+
+export const TOOL_TARGET_KEY = 'chat-layout:tool-target';
+
+export const TOOL_QUICK_KEYS = [
+  ['↑', ['up']],
+  ['↓', ['down']],
+  ['←', ['left']],
+  ['→', ['right']],
+  ['Enter', ['enter']],
+  ['Space', ['space']],
+  ['Esc', ['esc']],
+  ['q', ['q']],
+  ['Ctrl+C', ['ctrl+c']],
+];
+
+const cleanWsName = (raw) => String(raw || '').trim().replace(/^#+\s*/, '');
+
+const workspaceFromWhereOrCwd = (tm, spaceName = '') => {
+  const sp = cleanWsName(spaceName);
+  if (sp) return sp;
+  const where = String(tm?.where || '').trim();
+  if (where) {
+    const idx = where.indexOf(' / ');
+    const head = cleanWsName(idx >= 0 ? where.slice(0, idx) : where);
+    if (head) return head;
+  }
+  const cwd = String(tm?.foreground?.cwd || tm?.cwd || '').trim().replace(/[\\/]+$/, '');
+  if (!cwd) return '';
+  const base = cwd.split(/[\\/]/).pop() || '';
+  return cleanWsName(base);
+};
+
+const resolveToolProgramName = (pane, tm) => {
+  const fgName = String(tm?.foreground?.name || '').trim();
+  const progName = String(pane?.program?.name || tm?.program?.name || '').trim();
+  const rawName = String(pane?.name || tm?.name || '').trim();
+  const agent = String(tm?.agent || '').trim();
+  return fgName || progName || rawName || agent || 'terminal';
+};
+
+export const collectWorkspaceToolTerminals = ({
+  spaceList = [],
+  allPanes = [],
+  allAgents = [],
+  liveTerminals = [],
+  hiddenAddrs = new Set(),
+  activeSpaceId = '',
+} = {}) => {
+  const liveOnly = (Array.isArray(liveTerminals) ? liveTerminals : []).filter((t) => t?.address && (!t.state || t.state === 'live'));
+  const termByAddr = new Map(liveOnly.map((t) => [t.address, t]));
+  const spaceById = new Map((Array.isArray(spaceList) ? spaceList : []).filter((s) => s?.id).map((s) => [s.id, s]));
+  const realAgentAddrs = new Set(
+    (Array.isArray(allAgents) ? allAgents : [])
+      .filter((a) => a?.address && isRealAgent(a))
+      .map((a) => a.address),
+  );
+  const seen = new Set();
+  const out = [];
+
+  for (const p of Array.isArray(allPanes) ? allPanes : []) {
+    const addr = String(p?.terminal || '').trim();
+    if (!addr || seen.has(addr) || hiddenAddrs?.has?.(addr) || realAgentAddrs.has(addr)) continue;
+    const tm = termByAddr.get(addr) || null;
+    if (tm && (isInternalHiddenTerminal(tm) || isUnassignedAgentTerminal(tm))) continue;
+    if (p?.program?.agent) continue;
+    seen.add(addr);
+    const sp = p?.space ? spaceById.get(p.space) : null;
+    const wsName = workspaceFromWhereOrCwd(tm, sp?.name || '');
+    const mach = normalizeMachine(sp?.machine || (addr.includes('/') ? addr.split('/')[0] : null));
+    const cwd = String(tm?.foreground?.cwd || p?.cwd || tm?.cwd || '').trim();
+    out.push({
+      address: addr,
+      shortAddr: bareAddr(addr),
+      machine: mach,
+      machineLabel: mach || 'local',
+      spaceId: sp?.id || p?.space || '',
+      tabId: p?.tab || null,
+      paneId: p?.pane || null,
+      workspaceName: wsName || '미배정 워크스페이스',
+      programName: resolveToolProgramName(p, tm),
+      title: String(p?.title || tm?.title || '').trim(),
+      cwd,
+      folder: shortPath(cwd),
+      isCurrentWorkspace: Boolean(activeSpaceId && (sp?.id === activeSpaceId || p?.space === activeSpaceId)),
+      isUnassigned: false,
+    });
+  }
+
+  for (const tm of liveOnly) {
+    const addr = String(tm.address || '').trim();
+    if (!addr || seen.has(addr) || hiddenAddrs?.has?.(addr) || realAgentAddrs.has(addr)) continue;
+    if (isInternalHiddenTerminal(tm) || isUnassignedAgentTerminal(tm)) continue;
+    seen.add(addr);
+    const mach = normalizeMachine(addr.includes('/') ? addr.split('/')[0] : null);
+    const cwd = String(tm.foreground?.cwd || tm.cwd || '').trim();
+    out.push({
+      address: addr,
+      shortAddr: bareAddr(addr),
+      machine: mach,
+      machineLabel: mach || 'local',
+      spaceId: '',
+      tabId: null,
+      paneId: null,
+      workspaceName: workspaceFromWhereOrCwd(tm, '') || '미배정 워크스페이스',
+      programName: resolveToolProgramName(null, tm),
+      title: String(tm.title || '').trim(),
+      cwd,
+      folder: shortPath(cwd),
+      isCurrentWorkspace: false,
+      isUnassigned: true,
+    });
+  }
+
+  return out.sort((a, b) => {
+    if (a.isCurrentWorkspace !== b.isCurrentWorkspace) return a.isCurrentWorkspace ? -1 : 1;
+    const wsCmp = a.workspaceName.localeCompare(b.workspaceName);
+    if (wsCmp !== 0) return wsCmp;
+    return a.programName.localeCompare(b.programName) || a.address.localeCompare(b.address);
+  });
+};
+
+export const formatToolScreenLines = (raw, maxLines = 42) => {
+  const clean = stripAnsi(String(raw || '')).replace(/\r\n/g, '\n').replace(/\r/g, '\n');
+  const lines = clean.split('\n');
+  while (lines.length > 0 && !lines[lines.length - 1].trim()) lines.pop();
+  return lines.slice(-maxLines);
+};
+
+export const refreshToolScreen = (view, addr, cx, { hc, force = false } = {}) => {
+  if (!view || !addr || !hc || !cx?.spawn) return;
+  const map = view.toolScreens || (view.toolScreens = new Map());
+  const cur = map.get(addr);
+  const now = Date.now();
+  if (!force && cur && (cur.loading || (now - (cur.at || 0)) < 1800)) return;
+  map.set(addr, { ...(cur || { lines: [], error: '' }), loading: true });
+  cx.spawn(async (ncx) => {
+    try {
+      const res = await hc(['read', '--lines', '60', addr]).catch((err) => ({ code: 1, stderr: String(err?.message || err) }));
+      if (res?.code === 0) {
+        map.set(addr, { lines: formatToolScreenLines(res.stdout, 44), error: '', loading: false, at: Date.now() });
+      } else {
+        map.set(addr, { lines: cur?.lines || [], error: String(res?.stderr || '화면을 읽지 못했습니다.').trim(), loading: false, at: Date.now() });
+      }
+    } finally {
+      ncx?.notify?.();
+    }
+  });
+};
+
+export const sendToolKey = (addr, keys, view, cx, { hc, notify } = {}) => {
+  if (!addr || !Array.isArray(keys) || !keys.length || !hc || !cx?.spawn) return;
+  cx.spawn(async (ncx) => {
+    const res = await hc(['keys', addr, ...keys]).catch((err) => ({ code: 1, stderr: String(err?.message || err) }));
+    if (res?.code !== 0) {
+      notify?.({ title: '도구 키 전송 실패', body: String(res?.stderr || res?.stdout || '').trim(), level: 'error' });
+    }
+    ncx?.timer?.after?.(180, (tCx) => refreshToolScreen(view, addr, tCx || ncx, { hc, force: true }));
+    ncx?.notify?.();
+  });
+};
+
+export const sendToolCommand = (addr, text, view, cx, { hc, notify, onDone = null } = {}) => {
+  const val = String(text || '');
+  if (!addr || !val.trim() || !hc || !cx?.spawn) return;
+  cx.spawn(async (ncx) => {
+    const res = await hc(['send', '--force', addr, val]).catch((err) => ({ code: 1, stderr: String(err?.message || err) }));
+    if (res?.code !== 0) {
+      notify?.({ title: '도구 명령 전송 실패', body: String(res?.stderr || res?.stdout || '').trim(), level: 'error' });
+      onDone?.(false);
+    } else {
+      onDone?.(true);
+      ncx?.timer?.after?.(260, (tCx) => refreshToolScreen(view, addr, tCx || ncx, { hc, force: true }));
+    }
+    ncx?.notify?.();
+  });
+};

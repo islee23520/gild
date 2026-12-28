@@ -1,17 +1,19 @@
 import { div } from 'gpui-kit';
 import { h_flex, v_flex } from 'gpui-base';
-import { layout, run, setShared, shared, spaces } from 'herdr';
+import { closeOverlay, layout, openOverlay, run, setShared, shared, spaces } from 'herdr';
 import { TARGET_KEY } from '../lib/channels.js';
 import { dragDirection, finishDrag, hoverDrag, startDrag, computeSpaceMoveTarget } from '../lib/drag-reorder.js';
 import { emitFeedPulse } from '../lib/feed-sync.js';
 import { alpha, semanticTokens } from '../lib/format.js';
 import { reorderSpaceIds } from '../lib/agent-order.js';
+import { openRightPanel } from '../lib/right-drawer.js';
 import { selectProjectRoom } from '../lib/room-actions.js';
 import { setSpaceOrderAndSave } from '../lib/sidebar-archive.js';
 import { isCollapsed, toggleCollapsed } from '../lib/sidebar-groups.js';
 import { spaceMarkColor } from '../lib/sidebar-herdr-model.js';
 import { formatSpaceRoleMeta, formatSpaceRoleTooltip } from '../lib/space-role.js';
 import { switchWorkspaceLayout } from '../lib/workspace-layout.js';
+import { TOOL_TARGET_KEY } from '../lib/workspace-tools.js';
 import { describeUnassignedTerminal } from '../lib/unassigned-hc.js';
 import { openLauncherOverlay } from './launcher.js';
 import { dot, statusDot, uiIcon, uiSpinner } from './primitives.js';
@@ -20,7 +22,11 @@ import { saveSidebarState } from './sidebar-projects.js';
 const openHerdrSpace = (view, sp, cx) => {
   if (sp.isUnassigned && sp.unassignedTerminal) {
     if (!sp.isUnassignedAgent) {
-      if (sp.unassignedAddress) run('terminal.peek', { terminal: sp.unassignedAddress });
+      if (sp.unassignedAddress) {
+        setShared(TOOL_TARGET_KEY, sp.unassignedAddress);
+        openRightPanel('tools', { shared, setShared, run, openOverlay, closeOverlay, layout });
+        cx?.notify?.();
+      }
       return;
     }
     const target = describeUnassignedTerminal(sp.unassignedTerminal);
@@ -46,18 +52,9 @@ const openHerdrSpace = (view, sp, cx) => {
   if (sp.agentCount === 0 && Array.isArray(sp.panes) && sp.panes.length > 0) {
     const p = sp.panes.find((x) => x?.terminal) || sp.panes[0];
     if (p?.terminal) {
-      view.selectItem({
-        address: p.terminal,
-        machine: sp.machine,
-        cwd: p.cwd || sp.cwd,
-        spaceId: sp.id,
-        tabId: p.tab,
-        paneId: p.pane,
-        name: p.name || p.program?.name || sp.name,
-        spaceName: sp.name,
-        program: p.program || null,
-        isAgent: false,
-      }, false, cx);
+      setShared(TOOL_TARGET_KEY, p.terminal);
+      openRightPanel('tools', { shared, setShared, run, openOverlay, closeOverlay, layout });
+      cx?.notify?.();
       return;
     }
   }
@@ -164,7 +161,7 @@ export const renderHerdrSpacesSection = ({
           ))
           .child(div().flex_1().min_w(0).truncate().text_size(12).when(isSelected, (e) => e.font_semibold()).when(!isSelected, (e) => e.font_medium()).text_color(isSelected ? t.foreground : ((sp.isWorktree || isShellOnly) ? t.muted : t.foreground)).child(sp.name))
           .when(sp.isUnassigned, (e) => e.child(
-            div().flex_shrink(0).text_size(9.5).font_medium().text_color(t.dim).child('HC')
+            div().flex_shrink(0).text_size(9.5).font_medium().text_color(t.dim).child(sp.isUnassignedAgent ? 'HC' : (sp.workspaceHint ? `#${sp.workspaceHint}` : '도구'))
           ))
           .when(Boolean(sp.gitTail) && !compactSb && !isShellOnly, (e) => e.child(
             div().max_w(64).truncate().text_size(10).text_color(t.dim).child(sp.gitTail)

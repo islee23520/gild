@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import '../agent_summon.dart';
 import '../app_controller.dart';
 import '../composer_tokens.dart';
 import '../input_keys.dart';
@@ -28,6 +29,7 @@ class _ComposerBarState extends State<ComposerBar> {
   final FocusNode _inputFocusNode = FocusNode();
   String? _lastSyncedAddr;
   int _lastQuoteFocusSeq = 0;
+  int _lastComposerFocusSeq = 0;
   bool _showSlash = false;
   bool _showFiles = false;
   bool _showSessions = false;
@@ -77,6 +79,7 @@ class _ComposerBarState extends State<ComposerBar> {
     _inputFocusNode.addListener(_onInputFocusChanged);
     _lastSyncedAddr = widget.controller.activeAddress;
     _lastQuoteFocusSeq = widget.controller.quoteFocusSeq;
+    _lastComposerFocusSeq = widget.controller.composerFocusSeq;
     widget.controller.channels.composer.addListener(_syncFromController);
     widget.controller.channels.status.addListener(_syncSessionStatus);
   }
@@ -133,6 +136,12 @@ class _ComposerBarState extends State<ComposerBar> {
         _inputFocusNode.requestFocus();
       }
     }
+    if (widget.controller.composerFocusSeq != _lastComposerFocusSeq) {
+      _lastComposerFocusSeq = widget.controller.composerFocusSeq;
+      if (mounted) {
+        _inputFocusNode.requestFocus();
+      }
+    }
   }
 
   @override
@@ -173,12 +182,19 @@ class _ComposerBarState extends State<ComposerBar> {
     final summon = (active != null && !active.isDori && widget.controller.doriInfo != null)
         ? parseDoriSummonCommand(txt, doriLabel: widget.controller.doriInfo?.label)
         : null;
+    final crossAgent = (summon == null && active != null && !active.isDori)
+        ? parseCrossAgentSummon(txt, widget.controller.terminals, activeAddress: targetAddr)
+        : null;
     _textCtrl.clear();
     if (_hasNonEmptyText) setState(() => _hasNonEmptyText = false);
     widget.controller.updateDraft('');
     widget.controller.requestScrollToBottom(instant: true);
     if (summon != null) {
       await widget.controller.summonDoriInSession(targetAddr, summon.prompt, handle: summon.handle);
+      return;
+    }
+    if (crossAgent != null) {
+      await widget.controller.summonAgentInSession(targetAddr, crossAgent);
       return;
     }
     await widget.controller.sendMessage(txt, targetAddr);
@@ -307,13 +323,22 @@ class _ComposerBarState extends State<ComposerBar> {
         (fileQuery.isEmpty || doriHandle.toLowerCase().contains(fileQuery) || 'dori'.contains(fileQuery) || '도리'.contains(fileQuery) || 'direct'.contains(fileQuery));
     final hashQuery = (matchComposerToken(_textCtrl.text, '#', off)?.query ?? '').toLowerCase();
     final filteredSessions = c.terminals
-        .where((s) => !s.isDori && !s.isDoriInternal && s.address.trim().isNotEmpty)
+        .where((s) => !s.isDori && !s.isDoriInternal && s.isAgent && s.address.trim().isNotEmpty)
         .where((s) {
           if (hashQuery.isEmpty) return true;
           final hay = '${s.address} ${s.name} ${s.workspace} ${s.machine ?? 'local'} ${s.cwd}'.toLowerCase();
           return hay.contains(hashQuery);
         })
         .take(10)
+        .toList();
+    final filteredAtAgents = c.terminals
+        .where((s) => !s.isDori && !s.isDoriInternal && s.isAgent && s.address.trim().isNotEmpty && s.address != session?.address)
+        .where((s) {
+          if (fileQuery.isEmpty) return true;
+          final hay = '${s.address} ${s.name} ${s.displayName} ${s.workspace} ${s.machine ?? 'local'}'.toLowerCase();
+          return hay.contains(fileQuery);
+        })
+        .take(6)
         .toList();
     final filteredFiles = c.workspaceFiles
         .where((f) => f.toLowerCase().contains(fileQuery))
@@ -522,7 +547,7 @@ class _ComposerBarState extends State<ComposerBar> {
                 },
               ),
             ),
-          if (_showFiles && (canSummonDori || filteredFiles.isNotEmpty))
+          if (_showFiles && (canSummonDori || filteredAtAgents.isNotEmpty || filteredFiles.isNotEmpty))
             Container(
               constraints: BoxConstraints(maxHeight: isCover ? 96 : 190),
               margin: const EdgeInsets.only(bottom: 4),
@@ -538,6 +563,23 @@ class _ComposerBarState extends State<ComposerBar> {
                       title: Text('@$doriHandle · Direct 합류', style: TextStyle(color: p.fg, fontSize: 12.5, fontWeight: FontWeight.w600)),
                       subtitle: Text('이 채팅방에 $doriLabel을 불러와 함께 대화합니다', maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(color: p.dim, fontSize: 11)),
                       onTap: () => _insertToken('$doriHandle '),
+                    ),
+                  for (final ag in filteredAtAgents)
+                    ListTile(
+                      key: ValueKey('composer-mention-agent-${ag.address}'),
+                      dense: true,
+                      leading: Icon(Icons.smart_toy_outlined, size: 17, color: p.accent),
+                      title: Text(
+                        '@${ag.address}${cleanSpaceName(ag.workspace).isNotEmpty ? ' · #${cleanSpaceName(ag.workspace)}' : ''}',
+                        style: TextStyle(color: p.fg, fontSize: 12.5, fontWeight: FontWeight.w600),
+                      ),
+                      subtitle: Text(
+                        '${(ag.machine ?? '').isNotEmpty ? ag.machine : 'local'} · 다른 에이전트에게 요청하고 여기서 응답 받기',
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(color: p.dim, fontSize: 11),
+                      ),
+                      onTap: () => _insertToken(ag.address),
                     ),
                   for (final fp in filteredFiles)
                     ListTile(

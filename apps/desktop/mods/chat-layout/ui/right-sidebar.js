@@ -1,14 +1,14 @@
 import { div } from 'gpui-kit';
 import { Input, h_flex, v_flex } from 'gpui-base';
-import { layout, run, setShared, settings, shared, terminals } from 'herdr';
-import { DEFAULT_SIDEBAR_TAB, filterArtifactItems, filterSubagentItems, filterTodoItems } from '../lib/artifact-state.js';
+import { agents, hc, layout, notify, panes, run, setShared, settings, shared, spaces, terminals } from 'herdr';
+import { DEFAULT_SIDEBAR_TAB, filterArtifactItems } from '../lib/artifact-state.js';
 import { ARTIFACT_LIST_KEY, DORI_FEED_KEY, INSPECTOR_DATA_KEY, SIDEBAR_PANEL_KEY, WORKSPACE_SYNC_KEY } from '../lib/channels.js';
 import { sendDirectHcMessage } from '../lib/dori-hc-actions.js';
 import { buildDoriHcSessionsState, formatDoriHcPillText } from '../lib/dori-hc-sessions.js';
 import { formatDoriSourceLabel, isDoriAddress } from '../lib/dori-state.js';
-import { buildDoriSlackPanelState } from '../lib/dori-threads.js';
 import { alpha } from '../lib/format.js';
 import { syncMeasuredWidth } from '../lib/sidebar-groups.js';
+import { collectWorkspaceToolTerminals, sendToolCommand } from '../lib/workspace-tools.js';
 import { emitWorkspaceSync, markDagStale } from '../lib/workspace-sync.js';
 import { invalidateWorkspaceDag, probeWorkspaceDags } from '../providers/tui-probes.js';
 import { renderDoriAgentRoomPanel } from './agent-room-panel.js';
@@ -21,16 +21,19 @@ import { renderMembersPanel } from './members-panel.js';
 import { renderOverviewPanel } from './overview-panel.js';
 import { renderSubagentsPanel, renderTodoPanel } from './right-sidebar-panels.js';
 import { renderSwarmWorkerView } from './swarm-worker-view.js';
+import { renderWorkspaceToolsPanel } from './tools-panel.js';
 import { renderArtifactViewer } from './viewers.js';
 import { uiIcon, withChild } from './primitives.js';
 
 const SEARCH_PLACEHOLDERS = {
-  overview: '홈 검색… (설정 · Todo · 워커 · Git · 아티팩트)', members: '멤버 검색… (이름 · @핸들 · 역할 · 주소)',
-  artifacts: '아티팩트 검색… (파일명 · 문서 · 이미지)', todos: 'Todo 검색… (제목 · 상태)',
-  subagents: '서브에이전트 검색… (이름 · 모델 · 주소)', dag: 'DAG · 보드 · 라이브러리 검색…',
-  git: 'Git · Diff 검색… (파일 · 커밋 · 브랜치 · PR · 이슈)',
-  config: '설정 항목 검색…', slack: 'Slack 스레드 · 메시지 검색…',
-  hc: 'HC 세션 검색… (레인 · 주소 · 모델 · 상태)', rooms: '룸 · 에이전트 검색…',
+  overview: '홈 검색…', members: '멤버 검색…', artifacts: '아티팩트 검색…', todos: 'Todo 검색…',
+  subagents: '서브에이전트 검색…', dag: 'DAG · 보드 검색…', git: 'Git · Diff 검색…',
+  tools: '도구 · 터미널 검색… (mo · 셸)', config: '설정 검색…', slack: 'Slack 검색…', hc: 'HC 세션 검색…', rooms: '룸 검색…',
+};
+const TAB_TIPS = {
+  overview: '세션 요약 홈', members: '프로젝트 세션 멤버', artifacts: '생성된 문서·이미지 아티팩트', todos: '진행 중인 체크리스트',
+  subagents: '서브에이전트 · HC 워커', dag: 'DAG · 스웜 작업 보드', git: 'Git Diff · 그래프 · 워크트리 · PR · 이슈',
+  tools: '비에이전트 터미널 · TUI 도구 (mo, zsh 등)', config: '에이전트 설정 · 모델', hc: 'Dori HC 레인 목록', slack: 'Dori Slack 스레드', rooms: '에이전트 룸 목록',
 };
 
 const getTabSearchInput = (view, tab, deferCx = null) => {
@@ -73,6 +76,11 @@ export const initArtifactSidebar = (view, cx, { InputState, ScrollHandle, checki
     if (!sess?.live || !sess.address || !val) return;
     sendDirectHcMessage(view, sess, val, nextCx, { onDone: (ok) => { if (ok) view.doriHcReplyInput?.set_value?.(''); } });
   });
+  view.toolCmdInput = InputState.new({ placeholder: '도구 터미널에 입력 후 Enter…' });
+  view.toolCmdInput.on('submit', (_ev, nextCx) => {
+    const addr = String(view.toolSelectedAddr || '').trim(), val = String(view.toolCmdInput?.value?.() || '').trim();
+    if (addr && val) sendToolCommand(addr, val, view, nextCx, { hc, notify, onDone: (ok) => { if (ok) view.toolCmdInput?.set_value?.(''); } });
+  });
   view.artifactSearchInput = getTabSearchInput(view, DEFAULT_SIDEBAR_TAB);
   if (!checking()) {
     if (!shared(SIDEBAR_PANEL_KEY)) setShared(SIDEBAR_PANEL_KEY, DEFAULT_SIDEBAR_TAB);
@@ -87,7 +95,7 @@ export const renderRightSidebar = (ctx) => {
   const isDori = Boolean(insp.isDori || isDoriAddress(insp.address));
   const isDoriTab = rawTab === 'hc' || rawTab === 'rooms';
   const activeTab = isDori
-    ? (isDoriTab || rawTab === 'artifacts' ? rawTab : DEFAULT_SIDEBAR_TAB)
+    ? (isDoriTab || rawTab === 'artifacts' || rawTab === 'tools' ? rawTab : DEFAULT_SIDEBAR_TAB)
     : (isDoriTab || rawTab === 'slack' || rawTab === 'discord' || rawTab === 'telegram' ? DEFAULT_SIDEBAR_TAB : (rawTab === 'swarm' ? 'dag' : (rawTab === 'diff' ? 'git' : rawTab)));
   if (!isDori && rawTab === 'diff' && view.gitSubTab !== 'diff') view.gitSubTab = 'diff';
   if (view.rsLastAddr !== insp.address) {
@@ -97,23 +105,15 @@ export const renderRightSidebar = (ctx) => {
   }
   const syncState = shared(WORKSPACE_SYNC_KEY) || null;
   if (activeTab === 'dag') markDagStale(view.dagState, insp, syncState);
-  const artList = shared(ARTIFACT_LIST_KEY) || {};
-  const artItems = Array.isArray(artList.items) ? artList.items : [];
-  const artCount = artItems.length;
-  const q = String(view.artifactQuery || '');
-  const searching = Boolean(q.trim());
-  const artFilter = view.artifactKindFilter || 'all';
+  const artList = shared(ARTIFACT_LIST_KEY) || {}, artItems = Array.isArray(artList.items) ? artList.items : [], artCount = artItems.length;
+  const q = String(view.artifactQuery || ''), searching = Boolean(q.trim()), artFilter = view.artifactKindFilter || 'all';
   const artFiltered = filterArtifactItems(artItems, q, artFilter).length;
-  const todoTotal = insp.todoTotal ?? (insp.todos?.length || 0);
-  const todoDone = insp.todoDone ?? 0;
-  const todoFiltered = filterTodoItems(insp.todos || [], q).length;
-  const allSubs = [...(insp.liveSubagents || []), ...(insp.hcLanes || [])];
-  const subTotal = allSubs.length;
-  const subFiltered = filterSubagentItems(allSubs, q).length + filterSubagentItems(insp.recentSubagents || [], q).length;
-  const swLive = insp.swarm?.counts?.live || 0;
+  const todoTotal = insp.todoTotal ?? (insp.todos?.length || 0), todoDone = insp.todoDone ?? 0;
+  const subTotal = (insp.liveSubagents?.length || 0) + (insp.hcLanes?.length || 0);
   const dagActiveCount = view.dagState?.data?.activeCount || (insp.dags || []).filter((d) => d.running > 0).length;
   const cntTab = (label, n) => (n > 0 ? `${label} ${n}` : label);
-  const TAB_TIPS = { overview: '세션 요약 홈', members: '프로젝트 세션 멤버', artifacts: '생성된 문서·이미지 아티팩트', todos: '진행 중인 체크리스트 (Todo)', subagents: '서브에이전트 · HC 워커', dag: 'DAG · 스웜 작업 보드', git: 'Git 변경(Diff) · 그래프 · 워크트리 · PR · 이슈', config: '에이전트 설정 · 모델', hc: 'Dori HC 레인 목록', slack: 'Dori Slack 스레드', rooms: '에이전트 룸 목록' };
+  const liveTerms = terminals().filter((tm) => tm.state === 'live');
+  const workspaceTools = collectWorkspaceToolTerminals({ spaceList: spaces(), allPanes: panes(), allAgents: agents(), liveTerminals: liveTerms, activeSpaceId: insp.spaceId || '' });
   const workSubTabs = new Set(['overview', 'todos', 'subagents', 'dag', 'members']);
   const rsCompact = (view.rightSidebarWidth || 420) < 380;
   const tabBtn = (id, label, iconName = '') => {
@@ -143,7 +143,7 @@ export const renderRightSidebar = (ctx) => {
   };
 
   const doriFeed = isDori ? (shared(DORI_FEED_KEY) || {}) : null;
-  const doriHcState = isDori ? buildDoriHcSessionsState({ hcData: doriFeed?.hc || null, liveTerminals: terminals().filter((tm) => tm.state === 'live'), doriMachine: insp?.machine || null, query: q, filter: view.doriHcFilter || 'active' }) : null;
+  const doriHcState = isDori ? buildDoriHcSessionsState({ hcData: doriFeed?.hc || null, liveTerminals: liveTerms, doriMachine: insp?.machine || null, query: q, filter: view.doriHcFilter || 'active' }) : null;
   const hcTabText = doriHcState ? (searching ? cntTab('HC', doriHcState.visible.length) : (formatDoriHcPillText(doriHcState.counts) ? `HC ${formatDoriHcPillText(doriHcState.counts)}` : 'HC')) : 'HC';
   const hasArtFilter = activeTab === 'artifacts';
   const defaultSearchOpen = activeTab === 'artifacts';
@@ -156,11 +156,13 @@ export const renderRightSidebar = (ctx) => {
       .child(tabBtn('overview', '홈', 'panel'))
       .child(tabBtn('hc', hcTabText, 'terminal'))
       .child(tabBtn('rooms', '룸', 'bot'))
-      .child(tabBtn('artifacts', cntTab('아티팩트', searching || artFilter !== 'all' ? artFiltered : artCount), 'file-text')))
+      .child(tabBtn('artifacts', cntTab('아티팩트', searching || artFilter !== 'all' ? artFiltered : artCount), 'file-text'))
+      .when(workspaceTools.length > 0, (x) => x.child(tabBtn('tools', cntTab('도구', workspaceTools.length), 'terminal'))))
     .when(!isDori, (e) => e
       .child(tabBtn('overview', cntTab('작업', workBadge), 'sparkles'))
       .child(tabBtn('git', 'Git', 'git-branch'))
       .child(tabBtn('artifacts', cntTab(rsCompact ? '파일' : '아티팩트', searching || artFilter !== 'all' ? artFiltered : artCount), 'file-text'))
+      .child(tabBtn('tools', cntTab('도구', workspaceTools.length), 'terminal'))
       .child(tabBtn('config', '설정', 'wrench')));
 
   const tabBar = h_flex().w_full().min_w(0).h(40).flex_shrink(0).px(8).gap(4).items_center().bg(t.background).border_b(1).border_color(alpha(t.border, 0.75))
@@ -172,16 +174,8 @@ export const renderRightSidebar = (ctx) => {
       .bg(searchOpen ? alpha(t.foreground, 0.08) : '#00000000')
       .hover((st) => st.bg(searchOpen ? alpha(t.foreground, 0.1) : t.hover))
       .on_click((_e, nextCx) => {
-        if (searchOpen) {
-          if (searching) {
-            view.artifactQuery = '';
-            view.artifactSearchInput?.set_value?.('');
-          }
-          view.sideSearchOpen = false;
-        } else {
-          view.sideSearchOpen = true;
-          getTabSearchInput(view, activeTab)?.focus?.();
-        }
+        if (searchOpen) { if (searching) { view.artifactQuery = ''; view.artifactSearchInput?.set_value?.(''); } view.sideSearchOpen = false; }
+        else { view.sideSearchOpen = true; getTabSearchInput(view, activeTab)?.focus?.(); }
         nextCx.notify();
       })
       .child(uiIcon('search', 12, searchOpen ? t.foreground : t.muted)))
@@ -226,7 +220,9 @@ export const renderRightSidebar = (ctx) => {
   }
 
   const scrollId = `sb-${activeTab}-scroll`;
-  const body = isDori
+  const body = activeTab === 'tools'
+    ? renderWorkspaceToolsPanel(view, workspaceTools, t, q, cx)
+    : isDori
     ? (activeTab === 'hc' ? renderDoriHcPanel(view, insp, doriHcState, t, q, cx)
       : activeTab === 'rooms' ? renderDoriAgentRoomPanel(view, insp, t, q, cx)
       : renderDoriOverviewPanel(view, insp, artItems, t, q, cx, doriHcState))

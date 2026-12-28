@@ -1,7 +1,9 @@
 import * as fs from 'fs/promises';
 import { div } from 'gpui-kit';
 import { h_flex, v_flex } from 'gpui-base';
-import { appHome, hc, notify, setShared, shared } from 'herdr';
+import { appHome, hc, notify, run, setShared, shared } from 'herdr';
+import { TARGET_KEY, markExplicitTarget } from '../lib/channels.js';
+import { emitFeedPulse } from '../lib/feed-sync.js';
 import { DORI_INFO_KEY, GILD_DEFAULT_AVATAR_REL } from '../lib/dori-state.js';
 import { USER_AVATAR_KEY, resolveUserAvatarRel } from '../lib/user-avatar.js';
 import { recordGonowAgentDelegation } from '../lib/dori-summon.js';
@@ -32,17 +34,20 @@ export const renderDoriSummonTurn = (turn, idx, { view, t, target, targetMachine
           .child(renderSelectableText(msgKey, turn.text || '', t, { view, msgKey, machine: targetMachine, availW: Math.max(220, availW || userAvailW || 560) }))));
   }
 
+  const isCrossAgent = turn.source === 'agent-summon';
   const isDelegation = kind === 'gonow-to-agent';
   const isAgentResult = kind === 'agent-to-gonow';
   const agentPersona = isAgentResult && target ? resolveSessionPersona(target, shared(PERSONAS_KEY)) : null;
   const senderLabel = isAgentResult
     ? (turn.senderLabel || target?.spaceName || '담당 에이전트')
-    : (turn.senderLabel || doriName);
+    : (turn.senderLabel || (isCrossAgent ? (turn.targetAddress || '다른 에이전트') : doriName));
   const routeNote = isAgentResult
     ? `→ ${turn.recipientLabel || doriName} 결과 보고`
-    : (isDelegation ? `→ ${turn.recipientLabel || target?.spaceName || '담당 에이전트'} 작업 요청` : '');
-  const roleWord = isAgentResult ? '결과' : (isDelegation ? '작업 요청' : (turn.provisional ? '호출 전달됨' : '답변'));
-  const tone = isAgentResult ? t.accent : (isDelegation ? sem.working : sem.done);
+    : (isDelegation
+      ? `→ ${turn.recipientLabel || target?.spaceName || '담당 에이전트'} 작업 요청`
+      : (isCrossAgent && turn.targetAddress ? `크로스 에이전트 응답 · ${turn.targetAddress}` : ''));
+  const roleWord = isAgentResult ? '결과' : (isDelegation ? '작업 요청' : (turn.provisional ? (isCrossAgent ? '응답 대기 중…' : '호출 전달됨') : '답변'));
+  const tone = isCrossAgent ? t.accent : (isAgentResult ? t.accent : (isDelegation ? sem.working : sem.done));
 
   const forwardTask = (_ev, cx) => {
     cx.stop_propagation();
@@ -64,9 +69,22 @@ export const renderDoriSummonTurn = (turn, idx, { view, t, target, targetMachine
     });
   };
 
-  const avatarEl = isAgentResult && agentPersona
-    ? personaAvatar(agentPersona, null, t, { size: 28, showPresence: false, showTool: false })
-    : botAvatar(dori?.customAvatarRel || GILD_DEFAULT_AVATAR_REL, 28, null, t);
+  const openTargetSession = (_ev, cx) => {
+    cx.stop_propagation();
+    const addr = String(turn.targetAddress || turn.senderId || '').trim();
+    if (!addr || addr.startsWith('dori://')) return;
+    setShared(TARGET_KEY, addr);
+    markExplicitTarget(addr, setShared);
+    run('agent.focus', { terminal: addr });
+    emitFeedPulse(addr, { focus: true });
+    cx.notify();
+  };
+
+  const avatarEl = isCrossAgent
+    ? h_flex().size(28).rounded(7).flex_shrink(0).items_center().justify_center().bg(alpha(t.accent, 0.16)).border(1).border_color(alpha(t.accent, 0.4)).child(uiIcon('bot', 14, t.accent))
+    : (isAgentResult && agentPersona
+      ? personaAvatar(agentPersona, null, t, { size: 28, showPresence: false, showTool: false })
+      : botAvatar(dori?.customAvatarRel || GILD_DEFAULT_AVATAR_REL, 28, null, t));
 
   return h_flex().w_full().min_w(0).max_w(840).gap(10).items_start()
     .child(avatarEl)
@@ -85,13 +103,21 @@ export const renderDoriSummonTurn = (turn, idx, { view, t, target, targetMachine
         .child(div().w(2).rounded(2).flex_shrink(0).bg(alpha(tone, 0.7)))
         .child(v_flex().flex_1().min_w(0).overflow_hidden().py(2).gap(6)
           .child(renderMarkdownBlocks(msgKey, turn.text || '', t, { view, msgKey, machine: targetMachine, availW: Math.max(220, (availW || 560) - 20) }))
-          .when(Boolean(kind === 'gonow-reply' && target?.address && !target.isDori && turn.text), (e) => e.child(
-            h_flex().w_full().justify_start()
+          .when(Boolean(kind === 'gonow-reply' && target?.address && !target.isDori && turn.text && !turn.provisional), (e) => e.child(
+            h_flex().w_full().gap(6).flex_wrap().justify_start()
               .child(h_flex().id(`dori-fwd-${idx}`).h(24).px(8).gap(4).rounded(5).cursor_pointer().items_center()
                 .bg(alpha(t.foreground, 0.07)).text_size(10).font_medium().text_color(t.foreground)
                 .hover((s) => s.bg(alpha(t.foreground, 0.13)))
                 .on_click(forwardTask)
                 .child(uiIcon('corner-up-right', 10, t.muted))
                 .child('담당 에이전트에 작업 요청'))
+              .when(Boolean(isCrossAgent && turn.targetAddress), (x) => x.child(
+                h_flex().id(`xs-open-${idx}`).h(24).px(8).gap(4).rounded(5).cursor_pointer().items_center()
+                  .bg(alpha(t.accent, 0.12)).text_size(10).font_medium().text_color(t.accent)
+                  .hover((s) => s.bg(alpha(t.accent, 0.2)))
+                  .on_click(openTargetSession)
+                  .child(uiIcon('arrow-up-right', 10, t.accent))
+                  .child('대상 세션 열기')
+              ))
           )))));
 };

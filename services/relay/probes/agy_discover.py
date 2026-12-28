@@ -60,6 +60,18 @@ def conv_born_ts(agy_dir, cid):
     return 0.0
 
 
+def _is_shared_daemon_pid(pid, counts=None):
+    try:
+        p = int(pid or 0)
+        if p <= 0: return False
+        if counts and counts.get(p, 0) >= 2: return True
+        if os.path.isfile(f"/proc/{p}/cmdline"):
+            parts = [t.decode("utf-8", "replace").strip().lower() for t in open(f"/proc/{p}/cmdline", "rb").read().split(b"\x00") if t]
+            return ("server" in parts and "run" in parts) or "--daemon" in parts or any("language_server" in t for t in parts)
+    except (OSError, ValueError, TypeError): pass
+    return False
+
+
 def collect_pid_owners(surface_base):
     owners = {}
     if not surface_base or not os.path.isdir(surface_base): return owners
@@ -67,22 +79,20 @@ def collect_pid_owners(surface_base):
         for dn in os.listdir(surface_base):
             if dn[:1] in ("_", "."): continue
             sdir = os.path.join(surface_base, dn)
-            try:
-                with open(os.path.join(sdir, "resume_state.json"), "r", encoding="utf-8", errors="replace") as fh:
-                    pid = int((json.load(fh) or {}).get("lastParentPid") or 0)
-            except (OSError, ValueError, TypeError, AttributeError):
-                pid = 0
+            try: pid = int((json.load(open(os.path.join(sdir, "resume_state.json"), encoding="utf-8", errors="replace")) or {}).get("lastParentPid") or 0)
+            except (OSError, ValueError, TypeError, AttributeError): pid = 0
             if pid <= 0: continue
             for fn in ("active_keyword.json", "active_todos.json"):
                 try:
-                    with open(os.path.join(sdir, fn), "r", encoding="utf-8", errors="replace") as fh:
-                        cid = str((json.load(fh) or {}).get("convId") or "").strip()
+                    cid = str((json.load(open(os.path.join(sdir, fn), encoding="utf-8", errors="replace")) or {}).get("convId") or "").strip()
                     if cid: owners.setdefault(cid, set()).add(pid)
-                except (OSError, ValueError, TypeError, AttributeError):
-                    pass
-    except OSError:
-        pass
-    return owners
+                except (OSError, ValueError, TypeError, AttributeError): pass
+    except OSError: pass
+    counts = {}
+    for pids in owners.values():
+        for p in pids: counts[p] = counts.get(p, 0) + 1
+    shared = {p for p in counts if _is_shared_daemon_pid(p, counts)}
+    return {cid: ps - shared for cid, ps in owners.items() if ps - shared} if shared else owners
 
 
 def is_owned_by_other_pid(cid, fg_pid, owners):

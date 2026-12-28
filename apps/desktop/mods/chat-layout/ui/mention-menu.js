@@ -23,7 +23,7 @@ export const renderMentionMenu = (ctx) => {
   return v_flex().id('mention-menu').mx(18).mb(4).p(4).rounded(8)
     .bg(t.popover).border(1).border_color(t.border).shadow_md()
     .child(h_flex().px(8).pt(2).pb(5).mb(2).gap(6).items_center().border_b(1).border_color(alpha(t.border, 0.5))
-      .child(div().text_size(11).font_semibold().text_color(t.accent).child(isDori ? '# 스페이스 · HC 세션 태그' : '# HC 세션 태그'))
+      .child(div().text_size(11).font_semibold().text_color(t.accent).child(isDori ? '# 스페이스 · HC 세션 태그' : '# 다른 워크스페이스 · 에이전트 불러오기'))
       .child(badge(n > MAX_ROWS ? `${top + 1}–${top + visible.length}/${n}` : String(n), t, true))
       .child(div().flex_1())
       .child(div().text_size(10).text_color(t.dim).child('↑↓ · Tab/Enter · Esc')))

@@ -1,5 +1,6 @@
 import { checking, setShared, shared } from 'herdr';
 import { probeWorkspaceFiles } from '../providers/index.js';
+import { buildCrossAgentCandidates } from './agent-summon.js';
 import { DORI_FEED_KEY, DORI_HC_KEY } from './channels.js';
 import {
   buildDoriAgentMentionCandidates, detectDoriAgentMention, filterDoriAgentMentions,
@@ -163,7 +164,10 @@ export const buildComposerMenuState = ({
           ...buildSpaceMentionCandidates({ spaceList, allPanes, allAgents, liveTerminals, doriInfo: mentionDoriInfo, doriHcData }),
           ...buildSessionMentionCandidates({ liveTerminals, allAgents, spaceList, currentAddress: activeTarget?.address || '', doriInfo: mentionDoriInfo, doriHcData }),
         ]
-        : buildSessionMentionCandidates({ liveTerminals, allAgents, spaceList, currentAddress: activeTarget?.address || '', doriInfo: mentionDoriInfo, doriHcData }),
+        : (() => {
+          const cross = buildCrossAgentCandidates({ spaceList, allPanes, allAgents, liveTerminals, currentAddress: activeTarget?.address || '', doriInfo: mentionDoriInfo, doriHcData });
+          return [...cross.spaces, ...cross.sessions];
+        })(),
       mentionDet.query,
     )
     : [];
@@ -200,9 +204,25 @@ export const buildComposerMenuState = ({
     fileOpen && doriInfo?.detected &&
     (!doriQ || doriHandle.toLowerCase().includes(doriQ) || 'dori'.includes(doriQ) || '도리'.includes(doriQ) || 'direct'.includes(doriQ))
   );
-  const fileItems = showDoriSummon
-    ? [{ kind: 'dori-summon', handle: doriHandle, label: doriName, avatarRel: isCustomDoriAvatarRel(doriInfo?.customAvatarRel) ? doriInfo.customAvatarRel : GILD_DEFAULT_AVATAR_REL }, ...rawFileItems]
-    : rawFileItems;
+  const crossAtAgents = fileOpen
+    ? buildCrossAgentCandidates({ spaceList, allPanes, allAgents, liveTerminals, currentAddress: activeTarget?.address || '', doriInfo })
+        .sessions
+        .filter((s) => !s.isCurrent && (!doriQ || `${s.name} ${s.where} ${s.primaryAddr} ${s.machine} ${s.agent}`.toLowerCase().includes(doriQ)))
+        .slice(0, 6)
+        .map((s) => ({
+          kind: 'agent-summon',
+          handle: s.primaryAddr,
+          label: s.where || s.name || s.primaryAddr,
+          machine: s.machine,
+          agent: s.agent,
+          status: s.status,
+        }))
+    : [];
+  const fileItems = [
+    ...(showDoriSummon ? [{ kind: 'dori-summon', handle: doriHandle, label: doriName, avatarRel: isCustomDoriAvatarRel(doriInfo?.customAvatarRel) ? doriInfo.customAvatarRel : GILD_DEFAULT_AVATAR_REL }] : []),
+    ...crossAtAgents,
+    ...rawFileItems,
+  ];
   return {
     slashOpen, slashLoading, slashTrigger: slashDet.trigger || '/',
     slashItems: slashOpen ? filterSlashCommands(view.slashCatalog?.getAny?.(slashKey, provider), slashDet.query, slashDet.trigger) : [],

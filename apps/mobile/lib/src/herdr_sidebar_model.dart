@@ -138,8 +138,9 @@ List<HerdrMachineSpaces> buildMobileSpacesModel({
       final ws = cleanSpaceName(grp.first.workspace);
       final name = ws.isNotEmpty ? ws : grp.first.effectiveName;
       final primary = grp.where((s) => s.address == activeAddress).firstOrNull ??
-          grp.where((s) => s.status == 'blocked').firstOrNull ??
-          grp.where((s) => s.status == 'working').firstOrNull ??
+          grp.where((s) => s.isAgent && s.status == 'blocked').firstOrNull ??
+          grp.where((s) => s.isAgent && s.status == 'working').firstOrNull ??
+          grp.where((s) => s.isAgent).firstOrNull ??
           grp.first;
       final cwd = grp.map((s) => s.cwd.trim()).firstWhere((p) => p.isNotEmpty, orElse: () => '');
       spaceEntries.add(HerdrSpaceEntry(
@@ -170,7 +171,7 @@ List<HerdrAgentGroup> buildMobileAgentsModel({
   bool groupedBySpace = false,
   bool stableOrder = false,
 }) {
-  final list = sessions.where((s) => !s.isDori).toList();
+  final list = sessions.where((s) => !s.isDori && s.isAgent).toList();
   final pinned = list.where((s) => s.isPinned).toList();
   final rest = list.where((s) => !s.isPinned).toList();
   final groups = <HerdrAgentGroup>[];

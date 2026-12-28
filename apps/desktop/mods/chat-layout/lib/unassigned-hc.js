@@ -125,11 +125,15 @@ export const appendUnassignedSpaceRows = ({
   let added = 0;
   for (const u of collectUnassignedHcTerminals({ liveTerminals, allPanes, allAgents, spaceList, machineList, hiddenAddrs })) {
     if (archivedSet.has(u.archiveKey)) continue;
-    const hay = `${u.name} ${u.address} ${u.cwd} ${u.terminal?.agent || ''} ${u.machine || 'local'}`.toLowerCase();
+    const whereWs = String(u.terminal?.where || '').split(' / ')[0].trim();
+    const cwdWs = String(u.cwd || '').replace(/[\\/]+$/, '').split(/[\\/]/).pop() || '';
+    const workspaceHint = (whereWs || cwdWs).replace(/^#+\s*/, '');
+    const hay = `${u.name} ${u.address} ${u.cwd} ${workspaceHint} ${u.terminal?.agent || ''} ${u.machine || 'local'}`.toLowerCase();
     if (q && !hay.includes(q)) continue;
     const grp = ensureMachine(u.machine);
     grp.spaces.push({
       space: null, id: `hc:${u.address}`, machine: u.machine, name: u.name, cwd: u.cwd, branch: '', gitTail: '',
+      workspaceHint,
       isWorktree: false, isUnassigned: true, isUnassignedAgent: u.isAgent, unassignedAddress: u.address,
       unassignedTerminal: u.terminal, active: false, status: u.status, agentCount: u.isAgent ? 1 : 0,
       agents: u.isAgent ? [u.info] : [], primaryAgent: u.info, panes: [], archiveKey: u.archiveKey,

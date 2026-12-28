@@ -28,7 +28,8 @@ const parseNumberedMenu = (tail) => {
   const groups = [];
   let cur = [];
   for (let i = 0; i < tail.length; i += 1) {
-    const m = NUM_OPT_RE.exec(tail[i]);
+    const line = tail[i];
+    const m = NUM_OPT_RE.exec(line);
     if (m) {
       const cursor = Boolean(m[1]);
       const idx = Number(m[2]);
@@ -37,6 +38,10 @@ const parseNumberedMenu = (tail) => {
       else if (cur.length > 0 && idx === cur[cur.length - 1].index + 1) cur.push({ lineIdx: i, index: idx, label, cursor });
       else if (cur.length >= 2) { groups.push(cur); cur = idx === 1 ? [{ lineIdx: i, index: idx, label, cursor }] : []; }
       else cur = idx === 1 ? [{ lineIdx: i, index: idx, label, cursor }] : [];
+    } else if (cur.length > 0 && /^\s{2,}\S/.test(line) && !FOOTER_LINE_RE.test(line) && !MENU_HINT_RE.test(line) && !AFTER_TURN_RE.test(line)) {
+      const last = cur[cur.length - 1];
+      last.label = `${last.label} ${line.trim()}`.trim();
+      last.lineIdx = i;
     } else if (cur.length >= 2) {
       groups.push(cur);
       cur = [];

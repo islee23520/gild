@@ -4,6 +4,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'app_controller.dart';
 import 'back_nav.dart';
 import 'inbox_model.dart';
+import 'keyboard_shortcuts.dart';
 import 'models.dart';
 import 'theme.dart';
 import 'ui_regions.dart';
@@ -14,6 +15,7 @@ import 'widgets/bottom_status_bar.dart';
 import 'widgets/chat_feed_view.dart';
 import 'widgets/composer_bar.dart';
 import 'widgets/connection_sheet.dart';
+import 'widgets/launch_sheet.dart';
 import 'widgets/mobile_nav_chrome.dart';
 import 'widgets/mobile_settings_view.dart';
 import 'widgets/pad_focus_strip.dart';
@@ -203,6 +205,39 @@ class _HerdrHomeScreenState extends State<HerdrHomeScreen> with WidgetsBindingOb
     final next = resolveAdjacentSession(sessions, c.activeAddress, delta, wrap: wrap);
     if (next == null) return;
     _focusSessionAnimated(c, next, axis: axis, direction: delta >= 0 ? 1 : -1);
+  }
+
+  void _selectSessionIndex(HerdrAppController c, int zeroBasedIdx) {
+    final sessions = resolveSwitchableSessions(
+      rootSessions: c.rootSessions,
+      machineFilter: _machineFilter,
+      archivedKeys: c.sidebarState.archivedKeys,
+      renderedOrder: c.renderedSessionOrder,
+    );
+    if (zeroBasedIdx < 0 || zeroBasedIdx >= sessions.length) return;
+    _focusSessionAnimated(c, sessions[zeroBasedIdx], axis: Axis.horizontal, direction: 1);
+  }
+
+  void _stepWorkspaceFocus(HerdrAppController c, int delta) {
+    final sessions = resolveSwitchableSessions(
+      rootSessions: c.rootSessions,
+      machineFilter: _machineFilter,
+      archivedKeys: c.sidebarState.archivedKeys,
+      renderedOrder: c.renderedSessionOrder,
+    );
+    if (sessions.isEmpty) return;
+    final byWs = <String, TerminalSession>{};
+    for (final s in sessions) {
+      final key = '${s.machine ?? 'local'}::${cleanSpaceName(s.workspace).toLowerCase()}';
+      byWs.putIfAbsent(key, () => s);
+    }
+    final reps = byWs.values.toList();
+    if (reps.length < 2) return;
+    final cur = c.activeSession;
+    final curKey = cur == null ? '' : '${cur.machine ?? 'local'}::${cleanSpaceName(cur.workspace).toLowerCase()}';
+    final curIdx = reps.indexWhere((s) => '${s.machine ?? 'local'}::${cleanSpaceName(s.workspace).toLowerCase()}' == curKey);
+    final nextIdx = curIdx < 0 ? 0 : (curIdx + delta + reps.length) % reps.length;
+    _focusSessionAnimated(c, reps[nextIdx], axis: Axis.vertical, direction: delta >= 0 ? 1 : -1);
   }
 
   void _openInspector(InspectorTab tab, bool isPad, bool isWideDesktop) {
@@ -457,7 +492,55 @@ class _HerdrHomeScreenState extends State<HerdrHomeScreen> with WidgetsBindingOb
         final hasDirect = c.doriInfo != null;
         final directLabel = (c.doriInfo?.label.trim().isNotEmpty == true) ? c.doriInfo!.label.trim() : '다이렉트';
 
-        return PopScope(
+        final shortcutBindings = buildDesktopParityShortcutBindings(
+          onToggleThread: () {
+            if (!canTerminal) return;
+            c.setViewMode(c.activeViewMode == ChatViewMode.terminal ? ChatViewMode.chat : ChatViewMode.terminal);
+          },
+          onAgentPrev: () => _stepSessionFocus(c, -1, axis: Axis.vertical, wrap: true),
+          onAgentNext: () => _stepSessionFocus(c, 1, axis: Axis.vertical, wrap: true),
+          onSpacePrev: () => _stepWorkspaceFocus(c, -1),
+          onSpaceNext: () => _stepWorkspaceFocus(c, 1),
+          onTabPrev: () => _stepSessionFocus(c, -1, axis: Axis.horizontal, wrap: true),
+          onTabNext: () => _stepSessionFocus(c, 1, axis: Axis.horizontal, wrap: true),
+          onSelectTabIndex: (idx) => _selectSessionIndex(c, idx),
+          onFocusInput: () {
+            if (c.activeViewMode == ChatViewMode.terminal) c.setViewMode(ChatViewMode.chat);
+            if (!isPad && _mobileTab != MobileShellTab.thread && _mobileTab != MobileShellTab.direct) {
+              _setMobileTabAnimated(MobileShellTab.thread);
+            }
+            c.requestComposerFocus();
+          },
+          onResume: () => showLaunchSessionSheet(context, c, initialTab: 'resume'),
+          onLatest: () => c.requestScrollToBottom(instant: true),
+          onNewChat: () => showLaunchSessionSheet(context, c),
+          onToggleVoice: () {
+            if (_voiceCall.active) {
+              _voiceCall.endCall();
+            } else {
+              _voiceCall.startCall();
+            }
+          },
+          onToggleSidebar: () {
+            if (isPad) {
+              setState(() => _padSidebarOpen = !_padSidebarOpen);
+            } else {
+              final st = _scaffoldKey.currentState;
+              if (st?.isDrawerOpen == true) {
+                st?.closeDrawer();
+              } else {
+                st?.openDrawer();
+              }
+            }
+          },
+          onShowHelp: () => showKeyboardShortcutsSheet(context),
+        );
+
+        return CallbackShortcuts(
+          bindings: shortcutBindings,
+          child: Focus(
+            autofocus: true,
+            child: PopScope(
           canPop: !canInAppBack,
           onPopInvokedWithResult: (didPop, _) { if (!didPop) _runBack(isPad); },
           child: GestureDetector(
@@ -737,6 +820,8 @@ class _HerdrHomeScreenState extends State<HerdrHomeScreen> with WidgetsBindingOb
                 VoiceCallFullOverlay(call: _voiceCall),
               ],
             ),
+          ),
+        ),
           ),
         );
       },

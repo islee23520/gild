@@ -274,11 +274,32 @@ class PromptOption {
       );
 }
 
+class PendingQuestion {
+  const PendingQuestion({required this.question, this.options = const [], this.multi = false});
+  final String question;
+  final List<PromptOption> options;
+  final bool multi;
+
+  factory PendingQuestion.fromJson(Map<String, dynamic> j) => PendingQuestion(
+        question: '${j['question'] ?? '응답이 필요합니다'}',
+        options: asListVal(j['options']).map(PromptOption.fromJson).toList(),
+        multi: j['multi'] == true,
+      );
+}
+
 class PendingPrompt {
-  const PendingPrompt({required this.kind, required this.title, this.contextLines = const [], this.options = const [], this.multi = false});
+  const PendingPrompt({
+    required this.kind,
+    required this.title,
+    this.contextLines = const [],
+    this.options = const [],
+    this.questions = const [],
+    this.multi = false,
+  });
   final String kind, title;
   final List<String> contextLines;
   final List<PromptOption> options;
+  final List<PendingQuestion> questions;
   final bool multi;
 
   factory PendingPrompt.fromJson(Map<String, dynamic> j) => PendingPrompt(
@@ -286,6 +307,7 @@ class PendingPrompt {
         title: '${j['title'] ?? '응답이 필요합니다'}',
         contextLines: (j['contextLines'] is List) ? (j['contextLines'] as List).map((e) => '$e').toList() : const [],
         options: asListVal(j['options']).map(PromptOption.fromJson).toList(),
+        questions: asListVal(j['questions']).map(PendingQuestion.fromJson).toList(),
         multi: j['multi'] == true,
       );
 }

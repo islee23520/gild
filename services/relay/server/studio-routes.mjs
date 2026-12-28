@@ -9,6 +9,20 @@ const STUDIO_CANDIDATES = [
   path.resolve(HERE, '../studio'),
   path.resolve(HERE, '../../../apps/desktop/mods/chat-layout/studio'),
 ];
+const safeDecode = (s) => {
+  try { return decodeURIComponent(String(s || '')); } catch { return ''; }
+};
+
+const safeJsonForHtml = (obj) =>
+  JSON.stringify(obj)
+    .replace(/</g, '\\u003c')
+    .replace(/>/g, '\\u003e')
+    .replace(/&/g, '\\u0026')
+    .replace(/\u2028/g, '\\u2028')
+    .replace(/\u2029/g, '\\u2029');
+
+const HTML_ASSET_CSP = "default-src 'self' data: blob: 'unsafe-inline' 'unsafe-eval'; connect-src 'none'; form-action 'none'; base-uri 'none'; frame-ancestors 'none'";
+
 const STATIC_MIME = {
   '.js': 'text/javascript; charset=utf-8',
   '.mjs': 'text/javascript; charset=utf-8',
@@ -75,7 +89,7 @@ const ensureThreeDir = (studioDir, dataDir) =>
 export const handlePublicStudioAssets = async ({ req, res, pathname, dataDir }) => {
   if (pathname.startsWith('/api/studio/static/') && req.method === 'GET') {
     const studioDir = await resolveStudioDir();
-    const rel = decodeURIComponent(pathname.slice('/api/studio/static/'.length));
+    const rel = safeDecode(pathname.slice('/api/studio/static/'.length));
     if (!studioDir || !rel || rel.includes('..') || rel.includes('\\') || rel.includes('/')) {
       sendJson(res, 404, { error: 'Not found' }); return true;
     }
@@ -84,7 +98,7 @@ export const handlePublicStudioAssets = async ({ req, res, pathname, dataDir }) 
     if (!mime) { sendJson(res, 403, { error: 'Forbidden' }); return true; }
     try {
       const buf = await fs.readFile(path.join(studioDir, rel));
-      res.writeHead(200, { ...buildCorsHeaders(req), 'content-type': mime, 'cache-control': 'public, max-age=300' });
+      res.writeHead(200, { ...buildCorsHeaders(req), 'content-type': mime, 'x-content-type-options': 'nosniff', 'cache-control': 'public, max-age=300' });
       res.end(buf);
     } catch {
       sendJson(res, 404, { error: 'Not found' });
@@ -94,7 +108,7 @@ export const handlePublicStudioAssets = async ({ req, res, pathname, dataDir }) 
 
   if (pathname.startsWith('/api/studio/three/') && req.method === 'GET') {
     const studioDir = await resolveStudioDir();
-    const rel = decodeURIComponent(pathname.slice('/api/studio/three/'.length));
+    const rel = safeDecode(pathname.slice('/api/studio/three/'.length));
     if (!studioDir || !rel || rel.includes('..') || rel.includes('\\') || !rel.endsWith('.js')) {
       sendJson(res, 404, { error: 'Not found' }); return true;
     }
@@ -118,7 +132,7 @@ export const handleMediaAndStudioRoutes = async ({ req, res, url, pathname, brid
     const slash = rest.indexOf('/');
     if (slash <= 0) { sendJson(res, 404, { error: 'Not found' }); return true; }
     const b64Dir = rest.slice(0, slash);
-    const relRaw = decodeURIComponent(rest.slice(slash + 1));
+    const relRaw = safeDecode(rest.slice(slash + 1));
     if (!relRaw || relRaw.split('/').some((seg) => seg === '..' || seg === '.' || seg.includes('\\'))) {
       sendJson(res, 403, { error: 'Forbidden' }); return true;
     }
@@ -126,18 +140,26 @@ export const handleMediaAndStudioRoutes = async ({ req, res, url, pathname, brid
     try { dir = Buffer.from(b64Dir, 'base64url').toString('utf8'); } catch { dir = ''; }
     if (!dir) { sendJson(res, 400, { error: 'Invalid base dir' }); return true; }
     const fullPath = `${dir.replace(/[\\/]+$/, '')}/${relRaw}`;
-    const cookies = Object.fromEntries(String(req.headers.cookie || '').split(';').map((c) => c.trim().split('=').map(decodeURIComponent)).filter((kv) => kv.length >= 2));
+    const cookies = Object.fromEntries(String(req.headers.cookie || '').split(';').map((c) => {
+      const i = c.indexOf('=');
+      return i > 0 ? [c.slice(0, i).trim(), safeDecode(c.slice(i + 1).trim())] : [];
+    }).filter((kv) => kv.length >= 2));
     const machine = String(url.searchParams.get('machine') || cookies.gild_asset_mach || '').trim() || null;
     const ticket = String(url.searchParams.get('ticket') || '').trim();
     const out = bridge.readMedia ? await bridge.readMedia(fullPath, machine) : { ok: false, error: 'Unsupported' };
     if (!out?.ok) { sendJson(res, 404, { error: out?.error || 'Asset not found' }); return true; }
+    const isHttps = String(req?.headers?.['x-forwarded-proto'] || '').split(',')[0].trim() === 'https';
+    const secAttr = isHttps ? '; Secure' : '';
     const setCookies = [];
-    if (ticket) setCookies.push(`gild_asset_tkt=${encodeURIComponent(ticket)}; Path=${prefix}/api/html-asset; HttpOnly; SameSite=Lax; Max-Age=300`);
-    if (url.searchParams.has('machine')) setCookies.push(`gild_asset_mach=${encodeURIComponent(machine || '')}; Path=${prefix}/api/html-asset; HttpOnly; SameSite=Lax; Max-Age=300`);
+    if (ticket) setCookies.push(`gild_asset_tkt=${encodeURIComponent(ticket)}; Path=${prefix}/api/html-asset; HttpOnly; SameSite=Lax; Max-Age=300${secAttr}`);
+    if (url.searchParams.has('machine')) setCookies.push(`gild_asset_mach=${encodeURIComponent(machine || '')}; Path=${prefix}/api/html-asset; HttpOnly; SameSite=Lax; Max-Age=300${secAttr}`);
+    const isHtmlResp = String(out.mime || '').toLowerCase().startsWith('text/html');
     res.writeHead(200, {
       ...buildCorsHeaders(req),
       'content-type': out.mime || 'application/octet-stream',
+      'x-content-type-options': 'nosniff',
       'cache-control': 'no-store',
+      ...(isHtmlResp ? { 'content-security-policy': HTML_ASSET_CSP } : {}),
       ...(setCookies.length ? { 'set-cookie': setCookies } : {}),
     });
     res.end(out.data);
@@ -180,8 +202,8 @@ export const handleMediaAndStudioRoutes = async ({ req, res, url, pathname, brid
       .replaceAll('"/static/', `"${prefix}/api/studio/static/`)
       .replaceAll("'/static/", `'${prefix}/api/studio/static/`)
       .replaceAll('"/three/', `"${prefix}/api/studio/three/`)
-      .replace('__STUDIO_CONFIG__', JSON.stringify(cfg));
-    res.writeHead(200, { ...buildCorsHeaders(req), 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store' });
+      .replace('__STUDIO_CONFIG__', safeJsonForHtml(cfg));
+    res.writeHead(200, { ...buildCorsHeaders(req), 'content-type': 'text/html; charset=utf-8', 'x-content-type-options': 'nosniff', 'cache-control': 'no-store' });
     res.end(html);
     return true;
   }

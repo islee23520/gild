@@ -1,4 +1,6 @@
-import { appHome, checking, exec, hc, notify, pickFiles, readTextFile, run, setShared, shared, terminals } from 'herdr';
+import * as fs from 'fs/promises';
+import { agents, appHome, checking, exec, hc, notify, panes, pickFiles, readTextFile, run, setShared, shared, spaces, terminals } from 'herdr';
+import { dispatchCrossAgentSummon, parseCrossAgentSummon } from './agent-summon.js';
 import { BLOCKED_SEND_ERR_RE, sendWithForceRetry } from './answer-dispatch.js';
 import { DORI_FEED_KEY, DORI_HC_SENT_KEY, TARGET_KEY, WORKSPACE_SYNC_KEY, isGuiConfigCommand } from './channels.js';
 export { BLOCKED_SEND_ERR_RE };
@@ -15,7 +17,7 @@ import { PERSONAS_KEY, formatPersonaOutboundText, resolveSessionPersona } from '
 import { consumeComposerQuote, setComposerQuote } from './quote-reply.js';
 import { sendRoomMessage } from './room-actions.js';
 import { handleVoiceSlashCommand } from './voice-call-actions.js';
-import { detectProvider } from '../providers/index.js';
+import { detectProvider, probeProvider } from '../providers/index.js';
 
 export const MAX_ATTACHMENTS = 10;
 
@@ -163,10 +165,9 @@ export const runSendMessage = (view, target, cx, extra = {}) => {
   }
   const doriInfo = shared(DORI_INFO_KEY);
   const summon = !target.isDori && doriInfo?.detected ? parseDoriSummonCommand(text, doriInfo) : null;
-  if (summon) {
-    dispatchDoriSummon({ view, target, doriInfo, text, files, summon, cx, sendDoriMessage, exec, hc, shared, setShared, appHome, fs });
-    return;
-  }
+  if (summon) { dispatchDoriSummon({ view, target, doriInfo, text, files, summon, cx, sendDoriMessage, exec, hc, shared, setShared, appHome, fs }); return; }
+  const cross = !target.isDori ? parseCrossAgentSummon(text, { liveTerminals: terminals(), allAgents: agents(), spaceList: spaces(), allPanes: panes(), currentAddress: target.address, doriInfo }) : null;
+  if (cross) { dispatchCrossAgentSummon({ view, fromTarget: target, summon: cross, text, cx, hc, terminals, shared, setShared, appHome, fs, notify, probeFn: probeProvider, detectProviderFn: detectProvider }); return; }
   const sendToken = (view._sendSeq = (view._sendSeq || 0) + 1);
   view.sending = true;
   cx.timer?.after?.(10000, (wCx) => {

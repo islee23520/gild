@@ -164,7 +164,6 @@ class _HtmlArtifactViewerState extends State<HtmlArtifactViewer> {
                 lower == 'about:blank' ||
                 lower.startsWith('about:') ||
                 lower.startsWith('data:') ||
-                lower.startsWith('file:') ||
                 lower.startsWith('blob:')) {
               return NavigationDecision.navigate;
             }
@@ -205,8 +204,9 @@ class _HtmlArtifactViewerState extends State<HtmlArtifactViewer> {
         if (ticket != null && ticket.isNotEmpty) 'ticket': ticket,
       };
       final uri = Uri.parse('${app.activeProfile.cleanBaseUrl}/api/html-asset/$b64Dir/${Uri.encodeComponent(file)}').replace(queryParameters: qp.isEmpty ? null : qp);
+      final hasTicket = ticket != null && ticket.isNotEmpty;
       final tok = app.activeProfile.token.trim();
-      final headers = tok.isNotEmpty ? {'Authorization': 'Bearer $tok'} : const <String, String>{};
+      final headers = (!hasTicket && tok.isNotEmpty) ? {'Authorization': 'Bearer $tok'} : const <String, String>{};
       if (!mounted) return;
       await ctrl.loadRequest(uri, headers: headers);
       return;

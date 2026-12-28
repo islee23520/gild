@@ -58,6 +58,9 @@ export const makeAttributionEvent = ({
   at = '',
   seq = 0,
   provisional = false,
+  source = 'dori-summon',
+  targetAddress = '',
+  targetWorkspace = '',
 } = {}) => {
   const cleanText = sanitizePublicAttributionText(text);
   const inv = String(invocationId || '').trim();
@@ -85,7 +88,9 @@ export const makeAttributionEvent = ({
     displayAt: /^\d{4}-\d{2}-\d{2}T/.test(iso) ? iso.slice(11, 16) : (iso || nowHHMM()),
     seq: Number.isFinite(Number(seq)) ? Number(seq) : 0,
     provisional: Boolean(provisional),
-    source: 'dori-summon',
+    source: source === 'agent-summon' ? 'agent-summon' : 'dori-summon',
+    ...(targetAddress ? { targetAddress: String(targetAddress).trim() } : {}),
+    ...(targetWorkspace ? { targetWorkspace: String(targetWorkspace).trim() } : {}),
   };
 };
 
