@@ -7,9 +7,10 @@ import { resolveAdjacentArtifact, sortArtifactsNewestFirst } from '../lib/artifa
 import { ARTIFACT_KEY, ARTIFACT_LIST_KEY, COMPOSER_INSERT_KEY, FEED_ARTIFACT_KEY, TARGET_KEY } from '../lib/channels.js';
 import { alpha, baseName, fnvHash, semanticTokens } from '../lib/format.js';
 import { ensureHtmlPreview, formatArtifactBodyText, isHtmlArt, openHtmlInBrowser } from '../lib/html-preview.js';
+import { copyImageToClipboard } from '../lib/image-clipboard.js';
 import { ImageZoomController, ZOOM_STEP, eventLocalPoint, windowPointMinusOrigin } from '../lib/image-zoom.js';
 import { isImgArt } from '../lib/media.js';
-import { copyArtifactAddress } from '../lib/message-copy.js';
+import { copyArtifactAddress, copyTextToClipboard } from '../lib/message-copy.js';
 import { buildHtmlToolbarItems, ensureArtImgSize, renderHtmlPreviewBody, resolveHtmlArtContext } from './html-viewer-ui.js';
 import { badge, reloadBtn, uiIcon, uiSpinner } from './primitives.js';
 import { renderMarkdownBlocks } from './table-view.js';
@@ -121,7 +122,7 @@ export const renderFeedArtifactDepth = (ctx) => {
   const { htmlMode, htmlRenderMode, htmlVp, homeDir, htmlEntry, showHtmlRender } = imgMode
     ? { htmlMode: false, htmlRenderMode: false, htmlVp: 'desktop', homeDir: '', htmlEntry: null, showHtmlRender: false }
     : resolveHtmlArtContext(view, art, artMachine, cx, { appHome, exec, checking, home });
-  const rect = zoomCtrl.layoutRect(), cpId = 'feed-art-copy-path', copied = view.copiedId === cpId, htmlZoom = view.viewerZoom || 1;
+  const rect = zoomCtrl.layoutRect(), cpId = 'feed-art-copy-path', copied = view.copiedId === cpId, cpBodyId = 'feed-art-copy-body', bodyCopied = view.copiedId === cpBodyId, htmlZoom = view.viewerZoom || 1;
   const bodyText = formatArtifactBodyText(name, view.artifactContent, htmlMode);
   const feedW = view.feedWidth || 720, compact = feedW < 620, availW = Math.max(260, Math.round(feedW - 44)), mdId = `feed-art-md-${fnvHash(loadKey)}`;
   const htmlTools = htmlMode ? buildHtmlToolbarItems({ idPrefix: 'feed-art', view, art, artMachine, htmlContent: view.artifactContent || '', t, compact, appHome, exec, homeDir, checking }) : [];
@@ -178,6 +179,8 @@ export const renderFeedArtifactDepth = (ctx) => {
             .text_size(9.5).font_semibold().text_color(zoomCtrl.fit ? t.accent : t.muted)
             .hover((s) => s.bg(t.hover).text_color(t.foreground)).on_click((_ev, nextCx) => { zoomCtrl.refit(); nextCx.notify(); }).child(`${rect.pct}%`))
           .child(depthBtn('feed-art-zp', 'plus', '', false, t, (_ev, nextCx) => { zoomCtrl.zoomTo(zoomCtrl.z * ZOOM_STEP); nextCx.notify(); }, t.muted, '확대 (+)')))
+        .when(imgMode && Boolean(rel), (e) => e.child(depthBtn(cpBodyId, bodyCopied ? 'check' : 'image', compact ? '' : (bodyCopied ? '복사됨' : '이미지'), bodyCopied, t, (_e, nextCx) => copyImageToClipboard(view, cpBodyId, { rel, src: path }, nextCx, { appHome, exec, notify, checking }), bodyCopied ? sem.done : t.accent, '이미지 자체를 클립보드에 복사')))
+        .when(!imgMode && Boolean(view.artifactContent), (e) => e.child(depthBtn(cpBodyId, bodyCopied ? 'check' : 'file-text', compact ? '' : (bodyCopied ? '복사됨' : '내용'), bodyCopied, t, (_e, nextCx) => copyTextToClipboard(view, cpBodyId, String(view.artifactContent || ''), nextCx, { notify, toastTitle: '텍스트 내용 복사됨' }), bodyCopied ? sem.done : t.accent, '텍스트 내용 전체 복사')))
         .child(depthBtn(cpId, copied ? 'check' : 'copy', compact ? '' : (copied ? '복사됨' : '주소'), copied, t, (_e, nextCx) => copyArtifactAddress(view, cpId, path, nextCx, notify), copied ? sem.done : t.muted, '파일 경로 복사'))
         .when(!imgMode, (e) => e.child(reloadBtn('feed-art-reload', Boolean(view.artifactLoading || htmlEntry?.status === 'loading'), t, (_e, nextCx) => {
           view.loadArtifact(nextCx, { ...art, machine: artMachine }, true);

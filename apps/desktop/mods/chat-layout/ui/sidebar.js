@@ -12,7 +12,7 @@ import { alpha, semanticTokens } from '../lib/format.js';
 import { PINNED_KEY } from '../lib/pins.js';
 import { SIDEBAR_WIDTH_KEY } from '../lib/right-drawer.js';
 import { hydrateSidebarState, normalizeSidebarState } from '../lib/sidebar-archive.js';
-import { effectiveSidebarWidth, groupSessionsByMachine, isCollapsed, toggleCollapsed } from '../lib/sidebar-groups.js';
+import { effectiveSidebarWidth, isCollapsed, toggleCollapsed } from '../lib/sidebar-groups.js';
 import { buildHerdrAgentsModel, buildHerdrSpacesModel } from '../lib/sidebar-herdr-model.js';
 import { SIDEBAR_DEFAULT_PX, buildScrubTargets, collectVisibleSidebarAgentOrder, endFocusScrub, shouldAutoHideSidebar } from '../lib/sidebar-scrub.js';
 import { openLauncherOverlay, quickLaunchDefault } from './launcher.js';
@@ -64,8 +64,12 @@ export const renderSidebar = (ctx) => {
   const sem = semanticTokens(t);
   const dori = ctx.doriInfo !== undefined ? ctx.doriInfo : shared(DORI_INFO_KEY);
   const doriHcData = ctx.doriHcData !== undefined ? ctx.doriHcData : (shared(DORI_HC_KEY) || shared(DORI_FEED_KEY)?.hc || null);
+  const now = Date.now();
   const machineList = machines();
-  const hiddenDoriAddrs = collectDoriManagedAddresses({ doriInfo: dori, hcData: doriHcData, liveTerminals, machineList });
+  const hiddenSig = `${liveTerminals.length}|${machineList.length}|${dori?.rolesMtimeMs || 0}|${doriHcData?.lanes?.length || 0}`;
+  const hiddenDoriAddrs = (view._sbHiddenMemo?.sig === hiddenSig && (now - view._sbHiddenMemo.at) < 800)
+    ? view._sbHiddenMemo.val
+    : (view._sbHiddenMemo = { sig: hiddenSig, at: now, val: collectDoriManagedAddresses({ doriInfo: dori, hcData: doriHcData, liveTerminals, machineList }) }).val;
   const spaceList = spaces();
   const sidebarState = normalizeSidebarState(shared(SIDEBAR_STATE_KEY));
   const spaceOrder = sidebarState.spaceOrder || [];
@@ -76,8 +80,11 @@ export const renderSidebar = (ctx) => {
   const hasDef = Boolean(shared(DEFAULT_AGENT_KEY)?.run?.length);
   const doriTarget = dori?.detected ? makeDoriTarget(dori) : null;
   const doriSelected = Boolean(activeTarget?.isDori);
+  const doriHcSig = `${doriTarget?.machine || ''}|${liveTerminals.length}|${doriHcData?.lanes?.length || 0}|${doriHcData?.rolesMtimeMs || 0}`;
   const doriHc = doriTarget
-    ? buildDoriHcSessionsState({ hcData: doriHcData, liveTerminals, doriMachine: doriTarget.machine || null })
+    ? ((view._sbDoriHcMemo?.sig === doriHcSig && (now - view._sbDoriHcMemo.at) < 800)
+        ? view._sbDoriHcMemo.val
+        : (view._sbDoriHcMemo = { sig: doriHcSig, at: now, val: buildDoriHcSessionsState({ hcData: doriHcData, liveTerminals, doriMachine: doriTarget.machine || null }) }).val)
     : null;
   const doriHcText = doriHc ? formatDoriHcPillText(doriHc.counts) : '';
   const doriHcColor = doriHc?.counts?.blockedCount > 0 ? sem.blocked : (doriHc?.counts?.workingCount > 0 ? sem.working : t.accent);
@@ -85,7 +92,7 @@ export const renderSidebar = (ctx) => {
   const col = view.collapsed || (view.collapsed = new Map());
   const doriHcList = doriHc?.active || [];
   const doriHcOpen = doriHcList.length > 0 && !isCollapsed(col, 'dori:hc', !doriSelected && !activeTarget?.isDoriHc);
-  const allMachineGroups = groupSessionsByMachine({ machineList, spaceList, allPanes, allAgents, liveTerminals, hiddenAddrs: hiddenDoriAddrs });
+  const machineCount = Math.max(1, new Set(['local', ...machineList.map((m) => m?.name || m?.id).filter(Boolean)]).size);
   const blockedAgents = chatAgents.filter((a) => a.status === 'blocked');
   const workingCount = chatAgents.filter((a) => a.status === 'working').length;
 
@@ -236,7 +243,7 @@ export const renderSidebar = (ctx) => {
       .on_click(() => openMachinesOverlay())
       .child(dot(aggStatus, t, 6))
       .child(uiIcon('globe', 11, t.muted))
-      .child(div().flex_1().min_w(0).truncate().text_size(10.5).text_color(t.muted).child(tightSb ? `머신 ${allMachineGroups.length} · ${chatAgents.length}` : `머신 ${allMachineGroups.length} · 에이전트 ${chatAgents.length}`))
+      .child(div().flex_1().min_w(0).truncate().text_size(10.5).text_color(t.muted).child(tightSb ? `머신 ${machineCount} · ${chatAgents.length}` : `머신 ${machineCount} · 에이전트 ${chatAgents.length}`))
       .when(workingCount > 0, (e) => e.child(footerBadge(tightSb ? `${workingCount} 활성` : `${workingCount} 응답 중`, sem.working)))
       .when(blockedAgents.length > 0, (e) => e.child(footerBadge(`${blockedAgents.length} 대기`, sem.blocked))));
 };

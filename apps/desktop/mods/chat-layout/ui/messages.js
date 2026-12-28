@@ -155,7 +155,7 @@ export const buildFeedChildren = (ctx) => {
       return;
     }
     const isLastTurn = idx === feedTurns.length - 1, isLastLive = isLastTurn && target?.status === 'working';
-    const workEl = renderWorkBlock(view, `${addr}-${idx}`, work, isLastLive, Boolean(text), isLastTurn, t);
+    const workEl = renderWorkBlock(view, `${addr}-${idx}`, work, isLastLive, Boolean(text), isLastTurn, t, model.workSummary);
     const artStrip = renderArtStrip(view, text, idx, targetMachine, t, turn.artifacts, target?.address || '', artLinks);
     const agentSelCtx = { view, msgKey, machine: targetMachine, availW };
     const bodyEl = text ? v_flex().w_full().min_w(0).overflow_hidden().text_size(13).text_color(t.foreground)

@@ -1,11 +1,12 @@
 import { div, image } from 'gpui-kit';
 import { h_flex, v_flex } from 'gpui-base';
-import { hc, notify, setShared } from 'herdr';
+import { appHome, checking, exec, hc, notify, setShared } from 'herdr';
 import { sendLiveKey, submitArtifactReview } from '../lib/answer-dispatch.js';
 import { mergeTurnArtifacts } from '../lib/artifact-review.js';
 import { COMPOSER_INSERT_KEY } from '../lib/channels.js';
 import { isMsgExpanded, resolveLiveActivityMemo, toggleBoundedMap, toggleMsgExpanded } from '../lib/feed-window.js';
 import { alpha, semanticTokens } from '../lib/format.js';
+import { copyImageToClipboard } from '../lib/image-clipboard.js';
 import { extractLiveActivity } from '../lib/live-stream.js';
 import { extractArtifactLinks } from '../lib/media.js';
 import { copyArtifactAddress, copyTextToClipboard, resolveRightClickCopyText } from '../lib/message-copy.js';
@@ -59,16 +60,33 @@ export const renderImageStrip = (view, refs, keyPrefix, t) => {
     if (entry.status === 'ready' && entry.rel) {
       const cardW = Math.min(240, Math.max(140, Math.floor((view.feedWidth || 640) - 96)));
       const cardH = Math.round(cardW * 0.625);
+      const cpImgId = `${keyPrefix}-img-cp-${i}`, cpPathId = `${keyPrefix}-img-path-${i}`;
+      const imgCopied = view.copiedId === cpImgId, pathCopied = view.copiedId === cpPathId;
+      const sem = semanticTokens(t);
+      const copyImg = (_ev, cx) => { cx.stop_propagation(); copyImageToClipboard(view, cpImgId, { rel: entry.rel, src: ref.src || entry.src }, cx, { appHome, exec, notify, checking }); };
       nodes.push(
         v_flex().id(`${keyPrefix}-img-${i}`).w(cardW).max_w_full().rounded(8).overflow_hidden().cursor_pointer()
           .border(1).border_color(t.border).bg(t.raised).hover((st) => st.border_color(t.accent))
+          .on_mouse_down('right', copyImg)
           .on_click(() => view.openImageViewer(entry, ref))
           .child(image(entry.rel).w(cardW).h(cardH))
           .when(canPreview() && ref.kind === 'local', (e) => e.child(
             div().id(`${keyPrefix}-pen-${i}`).px(8).py(5).text_size(11).text_color(t.accent)
               .on_click((_ev, cx) => { cx.stop_propagation(); openPreview(view, cx, ref.src); })
               .child('✎ Mark up')))
-          .child(div().px(8).py(4).border_t(1).border_color(t.border).text_size(10).text_color(t.muted).truncate().child(entry.label))
+          .child(h_flex().w_full().min_w(0).px(6).py(4).gap(4).items_center().border_t(1).border_color(t.border)
+            .child(div().flex_1().min_w(0).text_size(10).text_color(t.muted).truncate().child(entry.label))
+            .child(h_flex().id(cpImgId).tooltip('이미지 복사').h(20).px(5).gap(3).rounded(4).flex_shrink(0).items_center().cursor_pointer()
+              .text_size(9.5).text_color(imgCopied ? sem.done : t.muted).hover((s) => s.bg(t.hover).text_color(t.foreground))
+              .on_click(copyImg)
+              .child(uiIcon(imgCopied ? 'check' : 'image', 10, imgCopied ? sem.done : t.muted))
+              .child(imgCopied ? '복사됨' : '이미지'))
+            .when(Boolean(ref.src || entry.src), (e) => e.child(
+              h_flex().id(cpPathId).tooltip('파일 주소 복사').h(20).px(4).rounded(4).flex_shrink(0).items_center().cursor_pointer()
+                .hover((s) => s.bg(t.hover))
+                .on_click((_ev, cx) => { cx.stop_propagation(); copyArtifactAddress(view, cpPathId, ref.src || entry.src, cx, notify); })
+                .child(uiIcon(pathCopied ? 'check' : 'copy', 10, pathCopied ? sem.done : t.dim))
+            )))
       );
     } else if (entry.status === 'loading') {
       nodes.push(
@@ -108,12 +126,12 @@ export const renderSystemNoticeCard = (notice, msgKey, view, t) => {
       )));
 };
 
-export const renderWorkBlock = (view, blockId, work, isLive, hasAnswer, isLastTurn, t) => {
+export const renderWorkBlock = (view, blockId, work, isLive, hasAnswer, isLastTurn, t, preSummary = '') => {
   if (!work.length) return null;
   const verboseOn = isVerboseOn();
   const defaultOpen = isLastTurn ? (shouldStartWorkOpen(isLive, hasAnswer) || Boolean(verboseOn && isLive)) : false;
   const isOpen = view.workToggles.has(blockId) ? view.workToggles.get(blockId) : defaultOpen;
-  const summary = summarizeWorkBlock(work);
+  const summary = preSummary || summarizeWorkBlock(work);
   return v_flex().w_full().min_w(0).overflow_hidden()
     .child(h_flex().id('wb-' + blockId).w_full().min_w(0).px(2).py(3).gap(5).items_center().cursor_pointer().rounded(5)
       .bg('#00000000').hover((st) => st.bg(t.hover))

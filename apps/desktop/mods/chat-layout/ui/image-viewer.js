@@ -1,7 +1,8 @@
 import { div, image } from 'gpui-kit';
 import { h_flex, v_flex } from 'gpui-base';
-import { closeOverlay, notify, openOverlay, props, settings } from 'herdr';
+import { appHome, checking, closeOverlay, exec, notify, openOverlay, props, settings } from 'herdr';
 import { alpha, baseName, semanticTokens } from '../lib/format.js';
+import { copyImageToClipboard } from '../lib/image-clipboard.js';
 import {
   ImageZoomController, ZOOM_STEP, eventLocalPoint, windowPointMinusOrigin,
 } from '../lib/image-zoom.js';
@@ -52,6 +53,7 @@ export const renderImageViewer = (ctx) => {
   zoom.syncUiScale(uiScale());
   const rect = zoom.layoutRect();
   const copied = view.copiedId === 'iv-copy-path';
+  const imgCopied = view.copiedId === 'iv-copy-img';
 
   const zoomSegment = h_flex().id('iv-zoom-seg').h(26).flex_shrink(0).items_center().rounded(6).overflow_hidden()
     .bg(t.raised).border(1).border_color(alpha(t.border, 0.85))
@@ -69,6 +71,15 @@ export const renderImageViewer = (ctx) => {
       .child(uiIcon('plus', 11, t.muted)));
 
   const actions = [
+    rel ? hdrBtn(
+      'iv-copy-img',
+      imgCopied ? '이미지 복사됨' : '이미지 복사',
+      imgCopied,
+      t,
+      (_e, cx) => copyImageToClipboard(view, 'iv-copy-img', { rel, src }, cx, { appHome, exec, notify, checking }),
+      imgCopied ? 'check' : 'image',
+      imgCopied ? sem.done : t.accent
+    ) : null,
     src ? hdrBtn(
       'iv-copy-path',
       copied ? '복사됨' : '주소 복사',

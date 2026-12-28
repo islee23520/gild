@@ -7,9 +7,10 @@ import { filterArtifactItems, formatArtifactTimestamp, sortArtifactsNewestFirst 
 import { ARTIFACT_KEY, ARTIFACT_LIST_KEY, COMPOSER_INSERT_KEY, FEED_ARTIFACT_KEY, TARGET_KEY } from '../lib/channels.js';
 import { alpha, baseName, fnvHash, semanticTokens } from '../lib/format.js';
 import { ensureHtmlPreview, formatArtifactBodyText, isHtmlArt, openHtmlInBrowser } from '../lib/html-preview.js';
+import { copyImageToClipboard } from '../lib/image-clipboard.js';
 import { isImgArt } from '../lib/media.js';
 import { openRightPanel } from '../lib/right-drawer.js';
-import { copyArtifactAddress } from '../lib/message-copy.js';
+import { copyArtifactAddress, copyTextToClipboard } from '../lib/message-copy.js';
 import { buildHtmlToolbarItems, ensureArtImgSize, renderHtmlPreviewBody, resolveHtmlArtContext } from './html-viewer-ui.js';
 import { badge, modalHeader, reloadBtn, uiIcon, uiSpinner } from './primitives.js';
 import { renderMarkdownBlocks } from './table-view.js';
@@ -109,11 +110,14 @@ export const renderArtifactViewer = (ctx, isSidebar = false) => {
   const htmlTools = htmlMode ? buildHtmlToolbarItems({
     idPrefix: isSidebar ? 'av-sb' : 'av-md', view, art, artMachine, htmlContent: view.artifactContent || '', t, compact: isSidebar, appHome, exec, homeDir, checking,
   }) : [];
+  const cpBodyId = isSidebar ? 'av-sb-copy-body' : 'av-md-copy-body', bodyCopied = view.copiedId === cpBodyId;
   const actionEls = [
     ...htmlTools,
     canApprove ? toolBtn(isSidebar ? 'av-sb-approve' : 'av-md-approve', 'check', '승인', true, t, onReview('approve')) : null,
     canApprove ? toolBtn(isSidebar ? 'av-sb-review' : 'av-md-review', 'pencil', '리뷰', Boolean(view.artReviewOpen), t, onReview('review-toggle')) : null,
     canApprove ? toolBtn(isSidebar ? 'av-sb-reject' : 'av-md-reject', 'x', '거절', false, t, onReview('reject'), sem.blocked) : null,
+    imgMode && rel ? toolBtn(cpBodyId, bodyCopied ? 'check' : 'image', isSidebar ? '' : (bodyCopied ? '복사됨' : '이미지 복사'), bodyCopied, t, (_e, nextCx) => copyImageToClipboard(view, cpBodyId, { rel, src: path }, nextCx, { appHome, exec, notify, checking }), bodyCopied ? sem.done : t.accent) : null,
+    !imgMode && view.artifactContent ? toolBtn(cpBodyId, bodyCopied ? 'check' : 'file-text', isSidebar ? '' : (bodyCopied ? '복사됨' : '내용 복사'), bodyCopied, t, (_e, nextCx) => copyTextToClipboard(view, cpBodyId, String(view.artifactContent || ''), nextCx, { notify, toastTitle: '텍스트 내용 복사됨' }), bodyCopied ? sem.done : t.accent) : null,
     path ? toolBtn(cpHdrId, copied ? 'check' : 'copy', isSidebar ? '' : (copied ? '복사됨' : '주소 복사'), copied, t, (_e, nextCx) => copyArtifactAddress(view, cpHdrId, path, nextCx, notify), copied ? sem.done : t.muted) : null,
     showZoom ? toolBtn('av-zm', 'minus', '', false, t, (_e, nextCx) => { view.viewerZoom = Math.max(0.25, Math.round((zoom - 0.25) * 100) / 100); nextCx.notify(); }) : null,
     showZoom ? div().px(3).text_size(10).font_semibold().text_color(t.muted).child(`${Math.round(zoom * 100)}%`) : null,

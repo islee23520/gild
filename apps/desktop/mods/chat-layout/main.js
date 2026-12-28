@@ -227,10 +227,11 @@ export default class Chat extends View {
     const { tabItems, subItems, allItems } = buildChannelItems(channel, allPanes, allAgents, liveTerminals);
     markRenderStage(role, 'resolve-target'); const doriInfo = shared(DORI_INFO_KEY), savedTarget = shared(TARGET_KEY), doriHcData = doriInfo?.detected ? (shared(DORI_HC_KEY) || shared(DORI_FEED_KEY)?.hc || null) : null;
     const activeTarget = enrichDoriHcTarget(resolveActiveTarget(channel, allItems, allAgents, paneMap, savedTarget, doriInfo, focused()?.terminal, makeDoriTarget, liveTerminals, (a) => resolveRoomForAddr(a, allPanes, allAgents, liveTerminals), { preferSaved: isExplicitTargetFresh(shared(TARGET_SET_AT_KEY), savedTarget) }), doriHcData, liveTerminals, doriInfo?.machine || null);
-    markRenderStage(role, 'room-ctx'); const roomCtx = resolveRoomViewContext({ channel, activeTarget, allSpaces, allPanes, allAgents, liveTerminals, doriHcData, doriInfo });
-    const baseCtx = { view: this, cx, t, channel, allAgents, allPanes, paneMap, paneCountByTab, liveTerminals, tabItems, subItems, activeTarget, doriInfo, doriHcData, ...roomCtx, artifactHidden: !isRightPanelOpen({ shared, layout }) };
-    if (role === 'sidebar') { markRenderStage(role, 'render-sidebar'); return renderSidebar(baseCtx); } if (role === 'thread') return renderThreadBar(baseCtx); if (role === 'pane') return renderPaneHeader(baseCtx);
-    if (role === 'statusbar') return renderStatusInspector({ ...baseCtx, target: activeTarget, provider: activeTarget?.isDori || activeTarget?.isRoom ? 'generic' : detectProvider(activeTarget), isTerminalBar: true });
+    const liteCtx = { view: this, cx, t, channel, allAgents, allPanes, paneMap, paneCountByTab, liveTerminals, tabItems, subItems, activeTarget, doriInfo, doriHcData, artifactHidden: !isRightPanelOpen({ shared, layout }) };
+    if (role === 'sidebar') { markRenderStage(role, 'render-sidebar'); return renderSidebar(liteCtx); } if (role === 'thread') return renderThreadBar(liteCtx); if (role === 'pane') return renderPaneHeader(liteCtx);
+    if (role === 'statusbar') return renderStatusInspector({ ...liteCtx, target: activeTarget, provider: activeTarget?.isDori || activeTarget?.isRoom ? 'generic' : detectProvider(activeTarget), isTerminalBar: true });
+    markRenderStage(role, 'room-ctx'); const roomCtx = resolveRoomViewContext({ view: this, channel, activeTarget, allSpaces, allPanes, allAgents, liveTerminals, doriHcData, doriInfo });
+    const baseCtx = { ...liteCtx, ...roomCtx };
     markRenderStage(role, 'sync-feed'); syncFeedOnRender(this, cx, activeTarget);
     const provider = activeTarget?.isDori || activeTarget?.isRoom ? 'generic' : detectProvider(activeTarget), nativeState = activeTarget?.address && !activeTarget?.isDori && !activeTarget?.isRoom ? this.nativeData.get(activeTarget.address) : null;
     const transcript = activeTarget?.address && !activeTarget?.isRoom ? this.transcripts.get(activeTarget.address) : null, usingNativeTurns = Boolean(nativeState?.turns?.length);

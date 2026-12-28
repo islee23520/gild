@@ -26,7 +26,13 @@ export const initChatViewDefaults = (view, propsObj, ScrollHandle) => Object.ass
   fileManualOpen: false, fileSel: 0, fileTop: 0, fileDismissedAt: null, copiedId: null, activeSel: null, voiceState: 'idle', voiceBackend: null,
 });
 
-export const resolveRoomViewContext = ({ channel, activeTarget, allSpaces = [], allPanes, allAgents, liveTerminals, doriHcData = undefined, doriInfo = undefined, personaStore = undefined, dutyMap = undefined }) => {
+export const resolveRoomViewContext = ({ view = null, channel, activeTarget, allSpaces = [], allPanes, allAgents, liveTerminals, doriHcData = undefined, doriInfo = undefined, personaStore = undefined, dutyMap = undefined }) => {
+  const now = Date.now();
+  const memoKey = `${activeTarget?.address || ''}|${channel?.id || ''}|${activeTarget?.isRoom ? 1 : 0}|${allPanes?.length || 0}|${allAgents?.length || 0}|${liveTerminals?.length || 0}`;
+  if (view && personaStore === undefined && dutyMap === undefined) {
+    const m = view._roomCtxMemo;
+    if (m && m.key === memoKey && (now - m.at) < 400) return m.val;
+  }
   const roomSpace = (activeTarget?.isRoom && activeTarget.spaceId && Array.isArray(allSpaces)
     ? allSpaces.find((s) => s.id === activeTarget.spaceId)
     : null) || channel;
@@ -44,7 +50,9 @@ export const resolveRoomViewContext = ({ channel, activeTarget, allSpaces = [], 
     : null;
   const dutyRev = Object.values(dMap || {}).reduce((acc, v) => acc + (v?.updatedAt || 1), 0);
   const personaRev = Object.values(pStore?.byAddress || {}).reduce((acc, v) => acc + (v?.updatedAt || 1), 0) + dutyRev;
-  return { roomSessions, roomPersonas, personaMap: roomPersonas, activePersona, personaRev, personaStore: pStore, dutyMap: dMap };
+  const val = { roomSessions, roomPersonas, personaMap: roomPersonas, activePersona, personaRev, personaStore: pStore, dutyMap: dMap };
+  if (view && personaStore === undefined && dutyMap === undefined) view._roomCtxMemo = { key: memoKey, at: now, val };
+  return val;
 };
 
 const applyPendingComposerInsert = (view, cx, activeTarget, req) => {

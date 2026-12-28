@@ -5,17 +5,20 @@ import { DORI_FEED_KEY, DORI_HC_KEY } from './channels.js';
 import { slimDoriHcForShared, slimDoriHcLiteForShared, slimDoriTurnsForShared } from './shared-slim.js';
 
 export const ERRORS_SHARED_KEY = 'chat-layout:errors';
-export const ERROR_LOGGER_VERSION = '0.1.41';
+export const ERROR_LOGGER_VERSION = '0.1.42';
 const MAX_SHARED_ENTRIES = 40;
 const MAX_FILE_LINES = 200;
 const DEDUP_WINDOW_MS = 2000;
-const SLOW_RENDER_WARN_MS = 45;
+const SLOW_RENDER_WARN_MS = 85;
+const SLOW_RENDER_COOLDOWN_MS = 15000;
+const SHARED_FLUSH_MIN_MS = 3000;
 
-let nextId = 1, lastSig = '', lastTs = 0, lastRepeat = 1;
-let dirReady = false, versionSynced = false, doriSlimmed = false, flushing = false;
+let nextId = 1, lastSig = '', lastTs = 0, lastRepeat = 1, lastSharedFlushAt = 0;
+let dirReady = false, versionSynced = false, doriSlimmed = false, flushing = false, sharedTimerArmed = false;
 const pendingLines = [];
 const pendingShared = [];
 const inFlight = new Map();
+const lastSlowAtByRole = new Map();
 
 export const errorLogFilePath = () => {
   const base = typeof appHome === 'function' ? String(appHome() || '').replace(/[\\/]+$/, '') : '';
@@ -33,28 +36,39 @@ const writeLogLines = async (fp, nextText, prevRaw) => {
   return true;
 };
 
-const flushQueuedAsync = async () => {
+const flushSharedNow = () => {
+  if (pendingShared.length === 0) return;
+  const batch = pendingShared.splice(0, pendingShared.length);
+  lastSharedFlushAt = Date.now();
+  try {
+    const rawPrev = shared(ERRORS_SHARED_KEY);
+    const prev = rawPrev?.version === ERROR_LOGGER_VERSION ? rawPrev : emptySharedState();
+    const prevEntries = Array.isArray(prev.entries) ? prev.entries : [];
+    let errDelta = 0, warnDelta = 0;
+    for (const e of batch) { if (e.level === 'warn') warnDelta += 1; else errDelta += 1; }
+    setShared(ERRORS_SHARED_KEY, {
+      version: ERROR_LOGGER_VERSION,
+      count: (Number(prev.count) || 0) + batch.length,
+      errorCount: (Number(prev.errorCount) || 0) + errDelta,
+      warnCount: (Number(prev.warnCount) || 0) + warnDelta,
+      lastAt: batch[batch.length - 1]?.ts || prev.lastAt || '',
+      logPath: errorLogFilePath(),
+      entries: [...prevEntries, ...batch].slice(-MAX_SHARED_ENTRIES),
+    });
+  } catch {}
+};
+
+const flushQueuedAsync = async (cx = null) => {
   if (flushing || (typeof checking === 'function' && checking())) return;
   flushing = true;
   try {
-    while (pendingShared.length > 0) {
-      const batch = pendingShared.splice(0, pendingShared.length);
-      try {
-        const rawPrev = shared(ERRORS_SHARED_KEY);
-        const prev = rawPrev?.version === ERROR_LOGGER_VERSION ? rawPrev : emptySharedState();
-        const prevEntries = Array.isArray(prev.entries) ? prev.entries : [];
-        let errDelta = 0, warnDelta = 0;
-        for (const e of batch) { if (e.level === 'warn') warnDelta += 1; else errDelta += 1; }
-        setShared(ERRORS_SHARED_KEY, {
-          version: ERROR_LOGGER_VERSION,
-          count: (Number(prev.count) || 0) + batch.length,
-          errorCount: (Number(prev.errorCount) || 0) + errDelta,
-          warnCount: (Number(prev.warnCount) || 0) + warnDelta,
-          lastAt: batch[batch.length - 1]?.ts || prev.lastAt || '',
-          logPath: errorLogFilePath(),
-          entries: [...prevEntries, ...batch].slice(-MAX_SHARED_ENTRIES),
-        });
-      } catch {}
+    if (pendingShared.length > 0) {
+      const wait = SHARED_FLUSH_MIN_MS - (Date.now() - lastSharedFlushAt);
+      if (wait <= 0) flushSharedNow();
+      else if (!sharedTimerArmed && cx?.timer?.after) {
+        sharedTimerArmed = true;
+        cx.timer.after(wait, () => { sharedTimerArmed = false; flushSharedNow(); });
+      }
     }
     const fp = errorLogFilePath();
     while (fp && pendingLines.length > 0) {
@@ -77,12 +91,12 @@ const flushQueuedAsync = async () => {
 const scheduleFlush = (cx) => {
   if (typeof checking === 'function' && checking()) return;
   const runFlush = (ncx) => {
-    if (ncx?.spawn) ncx.spawn(async () => { await flushQueuedAsync(); });
-    else Promise.resolve().then(() => flushQueuedAsync());
+    if (ncx?.spawn) ncx.spawn(async (scx) => { await flushQueuedAsync(scx); });
+    else Promise.resolve().then(() => flushQueuedAsync(ncx));
   };
   if (cx?.timer?.after) cx.timer.after(0, runFlush);
-  else if (cx?.spawn) cx.spawn(async () => { await flushQueuedAsync(); });
-  else Promise.resolve().then(() => flushQueuedAsync());
+  else if (cx?.spawn) cx.spawn(async (scx) => { await flushQueuedAsync(scx); });
+  else Promise.resolve().then(() => flushQueuedAsync(cx));
 };
 
 const topStackFrame = (stack) => String(stack || '')
@@ -147,29 +161,25 @@ export const recordLayoutError = (err, meta = {}, cx = null) => {
   const stack = String(err?.stack || '');
   const role = String(meta.role || 'feed');
   const scope = String(meta.scope || 'render');
-  const address = String(meta.address || '');
-  const machine = String(meta.machine || '');
+  const level = String(meta.level || 'error');
   const now = Date.now();
   const sig = `${scope}|${role}|${msg}|${topStackFrame(stack)}`;
   if (sig === lastSig && (now - lastTs) < DEDUP_WINDOW_MS) { lastRepeat += 1; return null; }
   const entry = {
     id: nextId++, version: ERROR_LOGGER_VERSION, ts: new Date(now).toISOString(),
-    level: String(meta.level || 'error'), scope, role, address, machine,
+    level, scope, role, address: String(meta.address || ''), machine: String(meta.machine || ''),
     platform: String(appWindow?.()?.platform || ''), message: msg, repeat: lastRepeat,
     stack: stack.slice(0, 2000),
   };
   lastSig = sig; lastTs = now; lastRepeat = 1;
   pendingLines.push(JSON.stringify(entry));
-  pendingShared.push(entry);
+  if (meta.fileOnly !== true && level !== 'warn') pendingShared.push(entry);
   scheduleFlush(cx);
   return entry;
 };
 
 export const runSafely = (scope, role, cx, fn, fallback = undefined) => {
-  try { return fn(); } catch (err) {
-    recordLayoutError(err, { scope, role }, cx);
-    return fallback;
-  }
+  try { return fn(); } catch (err) { recordLayoutError(err, { scope, role }, cx); return fallback; }
 };
 
 export const clearLayoutErrors = (cx = null) => {
@@ -179,10 +189,7 @@ export const clearLayoutErrors = (cx = null) => {
   if (typeof checking === 'function' && checking()) return;
   const fp = errorLogFilePath();
   if (!fp) return;
-  const run = async () => {
-    const prev = await readTextFile(fp).catch(() => null);
-    await writeLogLines(fp, '', prev).catch(() => {});
-  };
+  const run = async () => { const prev = await readTextFile(fp).catch(() => null); await writeLogLines(fp, '', prev).catch(() => {}); };
   if (cx?.spawn) cx.spawn(run);
   else Promise.resolve().then(run);
 };
@@ -204,8 +211,7 @@ export const safeRender = (view, role, t, fn, cx = null) => {
   const prev = inFlight.get(r);
   if (prev) {
     inFlight.delete(r);
-    const now = Date.now();
-    const hungMs = Math.max(0, now - prev.startedAt);
+    const hungMs = Math.max(0, Date.now() - prev.startedAt);
     const stInfo = prev.stages?.length ? ` [${prev.stages.join(',')}]` : '';
     recordLayoutError(
       new Error(`QuickJS interrupted in render(${r}) at stage=${prev.stage} (${hungMs}ms ago)${stInfo}`),
@@ -219,14 +225,17 @@ export const safeRender = (view, role, t, fn, cx = null) => {
     const el = fn();
     const cur = inFlight.get(r);
     inFlight.delete(r);
-    const endMs = Date.now();
-    const elapsed = endMs - startedAt;
+    const endMs = Date.now(), elapsed = endMs - startedAt;
     if (elapsed >= SLOW_RENDER_WARN_MS && !(typeof checking === 'function' && checking())) {
-      recordLayoutError(
-        new Error(`Slow render(${r}): ${elapsed}ms [${formatStages(cur, endMs)}]`),
-        { scope: 'slow-render', role: r, address: addr, level: 'warn' },
-        cx,
-      );
+      const prevSlow = lastSlowAtByRole.get(r) || 0;
+      if (endMs - prevSlow >= SLOW_RENDER_COOLDOWN_MS) {
+        lastSlowAtByRole.set(r, endMs);
+        recordLayoutError(
+          new Error(`Slow render(${r}): ${elapsed}ms [${formatStages(cur, endMs)}]`),
+          { scope: 'slow-render', role: r, address: addr, level: 'warn', fileOnly: true },
+          cx,
+        );
+      }
     }
     return el ?? div();
   } catch (err) {
