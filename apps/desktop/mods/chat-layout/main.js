@@ -230,7 +230,7 @@ export default class Chat extends View {
     const liteCtx = { view: this, cx, t, channel, allAgents, allPanes, paneMap, paneCountByTab, liveTerminals, tabItems, subItems, activeTarget, doriInfo, doriHcData, artifactHidden: !isRightPanelOpen({ shared, layout }) };
     if (role === 'sidebar') { markRenderStage(role, 'render-sidebar'); return renderSidebar(liteCtx); } if (role === 'thread') return renderThreadBar(liteCtx); if (role === 'pane') return renderPaneHeader(liteCtx);
     if (role === 'statusbar') return renderStatusInspector({ ...liteCtx, target: activeTarget, provider: activeTarget?.isDori || activeTarget?.isRoom ? 'generic' : detectProvider(activeTarget), isTerminalBar: true });
-    markRenderStage(role, 'room-ctx'); const roomCtx = resolveRoomViewContext({ view: this, channel, activeTarget, allSpaces, allPanes, allAgents, liveTerminals, doriHcData, doriInfo });
+    markRenderStage(role, 'room-ctx'); const roomCtx = resolveRoomViewContext({ view: this, channel, activeTarget, allSpaces, allPanes, allAgents, liveTerminals, tabItems, doriHcData, doriInfo });
     const baseCtx = { ...liteCtx, ...roomCtx };
     markRenderStage(role, 'sync-feed'); syncFeedOnRender(this, cx, activeTarget);
     const provider = activeTarget?.isDori || activeTarget?.isRoom ? 'generic' : detectProvider(activeTarget), nativeState = activeTarget?.address && !activeTarget?.isDori && !activeTarget?.isRoom ? this.nativeData.get(activeTarget.address) : null;

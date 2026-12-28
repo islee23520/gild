@@ -26,30 +26,35 @@ export const initChatViewDefaults = (view, propsObj, ScrollHandle) => Object.ass
   fileManualOpen: false, fileSel: 0, fileTop: 0, fileDismissedAt: null, copiedId: null, activeSel: null, voiceState: 'idle', voiceBackend: null,
 });
 
-export const resolveRoomViewContext = ({ view = null, channel, activeTarget, allSpaces = [], allPanes, allAgents, liveTerminals, doriHcData = undefined, doriInfo = undefined, personaStore = undefined, dutyMap = undefined }) => {
+export const resolveRoomViewContext = ({ view = null, channel, activeTarget, allSpaces = [], allPanes, allAgents, liveTerminals, tabItems = null, doriHcData = undefined, doriInfo = undefined, personaStore = undefined, dutyMap = undefined }) => {
   const now = Date.now();
-  const memoKey = `${activeTarget?.address || ''}|${channel?.id || ''}|${activeTarget?.isRoom ? 1 : 0}|${allPanes?.length || 0}|${allAgents?.length || 0}|${liveTerminals?.length || 0}`;
+  const isRoom = Boolean(activeTarget?.isRoom);
+  const memoKey = `${activeTarget?.address || ''}|${channel?.id || ''}|${isRoom ? 1 : 0}|${allPanes?.length || 0}|${allAgents?.length || 0}|${liveTerminals?.length || 0}`;
   if (view && personaStore === undefined && dutyMap === undefined) {
     const m = view._roomCtxMemo;
-    if (m && m.key === memoKey && (now - m.at) < 400) return m.val;
+    if (m && m.key === memoKey && (now - m.at) < 1500) return m.val;
   }
-  const roomSpace = (activeTarget?.isRoom && activeTarget.spaceId && Array.isArray(allSpaces)
-    ? allSpaces.find((s) => s.id === activeTarget.spaceId)
-    : null) || channel;
-  const workspaceCwd = activeTarget?.isRoom ? (activeTarget.workspaceCwd || '') : '';
-  const effDoriHc = doriHcData !== undefined ? doriHcData : (shared(DORI_HC_KEY) || shared(DORI_FEED_KEY)?.hc || null);
-  const effDoriInfo = doriInfo !== undefined ? doriInfo : shared(DORI_INFO_KEY);
-  const roomSessions = roomSpace
-    ? collectProjectSessions({ space: roomSpace, workspaceCwd, allSpaces, allPanes, allAgents, liveTerminals, doriHcData: effDoriHc, doriInfo: effDoriInfo })
-    : [];
   const pStore = personaStore !== undefined ? personaStore : shared(PERSONAS_KEY);
   const dMap = dutyMap !== undefined ? dutyMap : shared(SESSION_DUTIES_KEY);
+  let roomSessions;
+  if (!isRoom && Array.isArray(tabItems)) {
+    roomSessions = tabItems;
+  } else {
+    const roomSpace = (isRoom && activeTarget.spaceId && Array.isArray(allSpaces)
+      ? allSpaces.find((s) => s.id === activeTarget.spaceId)
+      : null) || channel;
+    const workspaceCwd = isRoom ? (activeTarget.workspaceCwd || '') : '';
+    const effDoriHc = doriHcData !== undefined ? doriHcData : (shared(DORI_HC_KEY) || shared(DORI_FEED_KEY)?.hc || null);
+    const effDoriInfo = doriInfo !== undefined ? doriInfo : shared(DORI_INFO_KEY);
+    roomSessions = roomSpace
+      ? collectProjectSessions({ space: roomSpace, workspaceCwd, allSpaces, allPanes, allAgents, liveTerminals, doriHcData: effDoriHc, doriInfo: effDoriInfo })
+      : [];
+  }
   const roomPersonas = resolveProjectPersonas(roomSessions, pStore, dMap);
-  const activePersona = activeTarget?.address && !activeTarget.isDori && !activeTarget.isRoom
+  const activePersona = activeTarget?.address && !activeTarget.isDori && !isRoom
     ? (roomPersonas.get(activeTarget.address) || resolveSessionPersona(activeTarget, pStore, null, null, dMap))
     : null;
-  const dutyRev = Object.values(dMap || {}).reduce((acc, v) => acc + (v?.updatedAt || 1), 0);
-  const personaRev = Object.values(pStore?.byAddress || {}).reduce((acc, v) => acc + (v?.updatedAt || 1), 0) + dutyRev;
+  const personaRev = Object.keys(pStore?.byAddress || {}).length + Object.keys(dMap || {}).length;
   const val = { roomSessions, roomPersonas, personaMap: roomPersonas, activePersona, personaRev, personaStore: pStore, dutyMap: dMap };
   if (view && personaStore === undefined && dutyMap === undefined) view._roomCtxMemo = { key: memoKey, at: now, val };
   return val;

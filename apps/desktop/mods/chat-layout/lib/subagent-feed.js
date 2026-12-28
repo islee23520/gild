@@ -140,7 +140,16 @@ export const mergeMainChatTimeline = ({ turns = [], subordinates = null, showRep
   const onlySub = Boolean(filterSubId);
   const matchSub = (id) => (!filterSubId || filterSubId === '__all_sub__' || id === filterSubId);
 
-  for (const tn of Array.isArray(turns) ? turns : []) {
+  const rawTurns = Array.isArray(turns) ? turns : [];
+  const rawExtras = Array.isArray(subordinates?.extraReports) ? subordinates.extraReports : [];
+  if (!onlySub && rawExtras.length === 0 && !rawTurns.some((t) => t?.role === 'subagent')) {
+    return { items: rawTurns, totalSubReports: 0 };
+  }
+  const splitAt = (!onlySub && rawTurns.length > 36) ? (rawTurns.length - 36) : 0;
+  const headTurns = splitAt > 0 ? rawTurns.slice(0, splitAt) : [];
+  const tailTurns = splitAt > 0 ? rawTurns.slice(splitAt) : rawTurns;
+
+  for (const tn of tailTurns) {
     if (!tn) continue;
     const ts = parseIsoMs(tn.at), sortTs = ts > 0 ? ts : (lastTs > 0 ? lastTs + 1 : seq + 1);
     lastTs = sortTs;
@@ -153,13 +162,14 @@ export const mergeMainChatTimeline = ({ turns = [], subordinates = null, showRep
       const k = `${sub.id}|${normKey(tn.text)}`;
       if (seenSubKeys.has(k)) continue;
       seenSubKeys.add(k);
-      list.push({ ...tn, isSubReport: true, id: `sub-turn-${seq}`, subagent: sub, title: extractReportTitle(tn.text) || `${sub.role} 보고`, ...classifySubBadge(sub.source, tn.text, sub.status, sub.wave), sortTs, orderSeq: seq++ });
+      const head = String(tn.text || '').slice(0, 320);
+      list.push({ ...tn, isSubReport: true, id: `sub-turn-${seq}`, subagent: sub, title: extractReportTitle(head) || `${sub.role} 보고`, ...classifySubBadge(sub.source, head, sub.status, sub.wave), sortTs, orderSeq: seq++ });
       continue;
     }
     if (!onlySub) list.push({ ...tn, isSubReport: false, sortTs, orderSeq: seq++ });
   }
 
-  for (const rep of Array.isArray(subordinates?.extraReports) ? subordinates.extraReports : []) {
+  for (const rep of rawExtras) {
     subCount += 1;
     if ((!showReports && !onlySub) || !rep?.text) continue;
     const subId = String(rep.subagent?.id || '');
@@ -175,7 +185,8 @@ export const mergeMainChatTimeline = ({ turns = [], subordinates = null, showRep
   list.sort((a, b) => (a.sortTs - b.sortTs) || (a.orderSeq - b.orderSeq));
   const subIdx = list.map((it, idx) => (it.isSubReport ? idx : -1)).filter((i) => i >= 0);
   const dropSet = subIdx.length > MAX_SUB_FEED_ITEMS ? new Set(subIdx.slice(0, subIdx.length - MAX_SUB_FEED_ITEMS)) : null;
-  return { items: dropSet ? list.filter((_, idx) => !dropSet.has(idx)) : list, totalSubReports: subCount };
+  const mergedTail = dropSet ? list.filter((_, idx) => !dropSet.has(idx)) : list;
+  return { items: headTurns.length ? [...headTurns, ...mergedTail] : mergedTail, totalSubReports: subCount };
 };
 
 export const resolveSubViewState = (raw, targetAddr = '') => {
@@ -198,6 +209,16 @@ const lastTurnSig = (turns) => {
   return `${n}:${last?.role || ''}:${last?.at || ''}:${String(last?.text || '').length}`;
 };
 
+const subTurnSig = (turns) => {
+  if (!Array.isArray(turns) || !turns.length) return '0';
+  let cnt = 0, lastAt = '', lastLen = 0;
+  for (let i = Math.max(0, turns.length - 40); i < turns.length; i += 1) {
+    const t = turns[i];
+    if (t?.role === 'subagent') { cnt += 1; lastAt = t.at || ''; lastLen = String(t.text || '').length; }
+  }
+  return cnt ? `${cnt}:${lastAt}:${lastLen}` : '0';
+};
+
 export const getMainSubordinatesMemo = (ctx, { personaStore = null, dutyMap = null, cacheKey = '_subMemo' } = {}) => {
   const { view, target, nativeState, subItems = [], activePersona } = ctx || {};
   if (!target?.address || target.isRoom || target.isDori) return null;
@@ -208,9 +229,9 @@ export const getMainSubordinatesMemo = (ctx, { personaStore = null, dutyMap = nu
   const swBoardSig = swBoard.length ? `${swBoard.length}:${swBoard[swBoard.length - 1]?.seq || ''}:${String(swBoard[swBoard.length - 1]?.text || '').length}` : '0';
   const dagSig = (nativeState?.dagReports || []).map((d) => `${d?.id || ''}:${d?.status || ''}:${d?.at || ''}:${String(d?.preview || '').length}:${String(d?.error || '').length}`).join(',');
   const hcSig = hcChildren.map((c) => `${c.address}:${c.status || ''}:${lastTurnSig(view?.nativeData?.get?.(c.address)?.turns)}:${lastTurnSig(view?.transcripts?.get?.(c.address)?.turns)}`).join(',');
-  const storeRev = Object.values(personaStore?.byAddress || {}).reduce((a, v) => a + (v?.updatedAt || 1), 0);
-  const dutyRev = Object.values(dutyMap || {}).reduce((a, v) => a + (v?.updatedAt || 1), 0);
-  const sig = [target.address, activePersona?.displayName || '', subSig, lastTurnSig(nativeState?.turns), swMemSig, swBoardSig, dagSig, hcSig, storeRev, dutyRev].join('|');
+  const storeRev = Object.keys(personaStore?.byAddress || {}).length;
+  const dutyRev = hcChildren.reduce((a, c) => a + (dutyMap?.[c.address]?.updatedAt || 0), 0);
+  const sig = [target.address, activePersona?.displayName || '', subSig, subTurnSig(nativeState?.turns), swMemSig, swBoardSig, dagSig, hcSig, storeRev, dutyRev].join('|');
   const cache = view ? (view[cacheKey] instanceof Map ? view[cacheKey] : (view[cacheKey] = new Map())) : null;
   const hit = cache?.get(target.address);
   if (hit && hit.sig === sig) return hit.val;

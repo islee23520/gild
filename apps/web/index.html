@@ -24,6 +24,7 @@
         <a href="#preview">미리보기</a>
         <a href="#cast">크루</a>
         <a href="#security">E2EE</a>
+        <a href="#self-host">셀프 호스팅</a>
         <a href="#access">접근 승인</a>
       </nav>
       <div class="topbar-actions">
@@ -578,6 +579,68 @@
       </div>
     </section>
 
+    <section class="selfhost-section" id="self-host">
+      <div class="container">
+        <div class="section-head">
+          <p class="eyebrow">OPEN SOURCE · SELF-HOSTING</p>
+          <h2>내 서버에 직접 올리는 Gild 릴레이.</h2>
+          <p>공용 서버를 쓰지 않고 VPS · 홈서버 · Fly.io에 나만의 Zero-Knowledge E2EE v2 릴레이를 직접 호스팅할 수 있습니다. 승인제 옵션을 켜면 내가 허락한 GitHub 계정만 접속합니다.</p>
+        </div>
+
+        <div class="selfhost-grid">
+          <div class="selfhost-card">
+            <div class="selfhost-card-head">
+              <span class="wire-role">OPTION A · DOCKER COMPOSE</span>
+              <h3>VPS · 홈서버 1분 배포</h3>
+            </div>
+            <p class="muted-copy">GitHub App에서 <strong>Device Flow</strong>를 활성화해 발급받은 Client ID를 넣고 실행한 뒤, Caddy · Nginx · Cloudflare Tunnel로 HTTPS(포트 <code>4178</code>)만 연결하면 끝납니다.</p>
+            <div class="selfhost-code-wrap">
+              <pre><code id="cmd-selfhost-docker">git clone https://github.com/islee23520/gild.git
+cd gild/services/relay
+
+HERDR_SAAS_RELAY_ONLY=1 \
+HERDR_REQUIRE_E2EE=1 \
+HERDR_MULTI_TENANT=1 \
+HERDR_INVITE_APPROVAL=1 \
+HERDR_ADMIN_LOGINS="your-github-id" \
+HERDR_GITHUB_ALLOWED_USERS="your-github-id" \
+HERDR_GITHUB_CLIENT_ID="Iv23li..." \
+docker compose up -d --build</code></pre>
+              <button class="copy-btn selfhost-copy" data-copy="cmd-selfhost-docker" type="button">복사</button>
+            </div>
+          </div>
+
+          <div class="selfhost-card">
+            <div class="selfhost-card-head">
+              <span class="wire-role">OPTION B · FLY.IO &amp; ONBOARDING</span>
+              <h3>Fly.io 배포 · 앱 연결 3단계</h3>
+            </div>
+            <div class="selfhost-code-wrap">
+              <pre><code id="cmd-selfhost-fly">cd gild/services/relay
+fly launch --copy-config --no-deploy
+fly volumes create gild_relay_data --region nrt --size 1
+fly secrets set HERDR_SAAS_RELAY_ONLY=1 HERDR_REQUIRE_E2EE=1 \
+  HERDR_MULTI_TENANT=1 HERDR_INVITE_APPROVAL=1 \
+  HERDR_ADMIN_LOGINS="your-github-id" \
+  HERDR_GITHUB_ALLOWED_USERS="your-github-id" \
+  HERDR_GITHUB_CLIENT_ID="Iv23li..."
+fly deploy</code></pre>
+              <button class="copy-btn selfhost-copy" data-copy="cmd-selfhost-fly" type="button">복사</button>
+            </div>
+            <ol class="selfhost-steps">
+              <li><strong>모바일·iPad 앱</strong> 설정 → 연결 관리에서 내 릴레이 URL(<code>https://gild.yourdomain.com</code>)을 입력하고 GitHub 로그인</li>
+              <li><strong>기기 관리</strong>에서 6자리 페어링 코드 발급 후, 내 PC/Mac 호스트와 페어링</li>
+              <li>12자리 <strong>E2EE v2 Safety Code</strong> 일치 확인 — 승인제(<code>HERDR_INVITE_APPROVAL=1</code>)로 미승인 계정은 자동 차단</li>
+            </ol>
+            <div class="selfhost-links">
+              <a class="btn btn-outline btn-sm" href="https://github.com/islee23520/gild#self-hosting-your-own-gild-relay" target="_blank" rel="noopener noreferrer">GitHub README 가이드 ↗</a>
+              <a class="btn btn-outline btn-sm" href="https://github.com/islee23520/gild/blob/main/services/relay/SAAS_DEPLOY.md" target="_blank" rel="noopener noreferrer">보안·운영 상세 문서 ↗</a>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
     <section class="access-section" id="access">
       <div class="container access-grid">
         <div class="access-panel">
@@ -652,7 +715,7 @@
           </svg>
           <span>GitHub</span>
         </a>
-        <a href="https://github.com/islee23520/gild#self-hosting-your-own-gild-relay" target="_blank" rel="noopener noreferrer">셀프 호스팅</a>
+        <a href="#self-host">셀프 호스팅</a>
         <a href="/install.sh">install.sh</a>
         <a href="/install.ps1">install.ps1</a>
         <a href="/api/health">API Health</a>
