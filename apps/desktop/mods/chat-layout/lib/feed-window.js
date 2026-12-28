@@ -1,8 +1,8 @@
 export const DEFAULT_VISIBLE_TURNS = 8;
 export const WARM_INITIAL_TURNS = 3;
 export const TURN_WINDOW_STEP = 8;
-export const MEGA_MSG_CHARS = 3600;
-export const PREVIEW_MSG_CHARS = 3000;
+export const MEGA_MSG_CHARS = 2400;
+export const PREVIEW_MSG_CHARS = 1800;
 
 export const sliceVisibleTurns = (turns, limit = DEFAULT_VISIBLE_TURNS) => {
   const list = Array.isArray(turns) ? turns : [];

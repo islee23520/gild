@@ -6,6 +6,8 @@ import { memoExtractArtifactLinks } from './perf-memo.js';
 import { groupTurnParts, summarizeWorkBlock } from './transcript.js';
 
 const turnModelCache = new WeakMap();
+const turnContentCache = new Map();
+const TURN_CONTENT_CACHE_MAX = 96;
 const EMPTY_MODEL = Object.freeze({
   work: [], text: '', workSummary: '', turnTime: '', rp: null, showText: '',
   disp: { text: '', truncated: false, totalChars: 0, shownChars: 0 }, showFold: false, artLinks: [], previews: [],
@@ -28,6 +30,17 @@ export const prepareTurnRenderModel = (turn, { isDori = false, expanded = false,
     byVariant = new Map();
     turnModelCache.set(turn, byVariant);
   }
+  const canContentCache = workLen === 0 && partsLen === 0 && !previewFn?.isStateful;
+  const cKey = canContentCache
+    ? `${turn.role || ''}|${turn.at || ''}|${rawText.length}|${rawText.slice(0, 48)}|${rawText.slice(-48)}|${variant}`
+    : '';
+  if (cKey) {
+    const cHit = turnContentCache.get(cKey);
+    if (cHit && cHit._rawText === rawText) {
+      byVariant.set(variant, cHit);
+      return cHit;
+    }
+  }
   const { work, text } = groupTurnParts(turn);
   const turnTime = shortTimeHHMM(turn.at);
   const rp = (turn.role === 'user' && isDori) ? parseDoriReplyPrefix(text) : null;
@@ -40,10 +53,14 @@ export const prepareTurnRenderModel = (turn, { isDori = false, expanded = false,
   const artLinks = (turn.role !== 'user' && text) ? memoExtractArtifactLinks(text, targetMachine, extractArtifactLinks) : [];
   const previews = (previewFn && text) ? previewFn(text, targetMachine, previewCwd) : [];
   const model = {
-    _len: rawText.length, _workLen: workLen, _partsLen: partsLen, _tail: tailChar,
+    _len: rawText.length, _workLen: workLen, _partsLen: partsLen, _tail: tailChar, _rawText: rawText,
     work, text, workSummary, turnTime, rp, showText, disp, showFold, artLinks, previews,
   };
   byVariant.set(variant, model);
+  if (cKey) {
+    if (turnContentCache.size >= TURN_CONTENT_CACHE_MAX) turnContentCache.delete(turnContentCache.keys().next().value);
+    turnContentCache.set(cKey, model);
+  }
   return model;
 };
 

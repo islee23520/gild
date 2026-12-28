@@ -6,9 +6,12 @@ const posixLocal = /^\/(?!\/)[^:"<>|?*\r\n]+$/;
 const isLocal = (p) => winLocal.test(p) || posixLocal.test(p);
 const page = /\.html?(?:#[^\s]*)?$/i;
 const loopback = /^https?:\/\/(?:localhost|127\.0\.0\.1|\[::1\])(?::\d{1,5})?(?:[/?#][^\s<>"']*)?$/i;
+const PREVIEW_HINT_RE = /\.(?:mp4|webm|mov|m4v|mp3|wav|m4a|aac|ogg|opus|flac|glb|gltf|fbx|obj|vrm|md|markdown|html?)\b|(?:localhost|127\.0\.0\.1|\[::1\])/i;
 
 export function mediaPreviewLinks(text, machine = null, cwd = '') {
   if (!text) return [];
+  const src = text.length > 12000 ? text.slice(0, 12000) : text;
+  if (!PREVIEW_HINT_RE.test(src)) return [];
   const found = new Map();
   const add = (s, explicit) => {
     if (found.size >= 6 || s.length > 4096) return;
@@ -26,7 +29,7 @@ export function mediaPreviewLinks(text, machine = null, cwd = '') {
     else if (!machine && page.test(path)) found.set(path, { path, type: 'HTML', machine: null });
   };
   const tokens = /\]\(<?([^)\r\n]+?)>?\)|[\x60"]([^\x60"\r\n]+)[\x60"]|(?:^|[\s(])((?:https?:\/\/|file:\/\/\/|[a-z]:[\\/]|\/(?!\/))[^\s<>"'\x60)]+)/gim;
-  for (const m of text.matchAll(tokens)) add(m[1] || m[2] || m[3].replace(/[.,;]+$/, ''), !!m[1]);
+  for (const m of src.matchAll(tokens)) add(m[1] || m[2] || m[3].replace(/[.,;]+$/, ''), !!m[1]);
   return [...found.values()];
 }
 

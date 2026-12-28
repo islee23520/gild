@@ -148,8 +148,8 @@ export const renderCodeBlock = (idPrefix, block, t, selCtx = null) => {
         .child(uiIcon(copied ? 'check' : 'copy', 10, copied ? sem.done : t.dim))
         .child(copied ? '복사됨' : '복사')))
     .child(v_flex().id(scrollId).w_full().min_w(0).items_start().overflow_x_scroll().px(11).pt(8).pb(14)
-      .child(v_flex().w(codeW).min_w_full().flex_shrink(0).gap(isStruct ? 0 : 1).font_family(mono)
-        .children(shown.map((line) => div().whitespace_nowrap().text_size(11.5).text_color(t.foreground).child(line || ' ')))
+      .child(v_flex().w(codeW).min_w_full().flex_shrink(0).font_family(mono)
+        .child(div().whitespace_nowrap().text_size(11.5).text_color(t.foreground).child(shown.join('\n') || ' '))
         .when(omitted > 0, (e) => e.child(div().pt(4).text_size(10).text_color(t.dim).child(`+${omitted}줄 생략 · 복사로 전체 확인`)))))
     .child(div().absolute().left(0).right(0).bottom(0).h(10).bg(t.surface).border_t(1).border_color(alpha(t.border, 0.4))
       .child(Scrollbar.horizontal(scrollId).mode('always')));

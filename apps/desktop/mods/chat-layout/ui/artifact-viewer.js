@@ -71,6 +71,9 @@ export const renderArtifactViewer = (ctx, isSidebar = false) => {
   const showZoom = imgMode || (showHtmlRender && htmlEntry?.status === 'ready' && Boolean(htmlEntry.rel));
   const zoom = view.viewerZoom || 1;
   const bodyText = richMedia ? '' : formatArtifactBodyText(name, view.artifactContent, htmlMode);
+  const bodyCap = isSidebar ? 8000 : 36000;
+  const bodyClipped = bodyText.length > bodyCap;
+  const renderBodyText = bodyClipped ? `${bodyText.slice(0, bodyCap).trimEnd()}\n\n… *(긴 문서 ${bodyText.length.toLocaleString()}자 중 앞 ${bodyCap.toLocaleString()}자만 표시 · ${isSidebar ? '확대 버튼으로 메인 패널에서' : '복사로'} 전체 확인)*` : bodyText;
   const artIcon = mediaIconName(art);
   const mdId = `artifact-md-${isSidebar ? 'sb' : 'md'}-${fnvHash(path || name)}`;
   const scrollId = isSidebar ? 'av-sb-scroll' : 'av-md-scroll';
@@ -188,13 +191,15 @@ export const renderArtifactViewer = (ctx, isSidebar = false) => {
       : modalHeader(t, { id: 'av-md-hdr', iconName: artIcon, title: name, subtitle: path, actions: actionEls, closeId: 'av-close', onClose: () => { if (overlayId) closeOverlay(overlayId); } }))
     .when(Boolean(reviewBar), (e) => e.child(reviewBar))
     .when(isSidebar && listItems.length > 0, (e) => {
-      const listH = filteredSidebar.length === 0 ? 44 : Math.min(188, filteredSidebar.length * 30 + 12);
+      const visibleList = filteredSidebar.length > 36 ? filteredSidebar.slice(0, 36) : filteredSidebar;
+      const moreCount = Math.max(0, filteredSidebar.length - visibleList.length);
+      const listH = visibleList.length === 0 ? 44 : Math.min(188, visibleList.length * 30 + 12);
       return e.child(v_flex().id('av-list-scroll')
         .when(Boolean(view.artifactListScroll), (x) => x.track_scroll(view.artifactListScroll))
         .h(listH).flex_shrink(0).overflow_y_scrollbar().px(10).py(6).gap(3)
         .border_b(1).border_color(alpha(t.border, 0.8)).bg(alpha(t.chrome, 0.7))
-        .when(filteredSidebar.length === 0, (x) => x.child(div().px(6).py(6).text_size(11).text_color(sem.subtleText).child('일치하는 아티팩트가 없습니다.')))
-        .children(filteredSidebar.map((item, idx) => {
+        .when(visibleList.length === 0, (x) => x.child(div().px(6).py(6).text_size(11).text_color(sem.subtleText).child('일치하는 아티팩트가 없습니다.')))
+        .children(visibleList.map((item, idx) => {
           const active = item.path === path, ik = mediaKindOf(item), itemCopied = view.copiedId === `av-li-cp-${idx}`;
           const tsText = formatArtifactTimestamp(item);
           return h_flex().id(`av-li-${idx}`).h(27).flex_shrink(0).px(8).gap(6).items_center().rounded(6).cursor_pointer()
@@ -216,7 +221,8 @@ export const renderArtifactViewer = (ctx, isSidebar = false) => {
               .on_click((_ev, nextCx) => { nextCx.stop_propagation(); copyArtifactAddress(view, `av-li-cp-${idx}`, item.path, nextCx, notify); })
               .child(uiIcon(itemCopied ? 'check' : 'copy', 10.5, itemCopied ? sem.done : sem.subtleText)))
             .child(badge(mediaBadgeLabel(item), t, active));
-        })));
+        }))
+        .when(moreCount > 0, (x) => x.child(div().px(8).py(3).text_size(10).text_color(sem.subtleText).child(`외 ${moreCount}개 항목 · 검색으로 필터링`))));
     })
     .child(v_flex().id(scrollId).track_scroll(view.artifactScroll).flex_1().min_w(0).min_h(0).w_full().overflow_y_scrollbar().p(14).bg(t.background)
       .when(!path, (e) => e.child(div().text_size(12).text_color(sem.subtleText).child(emptyMsg)))
@@ -245,8 +251,8 @@ export const renderArtifactViewer = (ctx, isSidebar = false) => {
         .child(uiSpinner(12, t.accent))
         .child(div().text_size(12).text_color(t.muted).child('아티팩트를 불러오는 중…'))))
       .when(Boolean(path) && !imgMode && !richMedia && !showHtmlRender && Boolean(view.artifactError), (e) => e.child(div().text_size(12).text_color(sem.blocked).child(view.artifactError)))
-      .when(Boolean(path) && !imgMode && !richMedia && !showHtmlRender && !view.artifactLoading && !view.artifactError && Boolean(bodyText), (e) => e.child(
-        v_flex().w_full().min_w(0).overflow_hidden().child(renderMarkdownBlocks(mdId, bodyText, t, mdSelCtx))
+      .when(Boolean(path) && !imgMode && !richMedia && !showHtmlRender && !view.artifactLoading && !view.artifactError && Boolean(renderBodyText), (e) => e.child(
+        v_flex().w_full().min_w(0).overflow_hidden().child(renderMarkdownBlocks(mdId, renderBodyText, t, mdSelCtx))
       ))
       .when(Boolean(path) && !imgMode && !richMedia && !showHtmlRender && !view.artifactLoading && !view.artifactError && !bodyText, (e) => e.child(
         div().text_size(12).text_color(sem.subtleText).child('빈 파일입니다.')
