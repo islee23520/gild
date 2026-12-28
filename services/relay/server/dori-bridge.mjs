@@ -87,8 +87,8 @@ const PROBE_PARITY_MAIN = [
   '    inbox = sys.argv[1] if len(sys.argv) > 1 else "~/.dori/state/gemini-mcp-inbound.jsonl"',
   '    outbox = sys.argv[2] if len(sys.argv) > 2 else "~/.dori/state/gemini-mcp-outbox.jsonl"',
   '    bot_label = sys.argv[3] if len(sys.argv) > 3 and sys.argv[3].strip() else "Direct Bot"',
-  '    tp, tp_full = find_lead_transcript()',
-  '    external = parse_external_turns(tp, tp_full, bot_label)',
+  '    kind, tp, tp_full = find_lead_transcript()',
+  '    external = parse_external_turns(tp, tp_full, bot_label, kind)',
   '    if "enrich_external_turns" in globals():',
   '        external = globals()["enrich_external_turns"](external)',
   '    agent_room = globals()["load_agent_room_state"]() if "load_agent_room_state" in globals() else {"hasConfig": False, "paused": False, "maxHops": 4, "agents": [], "rooms": [], "messages": []}',
@@ -300,8 +300,11 @@ export const mergeDoriFeed = (payload, botLabel = 'Direct Bot') => {
         lastPreview: cleanTopic(ln.done || ln.title || ''),
         linkedLane: linked,
       });
-    } else if (!threadMap.get(parsed.key).linkedLane) {
-      threadMap.get(parsed.key).linkedLane = linked;
+    } else {
+      const g = threadMap.get(parsed.key);
+      if (!g.linkedLane) g.linkedLane = linked;
+      const laneAt = String(ln.updatedAt || ln.openedAt || '');
+      if (laneAt && (!g.lastAt || laneAt > g.lastAt)) g.lastAt = laneAt;
     }
   }
   const threads = [...threadMap.values()]

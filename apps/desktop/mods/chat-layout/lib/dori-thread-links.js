@@ -29,6 +29,8 @@ export const attachLinkedLanesToThreads = (threads = [], hcLanes = [], doriMachi
     const existing = byKey.get(parsed.key);
     if (existing) {
       if (!existing.linkedLane) existing.linkedLane = linkedLane;
+      const laneAt = String(ln.updatedAt || ln.openedAt || '');
+      if (laneAt && (!existing.lastAt || Date.parse(laneAt) > Date.parse(existing.lastAt))) existing.lastAt = laneAt;
       continue;
     }
     const synthetic = {
@@ -68,6 +70,14 @@ export const attachLinkedLanesToThreads = (threads = [], hcLanes = [], doriMachi
     list.push(synthetic);
     byKey.set(parsed.key, synthetic);
   }
+  list.sort((a, b) => {
+    const ma = a.lastAt ? Date.parse(a.lastAt) : Number.NaN;
+    const mb = b.lastAt ? Date.parse(b.lastAt) : Number.NaN;
+    if (Number.isFinite(ma) && Number.isFinite(mb) && ma !== mb) return mb - ma;
+    if (Number.isFinite(mb) && !Number.isFinite(ma)) return 1;
+    if (Number.isFinite(ma) && !Number.isFinite(mb)) return -1;
+    return (b.lastOrd ?? -1) - (a.lastOrd ?? -1);
+  });
   return list;
 };
 
