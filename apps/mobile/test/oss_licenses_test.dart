@@ -22,9 +22,10 @@ void main() {
 
   testWidgets('Settings opens OssLicensesPage with Herdr, Doriterm, and Flutter LicensePage entry', (tester) async {
     SharedPreferences.setMockInitialValues({});
-    final controller = HerdrAppController();
+    final controller = HerdrAppController(initialDemoMode: true);
     await controller.loadSavedPrefs();
-    await controller.init();
+    await controller.init(enablePolling: false);
+    addTearDown(controller.dispose);
 
     await tester.pumpWidget(
       MaterialApp(
