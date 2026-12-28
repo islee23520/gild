@@ -2,10 +2,13 @@ import { spawn } from 'node:child_process';
 import { defaultExec } from './hc-bridge.mjs';
 
 const HC_BIN = process.env.HERDR_HC_BIN || 'hc';
+const AGY_IN_PROCESS_ERR_RE = /live\s+voice\s+needs\s+the\s+in-process\s+language\s+server/i;
 
 export const HOST_AUDIO_DUPLEX_PY = [
   'import base64, json, os, select, shutil, signal, subprocess, sys',
-  'os.environ["PATH"] = "/opt/homebrew/bin:/usr/local/bin:" + os.environ.get("PATH", "")',
+  'os.environ["PATH"] = "/opt/homebrew/bin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin:" + os.environ.get("PATH", "")',
+  'if not os.environ.get("XDG_RUNTIME_DIR") and hasattr(os, "getuid"):',
+  ' os.environ["XDG_RUNTIME_DIR"] = f"/run/user/{os.getuid()}"',
   'in_rate = int(sys.argv[1]) if len(sys.argv) > 1 else 16000',
   'out_rate = int(sys.argv[2]) if len(sys.argv) > 2 else 24000',
   'pactl = shutil.which("pactl")',
@@ -89,6 +92,20 @@ export const parseTargetMachine = (address) => {
   return s.split('/')[0] || null;
 };
 
+const parseSpawnedAddr = (stdout) => {
+  const s = String(stdout || '').trim();
+  if (!s) return '';
+  try {
+    const obj = JSON.parse(s);
+    return String(obj?.address || obj?.terminal || obj?.id || '').trim();
+  } catch {
+    const m = s.match(/\b([a-z0-9._-]+\/t[a-z0-9]+|t[a-z0-9]+)\b/i);
+    return m ? m[1] : '';
+  }
+};
+
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+
 export const spawnHostAudioBridge = ({ machine = null, inputRate = 16000, outputRate = 24000 } = {}) => {
   const py = process.platform === 'win32' ? 'python' : 'python3';
   if (machine) {
@@ -114,21 +131,55 @@ export const startHostAgyLiveSession = ({
   sendBinary,
   inputRate = 16000,
   outputRate = 24000,
+  audioReadyTimeoutMs = 3500,
+  voiceCheckDelayMs = 850,
 }) => {
   const machine = parseTargetMachine(address);
   let closed = false;
   let muted = false;
-  let f6Started = false;
+  let voiceStarted = false;
+  let activeVoiceAddr = address;
+  let spawnedBridgeAddr = '';
   let audioProc = null;
   let errBuf = '';
 
-  const sendKeys = async (keys) => {
-    if (!address || address.startsWith('dori://')) return;
+  const sendTextTo = async (addr, text) => {
+    if (!addr || addr.startsWith('dori://')) return { code: 1 };
+    if (bridge?.sendText) return bridge.sendText(addr, text, true).catch(() => ({ code: 1 }));
+    return execFn(HC_BIN, ['send', '--force', addr, text], { timeout: 6000 }).catch(() => ({ code: 1 }));
+  };
+
+  const sendKeysTo = async (addr, keys) => {
+    if (!addr || addr.startsWith('dori://')) return;
     if (bridge?.sendKeys) {
-      await bridge.sendKeys(address, keys).catch(() => null);
+      await bridge.sendKeys(addr, keys).catch(() => null);
       return;
     }
-    await execFn(HC_BIN, ['keys', address, ...keys], { timeout: 5000 }).catch(() => null);
+    await execFn(HC_BIN, ['keys', addr, ...keys], { timeout: 5000 }).catch(() => null);
+  };
+
+  const readTail = async (addr) => {
+    if (!addr || addr.startsWith('dori://')) return '';
+    if (bridge?.readScreen) return String(await bridge.readScreen(addr, 20).catch(() => '') || '');
+    const res = await execFn(HC_BIN, ['read', '--lines', '20', addr], { timeout: 5000 }).catch(() => null);
+    return res?.code === 0 ? String(res.stdout || '') : '';
+  };
+
+  const spawnInProcessBridge = async () => {
+    const args = [
+      'run', '--bg', '--name', 'voice-bridge', '--json',
+      ...(machine ? ['--on', machine] : []),
+      '--', 'sh', '-c', 'export PATH="$HOME/.local/bin:/opt/homebrew/bin:/usr/local/bin:$PATH"; exec agy --no-server',
+    ];
+    const sp = await execFn(HC_BIN, args, { timeout: 10000 }).catch(() => null);
+    const addr = parseSpawnedAddr(sp?.stdout);
+    if (!addr) return '';
+    for (let i = 0; i < 12 && !closed; i += 1) {
+      await sleep(350);
+      const scr = await readTail(addr);
+      if (/antigravity|gemini|ready|›|>/i.test(scr)) break;
+    }
+    return addr;
   };
 
   const init = async () => {
@@ -136,10 +187,6 @@ export const startHostAgyLiveSession = ({
       sendJson({ type: 'error', code: 'invalid_target', message: 'AGY Live 모드는 일반 AGY 터미널 세션에서만 사용할 수 있습니다.' });
       return;
     }
-    await sendKeys(['f6']);
-    if (closed) return;
-    f6Started = true;
-    sendJson({ type: 'ready', mode: 'host_agy', inputRate, outputRate, session: address, machine: machine || 'local' });
 
     try {
       audioProc = spawnAudio({ machine, inputRate, outputRate });
@@ -147,6 +194,18 @@ export const startHostAgyLiveSession = ({
       sendJson({ type: 'error', code: 'host_audio_spawn_failed', message: String(err?.message || err) });
       return;
     }
+
+    let resolveAudio;
+    let audioSettled = false;
+    const settleAudio = (result) => {
+      if (audioSettled) return;
+      audioSettled = true;
+      resolveAudio?.(result);
+    };
+    const audioReadyPromise = new Promise((r) => {
+      resolveAudio = r;
+      setTimeout(() => settleAudio({ ok: true, implicit: true }), audioReadyTimeoutMs).unref?.();
+    });
 
     audioProc.stdout?.on('data', (chunk) => {
       if (!closed && chunk?.length) sendBinary(chunk);
@@ -161,21 +220,59 @@ export const startHostAgyLiveSession = ({
         try {
           const ev = JSON.parse(line);
           if (ev.type === 'audio_unavailable') {
-            sendJson({ type: 'error', code: 'host_audio_unavailable', message: ev.message || 'Host audio bridge unavailable' });
+            settleAudio({ ok: false, code: 'host_audio_unavailable', message: ev.message || 'Host audio bridge unavailable' });
+            if (!closed) sendJson({ type: 'error', code: 'host_audio_unavailable', message: ev.message || 'Host audio bridge unavailable' });
           } else if (ev.type === 'audio_ready') {
-            sendJson({ type: 'host_audio_ready', backend: ev.backend || '', virtualSink: ev.virtualSink || '' });
+            settleAudio({ ok: true, backend: ev.backend || '', virtualSink: ev.virtualSink || '' });
+            if (!closed) sendJson({ type: 'host_audio_ready', backend: ev.backend || '', virtualSink: ev.virtualSink || '' });
           }
         } catch {}
       }
     });
     audioProc.on('error', (err) => {
+      settleAudio({ ok: false, code: 'host_audio_error', message: String(err?.message || err) });
       if (!closed) sendJson({ type: 'error', code: 'host_audio_error', message: String(err?.message || err) });
     });
     audioProc.on('exit', (code) => {
+      if (!audioSettled && code && code !== 0) {
+        settleAudio({ ok: false, code: code === 3 ? 'host_audio_unavailable' : 'host_audio_exited', message: `호스트 오디오 브리지가 종료되었습니다 (exit ${code})` });
+      }
       if (!closed && code && code !== 0 && code !== 3) {
         sendJson({ type: 'error', code: 'host_audio_exited', message: `호스트 오디오 브리지가 종료되었습니다 (exit ${code})` });
       }
     });
+
+    const audioStatus = await audioReadyPromise;
+    if (closed || !audioStatus.ok) return;
+
+    await sendTextTo(address, '/voice live');
+    if (closed) return;
+    if (voiceCheckDelayMs > 0) await sleep(voiceCheckDelayMs);
+    if (closed) return;
+
+    const tail = await readTail(address);
+    if (AGY_IN_PROCESS_ERR_RE.test(tail)) {
+      const bridgeAddr = await spawnInProcessBridge();
+      if (closed) return;
+      if (!bridgeAddr) {
+        sendJson({
+          type: 'error',
+          code: 'host_agy_needs_in_process',
+          message: '호스트 AGY 세션이 sharedServer 모드여서 in-process 브리지를 시작하지 못했습니다.',
+        });
+        return;
+      }
+      spawnedBridgeAddr = bridgeAddr;
+      activeVoiceAddr = bridgeAddr;
+      const dir = `[Herdr Voice Call Bridge Active]\nTarget: ${address}\nRelay spoken requests to "${address}" via hc send / hc read and speak concise status updates aloud.`;
+      await sendTextTo(bridgeAddr, dir);
+      await sleep(200);
+      await sendTextTo(bridgeAddr, '/voice live');
+      if (closed) return;
+    }
+
+    voiceStarted = true;
+    sendJson({ type: 'ready', mode: 'host_agy', inputRate, outputRate, session: activeVoiceAddr, target: address, machine: machine || 'local' });
   };
 
   init().catch((err) => {
@@ -195,12 +292,12 @@ export const startHostAgyLiveSession = ({
         const nextMuted = Boolean(msg.muted);
         if (nextMuted !== muted) {
           muted = nextMuted;
-          await sendKeys(['f6']);
+          await sendKeysTo(activeVoiceAddr, ['f6']);
         }
       } else if (msg.type === 'barge_in') {
         sendJson({ type: 'interrupted' });
       } else if (msg.type === 'text' && typeof msg.text === 'string' && msg.text.trim()) {
-        if (bridge?.sendText) await bridge.sendText(address, msg.text.trim()).catch(() => null);
+        await sendTextTo(activeVoiceAddr, msg.text.trim());
       }
     },
     async close() {
@@ -209,8 +306,12 @@ export const startHostAgyLiveSession = ({
       try { audioProc?.stdin?.end(); } catch {}
       try { audioProc?.kill('SIGTERM'); } catch {}
       setTimeout(() => { try { if (audioProc && !audioProc.killed) audioProc.kill('SIGKILL'); } catch {} }, 800).unref?.();
-      if (f6Started) {
-        await sendKeys(['escape']);
+      if (voiceStarted && activeVoiceAddr) {
+        await sendTextTo(activeVoiceAddr, '/voice stop');
+        await sendKeysTo(activeVoiceAddr, ['esc']);
+      }
+      if (spawnedBridgeAddr) {
+        await execFn(HC_BIN, ['kill', spawnedBridgeAddr], { timeout: 5000 }).catch(() => null);
       }
     },
   };

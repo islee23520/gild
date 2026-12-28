@@ -203,17 +203,23 @@ test('voice-live-ws: rejects unauthorized, runs Gemini Live duplex + barge-in + 
     await new Promise((r) => setTimeout(r, 30));
     assert.equal(lastUpstream.closed, true);
 
-    // 3. Mode B: Host AGY Live duplex + F6 start/mute + Escape clean hangup
+    // 3. Mode B: Host AGY Live duplex + virtual mic ready -> /voice live -> F6 mute -> /voice stop + esc hangup
+    const prevTexts = sentTexts.length;
+    const prevKeys = sentKeys.length;
     const wsHost = await connectRawWs({
       port,
       reqPath: '/api/voice/ws?mode=host_agy&address=workstation-a/t9',
       headers: { Authorization: 'Bearer secret-tok' },
     });
     assert.equal(wsHost.status, 101);
+    await new Promise((r) => setTimeout(r, 25));
+    lastHostProc.stderr.write(`${JSON.stringify({ type: 'audio_ready', backend: 'pipewire-pulse', virtualSink: 'gild_live_mic_1' })}\n`);
+    const audioReadyMsg = JSON.parse((await wsHost.nextFrame()).payload.toString('utf8'));
+    assert.equal(audioReadyMsg.type, 'host_audio_ready');
     const hostReady = JSON.parse((await wsHost.nextFrame()).payload.toString('utf8'));
     assert.equal(hostReady.type, 'ready');
     assert.equal(hostReady.mode, 'host_agy');
-    assert.deepEqual(sentKeys[0], { addr: 'workstation-a/t9', keys: ['f6'] });
+    assert.deepEqual(sentTexts[prevTexts], { addr: 'workstation-a/t9', text: '/voice live' });
 
     // Upstream mic PCM -> host audio proc stdin
     const micChunk = Buffer.from([21, 22, 23, 24]);
@@ -228,15 +234,16 @@ test('voice-live-ws: rejects unauthorized, runs Gemini Live duplex + barge-in + 
     assert.equal(downFrame.opcode, 0x2);
     assert.deepEqual(downFrame.payload, downChunk);
 
-    // Mute sends F6; close sends Escape (true hangup)
+    // Mute sends F6; close sends /voice stop + esc (true hangup)
     wsHost.sendJson({ type: 'mute', muted: true });
     await new Promise((r) => setTimeout(r, 40));
-    assert.deepEqual(sentKeys[1], { addr: 'workstation-a/t9', keys: ['f6'] });
+    assert.deepEqual(sentKeys[prevKeys], { addr: 'workstation-a/t9', keys: ['f6'] });
 
     wsHost.close();
     await new Promise((r) => setTimeout(r, 60));
     assert.equal(lastHostProc.killed, true);
-    assert.deepEqual(sentKeys[2], { addr: 'workstation-a/t9', keys: ['escape'] });
+    assert.deepEqual(sentTexts[prevTexts + 1], { addr: 'workstation-a/t9', text: '/voice stop' });
+    assert.deepEqual(sentKeys[prevKeys + 1], { addr: 'workstation-a/t9', keys: ['esc'] });
   } finally {
     await new Promise((r) => server.close(r));
     await fs.rm(tmpDir, { recursive: true, force: true });

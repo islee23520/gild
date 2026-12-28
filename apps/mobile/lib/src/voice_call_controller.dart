@@ -186,8 +186,10 @@ class MobileVoiceCallController extends ChangeNotifier {
     mode = preferredMode ??
         (app.demoMode
             ? VoiceCallMode.phoneLoop
-            : (app.voiceLiveHealthChecked && !app.voiceLiveGeminiAvailable && isAgyTarget && app.voiceLiveHostStreamAvailable
-                ? VoiceCallMode.hostAgyLive
+            : (app.voiceLiveHealthChecked && !app.voiceLiveGeminiAvailable
+                ? (isAgyTarget && app.voiceLiveHostStreamAvailable
+                    ? VoiceCallMode.hostAgyLive
+                    : VoiceCallMode.phoneLoop)
                 : VoiceCallMode.geminiLive));
     startedAt = DateTime.now();
     muted = false;
@@ -247,17 +249,28 @@ class MobileVoiceCallController extends ChangeNotifier {
     }
 
     try {
+      final ticket = await app.refreshMediaTicket();
+      if (_disposed || gen != _callGen || !active) return;
       await _live.connect(
         app.activeProfile,
         mode: wsModeParam,
         address: targetAddress,
         lang: 'ko-KR',
+        ticket: ticket,
         onAudio: (pcm) => _onLiveAudio(gen, pcm),
         onEvent: (ev) => _onLiveEvent(gen, ev),
         onClosed: (reason) => _onLiveClosed(gen, reason),
       );
     } catch (err) {
       if (_disposed || gen != _callGen || !active) return;
+      if (mode == VoiceCallMode.geminiLive && isAgyTarget && (!app.voiceLiveHealthChecked || app.voiceLiveHostStreamAvailable)) {
+        unawaited(switchMode(VoiceCallMode.hostAgyLive, notice: 'Gemini Live 연결 실패 — AGY Live로 자동 전환했습니다'));
+        return;
+      }
+      if (mode != VoiceCallMode.phoneLoop) {
+        unawaited(switchMode(VoiceCallMode.phoneLoop, notice: '실시간 스트림 연결 실패 — 기기 음성 통화로 전환했습니다'));
+        return;
+      }
       errorText = '실시간 음성 연결 실패: $err';
       phase = VoiceCallPhase.listening;
       _emit();
@@ -417,13 +430,17 @@ class MobileVoiceCallController extends ChangeNotifier {
       case 'error':
         final code = '${ev['code'] ?? ''}'.trim();
         final msg = '${ev['message'] ?? code}'.trim();
-        if (code == 'gemini_key_missing' && mode == VoiceCallMode.geminiLive && isAgyTarget) {
-          unawaited(switchMode(VoiceCallMode.hostAgyLive, notice: 'Gemini 키 미설정 — AGY Live로 자동 전환했습니다'));
+        if (code == 'gemini_key_missing' && mode == VoiceCallMode.geminiLive) {
+          if (isAgyTarget && (!app.voiceLiveHealthChecked || app.voiceLiveHostStreamAvailable)) {
+            unawaited(switchMode(VoiceCallMode.hostAgyLive, notice: 'Gemini 키 미설정 — AGY Live로 자동 전환했습니다'));
+          } else {
+            unawaited(switchMode(VoiceCallMode.phoneLoop, notice: 'Gemini 키 미설정 — 기기 음성 통화로 전환했습니다'));
+          }
           return;
         }
-        if ((code == 'host_audio_unavailable' || code == 'host_audio_exited' || code == 'host_audio_spawn_failed') &&
+        if ((code.startsWith('host_') || code == 'invalid_target') &&
             mode == VoiceCallMode.hostAgyLive) {
-          unawaited(switchMode(VoiceCallMode.phoneLoop, notice: '호스트 오디오 미지원 — 기기 음성 통화(폴백)로 자동 전환했습니다'));
+          unawaited(switchMode(VoiceCallMode.phoneLoop, notice: '호스트 AGY Live 미지원 — 기기 음성 통화로 자동 전환했습니다'));
           return;
         }
         errorText = msg.isNotEmpty ? msg : '실시간 음성 오류가 발생했습니다';

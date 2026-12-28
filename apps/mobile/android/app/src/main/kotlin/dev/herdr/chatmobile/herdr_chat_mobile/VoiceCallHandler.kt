@@ -121,7 +121,7 @@ class VoiceCallHandler(
             "startListening" -> {
                 val locale = call.argument<String>("locale") ?: "ko-KR"
                 mainHandler.post {
-                    enterCallAudio()
+                    try { activity.window?.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON) } catch (_: Exception) {}
                     result.success(if (muted) true else startStt(locale))
                 }
             }

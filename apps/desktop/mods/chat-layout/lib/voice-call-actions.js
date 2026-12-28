@@ -1,51 +1,14 @@
 import { sendWithForceRetry } from './answer-dispatch.js';
 import { DORI_INFO_KEY } from './dori-state.js';
-import { slashed } from './format.js';
 import { toggleVoiceInput } from './voice.js';
 import {
-  DEFAULT_MIC_SERVE_ADDR, DEFAULT_VOICE_CALL_STATE, VOICE_CALL_KEY,
-  buildVoiceHandoffPlan, isRemoteAddress, normalizeVoiceCallState, parseVoiceCommand,
+  DEFAULT_VOICE_CALL_STATE, VOICE_CALL_KEY,
+  buildVoiceBridgeDirective, buildVoiceHandoffPlan,
+  isRemoteAddress, normalizeVoiceCallState, parseVoiceCommand,
 } from './voice-call.js';
-
-const START_MIC_SERVE_PY = 'import os,shutil,socket,subprocess,sys\naddr,pidf=sys.argv[1],sys.argv[2]\nhost,port=addr.rsplit(":",1);port=int(port)\ns=socket.socket();s.settimeout(0.3)\nif s.connect_ex((host,port))==0: s.close();sys.stdout.write("ALREADY");sys.exit(0)\ns.close()\nagy=shutil.which("agy")\nif not agy: sys.exit(2)\nos.makedirs(os.path.dirname(pidf),exist_ok=True)\nkw={} if sys.platform=="win32" else {"start_new_session":True}\np=subprocess.Popen([agy,"mic-serve","--addr",addr],stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL,**kw)\nopen(pidf,"w").write(str(p.pid));sys.stdout.write(str(p.pid))';
-const STOP_MIC_SERVE_PY = 'import os,signal,sys\npidf=sys.argv[1]\nif os.path.isfile(pidf):\n try: os.kill(int(open(pidf).read().strip()),signal.SIGTERM)\n except Exception: pass\n try: os.unlink(pidf)\n except Exception: pass\nsys.stdout.write("OK")';
-
-const runPy = async (exec, script, args = [], timeout = 6000) => {
-  if (!exec) return null;
-  const isWin = args.some((a) => /^[A-Za-z]:/.test(String(a || '')));
-  for (const py of (isWin ? ['python', 'python3'] : ['python3', 'python'])) {
-    const res = await exec(py, ['-B', '-X', 'utf8', '-c', script, ...args], { timeout }).catch(() => null);
-    if (res?.code === 0) return res;
-  }
-  return null;
-};
-
-const micServePidPath = (appHome) => `${slashed(appHome?.() || '').replace(/\/+$/, '')}/data/chat-layout/voice/mic-serve.pid`;
-
-const ensureMicServeRunning = async (addr, { exec, appHome }) => {
-  const pidf = micServePidPath(appHome);
-  const res = await runPy(exec, START_MIC_SERVE_PY, [addr || DEFAULT_MIC_SERVE_ADDR, pidf], 6000);
-  if (!res || res.code !== 0) return { ok: false, pid: 0 };
-  const out = String(res.stdout || '').trim();
-  return { ok: true, pid: out === 'ALREADY' ? 0 : (Number(out) || 0) };
-};
-
-const stopMicServeProcess = async ({ exec, appHome }) => {
-  const pidf = micServePidPath(appHome);
-  if (!pidf.startsWith('/data/')) await runPy(exec, STOP_MIC_SERVE_PY, [pidf], 4000);
-};
-
-const parseSpawnedAddr = (stdout) => {
-  const s = String(stdout || '').trim();
-  if (!s) return '';
-  try {
-    const obj = JSON.parse(s);
-    return String(obj?.address || obj?.terminal || obj?.id || '').trim();
-  } catch {
-    const m = s.match(/\b([a-z0-9._-]+\/t[a-z0-9]+|t[a-z0-9]+)\b/i);
-    return m ? m[1] : '';
-  }
-};
+import {
+  ensureMicServeRunning, spawnInProcessBridge, startAgyVoiceOn, stopAgyVoice, stopMicServeProcess,
+} from './voice-call-bridge.js';
 
 const liveTermsOf = (deps) => {
   const list = typeof deps.terminals === 'function' ? deps.terminals() : deps.liveTerminals;
@@ -60,9 +23,7 @@ export const endVoiceCall = (view, cx, deps = {}) => {
   cx?.notify?.();
   if (plan.op === 'noop') return;
   cx.spawn(async (ncx) => {
-    if (plan.stopOwnerAddress && deps.hc) {
-      await deps.hc(['keys', plan.stopOwnerAddress, 'escape']).catch(() => null);
-    }
+    if (plan.stopOwnerAddress && deps.hc) await stopAgyVoice(deps.hc, plan.stopOwnerAddress);
     if (plan.stopMicServe) await stopMicServeProcess(deps);
     deps.notify?.({ title: '음성 통화 종료', body: `${prev.targetName || prev.voiceOwnerAddress} 통화를 종료했습니다.`, level: 'info' });
     ncx.notify();
@@ -94,9 +55,10 @@ const executeCallPlan = (plan, view, target, cx, deps) => {
   cx.spawn(async (ncx) => {
     let ownerAddr = plan.startOwnerAddress || plan.nextState.voiceOwnerAddress;
     let micServePid = plan.nextState.micServePid || 0;
+    let usedBridge = Boolean(plan.strategy?.needsBridge);
     try {
       if (plan.stopOwnerAddress && deps.hc) {
-        await deps.hc(['keys', plan.stopOwnerAddress, 'escape']).catch(() => null);
+        await stopAgyVoice(deps.hc, plan.stopOwnerAddress);
         if (ncx.sleep) await ncx.sleep(180);
       }
       if (plan.stopMicServe) {
@@ -105,32 +67,39 @@ const executeCallPlan = (plan, view, target, cx, deps) => {
       }
       if (plan.ensureMicServe) {
         const ms = await ensureMicServeRunning(plan.nextState.micServeAddr, deps);
-        if (!ms.ok) {
-          deps.notify?.({ title: 'agy mic-serve 시작 실패', body: '로컬 agy CLI가 설치되어 있는지 확인하세요.', level: 'error' });
-        } else {
-          micServePid = ms.pid;
-        }
+        if (!ms.ok) deps.notify?.({ title: 'agy mic-serve 시작 실패', body: '로컬 agy CLI가 설치되어 있는지 확인하세요.', level: 'error' });
+        else micServePid = ms.pid;
       }
       if (plan.spawnBridge && deps.hc) {
-        const sp = await deps.hc(['run', '--bg', '--name', 'voice-bridge', '--json', '--', 'agy']).catch(() => null);
-        ownerAddr = parseSpawnedAddr(sp?.stdout);
+        ownerAddr = await spawnInProcessBridge(ncx, deps);
         if (!ownerAddr) {
           deps.setShared?.(VOICE_CALL_KEY, { ...DEFAULT_VOICE_CALL_STATE, lastError: 'AGY 브리지 실행 실패' });
-          deps.notify?.({ title: '음성 브리지 실행 실패', body: '로컬 AGY 세션을 시작하지 못했습니다.', level: 'error' });
+          deps.notify?.({ title: '음성 브리지 실행 실패', body: '로컬 AGY(--no-server) 세션을 시작하지 못했습니다.', level: 'error' });
           ncx.notify();
           return;
         }
-        if (ncx.sleep) await ncx.sleep(900);
       }
       if (plan.bridgeDirective && ownerAddr && deps.hc) {
         await sendWithForceRetry(deps.hc, ownerAddr, plan.bridgeDirective, { force: true }).catch(() => null);
         if (ncx.sleep) await ncx.sleep(200);
       }
       if (plan.op !== 'retarget-bridge' && ownerAddr && deps.hc) {
-        const keyRes = await deps.hc(['keys', ownerAddr, 'f6']).catch((err) => ({ code: 1, stderr: String(err?.message || err) }));
-        if (keyRes?.code !== 0) {
-          deps.setShared?.(VOICE_CALL_KEY, { ...DEFAULT_VOICE_CALL_STATE, lastError: (keyRes?.stderr || '').trim() });
-          deps.notify?.({ title: '음성 통화 시작 실패', body: (keyRes?.stderr || keyRes?.stdout || 'F6 전송 실패').trim(), level: 'error' });
+        let started = await startAgyVoiceOn(ncx, deps, ownerAddr);
+        if (!started.ok && started.needsBridge) {
+          const bridgeAddr = await spawnInProcessBridge(ncx, deps);
+          if (bridgeAddr) {
+            ownerAddr = bridgeAddr;
+            usedBridge = true;
+            const recentTurns = target?.address ? (view?.transcripts?.get?.(target.address)?.turns || []) : [];
+            const dir = buildVoiceBridgeDirective(target, { doriInfo: deps.shared?.(DORI_INFO_KEY) || null, recentTurns });
+            await sendWithForceRetry(deps.hc, ownerAddr, dir, { force: true }).catch(() => null);
+            if (ncx.sleep) await ncx.sleep(200);
+            started = await startAgyVoiceOn(ncx, deps, ownerAddr);
+          }
+        }
+        if (!started.ok) {
+          deps.setShared?.(VOICE_CALL_KEY, { ...DEFAULT_VOICE_CALL_STATE, lastError: started.err });
+          deps.notify?.({ title: '음성 통화 시작 실패', body: started.err || '/voice live 전송 실패', level: 'error' });
           ncx.notify();
           return;
         }
@@ -139,13 +108,14 @@ const executeCallPlan = (plan, view, target, cx, deps) => {
       deps.setShared?.(VOICE_CALL_KEY, {
         ...latest,
         active: true,
+        mode: usedBridge ? 'bridge-live' : latest.mode,
         voiceOwnerAddress: ownerAddr,
-        bridgeAddress: plan.strategy?.needsBridge ? ownerAddr : latest.bridgeAddress,
+        bridgeAddress: usedBridge ? ownerAddr : latest.bridgeAddress,
         micServePid,
       });
-      const modeDesc = plan.strategy?.needsBridge
+      const modeDesc = usedBridge
         ? `제미나이 브리지(${ownerAddr})로 ${target.name || target.address} 통화 연결됨`
-        : (plan.ensureMicServe ? `원격 Live(mic-serve) 연결됨 · ${target.name || target.address}` : `AGY Live(F6) 통화 연결됨 · ${target.name || target.address}`);
+        : (plan.ensureMicServe ? `원격 Live(mic-serve) 연결됨 · ${target.name || target.address}` : `AGY Live 통화 연결됨 · ${target.name || target.address}`);
       if (plan.op !== 'retarget-bridge') {
         deps.notify?.({ title: '음성 통화 모드 활성', body: modeDesc, level: 'info' });
       }
@@ -177,7 +147,7 @@ export const startOrToggleCallMode = (view, target, provider, cx, deps = {}) => 
     deps.setShared?.(VOICE_CALL_KEY, plan.nextState);
     cx?.notify?.();
     cx.spawn(async (ncx) => {
-      if (deps.hc) await deps.hc(['keys', plan.stopOwnerAddress, 'escape']).catch(() => null);
+      if (deps.hc) await stopAgyVoice(deps.hc, plan.stopOwnerAddress);
       deps.notify?.({ title: '음성 통화 종료', body: `${target?.name || plan.stopOwnerAddress} 네이티브 Live 음성을 종료했습니다.`, level: 'info' });
       ncx.notify();
     });

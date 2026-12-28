@@ -350,8 +350,9 @@ void main() {
     expect(bridge.stopLiveCount, 1);
     expect(bridge.liveAudioActive, true);
 
-    // Manual switch back to phoneLoop & clean teardown
-    await vc.switchMode(VoiceCallMode.phoneLoop);
+    // Relay reports host_agy_needs_in_process -> auto-switches to phoneLoop
+    live.emitEvent({'type': 'error', 'code': 'host_agy_needs_in_process', 'message': 'sharedServer'});
+    await Future<void>.delayed(const Duration(milliseconds: 40));
     expect(vc.mode, VoiceCallMode.phoneLoop);
     expect(bridge.liveAudioActive, false);
     expect(bridge.listening, true);

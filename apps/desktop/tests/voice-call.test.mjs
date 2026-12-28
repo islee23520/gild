@@ -54,6 +54,7 @@ test('parseVoiceCommand distinguishes live call, hangup, and dictation slash com
 
 test('parseAgyVoiceState and parseAgyScreenFooter detect live voice and dictation cues on AGY screen', () => {
   assert.equal(parseAgyVoiceState('\x1b[32mVoice Live · F6 to stop\x1b[0m'), 'live');
+  assert.equal(parseAgyVoiceState('● Live 00:08 · listening · f6 mute · esc hang up'), 'live');
   assert.equal(parseAgyVoiceState('Dictating into prompt (F5 to stop)'), 'dictating');
   assert.equal(parseAgyVoiceState('READY │ accept-edits · Gemini Neon'), null);
   const footer = parseAgyScreenFooter('ctx 42%\nGemini Live · listening\n● READY');
@@ -129,7 +130,7 @@ test('buildVoiceHandoffPlan enforces single-active-mic exclusion across AGY sess
   assert.equal(pNativeStop.nextState.active, false);
 });
 
-test('voice-call-actions drives native F6/F5 keys, single-mic auto-follow handoff, Dori bridge relay, and clean hangup', async () => {
+test('voice-call-actions drives /voice live, F6 mute, /voice stop+esc hangup, --no-server bridge fallback, and F5 dictation', async () => {
   const store = new Map();
   const hcCalls = [];
   const notifications = [];
@@ -139,15 +140,15 @@ test('voice-call-actions drives native F6/F5 keys, single-mic auto-follow handof
     setShared: (k, v) => store.set(k, v),
     terminals: () => [LOCAL_AGY_1, LOCAL_AGY_2, CODEX_TARGET],
     notify: (n) => notifications.push(n),
-    hc: async (args) => { hcCalls.push(args); return { code: 0, stdout: 'OK', stderr: '' }; },
+    hc: async (args) => { hcCalls.push(args); return { code: 0, stdout: '● Live 00:01 · listening', stderr: '' }; },
   };
   const view = { transcripts: new Map(), refreshTranscript() {} };
   const cx = makeFakeCx();
 
-  // 1. /call on local AGY t1 sends F6 and starts unmuted
+  // 1. /call on local AGY t1 sends /voice live and starts unmuted
   assert.equal(handleVoiceSlashCommand('/call', view, LOCAL_AGY_1, 'agy', cx, deps), true);
   await cx.flush();
-  assert.deepEqual(hcCalls.at(-1), ['keys', 't1', 'f6']);
+  assert.equal(hcCalls.some((c) => c[0] === 'send' && c.includes('t1') && c.at(-1) === '/voice live'), true);
   assert.equal(normalizeVoiceCallState(store.get(VOICE_CALL_KEY)).active, true);
   assert.equal(normalizeVoiceCallState(store.get(VOICE_CALL_KEY)).muted, false);
   assert.equal(normalizeVoiceCallState(store.get(VOICE_CALL_KEY)).voiceOwnerAddress, 't1');
@@ -164,18 +165,20 @@ test('voice-call-actions drives native F6/F5 keys, single-mic auto-follow handof
   assert.deepEqual(hcCalls, [['keys', 't1', 'f6']]);
   assert.equal(normalizeVoiceCallState(store.get(VOICE_CALL_KEY)).muted, false);
 
-  // 2. Auto-follow switch to local AGY t2 hangs up t1 via Escape then starts t2 via F6
+  // 2. Auto-follow switch to local AGY t2 stops t1 (/voice stop + esc) then starts t2 (/voice live)
   hcCalls.length = 0;
   assert.equal(syncVoiceCallOnTargetSwitch(view, LOCAL_AGY_2, 'agy', cx, deps), true);
   await cx.flush();
-  assert.deepEqual(hcCalls, [['keys', 't1', 'escape'], ['keys', 't2', 'f6']]);
+  assert.equal(hcCalls.some((c) => c[0] === 'send' && c.includes('t1') && c.at(-1) === '/voice stop'), true);
+  assert.equal(hcCalls.some((c) => c[0] === 'keys' && c[1] === 't1' && c[2] === 'esc'), true);
+  assert.equal(hcCalls.some((c) => c[0] === 'send' && c.includes('t2') && c.at(-1) === '/voice live'), true);
   assert.equal(normalizeVoiceCallState(store.get(VOICE_CALL_KEY)).voiceOwnerAddress, 't2');
 
   // 3. Auto-follow switch to Dori Direct routes through bridge with directive
   hcCalls.length = 0;
   assert.equal(syncVoiceCallOnTargetSwitch(view, DORI_TARGET, 'generic', cx, deps), true);
   await cx.flush();
-  assert.deepEqual(hcCalls[0], ['keys', 't2', 'escape']);
+  assert.equal(hcCalls.some((c) => c[0] === 'send' && c.includes('t2') && c.at(-1) === '/voice stop'), true);
   assert.equal(hcCalls.some((c) => c[0] === 'send' && /Direct Bot/.test(c.at(-1))), true);
 
   // 4. Native F5 dictation on local AGY
@@ -184,21 +187,41 @@ test('voice-call-actions drives native F6/F5 keys, single-mic auto-follow handof
   await cx.flush();
   assert.deepEqual(hcCalls, [['keys', 't1', 'f5']]);
 
-  // 5. Hangup releases live call on current voice owner via Escape
+  // 5. Hangup releases live call on current voice owner via /voice stop + esc
   hcCalls.length = 0;
   endVoiceCall(view, cx, deps);
   await cx.flush();
-  assert.equal(hcCalls[0][0], 'keys');
-  assert.equal(hcCalls[0][2], 'escape');
+  assert.equal(hcCalls.some((c) => c[0] === 'send' && c.at(-1) === '/voice stop'), true);
+  assert.equal(hcCalls.some((c) => c[0] === 'keys' && c[2] === 'esc'), true);
   assert.equal(normalizeVoiceCallState(store.get(VOICE_CALL_KEY)).active, false);
   assert.equal(normalizeVoiceCallState(store.get(VOICE_CALL_KEY)).muted, false);
 
-  // 6. Screen-detected native live hangup also sends Escape
+  // 6. Screen-detected native live hangup also sends /voice stop + esc
   hcCalls.length = 0;
   startOrToggleCallMode(view, LOCAL_AGY_1, 'agy', cx, { ...deps, screenVoice: 'live' });
   await cx.flush();
-  assert.deepEqual(hcCalls, [['keys', 't1', 'escape']]);
+  assert.equal(hcCalls.some((c) => c[0] === 'send' && c.includes('t1') && c.at(-1) === '/voice stop'), true);
+  assert.equal(hcCalls.some((c) => c[0] === 'keys' && c[1] === 't1' && c[2] === 'esc'), true);
   assert.equal(normalizeVoiceCallState(store.get(VOICE_CALL_KEY)).active, false);
+
+  // 7. When existing AGY uses sharedServer ("live voice needs the in-process language server"), auto-spawns --no-server bridge
+  hcCalls.length = 0;
+  const fallbackDeps = {
+    ...deps,
+    hc: async (args) => {
+      hcCalls.push(args);
+      if (args[0] === 'read' && args[1] === 't1') return { code: 0, stdout: 'Stopped voice chat · 00:00: live voice needs the in-process language server', stderr: '' };
+      if (args[0] === 'run') return { code: 0, stdout: JSON.stringify({ address: 't99' }), stderr: '' };
+      if (args[0] === 'read' && args[1] === 't99') return { code: 0, stdout: '● READY Antigravity\n● Live 00:01 · listening', stderr: '' };
+      return { code: 0, stdout: 'OK', stderr: '' };
+    },
+  };
+  startOrToggleCallMode(view, LOCAL_AGY_1, 'agy', cx, fallbackDeps);
+  await cx.flush();
+  assert.equal(hcCalls.some((c) => c[0] === 'run' && c.some((a) => /--no-server/.test(a))), true);
+  assert.equal(normalizeVoiceCallState(store.get(VOICE_CALL_KEY)).active, true);
+  assert.equal(normalizeVoiceCallState(store.get(VOICE_CALL_KEY)).mode, 'bridge-live');
+  assert.equal(normalizeVoiceCallState(store.get(VOICE_CALL_KEY)).voiceOwnerAddress, 't99');
 
   assert.equal(formatCallDuration(1000, 66000), '01:05');
   assert.equal(callModeLabel('bridge-live'), '제미나이 브리지');

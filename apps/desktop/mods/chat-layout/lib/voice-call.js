@@ -62,8 +62,19 @@ export const parseVoiceCommand = (rawText) => {
   return null;
 };
 
-const AGY_LIVE_VOICE_RE = /\b(?:voice\s+live|live\s+voice|gemini\s+live|f6\s+to\s+(?:stop|end|mute))\b|(?:🎙|🎤)\s*(?:live|listening|speaking)/i;
+const AGY_LIVE_VOICE_RE = /\b(?:voice\s+live|live\s+voice|gemini\s+live|f6\s+to\s+(?:stop|end|mute))\b|(?:●\s*Live\s+\d+:\d+\s*·\s*(?:listening|speaking|muted)|f6\s+mute\s*·\s*esc\s+hang\s+up)|(?:🎙|🎤)\s*(?:live|listening|speaking|started\s+voice\s+chat)/i;
 const AGY_DICTATE_RE = /\b(?:dictating|voice\s+dictat\w*|f5\s+to\s+stop|recording\s+prompt)\b/i;
+const AGY_IN_PROCESS_ERR_RE = /live\s+voice\s+needs\s+the\s+in-process\s+language\s+server/i;
+
+export const hasAgyInProcessVoiceError = (rawScreen) => {
+  if (!rawScreen) return false;
+  const tail = stripAnsi(rawScreen).replace(/\r\n/g, '\n').split('\n').slice(-20).join('\n');
+  return AGY_IN_PROCESS_ERR_RE.test(tail);
+};
+
+export const buildVoiceBridgeSpawnArgs = (isWin = false) => (isWin
+  ? ['run', '--bg', '--name', 'voice-bridge', '--json', '--', 'cmd.exe', '/c', 'agy --no-server']
+  : ['run', '--bg', '--name', 'voice-bridge', '--json', '--', 'sh', '-c', 'export PATH="$HOME/.local/bin:/opt/homebrew/bin:/usr/local/bin:$PATH"; exec agy --no-server']);
 
 export const parseAgyVoiceState = (rawScreen) => {
   if (!rawScreen) return null;
@@ -232,7 +243,7 @@ export const formatCallDuration = (startedAt, now = Date.now()) => {
 };
 
 export const callModeLabel = (mode) => {
-  if (mode === 'agy-live') return 'AGY Live (F6)';
+  if (mode === 'agy-live') return 'AGY Live';
   if (mode === 'remote-live') return '원격 Live (mic-serve)';
   if (mode === 'bridge-live') return '제미나이 브리지';
   return '통화';
