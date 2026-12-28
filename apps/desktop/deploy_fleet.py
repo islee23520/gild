@@ -116,6 +116,14 @@ try:
             gp = os.path.join(mod_dir, gen)
             if os.path.exists(gp): os.remove(gp)
         if do_reload:
+            cur_lay = ""
+            st_p = subprocess.run([hb, "status"], env=env, capture_output=True, text=True, timeout=5)
+            try:
+                cur_lay = str(json.loads(st_p.stdout).get("layout") or "")
+            except Exception:
+                cur_lay = ""
+            if cur_lay == "chat":
+                subprocess.run([hb, "do", "layout.switch", "--name", "terminals"], env=env, capture_output=True, text=True, timeout=8)
             rl = subprocess.run([hb, "do", "layout.switch", "--name", "chat"], env=env, capture_output=True, text=True, timeout=8)
             rel_ok = rl.returncode == 0
     ver = json.load(open(os.path.join(mod_dir, "mod.json"), encoding="utf-8")).get("version", "")
@@ -221,7 +229,16 @@ def main(argv: list[str] | None = None) -> int:
             loc_json = {"ok": loc.returncode == 0, "error": (loc.stderr or loc.stdout).strip()[:200]}
         reloaded = False
         if loc_json.get("ok") and not args.no_reload and loc_json.get("herdr_app"):
-            rl = subprocess.run([str(loc_json["herdr_app"]), "do", "layout.switch", "--name", "chat"], capture_output=True, text=True, timeout=8, check=False)
+            hb_loc = str(loc_json["herdr_app"])
+            st_loc = subprocess.run([hb_loc, "status"], capture_output=True, text=True, timeout=5, check=False)
+            cur_loc = ""
+            try:
+                cur_loc = str(json.loads(st_loc.stdout).get("layout") or "")
+            except Exception:
+                cur_loc = ""
+            if cur_loc == "chat":
+                subprocess.run([hb_loc, "do", "layout.switch", "--name", "terminals"], capture_output=True, text=True, timeout=8, check=False)
+            rl = subprocess.run([hb_loc, "do", "layout.switch", "--name", "chat"], capture_output=True, text=True, timeout=8, check=False)
             reloaded = rl.returncode == 0
         results.append({"host": "local", "ok": bool(loc_json.get("ok")), "version": loc_json.get("version", version), "check": loc_json.get("check", ""), "reloaded": reloaded, **({"error": loc_json["error"]} if loc_json.get("error") else {})})
 

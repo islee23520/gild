@@ -112,6 +112,18 @@ test('selectWorkspaceTab selects real tabs in the active pane and updates termin
     ...env,
   });
   assert.equal(env.shared(TARGET_KEY), 'room://sp-a');
+
+  env.cmds.length = 0;
+  selectWorkspaceTab({
+    paneId: 'feed',
+    item: { address: 't1jm', spaceId: 'sp-a', tabId: 'tab-mo', paneId: 'p-mo', isAgent: false },
+    roomAddr: 'room://sp-a',
+    spaceId: 'sp-a',
+    ...env,
+  });
+  assert.equal(env.shared(TARGET_KEY), 't1jm');
+  assert.ok(env.cmds.some(([c, a]) => c === 'layout.hide' && a?.id === 'feed'));
+  assert.ok(env.cmds.some(([c, a]) => c === 'layout.show' && a?.id === 'thread'));
 });
 
 test('buildResumeArgv supports AGY, Codex, and Claude UUID sessions and rejects invalid IDs', () => {

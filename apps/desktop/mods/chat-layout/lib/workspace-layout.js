@@ -131,9 +131,14 @@ export const selectWorkspaceTab = ({
   if (item.paneId && !isSplitPaneTerminal(nextTree || tree, id)) run?.('pane.focus', { pane: item.paneId });
   if (nextTree) run?.('layout.set', { layout: nextTree });
   if (!isSplit) {
-    setShared?.(VIEW_MODE_KEY, 'chat');
-    run?.('layout.hide', { id: 'thread' });
-    run?.('layout.show', { id: findFeedAreaRootId(nextTree || tree) || PRIMARY_FEED_ID });
+    if (item.isAgent === false) {
+      run?.('layout.hide', { id: findFeedAreaRootId(nextTree || tree) || PRIMARY_FEED_ID });
+      run?.('layout.show', { id: 'thread' });
+    } else {
+      setShared?.(VIEW_MODE_KEY, 'chat');
+      run?.('layout.hide', { id: 'thread' });
+      run?.('layout.show', { id: findFeedAreaRootId(nextTree || tree) || PRIMARY_FEED_ID });
+    }
   }
   if (wsKey) saveWorkspaceLayout(wsKey, { layout: () => nextTree || tree, shared, setShared, targetAddr: addr });
   pulseTarget(setShared, addr, !isSplitPaneTerminal(nextTree || tree, id));
