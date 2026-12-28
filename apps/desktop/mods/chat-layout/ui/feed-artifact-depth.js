@@ -227,7 +227,7 @@ export const renderFeedArtifactDepth = (ctx) => {
             .child(imgCached?.status === 'error' ? '이미지를 불러오지 못했습니다.' : '이미지 로딩 중…'))))
         .when(showHtmlRender, (x) => x.child(renderHtmlPreviewBody({
           idPrefix: 'feed-art', view, entry: htmlEntry, viewport: htmlVp, bodyText, t, boxW: availW, maxH: 620, zoom: htmlZoom, isSidebar: false,
-          onOpenBrowser: (nextCx) => openHtmlInBrowser(path, nextCx, { appHome, machine: artMachine, htmlContent: view.artifactContent || '', homeDir }),
+          onOpenBrowser: (nextCx) => openHtmlInBrowser(path, nextCx, { appHome, machine: artMachine, htmlContent: view.artifactContent || '', homeDir, exec }),
           renderSource: () => v_flex().w_full().min_w(0).overflow_hidden().child(renderMarkdownBlocks(mdId, bodyText, t, { view, msgKey: mdId, machine: artMachine, availW })),
         })))
         .when(richMedia, (x) => x.child(renderMediaArtifactCard({ idPrefix: 'feed-art', view, art, artMachine, t, cx, isSidebar: false, boxW: availW })))

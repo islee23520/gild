@@ -120,9 +120,26 @@ test('ensureHtmlPreview stages remote HTML content and waits while content is em
       htmlContent: '<html><body>Remote Page</body></html>',
     });
     await Promise.all(pending);
-    const stagedPath = seenArgs[0][seenArgs[0].length - 4];
+    const localArgs = seenArgs.at(-1);
+    const stagedPath = localArgs[localArgs.length - 4];
     assert.ok(stagedPath.startsWith(path.join(tmp, 'data', 'chat-layout', 'html-cache')));
     assert.equal(fs.readFileSync(stagedPath, 'utf8'), '<html><body>Remote Page</body></html>');
+
+    // Remote native PNG_B64 render skips local staging and writes PNG bytes directly
+    const fakePng = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0, 0, 0, 13, 73, 72, 68, 82, 0, 0, 5, 0, 0, 0, 3, 132]);
+    const view2 = {};
+    const pending2 = [];
+    const cx2 = { spawn: (fn) => { pending2.push(fn(cx2)); }, notify() {} };
+    ensureHtmlPreview(view2, remoteArt, {
+      appHome: tmp,
+      exec: async () => ({ code: 0, stdout: `PNG_B64:1280 900\n${fakePng.toString('base64')}`, stderr: '' }),
+      cx: cx2,
+      htmlContent: '<html><body>Remote Page</body></html>',
+    });
+    await Promise.all(pending2);
+    const entry2 = ensureHtmlPreview(view2, remoteArt, { appHome: tmp, exec: async () => ({ code: 0 }), cx: cx2, htmlContent: '<html></html>' });
+    assert.equal(entry2.status, 'ready');
+    assert.deepEqual(fs.readFileSync(path.join(tmp, entry2.rel)), fakePng);
   } finally {
     fs.rmSync(tmp, { recursive: true, force: true });
   }
@@ -166,10 +183,16 @@ test('real end-to-end headless render produces a valid non-empty PNG from HTML +
       'body { margin: 0; background: #1a1b26; color: #c0caf5; font-family: sans-serif; padding: 32px; }\n.card { border: 2px solid #7aa2f7; padding: 24px; border-radius: 12px; }\n',
       'utf8',
     );
+    fs.writeFileSync(path.join(pageDir, 'data.json'), JSON.stringify({ badge: 'HTTP-ESM-OK' }), 'utf8');
+    fs.writeFileSync(
+      path.join(pageDir, 'boot.mjs'),
+      'const res = await fetch("./data.json"); const d = await res.json(); document.getElementById("out").textContent = d.badge;\n',
+      'utf8',
+    );
     const htmlPath = path.join(pageDir, 'index.html');
     fs.writeFileSync(
       htmlPath,
-      '<!doctype html><html><head><meta charset="utf-8"><link rel="stylesheet" href="./tokens.css"></head><body><div class="card"><h1>Desktop HTML Render Test</h1><p>Relative CSS loaded.</p></div></body></html>',
+      '<!doctype html><html><head><meta charset="utf-8"><link rel="stylesheet" href="./tokens.css"></head><body><div class="card"><h1>Desktop HTML Render Test</h1><p id="out">pending</p></div><script type="module" src="./boot.mjs"></script></body></html>',
       'utf8',
     );
 

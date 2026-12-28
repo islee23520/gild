@@ -98,7 +98,7 @@ export const buildHtmlToolbarItems = ({
     .hover((st) => st.bg(t.hover).border_color(t.accent).text_color(t.foreground))
     .on_click((_e, nextCx) => {
       nextCx.stop_propagation();
-      openHtmlInBrowser(art.path, nextCx, { appHome, machine: artMachine, htmlContent, homeDir });
+      openHtmlInBrowser(art.path, nextCx, { appHome, machine: artMachine, htmlContent, homeDir, exec });
     })
     .child(uiIcon('globe', 11, t.accent))
     .when(!compact, (e) => e.child('브라우저'));

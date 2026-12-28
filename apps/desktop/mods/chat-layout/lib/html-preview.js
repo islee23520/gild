@@ -1,7 +1,10 @@
 import * as fs from 'fs/promises';
-import { fnvHash, slashed } from './format.js';
+import { decodeBase64, fnvHash, slashed } from './format.js';
+import { HTML_BUNDLE_PY, HTML_RENDER_PY } from './html-render-py.js';
 import { normalizeFilePath } from './media.js';
-import { buildPythonCandidates } from './py-transport.js';
+import { buildPythonCandidates, execPythonProbe } from './py-transport.js';
+
+export { HTML_BUNDLE_PY, HTML_RENDER_PY };
 
 export const HTML_EXT_RE = /\.html?(?:[?#][^\s"'<>()]*)?$/i;
 export const HTML_VIEWPORTS = {
@@ -10,51 +13,7 @@ export const HTML_VIEWPORTS = {
 };
 
 const MAX_HTML_CACHE = 64;
-const RENDER_TIMEOUT_MS = 18000;
-
-export const HTML_RENDER_PY = [
-  'import os,pathlib,shutil,struct,subprocess,sys',
-  'src=os.path.abspath(os.path.expanduser(sys.argv[1]))',
-  'out_abs=os.path.abspath(sys.argv[2])',
-  'w_arg,h_arg=sys.argv[3],sys.argv[4]',
-  'if not os.path.isfile(src):',
-  ' sys.stderr.write("HTML_NOT_FOUND:"+src); sys.exit(3)',
-  'def find_browser():',
-  ' names=("google-chrome-stable","google-chrome","chromium","chromium-browser","msedge","microsoft-edge","microsoft-edge-stable","chrome","chrome.exe","msedge.exe","brave-browser","brave")',
-  ' for n in names:',
-  '  p=shutil.which(n)',
-  '  if p: return p',
-  ' cands=["/Applications/Google Chrome.app/Contents/MacOS/Google Chrome","/Applications/Chromium.app/Contents/MacOS/Chromium","/Applications/Microsoft Edge.app/Contents/MacOS/Microsoft Edge","/Applications/Brave Browser.app/Contents/MacOS/Brave Browser","/usr/bin/google-chrome-stable","/usr/bin/google-chrome","/usr/bin/chromium","/usr/bin/chromium-browser"]',
-  ' for k in ("PROGRAMFILES","PROGRAMFILES(X86)","LOCALAPPDATA"):',
-  '  b=os.environ.get(k,"")',
-  '  if b:',
-  '   for rel in ("Google/Chrome/Application/chrome.exe","Microsoft/Edge/Application/msedge.exe","Chromium/Application/chrome.exe","BraveSoftware/Brave-Browser/Application/brave.exe"):',
-  '    cands.append(os.path.join(b,rel))',
-  ' for c in cands:',
-  '  if os.path.isfile(c): return c',
-  ' return None',
-  'br=find_browser()',
-  'if not br:',
-  ' sys.stderr.write("NO_BROWSER: Chrome/Chromium/Edge not found"); sys.exit(2)',
-  'os.makedirs(os.path.dirname(out_abs),exist_ok=True)',
-  'if os.path.exists(out_abs):',
-  ' try: os.remove(out_abs)',
-  ' except OSError: pass',
-  'url=pathlib.Path(src).as_uri()',
-  'flags=["--disable-gpu","--no-sandbox","--hide-scrollbars","--virtual-time-budget=2500","--force-device-scale-factor=2",f"--window-size={w_arg},{h_arg}",f"--screenshot={out_abs}"]',
-  'err=""',
-  'for mode in ("--headless=new","--headless"):',
-  ' try:',
-  '  r=subprocess.run([br,mode,*flags,url],capture_output=True,text=True,timeout=14)',
-  ' except subprocess.TimeoutExpired:',
-  '  err="RENDER_TIMEOUT"; continue',
-  ' if os.path.isfile(out_abs) and os.path.getsize(out_abs)>0:',
-  '  with open(out_abs,"rb") as fp: hdr=fp.read(24)',
-  '  if hdr.startswith(b"\\x89PNG\\r\\n\\x1a\\n") and len(hdr)>=24:',
-  '   pw,ph=struct.unpack(">II",hdr[16:24]); sys.stdout.write(f"{pw} {ph}"); sys.exit(0)',
-  ' err=(r.stderr or r.stdout or "").strip()[:240]',
-  'sys.stderr.write(err or "RENDER_FAILED"); sys.exit(1)',
-].join('\n');
+const RENDER_TIMEOUT_MS = 22000;
 
 export const isHtmlArt = (artOrPath) => {
   if (!artOrPath) return false;
@@ -143,6 +102,29 @@ export const formatArtifactBodyText = (name, content, htmlMode = false) => {
   return content;
 };
 
+const parseRemotePngOutput = (stdout) => {
+  const raw = String(stdout || '');
+  const idx = raw.indexOf('PNG_B64:');
+  if (idx < 0) return null;
+  const body = raw.slice(idx + 8);
+  const nl = body.indexOf('\n');
+  if (nl < 0) return null;
+  const b64 = body.slice(nl + 1).trim();
+  if (!b64) return null;
+  const bytes = decodeBase64(b64);
+  if (!bytes || bytes.length < 24 || bytes[0] !== 0x89 || bytes[1] !== 0x50) return null;
+  return bytes;
+};
+
+const parseRemoteBundleOutput = (stdout) => {
+  const raw = String(stdout || '');
+  const idx = raw.indexOf('HTML_B64:');
+  if (idx < 0) return '';
+  const bytes = decodeBase64(raw.slice(idx + 9).trim());
+  if (!bytes || !bytes.length) return '';
+  try { return new TextDecoder('utf-8').decode(bytes); } catch { return ''; }
+};
+
 export const ensureHtmlPreview = (
   view,
   art,
@@ -172,8 +154,24 @@ export const ensureHtmlPreview = (
     try {
       let targetHtml = srcPath;
       if (machine) {
+        const remotePngRes = await execPythonProbe({
+          exec, source: HTML_RENDER_PY, args: [srcPath, '-', String(vp.width), String(vp.height)],
+          machine, timeout: RENDER_TIMEOUT_MS, appHomePath: base,
+        }).catch(() => null);
+        const pngBytes = remotePngRes?.code === 0 ? parseRemotePngOutput(remotePngRes.stdout) : null;
+        if (pngBytes) {
+          await fsMod.mkdir(cacheDir, { recursive: true });
+          await fsMod.writeFile(outPng, pngBytes);
+          setCacheEntry(cache, key, { status: 'ready', rel: relPng, error: null, w: vp.width, h: vp.height, rev });
+          nextCx?.notify?.();
+          return;
+        }
+        const bundleRes = await execPythonProbe({
+          exec, source: HTML_BUNDLE_PY, args: [srcPath], machine, timeout: 12000, appHomePath: base,
+        }).catch(() => null);
+        const bundled = bundleRes?.code === 0 ? parseRemoteBundleOutput(bundleRes.stdout) : '';
         await fsMod.mkdir(cacheDir, { recursive: true });
-        await fsMod.writeFile(outHtml, String(htmlContent), 'utf8');
+        await fsMod.writeFile(outHtml, bundled || String(htmlContent), 'utf8');
         targetHtml = outHtml;
       }
       const cmdSpec = buildHtmlRenderCmd({ htmlPath: targetHtml, outPng, width: vp.width, height: vp.height, appHomePath: base });
@@ -183,9 +181,7 @@ export const ensureHtmlPreview = (
         if (!res) continue;
         lastRes = res;
         if (res.code === 0) {
-          setCacheEntry(cache, key, {
-            status: 'ready', rel: relPng, error: null, w: vp.width, h: vp.height, rev,
-          });
+          setCacheEntry(cache, key, { status: 'ready', rel: relPng, error: null, w: vp.width, h: vp.height, rev });
           nextCx?.notify?.();
           return;
         }
@@ -211,7 +207,7 @@ export const ensureHtmlPreview = (
 export const openHtmlInBrowser = (
   rawPath,
   cx,
-  { appHome, machine = null, htmlContent = '', homeDir = '', fs: fsMod = fs } = {},
+  { appHome, machine = null, htmlContent = '', homeDir = '', exec = null, fs: fsMod = fs } = {},
 ) => {
   const cleaned = cleanHtmlPath(rawPath, homeDir);
   if (!cleaned) return false;
@@ -221,11 +217,17 @@ export const openHtmlInBrowser = (
     return Boolean(url);
   }
   const base = resolveAppHome(appHome);
-  if (!base || !htmlContent) return false;
+  if (!base || (!htmlContent && !exec)) return false;
   const { cacheDir, outHtml } = htmlCachePaths(base, htmlPreviewKey(cleaned, 'desktop', machine), 1280, 0);
   const stageAndOpen = async () => {
+    let body = String(htmlContent || '');
+    if (exec) {
+      const bRes = await execPythonProbe({ exec, source: HTML_BUNDLE_PY, args: [cleaned], machine, timeout: 12000, appHomePath: base }).catch(() => null);
+      const bundled = bRes?.code === 0 ? parseRemoteBundleOutput(bRes.stdout) : '';
+      if (bundled) body = bundled;
+    }
     await fsMod.mkdir(cacheDir, { recursive: true });
-    await fsMod.writeFile(outHtml, String(htmlContent), 'utf8');
+    await fsMod.writeFile(outHtml, body, 'utf8');
     const url = toFileUrl(outHtml);
     if (url) cx?.open_url?.(url);
     return url;
