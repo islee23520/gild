@@ -3,15 +3,18 @@ import { div } from 'gpui-kit';
 import { appHome, checking, readTextFile, setShared, shared, window as appWindow, writeTextFile } from 'herdr';
 
 export const ERRORS_SHARED_KEY = 'chat-layout:errors';
+export const ERROR_LOGGER_VERSION = '0.1.38';
 const MAX_SHARED_ENTRIES = 40;
 const MAX_FILE_LINES = 200;
 const DEDUP_WINDOW_MS = 2000;
+const SLOW_RENDER_WARN_MS = 220;
 
 let nextId = 1;
 let lastSig = '';
 let lastTs = 0;
 let lastRepeat = 1;
 let dirReady = false;
+let versionSynced = false;
 let writeQueue = Promise.resolve();
 
 export const errorLogFilePath = () => {
@@ -56,6 +59,29 @@ const topStackFrame = (stack) => String(stack || '')
   .map((s) => s.trim())
   .find((s) => s && !s.startsWith('Error')) || '';
 
+const emptySharedState = () => ({
+  version: ERROR_LOGGER_VERSION,
+  count: 0,
+  errorCount: 0,
+  warnCount: 0,
+  lastAt: '',
+  logPath: errorLogFilePath(),
+  entries: [],
+});
+
+const syncVersionOnce = () => {
+  if (versionSynced || (typeof checking === 'function' && checking())) return;
+  versionSynced = true;
+  Promise.resolve().then(() => {
+    try {
+      const prev = shared(ERRORS_SHARED_KEY);
+      if (prev && prev.version !== ERROR_LOGGER_VERSION) {
+        setShared(ERRORS_SHARED_KEY, emptySharedState());
+      }
+    } catch {}
+  });
+};
+
 export const recordLayoutError = (err, meta = {}) => {
   const msg = String(err?.message || err || 'Unknown error');
   const stack = String(err?.stack || '');
@@ -71,6 +97,7 @@ export const recordLayoutError = (err, meta = {}) => {
   }
   const entry = {
     id: nextId++,
+    version: ERROR_LOGGER_VERSION,
     ts: new Date(now).toISOString(),
     level: String(meta.level || 'error'),
     scope,
@@ -86,19 +113,23 @@ export const recordLayoutError = (err, meta = {}) => {
   lastTs = now;
   lastRepeat = 1;
   enqueueAppend(JSON.stringify(entry));
-  try {
-    const prev = shared(ERRORS_SHARED_KEY);
-    const prevEntries = Array.isArray(prev?.entries) ? prev.entries : [];
-    const nextEntries = [...prevEntries.slice(-(MAX_SHARED_ENTRIES - 1)), entry];
-    setShared(ERRORS_SHARED_KEY, {
-      count: (Number(prev?.count) || 0) + 1,
-      errorCount: (Number(prev?.errorCount) || 0) + (entry.level === 'warn' ? 0 : 1),
-      warnCount: (Number(prev?.warnCount) || 0) + (entry.level === 'warn' ? 1 : 0),
-      lastAt: entry.ts,
-      logPath: errorLogFilePath(),
-      entries: nextEntries,
-    });
-  } catch {}
+  Promise.resolve().then(() => {
+    try {
+      const rawPrev = shared(ERRORS_SHARED_KEY);
+      const prev = rawPrev?.version === ERROR_LOGGER_VERSION ? rawPrev : emptySharedState();
+      const prevEntries = Array.isArray(prev.entries) ? prev.entries : [];
+      const nextEntries = [...prevEntries.slice(-(MAX_SHARED_ENTRIES - 1)), entry];
+      setShared(ERRORS_SHARED_KEY, {
+        version: ERROR_LOGGER_VERSION,
+        count: (Number(prev.count) || 0) + 1,
+        errorCount: (Number(prev.errorCount) || 0) + (entry.level === 'warn' ? 0 : 1),
+        warnCount: (Number(prev.warnCount) || 0) + (entry.level === 'warn' ? 1 : 0),
+        lastAt: entry.ts,
+        logPath: errorLogFilePath(),
+        entries: nextEntries,
+      });
+    } catch {}
+  });
   return entry;
 };
 
@@ -106,11 +137,7 @@ export const clearLayoutErrors = () => {
   lastSig = '';
   lastTs = 0;
   lastRepeat = 1;
-  try {
-    setShared(ERRORS_SHARED_KEY, {
-      count: 0, errorCount: 0, warnCount: 0, lastAt: '', logPath: errorLogFilePath(), entries: [],
-    });
-  } catch {}
+  try { setShared(ERRORS_SHARED_KEY, emptySharedState()); } catch {}
   if (typeof checking === 'function' && checking()) return;
   const fp = errorLogFilePath();
   if (!fp) return;
@@ -130,22 +157,18 @@ export const formatErrorReport = (state) => {
   }).join('\n');
 };
 
-export const guardEvent = (meta, fn) => (...args) => {
-  try {
-    const out = fn(...args);
-    if (out && typeof out.catch === 'function') {
-      return out.catch((err) => { recordLayoutError(err, { ...meta, scope: meta?.scope || 'async' }); });
-    }
-    return out;
-  } catch (err) {
-    recordLayoutError(err, { ...meta, scope: meta?.scope || 'event' });
-    return undefined;
-  }
-};
-
 export const safeRender = (view, role, t, fn) => {
+  syncVersionOnce();
+  const startedAt = Date.now();
   try {
     const el = fn();
+    const elapsed = Date.now() - startedAt;
+    if (elapsed >= SLOW_RENDER_WARN_MS && !(typeof checking === 'function' && checking())) {
+      recordLayoutError(new Error(`Slow render (${elapsed}ms)`), {
+        scope: 'slow-render', role: role || 'feed', level: 'warn',
+        address: String(view?.lastAddr || view?.lastRenderedAddr || ''),
+      });
+    }
     return el ?? div();
   } catch (err) {
     const addr = String(view?.lastAddr || view?.lastRenderedAddr || '');

@@ -22,7 +22,9 @@ import {
 } from './sidebar-sessions-rows.js';
 
 const DEFAULT_RECENT_LIMIT = 24;
-const MAX_ARCHIVED_SESSIONS = 30;
+const MAX_ROWS_PER_GROUP = 6;
+const MAX_TOTAL_RENDERED_ROWS = 28;
+const MAX_ARCHIVED_SESSIONS = 24;
 const fleetDeps = () => ({ appHome, checking, exec, hc, machines, notify, panes, readTextFile, run, setShared, terminals, emitFeedPulse, onError: recordLayoutError });
 
 export const renderSidebarSessionsTab = ({
@@ -39,6 +41,7 @@ export const renderSidebarSessionsTab = ({
   const selectMode = Boolean(view._fleetSelectMode);
   const selectedActive = view._fleetSelectedActive instanceof Set ? view._fleetSelectedActive : (view._fleetSelectedActive = new Set());
   const selectedArchived = view._fleetSelectedArchived instanceof Set ? view._fleetSelectedArchived : (view._fleetSelectedArchived = new Set());
+  const expandedGroups = view._fleetExpandedGroups instanceof Set ? view._fleetExpandedGroups : (view._fleetExpandedGroups = new Set());
 
   const liveSig = liveTerminals.map((tm) => `${tm.address}:${tm.status || ''}`).join('|');
   const archSig = Array.from(effArchivedSet).sort().join('|');
@@ -95,6 +98,7 @@ export const renderSidebarSessionsTab = ({
   };
 
   let rowIdx = 0;
+  let budgetLeft = MAX_TOTAL_RENDERED_ROWS;
   const makeRow = (s, { showMachine, showFolder, indent = 0 }) => renderFleetSessionRow({
     s, idx: rowIdx++, st, t, sem, activeAddr, now, selectMode, selectedSet: selectedActive,
     showMachine, showFolder, indent,
@@ -102,6 +106,24 @@ export const renderSidebarSessionsTab = ({
     onOpen: (sess, ncx) => openOrResumeFleetSession(view, sess, ncx, deps),
     onArchive: archiveOne,
   });
+
+  const renderBoundedRows = (items, groupKey, opts) => {
+    const perCap = expandedGroups.has(groupKey) ? items.length : MAX_ROWS_PER_GROUP;
+    const take = Math.max(0, Math.min(items.length, perCap, budgetLeft));
+    budgetLeft -= take;
+    const els = items.slice(0, take).map((s) => makeRow(s, opts));
+    const hidden = items.length - take;
+    if (hidden > 0) {
+      els.push(
+        h_flex().id(`sb-sess-grp-more-${rowIdx++}`).ml(10 + (opts.indent || 0)).mr(8).h(20).px(7).rounded(5).items_center().cursor_pointer()
+          .bg(alpha(t.foreground, 0.04)).text_size(9.5).text_color(t.dim)
+          .hover((h) => h.bg(alpha(t.foreground, 0.08)).text_color(t.foreground))
+          .on_click((_e, ncx) => { expandedGroups.add(groupKey); ncx.notify(); })
+          .child(`+${hidden}개 더 보기`),
+      );
+    }
+    return els;
+  };
 
   const groupSelFlags = (items) => {
     const keys = items.map((s) => archiveKeyForFleetSession(s)).filter(Boolean);
@@ -113,43 +135,46 @@ export const renderSidebarSessionsTab = ({
     if (groupBy === 'machine') {
       return v_flex().w_full().min_w(0).gap(2).children(machineGroups.map((mg, mi) => {
         const mColKey = `sess-m:${mg.key}`;
-        const mFolded = isCollapsed(col, mColKey, false);
+        const mDefaultFolded = !query && !mg.isLocal && mg.liveCount === 0 && mi > 0;
+        const mFolded = isCollapsed(col, mColKey, mDefaultFolded);
         const mItems = mg.workspaces.flatMap((w) => w.items);
         const singleWs = mg.workspaces.length === 1 && mg.workspaces[0].workspaceLabel === '기본 워크스페이스';
         return v_flex().id(`sb-sess-mgrp-${mi}`).w_full().min_w(0).gap(1)
           .child(renderFleetGroupHeader({
-            id: `sb-sess-mhdr-${mi}`, iconName: mg.isLocal ? 'laptop' : 'globe', label: mg.machineLabel,
+            id: `sb-sess-mhdr-${mi}`, iconName: mg.isLocal ? 'cpu' : 'globe', label: mg.machineLabel,
             liveCount: mg.liveCount, totalCount: mg.totalCount, folded: mFolded, selectMode, ...groupSelFlags(mItems), t, sem,
-            onToggleFold: (_e, ncx) => { toggleCollapsed(col, mColKey, false); ncx.notify(); },
+            onToggleFold: (_e, ncx) => { toggleCollapsed(col, mColKey, mDefaultFolded); ncx.notify(); },
             onToggleGroupSelect: (ncx) => toggleActiveGroup(mItems, ncx),
           }))
-          .when(!mFolded && singleWs, (e) => e.children(mItems.map((s) => makeRow(s, { showMachine: false, showFolder: false, indent: 6 }))))
+          .when(!mFolded && singleWs, (e) => e.children(renderBoundedRows(mItems, mColKey, { showMachine: false, showFolder: false, indent: 6 })))
           .when(!mFolded && !singleWs, (e) => e.children(mg.workspaces.map((ws, wi) => {
             const wColKey = `sess-mw:${ws.key}`;
-            const wFolded = isCollapsed(col, wColKey, false);
+            const wDefaultFolded = !query && ws.liveCount === 0 && wi >= 2;
+            const wFolded = isCollapsed(col, wColKey, wDefaultFolded);
             return v_flex().id(`sb-sess-mwgrp-${mi}-${wi}`).w_full().min_w(0).gap(1)
               .child(renderFleetGroupHeader({
                 id: `sb-sess-mwhdr-${mi}-${wi}`, iconName: 'folder', label: `#${ws.workspaceLabel}`,
                 liveCount: ws.liveCount, totalCount: ws.totalCount, folded: wFolded, indent: 10, selectMode, ...groupSelFlags(ws.items), t, sem,
-                onToggleFold: (_e, ncx) => { toggleCollapsed(col, wColKey, false); ncx.notify(); },
+                onToggleFold: (_e, ncx) => { toggleCollapsed(col, wColKey, wDefaultFolded); ncx.notify(); },
                 onToggleGroupSelect: (ncx) => toggleActiveGroup(ws.items, ncx),
               }))
-              .when(!wFolded, (x) => x.children(ws.items.map((s) => makeRow(s, { showMachine: false, showFolder: false, indent: 14 }))));
+              .when(!wFolded, (x) => x.children(renderBoundedRows(ws.items, wColKey, { showMachine: false, showFolder: false, indent: 14 })));
           })));
       }));
     }
     if (groupBy === 'workspace') {
       return v_flex().w_full().min_w(0).gap(2).children(workspaceGroups.map((ws, wi) => {
         const wColKey = `sess-w:${ws.key}`;
-        const wFolded = isCollapsed(col, wColKey, false);
+        const wDefaultFolded = !query && ws.liveCount === 0 && wi >= 3;
+        const wFolded = isCollapsed(col, wColKey, wDefaultFolded);
         return v_flex().id(`sb-sess-wgrp-${wi}`).w_full().min_w(0).gap(1)
           .child(renderFleetGroupHeader({
             id: `sb-sess-whdr-${wi}`, iconName: 'folder', label: `#${ws.workspaceLabel}`,
             liveCount: ws.liveCount, totalCount: ws.totalCount, folded: wFolded, selectMode, ...groupSelFlags(ws.items), t, sem,
-            onToggleFold: (_e, ncx) => { toggleCollapsed(col, wColKey, false); ncx.notify(); },
+            onToggleFold: (_e, ncx) => { toggleCollapsed(col, wColKey, wDefaultFolded); ncx.notify(); },
             onToggleGroupSelect: (ncx) => toggleActiveGroup(ws.items, ncx),
           }))
-          .when(!wFolded, (x) => x.children(ws.items.map((s) => makeRow(s, { showMachine: true, showFolder: false, indent: 8 }))));
+          .when(!wFolded, (x) => x.children(renderBoundedRows(ws.items, wColKey, { showMachine: true, showFolder: false, indent: 8 })));
       }));
     }
     const limit = Math.max(DEFAULT_RECENT_LIMIT, Number(view._fleetSessionLimit) || DEFAULT_RECENT_LIMIT);

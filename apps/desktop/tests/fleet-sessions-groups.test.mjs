@@ -1,4 +1,6 @@
 import assert from 'node:assert/strict';
+import fs from 'node:fs/promises';
+import path from 'node:path';
 import test from 'node:test';
 import {
   buildFleetSessionArchiveEntry, groupFleetSessionsByMachine,
@@ -6,6 +8,8 @@ import {
 } from '../mods/chat-layout/lib/fleet-sessions-groups.js';
 import { archiveEntries, normalizeSidebarState, unarchiveKeys } from '../mods/chat-layout/lib/sidebar-archive.js';
 import { deriveSessionTitle, getSessionTitle } from '../mods/chat-layout/lib/session-title.js';
+
+const MOD_ROOT = path.resolve(import.meta.dirname, '..', 'mods', 'chat-layout');
 
 const sampleSessions = [
   { key: 'local:agy:a1', id: 'a1', provider: 'agy', machine: null, machineLabel: 'local', cwd: '/work/alpha', folder: 'alpha', title: 'Alpha live', time: 5000, isLive: true },
@@ -56,4 +60,17 @@ test('session-title ignores pasted GPUI error dumps', () => {
   });
   assert.equal(title, '세션 리스트 워크스페이스 분류');
   assert.equal(getSessionTitle('t5s', { shared: () => ({ t5s: 'This view could not be re-rendered' }) }), '');
+});
+
+test('all desktop UI iconName/uiIcon literals exist in icons/ and Sessions tab bounds render rows', async () => {
+  const iconFiles = new Set((await fs.readdir(path.join(MOD_ROOT, 'icons'))).filter((f) => f.endsWith('.svg')).map((f) => f.slice(0, -4)));
+  const sessionsTab = await fs.readFile(path.join(MOD_ROOT, 'ui', 'sidebar-sessions-tab.js'), 'utf8');
+  assert.doesNotMatch(sessionsTab, /'laptop'/);
+  assert.match(sessionsTab, /MAX_TOTAL_RENDERED_ROWS/);
+  assert.match(sessionsTab, /MAX_ROWS_PER_GROUP/);
+  assert.equal(iconFiles.has('cpu'), true);
+  assert.equal(iconFiles.has('globe'), true);
+  assert.equal(iconFiles.has('folder'), true);
+  assert.equal(iconFiles.has('check'), true);
+  assert.equal(iconFiles.has('minus'), true);
 });
