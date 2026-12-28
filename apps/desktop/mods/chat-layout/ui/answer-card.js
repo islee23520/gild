@@ -120,7 +120,7 @@ export const renderAnswerCard = (ctx) => {
           .child(div().text_size(9.5).font_medium().text_color(t.accent).child('검토 잠금'))
       ))
       .when(isQuestions && questions.length > 1 && !liveMode, (e) => e.child(badge(`Q ${step + 1}/${questions.length}`, t, false)))
-      .child(div().flex_1().min_w(0).truncate().text_size(12).font_semibold().text_color(t.foreground).child(pendingPrompt.title))
+      .child(div().flex_1().min_w(0).text_size(12).font_semibold().text_color(t.foreground).child(pendingPrompt.title))
       .when(!target.isDori && Boolean(draft), (e) => e.child(cardBtn('ans-live-toggle', liveMode ? '카드 모드' : '실시간 키', t, liveMode, submitting, (_e, cx) => {
         draft.liveKeyMode = !liveMode; view.answerFocus?.focus?.(); cx.notify();
       }, liveMode ? 'message' : 'terminal')))
@@ -144,7 +144,7 @@ export const renderAnswerCard = (ctx) => {
     return root
       .when(Boolean(pendingPrompt.contextLines?.length), (e) => e.child(
         v_flex().px(9).py(6).gap(2).rounded(6).bg(t.raised).border(1).border_color(t.border)
-          .children(pendingPrompt.contextLines.slice(0, 3).map((line) => div().text_size(10.5).text_color(t.muted).truncate().child(line)))
+          .children(pendingPrompt.contextLines.slice(0, 3).map((line) => div().w_full().min_w(0).text_size(10.5).text_color(t.muted).child(line)))
       ))
       .child(h_flex().gap(6).items_center().flex_wrap()
         .when(Boolean(art.path), (e) => e.child(cardBtn('art-review-sb', '사이드바 검토', t, false, submitting, (_e, cx) => {
@@ -170,14 +170,14 @@ export const renderAnswerCard = (ctx) => {
   }
 
   const renderOptList = (opts, multi, qIdx) =>
-    v_flex().gap(4).children(opts.map((opt, idx) => {
+    v_flex().id(`ans-opts-scroll-${qIdx}`).max_h(260).overflow_y_scrollbar().gap(4).children(opts.map((opt, idx) => {
       const picked = selList.includes(opt.index), focusedOpt = idx === cursor, writeIn = isWriteInOption(opt);
       const marker = multi
         ? uiIcon(picked ? 'circle-check' : 'circle', 12, picked ? t.accent : t.muted)
         : (picked
             ? h_flex().h(18).px(5).rounded(4).items_center().justify_center().bg(alpha(t.accent, 0.18)).child(uiIcon('check', 10, t.accent))
             : badge(String(opt.index), t, opt.recommended));
-      return v_flex().id(`ans-opt-${qIdx}-${idx}`).px(10).py(6).gap(5).rounded(6).cursor_pointer()
+      return v_flex().id(`ans-opt-${qIdx}-${idx}`).px(10).py(7).gap(5).rounded(6).cursor_pointer().flex_shrink(0)
         .bg(picked ? t.selected : (focusedOpt ? alpha(t.accent, 0.12) : t.surface))
         .border(1).border_color(focusedOpt ? t.accent : (picked ? alpha(t.accent, 0.65) : (opt.recommended ? alpha(t.accent, 0.4) : t.border)))
         .hover((st) => st.bg(t.selected).border_color(t.accent))
@@ -189,11 +189,11 @@ export const renderAnswerCard = (ctx) => {
           } else view.answerFocus?.focus?.();
           cx.notify();
         })
-        .child(h_flex().gap(7).items_center().min_w(0)
-          .child(focusedOpt ? uiIcon('chevron-right', 11, t.accent) : div().w(11).flex_shrink(0))
-          .child(marker)
-          .child(div().flex_1().min_w(0).truncate().text_size(11.5).font_medium().text_color(t.foreground).child(opt.label))
-          .when(opt.recommended, (el) => el.child(badge('추천', t, true))))
+        .child(h_flex().gap(7).items_start().min_w(0)
+          .child(div().pt(3).flex_shrink(0).child(focusedOpt ? uiIcon('chevron-right', 11, t.accent) : div().w(11)))
+          .child(div().pt(1).flex_shrink(0).child(marker))
+          .child(div().flex_1().min_w(0).text_size(11.5).font_medium().text_color(t.foreground).child(opt.label))
+          .when(opt.recommended, (el) => el.child(div().pt(1).flex_shrink(0).child(badge('추천', t, true)))))
         .when(writeIn && picked && Boolean(view.answerInput), (el) => el.child(
           h_flex().pl(18).pt(2).items_center().gap(6)
             .on_mouse_down('left', (_e, cx) => cx.stop_propagation())
@@ -241,7 +241,7 @@ export const renderAnswerCard = (ctx) => {
   return root
     .when(Boolean(pendingPrompt.contextLines?.length), (e) => e.child(
       v_flex().px(9).py(6).gap(2).rounded(6).bg(t.raised).border(1).border_color(t.border)
-        .children(pendingPrompt.contextLines.slice(-4).map((line) => div().text_size(10.5).text_color(t.muted).truncate().child(line)))
+        .children(pendingPrompt.contextLines.slice(-4).map((line) => div().w_full().min_w(0).text_size(10.5).text_color(t.muted).child(line)))
     ))
     .when(isChoice && Boolean(stepOpts.length), (e) => e.child(renderOptList(stepOpts, false, 0)))
     .child(h_flex().gap(5).items_center().flex_wrap()

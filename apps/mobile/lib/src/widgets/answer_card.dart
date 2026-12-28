@@ -73,15 +73,18 @@ class _NeedsAnswerCardState extends State<NeedsAnswerCard> {
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     Row(
+                      crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        Container(width: 6, height: 6, decoration: BoxDecoration(color: p.yellow, shape: BoxShape.circle)),
+                        Padding(
+                          padding: const EdgeInsets.only(top: 6),
+                          child: Container(width: 6, height: 6, decoration: BoxDecoration(color: p.yellow, shape: BoxShape.circle)),
+                        ),
                         const SizedBox(width: 7),
                         Expanded(
                           child: Text(
                             prompt.title,
-                            maxLines: 2,
-                            overflow: TextOverflow.ellipsis,
-                            style: TextStyle(color: p.fg, fontSize: 13, fontWeight: FontWeight.w600),
+                            softWrap: true,
+                            style: TextStyle(color: p.fg, fontSize: 13, fontWeight: FontWeight.w600, height: 1.4),
                           ),
                         ),
                         TextButton(
@@ -97,42 +100,103 @@ class _NeedsAnswerCardState extends State<NeedsAnswerCard> {
                     ),
                     if (prompt.options.isNotEmpty) ...[
                       const SizedBox(height: 8),
-                      Wrap(
-                        spacing: 7,
-                        runSpacing: 6,
-                        children: [
-                          for (var i = 0; i < prompt.options.length; i++)
-                            Builder(
-                              builder: (_) {
-                                final opt = prompt.options[i];
-                                final isPrimary = opt.recommended || (!prompt.options.any((o) => o.recommended) && i == 0);
-                                return FilledButton(
-                                  style: isPrimary ? primaryStyle : secondaryStyle,
-                                  onPressed: () {
-                                    HapticFeedback.lightImpact();
-                                    if (opt.keys.isNotEmpty) {
-                                      widget.controller.sendKeys(opt.keys);
-                                    } else {
-                                      widget.controller.sendMessage('${opt.index}');
-                                    }
+                      ConstrainedBox(
+                        constraints: const BoxConstraints(maxHeight: 280),
+                        child: SingleChildScrollView(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.stretch,
+                            children: [
+                              for (var i = 0; i < prompt.options.length; i++) ...[
+                                if (i > 0) const SizedBox(height: 6),
+                                Builder(
+                                  builder: (_) {
+                                    final opt = prompt.options[i];
+                                    final isPrimary = opt.recommended || (!prompt.options.any((o) => o.recommended) && i == 0);
+                                    return InkWell(
+                                      key: Key('answer-option-${opt.index}'),
+                                      borderRadius: BorderRadius.circular(8),
+                                      onTap: () {
+                                        HapticFeedback.lightImpact();
+                                        if (opt.keys.isNotEmpty) {
+                                          widget.controller.sendKeys(opt.keys);
+                                        } else {
+                                          widget.controller.sendMessage('${opt.index}');
+                                        }
+                                      },
+                                      child: Container(
+                                        width: double.infinity,
+                                        padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 9),
+                                        decoration: BoxDecoration(
+                                          color: isPrimary ? p.monoPrimaryBg : p.secondaryBtn,
+                                          borderRadius: BorderRadius.circular(8),
+                                          border: Border.all(color: isPrimary ? p.monoPrimaryBg : p.hairline),
+                                        ),
+                                        child: Row(
+                                          crossAxisAlignment: CrossAxisAlignment.start,
+                                          children: [
+                                            Text(
+                                              '${opt.index}.',
+                                              style: TextStyle(
+                                                color: isPrimary ? p.monoPrimaryFg : p.muted,
+                                                fontSize: 12.5,
+                                                fontWeight: FontWeight.w700,
+                                                height: 1.4,
+                                              ),
+                                            ),
+                                            const SizedBox(width: 7),
+                                            Expanded(
+                                              child: Text(
+                                                opt.label,
+                                                softWrap: true,
+                                                style: TextStyle(
+                                                  color: isPrimary ? p.monoPrimaryFg : p.fg,
+                                                  fontSize: 12.5,
+                                                  fontWeight: isPrimary ? FontWeight.w600 : FontWeight.w500,
+                                                  height: 1.4,
+                                                ),
+                                              ),
+                                            ),
+                                            if (opt.recommended) ...[
+                                              const SizedBox(width: 6),
+                                              Container(
+                                                padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                                                decoration: BoxDecoration(
+                                                  color: (isPrimary ? p.monoPrimaryFg : p.accent).withValues(alpha: 0.16),
+                                                  borderRadius: BorderRadius.circular(5),
+                                                ),
+                                                child: Text(
+                                                  '추천',
+                                                  style: TextStyle(
+                                                    color: isPrimary ? p.monoPrimaryFg : p.accent,
+                                                    fontSize: 10,
+                                                    fontWeight: FontWeight.w700,
+                                                  ),
+                                                ),
+                                              ),
+                                            ],
+                                          ],
+                                        ),
+                                      ),
+                                    );
                                   },
-                                  child: Text(
-                                    '${opt.index}. ${opt.label}',
-                                    style: TextStyle(fontSize: 12, fontWeight: isPrimary ? FontWeight.w700 : FontWeight.w500),
+                                ),
+                              ],
+                              const SizedBox(height: 4),
+                              Align(
+                                alignment: Alignment.centerLeft,
+                                child: TextButton(
+                                  style: TextButton.styleFrom(
+                                    foregroundColor: p.dim,
+                                    padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+                                    minimumSize: const Size(0, 30),
                                   ),
-                                );
-                              },
-                            ),
-                          TextButton(
-                            style: TextButton.styleFrom(
-                              foregroundColor: p.dim,
-                              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
-                              minimumSize: const Size(0, 32),
-                            ),
-                            onPressed: () => setState(() => _showWriteIn = !_showWriteIn),
-                            child: const Text('직접 입력', style: TextStyle(fontSize: 12, fontWeight: FontWeight.w500)),
+                                  onPressed: () => setState(() => _showWriteIn = !_showWriteIn),
+                                  child: const Text('직접 입력', style: TextStyle(fontSize: 12, fontWeight: FontWeight.w500)),
+                                ),
+                              ),
+                            ],
                           ),
-                        ],
+                        ),
                       ),
                     ] else ...[
                       const SizedBox(height: 8),
