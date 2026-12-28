@@ -1,6 +1,8 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import '../agent_summon.dart';
+import '../workspace_guests.dart';
+import 'guest_speaker_bar.dart';
 import '../app_controller.dart';
 import '../composer_tokens.dart';
 import '../input_keys.dart';
@@ -180,6 +182,34 @@ class _ComposerBarState extends State<ComposerBar> {
     final targetAddr = _lastSyncedAddr;
     if (targetAddr == null || targetAddr.isEmpty || targetAddr != widget.controller.activeAddress) return;
     final active = widget.controller.activeSession;
+    if (active != null && !active.isDori) {
+      final guests = widget.controller.guestsFor(targetAddr);
+      final cands = buildMobileGuestCandidates(
+        doriInfo: widget.controller.doriInfo,
+        terminals: widget.controller.terminals,
+        currentAddress: targetAddr,
+        existingGuests: guests,
+      );
+      final slash = parseMobileGuestSlashCommand(txt, cands, guests);
+      if (slash != null) {
+        _textCtrl.clear();
+        if (_hasNonEmptyText) setState(() => _hasNonEmptyText = false);
+        widget.controller.updateDraft('');
+        if (slash.openPicker) {
+          await showGuestInviteSheet(context, widget.controller);
+          return;
+        }
+        if (slash.action == 'invite' && slash.match != null) {
+          await widget.controller.inviteWorkspaceGuest(targetAddr, slash.match!, selectAsSpeaker: true);
+          return;
+        }
+        if (slash.action == 'kick' && slash.match != null) {
+          await widget.controller.kickWorkspaceGuest(targetAddr, slash.match!.id);
+          return;
+        }
+        return;
+      }
+    }
     final summon = (active != null && !active.isDori && widget.controller.doriInfo != null)
         ? parseDoriSummonCommand(txt, doriLabel: widget.controller.doriInfo?.label)
         : null;
@@ -191,12 +221,47 @@ class _ComposerBarState extends State<ComposerBar> {
     widget.controller.updateDraft('');
     widget.controller.requestScrollToBottom(instant: true);
     if (summon != null) {
-      await widget.controller.summonDoriInSession(targetAddr, summon.prompt, handle: summon.handle);
+      final dInfo = widget.controller.doriInfo;
+      final dGuest = WorkspaceGuest(
+        id: dInfo?.address.trim().isNotEmpty == true ? dInfo!.address.trim() : 'dori://local',
+        kind: 'dori',
+        label: dInfo?.label.trim().isNotEmpty == true ? dInfo!.label.trim() : 'Direct Bot',
+        handle: summon.handle,
+        machine: dInfo?.machine ?? '',
+        role: '총괄 · 외부 연동',
+        invitedAt: DateTime.now().millisecondsSinceEpoch,
+      );
+      await widget.controller.inviteWorkspaceGuest(targetAddr, dGuest);
+      await widget.controller.dispatchPromptToWorkspaceGuest(targetAddr, widget.controller.guestsFor(targetAddr).firstWhere((g) => g.id == dGuest.id, orElse: () => dGuest), summon.prompt);
       return;
     }
     if (crossAgent != null) {
-      await widget.controller.summonAgentInSession(targetAddr, crossAgent);
+      final aGuest = WorkspaceGuest(
+        id: crossAgent.targetAddress,
+        kind: 'agent',
+        label: crossAgent.targetLabel,
+        handle: crossAgent.targetAddress,
+        workspace: crossAgent.targetWorkspace,
+        machine: crossAgent.targetMachine,
+        role: '협업 · 리뷰',
+        invitedAt: DateTime.now().millisecondsSinceEpoch,
+      );
+      await widget.controller.inviteWorkspaceGuest(targetAddr, aGuest);
+      await widget.controller.dispatchPromptToWorkspaceGuest(targetAddr, widget.controller.guestsFor(targetAddr).firstWhere((g) => g.id == aGuest.id, orElse: () => aGuest), crossAgent.prompt);
       return;
+    }
+    final speakerId = (active != null && !active.isDori) ? widget.controller.activeGuestSpeakerFor(targetAddr) : '';
+    if (speakerId.isNotEmpty && speakerId != '__all__') {
+      final targetGuest = widget.controller.activeGuestTargetFor(targetAddr);
+      if (targetGuest != null) {
+        await widget.controller.dispatchPromptToWorkspaceGuest(targetAddr, targetGuest, txt);
+        return;
+      }
+    }
+    if (speakerId == '__all__' && active != null && !active.isDori) {
+      for (final g in widget.controller.guestsFor(targetAddr)) {
+        await widget.controller.dispatchPromptToWorkspaceGuest(targetAddr, g, txt);
+      }
     }
     await widget.controller.sendMessage(txt, targetAddr);
   }

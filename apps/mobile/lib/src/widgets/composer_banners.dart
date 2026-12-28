@@ -116,6 +116,58 @@ class ComposerRoutingBanner extends StatelessWidget {
       );
     }
 
+    if (session != null && !session!.isDori) {
+      final speakerId = controller.activeGuestSpeakerFor(session!.address);
+      if (speakerId.isNotEmpty) {
+        final guests = controller.guestsFor(session!.address);
+        final isAll = speakerId == '__all__';
+        final g = isAll ? null : guests.where((x) => x.id == speakerId).firstOrNull;
+        if (isAll || g != null) {
+          final color = isAll ? p.yellow : (g!.isDori ? p.green : p.accent);
+          final label = isAll
+              ? '전체 동시 발언 (메인 + 초대 화자 ${guests.length}명)'
+              : '${g!.label}에게 직접 대화 중 · 방 델타 맥락 공유';
+          return Padding(
+            key: const Key('composer-guest-banner'),
+            padding: const EdgeInsets.only(bottom: 6),
+            child: ClipRRect(
+              borderRadius: BorderRadius.circular(8),
+              child: Container(
+                padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+                decoration: BoxDecoration(
+                  color: color.withValues(alpha: 0.12),
+                  border: Border(left: BorderSide(color: color, width: 2.5)),
+                ),
+                child: Row(
+                  children: [
+                    Icon(Icons.forum_outlined, size: 13, color: color),
+                    const SizedBox(width: 6),
+                    Expanded(
+                      child: Text(
+                        label,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(color: color, fontSize: 11, fontWeight: FontWeight.w700),
+                      ),
+                    ),
+                    InkWell(
+                      key: const Key('composer-guest-reset'),
+                      borderRadius: BorderRadius.circular(5),
+                      onTap: () => controller.setActiveGuestSpeaker(session!.address, ''),
+                      child: Padding(
+                        padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                        child: Text('메인으로', style: TextStyle(color: p.muted, fontSize: 10.5, fontWeight: FontWeight.w700)),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          );
+        }
+      }
+    }
+
     if (!shouldShowComposerTargetBar(session: session)) {
       return const SizedBox.shrink();
     }

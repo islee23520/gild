@@ -1,6 +1,7 @@
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { handleAgentSummon, handleAgentSummonPoll } from './agent-summon.mjs';
+import { handleWorkspaceGuestsGet, handleWorkspaceGuestsPost } from './workspace-guests.mjs';
 import { handleChatAnswer } from './answer-dispatch.mjs';
 import { handleArtifactReview, handleDoriSummon, handleSessionClose, handleSessionPin, handleSidebarArchive } from './artifact-review.mjs';
 import { buildCorsHeaders, extractBearer, handleAuthAndSetupRoutes, readBodyJson, sendJson, sendJsonWithEtag } from './auth-routes.mjs';
@@ -360,6 +361,8 @@ export const createRouter = ({ bridge, dataDir, authToken = '', githubAuth = nul
       if (p === '/api/dori/summon' && req.method === 'POST') { const r = await handleDoriSummon({ body: await readBodyJson(req), bridge }); return sendJson(res, r.status, r.payload); }
       if (p === '/api/agent/summon' && req.method === 'POST') { const r = await handleAgentSummon({ body: await readBodyJson(req), bridge }); return sendJson(res, r.status, r.payload); }
       if (p === '/api/agent/summon/poll' && req.method === 'GET') { const r = await handleAgentSummonPoll({ url, bridge }); return sendJson(res, r.status, r.payload); }
+      if (p === '/api/workspace/guests' && req.method === 'GET') { const r = await handleWorkspaceGuestsGet({ url, loadPrefs }); return sendJson(res, r.status, r.payload); }
+      if (p === '/api/workspace/guests' && req.method === 'POST') { const r = await handleWorkspaceGuestsPost({ body: await readBodyJson(req), loadPrefs, savePrefs }); return sendJson(res, r.status, r.payload); }
       if (p === '/api/session/close' && req.method === 'POST') { const r = await handleSessionClose({ body: await readBodyJson(req), bridge }); return sendJson(res, r.status, r.payload); }
 
       if (p === '/api/machines/status' && req.method === 'GET') {

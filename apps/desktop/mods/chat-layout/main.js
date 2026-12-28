@@ -57,6 +57,7 @@ import { renderRightDrawerOverlay } from './ui/right-drawer-overlay.js';
 import { initAnswerInput, renderAnswerCard } from './ui/answer-card.js';
 import { renderDoriSourceBar } from './ui/dori-bar.js';
 import { renderFeedHeader, renderFeedTitleBar } from './ui/feedbar.js';
+import { renderGuestSpeakerBar } from './ui/guest-speaker-bar.js';
 import { renderStatusInspector } from './ui/inspector.js';
 import { renderLauncherOverlay } from './ui/launcher.js';
 import { initMachinesPage, renderMachinesOverlay } from './ui/machines-page.js';
@@ -243,11 +244,11 @@ export default class Chat extends View {
     markRenderStage(role, 'build-feed'); const feedChildren = depthArt ? [] : buildFeedChildren(feedCtx);
     markRenderStage(role, 'render-composer'); const composerEl = depthArt ? null : renderComposer(feedCtx);
     markRenderStage(role, 'render-inspector'); const inspEl = renderStatusInspector(feedCtx) || div();
-    markRenderStage(role, 'render-header'); const hdrEl = renderFeedHeader(feedCtx) || div(), titleEl = !activeTarget?.isDori ? renderFeedTitleBar(feedCtx) : null, ansEl = (!depthArt && feedCtx.pendingPrompt) ? renderAnswerCard(feedCtx) : null;
+    markRenderStage(role, 'render-header'); const hdrEl = renderFeedHeader(feedCtx) || div(), titleEl = !activeTarget?.isDori ? renderFeedTitleBar(feedCtx) : null, guestBarEl = !activeTarget?.isDori && !activeTarget?.isRoom ? renderGuestSpeakerBar({ ...feedCtx, allSpaces }) : null, ansEl = (!depthArt && feedCtx.pendingPrompt) ? renderAnswerCard(feedCtx) : null;
     markRenderStage(role, 'assemble-root');
     return v_flex().id('feed-root').relative().size_full().bg(t.background).text_color(t.foreground).overflow_hidden().on_size_change((sz, cx) => syncMeasuredWidth(this, 'feedWidth', sz?.width, settings()?.zoom, cx))
       .on_mouse_up('left', (_e, cx) => clearDrag(this, cx)).on_drop((e, cx) => { if (e?.paths?.length) appendAttachments(this, e.paths, cx); })
-      .child(hdrEl).when(Boolean(titleEl), (el) => el.child(titleEl)).when(Boolean(callBanner), (el) => el.child(callBanner)).when(Boolean(doriSubBar), (el) => el.child(doriSubBar))
+      .child(hdrEl).when(Boolean(titleEl), (el) => el.child(titleEl)).when(Boolean(guestBarEl), (el) => el.child(guestBarEl)).when(Boolean(callBanner), (el) => el.child(callBanner)).when(Boolean(doriSubBar), (el) => el.child(doriSubBar))
       .when(Boolean(depthArt), (el) => el.child(depthArt))
       .when(!depthArt, (el) => el
         .child(v_flex().id('feed-scroll').track_scroll(this.scroll)

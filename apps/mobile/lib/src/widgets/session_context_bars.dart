@@ -4,6 +4,7 @@ import '../teammate_avatars.dart';
 import '../theme.dart';
 import '../ui_regions.dart';
 import 'dori_avatar_badge.dart';
+import 'guest_speaker_bar.dart';
 import 'main_agent_icon_picker.dart';
 import 'session_actions_sheet.dart';
 
@@ -27,7 +28,10 @@ class SessionFeedBar extends StatelessWidget {
         ? '${activeThread.channelName} · ${activeThread.topic}'
         : (controller.doriSourceFilter == 'all' ? '전체 로그' : '다이렉트');
 
-    return Container(
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Container(
       key: const Key('session-feed-bar'),
       width: double.infinity,
       padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
@@ -142,6 +146,15 @@ class SessionFeedBar extends StatelessWidget {
               ),
             ),
             IconButton(
+              key: const Key('session-invite-guest-btn'),
+              tooltip: '화자 초대 (/invite)',
+              visualDensity: VisualDensity.compact,
+              constraints: const BoxConstraints(minWidth: 28, minHeight: 28),
+              padding: EdgeInsets.zero,
+              onPressed: () => showGuestInviteSheet(context, controller),
+              icon: Icon(Icons.person_add_alt_1_outlined, size: 17, color: controller.guestsFor(session.address).isNotEmpty ? p.accent : p.muted),
+            ),
+            IconButton(
               key: const Key('session-actions-more-btn'),
               tooltip: '세션 작업 (아카이브 · 종료 · 탭 닫기)',
               visualDensity: VisualDensity.compact,
@@ -153,6 +166,9 @@ class SessionFeedBar extends StatelessWidget {
           ],
         ],
       ),
+    ),
+        if (!isDori) WorkspaceGuestBar(controller: controller),
+      ],
     );
   }
 

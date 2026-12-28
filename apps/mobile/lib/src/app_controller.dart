@@ -6,6 +6,7 @@ import 'dart:typed_data';
 import 'package:flutter/material.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'agent_summon.dart';
+import 'workspace_guests.dart';
 import 'api_client.dart';
 import 'gateway_rpc.dart';
 import 'github_auth_client.dart';
@@ -418,6 +419,7 @@ class HerdrAppController extends ChangeNotifier {
     if (alertsEnabled && !demoMode) _alertChannel.requestPermission().ignore();
     if (!demoMode) unawaited(_transport.refreshMediaTicket(activeProfile));
     if (!demoMode) unawaited(checkAppUpdate());
+    if (!demoMode) unawaited(refreshWorkspaceGuests());
     await refreshAll(); _pollingEnabled = enablePolling;
     if (enablePolling && _appActive) _startLoops();
     if (!demoMode) schedulePresenceReport();
@@ -444,6 +446,7 @@ class HerdrAppController extends ChangeNotifier {
       if (alertsEnabled && !demoMode) _alertChannel.requestPermission().ignore();
       if (!demoMode) unawaited(_transport.refreshMediaTicket(activeProfile));
       if (!demoMode) unawaited(checkAppUpdate());
+    if (!demoMode) unawaited(refreshWorkspaceGuests());
       await refreshAll();
       if (_pollingEnabled && _appActive) _startLoops();
       if (!demoMode) schedulePresenceReport();
@@ -1232,10 +1235,161 @@ class HerdrAppController extends ChangeNotifier {
     _emit();
   }
 
+  final Map<String, List<WorkspaceGuest>> _guestsByAddr = {};
+  final Map<String, String> _activeGuestSpeakerByAddr = {};
+
+  List<WorkspaceGuest> guestsFor(String? address) {
+    final addr = address?.trim() ?? '';
+    if (addr.isEmpty) return const [];
+    return List.unmodifiable(_guestsByAddr[addr] ?? const []);
+  }
+
+  String activeGuestSpeakerFor(String? address) {
+    final addr = address?.trim() ?? '';
+    if (addr.isEmpty) return '';
+    return _activeGuestSpeakerByAddr[addr] ?? '';
+  }
+
+  WorkspaceGuest? activeGuestTargetFor(String? address) {
+    final id = activeGuestSpeakerFor(address);
+    if (id.isEmpty || id == '__all__') return null;
+    return guestsFor(address).where((g) => g.id == id).firstOrNull;
+  }
+
+  void setActiveGuestSpeaker(String address, String guestId) {
+    if (address.isEmpty) return;
+    if (guestId.isEmpty) {
+      _activeGuestSpeakerByAddr.remove(address);
+    } else {
+      _activeGuestSpeakerByAddr[address] = guestId;
+    }
+    channels.bump(channels.feed);
+    channels.bump(channels.composer);
+    _emit();
+  }
+
+  Future<void> refreshWorkspaceGuests() async {
+    if (demoMode) return;
+    try {
+      final res = await _transport.getJson(activeProfile, '/api/workspace/guests');
+      final raw = res['guestsBySession'];
+      if (raw is Map) {
+        _guestsByAddr.clear();
+        for (final entry in raw.entries) {
+          final k = '${entry.key}'.trim();
+          final list = asListVal(entry.value).map(WorkspaceGuest.fromJson).where((g) => g.id.isNotEmpty).toList();
+          if (k.isNotEmpty && list.isNotEmpty) _guestsByAddr[k] = list;
+        }
+        channels.bump(channels.feed);
+        channels.bump(channels.composer);
+      }
+    } catch (_) {}
+  }
+
+  Future<void> inviteWorkspaceGuest(String sessionAddr, WorkspaceGuest guest, {bool selectAsSpeaker = false}) async {
+    if (sessionAddr.isEmpty || guest.id.isEmpty || guest.id == sessionAddr) return;
+    final list = List<WorkspaceGuest>.from(_guestsByAddr[sessionAddr] ?? const []);
+    final idx = list.indexWhere((g) => g.id == guest.id);
+    final enriched = guest.copyWith(lastSeenTurnCount: idx >= 0 ? list[idx].lastSeenTurnCount : turns.length);
+    if (idx >= 0) {
+      list[idx] = enriched;
+    } else {
+      list.add(enriched);
+    }
+    _guestsByAddr[sessionAddr] = list.take(6).toList();
+    if (selectAsSpeaker) _activeGuestSpeakerByAddr[sessionAddr] = guest.id;
+    channels.bump(channels.feed);
+    channels.bump(channels.composer);
+    _emit();
+    if (!demoMode) {
+      _transport.postJson(activeProfile, '/api/workspace/guests', {
+        'action': 'invite',
+        'sessionAddress': sessionAddr,
+        'guest': enriched.toJson(),
+      }).ignore();
+    }
+  }
+
+  Future<void> kickWorkspaceGuest(String sessionAddr, String guestId) async {
+    if (sessionAddr.isEmpty || guestId.isEmpty) return;
+    final list = List<WorkspaceGuest>.from(_guestsByAddr[sessionAddr] ?? const [])..removeWhere((g) => g.id == guestId);
+    if (list.isEmpty) {
+      _guestsByAddr.remove(sessionAddr);
+      _activeGuestSpeakerByAddr.remove(sessionAddr);
+    } else {
+      _guestsByAddr[sessionAddr] = list;
+      if (_activeGuestSpeakerByAddr[sessionAddr] == guestId) _activeGuestSpeakerByAddr.remove(sessionAddr);
+    }
+    channels.bump(channels.feed);
+    channels.bump(channels.composer);
+    _emit();
+    if (!demoMode) {
+      _transport.postJson(activeProfile, '/api/workspace/guests', {
+        'action': 'kick',
+        'sessionAddress': sessionAddr,
+        'guestId': guestId,
+      }).ignore();
+    }
+  }
+
+  Future<void> toggleWorkspaceGuestAutoAssist(String sessionAddr, String guestId) async {
+    final list = List<WorkspaceGuest>.from(_guestsByAddr[sessionAddr] ?? const []);
+    final idx = list.indexWhere((g) => g.id == guestId);
+    if (idx < 0) return;
+    final nextVal = !list[idx].autoAssist;
+    list[idx] = list[idx].copyWith(autoAssist: nextVal);
+    _guestsByAddr[sessionAddr] = list;
+    channels.bump(channels.feed);
+    _emit();
+    if (!demoMode) {
+      _transport.postJson(activeProfile, '/api/workspace/guests', {
+        'action': 'toggle-auto',
+        'sessionAddress': sessionAddr,
+        'guestId': guestId,
+        'autoAssist': nextVal,
+      }).ignore();
+    }
+  }
+
+  Future<bool> dispatchPromptToWorkspaceGuest(String sessionAddr, WorkspaceGuest guest, String prompt) async {
+    final clean = prompt.trim();
+    if (sessionAddr.isEmpty || clean.isEmpty) return false;
+    final guests = guestsFor(sessionAddr);
+    final isFirst = guest.lastSeenTurnCount == 0;
+    final delta = buildMobileGuestDeltaContext(
+      guest: guest,
+      turns: turns,
+      summonTurns: summonedTurnsFor(sessionAddr),
+      guests: guests,
+      hostLabel: activeSession?.effectiveName ?? '메인',
+      isFirstCall: isFirst,
+    );
+    final list = List<WorkspaceGuest>.from(_guestsByAddr[sessionAddr] ?? const []);
+    final idx = list.indexWhere((g) => g.id == guest.id);
+    if (idx >= 0) list[idx] = list[idx].copyWith(lastSeenTurnCount: delta.nextSeenTurnCount);
+    _guestsByAddr[sessionAddr] = list;
+    if (guest.isDori) {
+      return summonDoriInSession(sessionAddr, clean, handle: guest.handle.isNotEmpty ? guest.handle : 'dori', contextOverride: delta.contextSummary);
+    }
+    return summonAgentInSession(
+      sessionAddr,
+      CrossAgentSummonMatch(
+        sigil: '@',
+        rawTag: guest.handle,
+        prompt: clean,
+        targetAddress: guest.id,
+        targetWorkspace: guest.workspace,
+        targetLabel: guest.label,
+        targetMachine: guest.machine,
+      ),
+      contextOverride: delta.contextSummary,
+    );
+  }
+
   /// Summons another live coding agent (across workspaces or machines) via `#target`
   /// or `@target`, dispatches the request through `/api/agent/summon`, and polls
   /// `/api/agent/summon/poll` until the target replies inline in the active chat.
-  Future<bool> summonAgentInSession(String sessionAddr, CrossAgentSummonMatch match) async {
+  Future<bool> summonAgentInSession(String sessionAddr, CrossAgentSummonMatch match, {String? contextOverride}) async {
     final cleanPrompt = match.prompt.trim();
     if (sessionAddr.isEmpty || cleanPrompt.isEmpty || sending) return false;
     final sess = activeSession;
@@ -1311,7 +1465,7 @@ class HerdrAppController extends ChangeNotifier {
         'targetAddress': match.targetAddress,
         'targetWorkspace': match.targetWorkspace,
         'prompt': cleanPrompt,
-        'contextSummary': recentContext,
+        'contextSummary': (contextOverride != null && contextOverride.trim().isNotEmpty) ? contextOverride.trim() : recentContext,
       });
       final targetAddr = '${res['targetAddress'] ?? match.targetAddress}'.trim();
       final targetLabel = '${res['targetLabel'] ?? match.targetLabel}'.trim();
@@ -1450,7 +1604,7 @@ class HerdrAppController extends ChangeNotifier {
   /// Summons Direct Bot inline into ANY active coding agent session with ID-based
   /// attribution (persisted across refresh/reconnect) so direct replies and agent
   /// handoffs stay distinct from normal user/agent turns.
-  Future<bool> summonDoriInSession(String sessionAddr, String prompt, {String handle = 'dori'}) async {
+  Future<bool> summonDoriInSession(String sessionAddr, String prompt, {String handle = 'dori', String? contextOverride}) async {
     final cleanPrompt = prompt.trim();
     if (sessionAddr.isEmpty || cleanPrompt.isEmpty || sending) return false;
     final sess = activeSession;
@@ -1528,7 +1682,7 @@ class HerdrAppController extends ChangeNotifier {
         'sessionTitle': sess?.effectiveTitle ?? '',
         'machine': sess?.machine ?? '',
         'prompt': cleanPrompt,
-        'contextSummary': recentContext,
+        'contextSummary': (contextOverride != null && contextOverride.trim().isNotEmpty) ? contextOverride.trim() : recentContext,
       });
       final replyText = sanitizePublicAttributionText('${res['reply'] ?? ''}');
       final hasReply = replyText.isNotEmpty;

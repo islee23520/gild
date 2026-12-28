@@ -160,7 +160,7 @@ export const dispatchDoriSummon = ({ view, target, doriInfo, text, files, summon
   cx.notify();
   view.scrollToBottom(cx, true);
   const recentTurns = view.transcripts?.get?.(target.address)?.turns || [];
-  const bridged = buildDoriSummonBridgeText({ target, prompt: summon.prompt, turns: recentTurns });
+  const bridged = summon.bridgedText || buildDoriSummonBridgeText({ target, prompt: summon.prompt, turns: recentTurns });
   cx.spawn(async (ncx) => {
     try {
       const summonMeta = { kind: 'session-summon', invocationId, sessionAddress: target.address, sessionLabel: formatSessionAgentLabel(target) };

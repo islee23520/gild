@@ -148,7 +148,7 @@ export const dispatchCrossAgentSummon = ({
   view.scrollToBottom?.(cx, true);
 
   const recentTurns = view.transcripts?.get?.(fromTarget.address)?.turns || [];
-  const bridged = buildCrossAgentBridgeText({ fromTarget, prompt: summon.prompt, turns: recentTurns });
+  const bridged = summon.bridgedText || buildCrossAgentBridgeText({ fromTarget, prompt: summon.prompt, turns: recentTurns });
 
   cx.spawn(async (ncx) => {
     let baseSnap = { count: 0, text: '' };

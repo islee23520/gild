@@ -1,13 +1,12 @@
 import * as fs from 'fs/promises';
 import { agents, appHome, checking, exec, hc, notify, panes, pickFiles, readTextFile, run, setShared, shared, spaces, terminals } from 'herdr';
-import { dispatchCrossAgentSummon, parseCrossAgentSummon } from './agent-summon.js';
+import { handleWorkspaceGuestDispatch } from './guest-dispatch.js';
 import { BLOCKED_SEND_ERR_RE, sendWithForceRetry } from './answer-dispatch.js';
 import { DORI_FEED_KEY, DORI_HC_SENT_KEY, TARGET_KEY, WORKSPACE_SYNC_KEY, isGuiConfigCommand } from './channels.js';
 export { BLOCKED_SEND_ERR_RE };
 import { sendDoriMessage } from './dori-client.js';
 import { parseDoriAgentMentions, sendDoriAgentMessage } from './dori-room-dispatch.js';
 import { DORI_INFO_KEY, formatDoriSourceLabel } from './dori-state.js';
-import { dispatchDoriSummon, parseDoriSummonCommand } from './dori-summon.js';
 import { resolveEffectiveDoriReplyTarget } from './dori-threads.js';
 import { clearSessionDraft, publishDraftMap, saveSessionAttachments, saveSessionDraft, updateActiveAttachments } from './draft-sync.js';
 import { openConfigPanel } from './feed-sync.js';
@@ -164,10 +163,8 @@ export const runSendMessage = (view, target, cx, extra = {}) => {
     return;
   }
   const doriInfo = shared(DORI_INFO_KEY);
-  const summon = !target.isDori && doriInfo?.detected ? parseDoriSummonCommand(text, doriInfo) : null;
-  if (summon) { dispatchDoriSummon({ view, target, doriInfo, text, files, summon, cx, sendDoriMessage, exec, hc, shared, setShared, appHome, fs }); return; }
-  const cross = !target.isDori ? parseCrossAgentSummon(text, { liveTerminals: terminals(), allAgents: agents(), spaceList: spaces(), allPanes: panes(), currentAddress: target.address, doriInfo }) : null;
-  if (cross) { dispatchCrossAgentSummon({ view, fromTarget: target, summon: cross, text, cx, hc, terminals, shared, setShared, appHome, fs, notify, probeFn: probeProvider, detectProviderFn: detectProvider }); return; }
+  const guestRes = !target.isDori ? handleWorkspaceGuestDispatch({ view, target, text, files, cx, deps: { doriInfo, sendDoriMessage, exec, hc, terminals, agents, spaces, panes, shared, setShared, appHome, fs, notify, probeProvider, detectProvider } }) : { handled: false };
+  if (guestRes.handled) return;
   const sendToken = (view._sendSeq = (view._sendSeq || 0) + 1);
   view.sending = true;
   cx.timer?.after?.(10000, (wCx) => {

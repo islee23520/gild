@@ -16,6 +16,7 @@ import { copyTextToClipboard } from '../lib/message-copy.js';
 import { startOrToggleCallMode, triggerSmartVoiceDictate } from '../lib/voice-call-actions.js';
 import { renderVoiceCallControls, voiceCallDeps } from './voice-call-bar.js';
 import { renderDoriReplyBanner } from './dori-bar.js';
+import { renderGuestReplyBanner } from './guest-speaker-bar.js';
 import { renderDoriHcTargetBanner } from './dori-hc-header.js';
 import { renderDoriAgentMentionMenu, renderDoriAgentReplyBanner, renderDoriComposerToBar } from './dori-mention-menu.js';
 import { renderFileMentionMenu } from './file-mention-menu.js';
@@ -148,6 +149,7 @@ export const renderComposer = (ctx) => {
     .when(Boolean(target?.isDori && !view.doriHcTarget?.address), (e) => withChild(e, renderDoriAgentReplyBanner(ctx)))
     .when(Boolean(target?.isDori && !view.doriHcTarget?.address && !view.doriAgentReplyTarget && resolveEffectiveDoriReplyTarget(view, ctx.turns, formatDoriSourceLabel)), (e) => withChild(e, renderDoriReplyBanner(ctx)))
     .when(Boolean(target?.isRoom), (e) => withChild(e, renderRoomComposerBar(ctx)))
+    .when(Boolean(target?.address && !target.isDori && !target.isRoom), (e) => withChild(e, renderGuestReplyBanner(ctx)))
     .child(
       v_flex().w_full().min_w(0).items_center().px(20).pb(14).pt(anyMenu ? 0 : 6).child(
       v_flex().id('composer-drop').w_full().max_w(800).min_w(0).overflow_hidden().rounded(14)
@@ -186,10 +188,9 @@ export const renderComposer = (ctx) => {
             .on_action('chat_layout_slash_tab', (_e, cx) => handleComposerMenuKey('tab', ctx, cx))
             .on_action('chat_layout_slash_enter', (_e, cx) => handleComposerMenuKey('enter', ctx, cx))
             .on_action('chat_layout_slash_esc', (_e, cx) => handleComposerMenuKey('esc', ctx, cx))
-            .on_action('chat_layout_agent_prev', (_e, cx) => view.stepAgent(cx, -1))
-            .on_action('chat_layout_agent_next', (_e, cx) => view.stepAgent(cx, 1))
-            .on_action('chat_layout_tab_prev', (_e, cx) => view.stepTab(cx, -1))
-            .on_action('chat_layout_tab_next', (_e, cx) => view.stepTab(cx, 1))
+            .on_action('chat_layout_agent_prev', (_e, cx) => view.stepAgent(cx, -1)).on_action('chat_layout_agent_next', (_e, cx) => view.stepAgent(cx, 1))
+            .on_action('chat_layout_tab_prev', (_e, cx) => view.stepTab(cx, -1)).on_action('chat_layout_tab_next', (_e, cx) => view.stepTab(cx, 1))
+            .on_action('chat_layout_space_prev', (_e, cx) => view.stepSpace(cx, -1)).on_action('chat_layout_space_next', (_e, cx) => view.stepSpace(cx, 1))
             .on_action('chat_layout_tab_1', (_e, cx) => view.selectTabNum(cx, 1))
             .on_action('chat_layout_tab_2', (_e, cx) => view.selectTabNum(cx, 2))
             .on_action('chat_layout_tab_3', (_e, cx) => view.selectTabNum(cx, 3))
@@ -197,10 +198,7 @@ export const renderComposer = (ctx) => {
             .on_action('chat_layout_tab_5', (_e, cx) => view.selectTabNum(cx, 5))
             .on_action('chat_layout_tab_6', (_e, cx) => view.selectTabNum(cx, 6))
             .on_action('chat_layout_tab_7', (_e, cx) => view.selectTabNum(cx, 7))
-            .on_action('chat_layout_tab_8', (_e, cx) => view.selectTabNum(cx, 8))
-            .on_action('chat_layout_tab_9', (_e, cx) => view.selectTabNum(cx, 9))
-            .on_action('chat_layout_space_prev', (_e, cx) => view.stepSpace(cx, -1))
-            .on_action('chat_layout_space_next', (_e, cx) => view.stepSpace(cx, 1))
+            .on_action('chat_layout_tab_8', (_e, cx) => view.selectTabNum(cx, 8)).on_action('chat_layout_tab_9', (_e, cx) => view.selectTabNum(cx, 9))
             .on_action('chat_layout_toggle_thread', (_e, cx) => view.toggleChatTerminal(cx))
             .on_action('chat_layout_cycle_mode', (_e, cx) => { if (target?.address && !target.isDori && !target.isRoom) { hc(['keys', target.address, 'shift-tab']).catch(() => {}); cx.notify(); } })
             .on_action('chat_layout_resume', () => openLauncherOverlay(target && !target.isRoom ? target : channel, { mode: 'resume', activeAddress: target && !target.isRoom ? (target.address || '') : '', activeProvider: provider || '' }))
