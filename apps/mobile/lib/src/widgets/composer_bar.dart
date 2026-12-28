@@ -306,8 +306,8 @@ class _ComposerBarState extends State<ComposerBar> {
     final canSummonDori = session != null && !session.isDori && c.doriInfo != null &&
         (fileQuery.isEmpty || doriHandle.toLowerCase().contains(fileQuery) || 'dori'.contains(fileQuery) || '도리'.contains(fileQuery) || 'direct'.contains(fileQuery));
     final hashQuery = (matchComposerToken(_textCtrl.text, '#', off)?.query ?? '').toLowerCase();
-    final filteredSessions = c.sessions
-        .where((s) => !s.isDori && s.address.trim().isNotEmpty)
+    final filteredSessions = c.terminals
+        .where((s) => !s.isDori && !s.isDoriInternal && s.address.trim().isNotEmpty)
         .where((s) {
           if (hashQuery.isEmpty) return true;
           final hay = '${s.address} ${s.name} ${s.workspace} ${s.machine ?? 'local'} ${s.cwd}'.toLowerCase();

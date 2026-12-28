@@ -2,7 +2,6 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:herdr_chat_mobile/src/app_controller.dart';
 import 'package:herdr_chat_mobile/src/composer_tokens.dart';
-import 'package:herdr_chat_mobile/src/theme.dart';
 import 'package:herdr_chat_mobile/src/widgets/media_studio_viewer.dart';
 
 void main() {
@@ -57,10 +56,10 @@ void main() {
   });
 
   testWidgets('MediaStudioViewer renders headless fallback safely in widget tests', (tester) async {
-    final c = HerdrAppController.demo();
+    final c = HerdrAppController(initialDemoMode: true);
     await tester.pumpWidget(
       MaterialApp(
-        theme: buildHerdrTheme(HerdrThemePreset.obsidian),
+        theme: ThemeData.dark(),
         home: Scaffold(
           body: MediaStudioViewer(
             controller: c,

@@ -47,8 +47,8 @@ String formatStudioTime(num sec) {
   final s = totalS % 60;
   final m = (totalS ~/ 60) % 60;
   final h = totalS ~/ 3600;
-  final p2 = (int v) => v.toString().padLeft(2, '0');
-  final p3 = (int v) => v.toString().padLeft(3, '0');
+  String p2(int v) => v.toString().padLeft(2, '0');
+  String p3(int v) => v.toString().padLeft(3, '0');
   return h > 0 ? '${p2(h)}:${p2(m)}:${p2(s)}.${p3(ms)}' : '${p2(m)}:${p2(s)}.${p3(ms)}';
 }
 
@@ -149,7 +149,7 @@ class _MediaStudioViewerState extends State<MediaStudioViewer> {
   Future<void> _bootStudio() async {
     final c = widget.controller;
     final profile = c.activeProfile;
-    final ticket = await c.api.refreshMediaTicket(profile);
+    final ticket = await c.refreshMediaTicket();
     final effMachine = (widget.machine ?? '').trim().isNotEmpty ? widget.machine!.trim() : (c.activeSession?.machine ?? '');
     final qp = <String, String>{
       'path': widget.path,
@@ -196,9 +196,8 @@ class _MediaStudioViewerState extends State<MediaStudioViewer> {
           final b64 = '${decoded[pair.$1] ?? ''}'.trim();
           if (b64.isEmpty) continue;
           try {
-            final res = await c.api.postJson(c.activeProfile, '/api/upload', {'address': addr, 'name': pair.$2, 'dataBase64': b64});
-            final up = '${res['path'] ?? ''}'.trim();
-            if (up.isNotEmpty) uploaded.add(up);
+            final up = await c.uploadMediaBase64(addr, pair.$2, b64);
+            if (up != null && up.isNotEmpty) uploaded.add(up);
           } catch (_) {}
         }
       }

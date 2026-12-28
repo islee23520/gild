@@ -198,7 +198,7 @@ class _HtmlArtifactViewerState extends State<HtmlArtifactViewer> {
       final dir = slash > 0 ? rawPath.substring(0, slash) : '/';
       final file = rawPath.substring(slash + 1);
       final b64Dir = base64Url.encode(utf8.encode(dir)).replaceAll('=', '');
-      final ticket = await app.api.refreshMediaTicket(app.activeProfile);
+      final ticket = await app.refreshMediaTicket();
       final effMachine = (widget.machine ?? '').trim().isNotEmpty ? widget.machine!.trim() : (app.activeSession?.machine ?? '');
       final qp = <String, String>{
         if (effMachine.isNotEmpty) 'machine': effMachine,

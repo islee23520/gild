@@ -291,6 +291,20 @@ class HerdrAppController extends ChangeNotifier {
         hostTokens: latestHostThemeTokens,
         syncHostTheme: syncHostTheme,
       );
+  Future<String?> refreshMediaTicket() =>
+      demoMode ? Future.value(null) : _transport.refreshMediaTicket(activeProfile);
+
+  Future<String?> uploadMediaBase64(String address, String name, String dataBase64) async {
+    if (demoMode || address.isEmpty || dataBase64.isEmpty) return null;
+    final res = await _transport.postJson(activeProfile, '/api/upload', {
+      'address': address,
+      'name': name,
+      'dataBase64': dataBase64,
+    });
+    final p = '${res['path'] ?? ''}'.trim();
+    return p.isNotEmpty ? p : null;
+  }
+
   List<TerminalSession> get rootSessions => terminals.where((t) => !t.isSubAgent && !t.isDoriInternal).toList();
   List<TerminalSession> get navigableRootAgents => [if (doriInfo != null) doriInfo!.toSession(), ...terminals.where((t) => t.isAgent && !t.isSubAgent && !t.isDoriInternal)];
   List<TerminalSession> get blockedAgents => terminals.where((t) => t.isAgent && !t.isDoriInternal && t.status == 'blocked').toList();
