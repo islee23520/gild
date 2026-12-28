@@ -1,8 +1,7 @@
 import { div } from 'gpui-kit';
 import { InputState, h_flex, v_flex } from 'gpui-base';
 import { layout, machines, run, setAgentOrder, setShared, settings, shared, spaces } from 'herdr';
-import { orderAgentsBySpaceOrder } from '../lib/agent-order.js';
-import { DEFAULT_AGENT_KEY, DORI_FEED_KEY, DORI_HC_KEY, SIDEBAR_STATE_KEY, isRealAgent } from '../lib/channels.js';
+import { DEFAULT_AGENT_KEY, DORI_FEED_KEY, DORI_HC_KEY, SIDEBAR_STATE_KEY } from '../lib/channels.js';
 import { buildDoriHcSessionsState, formatDoriHcPillText } from '../lib/dori-hc-sessions.js';
 import { DORI_INFO_KEY, makeDoriTarget } from '../lib/dori-state.js';
 import { collectDoriManagedAddresses } from '../lib/dori-visibility.js';
@@ -12,8 +11,8 @@ import { PINNED_KEY } from '../lib/pins.js';
 import { SIDEBAR_WIDTH_KEY } from '../lib/right-drawer.js';
 import { hydrateSidebarState, normalizeSidebarState } from '../lib/sidebar-archive.js';
 import { effectiveSidebarWidth } from '../lib/sidebar-groups.js';
-import { buildHerdrAgentsModel, buildHerdrSpacesModel } from '../lib/sidebar-herdr-model.js';
-import { SIDEBAR_DEFAULT_PX, buildScrubTargets, collectVisibleSidebarAgentOrder, endFocusScrub, shouldAutoHideSidebar } from '../lib/sidebar-scrub.js';
+import { resolveSidebarModelsMemo } from '../lib/sidebar-render-cache.js';
+import { SIDEBAR_DEFAULT_PX, buildScrubTargets, endFocusScrub, shouldAutoHideSidebar } from '../lib/sidebar-scrub.js';
 import { openLauncherOverlay, quickLaunchDefault } from './launcher.js';
 import { openMachinesOverlay } from './machines-page.js';
 import { dot, statusDot, uiIcon, withChild } from './primitives.js';
@@ -73,10 +72,6 @@ export const renderSidebar = (ctx) => {
   const spaceList = spaces();
   const sidebarState = normalizeSidebarState(shared(SIDEBAR_STATE_KEY));
   const spaceOrder = sidebarState.spaceOrder || [];
-  const chatAgents = orderAgentsBySpaceOrder(
-    allAgents.filter((a) => isRealAgent(a) && !hiddenDoriAddrs.has(a.address)),
-    spaceList, allPanes, spaceOrder,
-  );
   const hasDef = Boolean(shared(DEFAULT_AGENT_KEY)?.run?.length);
   const doriTarget = dori?.detected ? makeDoriTarget(dori) : null;
   const doriSelected = Boolean(activeTarget?.isDori);
@@ -91,23 +86,19 @@ export const renderSidebar = (ctx) => {
   const pins = shared(PINNED_KEY) || [];
   const col = view.collapsed || (view.collapsed = new Map());
   const machineCount = Math.max(1, new Set(['local', ...machineList.map((m) => m?.name || m?.id).filter(Boolean)]).size);
-  const blockedAgents = chatAgents.filter((a) => a.status === 'blocked');
-  const workingCount = chatAgents.filter((a) => a.status === 'working').length;
 
   const query = view.sidebarQuery || '';
   const searchOpen = Boolean(view.sidebarSearchInput && (view.sidebarSearchOpen || query));
   const archivedSet = new Set(sidebarState.archived.map((e) => e.key));
-  const changedMap = trackAgentChanges(view, chatAgents);
   const rawTab = shared('chat-layout.sidebar-tab');
   const activeTab = rawTab === 'agents' ? 'agents' : (rawTab === 'sessions' ? 'sessions' : 'spaces');
-  const spacesModel = activeTab !== 'sessions'
-    ? buildHerdrSpacesModel({ machineList, spaceList, allPanes, liveTerminals, allAgents, hiddenAddrs: hiddenDoriAddrs, spaceOrder, archivedSet, query })
-    : (view._lastSpacesModel || { groups: [], totalSpaces: spaceList.length });
-  const agentsModel = activeTab !== 'sessions'
-    ? buildHerdrAgentsModel({ chatAgents, liveTerminals, paneMap, pins, pinOverrides: view.pinOverrides, spacesModel, hiddenAddrs: hiddenDoriAddrs, machineList, query, changedMap })
-    : (view._lastAgentsModel || { groups: [], totalAgents: chatAgents.length, needsCount: blockedAgents.length });
-  if (activeTab !== 'sessions') { view._lastSpacesModel = spacesModel; view._lastAgentsModel = agentsModel; }
-  const visibleOrder = collectVisibleSidebarAgentOrder({ activeTab, spacesModel, agentsModel });
+  const changedMap = trackAgentChanges(view, allAgents);
+  const { chatAgents, spacesModel, agentsModel, visibleOrder } = resolveSidebarModelsMemo(view, {
+    activeTab, machineList, spaceList, allPanes, liveTerminals, allAgents, paneMap,
+    hiddenAddrs: hiddenDoriAddrs, spaceOrder, archivedSet, pins, pinOverrides: view.pinOverrides, query, changedMap, now,
+  });
+  const blockedAgents = chatAgents.filter((a) => a.status === 'blocked');
+  const workingCount = chatAgents.filter((a) => a.status === 'working').length;
   const visibleOrderKey = visibleOrder.join('\n');
   if (view._lastVisibleOrderKey !== visibleOrderKey) {
     view._lastVisibleOrderKey = visibleOrderKey;

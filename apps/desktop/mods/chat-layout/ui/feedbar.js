@@ -41,8 +41,12 @@ export const renderFeedHeader = (ctx) => {
     .when(Boolean(view.hasUnseenBelow), (e) => e.child(div().text_size(9.5).font_medium().text_color(t.foreground).child('최신')));
 
   if (isDori) {
+    const hcData = transcript?.hc || shared(DORI_FEED_KEY)?.hc || null;
+    const hcSig = `${target.machine || ''}|${(ctx.liveTerminals || []).length}|${hcData?.lanes?.length || 0}`;
     const hcCounts = ctx.artifactHidden
-      ? buildDoriHcSessionsState({ hcData: transcript?.hc || shared(DORI_FEED_KEY)?.hc || null, liveTerminals: ctx.liveTerminals || [], doriMachine: target.machine || null }).counts
+      ? ((view._hdrDoriHcMemo?.sig === hcSig && (Date.now() - view._hdrDoriHcMemo.at) < 800)
+          ? view._hdrDoriHcMemo.val
+          : (view._hdrDoriHcMemo = { sig: hcSig, at: Date.now(), val: buildDoriHcSessionsState({ hcData, liveTerminals: ctx.liveTerminals || [], doriMachine: target.machine || null }).counts }).val)
       : null;
     const hcDot = hcCounts?.blockedCount > 0 ? 'blocked' : (hcCounts?.workingCount > 0 ? 'working' : '');
     const hostLabel = target.machine || '';

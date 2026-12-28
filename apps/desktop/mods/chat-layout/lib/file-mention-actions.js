@@ -13,6 +13,7 @@ import { detectFileMention, fileCacheKey, spliceFileMention } from './file-menti
 import { buildSessionMentionCandidates, buildSpaceMentionCandidates, detectSpaceMention, filterMentionCandidates, insertMention, moveMentionSel } from './mentions.js';
 import { buildPersonaMentionCandidates, detectPersonaMention, filterPersonaMentions } from './project-room.js';
 import { insertPersonaMention, movePersonaMentionSel } from './room-actions.js';
+import { EMPTY_COMPOSER_MENUS, isComposerMenuIdle, resolveComposerMenuMemo } from './sidebar-render-cache.js';
 import { detectSlashQuery, filterSlashCommands, resolveCursorOffset, slashCacheKey } from './slash.js';
 
 const MAX_ROWS = 8;
@@ -142,10 +143,12 @@ export const buildComposerMenuState = ({
   view, activeTarget, channel, provider, nativeState, cx, spaceList, allPanes, allAgents, liveTerminals,
   roomSessions = [], personaMap = null,
 }) => {
-  const nativeCwd = nativeState?.resolvedCwd || '';
-  const cursor = resolveCursorOffset(view.ta, view.draft);
+  if (isComposerMenuIdle(view)) return EMPTY_COMPOSER_MENUS;
+  const nativeCwd = nativeState?.resolvedCwd || '', cursor = resolveCursorOffset(view.ta, view.draft);
+  const slashKey = slashCacheKey(activeTarget, provider, nativeCwd), fileKey = fileCacheKey(activeTarget, channel?.folder || '', nativeCwd);
+  const menuSig = `${view.draft || ''}|${cursor}|${activeTarget?.address || ''}|${provider || ''}|${nativeCwd}|${view.slashManualOpen ? 1 : 0}${view.mentionManualOpen ? 1 : 0}${view.fileManualOpen ? 1 : 0}${view.doriMentionManualOpen ? 1 : 0}${view.doriRecipientPickerOpen ? 1 : 0}${view.personaMentionManualOpen ? 1 : 0}|${view.slashDismissedAt || ''}|${view.mentionDismissedAt || ''}|${view.fileDismissedAt || ''}|${allAgents?.length || 0}|${liveTerminals?.length || 0}|${spaceList?.length || 0}|${view.fileCatalog?.isLoading?.(fileKey) ? 1 : 0}${view.slashCatalog?.isLoading?.(slashKey) ? 1 : 0}`;
+  return resolveComposerMenuMemo(view, menuSig, () => {
   const slashDet = detectSlashQuery(view.draft, view.slashManualOpen, view.slashDismissedAt, cursor);
-  const slashKey = slashCacheKey(activeTarget, provider, nativeCwd);
   const slashOpen = Boolean(provider !== 'generic' && slashDet.open);
   const slashLoading = Boolean(view.slashCatalog?.isLoading?.(slashKey));
   if (slashOpen && cx && !view.slashCatalog?.getFresh?.(slashKey) && !slashLoading) {
@@ -188,7 +191,6 @@ export const buildComposerMenuState = ({
     ? filterPersonaMentions(buildPersonaMentionCandidates(roomSessions, personaMap), personaMentionDet.query)
     : [];
   const fileDet = detectFileMention(view.draft, view.fileManualOpen, view.fileDismissedAt, cursor);
-  const fileKey = fileCacheKey(activeTarget, channel?.folder || '', nativeCwd);
   const fileOpen = Boolean(!isRoom && !isDori && !slashOpen && !mentionOpen && fileDet.open);
   let fileLoading = Boolean(!isRoom && !isDori && view.fileCatalog?.isLoading?.(fileKey));
   if (fileOpen && cx && !view.fileCatalog?.getFresh?.(fileKey) && !fileLoading) {
@@ -231,4 +233,5 @@ export const buildComposerMenuState = ({
     personaMentionDet, personaMentionOpen, personaMentionItems,
     fileDet, fileOpen, fileLoading, fileItems,
   };
+  });
 };

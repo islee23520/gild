@@ -9,6 +9,7 @@ import { attachLinkedLanesToThreads, formatThreadChipLabel } from '../lib/dori-t
 import { collectDoriThreads } from '../lib/dori-threads.js';
 import { alpha } from '../lib/format.js';
 import { isCollapsed, toggleCollapsed } from '../lib/sidebar-groups.js';
+import { resolveSidebarDoriThreadsMemo } from '../lib/sidebar-render-cache.js';
 import { botAvatar, dot, uiIcon } from './primitives.js';
 
 export const renderSidebarDoriSection = ({
@@ -18,12 +19,7 @@ export const renderSidebarDoriSection = ({
   const doriHcList = doriHc?.active || [];
   const doriHcOpen = doriHcList.length > 0 && !isCollapsed(col, 'dori:hc', !doriSelected && !activeTarget?.isDoriHc);
   const feed = shared(DORI_FEED_KEY) || {};
-  const threads = attachLinkedLanesToThreads(
-    collectDoriThreads(feed.turns || [], formatDoriSourceLabel),
-    feed.hc?.lanes || [],
-    doriTarget.machine || null,
-    formatDoriSourceLabel,
-  );
+  const threads = resolveSidebarDoriThreadsMemo(view, feed, doriTarget.machine || null, collectDoriThreads, attachLinkedLanesToThreads, formatDoriSourceLabel);
   const threadsOpen = threads.length > 0 && !isCollapsed(col, 'dori:threads', !doriSelected);
 
   return v_flex().w_full().min_w(0)
