@@ -1,5 +1,5 @@
 import { baseName, decodeBase64, fnvHash, homeRel, imageExt, slashed } from './format.js';
-import { execPythonProbe } from './py-transport.js';
+import { execPythonProbe, isWindowsTarget } from './py-transport.js';
 import { QUICKJS_SAFE_B64_MAX, fetchRemoteImageToDisk } from './remote-media.js';
 
 export const IMG_EXT_RE = /\.(png|jpe?g|gif|webp|bmp|svg)(?:\?[^\s"'<>()]*)?$/i;
@@ -182,8 +182,10 @@ export class ImageCacheManager {
       if (exec) {
         const pyRes = await execPythonProbe({ exec, source: LOCAL_COPY_PY, args: [ref.src, absDst], machine: null, timeout: 10000, appHomePath });
         if (pyRes?.code === 0) return true;
-        const shRes = await exec('sh', ['-c', 's="$1"; d="$2"; case "$s" in "~/"*) s="$HOME/${s#~/}";; esac; [ -f "$s" ] && cp "$s" "$d"', '_', ref.src, absDst], { timeout: 10000 }).catch(() => null);
-        if (shRes?.code === 0) return true;
+        if (!/^[A-Za-z]:/.test(appHomePath)) {
+          const shRes = await exec('sh', ['-c', 's="$1"; d="$2"; case "$s" in "~/"*) s="$HOME/${s#~/}";; esac; [ -f "$s" ] && cp "$s" "$d"', '_', ref.src, absDst], { timeout: 10000 }).catch(() => null);
+          if (shRes?.code === 0) return true;
+        }
       }
       if (fs?.stat && fs?.copyFile) {
         try {
@@ -207,7 +209,9 @@ export class ImageCacheManager {
     const pyRes = await execPythonProbe({ exec, source: REMOTE_B64_PY, args: [ref.src], machine: ref.machine, timeout: 15000, appHomePath });
     const shRes = pyRes?.code === 0 && pyRes.stdout
       ? pyRes
-      : await exec('sh', ['-c', 'p="$1"; case "$p" in "~/"*) p="$HOME/${p#~/}";; esac; [ -f "$p" ] && [ "$(wc -c < "$p")" -le 655360 ] && base64 "$p"', '_', ref.src], { on: ref.machine, timeout: 15000 }).catch(() => null);
+      : (isWindowsTarget(ref.machine)
+        ? null
+        : await exec('sh', ['-c', 'p="$1"; case "$p" in "~/"*) p="$HOME/${p#~/}";; esac; [ -f "$p" ] && [ "$(wc -c < "$p")" -le 655360 ] && base64 "$p"', '_', ref.src], { on: ref.machine, timeout: 15000 }).catch(() => null));
     if (shRes?.code === 0 && shRes.stdout && shRes.stdout.length <= QUICKJS_SAFE_B64_MAX) {
       const bytes = decodeBase64(shRes.stdout);
       if (bytes.length > 0) {

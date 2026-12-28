@@ -119,15 +119,15 @@ export const renderRightSidebar = (ctx) => {
   const tabBtn = (id, label, iconName = '') => {
     const on = activeTab === id || (id === 'overview' && !isDori && workSubTabs.has(activeTab));
     return h_flex().id(`rs-tab-${id}`).tooltip(TAB_TIPS[id] || label).h(39).px(rsCompact ? 6 : 8).gap(rsCompact ? 3 : 4).flex_shrink(0).items_center().justify_center().cursor_pointer()
-      .bg('#00000000').border_b(2).border_color(on ? t.foreground : '#00000000')
-      .text_size(10.5).font_medium().text_color(on ? t.foreground : t.muted)
+      .bg('#00000000').border_b(2).border_color(on ? t.accent : '#00000000')
+      .text_size(10.5).font_semibold().text_color(on ? t.foreground : t.muted)
       .hover((st) => st.text_color(t.foreground))
       .on_click((_e, nextCx) => {
         if (!searching) view.sideSearchOpen = null;
         setShared(SIDEBAR_PANEL_KEY, id);
         nextCx.notify();
       })
-      .when(Boolean(iconName), (e) => e.child(uiIcon(iconName, 11, on ? t.foreground : t.muted)))
+      .when(Boolean(iconName), (e) => e.child(uiIcon(iconName, 11, on ? t.accent : t.muted)))
       .when(Boolean(label), (e) => e.child(label));
   };
 

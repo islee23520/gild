@@ -1,6 +1,7 @@
 import * as fs from 'fs/promises';
 import { appHome, checking, exec, machines, notify, readTextFile, setShared, shared, writeTextFile } from 'herdr';
 import { APPEARANCE_KEY, NOTIFICATIONS_KEY, SOUNDS_KEY, VERBOSE_KEY, VIEW_MODE_KEY, resolveVerboseMode, resolveViewMode } from './channels.js';
+import { isWindowsTarget } from './py-transport.js';
 
 const prefsFilePath = () => `${appHome().replace(/[\\/]+$/, '')}/data/chat-layout/prefs.json`;
 
@@ -78,7 +79,7 @@ const syncPrefsFlagToFleet = async (key, targetOn) => {
   const psCode = `$p="$env:USERPROFILE\\.config\\herdr-app\\data\\chat-layout\\prefs.json";$dir=Split-Path $p;if(-not (Test-Path $dir)){New-Item -ItemType Directory -Force -Path $dir|Out-Null};$j=if(Test-Path $p){Get-Content $p -Raw|ConvertFrom-Json}else{[pscustomobject]@{}};if($j.PSObject.Properties["${key}"]){$j.${key}=${valPs}}else{$j|Add-Member -NotePropertyName ${key} -NotePropertyValue ${valPs}};[System.IO.File]::WriteAllText($p,($j|ConvertTo-Json -Depth 10)+"\`n",(New-Object System.Text.UTF8Encoding $false))`;
   for (const m of list) {
     if (!m?.name || m.local || m.state !== 'connected') continue;
-    const isWin = String(m.os || m.platform || '').toLowerCase().includes('win');
+    const isWin = isWindowsTarget(m.name) || String(m.os || m.platform || '').toLowerCase().includes('win');
     const argv = isWin
       ? ['exec', '--on', m.name, '--', 'powershell', '-NoProfile', '-Command', psCode]
       : ['exec', '--on', m.name, '--', 'python3', '-B', '-c', pyCode];
@@ -105,7 +106,7 @@ const syncSoundsToFleet = async (targetOn) => {
   const psCode = `$p="$env:USERPROFILE\\.config\\herdr-app\\settings.json";if(Test-Path $p){$j=Get-Content $p -Raw|ConvertFrom-Json;if(-not $j.sounds){$j|Add-Member -NotePropertyName sounds -NotePropertyValue ([pscustomobject]@{enabled=${valPs}})}else{$j.sounds.enabled=${valPs}};[System.IO.File]::WriteAllText($p,($j|ConvertTo-Json -Depth 10)+"\`n",(New-Object System.Text.UTF8Encoding $false))}`;
   for (const m of list) {
     if (!m?.name || m.local || m.state !== 'connected') continue;
-    const isWin = String(m.os || m.platform || '').toLowerCase().includes('win');
+    const isWin = isWindowsTarget(m.name) || String(m.os || m.platform || '').toLowerCase().includes('win');
     const argv = isWin
       ? ['exec', '--on', m.name, '--', 'powershell', '-NoProfile', '-Command', psCode]
       : ['exec', '--on', m.name, '--', 'python3', '-B', '-c', pyCode];
@@ -144,7 +145,7 @@ export const setAllAlertsCAS = (targetOn, cx) => {
   setSoundsCAS(targetOn, cx);
 };
 
-export const settingsFilePath = () => `${appHome().replace(/\/+$/, '')}/settings.json`;
+export const settingsFilePath = () => `${appHome().replace(/[\\/]+$/, '')}/settings.json`;
 
 export const readSettingsState = async () => {
   const raw = await readTextFile(settingsFilePath());

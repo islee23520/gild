@@ -210,7 +210,22 @@ export const renderOverviewPanel = (view, insp, artItems, artFilter, t, query = 
   ].filter((s) => Boolean(s.el));
   const ordered = [...sections.filter((s) => s.active), ...sections.filter((s) => !s.active)].map((s) => s.el);
 
-  return v_flex().w_full().min_w(0).py(2)
+  const rawCtx = insp?.ctxPct != null && Number.isFinite(Number(insp.ctxPct)) ? Math.max(0, Math.min(100, Math.round(Number(insp.ctxPct)))) : null;
+  const ctxPct = rawCtx != null && rawCtx > 0 ? rawCtx : null;
+  const ctxTone = ctxPct != null ? (ctxPct >= 85 ? sem.blocked : (ctxPct >= 65 ? sem.working : sem.done)) : t.dim;
+  const statusStrip = (insp?.model || ctxPct != null || summary.git?.branch)
+    ? h_flex().id('ov-telemetry-strip').w_full().min_w(0).px(12).py(8).gap(6).items_center().bg(t.chrome).border_b(1).border_color(alpha(t.border, 0.55))
+        .when(Boolean(insp?.model), (e) => e.child(div().min_w(0).truncate().text_size(10.5).font_semibold().text_color(t.foreground).child(String(insp.model).replace(/^Gemini\s+/i, ''))))
+        .when(Boolean(summary.git?.branch), (e) => e.child(div().flex_shrink(0).px(6).py(1).rounded(99).bg(alpha(t.accent, 0.12)).text_size(9.5).font_semibold().text_color(t.accent).child(summary.git.branch)))
+        .child(div().flex_1())
+        .when(ctxPct != null, (e) => e.child(
+          h_flex().flex_shrink(0).gap(5).items_center()
+            .child(div().w(40).h(4).rounded(99).overflow_hidden().bg(alpha(t.foreground, 0.08)).child(div().w(Math.max(2, Math.round((ctxPct / 100) * 40))).h(4).rounded(99).bg(ctxTone)))
+            .child(div().text_size(9.5).font_semibold().text_color(ctxTone).child(`${ctxPct}%`))
+        ))
+    : null;
+  return v_flex().w_full().min_w(0).pb(4)
+    .when(Boolean(statusStrip), (e) => e.child(statusStrip))
     .when(!summary.hasAnyMatch, (e) => e.child(
       div().m(10).p(10).rounded(7).bg(t.surface).text_size(11).text_color(sem.subtleText)
         .child('검색 결과가 없습니다. (Diff는 Git 탭, 모델·권한은 설정 탭에서 확인하세요)')

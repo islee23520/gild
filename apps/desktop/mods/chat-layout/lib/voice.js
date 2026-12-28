@@ -128,8 +128,8 @@ const STOP_STT_PY = [
   'sys.stdout.write(out)',
 ].join('\n');
 
-const runPy = async (exec, script, args = [], timeout = 10000) => {
-  for (const py of ['python3', 'python']) {
+const runPy = async (exec, script, args = [], timeout = 10000, isWin = false) => {
+  for (const py of (isWin ? ['python', 'python3'] : ['python3', 'python'])) {
     const res = await exec(py, ['-B', '-X', 'utf8', '-c', script, ...args], { timeout }).catch(() => null);
     if (res?.code === 0) return res;
   }

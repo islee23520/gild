@@ -19,8 +19,7 @@ const LOCAL_UPLOAD_PY = [
   `if os.path.getsize(src)>${MAX_UPLOAD_BYTES}: sys.stderr.write("file too large"); sys.exit(3)`,
   'fname=f"{int(time.time()*1000)}-{name}"',
   'rc="import os,sys; d=os.path.expanduser(\\"~/.dori/inbox/uploads\\"); os.makedirs(d,exist_ok=True); p=os.path.join(d,sys.argv[1]); open(p,\\"wb\\").write(sys.stdin.buffer.read()); sys.stdout.write(os.path.abspath(p))"',
-  'cmd=f"python3 -B -c {shlex.quote(rc)} {shlex.quote(fname)}"',
-  'with open(src,"rb") as f: r=subprocess.run(["hc","exec","--on",machine,"-i",cmd],stdin=f,capture_output=True,text=True,timeout=22)',
+  'with open(src,"rb") as f: r=subprocess.run(["hc","exec","--on",machine,"-i","--","python3","-B","-c",rc,fname],stdin=f,capture_output=True,text=True,timeout=22)',
   'if r.returncode!=0 or not (r.stdout or "").strip(): sys.stderr.write((r.stderr or "upload failed")[:200]); sys.exit(1)',
   'sys.stdout.write(r.stdout.strip())',
 ].join('\n');
@@ -50,8 +49,7 @@ const CACHE_AVATAR_PY = [
   ' else:',
   '  rc="import os,sys; p=os.path.expanduser(sys.argv[1]); ok=os.path.isfile(p) and os.path.getsize(p)<=4194304; sys.stdout.buffer.write(open(p,\\"rb\\").read() if ok else b\\"\\")"',
   '  try:',
-  '   import shlex',
-  '   r=subprocess.run(["hc","exec","--on",machine,f"python3 -B -c {shlex.quote(rc)} {shlex.quote(rpath)}"],capture_output=True,timeout=10)',
+  '   r=subprocess.run(["hc","exec","--on",machine,"--","python3","-B","-c",rc,rpath],capture_output=True,timeout=10)',
   '   if r.returncode==0 and valid(r.stdout or b""): data=r.stdout',
   '  except Exception: pass',
   'if not data: sys.exit(1)',
@@ -63,8 +61,9 @@ const CACHE_AVATAR_PY = [
 ].join('\n');
 
 const runLocalPy = async (exec, script, args, timeout = 12000) => {
-  for (const py of ['python3', 'python']) {
-    const res = await exec(py, ['-B', '-c', script, ...args], { timeout }).catch(() => null);
+  const win = /^[A-Za-z]:/.test(String(args[0] || args[1] || ''));
+  for (const py of (win ? ['python', 'python3'] : ['python3', 'python'])) {
+    const res = await exec(py, ['-B', '-X', 'utf8', '-c', script, ...args], { timeout }).catch(() => null);
     if (res?.code === 0) return res;
     if (res && res.code > 0) return res;
   }

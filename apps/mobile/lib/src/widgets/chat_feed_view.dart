@@ -385,64 +385,77 @@ class _ChatFeedViewState extends State<ChatFeedView> {
           ),
         );
       }
-      return Padding(
-        padding: const EdgeInsets.only(bottom: 14),
-        child: GestureDetector(
-          onLongPress: () => _showBubbleActions(context, c, turn, senderLabel: '나'),
-          child: Row(
-            key: ValueKey('msg-user-bubble-$idx'),
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Padding(
-                padding: const EdgeInsets.only(top: 1),
-                child: UserProfileAvatar(controller: c, size: _kFeedAvatarSize),
-              ),
-              const SizedBox(width: 10),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Row(
-                      crossAxisAlignment: CrossAxisAlignment.baseline,
-                      textBaseline: TextBaseline.alphabetic,
+      return Center(
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 800),
+          child: Padding(
+            padding: const EdgeInsets.only(bottom: 18),
+            child: GestureDetector(
+              onLongPress: () => _showBubbleActions(context, c, turn, senderLabel: '나'),
+              child: Row(
+                key: ValueKey('msg-user-bubble-$idx'),
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Padding(
+                    padding: const EdgeInsets.only(top: 1),
+                    child: UserProfileAvatar(controller: c, size: _kFeedAvatarSize),
+                  ),
+                  const SizedBox(width: 10),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        Flexible(
-                          child: Text(
-                            '나',
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: TextStyle(color: p.fg, fontWeight: FontWeight.w700, fontSize: 12.5),
-                          ),
+                        Row(
+                          crossAxisAlignment: CrossAxisAlignment.baseline,
+                          textBaseline: TextBaseline.alphabetic,
+                          children: [
+                            Flexible(
+                              child: Text(
+                                '나',
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: TextStyle(color: p.fg, fontWeight: FontWeight.w700, fontSize: 12.5),
+                              ),
+                            ),
+                            if (timeStr.isNotEmpty) ...[
+                              const SizedBox(width: 7),
+                              Text(timeStr, style: TextStyle(color: p.dim, fontSize: 11)),
+                            ],
+                          ],
                         ),
-                        if (timeStr.isNotEmpty) ...[
-                          const SizedBox(width: 7),
-                          Text(timeStr, style: TextStyle(color: p.dim, fontSize: 11)),
+                        if (turn.text.isNotEmpty || turn.media.isNotEmpty || turn.artifacts.isNotEmpty) ...[
+                          const SizedBox(height: 6),
+                          Container(
+                            width: double.infinity,
+                            decoration: BoxDecoration(
+                              color: p.userBubble,
+                              borderRadius: BorderRadius.circular(13),
+                              border: Border.all(color: p.border),
+                            ),
+                            child: ClipRRect(
+                              borderRadius: BorderRadius.circular(12),
+                              child: Container(
+                                padding: const EdgeInsets.fromLTRB(12, 9, 12, 10),
+                                decoration: BoxDecoration(
+                                  border: Border(left: BorderSide(color: p.accent.withValues(alpha: 0.85), width: 2.5)),
+                                ),
+                                child: Column(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  children: [
+                                    if (turn.text.isNotEmpty) MarkdownBlockView(text: turn.text),
+                                    TurnAttachmentsStrip(controller: c, turn: turn),
+                                  ],
+                                ),
+                              ),
+                            ),
+                          ),
                         ],
                       ],
                     ),
-                    if (turn.text.isNotEmpty || turn.media.isNotEmpty || turn.artifacts.isNotEmpty) ...[
-                      const SizedBox(height: 5),
-                      Container(
-                        width: double.infinity,
-                        padding: const EdgeInsets.fromLTRB(11, 8, 11, 9),
-                        decoration: BoxDecoration(
-                          color: p.userBubble,
-                          borderRadius: BorderRadius.circular(11),
-                          border: Border.all(color: p.hairline),
-                        ),
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            if (turn.text.isNotEmpty) MarkdownBlockView(text: turn.text),
-                            TurnAttachmentsStrip(controller: c, turn: turn),
-                          ],
-                        ),
-                      ),
-                    ],
-                  ],
-                ),
+                  ),
+                ],
               ),
-            ],
+            ),
           ),
         ),
       );
@@ -475,120 +488,173 @@ class _ChatFeedViewState extends State<ChatFeedView> {
                 : (turn.external
                     ? '외부'
                     : (isSub ? 'Sub · ${teammate?.role ?? 'Agent'}' : (teammate?.role ?? '')))));
-    return Padding(
-      padding: const EdgeInsets.only(bottom: 14),
-      child: Row(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Padding(
-            padding: const EdgeInsets.only(top: 1),
-            child: (isDoriSession || (isSummon && !isAgentResult))
-                ? DoriAvatarBadge(controller: c, size: _kFeedAvatarSize, showStatusDot: true)
-                : TeammateAvatarBadge(teammate: teammate!, size: _kFeedAvatarSize),
-          ),
-          const SizedBox(width: 10),
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Row(
-                  crossAxisAlignment: CrossAxisAlignment.baseline,
-                  textBaseline: TextBaseline.alphabetic,
+    return Center(
+      child: ConstrainedBox(
+        constraints: const BoxConstraints(maxWidth: 800),
+        child: Padding(
+          padding: const EdgeInsets.only(bottom: 18),
+          child: Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Padding(
+                padding: const EdgeInsets.only(top: 1),
+                child: (isDoriSession || (isSummon && !isAgentResult))
+                    ? DoriAvatarBadge(controller: c, size: _kFeedAvatarSize, showStatusDot: true)
+                    : TeammateAvatarBadge(teammate: teammate!, size: _kFeedAvatarSize),
+              ),
+              const SizedBox(width: 10),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Flexible(
-                      child: Text(
-                        senderLabel,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: TextStyle(color: p.fg, fontWeight: FontWeight.w700, fontSize: 13),
-                      ),
-                    ),
-                    if (badgeText.isNotEmpty) ...[
-                      const SizedBox(width: 7),
-                      Flexible(
-                        child: Text(
-                          badgeText,
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: TextStyle(
-                            color: isDelegation ? p.yellow : p.dim,
-                            fontSize: 11.5,
-                            fontWeight: FontWeight.w500,
-                          ),
-                        ),
-                      ),
-                    ],
-                    if (timeStr.isNotEmpty) ...[
-                      const SizedBox(width: 7),
-                      Text(timeStr, style: TextStyle(color: p.dim, fontSize: 11)),
-                    ],
-                  ],
-                ),
-                if (isSummon && !isDelegation && turn.promptPreview.isNotEmpty)
-                  Padding(
-                    padding: const EdgeInsets.only(top: 3),
-                    child: Row(
-                      mainAxisSize: MainAxisSize.min,
+                    Row(
+                      crossAxisAlignment: CrossAxisAlignment.center,
                       children: [
-                        Text('↩ ', style: TextStyle(color: p.dim, fontSize: 11)),
                         Flexible(
                           child: Text(
-                            turn.promptPreview,
+                            senderLabel,
                             maxLines: 1,
                             overflow: TextOverflow.ellipsis,
-                            style: TextStyle(color: p.dim, fontSize: 11),
+                            style: TextStyle(color: p.fg, fontWeight: FontWeight.w700, fontSize: 13.5),
                           ),
                         ),
+                        if (badgeText.isNotEmpty) ...[
+                          const SizedBox(width: 7),
+                          Flexible(
+                            child: Container(
+                              padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 1.5),
+                              decoration: BoxDecoration(
+                                color: (isDelegation ? p.yellow : p.accent).withValues(alpha: 0.12),
+                                borderRadius: BorderRadius.circular(999),
+                              ),
+                              child: Text(
+                                badgeText,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: TextStyle(
+                                  color: isDelegation ? p.yellow : p.accent,
+                                  fontSize: 10.5,
+                                  fontWeight: FontWeight.w600,
+                                ),
+                              ),
+                            ),
+                          ),
+                        ],
+                        if (timeStr.isNotEmpty) ...[
+                          const SizedBox(width: 7),
+                          Text(timeStr, style: TextStyle(color: p.dim, fontSize: 11)),
+                        ],
                       ],
                     ),
-                  ),
-                if (turn.work.isNotEmpty) ...[
-                  const SizedBox(height: 4),
-                  InkWell(
-                    onTap: () => setState(() => workOpen ? _expandedWork.remove(idx) : _expandedWork.add(idx)),
-                    borderRadius: BorderRadius.circular(6),
-                    child: Padding(
-                      padding: const EdgeInsets.symmetric(vertical: 2),
-                      child: Row(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          Icon(
-                            workOpen ? Icons.keyboard_arrow_down_rounded : Icons.chevron_right_rounded,
-                            size: 15,
-                            color: p.dim,
-                          ),
-                          const SizedBox(width: 2),
-                          Flexible(
-                            child: Text(
-                              turn.workSummary.isNotEmpty ? turn.workSummary : '${turn.work.length}개 도구',
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                              style: TextStyle(color: p.dim, fontSize: 12, fontWeight: FontWeight.w500),
+                    if (isSummon && !isDelegation && turn.promptPreview.isNotEmpty)
+                      Padding(
+                        padding: const EdgeInsets.only(top: 3),
+                        child: Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Text('↩ ', style: TextStyle(color: p.dim, fontSize: 11)),
+                            Flexible(
+                              child: Text(
+                                turn.promptPreview,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: TextStyle(color: p.dim, fontSize: 11),
+                              ),
                             ),
-                          ),
-                        ],
+                          ],
+                        ),
                       ),
-                    ),
-                  ),
-                  if (workOpen)
-                    Container(
-                      margin: const EdgeInsets.only(top: 4, left: 4),
-                      padding: const EdgeInsets.only(left: 10, top: 2, bottom: 2),
-                      decoration: BoxDecoration(
-                        border: Border(left: BorderSide(color: p.hairline, width: 2)),
-                      ),
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          for (final w in turn.work)
-                            Padding(
-                              padding: const EdgeInsets.symmetric(vertical: 2),
-                              child: Text('${w.name} ${w.summary}', style: TextStyle(color: p.dim, fontSize: 11, fontFamily: 'monospace')),
+                    if (turn.work.isNotEmpty) ...[
+                      const SizedBox(height: 6),
+                      Container(
+                        width: double.infinity,
+                        decoration: BoxDecoration(
+                          color: p.chrome,
+                          borderRadius: BorderRadius.circular(10),
+                          border: Border.all(color: p.hairline),
+                        ),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            InkWell(
+                              onTap: () => setState(() => workOpen ? _expandedWork.remove(idx) : _expandedWork.add(idx)),
+                              borderRadius: BorderRadius.circular(10),
+                              child: Padding(
+                                padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6.5),
+                                child: Row(
+                                  children: [
+                                    Icon(Icons.check_circle_outline_rounded, size: 13.5, color: p.green),
+                                    const SizedBox(width: 6),
+                                    Expanded(
+                                      child: Text(
+                                        turn.workSummary.isNotEmpty ? turn.workSummary : '${turn.work.length}개 도구 실행',
+                                        maxLines: 1,
+                                        overflow: TextOverflow.ellipsis,
+                                        style: TextStyle(color: p.fg, fontSize: 11.5, fontWeight: FontWeight.w600),
+                                      ),
+                                    ),
+                                    Container(
+                                      padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 1),
+                                      decoration: BoxDecoration(
+                                        color: p.quietWash,
+                                        borderRadius: BorderRadius.circular(999),
+                                      ),
+                                      child: Text(
+                                        '${turn.work.length}',
+                                        style: TextStyle(color: p.muted, fontSize: 10, fontWeight: FontWeight.w700, fontFeatures: const [FontFeature.tabularFigures()]),
+                                      ),
+                                    ),
+                                    const SizedBox(width: 4),
+                                    Icon(
+                                      workOpen ? Icons.keyboard_arrow_down_rounded : Icons.chevron_right_rounded,
+                                      size: 15,
+                                      color: p.dim,
+                                    ),
+                                  ],
+                                ),
+                              ),
                             ),
-                        ],
+                            if (workOpen)
+                              Container(
+                                width: double.infinity,
+                                padding: const EdgeInsets.fromLTRB(10, 6, 10, 8),
+                                decoration: BoxDecoration(
+                                  color: p.bg.withValues(alpha: 0.55),
+                                  borderRadius: const BorderRadius.vertical(bottom: Radius.circular(9)),
+                                  border: Border(top: BorderSide(color: p.hairline)),
+                                ),
+                                child: Column(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  children: [
+                                    for (final w in turn.work)
+                                      Padding(
+                                        padding: const EdgeInsets.symmetric(vertical: 2),
+                                        child: Row(
+                                          crossAxisAlignment: CrossAxisAlignment.start,
+                                          children: [
+                                            Padding(
+                                              padding: const EdgeInsets.only(top: 2),
+                                              child: Icon(Icons.terminal_rounded, size: 11.5, color: p.accent),
+                                            ),
+                                            const SizedBox(width: 6),
+                                            Expanded(
+                                              child: Text(
+                                                '${w.name} ${w.summary}'.trim(),
+                                                maxLines: 2,
+                                                overflow: TextOverflow.ellipsis,
+                                                style: TextStyle(color: p.muted, fontSize: 11, fontFamily: 'monospace'),
+                                              ),
+                                            ),
+                                          ],
+                                        ),
+                                      ),
+                                  ],
+                                ),
+                              ),
+                          ],
+                        ),
                       ),
-                    ),
-                ],
+                    ],
                 if (turn.text.isNotEmpty || turn.media.isNotEmpty || turn.artifacts.isNotEmpty) ...[
                   const SizedBox(height: 4),
                   GestureDetector(
@@ -683,10 +749,12 @@ class _ChatFeedViewState extends State<ChatFeedView> {
                     ),
                   ),
                 ],
-              ],
-            ),
+                  ],
+                ),
+              ),
+            ],
           ),
-        ],
+        ),
       ),
     );
   }

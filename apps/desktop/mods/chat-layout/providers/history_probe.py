@@ -281,9 +281,10 @@ def resolve(provider, folder):
 
 if __name__ == "__main__":
     cmd = sys.argv[1] if len(sys.argv) > 1 else ""
+    arg2 = sys.argv[2] if len(sys.argv) > 2 else ""
     out = (started_sessions(*sys.argv[2:5]) if cmd == "started"
            else resolve(*sys.argv[2:4]) if cmd == "resolve"
            else installed_providers() if cmd == "installed"
-           else recent_all(sys.argv[2] if len(sys.argv) > 2 else "") if cmd == "recent"
-           else sorted(candidates(*sys.argv[1:3]), key=lambda r: -r["time"])[:30])
+           else recent_all(arg2) if cmd == "recent"
+           else sorted(candidates(cmd, arg2), key=lambda r: -r["time"])[:30])
     print(json.dumps(out))

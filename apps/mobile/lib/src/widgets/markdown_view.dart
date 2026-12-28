@@ -257,10 +257,10 @@ class MarkdownBlockView extends StatelessWidget {
   ) {
     return Container(
       width: double.infinity,
-      margin: const EdgeInsets.symmetric(vertical: 4),
+      margin: const EdgeInsets.symmetric(vertical: 5),
       decoration: BoxDecoration(
         color: p.chrome,
-        borderRadius: BorderRadius.circular(8),
+        borderRadius: BorderRadius.circular(10),
         border: Border.all(color: p.border),
       ),
       child: Column(
@@ -268,26 +268,37 @@ class MarkdownBlockView extends StatelessWidget {
         children: [
           SelectionContainer.disabled(
             child: Container(
-              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
               decoration: BoxDecoration(
+                color: p.raised.withValues(alpha: 0.7),
+                borderRadius: const BorderRadius.vertical(top: Radius.circular(9)),
                 border: Border(
-                  bottom: BorderSide(color: p.border.withValues(alpha: 0.6)),
+                  bottom: BorderSide(color: p.border.withValues(alpha: 0.7)),
                 ),
               ),
               child: Row(
                 children: [
-                  Text(
-                    lang.isEmpty ? 'code' : lang,
-                    style: TextStyle(
-                      color: p.muted,
-                      fontSize: 11,
-                      fontFamily: 'monospace',
+                  Container(
+                    padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 1.5),
+                    decoration: BoxDecoration(
+                      color: p.quietWash,
+                      borderRadius: BorderRadius.circular(999),
+                    ),
+                    child: Text(
+                      lang.isEmpty ? 'code' : lang,
+                      style: TextStyle(
+                        color: p.muted,
+                        fontSize: 10.5,
+                        fontWeight: FontWeight.w600,
+                        fontFamily: 'monospace',
+                      ),
                     ),
                   ),
                   const Spacer(),
                   _buildQuietAction(
                     p: p,
                     label: '복사',
+                    icon: Icons.content_copy_rounded,
                     onTap: () => copyMarkdownWithSnackBar(
                       context,
                       code,

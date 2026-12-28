@@ -19,7 +19,7 @@ const SYNC_CUSTOM_PY = [
   'if not machine:',
   ' r = subprocess.run([sys.executable, "-B", "-c", remote_code], capture_output=True, text=True, timeout=8)',
   'else:',
-  ' r = subprocess.run(["hc", "exec", "--on", machine, f"python3 -B -c {shlex.quote(remote_code)}"], capture_output=True, text=True, timeout=12)',
+  ' r = subprocess.run(["hc", "exec", "--on", machine, "--", "python3", "-B", "-c", remote_code], capture_output=True, text=True, timeout=12)',
   'if r.returncode != 0 or not (r.stdout or "").strip(): sys.stdout.write(json.dumps({"ok": False})); sys.exit(0)',
   'obj = json.loads(r.stdout.strip())',
   'if not obj.get("ok") or not obj.get("b64"): sys.stdout.write(json.dumps({"ok": False})); sys.exit(0)',
@@ -49,8 +49,7 @@ const UPLOAD_CUSTOM_PY = [
   'if not machine:',
   ' r = subprocess.run([sys.executable, "-B", "-c", write_code, ext, meta], input=raw, capture_output=True, timeout=10)',
   'else:',
-  ' cmd = f"python3 -B -c {shlex.quote(write_code)} {shlex.quote(ext)} {shlex.quote(meta)}"',
-  ' r = subprocess.run(["hc", "exec", "--on", machine, "-i", cmd], input=raw, capture_output=True, timeout=15)',
+  ' r = subprocess.run(["hc", "exec", "--on", machine, "-i", "--", "python3", "-B", "-c", write_code, ext, meta], input=raw, capture_output=True, timeout=15)',
   'if r.returncode != 0 or b"OK" not in (r.stdout or b""): sys.stderr.write((r.stderr or b"upload failed").decode("utf-8","replace")[:200]); sys.exit(1)',
   'rel = f"data/chat-layout/dori-custom-avatar-{sha[:10]}{ext}"',
   'dst = os.path.join(app_home, rel)',
@@ -66,7 +65,7 @@ const RESET_CUSTOM_PY = [
   'if not machine:',
   ' r = subprocess.run([sys.executable, "-B", "-c", del_code], capture_output=True, text=True, timeout=8)',
   'else:',
-  ' r = subprocess.run(["hc", "exec", "--on", machine, f"python3 -B -c {shlex.quote(del_code)}"], capture_output=True, text=True, timeout=12)',
+  ' r = subprocess.run(["hc", "exec", "--on", machine, "--", "python3", "-B", "-c", del_code], capture_output=True, text=True, timeout=12)',
   'for p in glob.glob(os.path.join(app_home, "data", "chat-layout", "dori-custom-avatar-*")):',
   ' try: os.remove(p)',
   ' except Exception: pass',
@@ -96,8 +95,9 @@ const PICK_FILE_PY = [
 
 const runLocalPy = async (exec, script, args = [], timeout = 15000) => {
   if (typeof exec !== 'function') return null;
-  for (const py of ['python3', 'python']) {
-    const res = await exec(py, ['-B', '-c', script, ...args], { timeout }).catch(() => null);
+  const win = /^[A-Za-z]:/.test(String(args[0] || ''));
+  for (const py of (win ? ['python', 'python3'] : ['python3', 'python'])) {
+    const res = await exec(py, ['-B', '-X', 'utf8', '-c', script, ...args], { timeout }).catch(() => null);
     if (res && res.code >= 0) return res;
   }
   return null;

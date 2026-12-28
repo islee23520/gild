@@ -134,27 +134,36 @@ export const renderSystemNoticeCard = (notice, msgKey, view, t) => {
 
 export const renderWorkBlock = (view, blockId, work, isLive, hasAnswer, isLastTurn, t, preSummary = '') => {
   if (!work.length) return null;
-  const verboseOn = isVerboseOn();
+  const verboseOn = isVerboseOn(), sem = semanticTokens(t);
+  const userToggled = view.workToggles.has(blockId);
   const defaultOpen = isLastTurn ? (shouldStartWorkOpen(isLive, hasAnswer) || Boolean(verboseOn && isLive)) : false;
-  const isOpen = view.workToggles.has(blockId) ? view.workToggles.get(blockId) : defaultOpen;
+  const isOpen = userToggled ? view.workToggles.get(blockId) : defaultOpen;
+  const compactTail = Boolean(isOpen && !userToggled && !verboseOn && work.length > 3);
+  const visibleWork = compactTail ? work.slice(-3) : work.slice(verboseOn ? -24 : -14);
+  const hiddenMore = Math.max(0, work.length - visibleWork.length);
   const summary = preSummary || summarizeWorkBlock(work);
-  return v_flex().w_full().min_w(0).overflow_hidden()
-    .child(h_flex().id('wb-' + blockId).w_full().min_w(0).px(2).py(3).gap(5).items_center().cursor_pointer().rounded(5)
+  return v_flex().w_full().min_w(0).overflow_hidden().rounded(9).bg(t.chrome).border(1).border_color(alpha(t.border, isLive ? 0.9 : 0.72))
+    .child(h_flex().id('wb-' + blockId).w_full().min_w(0).px(10).py(6).gap(6).items_center().cursor_pointer()
       .bg('#00000000').hover((st) => st.bg(t.hover))
-      .on_click((_e, cx) => { toggleBoundedMap(view.workToggles, blockId, !isOpen, 200); cx.notify(); })
-      .child(uiIcon(isOpen ? 'chevron-down' : 'chevron-right', 11, t.dim))
-      .when(isLive, (e) => e.child(dot('working', t)))
-      .child(div().flex_1().min_w(0).truncate().text_size(11.5).text_color(t.muted).child(summary || `${work.length} actions`)))
+      .on_click((_e, cx) => { toggleBoundedMap(view.workToggles, blockId, compactTail ? true : !isOpen, 200); cx.notify(); })
+      .when(isLive, (e) => e.child(dot('working', t, 6)))
+      .when(!isLive, (e) => e.child(uiIcon('check', 11, sem.done)))
+      .child(div().flex_1().min_w(0).truncate().text_size(11).font_medium().text_color(t.foreground).child(summary || `${work.length} actions`))
+      .child(div().flex_shrink(0).px(6).py(1).rounded(99).bg(alpha(t.foreground, 0.06)).text_size(9.5).font_semibold().text_color(t.muted).child(`${work.length}`))
+      .child(uiIcon(isOpen && !compactTail ? 'chevron-down' : 'chevron-right', 11, t.dim)))
     .when(isOpen, (e) => e.child(
-      h_flex().w_full().min_w(0).mt(2).pl(6).gap(8).items_stretch()
-        .child(div().w(2).rounded(2).flex_shrink(0).bg(alpha(t.border, 0.85)))
-        .child(v_flex().flex_1().min_w(0).overflow_hidden().py(2).gap(3)
-          .children(work.slice(verboseOn ? -24 : -14).map((w) =>
-            h_flex().w_full().min_w(0).overflow_hidden().gap(6).items_center()
-              .child(uiIcon(CAT_ICON[w.category] || 'wrench', 10, t.muted))
-              .child(div().flex_shrink(0).max_w(160).truncate().text_size(10.5).font_medium().text_color(t.foreground).child(w.name))
-              .when(Boolean(w.summary), (el) => el.child(div().flex_1().min_w(0).truncate().text_size(10.5).text_color(t.muted).child(w.summary)))
-          )))
+      v_flex().w_full().min_w(0).overflow_hidden().px(10).py(6).gap(4).border_t(1).border_color(alpha(t.border, 0.5)).bg(alpha(t.background, 0.55))
+        .when(hiddenMore > 0, (el) => el.child(
+          div().id('wb-more-' + blockId).cursor_pointer().text_size(10).font_medium().text_color(t.accent)
+            .on_click((_ev, cx) => { cx.stop_propagation(); toggleBoundedMap(view.workToggles, blockId, true, 200); cx.notify(); })
+            .child(`+${hiddenMore}개 이전 도구 실행 모두 펼치기`)
+        ))
+        .children(visibleWork.map((w) =>
+          h_flex().w_full().min_w(0).overflow_hidden().gap(6).items_center()
+            .child(uiIcon(CAT_ICON[w.category] || 'wrench', 10, t.accent))
+            .child(div().flex_shrink(0).max_w(150).truncate().text_size(10.5).font_semibold().text_color(t.foreground).child(w.name))
+            .when(Boolean(w.summary), (el) => el.child(div().flex_1().min_w(0).truncate().text_size(10.5).text_color(t.dim).child(w.summary)))
+        ))
     ));
 };
 
@@ -214,17 +223,17 @@ export const renderLiveStatusCard = (ctx, addr, targetMachine, availW) => {
     const todoLine = cleanLiveLine(nativeState?.activeTodoPreview);
     const runningLine = cleanLiveLine(liveAct.running);
     const statusHint = todoLine || runningLine;
-    return h_flex().w_full().min_w(0).max_w(840).h(28).gap(8).items_center()
+    return h_flex().w_full().min_w(0).max_w(800).px(12).py(8).gap(8).items_center().rounded(10).bg(t.chrome).border(1).border_color(alpha(sem.working, 0.35))
       .child(uiSpinner(12, sem.working))
-      .child(div().flex_shrink(0).text_size(12).text_color(t.muted).child(`${who} 응답하는 중…`))
-      .when(Boolean(statusHint), (e) => e.child(div().flex_1().min_w(0).truncate().text_size(11).text_color(t.dim).child(`· ${statusHint}`)))
+      .child(div().flex_shrink(0).text_size(11.5).font_semibold().text_color(t.foreground).child(`${who} 작업 중`))
+      .when(Boolean(statusHint), (e) => e.child(div().flex_1().min_w(0).truncate().text_size(11).text_color(t.muted).child(`· ${statusHint}`)))
       .when(!statusHint, (e) => e.child(div().flex_1()))
       .when(!target?.isDori && Boolean(target?.address), (e) => e.child(
-        h_flex().id('live-esc-btn').h(22).px(7).gap(4).rounded(5).cursor_pointer().flex_shrink(0).items_center().justify_center()
-          .text_size(10).font_medium().text_color(t.dim)
-          .hover((st) => st.bg(alpha(sem.blocked, 0.14)).text_color(sem.blocked))
+        h_flex().id('live-esc-btn').h(22).px(8).gap(4).rounded(6).cursor_pointer().flex_shrink(0).items_center().justify_center()
+          .bg(alpha(sem.blocked, 0.12)).text_size(10).font_semibold().text_color(sem.blocked)
+          .hover((st) => st.bg(alpha(sem.blocked, 0.22)))
           .on_click((_e, cx) => { cx.stop_propagation(); sendLiveKey(target, ['esc'], view, cx, { hc, notify }); })
-          .child(uiIcon('square', 9, t.dim))
+          .child(uiIcon('square', 9, sem.blocked))
           .child('중단')
       ));
   }

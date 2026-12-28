@@ -474,14 +474,18 @@ class _ComposerBarState extends State<ComposerBar> {
     final actionButton = canStopRunning ? stopButton : sendButton;
 
     return Container(
-      padding: isCover ? const EdgeInsets.fromLTRB(6, 3, 6, 4) : const EdgeInsets.fromLTRB(12, 6, 12, 8),
+      padding: isCover ? const EdgeInsets.fromLTRB(6, 3, 6, 4) : const EdgeInsets.fromLTRB(12, 6, 12, 10),
       decoration: BoxDecoration(
         color: tok.canvasBg,
         border: Border(top: BorderSide(color: tok.hairline)),
       ),
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        children: [
+      child: Center(
+        heightFactor: 1.0,
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 800),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
           if (!coverTyping) ComposerRoutingBanner(controller: c, session: session, lockedThread: lockedThread),
           ComposerQuoteBanner(controller: c, compact: isCover),
           if (_showSlash && filteredSlash.isNotEmpty)
@@ -646,83 +650,132 @@ class _ComposerBarState extends State<ComposerBar> {
             Container(
               decoration: BoxDecoration(
                 color: tok.surfaceBg,
-                borderRadius: BorderRadius.circular(14),
+                borderRadius: BorderRadius.circular(16),
                 border: Border.all(
-                  color: _inputFocusNode.hasFocus ? p.accent.withValues(alpha: 0.6) : tok.hairline,
+                  color: _inputFocusNode.hasFocus ? p.accent.withValues(alpha: 0.72) : p.border,
                 ),
+                boxShadow: p.isDark
+                    ? [BoxShadow(color: Colors.black.withValues(alpha: 0.28), blurRadius: 16, offset: const Offset(0, 6))]
+                    : null,
               ),
               child: Column(
                 mainAxisSize: MainAxisSize.min,
                 children: [
                   Padding(
-                    padding: EdgeInsets.fromLTRB(13, vp.compactComposer ? 6 : 8, 13, vp.compactComposer ? 4 : 6),
+                    padding: EdgeInsets.fromLTRB(14, vp.compactComposer ? 7 : 10, 14, vp.compactComposer ? 5 : 7),
                     child: inputFocus,
                   ),
                   Container(
-                    padding: EdgeInsets.fromLTRB(6, 4, 6, 5),
+                    padding: const EdgeInsets.fromLTRB(7, 5, 7, 6),
                     decoration: BoxDecoration(
                       border: Border(top: BorderSide(color: tok.hairline.withValues(alpha: 0.7))),
                     ),
-                    child: Row(
-                      children: [
-                        InkWell(
-                          key: const Key('composer-plus-btn'),
-                          onTap: () => _openQuickActionsSheet(p, c, session?.isDori == true),
-                          borderRadius: BorderRadius.circular(8),
-                          child: SizedBox(
-                            width: vp.compactComposer ? 28 : 32,
-                            height: vp.compactComposer ? 28 : 32,
-                            child: Icon(Icons.add_rounded, size: vp.compactComposer ? 18 : 20, color: tok.controlInk),
-                          ),
-                        ),
-                        const SizedBox(width: 4),
-                        Expanded(
-                          child: hasTelemetry && !vp.isPad
-                              ? Row(
-                                  children: [
-                                    if (leftTelemetry.isNotEmpty)
-                                      Expanded(
+                    child: LayoutBuilder(
+                      builder: (ctx, box) {
+                        final showModePill = box.maxWidth >= 290 && session != null && !session.isDori && st != null && st.cycleMode.isNotEmpty;
+                        return Row(
+                          children: [
+                            InkWell(
+                              key: const Key('composer-plus-btn'),
+                              onTap: () => _openQuickActionsSheet(p, c, session?.isDori == true),
+                              borderRadius: BorderRadius.circular(8),
+                              child: SizedBox(
+                                width: vp.compactComposer ? 28 : 32,
+                                height: vp.compactComposer ? 28 : 32,
+                                child: Icon(Icons.add_rounded, size: vp.compactComposer ? 18 : 20, color: tok.controlInk),
+                              ),
+                            ),
+                            if (showModePill) ...[
+                              const SizedBox(width: 4),
+                              InkWell(
+                                key: const Key('composer-mode-cycle-pill'),
+                                onTap: () {
+                                  HapticFeedback.selectionClick();
+                                  c.sendKeys(const ['shift-tab']);
+                                },
+                                borderRadius: BorderRadius.circular(999),
+                                child: Container(
+                                  constraints: const BoxConstraints(maxWidth: 108),
+                                  padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 3),
+                                  decoration: BoxDecoration(
+                                    color: p.accent.withValues(alpha: 0.12),
+                                    borderRadius: BorderRadius.circular(999),
+                                    border: Border.all(color: p.accent.withValues(alpha: 0.3)),
+                                  ),
+                                  child: Row(
+                                    mainAxisSize: MainAxisSize.min,
+                                    children: [
+                                      Container(width: 5, height: 5, decoration: BoxDecoration(color: p.accent, shape: BoxShape.circle)),
+                                      const SizedBox(width: 4),
+                                      Flexible(
                                         child: Text(
-                                          leftTelemetry,
-                                          key: const Key('composer-inline-context'),
+                                          st.cycleMode,
                                           maxLines: 1,
                                           overflow: TextOverflow.ellipsis,
-                                          style: TextStyle(color: tok.contextInk, fontSize: 11, fontWeight: FontWeight.w500),
-                                        ),
-                                      )
-                                    else
-                                      const Spacer(),
-                                    if (rightTelemetry.isNotEmpty) ...[
-                                      const SizedBox(width: 6),
-                                      Text(
-                                        rightTelemetry,
-                                        key: leftTelemetry.isEmpty ? const Key('composer-inline-context') : null,
-                                        maxLines: 1,
-                                        style: TextStyle(
-                                          color: tok.contextInk,
-                                          fontSize: 11,
-                                          fontWeight: FontWeight.w500,
-                                          fontFeatures: const [FontFeature.tabularFigures()],
+                                          style: TextStyle(color: p.accent, fontSize: 10, fontWeight: FontWeight.w600),
                                         ),
                                       ),
                                     ],
-                                  ],
-                                )
-                              : const SizedBox.shrink(),
-                        ),
-                        if (widget.voiceCall != null) ...[
-                          const SizedBox(width: 4),
-                          VoiceCallToggleChip(voiceCall: widget.voiceCall!),
-                        ],
-                        const SizedBox(width: 6),
-                        actionButton,
-                      ],
+                                  ),
+                                ),
+                              ),
+                            ],
+                            const SizedBox(width: 6),
+                            Expanded(
+                              child: hasTelemetry && !vp.isPad
+                                  ? Row(
+                                      children: [
+                                        if (leftTelemetry.isNotEmpty && (!showModePill || box.maxWidth >= 340))
+                                          Expanded(
+                                            child: Text(
+                                              leftTelemetry,
+                                              key: const Key('composer-inline-context'),
+                                              maxLines: 1,
+                                              overflow: TextOverflow.ellipsis,
+                                              style: TextStyle(color: tok.contextInk, fontSize: 11, fontWeight: FontWeight.w500),
+                                            ),
+                                          )
+                                        else
+                                          const Spacer(),
+                                        if (rightTelemetry.isNotEmpty) ...[
+                                          const SizedBox(width: 6),
+                                          Container(
+                                            padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                                            decoration: BoxDecoration(color: p.quietWash, borderRadius: BorderRadius.circular(999)),
+                                            child: Text(
+                                              rightTelemetry,
+                                              key: (leftTelemetry.isEmpty || (showModePill && box.maxWidth < 340)) ? const Key('composer-inline-context') : null,
+                                              maxLines: 1,
+                                              style: TextStyle(
+                                                color: p.muted,
+                                                fontSize: 10,
+                                                fontWeight: FontWeight.w600,
+                                                fontFeatures: const [FontFeature.tabularFigures()],
+                                              ),
+                                            ),
+                                          ),
+                                        ],
+                                      ],
+                                    )
+                                  : const SizedBox.shrink(),
+                            ),
+                            if (widget.voiceCall != null) ...[
+                              const SizedBox(width: 4),
+                              VoiceCallToggleChip(voiceCall: widget.voiceCall!),
+                            ],
+                            const SizedBox(width: 6),
+                            actionButton,
+                          ],
+                        );
+                      },
                     ),
                   ),
                 ],
               ),
             ),
         ],
+          ),
+        ),
       ),
     );
   }

@@ -249,7 +249,7 @@ export default class Chat extends View {
       .when(!depthArt, (el) => el
         .child(v_flex().id('feed-scroll').track_scroll(this.scroll)
           .on_size_change((s, cx) => { const room = Math.round(s.height / (settings()?.zoom || 1)); if (room !== this.videoRoom) { this.videoRoom = room; cx.notify(); } })
-          .flex_1().w_full().min_w(0).min_h(0).overflow_y_scrollbar().px(20).pt(14).pb(20).gap(12)
+          .flex_1().w_full().min_w(0).min_h(0).items_center().overflow_y_scrollbar().px(24).pt(18).pb(26).gap(18)
           .on_scroll_wheel((e, cx) => { const off = this.scroll?.offset?.(), vp = this.scroll?.viewport_size?.(), cs = this.scroll?.content_size?.(), next = nextStickyAfterWheel(this.stickToBottom, e.delta.y, off?.y ?? 0, vp?.height ?? 0, cs?.height ?? 0); if (next !== this.stickToBottom) { this.stickToBottom = next; if (next) this.hasUnseenBelow = false; cx.notify(); } })
           .children(feedChildren))
         .when(Boolean(feedCtx.pendingPrompt), (x) => withChild(x, renderAnswerCard(feedCtx)))

@@ -137,12 +137,13 @@ export const renderCodeBlock = (idPrefix, block, t, selCtx = null) => {
   const scrollId = `${idPrefix}-csc`;
   const copied = Boolean(selCtx?.view && selCtx.view.copiedId === idPrefix);
 
-  return v_flex().id(idPrefix).relative().w_full().min_w(0).overflow_hidden().rounded(8)
-    .border(1).border_color(alpha(t.border, 0.6)).bg(t.surface)
-    .child(h_flex().w_full().min_w(0).px(11).py(5).gap(6).items_center().bg('#00000000').border_b(1).border_color(alpha(t.border, 0.45))
-      .child(div().flex_1().min_w(0).truncate().text_size(10.5).font_medium().text_color(t.muted).child(lang))
-      .child(h_flex().id(`${idPrefix}-cp`).px(5).py(2).gap(4).rounded(4).cursor_pointer().flex_shrink(0).items_center()
-        .text_size(9.5).text_color(copied ? sem.done : t.dim)
+  return v_flex().id(idPrefix).relative().w_full().min_w(0).overflow_hidden().rounded(10)
+    .border(1).border_color(alpha(t.border, 0.85)).bg(t.chrome)
+    .child(h_flex().w_full().min_w(0).px(12).py(6).gap(6).items_center().bg(t.surface).border_b(1).border_color(alpha(t.border, 0.6))
+      .child(div().px(6).py(1).rounded(99).bg(alpha(t.foreground, 0.06)).text_size(9.5).font_semibold().text_color(t.muted).child(lang))
+      .child(div().flex_1())
+      .child(h_flex().id(`${idPrefix}-cp`).px(6).py(2).gap(4).rounded(5).cursor_pointer().flex_shrink(0).items_center()
+        .text_size(9.5).font_medium().text_color(copied ? sem.done : t.dim)
         .hover((st) => st.bg(t.hover).text_color(t.foreground))
         .on_click((_e, cx) => { cx.stop_propagation(); copyTextToClipboard(selCtx?.view || null, idPrefix, code, cx); })
         .child(uiIcon(copied ? 'check' : 'copy', 10, copied ? sem.done : t.dim))

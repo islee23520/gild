@@ -19,13 +19,10 @@ export const ensureFleetViewState = (view) =>
   (view.fleetSessions || (view.fleetSessions = { rawPerMachine: [], rev: 0, loading: false, fetchedAt: 0, machineCount: 0, failedMachines: [], provider: 'all', resumingKey: '' }));
 
 const runMachineHistoryProbe = async (m, { exec, appHomePath, scriptPath, getSource }) => {
-  if (m.name && typeof exec === 'function') {
-    const win = isWindowsTarget(m.name);
+  if (m.name && typeof exec === 'function' && !isWindowsTarget(m.name)) {
     const fast = await exec(
-      win ? 'cmd' : 'sh',
-      win
-        ? ['/c', 'python -B "%USERPROFILE%\\.config\\herdr-app\\mods\\chat-layout\\providers\\history_probe.py" recent ""']
-        : ['-c', 'python3 -B "$HOME/.config/herdr-app/mods/chat-layout/providers/history_probe.py" recent ""'],
+      'sh',
+      ['-c', 'python3 -B "$HOME/.config/herdr-app/mods/chat-layout/providers/history_probe.py" recent ""'],
       { on: m.name, timeout: 7000 },
     ).catch(() => null);
     if (fast?.code === 0 && fast.stdout) return fast;

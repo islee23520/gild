@@ -12,7 +12,8 @@ const STOP_MIC_SERVE_PY = 'import os,signal,sys\npidf=sys.argv[1]\nif os.path.is
 
 const runPy = async (exec, script, args = [], timeout = 6000) => {
   if (!exec) return null;
-  for (const py of ['python3', 'python']) {
+  const isWin = args.some((a) => /^[A-Za-z]:/.test(String(a || '')));
+  for (const py of (isWin ? ['python', 'python3'] : ['python3', 'python'])) {
     const res = await exec(py, ['-B', '-X', 'utf8', '-c', script, ...args], { timeout }).catch(() => null);
     if (res?.code === 0) return res;
   }

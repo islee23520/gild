@@ -146,10 +146,10 @@ export const renderFeedHeader = (ctx) => {
         .on_click((_ev, cx) => {
           if (singleSession && !isRoom) { cx.stop_propagation(); view.focusComposer?.(cx, true); }
         })
-        .child(div().min_w(0).truncate().text_size(13).font_semibold().text_color(t.foreground).child(
+        .child(div().min_w(0).truncate().text_size(13.5).font_semibold().text_color(t.foreground).child(
           spaceLabel ? `# ${spaceLabel}` : (target && !isRoom ? formatSessionDisplayLabel(target, activePersona) : '# workspace')
         ))
-        .when(Boolean(hdrBreadcrumb), (x) => x.child(div().flex_shrink(0).text_size(11).text_color(t.dim).child(hdrBreadcrumb)))
+        .when(Boolean(hdrBreadcrumb), (x) => x.child(div().flex_shrink(0).px(7).py(2).rounded(99).bg(alpha(t.foreground, 0.05)).text_size(10).font_medium().text_color(t.muted).child(hdrBreadcrumb)))
     ));
 
   const iconBtn = (id, tip, iconName, onClick, spinning = false) =>
@@ -159,8 +159,8 @@ export const renderFeedHeader = (ctx) => {
 
   const pid = ctx.paneId || 'feed';
   const diffStats = extractDiffTelemetry(ctx.nativeState, ctx.nativeState ? null : shared(INSPECTOR_DATA_KEY));
-  return h_flex().w_full().min_w(0).overflow_hidden().h(40).flex_shrink(0).px(14).gap(4).items_center()
-    .bg(t.chrome).border_b(1).border_color(alpha(t.border, 0.7))
+  return h_flex().w_full().min_w(0).overflow_hidden().h(42).flex_shrink(0).px(16).gap(5).items_center()
+    .bg(t.background).border_b(1).border_color(alpha(t.border, 0.65))
     .child(leftArea)
     .when(Boolean(livePill), (e) => e.child(livePill))
     .when(Boolean(view.hasUnseenBelow), (e) => e.child(scrollBottomBtn))

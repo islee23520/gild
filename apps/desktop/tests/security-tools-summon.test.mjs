@@ -140,3 +140,19 @@ test('parseCrossAgentSummon matches #workspace, #address, and @address while ign
   assert.equal(parseCrossAgentSummon('#t99 논에이전트 호출', ctx), null);
   assert.equal(parseCrossAgentSummon('@src/app.js 이 파일 봐줘', ctx), null);
 });
+
+test('Windows runtime hygiene: no cmd/sh regressions on Windows and history_probe handles missing args', () => {
+  const modDir = path.join(DESKTOP_ROOT, 'mods', 'chat-layout');
+  const readMod = (rel) => fs.readFileSync(path.join(modDir, rel), 'utf8');
+  const fleet = readMod('lib/fleet-sessions.js');
+  const media = readMod('lib/media.js');
+  const settings = readMod('lib/settings-store.js');
+  const avatar = readMod('lib/user-avatar.js');
+  assert.equal(fleet.includes("win ? 'cmd'"), false, 'fleet-sessions must not invoke cmd /c on Windows');
+  assert.equal(media.includes('isWindowsTarget(ref.machine)'), true, 'media must skip sh -c on Windows remote hosts');
+  assert.equal(settings.includes('isWindowsTarget(m.name)'), true, 'settings-store must detect Windows machines by name');
+  assert.equal(avatar.includes('"--", "python3"'), true, 'user-avatar must pass -- separator to hc exec');
+
+  const out = execFileSync('python3', ['-B', path.join(modDir, 'providers', 'history_probe.py')], { encoding: 'utf8' });
+  assert.equal(out.trim(), '[]');
+});

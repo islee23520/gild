@@ -44,7 +44,7 @@ const SYNC_USER_PY = [
   `code = ${JSON.stringify(READ_ASSET_PY)}`,
   'def fetch(m):',
   ' if not m: r = subprocess.run([sys.executable, "-B", "-c", code], capture_output=True, text=True, timeout=8)',
-  ' else: r = subprocess.run(["hc", "exec", "--on", m, f"python3 -B -c {shlex.quote(code)}"], capture_output=True, text=True, timeout=12)',
+  ' else: r = subprocess.run(["hc", "exec", "--on", m, "--", "python3", "-B", "-c", code], capture_output=True, text=True, timeout=12)',
   ' if r.returncode != 0 or not (r.stdout or "").strip(): return None',
   ' try: o = json.loads(r.stdout.strip()); return o if o.get("ok") else None',
   ' except Exception: return None',
@@ -72,7 +72,7 @@ const SET_PRESET_PY = [
   'meta = json.dumps({"version": ver, "preset": preset})',
   'pcode = "import glob,os,sys; meta=sys.argv[1]; d=os.path.expanduser(\'~/.gild/assets\'); os.makedirs(d,exist_ok=True); [os.remove(p) for p in glob.glob(os.path.join(d,\'user-avatar.*\')) if os.path.isfile(p)]; open(os.path.join(d,\'user-avatar.json\'),\'w\',encoding=\'utf-8\').write(meta); sys.stdout.write(\'OK\')"',
   'subprocess.run([sys.executable, "-B", "-c", pcode, meta], capture_output=True, text=True, timeout=8)',
-  'if machine: subprocess.run(["hc", "exec", "--on", machine, f"python3 -B -c {shlex.quote(pcode)} {shlex.quote(meta)}"], capture_output=True, text=True, timeout=12)',
+  'if machine: subprocess.run(["hc", "exec", "--on", machine, "--", "python3", "-B", "-c", pcode, meta], capture_output=True, text=True, timeout=12)',
   'for p in glob.glob(os.path.join(app_home, "data", "chat-layout", "user-custom-avatar-*")):',
   ' try: os.remove(p)',
   ' except Exception: pass',
@@ -96,8 +96,7 @@ const UPLOAD_USER_PY = [
   `wcode = ${JSON.stringify(WRITE_ASSET_PY)}`,
   'r_loc = subprocess.run([sys.executable, "-B", "-c", wcode, ext, meta], input=raw, capture_output=True, timeout=10)',
   'if machine:',
-  ' cmd = f"python3 -B -c {shlex.quote(wcode)} {shlex.quote(ext)} {shlex.quote(meta)}"',
-  ' subprocess.run(["hc", "exec", "--on", machine, "-i", cmd], input=raw, capture_output=True, timeout=15)',
+  ' subprocess.run(["hc", "exec", "--on", machine, "-i", "--", "python3", "-B", "-c", wcode, ext, meta], input=raw, capture_output=True, timeout=15)',
   'if r_loc.returncode != 0 or b"OK" not in (r_loc.stdout or b""): sys.stderr.write("upload failed"); sys.exit(1)',
   'rel = f"data/chat-layout/user-custom-avatar-{sha[:10]}{ext}"',
   'dst = os.path.join(app_home, rel)',
@@ -111,7 +110,7 @@ const RESET_USER_PY = [
   'app_home, machine = sys.argv[1], sys.argv[2]',
   'dcode = "import glob,os,sys; d=os.path.expanduser(\'~/.gild/assets\'); [os.remove(p) for p in glob.glob(os.path.join(d,\'user-avatar.*\')) if os.path.isfile(p)]; sys.stdout.write(\'OK\')"',
   'subprocess.run([sys.executable, "-B", "-c", dcode], capture_output=True, text=True, timeout=8)',
-  'if machine: subprocess.run(["hc", "exec", "--on", machine, f"python3 -B -c {shlex.quote(dcode)}"], capture_output=True, text=True, timeout=12)',
+  'if machine: subprocess.run(["hc", "exec", "--on", machine, "--", "python3", "-B", "-c", dcode], capture_output=True, text=True, timeout=12)',
   'for p in glob.glob(os.path.join(app_home, "data", "chat-layout", "user-custom-avatar-*")):',
   ' try: os.remove(p)',
   ' except Exception: pass',
@@ -120,8 +119,9 @@ const RESET_USER_PY = [
 
 const runLocalPy = async (exec, script, args = [], timeout = 15000) => {
   if (typeof exec !== 'function') return null;
-  for (const py of ['python3', 'python']) {
-    const res = await exec(py, ['-B', '-c', script, ...args], { timeout }).catch(() => null);
+  const win = /^[A-Za-z]:/.test(String(args[0] || ''));
+  for (const py of (win ? ['python', 'python3'] : ['python3', 'python'])) {
+    const res = await exec(py, ['-B', '-X', 'utf8', '-c', script, ...args], { timeout }).catch(() => null);
     if (res && res.code >= 0) return res;
   }
   return null;
