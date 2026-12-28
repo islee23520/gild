@@ -2,10 +2,11 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'src/app_controller.dart';
 import 'src/home_screen.dart';
+import 'src/widgets/setup_onboarding_screen.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
-  final controller = HerdrAppController();
+  final controller = HerdrAppController(showOnboardingIfFresh: true);
   await controller.loadSavedPrefs();
   unawaited(controller.init());
   runApp(HerdrChatMobileApp(controller: controller));
@@ -25,7 +26,12 @@ class HerdrChatMobileApp extends StatelessWidget {
         themeMode: controller.effectiveThemeMode,
         theme: controller.buildActiveTheme(Brightness.light),
         darkTheme: controller.buildActiveTheme(Brightness.dark),
-        home: HerdrHomeScreen(controller: controller),
+        home: ValueListenableBuilder<int>(
+          valueListenable: controller.channels.chrome,
+          builder: (_, _, _) => controller.showOnboarding
+              ? SetupOnboardingScreen(controller: controller, isFirstLaunch: true)
+              : HerdrHomeScreen(controller: controller),
+        ),
       ),
     );
   }

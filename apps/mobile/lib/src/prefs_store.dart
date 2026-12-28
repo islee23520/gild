@@ -33,6 +33,8 @@ class SavedLocalState {
     this.showComposerAuxBar = false,
     this.terminalAuxKeyIds = kDefaultAuxKeyIds,
     this.syncHostTheme = false,
+    this.onboardingDone = false,
+    this.explicitDemo = false,
   });
 
   final List<GatewayProfile> profiles;
@@ -56,6 +58,8 @@ class SavedLocalState {
   final bool showComposerAuxBar;
   final List<String> terminalAuxKeyIds;
   final bool syncHostTheme;
+  final bool onboardingDone;
+  final bool explicitDemo;
 }
 
 String _generateDeviceId() {
@@ -194,7 +198,8 @@ Future<SavedLocalState?> loadSavedLocalState(
     final rawAux = sp.getStringList('herdr.terminalAuxKeyIds');
     final terminalAuxKeyIds = normalizeAuxKeyIds(rawAux);
     final syncHostTheme = sp.getBool('herdr.syncHostTheme') ?? false;
-    return SavedLocalState(profiles: profiles, activeProfile: active, demoMode: demo, themeMode: theme, themePreset: themePreset, verbose: verbose, mainAgentIcon: mainAgentIcon, hasSavedMainAgentIcon: hasSavedMainAgentIcon, drafts: drafts, mobileDeviceId: deviceId, terminalFontSize: terminalFontSize, chatTextScale: chatTextScale, terminalFitWidth: terminalFitWidth, terminalFitZoom: terminalFitZoom, viewMode: viewMode, alertsEnabled: alertsEnabled, localPrefTouchAt: localPrefTouchAt, enterToSend: enterToSend, showComposerAuxBar: showComposerAuxBar, terminalAuxKeyIds: terminalAuxKeyIds, syncHostTheme: syncHostTheme);
+    final onboardingDone = sp.getBool('herdr.onboardingDone') ?? false;
+    return SavedLocalState(profiles: profiles, activeProfile: active, demoMode: demo, themeMode: theme, themePreset: themePreset, verbose: verbose, mainAgentIcon: mainAgentIcon, hasSavedMainAgentIcon: hasSavedMainAgentIcon, drafts: drafts, mobileDeviceId: deviceId, terminalFontSize: terminalFontSize, chatTextScale: chatTextScale, terminalFitWidth: terminalFitWidth, terminalFitZoom: terminalFitZoom, viewMode: viewMode, alertsEnabled: alertsEnabled, localPrefTouchAt: localPrefTouchAt, enterToSend: enterToSend, showComposerAuxBar: showComposerAuxBar, terminalAuxKeyIds: terminalAuxKeyIds, syncHostTheme: syncHostTheme, onboardingDone: onboardingDone, explicitDemo: explicitDemo);
   } catch (_) {
     return null;
   }
@@ -221,6 +226,7 @@ Future<void> persistLocalState({
   bool showComposerAuxBar = false,
   List<String> terminalAuxKeyIds = kDefaultAuxKeyIds,
   bool syncHostTheme = false,
+  bool? onboardingDone,
   bool saveTokens = true,
   bool? explicitDemo,
   SecureStoreChannel store = const SecureStoreChannel(),
@@ -243,6 +249,7 @@ Future<void> persistLocalState({
     await sp.setBool('herdr.showComposerAuxBar', showComposerAuxBar);
     await sp.setStringList('herdr.terminalAuxKeyIds', normalizeAuxKeyIds(terminalAuxKeyIds));
     await sp.setBool('herdr.syncHostTheme', syncHostTheme);
+    if (onboardingDone != null) await sp.setBool('herdr.onboardingDone', onboardingDone);
     if (localPrefTouchAt > 0) await sp.setInt('herdr.localPrefTouchAt', localPrefTouchAt);
     if (saveTokens) {
       final idx = profiles.indexWhere((p) => p.cleanBaseUrl == activeProfile.cleanBaseUrl && p.name == activeProfile.name);

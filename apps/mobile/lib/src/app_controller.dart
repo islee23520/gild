@@ -21,7 +21,7 @@ import 'theme.dart';
 import 'ui_channels.dart';
 import 'viewport_layout.dart';
 
-const String kAppVersion = '0.2.34';
+const String kAppVersion = '0.2.41';
 const String _kGildRelayEnv = String.fromEnvironment('GILD_DEFAULT_RELAY_URL', defaultValue: '');
 const String _kLegacyRelayEnv = String.fromEnvironment('GONOW_DEFAULT_RELAY_URL', defaultValue: 'http://127.0.0.1:4178');
 const String kDefaultRelayUrl = _kGildRelayEnv != '' ? _kGildRelayEnv : _kLegacyRelayEnv;
@@ -59,6 +59,7 @@ class HerdrAppController extends ChangeNotifier {
     MediaChunkFetcher? mediaChunkFetcher,
     Duration sseInitialBackoff = const Duration(seconds: 2),
     bool initialDemoMode = true,
+    bool showOnboardingIfFresh = false,
   })  : _liveTransport = liveTransport ?? HttpHerdrTransport(),
         _demoTransport = demoTransport ?? DemoHerdrTransport(),
         _appIconChannel = appIconChannel ?? const AppIconChannel(),
@@ -66,7 +67,9 @@ class HerdrAppController extends ChangeNotifier {
         mediaCache = mediaCache ?? MediaE2eeCache(),
         _ownsMediaCache = mediaCache == null,
         _mediaChunkFetcher = mediaChunkFetcher,
-        demoMode = initialDemoMode {
+        _showOnboardingIfFresh = showOnboardingIfFresh,
+        _showOnboarding = showOnboardingIfFresh,
+        demoMode = showOnboardingIfFresh ? false : initialDemoMode {
     _sseClient = EncryptedSseClient(
       onEvent: _handleSseEvent,
       onResync: _handleSseResync,
@@ -84,6 +87,10 @@ class HerdrAppController extends ChangeNotifier {
   late final EncryptedSseClient _sseClient;
   final AgentAlertTracker _alertTracker = AgentAlertTracker();
   final UiChannels channels = UiChannels();
+  final bool _showOnboardingIfFresh;
+  bool _showOnboarding = false;
+  bool onboardingDone = false;
+  bool get showOnboarding => _showOnboarding;
   bool demoMode, connecting = false, sending = false, verbose = true, doriReplyExternal = true, alertsEnabled = true;
   bool enterToSend = false, showComposerAuxBar = false, terminalFitWidth = false;
   bool syncHostTheme = false;
@@ -343,6 +350,7 @@ class HerdrAppController extends ChangeNotifier {
       showComposerAuxBar: showComposerAuxBar,
       terminalAuxKeyIds: terminalAuxKeyIds,
       syncHostTheme: syncHostTheme,
+      onboardingDone: onboardingDone,
       saveTokens: doTokens,
       explicitDemo: explicitDemo,
     ));
@@ -371,6 +379,13 @@ class HerdrAppController extends ChangeNotifier {
       await _hydrateGonowAttributions();
       _hasSavedMainAgentIcon = saved.hasSavedMainAgentIcon;
       profiles = saved.profiles; activeProfile = saved.activeProfile; demoMode = saved.demoMode;
+      onboardingDone = saved.onboardingDone || saved.activeProfile.token.isNotEmpty || saved.explicitDemo;
+      if (_showOnboardingIfFresh && !onboardingDone) {
+        _showOnboarding = true;
+        demoMode = false;
+      } else {
+        _showOnboarding = false;
+      }
       mobileDeviceId = saved.mobileDeviceId;
       themeMode = saved.themeMode; themePreset = saved.themePreset; syncHostTheme = saved.syncHostTheme; verbose = saved.verbose; mainAgentIcon = saved.mainAgentIcon; terminalFontSize = saved.terminalFontSize; chatTextScale = saved.chatTextScale; terminalFitWidth = saved.terminalFitWidth; terminalFitZoom = saved.terminalFitZoom; globalViewMode = saved.viewMode == 'terminal' ? ChatViewMode.terminal : ChatViewMode.chat; alertsEnabled = saved.alertsEnabled; _localPrefTouchAt = saved.localPrefTouchAt; enterToSend = saved.enterToSend; showComposerAuxBar = saved.showComposerAuxBar; terminalAuxKeyIds = List<String>.from(saved.terminalAuxKeyIds); _drafts..clear()..addAll(saved.drafts);
       channels.onTheme();
@@ -387,12 +402,45 @@ class HerdrAppController extends ChangeNotifier {
   Future<void> init({bool enablePolling = true}) async {
     await loadSavedPrefs();
     if (!_hasSavedMainAgentIcon) unawaited(_appIconChannel.getCurrentIcon().then((nat) { if (nat != null && !_disposed && _iconSyncSeq == 0 && nat != mainAgentIcon) { mainAgentIcon = nat; channels.onMainAgentIcon(); _emit(); } }));
+    if (_showOnboarding) {
+      _pollingEnabled = enablePolling;
+      return;
+    }
     if (alertsEnabled && !demoMode) _alertChannel.requestPermission().ignore();
     if (!demoMode) unawaited(_transport.refreshMediaTicket(activeProfile));
     if (!demoMode) unawaited(checkAppUpdate());
     await refreshAll(); _pollingEnabled = enablePolling;
     if (enablePolling && _appActive) _startLoops();
     if (!demoMode) schedulePresenceReport();
+  }
+
+  Future<Map<String, dynamic>> testRelayHealth(String rawUrl) async {
+    final clean = rawUrl.trim().replaceAll(RegExp(r'/+$'), '');
+    if (clean.isEmpty) return {'ok': false, 'error': '서버 URL을 입력해 주세요.'};
+    try {
+      final res = await fetchHealthRpc(_liveTransport, GatewayProfile(name: 'HealthCheck', baseUrl: clean));
+      return res;
+    } catch (e) {
+      return {'ok': false, 'error': '$e'};
+    }
+  }
+
+  Future<void> completeOnboarding({required bool enterDemo}) async {
+    onboardingDone = true;
+    _showOnboarding = false;
+    if (enterDemo) {
+      await connectGateway(activeProfile, useDemo: true);
+    } else {
+      await _save(saveTokens: false);
+      if (alertsEnabled && !demoMode) _alertChannel.requestPermission().ignore();
+      if (!demoMode) unawaited(_transport.refreshMediaTicket(activeProfile));
+      if (!demoMode) unawaited(checkAppUpdate());
+      await refreshAll();
+      if (_pollingEnabled && _appActive) _startLoops();
+      if (!demoMode) schedulePresenceReport();
+      channels.bumpAll();
+      _emit();
+    }
   }
 
   void _startLoops() {
@@ -597,7 +645,10 @@ class HerdrAppController extends ChangeNotifier {
     connecting = true; connectionError = null; _emit();
     try {
       if (!useDemo) { final authErr = await verifyGatewayAccess(_liveTransport, profile); if (authErr != null) { connectionError = authErr; return false; } }
+      final wasOnboarding = _showOnboarding;
       demoMode = useDemo; activeProfile = profile; _localPrefsLoaded = true; sseRevoked = false;
+      onboardingDone = true;
+      if (useDemo || !wasOnboarding) _showOnboarding = false;
       hasCustomUserAvatar = false; userAvatarVersion = 0; _lastUserAvatarMetaSyncMs = 0;
       localDemoCustomUserAvatarBytes = null; userAvatarMessage = null;
       fleetSessionHistory = const []; fleetSessionMachines = const []; fleetSessionHistoryError = ''; _fleetHistoryFetchedAtMs = 0;
@@ -605,7 +656,11 @@ class HerdrAppController extends ChangeNotifier {
       _sseClient.stop(clearCursor: true);
       final idx = profiles.indexWhere((p) => p.cleanBaseUrl == profile.cleanBaseUrl);
       profiles = idx >= 0 ? ([...profiles]..[idx] = profile) : [profile, ...profiles];
-      await _save(saveTokens: true, explicitDemo: useDemo); if (!useDemo) unawaited(_transport.refreshMediaTicket(profile)); _restartSse(forceRestart: true); await refreshAll(); schedulePresenceReport(); return true;
+      await _save(saveTokens: true, explicitDemo: useDemo); if (!useDemo) unawaited(_transport.refreshMediaTicket(profile)); _restartSse(forceRestart: true); await refreshAll();
+      if (wasOnboarding && !useDemo && hostConnected && (machines.isNotEmpty || terminals.isNotEmpty)) {
+        _showOnboarding = false;
+      }
+      schedulePresenceReport(); return true;
     } catch (err) { connectionError = '$err'; return false; }
     finally { connecting = false; channels.bumpAll(); _emit(); }
   }

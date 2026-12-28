@@ -4,6 +4,7 @@ import '../models.dart';
 import '../theme.dart';
 import 'github_auth_sheet.dart';
 import 'main_agent_icon_picker.dart';
+import 'setup_onboarding_screen.dart';
 
 /// Agent-native Connection Hub sheet: prioritizes 1-tap GitHub Device Flow and
 /// connected mesh overview while tucking manual URL/token inputs under an
@@ -135,6 +136,14 @@ Future<void> showConnectionSheet(BuildContext context, HerdrAppController contro
                           label: Text(showManual ? '고급 설정 접기' : '다른 릴레이 주소 · 토큰'),
                         ),
                         const Spacer(),
+                        TextButton(
+                          key: const Key('connection-open-guide-btn'),
+                          onPressed: () {
+                            Navigator.of(ctx).pop();
+                            openSetupGuideScreen(context, controller);
+                          },
+                          child: const Text('설정 가이드'),
+                        ),
                         if (!controller.demoMode && controller.activeProfile.token.isNotEmpty)
                           TextButton(onPressed: () => showAuthDevicesSheet(ctx, controller), child: const Text('기기 관리')),
                         TextButton(

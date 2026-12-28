@@ -8,6 +8,7 @@ import 'dori_avatar_badge.dart';
 import 'keybar_settings_sheet.dart';
 import 'machines_status_page.dart';
 import 'main_agent_icon_picker.dart';
+import 'setup_onboarding_screen.dart';
 import 'user_profile_avatar.dart';
 
 /// Dedicated bottom-nav Settings view for app-wide theme, typography, connection,
@@ -295,17 +296,31 @@ class _MobileSettingsViewState extends State<MobileSettingsView> {
         ),
         section(
           '연결 · 계정 · 릴레이',
-          ListTile(
-            contentPadding: EdgeInsets.zero,
-            leading: Container(
-              width: 36,
-              height: 36,
-              decoration: BoxDecoration(color: (isLive ? p.green : p.yellow).withValues(alpha: 0.16), borderRadius: BorderRadius.circular(10)),
-              child: Icon(isLive ? Icons.cloud_done_rounded : Icons.cloud_outlined, color: isLive ? p.green : p.yellow, size: 20),
-            ),
-            title: Text(isLive ? '릴레이 연결됨 (${c.activeProfile.name})' : (c.demoMode ? '데모 모드' : '연결 설정 필요'), style: TextStyle(color: p.fg, fontSize: 13.5, fontWeight: FontWeight.w700)),
-            subtitle: Text(c.activeProfile.cleanBaseUrl.isNotEmpty ? c.activeProfile.cleanBaseUrl : 'GitHub 로그인으로 내 hc 네트워크 연결', maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(color: p.muted, fontSize: 11.5)),
-            trailing: FilledButton.tonal(onPressed: () => showConnectionSheet(context, c), child: const Text('관리', style: TextStyle(fontSize: 12))),
+          Column(
+            children: [
+              ListTile(
+                contentPadding: EdgeInsets.zero,
+                leading: Container(
+                  width: 36,
+                  height: 36,
+                  decoration: BoxDecoration(color: (isLive ? p.green : p.yellow).withValues(alpha: 0.16), borderRadius: BorderRadius.circular(10)),
+                  child: Icon(isLive ? Icons.cloud_done_rounded : Icons.cloud_outlined, color: isLive ? p.green : p.yellow, size: 20),
+                ),
+                title: Text(isLive ? '릴레이 연결됨 (${c.activeProfile.name})' : (c.demoMode ? '데모 모드' : '연결 설정 필요'), style: TextStyle(color: p.fg, fontSize: 13.5, fontWeight: FontWeight.w700)),
+                subtitle: Text(c.activeProfile.cleanBaseUrl.isNotEmpty ? c.activeProfile.cleanBaseUrl : 'GitHub 로그인으로 내 hc 네트워크 연결', maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(color: p.muted, fontSize: 11.5)),
+                trailing: FilledButton.tonal(onPressed: () => showConnectionSheet(context, c), child: const Text('관리', style: TextStyle(fontSize: 12))),
+              ),
+              Divider(height: 12, color: p.border),
+              ListTile(
+                key: const Key('settings-setup-guide-btn'),
+                contentPadding: EdgeInsets.zero,
+                leading: Icon(Icons.auto_stories_outlined, size: 20, color: p.accent),
+                title: Text('서버 · 메시 설정 가이드', style: TextStyle(color: p.fg, fontSize: 13, fontWeight: FontWeight.w600)),
+                subtitle: Text('직접 호스팅 · 내 머신 메시 구축용 에이전트 프롬프트 카드', style: TextStyle(color: p.muted, fontSize: 11.5)),
+                trailing: Icon(Icons.chevron_right_rounded, color: p.dim),
+                onTap: () => openSetupGuideScreen(context, c),
+              ),
+            ],
           ),
         ),
         section(
