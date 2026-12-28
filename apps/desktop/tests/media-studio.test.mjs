@@ -9,7 +9,9 @@ import {
   isAudioArt, isModel3DArt, isVideoArt, mediaBadgeLabel, mediaKindOf,
 } from '../mods/chat-layout/lib/media-kinds.js';
 import { filterArtifactItems } from '../mods/chat-layout/lib/artifact-state.js';
-import { previewLinks } from '../mods/chat-layout/lib/preview.js';
+import { handleSidebarArtifactKey, selectSidebarArtifactItem } from '../mods/chat-layout/lib/artifact-sidebar-nav.js';
+import { ARTIFACT_KEY, FEED_ARTIFACT_KEY } from '../mods/chat-layout/lib/channels.js';
+import { mediaPreviewLinks, previewLinks } from '../mods/chat-layout/lib/preview.js';
 import { parseStudioResult } from '../mods/chat-layout/lib/media-studio.js';
 
 const ROOT = path.resolve(import.meta.dirname, '..');
@@ -187,4 +189,54 @@ with wave.open(${JSON.stringify(wavPath)}, 'wb') as w:
     child.kill('SIGTERM');
     fs.rmSync(dir, { recursive: true, force: true });
   }
+});
+
+test('mediaPreviewLinks detects remote video/audio/3D links while sidebar single-click stays in sidebar and arrows navigate', () => {
+  const remoteLinks = mediaPreviewLinks('Check /tmp/demo.mp4 and /tmp/song.wav and F:/rig.glb', 'remote-box');
+  assert.deepEqual(remoteLinks.map((x) => [x.type, x.machine]), [
+    ['Video', 'remote-box'],
+    ['Audio', 'remote-box'],
+    ['3D', 'remote-box'],
+  ]);
+
+  const sharedStore = new Map();
+  const shared = (k) => sharedStore.get(k);
+  const setShared = (k, v) => sharedStore.set(k, v);
+  let focused = 0, openedMain = null;
+  const view = {
+    viewerZoom: 1,
+    selectedBySession: new Map(),
+    artifactSidebarFocus: { focus: () => { focused += 1; } },
+    openArtifactViewer: (a) => { openedMain = a; },
+    loadArtifact: () => {},
+  };
+  const items = [
+    { name: 'a.mp4', path: '/tmp/a.mp4', kind: 'video' },
+    { name: 'b.mp3', path: '/tmp/b.mp3', kind: 'audio' },
+    { name: 'c.md', path: '/tmp/c.md', kind: 'markdown' },
+  ];
+  const cx = { notify: () => {}, stop_propagation: () => {} };
+
+  selectSidebarArtifactItem({ view, item: items[0], listBundle: { address: 't1' }, listMachine: null, currentPath: '', nextCx: cx, openInMain: false, shared, setShared, run: () => {} });
+  assert.equal(shared(ARTIFACT_KEY).path, '/tmp/a.mp4');
+  assert.equal(shared(FEED_ARTIFACT_KEY), undefined);
+  assert.equal(focused, 1);
+
+  handleSidebarArtifactKey({
+    ev: { key: 'down' }, view, filteredItems: items, currentPath: '/tmp/a.mp4', currentArt: items[0],
+    rel: '', reviewSession: 't1', artMachine: null, listBundle: { address: 't1' }, listMachine: null,
+    nextCx: cx, shared, setShared, run: () => {},
+  });
+  assert.equal(shared(ARTIFACT_KEY).path, '/tmp/b.mp3');
+  assert.equal(shared(FEED_ARTIFACT_KEY), undefined);
+
+  handleSidebarArtifactKey({
+    ev: { key: 'enter' }, view, filteredItems: items, currentPath: '/tmp/b.mp3', currentArt: items[1],
+    rel: '', reviewSession: 't1', artMachine: null, listBundle: { address: 't1' }, listMachine: null,
+    nextCx: cx, shared, setShared, run: () => {},
+  });
+  assert.equal(openedMain.path, '/tmp/b.mp3');
+
+  selectSidebarArtifactItem({ view, item: items[2], listBundle: { address: 't1' }, listMachine: null, currentPath: '/tmp/b.mp3', nextCx: cx, openInMain: true, shared, setShared, run: () => {} });
+  assert.equal(shared(FEED_ARTIFACT_KEY).path, '/tmp/c.md');
 });

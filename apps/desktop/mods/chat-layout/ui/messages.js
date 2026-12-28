@@ -1,6 +1,6 @@
 import { addVideoRows } from './inline-video.js';
-import { previewLinks } from '../lib/preview.js';
-import { canPreview, openMediaStudio, openPreview } from './preview.js';
+import { mediaPreviewLinks } from '../lib/preview.js';
+import { canPreview, openPreview } from './preview.js';
 import { div } from 'gpui-kit';
 import { h_flex, v_flex } from 'gpui-base';
 import { openOverlay, setShared, shared } from 'herdr';
@@ -32,17 +32,19 @@ import { renderSubordinateReportCard } from './subagent-feed-cards.js';
 import { markRenderStage } from '../lib/error-logger.js';
 import { renderMarkdownBlocks, renderSelectableText } from './table-view.js';
 const STUDIO_CARD_TYPES = new Set(['Audio', 'Video', '3D']);
-const renderPreviewCards = (previews, msgKey, view, t) => previews
-  .filter((a) => (canPreview() ? a.type !== 'Video' : STUDIO_CARD_TYPES.has(a.type)))
-  .map(({ path, type }, i) =>
+const renderPreviewCards = (previews, msgKey, view, t, targetMachine = null) => previews
+  .filter((a) => (canPreview() && !targetMachine ? a.type !== 'Video' : STUDIO_CARD_TYPES.has(a.type)))
+  .map(({ path, type, machine }, i) =>
     h_flex().id(`${msgKey}-preview-${i}`).max_w_full().min_w(0).gap(8).px(11).py(7)
-      .bg(t.surface).rounded(7).border(1).border_color(alpha(t.border, 0.6)).cursor_pointer().hover((s) => s.border_color(alpha(t.foreground, 0.3)))
+      .bg(t.surface).rounded(7).border(1).border_color(alpha(t.border, 0.6)).cursor_pointer().hover((s) => s.border_color(t.accent))
       .on_mouse_down('left', (_ev, cx) => {
         cx.stop_propagation();
-        if (canPreview() && !STUDIO_CARD_TYPES.has(type)) openPreview(view, cx, path);
-        else openMediaStudio(view, cx, { path, kind: type === 'Audio' ? 'audio' : (type === '3D' ? 'model3d' : 'video') });
+        const mach = machine ?? targetMachine ?? null;
+        if (canPreview() && !mach && !STUDIO_CARD_TYPES.has(type)) { openPreview(view, cx, path); return; }
+        const kind = type === 'Audio' ? 'audio' : (type === '3D' ? 'model3d' : (type === 'Video' ? 'video' : ''));
+        view.openArtifactViewer({ path, name: path.split(/[\\/]/).pop() || path, kind, machine: mach });
       })
-      .child(div().text_size(11).font_medium().text_color(t.accent).child(`▣ ${type}`))
+      .child(div().text_size(11).font_semibold().text_color(t.accent).child(`▣ ${type}`))
       .child(div().min_w(0).truncate().text_size(11).text_color(t.muted).child(path)));
 export const buildFeedChildren = (ctx) => {
   if (ctx.target?.isRoom) return buildProjectRoomChildren(ctx);
@@ -124,10 +126,10 @@ export const buildFeedChildren = (ctx) => {
       return;
     }
     const expanded = isMsgExpanded(view, msgKey);
-    const model = prepareTurnRenderModel(turn, { isDori: Boolean(target?.isDori), expanded, targetMachine, previewCwd: target?.cwd || '', previewFn: previewLinks });
+    const model = prepareTurnRenderModel(turn, { isDori: Boolean(target?.isDori), expanded, targetMachine, previewCwd: target?.cwd || '', previewFn: mediaPreviewLinks });
     const { work, text, turnTime, rp, showText, disp, showFold, artLinks, previews } = model;
     const imgStrip = renderImageStrip(view, turn.images, msgKey, t);
-    const cards = renderPreviewCards(previews, msgKey, view, t);
+    const cards = renderPreviewCards(previews, msgKey, view, t, targetMachine);
     const extMeta = target?.isDori ? renderDoriTurnHeaderMeta(turn, idx, view, t) : null;
     if (turn.role === 'user') {
       const sysNotice = !target?.isDori ? classifySystemNoticeTurn(showText) : null;

@@ -3,6 +3,7 @@ import { Input, InputState, h_flex, v_flex } from 'gpui-base';
 import { appHome, checking, closeOverlay, exec, hc, home, layout, notify, openOverlay, props, readTextFile, run, setShared, shared } from 'herdr';
 import { submitArtifactReview } from '../lib/answer-dispatch.js';
 import { resolveReviewSessionAddr } from '../lib/artifact-review.js';
+import { handleSidebarArtifactKey, selectSidebarArtifactItem } from '../lib/artifact-sidebar-nav.js';
 import { filterArtifactItems, formatArtifactTimestamp, sortArtifactsNewestFirst } from '../lib/artifact-state.js';
 import { ARTIFACT_KEY, ARTIFACT_LIST_KEY, COMPOSER_INSERT_KEY, FEED_ARTIFACT_KEY, TARGET_KEY } from '../lib/channels.js';
 import { alpha, baseName, fnvHash, semanticTokens } from '../lib/format.js';
@@ -125,9 +126,7 @@ export const renderArtifactViewer = (ctx, isSidebar = false) => {
     showZoom ? toolBtn('av-zm', 'minus', '', false, t, (_e, nextCx) => { view.viewerZoom = Math.max(0.25, Math.round((zoom - 0.25) * 100) / 100); nextCx.notify(); }) : null,
     showZoom ? div().px(3).text_size(10).font_semibold().text_color(t.muted).child(`${Math.round(zoom * 100)}%`) : null,
     showZoom ? toolBtn('av-zp', 'plus', '', false, t, (_e, nextCx) => { view.viewerZoom = Math.min(4, Math.round((zoom + 0.25) * 100) / 100); nextCx.notify(); }) : null,
-    isSidebar && path ? toolBtn('av-popout', 'maximize', '', false, t, () => {
-      view.openArtifactViewer({ ...art, rel: rel || art.rel || '', session: reviewSession, machine: artMachine });
-    }) : null,
+    isSidebar && path ? toolBtn('av-popout', 'maximize', '', false, t, () => view.openArtifactViewer({ ...art, rel: rel || art.rel || '', session: reviewSession, machine: artMachine })) : null,
     !isSidebar && path ? toolBtn('av-dock', 'panel-right', '사이드바', false, t, () => {
       setShared(ARTIFACT_KEY, { path, name, kind: art.kind || '', session: reviewSession, machine: artMachine, rel: rel || '', pinned: true });
       if (overlayId) closeOverlay(overlayId);
@@ -171,49 +170,42 @@ export const renderArtifactViewer = (ctx, isSidebar = false) => {
   const drawH = Math.max(48, Math.round(nat.h * fitScale * zoom));
   const mdSelCtx = { view, msgKey: mdId, machine: artMachine, availW: boxW };
 
+  const filteredSidebar = isSidebar && listItems.length > 0
+    ? sortArtifactsNewestFirst(filterArtifactItems(listItems, view.artifactQuery, view.artifactKindFilter || 'all'))
+    : [];
+
   return v_flex().size_full().bg(t.popover).text_color(t.foreground).overflow_hidden()
+    .when(isSidebar && Boolean(view.artifactSidebarFocus), (e) => e.track_focus(view.artifactSidebarFocus)
+      .on_mouse_down('left', () => { if (!view.artReviewOpen) view.artifactSidebarFocus?.focus?.(); })
+      .on_key_down((ev, nextCx) => handleSidebarArtifactKey({
+        ev, view, filteredItems: filteredSidebar, currentPath: path, currentArt: art,
+        rel, reviewSession, artMachine, listBundle, listMachine, nextCx, shared, setShared, run,
+      })))
     .when(!isSidebar, (e) => e.border(1).border_color(t.border)
-      .on_key_down((ev, nextCx) => {
-        if (String(ev.key || '').toLowerCase() === 'escape') {
-          if (overlayId) closeOverlay(overlayId);
-          nextCx.stop_propagation();
-        }
-      }))
+      .on_key_down((ev, nextCx) => { if (String(ev.key || '').toLowerCase() === 'escape') { if (overlayId) closeOverlay(overlayId); nextCx.stop_propagation(); } }))
     .child(isSidebar
       ? sidebarHeader
       : modalHeader(t, { id: 'av-md-hdr', iconName: artIcon, title: name, subtitle: path, actions: actionEls, closeId: 'av-close', onClose: () => { if (overlayId) closeOverlay(overlayId); } }))
     .when(Boolean(reviewBar), (e) => e.child(reviewBar))
     .when(isSidebar && listItems.length > 0, (e) => {
-      const filtered = sortArtifactsNewestFirst(filterArtifactItems(listItems, view.artifactQuery, view.artifactKindFilter || 'all'));
-      const listH = filtered.length === 0 ? 44 : Math.min(188, filtered.length * 30 + 12);
+      const listH = filteredSidebar.length === 0 ? 44 : Math.min(188, filteredSidebar.length * 30 + 12);
       return e.child(v_flex().id('av-list-scroll')
         .when(Boolean(view.artifactListScroll), (x) => x.track_scroll(view.artifactListScroll))
         .h(listH).flex_shrink(0).overflow_y_scrollbar().px(10).py(6).gap(3)
         .border_b(1).border_color(alpha(t.border, 0.8)).bg(alpha(t.chrome, 0.7))
-        .when(filtered.length === 0, (x) => x.child(div().px(6).py(6).text_size(11).text_color(sem.subtleText).child('일치하는 아티팩트가 없습니다.')))
-        .children(filtered.map((item, idx) => {
-          const active = item.path === path, ik = mediaKindOf(item), img = ik === 'image', rich = ik === 'audio' || ik === 'video' || ik === 'model3d', itemCopied = view.copiedId === `av-li-cp-${idx}`;
+        .when(filteredSidebar.length === 0, (x) => x.child(div().px(6).py(6).text_size(11).text_color(sem.subtleText).child('일치하는 아티팩트가 없습니다.')))
+        .children(filteredSidebar.map((item, idx) => {
+          const active = item.path === path, ik = mediaKindOf(item), itemCopied = view.copiedId === `av-li-cp-${idx}`;
           const tsText = formatArtifactTimestamp(item);
           return h_flex().id(`av-li-${idx}`).h(27).flex_shrink(0).px(8).gap(6).items_center().rounded(6).cursor_pointer()
             .bg(active ? t.selected : '#00000000').border(1).border_color(active ? t.accent : '#00000000')
             .hover((st) => st.bg(active ? t.selected : t.hover))
-            .on_click((_ev, nextCx) => {
-              view.viewerZoom = 1;
-              const nextMachine = item.machine ?? listMachine ?? null;
-              const cachedImg = img ? view.imgCache?.get?.(`${nextMachine ? 'remote' : 'local'}|${nextMachine || ''}|${item.path}`) : null;
-              const nextRef = { path: item.path, name: item.name, kind: item.kind || (ik === 'doc' ? '' : ik), session: item.session || listBundle.address || '', machine: nextMachine, rel: cachedImg?.status === 'ready' ? cachedImg.rel : '', pinned: true };
-              if (listBundle.address) view.selectedBySession?.set(listBundle.address, item.path);
-              setShared(ARTIFACT_KEY, nextRef);
-              setShared(FEED_ARTIFACT_KEY, { ...nextRef, ownerAddr: listBundle.address || shared(TARGET_KEY) || '', seq: Date.now() });
-              run('layout.show', { id: 'feed' });
-              run('layout.hide', { id: 'thread' });
-              if (img) {
-                const k = nextMachine ? 'remote' : 'local';
-                view.imgCache?.ensure?.(nextCx, { key: `${k}|${k === 'remote' ? nextMachine : ''}|${item.path}`, src: item.path, label: item.name, kind: k, machine: nextMachine, explicit: true });
-              } else if (!rich) {
-                view.loadArtifact?.(nextCx, nextRef, true);
-              }
-              nextCx?.notify?.();
+            .on_mouse_down('left', (ev, nextCx) => {
+              nextCx.stop_propagation();
+              selectSidebarArtifactItem({
+                view, item, listBundle, listMachine, currentPath: path, nextCx,
+                openInMain: (ev?.click_count || 1) >= 2, shared, setShared, run,
+              });
             })
             .child(uiIcon(mediaIconName(item), 11.5, ik !== 'doc' ? t.accent : t.muted))
             .child(div().flex_1().min_w(0).truncate().text_size(11).font_medium().text_color(active ? t.foreground : t.muted).child(item.name))
@@ -228,7 +220,10 @@ export const renderArtifactViewer = (ctx, isSidebar = false) => {
     })
     .child(v_flex().id(scrollId).track_scroll(view.artifactScroll).flex_1().min_w(0).min_h(0).w_full().overflow_y_scrollbar().p(14).bg(t.background)
       .when(!path, (e) => e.child(div().text_size(12).text_color(sem.subtleText).child(emptyMsg)))
-      .when(richMedia, (e) => e.child(renderMediaArtifactCard({ idPrefix: isSidebar ? 'av-sb' : 'av-md', view, art, artMachine, t, cx, isSidebar })))
+      .when(richMedia, (e) => e.child(renderMediaArtifactCard({
+        idPrefix: isSidebar ? 'av-sb' : 'av-md', view, art, artMachine, t, cx, isSidebar, boxW,
+        onOpenFull: isSidebar ? () => view.openArtifactViewer({ ...art, rel: rel || art.rel || '', session: reviewSession, machine: artMachine }) : null,
+      })))
       .when(imgMode && Boolean(rel), (e) => e.child(
         v_flex().id('av-img-open').w_full().min_w(0).gap(6).p(8).rounded(8).cursor_pointer()
           .bg(t.surface).border(1).border_color(t.border).hover((st) => st.border_color(t.accent))

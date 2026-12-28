@@ -7,27 +7,32 @@ const isLocal = (p) => winLocal.test(p) || posixLocal.test(p);
 const page = /\.html?(?:#[^\s]*)?$/i;
 const loopback = /^https?:\/\/(?:localhost|127\.0\.0\.1|\[::1\])(?::\d{1,5})?(?:[/?#][^\s<>"']*)?$/i;
 
-export function previewLinks(text, machine, cwd = '') {
-  if (machine || !text) return [];
+export function mediaPreviewLinks(text, machine = null, cwd = '') {
+  if (!text) return [];
   const found = new Map();
   const add = (s, explicit) => {
     if (found.size >= 6 || s.length > 4096) return;
     let path = normalizeFilePath(s);
-    if (loopback.test(path)) {
+    if (!machine && loopback.test(path)) {
       found.set(path, { path, type: 'Web' });
       return;
     }
     if (explicit && cwd && !isLocal(path) && !/^[\\/]|:/.test(path)) path = cwd.replace(/[\\/]+$/, '') + '/' + path;
     if (!isLocal(path)) return;
-    if (VIDEO_EXT_RE.test(path)) found.set(path, { path, type: 'Video' });
-    if (AUDIO_EXT_RE.test(path)) found.set(path, { path, type: 'Audio' });
-    if (MODEL3D_EXT_RE.test(path)) found.set(path, { path, type: '3D' });
-    if (/\.(md|markdown)$/i.test(path)) found.set(path, { path, type: 'Document' });
-    if (page.test(path)) found.set(path, { path, type: 'HTML' });
+    if (VIDEO_EXT_RE.test(path)) found.set(path, { path, type: 'Video', machine: machine || null });
+    else if (AUDIO_EXT_RE.test(path)) found.set(path, { path, type: 'Audio', machine: machine || null });
+    else if (MODEL3D_EXT_RE.test(path)) found.set(path, { path, type: '3D', machine: machine || null });
+    else if (!machine && /\.(md|markdown)$/i.test(path)) found.set(path, { path, type: 'Document', machine: null });
+    else if (!machine && page.test(path)) found.set(path, { path, type: 'HTML', machine: null });
   };
   const tokens = /\]\(<?([^)\r\n]+?)>?\)|[\x60"]([^\x60"\r\n]+)[\x60"]|(?:^|[\s(])((?:https?:\/\/|file:\/\/\/|[a-z]:[\\/]|\/(?!\/))[^\s<>"'\x60)]+)/gim;
   for (const m of text.matchAll(tokens)) add(m[1] || m[2] || m[3].replace(/[.,;]+$/, ''), !!m[1]);
   return [...found.values()];
+}
+
+export function previewLinks(text, machine, cwd = '') {
+  if (machine || !text) return [];
+  return mediaPreviewLinks(text, null, cwd).map(({ path, type }) => ({ path, type }));
 }
 
 export function reviewDraft(draft, result) {

@@ -6,6 +6,7 @@ export const QUICKJS_SAFE_B64_MAX = 900000;
 export const REMOTE_TO_FILE_PY = [
   'import base64,os,re,shutil,subprocess,sys',
   'mach,src,dst=sys.argv[1],sys.argv[2],sys.argv[3]',
+  'max_b=int(sys.argv[4]) if len(sys.argv)>4 and sys.argv[4].isdigit() else 16777216',
   'hc=shutil.which("hc")',
   'if not hc: sys.exit(2)',
   'is_win=bool(re.search(r"(?:^|[-_.])win(?:dows|\\d*|$)",mach,re.I))',
@@ -18,7 +19,7 @@ export const REMOTE_TO_FILE_PY = [
   ' if pr.returncode==0:',
   '  out=(pr.stdout or "").strip()',
   '  if out.lstrip("-").isdigit(): py=c; sz=int(out); break',
-  'if not py or sz<=0 or sz>16777216: sys.exit(1)',
+  'if not py or sz<=0 or sz>max_b: sys.exit(1)',
   'os.makedirs(os.path.dirname(os.path.abspath(dst)),exist_ok=True)',
   'tmp=dst+".tmp."+str(os.getpid())',
   'try:',
@@ -38,12 +39,14 @@ export const REMOTE_TO_FILE_PY = [
   ' sys.exit(1)',
 ].join('\n');
 
-export const fetchRemoteImageToDisk = async ({ exec, machine, remotePath, absDst, appHomePath = '', timeout = 25000 }) => {
+export const fetchRemoteImageToDisk = async ({ exec, machine, remotePath, absDst, appHomePath = '', timeout = 25000, maxBytes = REMOTE_IMAGE_MAX_BYTES }) => {
   if (!exec || !machine || !remotePath || !absDst) return { ok: false, noHc: true };
+  const args = [machine, remotePath, absDst];
+  if (maxBytes && maxBytes !== REMOTE_IMAGE_MAX_BYTES) args.push(String(maxBytes));
   const res = await execPythonProbe({
     exec,
     source: REMOTE_TO_FILE_PY,
-    args: [machine, remotePath, absDst],
+    args,
     machine: null,
     timeout,
     appHomePath,

@@ -144,8 +144,8 @@ export const renderFeedArtifactDepth = (ctx) => {
         closeFeedArtifactDepth(view, nextCx); return;
       }
       if (view.artReviewOpen || m.platform || m.control || m.alt) return;
-      if (hasMultiArts && (k === 'left' || k === 'arrowleft' || ch === '[')) { nextCx.stop_propagation(); stepArtifact(-1, nextCx); return; }
-      if (hasMultiArts && (k === 'right' || k === 'arrowright' || ch === ']')) { nextCx.stop_propagation(); stepArtifact(1, nextCx); return; }
+      if (hasMultiArts && (k === 'left' || k === 'arrowleft' || k === 'up' || k === 'arrowup' || ch === '[')) { nextCx.stop_propagation(); stepArtifact(-1, nextCx); return; }
+      if (hasMultiArts && (k === 'right' || k === 'arrowright' || k === 'down' || k === 'arrowdown' || ch === ']')) { nextCx.stop_propagation(); stepArtifact(1, nextCx); return; }
       if (imgMode && zoomCtrl.handleKey(ev.key_char ?? ev.key)) { nextCx.stop_propagation(); nextCx.notify(); }
     })
     .on_mouse_move((ev, nextCx) => {
@@ -230,7 +230,7 @@ export const renderFeedArtifactDepth = (ctx) => {
           onOpenBrowser: (nextCx) => openHtmlInBrowser(path, nextCx, { appHome, machine: artMachine, htmlContent: view.artifactContent || '', homeDir }),
           renderSource: () => v_flex().w_full().min_w(0).overflow_hidden().child(renderMarkdownBlocks(mdId, bodyText, t, { view, msgKey: mdId, machine: artMachine, availW })),
         })))
-        .when(richMedia, (x) => x.child(renderMediaArtifactCard({ idPrefix: 'feed-art', view, art, artMachine, t, cx, isSidebar: false })))
+        .when(richMedia, (x) => x.child(renderMediaArtifactCard({ idPrefix: 'feed-art', view, art, artMachine, t, cx, isSidebar: false, boxW: availW })))
         .when(!imgMode && !richMedia && !showHtmlRender && view.artifactLoading, (x) => x.child(h_flex().gap(6).items_center()
           .child(uiSpinner(12, t.accent)).child(div().text_size(12).text_color(t.muted).child('아티팩트를 불러오는 중…'))))
         .when(!imgMode && !richMedia && !showHtmlRender && Boolean(view.artifactError), (x) => x.child(div().text_size(12).text_color(sem.blocked).child(view.artifactError)))

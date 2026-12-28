@@ -91,7 +91,7 @@ const mediaExtOf = (p) => {
 
 export const audioPidFile = (appHome) => `${resolveBase(appHome)}/data/chat-layout/audio-player.pid`;
 
-export const stageMediaFileLocally = async ({ path, machine = null, appHome, exec, fsMod = fs, timeout = 30000 }) => {
+export const stageMediaFileLocally = async ({ path, machine = null, appHome, exec, fsMod = fs, timeout = 45000, maxBytes = 134217728 }) => {
   const clean = normalizeFilePath(path);
   if (!clean) return { ok: false, error: '파일 경로가 비어 있습니다.' };
   if (!machine) return { ok: true, localPath: clean };
@@ -101,7 +101,7 @@ export const stageMediaFileLocally = async ({ path, machine = null, appHome, exe
   const cached = await fsMod?.stat?.(absDst).catch(() => null);
   if (cached?.isFile?.() && cached.size > 0) return { ok: true, localPath: absDst };
   await fsMod?.mkdir?.(cacheDir, { recursive: true }).catch(() => {});
-  const res = await fetchRemoteImageToDisk({ exec, machine, remotePath: clean, absDst, appHomePath: base, timeout });
+  const res = await fetchRemoteImageToDisk({ exec, machine, remotePath: clean, absDst, appHomePath: base, timeout, maxBytes });
   if (res?.ok) return { ok: true, localPath: absDst };
   return { ok: false, error: '원격 미디어 파일을 불러오지 못했습니다.' };
 };
