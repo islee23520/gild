@@ -6,6 +6,7 @@ import 'package:herdr_chat_mobile/src/models.dart';
 import 'package:herdr_chat_mobile/src/theme.dart';
 import 'package:herdr_chat_mobile/src/widgets/composer_banners.dart';
 import 'package:herdr_chat_mobile/src/widgets/dori_slack_hub.dart';
+import 'package:herdr_chat_mobile/src/widgets/dori_threads_inbox.dart';
 import 'package:herdr_chat_mobile/src/widgets/feed_chrome.dart';
 
 void main() {
@@ -13,7 +14,7 @@ void main() {
     SharedPreferences.setMockInitialValues(<String, Object>{});
   });
 
-  testWidgets('Dori multi-session thread bar, hub tab, and 3-way routing banner support discuss/external/fork', (tester) async {
+  testWidgets('Dori multi-session keeps top bar clean (3 tabs), renders ordered vertical Thread Inbox, and supports discuss/external/fork', (tester) async {
     final c = HerdrAppController(initialDemoMode: true);
     addTearDown(c.dispose);
     await c.init(enablePolling: false);
@@ -40,50 +41,51 @@ void main() {
 
     c.doriThreads = [th];
 
-    var closed = false;
     await tester.pumpWidget(MaterialApp(
       theme: buildHerdrTheme(Brightness.dark),
       home: Scaffold(
         body: Column(
           children: [
             DoriThreadFilterBar(controller: c),
-            Expanded(
-              child: DoriSlackHubView(
-                controller: c,
-                onCloseDrawer: () => closed = true,
-              ),
-            ),
+            Expanded(child: DoriThreadsInbox(controller: c)),
           ],
         ),
       ),
     ));
     await tester.pumpAndSettle();
 
-    // Filter bar renders external thread chip
-    expect(find.byKey(const Key('dori-filter-thread-0')), findsOneWidget);
+    // Top bar has strictly 3 clean tabs (no horizontal thread pills clutter)
+    expect(find.byKey(const Key('dori-filter-direct-tab')), findsOneWidget);
+    expect(find.byKey(const Key('dori-filter-threads-tab')), findsOneWidget);
+    expect(find.byKey(const Key('dori-filter-all-tab')), findsOneWidget);
+    expect(find.byKey(const Key('dori-filter-thread-0')), findsNothing);
 
-    // Hub shows 3 tabs: 허브, 스레드 (1), HC 세션
-    await tester.tap(find.byKey(const Key('dori-hub-tab-1')));
-    await tester.pumpAndSettle();
-    expect(find.byKey(const Key('dori-hub-thread-0')), findsOneWidget);
+    // Vertical ordered Thread Inbox renders recent & channel sort toggles and numbered cards
+    expect(find.byKey(const Key('dori-threads-inbox')), findsOneWidget);
+    expect(find.byKey(const Key('dori-inbox-sort-recent')), findsOneWidget);
+    expect(find.byKey(const Key('dori-inbox-sort-channel')), findsOneWidget);
+    expect(find.byKey(const Key('dori-inbox-card-0')), findsOneWidget);
     expect(find.text('HC · ops-lane'), findsOneWidget);
 
-    // Tapping HC 분기 isolates thread in fork mode
-    await tester.tap(find.byKey(const Key('dori-hub-th-fork-0')));
+    await tester.tap(find.byKey(const Key('dori-inbox-sort-channel')));
     await tester.pumpAndSettle();
-    expect(closed, isTrue);
+    expect(find.text('#ops · slack-team (1)'), findsOneWidget);
+
+    await tester.tap(find.byKey(const Key('dori-inbox-fork-0')));
+    await tester.pumpAndSettle();
     expect(c.doriThreadKey, 'slack-team|C01|1700.1');
     expect(c.doriReplyMode, 'fork');
     expect(c.doriReplyExternal, isFalse);
 
-    // ComposerRoutingBanner renders 3 modes + linked worker jump chip
+    // Hub drawer still exposes 3 tabs + ComposerRoutingBanner renders 3 modes + linked worker chip
     await tester.pumpWidget(MaterialApp(
       theme: buildHerdrTheme(Brightness.dark),
       home: Scaffold(
-        body: ComposerRoutingBanner(
-          controller: c,
-          session: c.doriInfo?.toSession(),
-          lockedThread: th,
+        body: Column(
+          children: [
+            ComposerRoutingBanner(controller: c, session: c.doriInfo?.toSession(), lockedThread: th),
+            Expanded(child: DoriSlackHubView(controller: c, onCloseDrawer: () {})),
+          ],
         ),
       ),
     ));

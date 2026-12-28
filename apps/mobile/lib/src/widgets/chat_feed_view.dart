@@ -8,6 +8,7 @@ import '../teammate_avatars.dart';
 import '../terminal_viewport.dart';
 import '../theme.dart';
 import 'dori_avatar_badge.dart';
+import 'dori_threads_inbox.dart';
 import 'feed_chrome.dart';
 import 'inline_github_card.dart';
 import 'markdown_view.dart';
@@ -135,9 +136,11 @@ class _ChatFeedViewState extends State<ChatFeedView> {
   List<ChatTurn> _visibleTurns() {
     final c = widget.controller, s = c.activeSession;
     final base = s?.isDori == true
-        ? (c.doriSourceFilter == 'direct'
-            ? c.turns.where((t) => !t.external && t.threadKey.isEmpty).toList()
-            : c.turns)
+        ? (c.doriThreadKey != null
+            ? c.turns.where((t) => t.threadKey == c.doriThreadKey).toList()
+            : (c.doriSourceFilter == 'direct'
+                ? c.turns.where((t) => !t.external && t.threadKey.isEmpty).toList()
+                : c.turns))
         : c.turns;
     final summoned = s?.isDori == true ? const <ChatTurn>[] : c.summonedTurnsFor(c.activeAddress);
     return summoned.isEmpty ? base : [...base, ...summoned];
@@ -234,7 +237,9 @@ class _ChatFeedViewState extends State<ChatFeedView> {
                     backgroundColor: p.border.withValues(alpha: 0.35),
                   ),
                 Expanded(
-                  child: list.isEmpty && c.chatLoading && session != null
+                  child: (session?.isDori == true && c.doriSourceFilter == 'threads' && c.doriThreadKey == null)
+                      ? DoriThreadsInbox(controller: c)
+                      : list.isEmpty && c.chatLoading && session != null
                       ? Center(
                           child: Column(
                             mainAxisSize: MainAxisSize.min,

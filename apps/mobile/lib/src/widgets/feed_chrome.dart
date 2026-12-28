@@ -14,8 +14,11 @@ class DoriThreadFilterBar extends StatelessWidget {
   Widget build(BuildContext context) {
     final p = HerdrPalette.of(context);
     final hcCount = controller.doriInfo?.hcCount ?? controller.doriHcSessions.length;
-    final threads = controller.doriThreads;
-    Widget tabPill(String label, bool active, VoidCallback onTap, {Key? key, Color? dotColor, String? badge}) => InkWell(
+    final threadCount = controller.doriThreads.length;
+    final activeThread = controller.doriThreadKey != null
+        ? controller.doriThreads.where((t) => t.key == controller.doriThreadKey).firstOrNull
+        : null;
+    Widget tabPill(String label, bool active, VoidCallback onTap, {Key? key}) => InkWell(
           key: key,
           onTap: onTap,
           borderRadius: BorderRadius.circular(7),
@@ -26,31 +29,15 @@ class DoriThreadFilterBar extends StatelessWidget {
               borderRadius: BorderRadius.circular(7),
               border: active ? Border.all(color: p.accent.withValues(alpha: 0.4)) : null,
             ),
-            child: Row(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                if (dotColor != null) ...[
-                  Container(width: 6, height: 6, decoration: BoxDecoration(color: dotColor, shape: BoxShape.circle)),
-                  const SizedBox(width: 5),
-                ],
-                ConstrainedBox(
-                  constraints: const BoxConstraints(maxWidth: 160),
-                  child: Text(
-                    label,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: TextStyle(
-                      color: active ? p.fg : p.dim,
-                      fontSize: 11.5,
-                      fontWeight: active ? FontWeight.w600 : FontWeight.w500,
-                    ),
-                  ),
-                ),
-                if (badge != null && badge.isNotEmpty) ...[
-                  const SizedBox(width: 4),
-                  Text(badge, style: TextStyle(color: active ? p.accent : p.dim, fontSize: 10, fontWeight: FontWeight.w700)),
-                ],
-              ],
+            child: Text(
+              label,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: TextStyle(
+                color: active ? p.fg : p.dim,
+                fontSize: 11.5,
+                fontWeight: active ? FontWeight.w600 : FontWeight.w500,
+              ),
             ),
           ),
         );
@@ -60,39 +47,49 @@ class DoriThreadFilterBar extends StatelessWidget {
       width: double.infinity,
       padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
       decoration: BoxDecoration(color: p.bg, border: Border(bottom: BorderSide(color: p.hairline))),
-      child: SingleChildScrollView(
-        scrollDirection: Axis.horizontal,
-        child: Row(
-          children: [
-            tabPill('다이렉트', controller.doriSourceFilter == 'direct' && controller.doriThreadKey == null, () => controller.setDoriThreadIsolation(null)),
-            for (var i = 0; i < threads.length && i < 8; i++) ...[
-              const SizedBox(width: 4),
-              tabPill(
-                '${threads[i].channelName}${threads[i].topic.isNotEmpty && threads[i].topic != threads[i].channelName ? ' · ${threads[i].topic}' : ''}',
-                controller.doriThreadKey == threads[i].key,
-                () => controller.setDoriThreadIsolation(threads[i].key, replyMode: controller.doriReplyMode),
-                key: Key('dori-filter-thread-$i'),
-                dotColor: threads[i].hasLinkedLane ? p.green : p.accent,
-                badge: threads[i].hasLinkedLane
-                    ? 'HC'
-                    : ((threads[i].externalCount + threads[i].followupCount) > 0 ? '${threads[i].externalCount + threads[i].followupCount}' : null),
-              ),
-            ],
-            const SizedBox(width: 4),
-            tabPill('전체 (${controller.turns.length})', controller.doriSourceFilter == 'all' && controller.doriThreadKey == null, () {
-              controller.doriThreadKey = null;
-              controller.doriSourceFilter = 'all';
-              controller.refreshActiveChat();
-            }),
-            if (hcCount > 0) ...[
-              const SizedBox(width: 10),
-              Container(width: 6, height: 6, decoration: BoxDecoration(color: p.green, shape: BoxShape.circle)),
-              const SizedBox(width: 5),
-              Text('HC $hcCount', style: TextStyle(color: p.dim, fontSize: 11, fontWeight: FontWeight.w600)),
-            ],
-          ],
-        ),
-      ),
+      child: activeThread != null
+          ? Row(
+              children: [
+                tabPill('← 스레드 목록', true, () {
+                  controller.doriThreadKey = null;
+                  controller.doriSourceFilter = 'threads';
+                  controller.channels.onDoriThread();
+                }, key: const Key('dori-filter-back-threads')),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: Text(
+                    '${activeThread.channelName}${activeThread.topic.isNotEmpty ? ' · ${activeThread.topic}' : ''}',
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(color: p.fg, fontSize: 11.5, fontWeight: FontWeight.w600),
+                  ),
+                ),
+                tabPill('다이렉트', false, () => controller.setDoriThreadIsolation(null)),
+              ],
+            )
+          : Row(
+              children: [
+                tabPill('다이렉트', controller.doriSourceFilter == 'direct', () => controller.setDoriThreadIsolation(null), key: const Key('dori-filter-direct-tab')),
+                const SizedBox(width: 4),
+                tabPill('스레드 ($threadCount)', controller.doriSourceFilter == 'threads', () {
+                  controller.doriThreadKey = null;
+                  controller.doriSourceFilter = 'threads';
+                  controller.channels.onDoriThread();
+                }, key: const Key('dori-filter-threads-tab')),
+                const SizedBox(width: 4),
+                tabPill('전체 (${controller.turns.length})', controller.doriSourceFilter == 'all', () {
+                  controller.doriThreadKey = null;
+                  controller.doriSourceFilter = 'all';
+                  controller.channels.onDoriThread();
+                }, key: const Key('dori-filter-all-tab')),
+                const Spacer(),
+                if (hcCount > 0) ...[
+                  Container(width: 6, height: 6, decoration: BoxDecoration(color: p.green, shape: BoxShape.circle)),
+                  const SizedBox(width: 5),
+                  Text('HC $hcCount', style: TextStyle(color: p.dim, fontSize: 11, fontWeight: FontWeight.w600)),
+                ],
+              ],
+            ),
     );
   }
 }

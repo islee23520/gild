@@ -65,11 +65,18 @@ export const renderDoriSlackPanel = (view, insp, t, query = '', cx = null) => {
       .children(state.messages.slice(-20).map((tn, idx) => renderSlackMsgCard(view, tn, idx, t, true)));
   }
 
+  const sortMode = view.doriSbSort === 'channel' ? 'channel' : 'recent';
+  const sortedThreads = sortMode === 'channel'
+    ? [...linkedThreads].sort((a, b) => String(a.channelDisplay || a.channel || '').localeCompare(String(b.channelDisplay || b.channel || '')))
+    : linkedThreads;
+
   return v_flex().w_full().min_w(0).p(10).gap(8)
     .child(h_flex().w_full().min_w(0).gap(5).items_center()
       .child(uiIcon('message', 12, t.accent))
-      .child(div().text_size(11).font_semibold().text_color(t.foreground).child(`외부 스레드 세션 (${linkedThreads.length})`))
+      .child(div().text_size(11).font_semibold().text_color(t.foreground).child(`외부 스레드 (${linkedThreads.length})`))
       .child(div().flex_1())
+      .child(miniAct('dori-sl-sort-recent', '최신순', sortMode === 'recent', t, (_ev, nextCx) => { view.doriSbSort = 'recent'; nextCx.notify(); }))
+      .child(miniAct('dori-sl-sort-ch', '채널별', sortMode === 'channel', t, (_ev, nextCx) => { view.doriSbSort = 'channel'; nextCx.notify(); }))
       .child(reloadBtn('dori-sl-reload', Boolean(view.doriSbLoading), t, (_ev, nextCx) => ensureDoriSidebarFeed(view, insp, nextCx, true))))
     .when(state.sources.length > 1, (e) => e.child(
       h_flex().gap(4).flex_wrap().items_center()
@@ -81,10 +88,10 @@ export const renderDoriSlackPanel = (view, insp, t, query = '', cx = null) => {
           (_ev, nextCx) => { view.doriSbSourceFilter = src.id; nextCx.notify(); },
         )))
     ))
-    .when(linkedThreads.length === 0, (e) => e.child(
+    .when(sortedThreads.length === 0, (e) => e.child(
       v_flex().p(12).gap(5).rounded(8).bg(t.surface).border(1).border_color(alpha(t.border, 0.7))
         .child(div().text_size(11).font_semibold().text_color(t.foreground).child('수집된 외부 메신저 스레드가 아직 없습니다'))
         .child(div().text_size(10.5).text_color(t.muted).child('Slack 등 외부 채널에서 메시지가 들어오면 채널·스레드별 세션으로 자동 표시됩니다.'))
     ))
-    .children(linkedThreads.slice(0, 24).map((th, idx) => renderThreadRow(view, th, idx, t)));
+    .children(sortedThreads.slice(0, 24).map((th, idx) => renderThreadRow(view, th, idx, t)));
 };

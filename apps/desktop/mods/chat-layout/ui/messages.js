@@ -20,6 +20,7 @@ import { prepareTurnRenderModel } from '../lib/turn-render-cache.js';
 import { renderDoriTurnHeaderMeta } from './dori-bar.js';
 import { renderDoriRoomAgentTurn } from './dori-mention-menu.js';
 import { renderDoriSummonTurn } from './dori-summon-card.js';
+import { buildDoriThreadsInboxChildren } from './dori-threads-inbox.js';
 import { classifySystemNoticeTurn, compactModelFooterLabel } from '../lib/system-notice.js';
 import { copyBtn, onRightCopy, renderArtStrip, renderFoldToggle, renderImageStrip, renderLiveStatusCard, renderSystemNoticeCard, renderWorkBlock } from './message-parts.js';
 import { personaAccentColor, personaAvatar } from './persona-avatar.js';
@@ -48,9 +49,8 @@ const renderPreviewCards = (previews, msgKey, view, t, targetMachine = null) => 
       .child(div().min_w(0).truncate().text_size(11).text_color(t.muted).child(path)));
 export const buildFeedChildren = (ctx) => {
   if (ctx.target?.isRoom) return buildProjectRoomChildren(ctx);
-  const { view, t, target, transcript, turns, targetMachine } = ctx;
-  const sem = semanticTokens(t);
-  const addr = target?.address || 'x';
+  if (ctx.target?.isDori && ctx.view?.doriSourceFilter === 'threads' && !ctx.view?.doriThreadKey) return buildDoriThreadsInboxChildren(ctx);
+  const { view, t, target, transcript, turns, targetMachine } = ctx, sem = semanticTokens(t), addr = target?.address || 'x';
   const persona = (!target?.isDori && !target?.isRoom)
     ? (ctx.activePersona || (target?.address ? resolveSessionPersona(target, ctx.personaStore || shared(PERSONAS_KEY), null, null, ctx.dutyMap || shared(SESSION_DUTIES_KEY)) : null))
     : null;
