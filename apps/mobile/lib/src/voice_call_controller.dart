@@ -421,6 +421,11 @@ class MobileVoiceCallController extends ChangeNotifier {
           unawaited(switchMode(VoiceCallMode.hostAgyLive, notice: 'Gemini 키 미설정 — AGY Live로 자동 전환했습니다'));
           return;
         }
+        if ((code == 'host_audio_unavailable' || code == 'host_audio_exited' || code == 'host_audio_spawn_failed') &&
+            mode == VoiceCallMode.hostAgyLive) {
+          unawaited(switchMode(VoiceCallMode.phoneLoop, notice: '호스트 오디오 미지원 — 기기 음성 통화(폴백)로 자동 전환했습니다'));
+          return;
+        }
         errorText = msg.isNotEmpty ? msg : '실시간 음성 오류가 발생했습니다';
         _emit();
     }

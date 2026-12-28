@@ -110,6 +110,18 @@ class TerminalGraphicsParser {
     if (rawChunk.isEmpty && _carry.isEmpty) {
       return const TerminalGraphicsFeedResult(cleanText: '');
     }
+    // Zero-allocation fast path: 99.9% of PTY chunks contain no inline image protocol sequences.
+    if (_carry.isEmpty &&
+        !rawChunk.endsWith('\x1b') &&
+        !rawChunk.contains('\x1b_') &&
+        !rawChunk.contains('\x1b]1337;') &&
+        !rawChunk.contains('\x1bP')) {
+      final cleared = rawChunk.contains('\x1b[2J') ||
+          rawChunk.contains('\x1b[3J') ||
+          rawChunk.contains('\x1b[?1049h') ||
+          rawChunk.contains('\x1b[?1049l');
+      return TerminalGraphicsFeedResult(cleanText: rawChunk, clearedScreen: cleared);
+    }
     final data = _carry.isEmpty ? rawChunk : '$_carry$rawChunk';
     _carry = '';
 

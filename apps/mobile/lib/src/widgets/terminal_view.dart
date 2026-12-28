@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'package:flutter/material.dart';
+import 'package:flutter/scheduler.dart';
 import 'package:flutter/services.dart';
 import 'package:xterm/xterm.dart';
 import '../api_client.dart';
@@ -56,6 +57,9 @@ class _NativeTerminalViewState extends State<NativeTerminalView> {
   double _lastViewportW = 390.0, _lastViewportH = 560.0;
   double _cachedCellFont = -1;
   ({double w, double h}) _cachedCell = (w: 7.5, h: 16.0);
+  final StringBuffer _pendingPtyBuf = StringBuffer();
+  bool _ptyFlushScheduled = false;
+  int _lastInputMs = 0;
   Timer? _badgeTimer;
   Timer? _resizeDebounce;
 
@@ -88,9 +92,10 @@ class _NativeTerminalViewState extends State<NativeTerminalView> {
           _receivedPty = true;
           _gfxParser.reset();
           _inlineImages.clear();
+          _pendingPtyBuf.clear();
           _terminal.write('\x1b[2J\x1b[H');
         }
-        _writeParsedChunk(chunk);
+        _enqueuePtyChunk(chunk);
       },
       onMeta: (cols, rows, dCols, dRows) {
         if (!mounted) return;
@@ -201,6 +206,31 @@ class _NativeTerminalViewState extends State<NativeTerminalView> {
     if (mounted) setState(() {});
   }
 
+  void _enqueuePtyChunk(String chunk) {
+    if (chunk.isEmpty) return;
+    _pendingPtyBuf.write(chunk);
+    // Flush immediately for interactive typing echo (<120ms since keystroke) or large bursts,
+    // otherwise coalesce bursty TUI ANSI redraw chunks into a single VSync frame write.
+    final nowMs = DateTime.now().millisecondsSinceEpoch;
+    if (_pendingPtyBuf.length >= 32768 || (nowMs - _lastInputMs) < 120) {
+      _flushPendingPty();
+      return;
+    }
+    if (_ptyFlushScheduled) return;
+    _ptyFlushScheduled = true;
+    SchedulerBinding.instance.scheduleFrameCallback((_) {
+      _ptyFlushScheduled = false;
+      if (mounted) _flushPendingPty();
+    });
+  }
+
+  void _flushPendingPty() {
+    if (_pendingPtyBuf.isEmpty) return;
+    final merged = _pendingPtyBuf.toString();
+    _pendingPtyBuf.clear();
+    _writeParsedChunk(merged);
+  }
+
   void _writeParsedChunk(String rawChunk, {bool notifyUi = true}) {
     final res = _gfxParser.feed(rawChunk);
     for (final reply in res.queryReplies) {
@@ -302,6 +332,7 @@ class _NativeTerminalViewState extends State<NativeTerminalView> {
       _gfxParser.reset();
       _inlineImages.clear();
       _attachedAddr = addr; _lastFallback = ''; _receivedPty = false;
+      _pendingPtyBuf.clear(); _ptyFlushScheduled = false;
       _lastSentCols = 0; _lastSentRows = 0;
       _fitZoomScale = widget.controller.terminalFitZoom;
       _zoomCtrl.value = (_fitWidth && _fitZoomScale > 1.01) ? Matrix4.diagonal3Values(_fitZoomScale, _fitZoomScale, 1.0) : Matrix4.identity();
@@ -345,6 +376,7 @@ class _NativeTerminalViewState extends State<NativeTerminalView> {
 
   void _onTerminalOutput(String data) {
     if (data.isEmpty) return;
+    _lastInputMs = DateTime.now().millisecondsSinceEpoch;
     final out = applyStickyModifiers(data, ctrl: _ctrlArmed || _ctrlLocked, alt: _altArmed);
     if ((_ctrlArmed && !_ctrlLocked) || _altArmed) setState(() { _ctrlArmed = false; _altArmed = false; });
     if (!widget.controller.demoMode && _linkState == PtyLinkState.live) { _pty.sendInput(out); return; }
@@ -494,30 +526,32 @@ class _NativeTerminalViewState extends State<NativeTerminalView> {
                 height: canvasH,
                 child: Stack(clipBehavior: Clip.none, children: [
                   Positioned.fill(
-                    child: TerminalView(
-                      _terminal,
-                      key: _termViewKey,
-                      controller: _termCtrl,
-                      focusNode: _focusNode,
-                      scrollController: _vScroll,
-                      theme: buildOvisTerminalTheme(p),
-                      textStyle: TerminalStyle(fontSize: activeFont, height: 1.25, fontFamily: 'monospace'),
-                      padding: const EdgeInsets.fromLTRB(8, 6, 8, 6),
-                      keyboardType: TextInputType.text,
-                      autofocus: false,
-                      autoResize: false,
-                      hardwareKeyboardOnly: !_directInput,
-                      deleteDetection: true,
-                      onTapUp: (_, _) {
-                        if (_termCtrl.selection != null) {
-                          _termCtrl.clearSelection();
-                          return;
-                        }
-                        if (_directInput) {
-                          _focusNode.requestFocus();
-                          _termViewKey.currentState?.requestKeyboard();
-                        }
-                      },
+                    child: RepaintBoundary(
+                      child: TerminalView(
+                        _terminal,
+                        key: _termViewKey,
+                        controller: _termCtrl,
+                        focusNode: _focusNode,
+                        scrollController: _vScroll,
+                        theme: buildOvisTerminalTheme(p),
+                        textStyle: TerminalStyle(fontSize: activeFont, height: 1.25, fontFamily: 'monospace'),
+                        padding: const EdgeInsets.fromLTRB(8, 6, 8, 6),
+                        keyboardType: TextInputType.text,
+                        autofocus: false,
+                        autoResize: false,
+                        hardwareKeyboardOnly: !_directInput,
+                        deleteDetection: true,
+                        onTapUp: (_, _) {
+                          if (_termCtrl.selection != null) {
+                            _termCtrl.clearSelection();
+                            return;
+                          }
+                          if (_directInput) {
+                            _focusNode.requestFocus();
+                            _termViewKey.currentState?.requestKeyboard();
+                          }
+                        },
+                      ),
                     ),
                   ),
                   if (_inlineImages.isNotEmpty)

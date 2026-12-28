@@ -22,7 +22,7 @@ import 'theme.dart';
 import 'ui_channels.dart';
 import 'viewport_layout.dart';
 
-const String kAppVersion = '0.2.44';
+const String kAppVersion = '0.2.45';
 const String _kGildRelayEnv = String.fromEnvironment('GILD_DEFAULT_RELAY_URL', defaultValue: '');
 const String _kLegacyRelayEnv = String.fromEnvironment('GONOW_DEFAULT_RELAY_URL', defaultValue: 'http://127.0.0.1:4178');
 const String kDefaultRelayUrl = _kGildRelayEnv != '' ? _kGildRelayEnv : _kLegacyRelayEnv;
@@ -454,7 +454,12 @@ class HerdrAppController extends ChangeNotifier {
 
   void _startLoops() {
     _pollTimer?.cancel();
-    _pollTimer = Timer.periodic(const Duration(milliseconds: 1500), (_) => refreshActiveChat());
+    _pollTimer = Timer.periodic(const Duration(milliseconds: 1500), (_) {
+      // Skip 1.5s HTTP chat polling while viewing a live PTY terminal so terminal
+      // rendering & keystrokes suffer zero background JSON/UI-thread jitter.
+      if (!demoMode && activeViewMode == ChatViewMode.terminal) return;
+      refreshActiveChat();
+    });
     _presenceHeartbeat?.cancel();
     _presenceHeartbeat = Timer.periodic(const Duration(seconds: 12), (_) {
       if (!demoMode && _appActive) {
@@ -932,6 +937,9 @@ class HerdrAppController extends ChangeNotifier {
     _save(saveTokens: false).ignore();
     channels.onViewMode();
     schedulePresenceReport();
+    if (!demoMode && _pollingEnabled && mode == ChatViewMode.chat) {
+      unawaited(refreshActiveChat(force: true));
+    }
   }
   void setInspectorTab(InspectorTab tab) { if (inspectorTab != tab) { inspectorTab = tab; channels.bump(channels.inspector); } }
   Future<void> stepRootAgent(int delta) async { final list = navigableRootAgents; if (list.isEmpty) return; final curIdx = list.indexWhere((t) => t.address == activeAddress); await selectSession(list[curIdx < 0 ? 0 : (curIdx + delta + list.length) % list.length].address); }

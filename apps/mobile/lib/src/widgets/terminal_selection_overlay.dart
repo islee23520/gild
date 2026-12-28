@@ -210,15 +210,10 @@ class _TerminalSelectionHandlesLayerState extends State<TerminalSelectionHandles
   Widget build(BuildContext context) {
     final p = HerdrPalette.of(context);
     return AnimatedBuilder(
-      animation: Listenable.merge([widget.termCtrl, widget.scrollController]),
+      animation: widget.termCtrl,
       builder: (context, _) {
         final sel = widget.termCtrl.selection?.normalized;
-        final rt = _rt();
-        final double ch = (rt != null && (rt.cellSize.height as num) > 1) ? (rt.cellSize.height as num).toDouble() : widget.cellHeight;
-        final children = <Widget>[];
-
-        // Full-canvas long-press (always) or pan-drag (when selectionMode is ON).
-        children.add(Positioned.fill(
+        final gestureLayer = Positioned.fill(
           child: GestureDetector(
             behavior: HitTestBehavior.translucent,
             onLongPressStart: (d) {
@@ -232,50 +227,64 @@ class _TerminalSelectionHandlesLayerState extends State<TerminalSelectionHandles
             onPanEnd: widget.selectionMode ? (_) => _endHandleDrag() : null,
             onPanCancel: widget.selectionMode ? _endHandleDrag : null,
           ),
-        ));
+        );
 
-        if (sel != null) {
-          final startOff = _cellToOffset(sel.begin);
-          final endOff = _cellToOffset(sel.end);
-          const hitSize = 44.0;
-
-          Widget buildHandle({required Key key, required Offset anchor, required bool isStart}) {
-            final top = anchor.dy + ch - 4;
-            final left = isStart ? anchor.dx - hitSize + 10 : anchor.dx - 10;
-            if (top < -hitSize || top > widget.canvasHeight + hitSize) {
-              return const SizedBox.shrink();
-            }
-            return Positioned(
-              left: left.clamp(-12.0, widget.canvasWidth - hitSize + 12),
-              top: top.clamp(0.0, widget.canvasHeight - 16),
-              width: hitSize,
-              height: hitSize,
-              child: GestureDetector(
-                key: key,
-                behavior: HitTestBehavior.opaque,
-                onPanStart: (_) => _startHandleDrag(isStart: isStart, localPos: Offset(anchor.dx, anchor.dy + ch * 0.5)),
-                onPanUpdate: (d) {
-                  final base = _lastDragLocal ?? Offset(anchor.dx, anchor.dy + ch * 0.5);
-                  _updateHandleDrag(base + d.delta);
-                },
-                onPanEnd: (_) => _endHandleDrag(),
-                onPanCancel: _endHandleDrag,
-                child: Align(
-                  alignment: isStart ? Alignment.topRight : Alignment.topLeft,
-                  child: Padding(
-                    padding: EdgeInsets.only(top: 2, right: isStart ? 6 : 0, left: isStart ? 0 : 6),
-                    child: _SelectionTeardrop(color: p.accent, isStart: isStart),
-                  ),
-                ),
-              ),
-            );
-          }
-
-          children.add(buildHandle(key: const Key('terminal-sel-handle-start'), anchor: startOff, isStart: true));
-          children.add(buildHandle(key: const Key('terminal-sel-handle-end'), anchor: endOff, isStart: false));
+        // Fast path: when nothing is selected, do NOT listen to scrollController
+        // so live PTY output / scrolling triggers zero selection overlay rebuilds.
+        if (sel == null) {
+          return Stack(clipBehavior: Clip.none, children: [gestureLayer]);
         }
 
-        return Stack(clipBehavior: Clip.none, children: children);
+        return AnimatedBuilder(
+          animation: widget.scrollController,
+          builder: (context, _) {
+            final rt = _rt();
+            final double ch = (rt != null && (rt.cellSize.height as num) > 1)
+                ? (rt.cellSize.height as num).toDouble()
+                : widget.cellHeight;
+            final startOff = _cellToOffset(sel.begin);
+            final endOff = _cellToOffset(sel.end);
+            const hitSize = 44.0;
+
+            Widget buildHandle({required Key key, required Offset anchor, required bool isStart}) {
+              final top = anchor.dy + ch - 4;
+              final left = isStart ? anchor.dx - hitSize + 10 : anchor.dx - 10;
+              if (top < -hitSize || top > widget.canvasHeight + hitSize) {
+                return const SizedBox.shrink();
+              }
+              return Positioned(
+                left: left.clamp(-12.0, widget.canvasWidth - hitSize + 12),
+                top: top.clamp(0.0, widget.canvasHeight - 16),
+                width: hitSize,
+                height: hitSize,
+                child: GestureDetector(
+                  key: key,
+                  behavior: HitTestBehavior.opaque,
+                  onPanStart: (_) => _startHandleDrag(isStart: isStart, localPos: Offset(anchor.dx, anchor.dy + ch * 0.5)),
+                  onPanUpdate: (d) {
+                    final base = _lastDragLocal ?? Offset(anchor.dx, anchor.dy + ch * 0.5);
+                    _updateHandleDrag(base + d.delta);
+                  },
+                  onPanEnd: (_) => _endHandleDrag(),
+                  onPanCancel: _endHandleDrag,
+                  child: Align(
+                    alignment: isStart ? Alignment.topRight : Alignment.topLeft,
+                    child: Padding(
+                      padding: EdgeInsets.only(top: 2, right: isStart ? 6 : 0, left: isStart ? 0 : 6),
+                      child: _SelectionTeardrop(color: p.accent, isStart: isStart),
+                    ),
+                  ),
+                ),
+              );
+            }
+
+            return Stack(clipBehavior: Clip.none, children: [
+              gestureLayer,
+              buildHandle(key: const Key('terminal-sel-handle-start'), anchor: startOff, isStart: true),
+              buildHandle(key: const Key('terminal-sel-handle-end'), anchor: endOff, isStart: false),
+            ]);
+          },
+        );
       },
     );
   }

@@ -230,11 +230,36 @@ export const attachPtyUpgrade = (server, {
     const child = spawnPty({ address, cols, rows, observe });
     const pingTimer = setInterval(() => sendFrame(Buffer.alloc(0), 0x9), 20000);
     pingTimer.unref?.();
+    let outChunks = [];
+    let outBytes = 0;
+    let outTimer = null;
+    const flushOut = () => {
+      if (outTimer) { clearTimeout(outTimer); outTimer = null; }
+      if (!outChunks.length) return;
+      const merged = outChunks.length === 1 ? outChunks[0] : Buffer.concat(outChunks, outBytes);
+      outChunks = [];
+      outBytes = 0;
+      sendFrame(merged, 0x2);
+    };
+    const queueOut = (chunk) => {
+      if (closed || !chunk?.length) return;
+      outChunks.push(chunk);
+      outBytes += chunk.length;
+      if (outBytes >= 16384) { flushOut(); return; }
+      if (!outTimer) {
+        outTimer = setTimeout(flushOut, 4);
+        outTimer.unref?.();
+      }
+    };
+
     let closed = false;
     let unregisterClient = () => {};
     const teardown = () => {
       if (closed) return;
       closed = true;
+      if (outTimer) { clearTimeout(outTimer); outTimer = null; }
+      outChunks = [];
+      outBytes = 0;
       clearInterval(pingTimer);
       unregisterClient();
       const nextCount = Math.max(0, (localActivePtys.get(loginKey) || 1) - 1);
@@ -257,9 +282,10 @@ export const attachPtyUpgrade = (server, {
       });
     }
 
-    child.stdout?.on('data', (chunk) => sendFrame(chunk, 0x2));
-    child.stderr?.on('data', (chunk) => sendFrame(chunk, 0x2));
+    child.stdout?.on('data', queueOut);
+    child.stderr?.on('data', queueOut);
     child.on('exit', (code) => {
+      flushOut();
       sendFrame(JSON.stringify({ type: 'exit', code: code ?? 0 }), 0x1);
       sendFrame(Buffer.alloc(0), 0x8);
       socket.end();

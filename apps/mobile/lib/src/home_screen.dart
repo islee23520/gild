@@ -347,7 +347,16 @@ class _HerdrHomeScreenState extends State<HerdrHomeScreen> with WidgetsBindingOb
     final ch = c.channels;
     return Column(children: [
       VoiceCallBanner(call: _voiceCall),
-      Expanded(child: RepaintBoundary(child: ValueListenableBuilder<int>(valueListenable: ch.feed, builder: (_, _, _) => c.activeViewMode == ChatViewMode.terminal ? NativeTerminalView(controller: c) : ChatFeedView(controller: c)))),
+      Expanded(
+        child: RepaintBoundary(
+          child: ValueListenableBuilder<int>(
+            valueListenable: ch.chrome,
+            builder: (_, _, _) => c.activeViewMode == ChatViewMode.terminal
+                ? NativeTerminalView(controller: c)
+                : ValueListenableBuilder<int>(valueListenable: ch.feed, builder: (_, _, _) => ChatFeedView(controller: c)),
+          ),
+        ),
+      ),
       ValueListenableBuilder<int>(valueListenable: ch.feed, builder: (_, _, _) => NeedsAnswerCard(controller: c)),
       ValueListenableBuilder<int>(valueListenable: ch.composer, builder: (_, _, _) => c.activeViewMode == ChatViewMode.terminal ? const SizedBox.shrink() : ComposerBar(controller: c, voiceCall: _voiceCall)),
       ValueListenableBuilder<int>(valueListenable: ch.status, builder: (_, _, _) => UnifiedBottomStatusBar(controller: c, onOpenInspectorTab: (tab) => _openInspector(tab, true, isWideDesktop))),
@@ -402,7 +411,7 @@ class _HerdrHomeScreenState extends State<HerdrHomeScreen> with WidgetsBindingOb
           child: wrapSessionTransition(
             RepaintBoundary(
               key: ValueKey('session-term-${c.activeAddress}'),
-              child: ValueListenableBuilder<int>(valueListenable: ch.feed, builder: (_, _, _) => NativeTerminalView(controller: c, viewport: vp)),
+              child: NativeTerminalView(controller: c, viewport: vp),
             ),
           ),
         ),

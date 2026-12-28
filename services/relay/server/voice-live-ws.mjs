@@ -338,6 +338,7 @@ export const attachVoiceLiveUpgrade = (server, {
     const lang = String(url.searchParams.get('lang') || 'ko-KR').trim();
     const voiceName = String(url.searchParams.get('voice') || 'Aoede').trim();
 
+    socket.setNoDelay?.(true);
     socket.write(
       `HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Accept: ${computeWsAccept(key)}\r\n\r\n`,
     );
