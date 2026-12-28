@@ -25,13 +25,38 @@ test('detectRelayCursorIndex and retargetRelayKeys align relative to live cursor
   assert.deepEqual(retargetRelayKeys(['down', 'down', 'enter'], 0), ['down', 'down', 'enter']);
 });
 
-test('needsRelaySubmitConfirm matches submit screens and ignores active work', () => {
+test('needsRelaySubmitConfirm matches submit screens with AGY WORKING footer and ignores live Generating/Running', () => {
   assert.equal(needsRelaySubmitConfirm('Review your answers\nPress Enter to submit'), true);
-  assert.equal(needsRelaySubmitConfirm('Ready to submit'), true);
+  assert.equal(needsRelaySubmitConfirm('▸ Thought for 9s\nReady to submit\n⠴ WORKING │ G7d 100%'), true);
   assert.equal(needsRelaySubmitConfirm('✓ Submit'), true);
   assert.equal(needsRelaySubmitConfirm('확인 후 제출'), true);
   assert.equal(needsRelaySubmitConfirm('Thought for 2s\nesc to cancel'), false);
+  assert.equal(needsRelaySubmitConfirm('⣾ Generating...\n✓ Submit'), false);
   assert.equal(needsRelaySubmitConfirm('All done.'), false);
+});
+
+test('handleChatAnswer retries and fails cleanly on Windows AGY screen containing Thought/Ran/WORKING noise', async () => {
+  const winScreen = [
+    '▸ Thought for 9s, 135 tokens',
+    '● Ran 4 commands',
+    '? 진행할까요?',
+    '> 1. 승인',
+    '  2. 보류',
+    'esc to cancel',
+    '⠴ WORKING │ G7d 100%',
+  ].join('\n');
+  let keyCalls = 0;
+  const res = await handleChatAnswer({
+    body: { address: 'windows/t1', steps: [{ type: 'keys', keys: ['down', 'enter'] }] },
+    bridge: {
+      sendKeys: async () => { keyCalls += 1; return { code: 0, stdout: '' }; },
+      sendText: async () => ({ code: 0, stdout: '' }),
+      readScreen: async () => winScreen,
+    },
+    sleepFn: async () => {},
+  });
+  assert.equal(res.status, 502);
+  assert.equal(keyCalls >= 3, true);
 });
 
 test('handleChatAnswer aligns cursor, waits for screen transition, and confirms submit', async () => {

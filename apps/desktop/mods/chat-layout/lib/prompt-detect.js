@@ -3,7 +3,7 @@ import { stripAnsi } from './format.js';
 const NUM_OPT_RE = /^\s*(?:([❯›▸>])\s+|(?:[*●•]\s+))?(\d{1,2})[.)]\s+(.+?)\s*$/;
 const CHECK_OPT_RE = /^\s*(?:([❯›▸>])\s+)?(?:\[([ xX])\]|(☐|☑))\s+(.+?)\s*$/;
 const CONFIRM_RE = /(\(y\/n\)|\[Y\/n\]|\[y\/N\]|do you want to (?:proceed|continue|run|allow|apply)|allow\s+(?:this|once|always)|approve\b|confirm\b|proceed\?)/i;
-const ACTIVE_WORK_RE = /esc to (?:cancel|interrupt)|\bWORKING\b|Running command\.\.\.|ultraworking|Thought for \d+[ms]|Ran \d+ /i;
+const ACTIVE_WORK_RE = /esc to (?:cancel|interrupt)|\bWORKING\b|Generating\.\.\.|Thinking\.\.\.|Running command\.\.\.|ultraworking|Thought for \d+[ms]|Ran \d+ /i;
 const AFTER_TURN_RE = /^\s*(?:[○●▸]\s*(?:Thought|Ran|Edited|Explored|Running|Called)\b|[⣾⣽⣻⢿⡿⣟⣯⣷]\s*Running|[>❯]\s*$)/i;
 const MENU_HINT_RE = /(?:press\s+enter|enter\s+to\s+(?:select|confirm|submit)|space\s+to\s+(?:select|toggle)|use\s+arrow|arrow\s+keys|↑\s*\/?\s*↓|번호를?\s*선택|tab\s+to\s+switch)/i;
 const FOOTER_LINE_RE = /(?:esc to (?:cancel|interrupt)|\bWORKING\b|\bIDLE\b|accept-edits|plan mode|ctx\s+\d+%|G[57][hd]\s+\d+%|codex\s+\d|ultraworking|mem:|goal\s+G\d|todo\s+\d+\/\d+|^[▸>❯]\s*)/i;
@@ -38,7 +38,7 @@ const parseNumberedMenu = (tail) => {
       else if (cur.length > 0 && idx === cur[cur.length - 1].index + 1) cur.push({ lineIdx: i, index: idx, label, cursor });
       else if (cur.length >= 2) { groups.push(cur); cur = idx === 1 ? [{ lineIdx: i, index: idx, label, cursor }] : []; }
       else cur = idx === 1 ? [{ lineIdx: i, index: idx, label, cursor }] : [];
-    } else if (cur.length > 0 && !FOOTER_LINE_RE.test(tail[i]) && !MENU_HINT_RE.test(tail[i]) && !AFTER_TURN_RE.test(tail[i]) && wrapSkip < 3) {
+    } else if (cur.length > 0 && !FOOTER_LINE_RE.test(tail[i]) && !MENU_HINT_RE.test(tail[i]) && !AFTER_TURN_RE.test(tail[i]) && wrapSkip < 6) {
       wrapSkip += 1;
       cur[cur.length - 1].lineIdx = i;
     } else {
@@ -123,8 +123,9 @@ const isActivelyWorkingScreen = (tail) => {
   if (!tail.some((l) => ACTIVE_WORK_RE.test(l))) return false;
   const m = parseNumberedMenu(tail);
   const c = parseCheckboxMenu(tail);
-  const hasInteractiveMenu = Boolean((m?._hasCursor && m._afterLines.some((l) => MENU_HINT_RE.test(l)))
-    || (c?._hasCursor && c._afterLines.some((l) => MENU_HINT_RE.test(l))));
+  const liveSpinnerAfter = (lines) => (lines || []).some((l) => /Generating\.\.\.|Thinking\.\.\.|Running command\.\.\./i.test(l));
+  const hasInteractiveMenu = Boolean((m?._hasCursor && !liveSpinnerAfter(m._afterLines))
+    || (c?._hasCursor && !liveSpinnerAfter(c._afterLines)));
   return !hasInteractiveMenu;
 };
 

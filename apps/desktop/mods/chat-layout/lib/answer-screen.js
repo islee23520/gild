@@ -4,10 +4,10 @@ const NUM_OPT_RE = /^\s*(?:[│┃┆║]\s*)?(?:([❯›▸>●◉])\s+|(?:[*�
 const CHECK_OPT_RE = /^\s*(?:[│┃┆║]\s*)?(?:([❯›▸>])\s+)?(?:\[([ xX])\]|(☐|☑))\s+(.+?)\s*$/;
 const SPINNER_RE = /[⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏⣾⣽⣻⢿⡿⣟⣯⣷]/g;
 const CURSOR_GLYPH_RE = /^(\s*(?:[│┃┆║]\s*)?)[❯›▸>●◉*•○]\s+/;
-const FOOTER_NOISE_RE = /(?:^\s*[⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏⣾⣽⣻⢿⡿⣟⣯⣷]|\bWORKING\b|\bREADY\b|\bctx\s+\d+%|G[57][hd]\s+\d+%|codex\s+\d)/i;
+const FOOTER_NOISE_RE = /(?:^\s*[⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏⣾⣽⣻⢿⡿⣟⣯⣷●◉○]\s*(?:WORKING|READY)\b|\bctx\s+\d+%|G[57][hd]\s+\d+%|codex\s+\d)/i;
 const BREAK_LINE_RE = /^\s*(?:[─━═┄┈\-_]{6,}|[?؟]\s|esc to |↑|↓|enter to |space to |tab to )/i;
 
-export const ACTIVE_WORK_RE = /esc to (?:cancel|interrupt)|Thought for \d|Ran \d+ |\bWORKING\b|Running command\.\.\./i;
+export const ACTIVE_WORK_RE = /(?:^|\s)(?:[⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏⣾⣽⣻⢿⡿⣟⣯⣷]\s*(?:Generating|Thinking|Running|Reading|Editing|Searching|Executing|Building)|Generating\.\.\.|Thinking\.\.\.|Running command\.\.\.)/im;
 export const SUBMIT_CONFIRM_RE = /(?:submit\s+(?:answers?|all|responses?)|confirm\s+(?:and\s+)?(?:submit|answers?)|press\s+enter\s+to\s+(?:submit|confirm|continue)|enter\s+to\s+(?:submit|confirm)|review\s+your\s+answers|ready\s+to\s+submit|✓\s*submit\b|^[❯›▸>]\s*(?:✓\s*)?(?:(?:submit|confirm)\b|제출(?:\s|$))|답변\s*제출|제출하시겠습니까|확인\s*후\s*제출)/im;
 
 export const cleanScreenLines = (rawScreen, maxLines = 28) =>
@@ -42,7 +42,7 @@ export const detectCursorIndex = (rawScreen) => {
       cur.push({ cursor: Boolean(cm[1]) });
       continue;
     }
-    if (cur.length > 0 && !BREAK_LINE_RE.test(ln) && wrapSkip < 4) {
+    if (cur.length > 0 && !BREAK_LINE_RE.test(ln) && wrapSkip < 6) {
       wrapSkip += 1;
       continue;
     }
@@ -52,9 +52,28 @@ export const detectCursorIndex = (rawScreen) => {
   }
   if (cur.length >= 2) groups.push(cur);
   const best = groups[groups.length - 1];
-  if (!best) return 0;
-  const hit = best.findIndex((o) => o.cursor);
-  return hit >= 0 ? hit : 0;
+  if (best) {
+    const hit = best.findIndex((o) => o.cursor);
+    return hit >= 0 ? hit : 0;
+  }
+  const plain = [];
+  for (const ln of lines.slice(-18)) {
+    if (FOOTER_NOISE_RE.test(ln) || BREAK_LINE_RE.test(ln)) {
+      if (plain.length >= 2 && plain.some((o) => o.cursor)) break;
+      plain.length = 0;
+      continue;
+    }
+    const pm = /^\s*([❯›▸>])\s+\S/.exec(ln);
+    if (pm) plain.push({ cursor: true });
+    else if (/^\s{2,}\S/.test(ln)) plain.push({ cursor: false });
+    else if (plain.length >= 2 && plain.some((o) => o.cursor)) break;
+    else plain.length = 0;
+  }
+  if (plain.length >= 2 && plain.some((o) => o.cursor)) {
+    const hit = plain.findIndex((o) => o.cursor);
+    return hit >= 0 ? hit : 0;
+  }
+  return 0;
 };
 
 export const screenFingerprint = (rawScreen) =>
@@ -96,11 +115,12 @@ export const keySettleDelayMs = (key, baseMs = 55) =>
   (key === 'enter' || key === 'return' || key === 'space' ? Math.max(baseMs, baseMs >= 55 ? 110 : 55) : baseMs);
 
 export const needsSubmitConfirm = (rawScreen) => {
-  const lines = cleanScreenLines(rawScreen, 14).map((l) => l.trim()).filter(Boolean);
+  const all = cleanScreenLines(rawScreen, 16);
+  if (!all.length) return false;
+  if (ACTIVE_WORK_RE.test(all.join('\n'))) return false;
+  const lines = all.filter((l) => !FOOTER_NOISE_RE.test(l)).map((l) => l.trim()).filter(Boolean);
   if (!lines.length) return false;
-  const tail = lines.join('\n');
-  if (ACTIVE_WORK_RE.test(tail)) return false;
-  return SUBMIT_CONFIRM_RE.test(tail);
+  return SUBMIT_CONFIRM_RE.test(lines.join('\n'));
 };
 
 export const waitForScreenTransition = async (readScreenFn, prevFp, sleepFn, { maxWaitMs = 1600, pollMs = 180 } = {}) => {
@@ -110,9 +130,9 @@ export const waitForScreenTransition = async (readScreenFn, prevFp, sleepFn, { m
   for (let i = 0; i < rounds; i += 1) {
     await sleepFn(pollMs);
     latest = String(await readScreenFn().catch(() => '') || '');
-    if (ACTIVE_WORK_RE.test(latest)) return latest;
     const fp = promptContentFingerprint(latest);
     if (fp && fp !== prevFp) return latest;
+    if (ACTIVE_WORK_RE.test(latest) && !needsSubmitConfirm(latest)) return latest;
   }
   return latest;
 };
@@ -125,7 +145,7 @@ export const verifyAndConfirmSubmission = async ({
   for (let pass = 0; pass < 4; pass += 1) {
     await sleepFn(pass === 0 ? vDelay : 280);
     const scr = String(await readScr().catch(() => '') || '');
-    if (!scr || ACTIVE_WORK_RE.test(scr)) return { delivered: true };
+    if (!scr) return { delivered: true };
     if (needsSubmitConfirm(scr)) {
       await sendRawKeyFn?.('enter');
       continue;
@@ -141,9 +161,11 @@ export const verifyAndConfirmSubmission = async ({
       if (pass >= 1) return { delivered: false, reason: 'prompt-unchanged' };
       continue;
     }
+    if (ACTIVE_WORK_RE.test(scr)) return { delivered: true };
     return { delivered: true };
   }
   const finalScr = String(await readScr().catch(() => '') || '');
-  if (!finalScr || ACTIVE_WORK_RE.test(finalScr)) return { delivered: true };
+  if (!finalScr) return { delivered: true };
+  if (needsSubmitConfirm(finalScr)) return { delivered: false, reason: 'submit-pending' };
   return { delivered: !initialFp || promptContentFingerprint(finalScr) !== initialFp };
 };

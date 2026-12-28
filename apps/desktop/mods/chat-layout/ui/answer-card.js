@@ -49,6 +49,7 @@ const renderKeyStrip = (target, view, t, sem) =>
       .bg(t.raised).border(1).border_color(t.border)
       .text_size(10).font_medium().text_color(label === 'Ctrl+C' ? sem.blocked : t.foreground)
       .hover((st) => st.bg(t.hover).border_color(t.accent))
+      .on_mouse_down('left', (_e, cx) => cx.stop_propagation())
       .on_click((_e, cx) => { cx.stop_propagation(); sendLiveKey(target, keys, view, cx, { hc, notify }); })
       .child(label)
   ));
@@ -212,7 +213,8 @@ export const renderAnswerCard = (ctx) => {
           return h_flex().id(`ans-step-${i}`).h(24).px(7).gap(4).rounded(6).cursor_pointer().items_center()
             .bg(active ? t.selected : t.raised).border(1).border_color(active ? t.accent : (done ? alpha(t.accent, 0.5) : t.border))
             .text_size(10.5).font_medium().text_color(active ? t.foreground : (done ? t.accent : t.muted))
-            .on_click((_e, cx) => { view.answerFocus?.focus?.(); if (draft) setDraftStep(draft, i); cx.notify(); })
+            .on_mouse_down('left', (_e, cx) => cx.stop_propagation())
+            .on_click((_e, cx) => { cx.stop_propagation(); view.answerFocus?.focus?.(); if (draft) setDraftStep(draft, i); cx.notify(); })
             .child(`Q${i + 1}`)
             .when(done, (el) => el.child(uiIcon('check', 10, active ? t.foreground : t.accent)));
         }))

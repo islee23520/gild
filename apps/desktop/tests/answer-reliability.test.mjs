@@ -45,10 +45,56 @@ test('promptContentFingerprint ignores cursor movement so waitForScreenTransitio
   assert.match(out, /두 번째 질문/);
 });
 
-test('needsSubmitConfirm matches terse focused Submit and Korean 제출 rows', () => {
+test('needsSubmitConfirm matches terse focused Submit and Korean 제출 rows even with AGY WORKING footer, and ignores live Generating/Running', () => {
   assert.equal(needsSubmitConfirm('Review answers\n❯ Submit\n  Cancel'), true);
-  assert.equal(needsSubmitConfirm('답변 확인\n❯ 제출\n  취소'), true);
-  assert.equal(needsSubmitConfirm('⠋ WORKING\n❯ Submit'), false);
+  assert.equal(needsSubmitConfirm('답변 확인\n❯ 제출\n  취소\n⠴ WORKING │ G7d 100%'), true);
+  assert.equal(needsSubmitConfirm('⠋ Generating...\n❯ Submit'), false);
+  assert.equal(needsSubmitConfirm('Running command...\n❯ Submit'), false);
+});
+
+test('Windows AGY screen with historical Thought/Ran + WORKING statusline does NOT false-pass verifyAndConfirmSubmission or break cursor detection', async () => {
+  const winAgyScreen = [
+    '▸ Thought for 9s, 135 tokens',
+    '● Ran 4 commands (ctrl+o to expand)',
+    '? 최종 승인하고 승격·패키징으로 진행할까요?',
+    '  1. (Recommended) 최종 승인 — 전체 승격',
+    '> 2. 일부 시각 보완 필요',
+    '  3. 보류',
+    'esc to cancel · ↑/↓ navigate · enter select',
+    '⠴ WORKING │ G7d 100% █████ 4d23h · codex 7d 88%',
+  ].join('\n');
+  assert.equal(detectCursorIndex(winAgyScreen), 1);
+  // Unnumbered AGY selector menu (like /model or plain > list)
+  assert.equal(detectCursorIndex('Switch Model\n  Gemini Neon\n  Gemini Carbon\n> Orchestrator\n  Claude Opus'), 2);
+
+  // Must NOT false-succeed when prompt is unchanged despite Thought/Ran/WORKING on screen!
+  const stuck = await verifyAndConfirmSubmission({
+    readScr: async () => winAgyScreen,
+    initialFp: promptContentFingerprint(winAgyScreen),
+    retryKeys: ['down', 'enter'],
+    sendPacedFn: async () => {},
+    sendRawKeyFn: async () => {},
+    sleepFn: async () => {},
+    vDelay: 10,
+  });
+  assert.equal(stuck.delivered, false);
+
+  // Must confirm Submit screen even when Thought/WORKING footer is visible
+  const sentRaw = [];
+  let step = 0;
+  const confirmed = await verifyAndConfirmSubmission({
+    readScr: async () => (step++ === 0
+      ? '▸ Thought for 9s\nReview your answers\n> Submit\nesc to cancel\n⠴ WORKING │ G7d 100%'
+      : '⣾ Generating...\n⠴ WORKING │ G7d 100%'),
+    initialFp: promptContentFingerprint(winAgyScreen),
+    retryKeys: ['down', 'enter'],
+    sendPacedFn: async () => {},
+    sendRawKeyFn: async (k) => { sentRaw.push(k); },
+    sleepFn: async () => {},
+    vDelay: 10,
+  });
+  assert.equal(confirmed.delivered, true);
+  assert.deepEqual(sentRaw, ['enter']);
 });
 
 test('verifyAndConfirmSubmission retries once when prompt stays unchanged and fails cleanly if still stuck', async () => {
