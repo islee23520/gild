@@ -1,6 +1,6 @@
 import { formatArtifactReviewMessage, isRealReviewSession } from './artifact-review.js';
 import {
-  ACTIVE_WORK_RE, detectCursorIndex, keySettleDelayMs, needsSubmitConfirm, promptContentFingerprint,
+  ACTIVE_WORK_RE, createKeySender, detectCursorIndex, keySettleDelayMs, needsSubmitConfirm, promptContentFingerprint,
   retargetKeysFromCursor, screenFingerprint, splitPacedKeyChunks, verifyAndConfirmSubmission, waitForScreenTransition,
 } from './answer-screen.js';
 import { detectPendingPrompt } from './prompt-detect.js';
@@ -68,11 +68,11 @@ export const sendWithForceRetry = async (hcFn, address, payload, { force = false
 export const stepDelayMs = (target) => (target?.address?.includes('/') ? 240 : 120);
 export const writeInDelayMs = (target) => (target?.address?.includes('/') ? 260 : 140);
 
-export const sendPacedKeys = async (hcFn, address, keys, sleepFn, settleMs = 55) => {
+export const sendPacedKeys = async (hcFn, address, keys, sleepFn, settleMs = 55, sendOneFn = null) => {
   const chunks = splitPacedKeyChunks(keys);
   let last = { code: 0, stdout: '', stderr: '' };
   for (let i = 0; i < chunks.length; i += 1) {
-    last = await hcFn(['keys', address, ...chunks[i]]);
+    last = sendOneFn ? await sendOneFn(chunks[i][0]) : await hcFn(['keys', address, ...chunks[i]]);
     if (last.code !== 0) return last;
     if (i < chunks.length - 1 && typeof sleepFn === 'function') {
       await sleepFn(keySettleDelayMs(chunks[i][0], settleMs));
@@ -151,17 +151,20 @@ export const submitArtifactReview = (
   return true;
 };
 
-export const dispatchPlan = (target, plan, draft, view, cx, { hc, notify, stepDelay, writeInDelay, verifyDelay }) => {
+export const dispatchPlan = (target, plan, draft, view, cx, { hc, run, notify, stepDelay, writeInDelay, verifyDelay }) => {
   if (!target?.address || !plan || draft?.submitting) return;
   const prevDismissed = draft?.dismissedSig ?? null;
   if (draft) Object.assign(draft, { submitting: true, dismissedSig: draft.sig, locked: false });
   const sDelay = stepDelay ?? stepDelayMs(target);
   const wDelay = writeInDelay ?? writeInDelayMs(target);
   const vDelay = verifyDelay ?? (target.address.includes('/') ? 340 : 200);
+  const sendOneKey = createKeySender({ runFn: run, hcFn: hc, target });
   view.forceRefreshUntil = Date.now() + 8000;
   cx.notify();
   const fail = (title, res) => {
-    notify({ title, body: (res?.stderr || res?.stdout || '').trim(), level: 'error' });
+    const rawErr = (res?.stderr || res?.stdout || '').trim();
+    const body = /person_only/i.test(rawErr) ? '이 질문은 터미널 뷰가 연결된 탭이나 터미널 보기에서 직접 응답해야 합니다.' : rawErr;
+    notify({ title, body, level: 'error' });
     if (draft) Object.assign(draft, { submitting: false, dismissedSig: prevDismissed, locked: true });
     cx.notify();
   };
@@ -181,7 +184,7 @@ export const dispatchPlan = (target, plan, draft, view, cx, { hc, notify, stepDe
         const prevFp = promptContentFingerprint(before);
         if (!initialFp) initialFp = prevFp;
         const aligned = retargetKeysFromCursor(rawKeys, detectCursorIndex(before));
-        const res = await sendPacedKeys(hc, target.address, aligned, wait, paceMs);
+        const res = await sendPacedKeys(hc, target.address, aligned, wait, paceMs, sendOneKey);
         if (res.code !== 0) return res;
         if (hasNext) await waitForScreenTransition(readScr, prevFp, wait, { maxWaitMs: maxTransMs, pollMs: sDelay });
         return res;
@@ -203,7 +206,7 @@ export const dispatchPlan = (target, plan, draft, view, cx, { hc, notify, stepDe
             const before = await readScr();
             const prevFp = promptContentFingerprint(before);
             if (!initialFp) initialFp = prevFp;
-            const kRes = await sendPacedKeys(hc, target.address, retargetKeysFromCursor(st.navKeys, detectCursorIndex(before)), wait, paceMs);
+            const kRes = await sendPacedKeys(hc, target.address, retargetKeysFromCursor(st.navKeys, detectCursorIndex(before)), wait, paceMs, sendOneKey);
             if (kRes.code !== 0) return fail('키 전송 실패', kRes);
             await cx.sleep(wDelay);
             const tRes = await hc(['send', '--force', target.address, st.text]);
@@ -218,8 +221,8 @@ export const dispatchPlan = (target, plan, draft, view, cx, { hc, notify, stepDe
       if (plan.mode === 'keys-seq' || plan.mode === 'steps') {
         const ver = await verifyAndConfirmSubmission({
           readScr, initialFp, retryKeys, sleepFn: wait, vDelay,
-          sendPacedFn: (keys) => sendPacedKeys(hc, target.address, keys, wait, paceMs + 15),
-          sendRawKeyFn: (k) => hc(['keys', target.address, k]).catch(() => null),
+          sendPacedFn: (keys) => sendPacedKeys(hc, target.address, keys, wait, paceMs + 15, sendOneKey),
+          sendRawKeyFn: (k) => sendOneKey(k).catch(() => null),
         });
         if (!ver.delivered) {
           return fail('선택지 전달이 확인되지 않았습니다', { stderr: '터미널 프롬프트가 변경되지 않았습니다. 다시 선택하거나 실시간 키/터미널 보기를 사용해 주세요.' });
@@ -242,11 +245,12 @@ export const dispatchPlan = (target, plan, draft, view, cx, { hc, notify, stepDe
   });
 };
 
-export const sendLiveKey = (target, keys, view, cx, { hc, notify }) => {
+export const sendLiveKey = (target, keys, view, cx, { hc, run, notify }) => {
   if (!target?.address || !keys?.length) return;
+  const sendOneKey = createKeySender({ runFn: run, hcFn: hc, target });
   view.forceRefreshUntil = Date.now() + 6000;
   cx.spawn(async (cx) => {
-    const res = await hc(['keys', target.address, ...keys]).catch((err) => ({ code: 1, stderr: String(err?.message || err) }));
+    const res = await sendPacedKeys(hc, target.address, keys, (ms) => cx.sleep(ms), 40, sendOneKey).catch((err) => ({ code: 1, stderr: String(err?.message || err) }));
     if (res.code !== 0) {
       notify({ title: '키 전송 실패', body: (res.stderr || res.stdout || '').trim(), level: 'error' });
       return;

@@ -163,7 +163,11 @@ export const handleChatAnswer = async ({ body, bridge, sleepFn = sleep }) => {
       if (!text) continue;
       if (navKeys.length) {
         const kRes = await sendPaced(bridge, address, navKeys, paceMs, sleepFn);
-        if (kRes?.code !== 0) return { status: 502, payload: { ok: false, error: String(kRes?.stderr || 'key send failed').trim() } };
+        if (kRes?.code !== 0) {
+        const rawErr = String(kRes?.stderr || 'key send failed').trim();
+        const msg = /person_only/i.test(rawErr) ? 'herdr-core 보안 정책(person_only)으로 원격 CLI 키 주입이 차단되었습니다. Term 모드에서 직접 선택해 주세요.' : rawErr;
+        return { status: 502, payload: { ok: false, error: msg, personOnly: /person_only/i.test(rawErr) } };
+      }
         await sleepFn(writeInDelay);
       }
       const tRes = await bridge.sendText(address, text, true);
@@ -179,7 +183,11 @@ export const handleChatAnswer = async ({ body, bridge, sleepFn = sleep }) => {
       const keys = retargetRelayKeys(rawStepKeys, curCursor);
       if (!keys.length) continue;
       const kRes = await sendPaced(bridge, address, keys, paceMs, sleepFn);
-      if (kRes?.code !== 0) return { status: 502, payload: { ok: false, error: String(kRes?.stderr || 'key send failed').trim() } };
+      if (kRes?.code !== 0) {
+        const rawErr = String(kRes?.stderr || 'key send failed').trim();
+        const msg = /person_only/i.test(rawErr) ? 'herdr-core 보안 정책(person_only)으로 원격 CLI 키 주입이 차단되었습니다. Term 모드에서 직접 선택해 주세요.' : rawErr;
+        return { status: 502, payload: { ok: false, error: msg, personOnly: /person_only/i.test(rawErr) } };
+      }
     }
     if (i < steps.length - 1) await waitTransition(bridge, address, prevFp, sleepFn, { maxWaitMs, pollMs });
   }

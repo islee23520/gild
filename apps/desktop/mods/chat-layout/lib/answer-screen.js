@@ -111,6 +111,31 @@ export const splitPacedKeyChunks = (keys = []) =>
     .filter(Boolean)
     .map((k) => [k]);
 
+export const toHerdrSendKey = (raw) => {
+  const k = String(raw || '').trim().toLowerCase();
+  if (!k) return '';
+  if (k === 'esc') return 'escape';
+  if (k === 'return') return 'enter';
+  return k.includes('+') ? k.replace(/\+/g, '-') : k;
+};
+
+export const createKeySender = ({ runFn = null, hcFn = null, target = null } = {}) => {
+  const addr = typeof target === 'string' ? target : String(target?.address || '');
+  const hasView = Boolean(typeof runFn === 'function' && addr && (target?.paneId || target?.tabId));
+  return async (key) => {
+    const k = String(key || '').trim();
+    if (!k) return { code: 0, stdout: '', stderr: '' };
+    if (hasView) {
+      try {
+        runFn('terminal.send_key', { terminal: addr, keys: toHerdrSendKey(k) });
+        return { code: 0, stdout: '', stderr: '' };
+      } catch {}
+    }
+    if (typeof hcFn === 'function') return hcFn(['keys', addr, k]);
+    return { code: 1, stdout: '', stderr: 'no key transport' };
+  };
+};
+
 export const keySettleDelayMs = (key, baseMs = 55) =>
   (key === 'enter' || key === 'return' || key === 'space' ? Math.max(baseMs, baseMs >= 55 ? 110 : 55) : baseMs);
 

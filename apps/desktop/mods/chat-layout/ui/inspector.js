@@ -90,7 +90,7 @@ export const renderStatusInspector = (ctx) => {
         id: 'insp-mode-btn', bg: alpha(t.raised, 0.85), clickable: interactive,
         onClick: (_e, cx) => {
           cx.stop_propagation();
-          sendLiveKey(target, ['shift-tab'], view, cx, { hc, notify });
+          sendLiveKey(target, ['shift-tab'], view, cx, { hc, run, notify });
           cx.timer.after(650, (nextCx) => view.refreshNative(nextCx, target, false, true));
         },
       }).child(div().text_size(9.5).font_medium().text_color(t.muted).child(cleanMode)),

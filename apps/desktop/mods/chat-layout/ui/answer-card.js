@@ -1,6 +1,6 @@
 import { div } from 'gpui-kit';
 import { Input, h_flex, v_flex } from 'gpui-base';
-import { hc, notify } from 'herdr';
+import { hc, notify, run } from 'herdr';
 import { LIVE_KEYS, buildArtifactApprovalPlan, dispatchPlan, isWriteInOption, mapKeyEventToHcKey, sendLiveKey } from '../lib/answer-dispatch.js';
 import { buildSubmissionPlan, draftProgress, getPromptStepContext, handleAnswerKey, setDraftCustomText, setDraftStep, toggleDraftOption } from '../lib/answer-state.js';
 import { alpha, semanticTokens } from '../lib/format.js';
@@ -22,7 +22,7 @@ export const initAnswerInput = (view, cx, { InputState, getTarget }) => {
     const prog = draftProgress(draft);
     if (!prog.ready) { setDraftStep(draft, prog.firstUnanswered); cx.notify(); return; }
     const plan = buildSubmissionPlan(draft);
-    if (plan) dispatchPlan(target, plan, draft, view, cx, { hc, notify });
+    if (plan) dispatchPlan(target, plan, draft, view, cx, { hc, run, notify });
   });
 };
 
@@ -50,7 +50,7 @@ const renderKeyStrip = (target, view, t, sem) =>
       .text_size(10).font_medium().text_color(label === 'Ctrl+C' ? sem.blocked : t.foreground)
       .hover((st) => st.bg(t.hover).border_color(t.accent))
       .on_mouse_down('left', (_e, cx) => cx.stop_propagation())
-      .on_click((_e, cx) => { cx.stop_propagation(); sendLiveKey(target, keys, view, cx, { hc, notify }); })
+      .on_click((_e, cx) => { cx.stop_propagation(); sendLiveKey(target, keys, view, cx, { hc, run, notify }); })
       .child(label)
   ));
 
@@ -59,7 +59,7 @@ export const renderAnswerCard = (ctx) => {
   if (!pendingPrompt || !target?.address) return null;
   const sem = semanticTokens(t);
   const draft = view.answerDrafts?.get?.(target.address) || null;
-  const deps = { hc, notify };
+  const deps = { hc, run, notify };
   const locked = Boolean(draft?.locked), liveMode = Boolean(draft?.liveKeyMode), submitting = Boolean(draft?.submitting);
   const isArtApproval = pendingPrompt.kind === 'artifact-approval', isQuestions = pendingPrompt.kind === 'questions';
   const isChoice = pendingPrompt.kind === 'choice' || pendingPrompt.kind === 'confirm';

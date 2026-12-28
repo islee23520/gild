@@ -1,9 +1,11 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import {
+  createKeySender,
   detectCursorIndex,
   needsSubmitConfirm,
   promptContentFingerprint,
+  toHerdrSendKey,
   verifyAndConfirmSubmission,
   waitForScreenTransition,
 } from '../mods/chat-layout/lib/answer-screen.js';
@@ -152,4 +154,52 @@ test('dispatchPlan rolls back dismissedSig and notifies when terminal prompt nev
   assert.equal(draft.locked, true);
   assert.equal(draft.submitting, false);
   assert.equal(notices.some((n) => n.level === 'error'), true);
+});
+
+test('dispatchPlan uses herdr-app terminal.send_key for pane-attached targets instead of hc keys (avoiding person_only)', async () => {
+  assert.equal(toHerdrSendKey('esc'), 'escape');
+  assert.equal(toHerdrSendKey('ctrl+c'), 'ctrl-c');
+  assert.equal(toHerdrSendKey('shift+tab'), 'shift-tab');
+  assert.equal(toHerdrSendKey('down'), 'down');
+
+  const runCalls = [];
+  const hcKeyCalls = [];
+  let reads = 0;
+  const draft = { sig: 'q-win-1', dismissedSig: null, locked: false, submitting: false };
+  const view = { forceRefreshUntil: 0, refreshTranscript() {}, refreshNative() {} };
+  let spawned = null;
+  const cx = {
+    notify() {},
+    sleep: async () => {},
+    timer: { after() {} },
+    spawn(fn) { spawned = fn(cx); },
+  };
+  const hc = async (args) => {
+    if (args[0] === 'keys') { hcKeyCalls.push(args); return { code: 1, stdout: '', stderr: 'person_only' }; }
+    if (args[0] === 'read') return { code: 0, stdout: reads++ === 0 ? WRAPPED_Q_CURSOR_1 : '⣾ Generating...', stderr: '' };
+    return { code: 0, stdout: '', stderr: '' };
+  };
+  const run = (cmd, args) => { runCalls.push([cmd, args]); return null; };
+  dispatchPlan(
+    { address: 'windows/t2mw', paneId: 'windows/p1' },
+    { mode: 'keys-seq', steps: [['down', 'enter']] },
+    draft,
+    view,
+    cx,
+    { hc, run, notify() {}, stepDelay: 1, writeInDelay: 1, verifyDelay: 1 },
+  );
+  await spawned;
+  assert.equal(hcKeyCalls.length, 0, 'must NOT call hc keys when terminal has an attached pane view');
+  assert.deepEqual(runCalls, [
+    ['terminal.send_key', { terminal: 'windows/t2mw', keys: 'down' }],
+    ['terminal.send_key', { terminal: 'windows/t2mw', keys: 'enter' }],
+  ]);
+  assert.equal(draft.dismissedSig, 'q-win-1');
+  assert.equal(draft.submitting, false);
+
+  // Headless terminal without pane/tab still falls back to hc keys
+  const fb = [];
+  const sender = createKeySender({ runFn: run, hcFn: async (a) => { fb.push(a); return { code: 0 }; }, target: { address: 'windows/t9' } });
+  await sender('enter');
+  assert.deepEqual(fb, [['keys', 'windows/t9', 'enter']]);
 });
