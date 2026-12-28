@@ -117,11 +117,22 @@ def resolve_conv(agy_dir, surface_base, cwd_norm, sl, now, fg_pid=0, created_s=0
     return "", "", ""
 
 
+def _safe_ts(doc, path, now):
+    try: mt = os.path.getmtime(path) if path and os.path.isfile(path) else 0.0
+    except OSError: mt = 0.0
+    try: raw = float(doc.get("ts") or 0) if isinstance(doc, dict) else 0.0
+    except (ValueError, TypeError): raw = 0.0
+    return mt if (raw <= 0 or raw > now + 120.0) else raw
+
+
 def collect_quotas(agy_dir, sl, now):
     quotas = []
-    cache_u = read_json(os.path.join(agy_dir, "cache", "agy-usage.json")) or {}
-    use_cache = float(cache_u.get("ts") or 0) >= float(sl.get("ts") or 0) and isinstance(cache_u.get("quota"), dict)
-    qsrc = cache_u.get("quota") if use_cache else ((sl.get("quota") if isinstance(sl.get("quota"), dict) else None) or cache_u.get("quota"))
+    sl_p, cu_p = os.path.join(agy_dir, "statusline-last.json"), os.path.join(agy_dir, "cache", "agy-usage.json")
+    cache_u = read_json(cu_p) or {}
+    sl_q = sl.get("quota") if isinstance(sl.get("quota"), dict) else {}
+    cu_q = cache_u.get("quota") if isinstance(cache_u.get("quota"), dict) else {}
+    use_cache = bool(cu_q) and (_safe_ts(cache_u, cu_p, now) >= _safe_ts(sl, sl_p, now) or not sl_q)
+    qsrc = {**sl_q, **cu_q} if use_cache else {**cu_q, **sl_q}
     if isinstance(qsrc, dict):
         for k, lbl in (("gemini-5h", "G5h"), ("gemini-weekly", "G7d"), ("3p-5h", "3P5h"), ("3p-weekly", "3P7d")):
             b = qsrc.get(k)

@@ -1,7 +1,8 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import {
-  applyMentionInsert, buildSpaceMentionCandidates, detectSpaceMention, filterMentionCandidates,
+  applyMentionInsert, buildSessionMentionCandidates, buildSpaceMentionCandidates,
+  detectSpaceMention, filterMentionCandidates, spliceMention,
 } from '../mods/chat-layout/lib/mentions.js';
 
 test('detectSpaceMention triggers on # token and keeps @ free for files', () => {
@@ -39,4 +40,23 @@ test('applyMentionInsert replaces partial # token or appends cleanly', () => {
   assert.equal(out, 'review #node-b/web-app ');
   const man = detectSpaceMention('status', true);
   assert.equal(applyMentionInsert('status', man, { tag: '#api' }), 'status #api ');
+});
+
+test('buildSessionMentionCandidates lists live local/remote HC sessions for # tagging anywhere', () => {
+  const cands = buildSessionMentionCandidates({
+    currentAddress: 't1',
+    liveTerminals: [
+      { address: 't1', agent: 'antigravity', cwd: '/repo/a', state: 'live', status: 'working', where: 'a / 1' },
+      { address: 't2', agent: 'codex', cwd: '/repo/b', state: 'live', status: 'blocked', where: 'b / 1' },
+      { address: 'box-b/t9', agent: 'antigravity', cwd: '/repo/c', state: 'live', status: 'working', where: 'c / 1' },
+      { address: 't3', agent: 'bash', cwd: '/repo/old', state: 'finished', status: 'idle' },
+    ],
+  });
+  assert.deepEqual(cands.map((c) => c.tag), ['#t2', '#box-b/t9', '#t1']);
+  assert.equal(cands[2].isCurrent, true);
+  assert.equal(filterMentionCandidates(cands, 'box-b')[0].tag, '#box-b/t9');
+  assert.equal(filterMentionCandidates(cands, 'codex')[0].tag, '#t2');
+  assert.equal(detectSpaceMention('ask #t2', false, null, 'ask #t2').open, false);
+  const res = spliceMention('ask #box for logs', detectSpaceMention('ask #box for logs', false, 8), { tag: '#box-b/t9' });
+  assert.equal(res.text, 'ask #box-b/t9 for logs');
 });

@@ -9,7 +9,7 @@ import { DORI_INFO_KEY, GILD_DEFAULT_AVATAR_REL } from './dori-state.js';
 import { isCustomDoriAvatarRel } from './dori-custom-avatar.js';
 import { updateActiveDraft } from './draft-sync.js';
 import { detectFileMention, fileCacheKey, spliceFileMention } from './file-mentions.js';
-import { buildSpaceMentionCandidates, detectSpaceMention, filterMentionCandidates, insertMention, moveMentionSel } from './mentions.js';
+import { buildSessionMentionCandidates, buildSpaceMentionCandidates, detectSpaceMention, filterMentionCandidates, insertMention, moveMentionSel } from './mentions.js';
 import { buildPersonaMentionCandidates, detectPersonaMention, filterPersonaMentions } from './project-room.js';
 import { insertPersonaMention, movePersonaMentionSel } from './room-actions.js';
 import { detectSlashQuery, filterSlashCommands, resolveCursorOffset, slashCacheKey } from './slash.js';
@@ -73,10 +73,11 @@ export const toggleFileMenu = (view, target, fallbackCwd, cx) => {
 };
 
 export const resetComposerDraftMentions = (view) => {
-  view.slashSel = 0; view.slashTop = 0; view.mentionSel = 0; view.fileSel = 0; view.fileTop = 0;
+  view.slashSel = 0; view.slashTop = 0; view.mentionSel = 0; view.mentionTop = 0; view.fileSel = 0; view.fileTop = 0;
   view.personaMentionSel = 0; view.personaMentionTop = 0; view.doriMentionSel = 0; view.doriMentionTop = 0;
   if (view.fileDismissedAt && view.fileDismissedAt !== view.draft) view.fileDismissedAt = null;
   if (view.slashDismissedAt && view.slashDismissedAt !== view.draft) view.slashDismissedAt = null;
+  if (view.mentionDismissedAt && view.mentionDismissedAt !== view.draft) view.mentionDismissedAt = null;
   if (view.personaMentionDismissedAt && view.personaMentionDismissedAt !== view.draft) view.personaMentionDismissedAt = null;
   if (view.doriMentionDismissedAt && view.doriMentionDismissedAt !== view.draft) view.doriMentionDismissedAt = null;
 };
@@ -123,7 +124,7 @@ export const handleComposerMenuKey = (action, ctx, cx) => {
       return;
     }
     if (fileOpen && (!isEnter || fileItems.length)) { insertFileMention(view, fileDet, fileItems[view.fileSel || 0], cx); return; }
-    if (mentionOpen && (!isEnter || mentionItems.length)) { insertMention(view, mentionDet, mentionItems[view.mentionSel || 0], cx); return; }
+    if (mentionOpen && (!isEnter || mentionItems.length)) { insertMention(view, mentionDet, mentionItems[view.mentionSel || 0], cx, { updateActiveDraft, setShared }); return; }
     if (slashOpen) view.confirmSlashSel(cx, isEnter);
     return;
   }
@@ -131,7 +132,7 @@ export const handleComposerMenuKey = (action, ctx, cx) => {
     if (doriMentionOpen) { view.doriMentionManualOpen = false; view.doriRecipientPickerOpen = false; view.doriMentionDismissedAt = view.draft; cx.notify(); }
     else if (personaMentionOpen) { view.personaMentionManualOpen = false; view.personaMentionDismissedAt = view.draft; cx.notify(); }
     else if (fileOpen) { view.fileManualOpen = false; view.fileDismissedAt = view.draft; cx.notify(); }
-    else if (mentionOpen) { view.mentionManualOpen = false; cx.notify(); }
+    else if (mentionOpen) { view.mentionManualOpen = false; view.mentionDismissedAt = view.draft; cx.notify(); }
     else view.closeSlashMenu(cx);
   }
 };
@@ -151,10 +152,20 @@ export const buildComposerMenuState = ({
   }
   const isRoom = Boolean(activeTarget?.isRoom);
   const isDori = Boolean(activeTarget?.isDori);
-  const mentionDet = detectSpaceMention(view.draft, view.mentionManualOpen, cursor);
-  const mentionOpen = Boolean(!slashOpen && isDori && mentionDet.open);
+  const mentionDet = detectSpaceMention(view.draft, view.mentionManualOpen, cursor, view.mentionDismissedAt ?? null);
+  const mentionOpen = Boolean(!slashOpen && mentionDet.open);
+  const mentionDoriInfo = mentionOpen ? shared(DORI_INFO_KEY) : null;
+  const doriHcData = mentionOpen ? (shared(DORI_HC_KEY) || shared(DORI_FEED_KEY)?.hc || null) : null;
   const mentionItems = mentionOpen
-    ? filterMentionCandidates(buildSpaceMentionCandidates({ spaceList, allPanes, allAgents, liveTerminals, doriInfo: shared(DORI_INFO_KEY), doriHcData: shared(DORI_HC_KEY) || shared(DORI_FEED_KEY)?.hc || null }), mentionDet.query)
+    ? filterMentionCandidates(
+      isDori
+        ? [
+          ...buildSpaceMentionCandidates({ spaceList, allPanes, allAgents, liveTerminals, doriInfo: mentionDoriInfo, doriHcData }),
+          ...buildSessionMentionCandidates({ liveTerminals, allAgents, spaceList, currentAddress: activeTarget?.address || '', doriInfo: mentionDoriInfo, doriHcData }),
+        ]
+        : buildSessionMentionCandidates({ liveTerminals, allAgents, spaceList, currentAddress: activeTarget?.address || '', doriInfo: mentionDoriInfo, doriHcData }),
+      mentionDet.query,
+    )
     : [];
   const doriMentionDet = isDori
     ? detectDoriAgentMention(view.draft, view.doriMentionManualOpen, view.doriMentionDismissedAt, cursor)

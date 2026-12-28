@@ -201,8 +201,12 @@ def collect_statusline_prefs(agy_dir):
 
 _ART_SKIP_DIRS = {".system_generated", "__pycache__", "node_modules", ".git"}
 _ART_IMG_EXTS = (".png", ".jpg", ".jpeg", ".gif", ".webp", ".bmp", ".svg")
+_ART_AUDIO_EXTS = (".mp3", ".wav", ".m4a", ".aac", ".ogg", ".opus", ".flac", ".weba")
+_ART_VIDEO_EXTS = (".mp4", ".webm", ".mov", ".m4v", ".mkv")
+_ART_3D_EXTS = (".glb", ".gltf", ".fbx", ".obj", ".vrm")
 _ART_MD_EXTS = (".md", ".txt", ".json")
-_ART_TEXT_RE = re.compile(r"(?:file://|[A-Za-z]:[\\/]|/(?!dev/|proc/|sys/))[^\s\"'<>()\[\]]+\.(?:png|jpe?g|gif|webp|bmp|svg|md|txt|json|html?)", re.I)
+_ART_ALL_EXTS = _ART_IMG_EXTS + _ART_AUDIO_EXTS + _ART_VIDEO_EXTS + _ART_3D_EXTS + _ART_MD_EXTS + (".html", ".htm")
+_ART_TEXT_RE = re.compile(r"(?:file://|[A-Za-z]:[\\/]|/(?!dev/|proc/|sys/))[^\s\"'<>()\[\]]+\.(?:png|jpe?g|gif|webp|bmp|svg|md|txt|json|html?|mp3|wav|m4a|aac|ogg|opus|flac|weba|mp4|webm|mov|m4v|mkv|glb|gltf|fbx|obj|vrm)", re.I)
 
 
 def collect_artifacts(brain_dir, art_paths, turns=None):
@@ -215,7 +219,9 @@ def collect_artifacts(brain_dir, art_paths, turns=None):
         key = os.path.normcase(fp)
         if key in seen or not os.path.isfile(fp): return
         low = os.path.basename(fp).lower()
-        kind = "image" if low.endswith(_ART_IMG_EXTS) else ("markdown" if low.endswith(_ART_MD_EXTS) else "file")
+        kind = ("image" if low.endswith(_ART_IMG_EXTS) else "audio" if low.endswith(_ART_AUDIO_EXTS)
+                else "video" if low.endswith(_ART_VIDEO_EXTS) else "model3d" if low.endswith(_ART_3D_EXTS)
+                else "markdown" if low.endswith(_ART_MD_EXTS) else "file")
         seen.add(key)
         try:
             st = os.stat(fp)
@@ -252,10 +258,10 @@ def collect_artifacts(brain_dir, art_paths, turns=None):
                 fp = os.path.join(brain_dir, fn)
                 if os.path.isfile(fp): add_art(fp, "artifact")
                 elif os.path.isdir(fp) and fn not in _ART_SKIP_DIRS and not fn.startswith(".") and fn != "scratch":
-                    walk_sub(fp, _ART_IMG_EXTS + _ART_MD_EXTS + (".html", ".htm"), "artifact", 2)
-            walk_sub(os.path.join(brain_dir, "scratch"), _ART_IMG_EXTS + (".md", ".json", ".html", ".htm"), "scratch", 3)
-            walk_sub(os.path.join(brain_dir, ".tempmediaStorage"), _ART_IMG_EXTS, "media", 0)
-            walk_sub(os.path.join(brain_dir, ".user_uploaded"), _ART_IMG_EXTS, "upload", 0)
+                    walk_sub(fp, _ART_ALL_EXTS, "artifact", 2)
+            walk_sub(os.path.join(brain_dir, "scratch"), _ART_ALL_EXTS, "scratch", 3)
+            walk_sub(os.path.join(brain_dir, ".tempmediaStorage"), _ART_IMG_EXTS + _ART_AUDIO_EXTS + _ART_VIDEO_EXTS, "media", 0)
+            walk_sub(os.path.join(brain_dir, ".user_uploaded"), _ART_IMG_EXTS + _ART_AUDIO_EXTS + _ART_VIDEO_EXTS + _ART_3D_EXTS, "upload", 0)
         except OSError: pass
     artifacts.sort(key=lambda x: x["mtime"], reverse=True)
     return artifacts[:80]

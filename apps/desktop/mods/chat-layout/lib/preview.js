@@ -1,9 +1,9 @@
 import { normalizeFilePath } from './media.js';
+import { AUDIO_EXT_RE, MODEL3D_EXT_RE, VIDEO_EXT_RE, formatStudioReviewDraft } from './media-kinds.js';
 
 const winLocal = /^[a-z]:[\\/][^:"<>|?*\r\n]+$/i;
 const posixLocal = /^\/(?!\/)[^:"<>|?*\r\n]+$/;
 const isLocal = (p) => winLocal.test(p) || posixLocal.test(p);
-const video = /\.(mp4|webm|mov|m4v)$/i;
 const page = /\.html?(?:#[^\s]*)?$/i;
 const loopback = /^https?:\/\/(?:localhost|127\.0\.0\.1|\[::1\])(?::\d{1,5})?(?:[/?#][^\s<>"']*)?$/i;
 
@@ -19,8 +19,9 @@ export function previewLinks(text, machine, cwd = '') {
     }
     if (explicit && cwd && !isLocal(path) && !/^[\\/]|:/.test(path)) path = cwd.replace(/[\\/]+$/, '') + '/' + path;
     if (!isLocal(path)) return;
-    if (video.test(path)) found.set(path, { path, type: 'Video' });
-    if (/\.(glb|gltf|fbx)$/i.test(path)) found.set(path, { path, type: '3D' });
+    if (VIDEO_EXT_RE.test(path)) found.set(path, { path, type: 'Video' });
+    if (AUDIO_EXT_RE.test(path)) found.set(path, { path, type: 'Audio' });
+    if (MODEL3D_EXT_RE.test(path)) found.set(path, { path, type: '3D' });
     if (/\.(md|markdown)$/i.test(path)) found.set(path, { path, type: 'Document' });
     if (page.test(path)) found.set(path, { path, type: 'HTML' });
   };
@@ -30,6 +31,9 @@ export function previewLinks(text, machine, cwd = '') {
 }
 
 export function reviewDraft(draft, result) {
+  if (result?.mode || result?.rangeStart != null || result?.bone || result?.actionTag) {
+    return formatStudioReviewDraft(draft, result);
+  }
   const context = result.source + (result.time ? ' @ ' + result.time : '');
   return [draft, context, result.note, 'Attached: marked reference + mask (white = edit area).'].filter(Boolean).join('\n');
 }

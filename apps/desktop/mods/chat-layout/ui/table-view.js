@@ -4,7 +4,7 @@ import { Scrollbar, TextView, h_flex, v_flex } from 'gpui-base';
 import { settings } from 'herdr';
 import { alpha, baseName, semanticTokens } from '../lib/format.js';
 import { IMG_EXT_RE, normalizeFilePath } from '../lib/media.js';
-import { isHtmlArt } from '../lib/html-preview.js';
+import { mediaKindOf } from '../lib/media-kinds.js';
 import { fitColumnWidths, parseRenderedBlocks } from '../lib/markdown-blocks.js';
 import { formatGfmTable } from '../lib/markdown-structure.js';
 import { copyTextToClipboard, handleTextSelectionChange, selectionHighlightColor } from '../lib/message-copy.js';
@@ -37,7 +37,8 @@ const handleMdLink = (url, cx, selCtx) => {
     view.openImageViewer({ src: cleaned, label: baseName(cleaned) }, { src: cleaned, label: baseName(cleaned), machine });
     return;
   }
-  const kind = isHtmlArt(cleaned) ? 'html' : '';
+  const mk = mediaKindOf(cleaned);
+  const kind = mk === 'doc' ? '' : mk;
   view.openArtifactViewer({ path: cleaned, name: baseName(cleaned), machine, ...(kind ? { kind } : {}) });
 };
 

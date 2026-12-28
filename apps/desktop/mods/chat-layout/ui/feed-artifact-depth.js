@@ -10,8 +10,11 @@ import { ensureHtmlPreview, formatArtifactBodyText, isHtmlArt, openHtmlInBrowser
 import { copyImageToClipboard } from '../lib/image-clipboard.js';
 import { ImageZoomController, ZOOM_STEP, eventLocalPoint, windowPointMinusOrigin } from '../lib/image-zoom.js';
 import { isImgArt } from '../lib/media.js';
+import { mediaIconName, mediaKindOf } from '../lib/media-kinds.js';
 import { copyArtifactAddress, copyTextToClipboard } from '../lib/message-copy.js';
 import { buildHtmlToolbarItems, ensureArtImgSize, renderHtmlPreviewBody, resolveHtmlArtContext } from './html-viewer-ui.js';
+import { renderMediaArtifactCard } from './media-artifact-ui.js';
+import { openMediaStudio } from './preview.js';
 import { badge, reloadBtn, uiIcon, uiSpinner } from './primitives.js';
 import { renderMarkdownBlocks } from './table-view.js';
 
@@ -51,7 +54,8 @@ export const renderFeedArtifactDepth = (ctx) => {
   if (!art?.path || (art.ownerAddr && target?.address && art.ownerAddr !== target.address)) return null;
 
   const sem = semanticTokens(t), path = String(art.path || ''), name = String(art.name || baseName(path || 'artifact'));
-  const imgMode = isImgArt(art), artMachine = art.machine ?? ctx.targetMachine ?? null;
+  const mKind = mediaKindOf(art), imgMode = mKind === 'image', richMedia = mKind === 'audio' || mKind === 'video' || mKind === 'model3d';
+  const artMachine = art.machine ?? ctx.targetMachine ?? null;
   const loadKey = `${path}|${artMachine || ''}`, seqKey = art.seq || loadKey;
   if (view._depthArtSeq !== seqKey) {
     view._depthArtSeq = seqKey; view._depthImgRel = ''; view.viewerZoom = 1;
@@ -62,7 +66,7 @@ export const renderFeedArtifactDepth = (ctx) => {
     if (imgMode) {
       const k = artMachine ? 'remote' : 'local', imgKey = `${k}|${k === 'remote' ? artMachine : ''}|${path}`;
       if (!view.imgCache?.get?.(imgKey)) view.imgCache?.ensure?.(cx, { key: imgKey, src: path, label: name, kind: k, machine: artMachine, explicit: true });
-    } else if (view.artifactLoadedKey !== loadKey && !view.artifactLoading) view.loadArtifact(cx, { ...art, machine: artMachine }, false);
+    } else if (!richMedia && view.artifactLoadedKey !== loadKey && !view.artifactLoading) view.loadArtifact(cx, { ...art, machine: artMachine }, false);
   }
 
   const listBundle = shared(ARTIFACT_LIST_KEY) || {};
@@ -72,22 +76,23 @@ export const renderFeedArtifactDepth = (ctx) => {
   const stepArtifact = (delta, nextCx) => {
     const { next } = resolveAdjacentArtifact(listItems, path, delta);
     if (!next?.path) return;
-    const nextMach = next.machine ?? listBundle.machine ?? artMachine ?? null, nextImg = isImgArt(next);
+    const nextMach = next.machine ?? listBundle.machine ?? artMachine ?? null, nextKind = mediaKindOf(next), nextImg = nextKind === 'image';
+    const nextRich = nextKind === 'audio' || nextKind === 'video' || nextKind === 'model3d';
     const k = nextMach ? 'remote' : 'local', imgKey = `${k}|${nextMach || ''}|${next.path}`;
     const nextCached = nextImg ? view.imgCache?.get?.(imgKey) : null;
     const nextRef = {
-      path: next.path, name: next.name || baseName(next.path), kind: next.kind || (nextImg ? 'image' : ''),
+      path: next.path, name: next.name || baseName(next.path), kind: next.kind || (nextKind === 'doc' ? '' : nextKind),
       session: next.session || listBundle.address || reviewSession || '', machine: nextMach,
       rel: nextCached?.status === 'ready' ? nextCached.rel : '', ownerAddr: art.ownerAddr || target?.address || '', seq: Date.now(), pinned: true,
     };
     view.artReviewOpen = false;
     setShared(ARTIFACT_KEY, nextRef); setShared(FEED_ARTIFACT_KEY, nextRef);
     if (nextImg) view.imgCache?.ensure?.(nextCx, { key: imgKey, src: next.path, label: nextRef.name, kind: k, machine: nextMach, explicit: true });
-    else view.loadArtifact?.(nextCx, nextRef, false);
+    else if (!nextRich) view.loadArtifact?.(nextCx, nextRef, false);
     view.depthFocus?.focus?.(); nextCx?.notify?.();
   };
 
-  const canApprove = !imgMode && Boolean(reviewSession);
+  const canApprove = !imgMode && !richMedia && Boolean(reviewSession);
   if (art.openReview && view._artReviewOpenedFor !== `${path}|${art.seq || 0}`) { view._artReviewOpenedFor = `${path}|${art.seq || 0}`; view.artReviewOpen = true; }
   view._artReviewCtx = canApprove ? { session: reviewSession, name, path } : null;
   if (canApprove && view.artReviewOpen && !view.artifactReviewInput && cx?.timer?.after && !view._depthReviewInitQueued) {
@@ -119,14 +124,14 @@ export const renderFeedArtifactDepth = (ctx) => {
     if (view._depthImgRel !== rel) { view._depthImgRel = rel; if (nat) zoomCtrl.setNatural(nat.w, nat.h); zoomCtrl.refit(); }
     else if (nat && (zoomCtrl.natural.w !== nat.w || zoomCtrl.natural.h !== nat.h)) zoomCtrl.setNatural(nat.w, nat.h);
   }
-  const { htmlMode, htmlRenderMode, htmlVp, homeDir, htmlEntry, showHtmlRender } = imgMode
+  const { htmlMode, htmlRenderMode, htmlVp, homeDir, htmlEntry, showHtmlRender } = (imgMode || richMedia)
     ? { htmlMode: false, htmlRenderMode: false, htmlVp: 'desktop', homeDir: '', htmlEntry: null, showHtmlRender: false }
     : resolveHtmlArtContext(view, art, artMachine, cx, { appHome, exec, checking, home });
   const rect = zoomCtrl.layoutRect(), cpId = 'feed-art-copy-path', copied = view.copiedId === cpId, cpBodyId = 'feed-art-copy-body', bodyCopied = view.copiedId === cpBodyId, htmlZoom = view.viewerZoom || 1;
-  const bodyText = formatArtifactBodyText(name, view.artifactContent, htmlMode);
+  const bodyText = richMedia ? '' : formatArtifactBodyText(name, view.artifactContent, htmlMode);
   const feedW = view.feedWidth || 720, compact = feedW < 620, availW = Math.max(260, Math.round(feedW - 44)), mdId = `feed-art-md-${fnvHash(loadKey)}`;
   const htmlTools = htmlMode ? buildHtmlToolbarItems({ idPrefix: 'feed-art', view, art, artMachine, htmlContent: view.artifactContent || '', t, compact, appHome, exec, homeDir, checking }) : [];
-  const artIcon = imgMode ? 'image' : (htmlMode ? 'globe' : 'file-text');
+  const artIcon = mediaIconName(art);
 
   return v_flex().id('feed-artifact-depth').flex_1().w_full().min_w(0).min_h(0).bg(t.background).text_color(t.foreground).overflow_hidden()
     .when(Boolean(view.depthFocus), (e) => e.track_focus(view.depthFocus))
@@ -179,10 +184,12 @@ export const renderFeedArtifactDepth = (ctx) => {
             .text_size(9.5).font_semibold().text_color(zoomCtrl.fit ? t.accent : t.muted)
             .hover((s) => s.bg(t.hover).text_color(t.foreground)).on_click((_ev, nextCx) => { zoomCtrl.refit(); nextCx.notify(); }).child(`${rect.pct}%`))
           .child(depthBtn('feed-art-zp', 'plus', '', false, t, (_ev, nextCx) => { zoomCtrl.zoomTo(zoomCtrl.z * ZOOM_STEP); nextCx.notify(); }, t.muted, '확대 (+)')))
-        .when(imgMode && Boolean(rel), (e) => e.child(depthBtn(cpBodyId, bodyCopied ? 'check' : 'image', compact ? '' : (bodyCopied ? '복사됨' : '이미지'), bodyCopied, t, (_e, nextCx) => copyImageToClipboard(view, cpBodyId, { rel, src: path }, nextCx, { appHome, exec, notify, checking }), bodyCopied ? sem.done : t.accent, '이미지 자체를 클립보드에 복사')))
-        .when(!imgMode && Boolean(view.artifactContent), (e) => e.child(depthBtn(cpBodyId, bodyCopied ? 'check' : 'file-text', compact ? '' : (bodyCopied ? '복사됨' : '내용'), bodyCopied, t, (_e, nextCx) => copyTextToClipboard(view, cpBodyId, String(view.artifactContent || ''), nextCx, { notify, toastTitle: '텍스트 내용 복사됨' }), bodyCopied ? sem.done : t.accent, '텍스트 내용 전체 복사')))
+        .when(imgMode && Boolean(rel), (e) => e
+          .child(depthBtn('feed-art-markup', 'pencil', compact ? '' : '마크업', false, t, (_ev, nextCx) => openMediaStudio(view, nextCx, { path, machine: artMachine, kind: 'image' }), t.accent, '이미지 마크업·피드백 스튜디오'))
+          .child(depthBtn(cpBodyId, bodyCopied ? 'check' : 'image', compact ? '' : (bodyCopied ? '복사됨' : '이미지'), bodyCopied, t, (_e, nextCx) => copyImageToClipboard(view, cpBodyId, { rel, src: path }, nextCx, { appHome, exec, notify, checking }), bodyCopied ? sem.done : t.accent, '이미지 자체를 클립보드에 복사')))
+        .when(!imgMode && !richMedia && Boolean(view.artifactContent), (e) => e.child(depthBtn(cpBodyId, bodyCopied ? 'check' : 'file-text', compact ? '' : (bodyCopied ? '복사됨' : '내용'), bodyCopied, t, (_e, nextCx) => copyTextToClipboard(view, cpBodyId, String(view.artifactContent || ''), nextCx, { notify, toastTitle: '텍스트 내용 복사됨' }), bodyCopied ? sem.done : t.accent, '텍스트 내용 전체 복사')))
         .child(depthBtn(cpId, copied ? 'check' : 'copy', compact ? '' : (copied ? '복사됨' : '주소'), copied, t, (_e, nextCx) => copyArtifactAddress(view, cpId, path, nextCx, notify), copied ? sem.done : t.muted, '파일 경로 복사'))
-        .when(!imgMode, (e) => e.child(reloadBtn('feed-art-reload', Boolean(view.artifactLoading || htmlEntry?.status === 'loading'), t, (_e, nextCx) => {
+        .when(!imgMode && !richMedia, (e) => e.child(reloadBtn('feed-art-reload', Boolean(view.artifactLoading || htmlEntry?.status === 'loading'), t, (_e, nextCx) => {
           view.loadArtifact(nextCx, { ...art, machine: artMachine }, true);
           if (htmlRenderMode) ensureHtmlPreview(view, { ...art, machine: artMachine }, { appHome, exec, cx: nextCx, viewport: htmlVp, htmlContent: view.artifactContent || '', force: true, checking, homeDir });
         })))
@@ -223,12 +230,13 @@ export const renderFeedArtifactDepth = (ctx) => {
           onOpenBrowser: (nextCx) => openHtmlInBrowser(path, nextCx, { appHome, machine: artMachine, htmlContent: view.artifactContent || '', homeDir }),
           renderSource: () => v_flex().w_full().min_w(0).overflow_hidden().child(renderMarkdownBlocks(mdId, bodyText, t, { view, msgKey: mdId, machine: artMachine, availW })),
         })))
-        .when(!imgMode && !showHtmlRender && view.artifactLoading, (x) => x.child(h_flex().gap(6).items_center()
+        .when(richMedia, (x) => x.child(renderMediaArtifactCard({ idPrefix: 'feed-art', view, art, artMachine, t, cx, isSidebar: false })))
+        .when(!imgMode && !richMedia && !showHtmlRender && view.artifactLoading, (x) => x.child(h_flex().gap(6).items_center()
           .child(uiSpinner(12, t.accent)).child(div().text_size(12).text_color(t.muted).child('아티팩트를 불러오는 중…'))))
-        .when(!imgMode && !showHtmlRender && Boolean(view.artifactError), (x) => x.child(div().text_size(12).text_color(sem.blocked).child(view.artifactError)))
-        .when(!imgMode && !showHtmlRender && !view.artifactLoading && !view.artifactError && Boolean(bodyText), (x) => x.child(
+        .when(!imgMode && !richMedia && !showHtmlRender && Boolean(view.artifactError), (x) => x.child(div().text_size(12).text_color(sem.blocked).child(view.artifactError)))
+        .when(!imgMode && !richMedia && !showHtmlRender && !view.artifactLoading && !view.artifactError && Boolean(bodyText), (x) => x.child(
           v_flex().w_full().min_w(0).overflow_hidden().child(renderMarkdownBlocks(mdId, bodyText, t, { view, msgKey: mdId, machine: artMachine, availW }))))
-        .when(!imgMode && !showHtmlRender && !view.artifactLoading && !view.artifactError && !bodyText, (x) => x.child(
+        .when(!imgMode && !richMedia && !showHtmlRender && !view.artifactLoading && !view.artifactError && !bodyText, (x) => x.child(
           div().text_size(12).text_color(sem.subtleText).child('빈 파일입니다.')))
     ));
 };

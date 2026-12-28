@@ -1,9 +1,12 @@
 import path from 'node:path';
 
 const IMAGE_EXTS = new Set(['.png', '.jpg', '.jpeg', '.webp', '.gif', '.svg']);
+const AUDIO_EXTS = new Set(['.mp3', '.wav', '.m4a', '.aac', '.ogg', '.opus', '.flac', '.weba']);
+const VIDEO_EXTS = new Set(['.mp4', '.webm', '.mov', '.m4v', '.mkv']);
+const MODEL3D_EXTS = new Set(['.glb', '.gltf', '.fbx', '.obj', '.vrm']);
 const DOC_EXTS = new Set(['.md', '.markdown', '.txt', '.pdf', '.html', '.htm']);
 const FILE_EXTS = new Set(['.json', '.diff', '.patch', '.csv', '.yaml', '.yml', '.log']);
-const EXT_RE = '(?:png|jpe?g|webp|gif|svg|md|markdown|txt|pdf|json|html?|diff|patch|csv|ya?ml|log)';
+const EXT_RE = '(?:png|jpe?g|webp|gif|svg|mp3|wav|m4a|aac|ogg|opus|flac|weba|mp4|webm|mov|m4v|mkv|glb|gltf|fbx|obj|vrm|md|markdown|txt|pdf|json|html?|diff|patch|csv|ya?ml|log)';
 const PATH_RE = new RegExp(
   `(?:file:\\/\\/)?((?:\\/?[A-Za-z]:[\\\\/]|\\/[A-Za-z0-9._~@%+-]+\\/)(?:[A-Za-z0-9._~@%+-]+[\\\\/])*[A-Za-z0-9._~@%+-]+\\.${EXT_RE})`,
   'gi',
@@ -27,9 +30,12 @@ const baseOfPath = (p) => path.posix.basename(String(p || '').replace(/\\/g, '/'
 
 const kindForPath = (p, explicit = '') => {
   const ex = String(explicit || '').toLowerCase();
-  if (ex === 'image' || ex === 'doc' || ex === 'file') return ex;
+  if (ex === 'image' || ex === 'audio' || ex === 'video' || ex === 'model3d' || ex === 'doc' || ex === 'file') return ex;
   const ext = extOfPath(p);
   if (IMAGE_EXTS.has(ext)) return 'image';
+  if (AUDIO_EXTS.has(ext)) return 'audio';
+  if (VIDEO_EXTS.has(ext)) return 'video';
+  if (MODEL3D_EXTS.has(ext)) return 'model3d';
   if (DOC_EXTS.has(ext)) return 'doc';
   return 'file';
 };
@@ -47,7 +53,8 @@ export const extractTurnAttachments = (turn, defaultMachine = null) => {
     if (!p) return;
     const ext = extOfPath(p);
     const isImg = IMAGE_EXTS.has(ext) || meta.kind === 'image';
-    if (!isImg && !DOC_EXTS.has(ext) && !FILE_EXTS.has(ext) && !meta.explicit) return;
+    const isRich = AUDIO_EXTS.has(ext) || VIDEO_EXTS.has(ext) || MODEL3D_EXTS.has(ext);
+    if (!isImg && !isRich && !DOC_EXTS.has(ext) && !FILE_EXTS.has(ext) && !meta.explicit) return;
     const mach = meta.machine || defMach;
     const id = String(meta.id || '').trim();
     const dedupKey = `${mach || ''}|${p.replace(/\\/g, '/').toLowerCase()}`;

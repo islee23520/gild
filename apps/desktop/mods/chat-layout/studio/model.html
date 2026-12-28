@@ -1,0 +1,84 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>Gild 3D Mesh &amp; Rigging Studio</title>
+<link rel="stylesheet" href="/static/studio.css">
+<style>
+#glCanvas { display: block; width: 100%; height: 100%; }
+#markCanvas { position: absolute; inset: 0; width: 100%; height: 100%; cursor: crosshair; touch-action: none; }
+#stats { position: absolute; bottom: 10px; left: 10px; pointer-events: none; background: rgba(15,18,24,0.85); border: 1px solid var(--border); padding: 5px 8px; border-radius: 6px; font-size: 11px; color: var(--muted); }
+.kf-track { position: relative; flex: 1; min-width: 140px; display: flex; flex-direction: column; gap: 3px; }
+.kf-ticks { position: relative; height: 12px; background: #10141e; border-radius: 4px; border: 1px solid var(--border); overflow: hidden; }
+.kf-tick { position: absolute; top: 1px; width: 3px; height: 9px; border-radius: 2px; background: #22d3ee; transform: translateX(-50%); cursor: pointer; }
+.kf-tick:hover { background: #fbbf24; }
+.kf-range { position: absolute; top: 0; height: 100%; background: rgba(245,158,11,0.28); border-left: 1px solid #f59e0b; border-right: 1px solid #f59e0b; pointer-events: none; }
+</style>
+<header class="topbar">
+  <span class="title" id="title">3D Mesh &amp; Rig Studio</span>
+  <select id="mode" title="Surface mode">
+    <option>Material</option><option>X-Ray (Rig)</option><option>Wireframe</option>
+    <option>Normals</option><option>UV checker</option><option>Albedo</option><option>Solid</option>
+  </select>
+  <button id="skelBtn" aria-pressed="true">Skeleton</button>
+  <button id="jointsBtn" aria-pressed="true">Joints</button>
+  <button id="wireBtn" aria-pressed="false">Wire Overlay</button>
+  <button id="gridBtn" aria-pressed="true">Grid</button>
+  <button id="fitBtn">Fit</button>
+  <button id="frontBtn">Front</button>
+  <button id="sideBtn">Side</button>
+  <span class="spacer"></span>
+  <button id="penBtn">✎ Mark up</button>
+  <button id="undoBtn" hidden>Undo</button>
+  <button id="clearBtn" hidden>Clear</button>
+  <button id="closeBtn">닫기</button>
+</header>
+<div class="split">
+  <main class="stage">
+    <canvas id="glCanvas"></canvas>
+    <canvas id="markCanvas" hidden></canvas>
+    <div id="stats">Loading 3D model…</div>
+  </main>
+  <aside class="sidepanel">
+    <div class="sidepanel-hdr">
+      <div style="display:flex;align-items:center;gap:6px">
+        <strong style="font-size:12px">Rig &amp; Bone Hierarchy</strong>
+        <span class="pill cyan" id="boneCount">0 bones</span>
+      </div>
+      <input id="boneSearch" type="text" placeholder="본 이름 검색…">
+    </div>
+    <div class="tree" id="boneTree"></div>
+    <div class="bone-detail" id="boneDetail">
+      <span>본을 선택하면 위치·회전·스킨 웨이트가 표시됩니다.</span>
+    </div>
+  </aside>
+</div>
+<section class="toolbar" id="animBar" hidden>
+  <select id="clips"></select>
+  <button id="playBtn">▶ Play</button>
+  <button id="prevKf" title="이전 키프레임">&lt; KF</button>
+  <button id="nextKf" title="다음 키프레임">KF &gt;</button>
+  <button id="prevFrame">-1f</button>
+  <button id="nextFrame">+1f</button>
+  <div class="kf-track">
+    <div class="kf-ticks" id="kfTicks"></div>
+    <input id="timeline" type="range" min="0" max="1" step="0.001" value="0">
+  </div>
+  <span class="pill" id="timeLbl">0.00s</span>
+  <select id="rate"><option value="0.25">0.25×</option><option value="0.5">0.5×</option><option value="1" selected>1×</option><option value="2">2×</option></select>
+  <button id="setIn">In</button>
+  <button id="setOut">Out</button>
+  <button id="clearRange">해제</button>
+</section>
+<footer class="footer">
+  <div class="chips" id="tags">
+    <button class="chip" data-tag="리깅/웨이트">리깅/웨이트</button>
+    <button class="chip" data-tag="본 포즈">본 포즈</button>
+    <button class="chip" data-tag="메쉬/토폴로지">메쉬/토폴로지</button>
+    <button class="chip" data-tag="키프레임 모션">키프레임 모션</button>
+    <button class="chip" data-tag="UV/텍스처">UV/텍스처</button>
+  </div>
+  <input id="note" type="text" placeholder="선택한 본·메쉬·키프레임에 대한 수정 피드백을 입력하세요…" maxlength="2000">
+  <button id="save" class="primary">드래프트에 추가</button>
+</footer>
+<script>window.__STUDIO__ = __STUDIO_CONFIG__;</script>
+<script type="importmap">{"imports":{"three":"/three/build/three.module.js","addons/":"/three/examples/jsm/"}}</script>
+<script type="module" src="/static/model.js"></script>

@@ -1,6 +1,6 @@
 import { addVideoRows } from './inline-video.js';
 import { previewLinks } from '../lib/preview.js';
-import { canPreview, openPreview } from './preview.js';
+import { canPreview, openMediaStudio, openPreview } from './preview.js';
 import { div } from 'gpui-kit';
 import { h_flex, v_flex } from 'gpui-base';
 import { openOverlay, setShared, shared } from 'herdr';
@@ -31,13 +31,18 @@ import { renderMessageMagicStrip, renderRainbowInlineBody } from './rainbow-text
 import { renderSubordinateReportCard } from './subagent-feed-cards.js';
 import { markRenderStage } from '../lib/error-logger.js';
 import { renderMarkdownBlocks, renderSelectableText } from './table-view.js';
+const STUDIO_CARD_TYPES = new Set(['Audio', 'Video', '3D']);
 const renderPreviewCards = (previews, msgKey, view, t) => previews
-  .filter((a) => a.type !== 'Video')
+  .filter((a) => (canPreview() ? a.type !== 'Video' : STUDIO_CARD_TYPES.has(a.type)))
   .map(({ path, type }, i) =>
     h_flex().id(`${msgKey}-preview-${i}`).max_w_full().min_w(0).gap(8).px(11).py(7)
       .bg(t.surface).rounded(7).border(1).border_color(alpha(t.border, 0.6)).cursor_pointer().hover((s) => s.border_color(alpha(t.foreground, 0.3)))
-      .on_mouse_down('left', (_ev, cx) => { cx.stop_propagation(); openPreview(view, cx, path); })
-      .child(div().text_size(11).font_medium().text_color(t.foreground).child(`▣ ${type}`))
+      .on_mouse_down('left', (_ev, cx) => {
+        cx.stop_propagation();
+        if (canPreview() && !STUDIO_CARD_TYPES.has(type)) openPreview(view, cx, path);
+        else openMediaStudio(view, cx, { path, kind: type === 'Audio' ? 'audio' : (type === '3D' ? 'model3d' : 'video') });
+      })
+      .child(div().text_size(11).font_medium().text_color(t.accent).child(`▣ ${type}`))
       .child(div().min_w(0).truncate().text_size(11).text_color(t.muted).child(path)));
 export const buildFeedChildren = (ctx) => {
   if (ctx.target?.isRoom) return buildProjectRoomChildren(ctx);
@@ -119,7 +124,7 @@ export const buildFeedChildren = (ctx) => {
       return;
     }
     const expanded = isMsgExpanded(view, msgKey);
-    const model = prepareTurnRenderModel(turn, { isDori: Boolean(target?.isDori), expanded, targetMachine, previewCwd: target?.cwd || '', previewFn: canPreview() ? previewLinks : null });
+    const model = prepareTurnRenderModel(turn, { isDori: Boolean(target?.isDori), expanded, targetMachine, previewCwd: target?.cwd || '', previewFn: previewLinks });
     const { work, text, turnTime, rp, showText, disp, showFold, artLinks, previews } = model;
     const imgStrip = renderImageStrip(view, turn.images, msgKey, t);
     const cards = renderPreviewCards(previews, msgKey, view, t);
@@ -151,7 +156,7 @@ export const buildFeedChildren = (ctx) => {
             .when(Boolean(imgStrip), (e) => e.child(imgStrip))
             .when(Boolean(text), (e) => e.child(h_flex().w_full().min_w(0).h(20).gap(8).items_center().child(copyBtn(msgKey, showText, view, t)))))
       );
-      addVideoRows(children, previews, msgKey, view);
+      if (canPreview()) addVideoRows(children, previews, msgKey, view);
       return;
     }
     const isLastTurn = idx === feedTurns.length - 1, isLastLive = isLastTurn && target?.status === 'working';
@@ -192,7 +197,7 @@ export const buildFeedChildren = (ctx) => {
               .when(Boolean(text), (e) => e.child(copyBtn(msgKey, text, view, t)))
           )))
     );
-    addVideoRows(children, previews, msgKey, view);
+    if (canPreview()) addVideoRows(children, previews, msgKey, view);
   });
   markRenderStage('feed', 'bf-tail');
   const summonTurns = !target?.isDori ? getDoriSummonTurns(view, addr, { shared }) : [];

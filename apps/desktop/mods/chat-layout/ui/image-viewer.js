@@ -7,6 +7,7 @@ import {
   ImageZoomController, ZOOM_STEP, eventLocalPoint, windowPointMinusOrigin,
 } from '../lib/image-zoom.js';
 import { copyArtifactAddress } from '../lib/message-copy.js';
+import { openMediaStudio } from './preview.js';
 import { modalHeader, uiIcon } from './primitives.js';
 
 const uiScale = () => {
@@ -71,6 +72,15 @@ export const renderImageViewer = (ctx) => {
       .child(uiIcon('plus', 11, t.muted)));
 
   const actions = [
+    src ? hdrBtn(
+      'iv-markup',
+      '마크업',
+      false,
+      t,
+      (_e, cx) => openMediaStudio(view, cx, { path: src, machine: p.machine || null, kind: 'image' }),
+      'pencil',
+      t.accent
+    ) : null,
     rel ? hdrBtn(
       'iv-copy-img',
       imgCopied ? '이미지 복사됨' : '이미지 복사',

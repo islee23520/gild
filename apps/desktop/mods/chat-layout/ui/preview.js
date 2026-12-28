@@ -1,16 +1,44 @@
 import { trackVideo } from './inline-video.js';
 import { runViewer } from './preview-session.js';
-import { appHome, exec, notify, setShared, shared, window as appWindow } from 'herdr';
+import { appHome, checking, exec, notify, setShared, shared, window as appWindow } from 'herdr';
 import { TARGET_KEY } from '../lib/channels.js';
 import { appendAttachments, MAX_ATTACHMENTS } from '../lib/composer-actions.js';
 import { updateActiveDraft } from '../lib/draft-sync.js';
+import { mediaKindOf } from '../lib/media-kinds.js';
+import { applyStudioReviewToComposer, launchMediaStudio } from '../lib/media-studio.js';
 import { reviewDraft } from '../lib/preview.js';
 import { enabled } from '../lib/preview-config.js';
 
 export const canPreview = () => enabled && appWindow()?.platform === 'windows';
+export const canMediaStudio = () => true;
+
+export function openMediaStudio(view, cx, artOrPath = '', opts = {}) {
+  if (checking()) return;
+  const raw = typeof artOrPath === 'string' ? { path: artOrPath } : (artOrPath || {});
+  const path = String(raw.path || raw.src || '').trim();
+  if (!path) return;
+  const machine = opts.machine ?? raw.machine ?? null;
+  const mode = opts.mode || raw.kind || mediaKindOf(path);
+  const addr = shared(TARGET_KEY);
+  cx.spawn(async (nextCx) => {
+    try {
+      const result = await launchMediaStudio({ path, machine, mode, appHome, exec });
+      if (!result) return;
+      applyStudioReviewToComposer(view, result, addr, nextCx, {
+        shared, setShared, targetKey: TARGET_KEY, maxAttachments: MAX_ATTACHMENTS,
+        appendAttachments, updateActiveDraft, notify,
+      });
+    } catch (error) {
+      notify({ level: 'error', title: 'Media Studio', body: String(error?.message || error) });
+    }
+  });
+}
 
 export function openPreview(view, cx, path = '', slot = null) {
-  if (!canPreview()) return;
+  if (!canPreview()) {
+    if (path) openMediaStudio(view, cx, path);
+    return;
+  }
   const addr = shared(TARGET_KEY);
   const args = slot ? [path, 'inline'] : [path];
   cx.spawn(async cx => {

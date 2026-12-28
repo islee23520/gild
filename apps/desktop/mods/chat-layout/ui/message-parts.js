@@ -9,12 +9,13 @@ import { alpha, semanticTokens } from '../lib/format.js';
 import { copyImageToClipboard } from '../lib/image-clipboard.js';
 import { extractLiveActivity } from '../lib/live-stream.js';
 import { extractArtifactLinks } from '../lib/media.js';
+import { mediaIconName } from '../lib/media-kinds.js';
 import { copyArtifactAddress, copyTextToClipboard, resolveRightClickCopyText } from '../lib/message-copy.js';
 import { memoExtractArtifactLinks } from '../lib/perf-memo.js';
 import { isVerboseOn } from '../lib/settings-store.js';
 import { shouldStartWorkOpen, summarizeWorkBlock } from '../lib/transcript.js';
 import { dot, uiIcon, uiSpinner } from './primitives.js';
-import { canPreview, openPreview } from './preview.js';
+import { canPreview, openMediaStudio, openPreview } from './preview.js';
 
 const CAT_ICON = { read: 'eye', edit: 'pencil', command: 'terminal', other: 'wrench' };
 const SCROLL_HINT_RE = /[↓↑]\s*\d+\s+lines?[^\n]*/gi;
@@ -70,10 +71,15 @@ export const renderImageStrip = (view, refs, keyPrefix, t) => {
           .on_mouse_down('right', copyImg)
           .on_click(() => view.openImageViewer(entry, ref))
           .child(image(entry.rel).w(cardW).h(cardH))
-          .when(canPreview() && ref.kind === 'local', (e) => e.child(
-            div().id(`${keyPrefix}-pen-${i}`).px(8).py(5).text_size(11).text_color(t.accent)
-              .on_click((_ev, cx) => { cx.stop_propagation(); openPreview(view, cx, ref.src); })
-              .child('✎ Mark up')))
+          .when(Boolean(ref.src && ref.kind !== 'url'), (e) => e.child(
+            div().id(`${keyPrefix}-pen-${i}`).px(8).py(4).text_size(10.5).text_color(t.accent)
+              .hover((s) => s.bg(t.hover))
+              .on_click((_ev, cx) => {
+                cx.stop_propagation();
+                if (canPreview() && ref.kind === 'local') openPreview(view, cx, ref.src);
+                else openMediaStudio(view, cx, { path: ref.src, machine: ref.machine || null, kind: 'image' });
+              })
+              .child('✎ 마크업')))
           .child(h_flex().w_full().min_w(0).px(6).py(4).gap(4).items_center().border_t(1).border_color(t.border)
             .child(div().flex_1().min_w(0).text_size(10).text_color(t.muted).truncate().child(entry.label))
             .child(h_flex().id(cpImgId).tooltip('이미지 복사').h(20).px(5).gap(3).rounded(4).flex_shrink(0).items_center().cursor_pointer()
@@ -166,7 +172,7 @@ export const renderArtStrip = (view, text, idx, targetMachine, t, extraArtifacts
       .hover((s) => s.bg(t.hover)).on_click(() => view.openArtifactViewer(a))
       .when(reqFb, (e) => e.child(div().w(2).flex_shrink(0).bg(sem.working)))
       .child(h_flex().min_w(0).px(8).py(4).gap(5).items_center()
-        .child(uiIcon('file-text', 11, reqFb ? sem.working : t.muted))
+        .child(uiIcon(mediaIconName(a), 11, reqFb ? sem.working : t.muted))
         .child(div().min_w(0).truncate().text_size(10.5).font_medium().text_color(t.foreground).child(a.name))
         .when(reqFb, (e) => e
           .child(h_flex().id(`turn-art-app-${idx}-${ai}`).h(20).px(7).gap(3).rounded(4).flex_shrink(0).items_center()
