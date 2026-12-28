@@ -2,10 +2,12 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'src/app_controller.dart';
 import 'src/home_screen.dart';
+import 'src/oss_licenses_data.dart';
 import 'src/widgets/setup_onboarding_screen.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
+  registerGildThirdPartyLicenses();
   final controller = HerdrAppController(showOnboardingIfFresh: true);
   await controller.loadSavedPrefs();
   unawaited(controller.init());

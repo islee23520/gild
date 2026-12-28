@@ -4,6 +4,9 @@
     ? window.location.origin.replace(/\/+$/, '')
     : 'https://gild.example';
   const WEB_HDRS = { 'content-type': 'application/json', 'x-requested-with': 'gild-web' };
+  const i18n = () => window.GildI18n;
+  const t = (key, vars) => (i18n()?.t ? i18n().t(key, vars) : key);
+  const lang = () => (i18n()?.getLang ? i18n().getLang() : 'en');
 
   const isSafeHttpsUrl = (raw) => {
     const val = String(raw || '').trim();
@@ -115,8 +118,8 @@
 
   const selectInsTab = (tabId) => {
     mockBody?.classList.remove('is-no-panel');
-    insTabs.forEach((t) => t.classList.toggle('is-on', t.dataset.instab === tabId));
-    insPanels.forEach((p) => p.classList.toggle('is-hidden', p.dataset.inspanel !== tabId));
+    insTabs.forEach((tb) => tb.classList.toggle('is-on', tb.dataset.instab === tabId));
+    insPanels.forEach((pn) => pn.classList.toggle('is-hidden', pn.dataset.inspanel !== tabId));
     mockSlackBtn?.classList.toggle('is-on', tabId === 'slack');
     mockPanelBtn?.classList.toggle('is-on', tabId !== 'slack');
   };
@@ -174,11 +177,10 @@
       if (!el) return;
       try {
         await navigator.clipboard.writeText(el.textContent.trim());
-        const prev = btn.textContent;
-        btn.textContent = '복사됨';
-        setTimeout(() => { btn.textContent = prev; }, 1600);
+        btn.textContent = t('install.copied');
+        setTimeout(() => { btn.textContent = t('install.copy'); }, 1600);
       } catch {
-        btn.textContent = '선택 후 복사';
+        btn.textContent = t('install.selectCopy');
       }
     });
   });
@@ -211,8 +213,11 @@
   let activeFilter = 'pending';
   let activePollTimer = null;
   let activeFlow = null;
+  let lastHealth = null;
+  let lastPendingCount = null;
+  let lastUsers = null;
 
-  const setIosUnavailable = (metaText = 'TestFlight 공개 베타 링크 준비 중') => {
+  const setIosUnavailable = (metaText = t('install.iosUnavailable')) => {
     if (iosBtn) {
       iosBtn.hidden = true;
       iosBtn.setAttribute('aria-disabled', 'true');
@@ -222,7 +227,7 @@
     if (iosMeta) iosMeta.textContent = metaText;
   };
 
-  const setApkUnavailable = (metaText = 'APK 배포 준비 중') => {
+  const setApkUnavailable = (metaText = t('install.apkUnavailable')) => {
     if (apkBtn) {
       apkBtn.setAttribute('aria-disabled', 'true');
       apkBtn.classList.add('is-disabled');
@@ -247,18 +252,20 @@
     const n = Number(ms);
     if (!Number.isFinite(n) || n <= 0) return '';
     try {
-      return new Date(n).toLocaleString('ko-KR', { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' });
+      const loc = lang() === 'ko' ? 'ko-KR' : 'en-US';
+      return new Date(n).toLocaleString(loc, { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' });
     } catch {
       return '';
     }
   };
 
-  const updateSessionChrome = (pendingCount = null) => {
+  const updateSessionChrome = (pendingCount = lastPendingCount) => {
+    lastPendingCount = pendingCount;
     if (session.authorized && session.isAdmin) {
-      if (navAuthBtn) navAuthBtn.textContent = pendingCount ? `@${session.login} · 대기 ${pendingCount}` : `@${session.login} · Admin`;
-      if (navCtaBtn) { navCtaBtn.textContent = '승인 관리'; navCtaBtn.setAttribute('href', '#admin-console'); }
-      if (adminHeading) adminHeading.textContent = `@${session.login} · 운영자 승인 콘솔`;
-      if (adminSubtitle) adminSubtitle.textContent = 'GitHub 운영자 계정으로 인증되었습니다. 대기 중인 신청을 바로 승인하거나 회수할 수 있습니다.';
+      if (navAuthBtn) navAuthBtn.textContent = pendingCount ? t('nav.adminPending', { login: session.login, count: pendingCount }) : `@${session.login} · Admin`;
+      if (navCtaBtn) { navCtaBtn.textContent = t('nav.manageAccess'); navCtaBtn.setAttribute('href', '#admin-console'); }
+      if (adminHeading) adminHeading.textContent = t('adm.headingAdmin', { login: session.login });
+      if (adminSubtitle) adminSubtitle.textContent = t('adm.subtitleAdmin');
       adminSessionActions?.classList.remove('is-hidden');
       adminLoginBox?.classList.add('is-hidden');
       adminTabs?.classList.remove('is-hidden');
@@ -266,19 +273,19 @@
     }
     if (session.authorized) {
       if (navAuthBtn) navAuthBtn.textContent = `@${session.login}`;
-      if (navCtaBtn) { navCtaBtn.textContent = '설치하기'; navCtaBtn.setAttribute('href', '#install'); }
-      if (adminHeading) adminHeading.textContent = `@${session.login} · 승인된 계정`;
-      if (adminSubtitle) adminSubtitle.textContent = 'Gild 접근 권한이 승인되어 있습니다. 설치 명령어나 모바일 앱에서 바로 연결하세요.';
+      if (navCtaBtn) { navCtaBtn.textContent = t('nav.install'); navCtaBtn.setAttribute('href', '#install'); }
+      if (adminHeading) adminHeading.textContent = t('adm.headingUser', { login: session.login });
+      if (adminSubtitle) adminSubtitle.textContent = t('adm.subtitleUser');
       adminSessionActions?.classList.remove('is-hidden');
       adminLoginBox?.classList.add('is-hidden');
       adminTabs?.classList.add('is-hidden');
       if (adminList) adminList.innerHTML = '';
       return;
     }
-    if (navAuthBtn) navAuthBtn.textContent = 'GitHub 로그인';
-    if (navCtaBtn) { navCtaBtn.textContent = '초대 신청'; navCtaBtn.setAttribute('href', '#access'); }
-    if (adminHeading) adminHeading.textContent = 'GitHub 로그인 & 승인 관리';
-    if (adminSubtitle) adminSubtitle.textContent = 'GitHub 계정으로 로그인하면 운영자 권한이 자동 인식되어 대기 중인 신청을 바로 확인·승인할 수 있습니다.';
+    if (navAuthBtn) navAuthBtn.textContent = t('nav.signIn');
+    if (navCtaBtn) { navCtaBtn.textContent = t('nav.requestAccess'); navCtaBtn.setAttribute('href', '#access'); }
+    if (adminHeading) adminHeading.textContent = t('adm.headingDefault');
+    if (adminSubtitle) adminSubtitle.textContent = t('adm.subtitleDefault');
     adminSessionActions?.classList.add('is-hidden');
     adminLoginBox?.classList.remove('is-hidden');
     adminTabs?.classList.add('is-hidden');
@@ -286,16 +293,17 @@
   };
 
   const renderUsers = (users) => {
+    lastUsers = users;
     if (!adminList) return;
     adminList.innerHTML = '';
     if (!users.length) {
       const li = document.createElement('li');
       li.className = 'admin-row';
-      li.textContent = activeFilter === 'pending' ? '현재 승인 대기 중인 신청이 없습니다.' : '해당 상태의 계정이 없습니다.';
+      li.textContent = activeFilter === 'pending' ? t('adm.emptyPending') : t('adm.emptyOther');
       adminList.appendChild(li);
       return;
     }
-    const labelMap = { pending: '대기', approved: '승인됨', revoked: '회수됨' };
+    const labelMap = { pending: t('adm.statusPending'), approved: t('adm.statusApproved'), revoked: t('adm.statusRevoked') };
     for (const u of users) {
       const li = document.createElement('li');
       li.className = 'admin-row';
@@ -313,7 +321,7 @@
       const meta = document.createElement('span');
       meta.className = 'admin-row-meta';
       const when = formatTime(u.requestedAt || u.updatedAt);
-      meta.textContent = [u.note || '메모 없음', when].filter(Boolean).join(' · ');
+      meta.textContent = [u.note || t('adm.noNote'), when].filter(Boolean).join(' · ');
       info.append(title, meta);
 
       const actions = document.createElement('div');
@@ -322,7 +330,7 @@
         const approve = document.createElement('button');
         approve.type = 'button';
         approve.className = 'btn btn-emerald btn-sm';
-        approve.textContent = '승인';
+        approve.textContent = t('adm.approve');
         approve.addEventListener('click', () => mutateUser('approve', u.login));
         actions.appendChild(approve);
       }
@@ -330,7 +338,7 @@
         const revoke = document.createElement('button');
         revoke.type = 'button';
         revoke.className = 'btn btn-outline btn-sm';
-        revoke.textContent = '회수';
+        revoke.textContent = t('adm.revoke');
         revoke.addEventListener('click', () => mutateUser('revoke', u.login));
         actions.appendChild(revoke);
       }
@@ -341,13 +349,13 @@
 
   const loadAdminUsers = async () => {
     if (!session.authorized || !session.isAdmin) return;
-    setFeedback(adminFeedback, '신청 목록 불러오는 중...');
+    setFeedback(adminFeedback, t('adm.loadingUsers'));
     try {
       const qs = activeFilter ? `?status=${encodeURIComponent(activeFilter)}` : '';
       const res = await fetch(`/api/admin/users${qs}`, { credentials: 'same-origin' });
       const data = await res.json();
       if (!res.ok || !data.ok) {
-        setFeedback(adminFeedback, data.error || `권한 확인 실패 (${res.status})`, 'err');
+        setFeedback(adminFeedback, data.error || t('adm.authCheckFailed', { status: res.status }), 'err');
         return;
       }
       const c = data.counts || { pending: 0, approved: 0, revoked: 0, total: data.users.length };
@@ -360,7 +368,7 @@
       setFeedback(adminFeedback, '');
       renderUsers(data.users || []);
     } catch {
-      setFeedback(adminFeedback, '관리자 API에 연결할 수 없습니다.', 'err');
+      setFeedback(adminFeedback, t('adm.apiUnreachable'), 'err');
     }
   };
 
@@ -374,20 +382,20 @@
       });
       const data = await res.json();
       if (data.ok) {
-        setFeedback(adminFeedback, `@${login} ${action === 'approve' ? '승인 완료' : '접근 회수 완료'}`, 'ok');
+        setFeedback(adminFeedback, action === 'approve' ? t('adm.userApproved', { login }) : t('adm.userRevoked', { login }), 'ok');
         await loadAdminUsers();
       } else {
-        setFeedback(adminFeedback, data.error || '처리 실패', 'err');
+        setFeedback(adminFeedback, data.error || t('adm.actionFailed'), 'err');
       }
     } catch {
-      setFeedback(adminFeedback, '요청 처리 중 네트워크 오류가 발생했습니다.', 'err');
+      setFeedback(adminFeedback, t('adm.networkError'), 'err');
     }
   };
 
   const startGithubLogin = async ({ note = '', feedbackEl = adminFeedback } = {}) => {
     stopDevicePoll();
     const targetFb = feedbackEl || adminFeedback;
-    setFeedback(targetFb, 'GitHub 기기 인증 코드 발급 중...');
+    setFeedback(targetFb, t('adm.startingDevice'));
     document.getElementById('admin-console')?.scrollIntoView({ behavior: 'smooth', block: 'center' });
     try {
       const res = await fetch('/api/auth/github/start', {
@@ -398,7 +406,7 @@
       });
       const data = await res.json();
       if (!data.ok || !data.userCode) {
-        setFeedback(targetFb, data.error || 'GitHub 로그인을 시작할 수 없습니다.', 'err');
+        setFeedback(targetFb, data.error || t('adm.startFailed'), 'err');
         return;
       }
       const fallbackUri = `https://github.com/login/device?user_code=${encodeURIComponent(data.userCode)}`;
@@ -407,7 +415,7 @@
       activeFlow = { flowId: data.flowId, verifier: data.verifier, note: String(note || '').trim(), intervalMs: Math.max(2, Number(data.interval || 5)) * 1000 };
       if (deviceUserCode) deviceUserCode.textContent = data.userCode;
       if (deviceOpenLink) deviceOpenLink.href = uri;
-      if (devicePollHint) devicePollHint.textContent = 'GitHub에서 승인하면 신청 접수 또는 운영자 로그인이 자동으로 완료됩니다.';
+      if (devicePollHint) devicePollHint.textContent = t('adm.deviceHintActive');
       adminDeviceBox?.classList.remove('is-hidden');
       setFeedback(targetFb, '');
 
@@ -432,11 +440,11 @@
             session = { authorized: true, isAdmin: Boolean(pdata.isAdmin), login: String(pdata.login || '') };
             updateSessionChrome();
             if (session.isAdmin) {
-              setFeedback(adminFeedback, `@${session.login} 운영자 자동 인증 완료`, 'ok');
+              setFeedback(adminFeedback, t('adm.adminAuthed', { login: session.login }), 'ok');
               await loadAdminUsers();
             } else {
-              setFeedback(adminFeedback, `@${session.login} 로그인 완료 (승인된 사용자)`, 'ok');
-              setFeedback(inviteResult, `@${session.login} 계정은 이미 승인되어 있습니다. 바로 설치·사용하실 수 있습니다.`, 'ok');
+              setFeedback(adminFeedback, t('adm.userAuthed', { login: session.login }), 'ok');
+              setFeedback(inviteResult, t('adm.userAuthedInvite', { login: session.login }), 'ok');
             }
             return;
           }
@@ -447,7 +455,7 @@
           }
           stopDevicePoll();
           const isPending = pdata.status === 'approval_pending';
-          const msg = pdata.error || '승인 대기 중이거나 인증이 취소되었습니다.';
+          const msg = pdata.error || t('adm.pendingOrCanceled');
           setFeedback(adminFeedback, msg, isPending ? 'ok' : 'err');
           if (inviteResult) setFeedback(inviteResult, msg, isPending ? 'ok' : 'err');
         } catch {
@@ -456,7 +464,7 @@
       };
       activePollTimer = setTimeout(poll, activeFlow.intervalMs);
     } catch {
-      setFeedback(targetFb, '릴레이 서버에 연결할 수 없습니다.', 'err');
+      setFeedback(targetFb, t('adm.relayUnreachable'), 'err');
     }
   };
 
@@ -466,54 +474,60 @@
       await fetch('/api/auth/logout', { method: 'POST', credentials: 'same-origin', headers: WEB_HDRS, body: '{}' });
     } catch {}
     session = { authorized: false, isAdmin: false, login: '' };
-    updateSessionChrome();
-    setFeedback(adminFeedback, '로그아웃되었습니다.');
+    lastUsers = null;
+    updateSessionChrome(null);
+    setFeedback(adminFeedback, t('adm.loggedOut'));
+  };
+
+  const applyHealthUi = (h) => {
+    if (!h || !h.ok) {
+      setIosUnavailable();
+      return;
+    }
+    const lbl = statusPill?.querySelector('.status-label');
+    if (lbl) {
+      const ver = h.version ? `v${String(h.version).replace(/^v/i, '')}` : 'Relay';
+      const e2ee = h.e2eeVersion ? String(h.e2eeVersion).replace(/^gonow-/i, '') : (h.e2eeSupported ? 'e2ee-v2' : 'live');
+      lbl.textContent = `${ver} · ${e2ee}`;
+    }
+    if (h.apkAvailable) {
+      if (apkBtn) {
+        apkBtn.setAttribute('href', '/download/gild-android.apk');
+        apkBtn.removeAttribute('aria-disabled');
+        apkBtn.classList.remove('is-disabled');
+      }
+      if (apkMeta) apkMeta.textContent = t('install.apkMetaVer', { ver: h.apkVersion || 'Signed Release' });
+    } else if (h.apkAvailable === false) {
+      setApkUnavailable();
+    }
+
+    const tfUrl = String(h.iosTestflightUrl || '').trim();
+    if (isSafeHttpsUrl(tfUrl) && iosBtn) {
+      iosBtn.setAttribute('href', tfUrl);
+      iosBtn.removeAttribute('aria-disabled');
+      iosBtn.classList.remove('is-disabled');
+      iosBtn.hidden = false;
+      if (iosMeta) {
+        iosMeta.textContent = h.iosVersion
+          ? t('install.iosVerBeta', { ver: h.iosVersion })
+          : t('install.iosDefaultBeta');
+      }
+    } else {
+      setIosUnavailable(h.iosVersion ? t('install.iosVerUnavailable', { ver: h.iosVersion }) : t('install.iosUnavailable'));
+    }
   };
 
   const hydrateHealth = async () => {
     if (!isHttp) {
-      setIosUnavailable('오프라인 미리보기 — 릴레이 연결 시 자동 표시');
+      setIosUnavailable(t('install.iosOffline'));
       return;
     }
     try {
       const res = await fetch('/api/health', { credentials: 'same-origin' });
       const h = await res.json();
-      if (!h || !h.ok) {
-        setIosUnavailable();
-        return;
-      }
-      const lbl = statusPill?.querySelector('.status-label');
-      if (lbl) {
-        const ver = h.version ? `v${String(h.version).replace(/^v/i, '')}` : 'Relay';
-        const e2ee = h.e2eeVersion ? String(h.e2eeVersion).replace(/^gonow-/i, '') : (h.e2eeSupported ? 'e2ee-v2' : 'live');
-        lbl.textContent = `${ver} · ${e2ee}`;
-      }
-      if (h.apkAvailable) {
-        if (apkBtn) {
-          apkBtn.setAttribute('href', '/download/gild-android.apk');
-          apkBtn.removeAttribute('aria-disabled');
-          apkBtn.classList.remove('is-disabled');
-        }
-        if (apkMeta) apkMeta.textContent = `${h.apkVersion || 'Signed Release'} · Android · E2EE v2`;
-      } else if (h.apkAvailable === false) {
-        setApkUnavailable('APK 배포 준비 중 (릴레이 업로드 대기)');
-      }
-
-      const tfUrl = String(h.iosTestflightUrl || '').trim();
-      if (isSafeHttpsUrl(tfUrl) && iosBtn) {
-        iosBtn.setAttribute('href', tfUrl);
-        iosBtn.removeAttribute('aria-disabled');
-        iosBtn.classList.remove('is-disabled');
-        iosBtn.hidden = false;
-        if (iosMeta) {
-          iosMeta.textContent = h.iosVersion
-            ? `${h.iosVersion} · TestFlight 공개 베타`
-            : 'TestFlight 공개 베타 · iPhone & iPad';
-        }
-      } else {
-        setIosUnavailable(h.iosVersion ? `${h.iosVersion} · TestFlight 링크 준비 중` : 'TestFlight 공개 베타 링크 준비 중');
-      }
-
+      lastHealth = h;
+      applyHealthUi(h);
+      if (!h || !h.ok) return;
       session = { authorized: Boolean(h.authorized), isAdmin: Boolean(h.isAdmin), login: String(h.accountLogin || '') };
       updateSessionChrome();
       if (session.authorized && session.isAdmin) await loadAdminUsers();
@@ -530,14 +544,14 @@
     }
   });
   adminGhLoginBtn?.addEventListener('click', startGithubLogin);
-  deviceCancelBtn?.addEventListener('click', () => { stopDevicePoll(); setFeedback(adminFeedback, '로그인이 취소되었습니다.'); });
+  deviceCancelBtn?.addEventListener('click', () => { stopDevicePoll(); setFeedback(adminFeedback, t('adm.loginCanceled')); });
   deviceCopyBtn?.addEventListener('click', async () => {
     const code = deviceUserCode?.textContent?.trim();
     if (!code) return;
     try {
       await navigator.clipboard.writeText(code);
-      deviceCopyBtn.textContent = '복사됨';
-      setTimeout(() => { deviceCopyBtn.textContent = '복사'; }, 1400);
+      deviceCopyBtn.textContent = t('install.copied');
+      setTimeout(() => { deviceCopyBtn.textContent = t('install.copy'); }, 1400);
     } catch {}
   });
   adminRefreshBtn?.addEventListener('click', loadAdminUsers);
@@ -546,7 +560,7 @@
   document.querySelectorAll('.admin-tab').forEach((tab) => {
     tab.addEventListener('click', () => {
       activeFilter = tab.dataset.status || '';
-      document.querySelectorAll('.admin-tab').forEach((t) => t.classList.toggle('is-active', t === tab));
+      document.querySelectorAll('.admin-tab').forEach((tb) => tb.classList.toggle('is-active', tb === tab));
       loadAdminUsers();
     });
   });
@@ -556,6 +570,13 @@
   oneClickBtn?.addEventListener('click', () => {
     const note = String(document.getElementById('gh-note')?.value || '').trim();
     startGithubLogin({ note, feedbackEl: inviteResult });
+  });
+
+  i18n()?.onChange?.(() => {
+    if (lastHealth) applyHealthUi(lastHealth);
+    else if (!isHttp) setIosUnavailable(t('install.iosOffline'));
+    updateSessionChrome();
+    if (Array.isArray(lastUsers) && session.authorized && session.isAdmin) renderUsers(lastUsers);
   });
 
   hydrateHealth();

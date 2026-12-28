@@ -15,15 +15,16 @@ export const isInternalHiddenTerminal = (tm) => {
 
 export const isUnassignedAgentTerminal = (tm) => {
   if (!tm || typeof tm !== 'object') return false;
-  if (tm.program?.agent) return true;
+  if (tm.program && typeof tm.program.agent === 'boolean') return tm.program.agent;
   const app = String(tm.report?.app || tm.status?.app || '').trim();
   if (app && KNOWN_AGENT_RE.test(app)) return true;
   const ag = String(tm.agent || '').trim();
   if (ag && KNOWN_AGENT_RE.test(ag)) return true;
+  const fg = String(tm.foreground?.name || '').trim();
+  if (fg && KNOWN_AGENT_RE.test(fg)) return true;
   const tpl = String(tm.template || '').trim();
   if (tpl && KNOWN_AGENT_RE.test(tpl.split('-')[0])) return true;
-  const st = typeof tm.status === 'string' ? tm.status.trim() : String(tm.status?.state || '').trim();
-  return Boolean(st && st !== 'exited' && st !== 'finished');
+  return false;
 };
 
 export const describeUnassignedTerminal = (tm) => {

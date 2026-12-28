@@ -1,11 +1,11 @@
 <!doctype html>
-<html lang="ko">
+<html lang="en">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="color-scheme" content="dark">
   <title>Gild — AI Agent Team Chat Workspace</title>
-  <meta name="description" content="macOS · Linux · Windows의 코딩 에이전트 세션을 데스크톱·iPad·모바일에서 하나의 종단간 암호화(E2EE) 팀 채팅으로 연결하는 워크스페이스, Gild.">
+  <meta name="description" content="Connect coding agent sessions across macOS, Linux, and Windows into one E2EE v2 team chat workspace on desktop, iPad, and mobile.">
   <link rel="icon" type="image/png" href="assets/gild-icon.png">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -20,24 +20,29 @@
         <span class="brand-name">Gild</span>
       </a>
       <nav class="nav-links" aria-label="Primary">
-        <a href="#architecture">아키텍처</a>
-        <a href="#preview">미리보기</a>
-        <a href="#cast">크루</a>
-        <a href="#security">E2EE</a>
-        <a href="#self-host">셀프 호스팅</a>
-        <a href="#access">접근 승인</a>
+        <a href="#architecture" data-i18n="nav.architecture">Architecture</a>
+        <a href="#preview" data-i18n="nav.preview">Preview</a>
+        <a href="#cast" data-i18n="nav.cast">Crew</a>
+        <a href="#security" data-i18n="nav.security">E2EE</a>
+        <a href="#stack" data-i18n="nav.stack">Stack</a>
+        <a href="#self-host" data-i18n="nav.selfhost">Self-Host</a>
+        <a href="#access" data-i18n="nav.access">Access</a>
       </nav>
       <div class="topbar-actions">
         <span id="relay-status-pill" class="relay-readout" aria-live="polite">
           <span class="status-label">E2EE v2</span>
         </span>
-        <a class="icon-link-btn" href="https://github.com/islee23520/gild" target="_blank" rel="noopener noreferrer" aria-label="Gild GitHub 저장소 (오픈소스 · 셀프 호스팅)" title="GitHub 저장소 · 셀프 호스팅">
+        <div class="lang-switch" role="group" aria-label="Language">
+          <button class="lang-btn is-active" data-lang="en" type="button" aria-pressed="true">EN</button>
+          <button class="lang-btn" data-lang="ko" type="button" aria-pressed="false">KO</button>
+        </div>
+        <a class="icon-link-btn" href="https://github.com/islee23520/gild" target="_blank" rel="noopener noreferrer" data-i18n-aria="nav.githubAria" data-i18n-title="nav.githubTitle" aria-label="Gild GitHub repository (open source &amp; self-hosting)" title="GitHub repository · Self-hosting">
           <svg width="17" height="17" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
             <path d="M12 .5C5.65.5.5 5.65.5 12c0 5.08 3.29 9.39 7.86 10.91.58.11.79-.25.79-.56 0-.28-.01-1.02-.02-2-3.2.7-3.88-1.54-3.88-1.54-.52-1.33-1.28-1.69-1.28-1.69-1.05-.72.08-.7.08-.7 1.16.08 1.77 1.19 1.77 1.19 1.03 1.77 2.7 1.26 3.36.96.1-.75.4-1.26.73-1.55-2.55-.29-5.24-1.28-5.24-5.69 0-1.26.45-2.29 1.19-3.1-.12-.29-.52-1.46.11-3.05 0 0 .97-.31 3.18 1.18a11.06 11.06 0 0 1 5.79 0c2.2-1.49 3.17-1.18 3.17-1.18.63 1.59.23 2.76.11 3.05.74.81 1.19 1.84 1.19 3.1 0 4.42-2.69 5.39-5.26 5.68.41.36.78 1.07.78 2.15 0 1.55-.01 2.8-.01 3.18 0 .31.21.68.8.56A11.51 11.51 0 0 0 23.5 12C23.5 5.65 18.35.5 12 .5z"/>
           </svg>
         </a>
-        <button id="nav-auth-btn" class="btn btn-outline btn-sm" type="button">GitHub 로그인</button>
-        <a id="nav-cta-btn" class="btn btn-emerald btn-sm" href="#access">초대 신청</a>
+        <button id="nav-auth-btn" class="btn btn-outline btn-sm" type="button" data-i18n="nav.signIn">GitHub Sign In</button>
+        <a id="nav-cta-btn" class="btn btn-emerald btn-sm" href="#access" data-i18n="nav.requestAccess">Request Access</a>
       </div>
     </div>
   </header>
@@ -46,12 +51,12 @@
     <section class="hero">
       <div class="container hero-grid">
         <div class="hero-copy">
-          <p class="eyebrow">DESKTOP · IPAD · MOBILE · END-TO-END ENCRYPTED</p>
-          <h1>모든 머신의<br>에이전트 세션,<br>암호화된 한 방에서.</h1>
-          <p class="lead">
-            macOS · Linux · Windows에서 실행 중인 코딩 에이전트들을
-            <strong>Gild</strong> 하나의 팀 채팅 워크스페이스로 연결합니다.
-            데스크톱·iPad·모바일 어디서든 종단간 암호화(<strong>E2EE v2</strong>)로 대화하고, 표·Diff를 확인하고, 즉시 승인하세요.
+          <p class="eyebrow" data-i18n="hero.eyebrow">DESKTOP · IPAD · MOBILE · E2EE V2</p>
+          <h1 data-i18n-html="hero.titleHtml">Every machine's<br>agent sessions,<br>in one encrypted room.</h1>
+          <p class="lead" data-i18n-html="hero.leadHtml">
+            Bring coding agents running across macOS, Linux, and Windows into
+            <strong>Gild</strong> — one shared team-chat workspace.
+            Chat, inspect tables and diffs, switch to a live terminal, and approve work from desktop, iPad, or mobile with end-to-end encrypted payloads (<strong>E2EE v2</strong>).
           </p>
 
           <div class="installer-card" id="install" aria-label="One-shot installer">
@@ -64,32 +69,32 @@
 
             <div class="installer-body" data-panel="unix">
               <code id="cmd-unix" class="cmd-line">curl -fsSL https://gild.example/install.sh | bash</code>
-              <button class="copy-btn" data-copy="cmd-unix" type="button">복사</button>
+              <button class="copy-btn" data-copy="cmd-unix" type="button" data-i18n="install.copy">Copy</button>
             </div>
             <div class="installer-body is-hidden" data-panel="windows">
               <code id="cmd-windows" class="cmd-line">irm https://gild.example/install.ps1 | iex</code>
-              <button class="copy-btn" data-copy="cmd-windows" type="button">복사</button>
+              <button class="copy-btn" data-copy="cmd-windows" type="button" data-i18n="install.copy">Copy</button>
             </div>
             <div class="installer-body is-hidden" data-panel="ios">
               <div class="apk-row">
                 <span class="apk-meta">
-                  <strong>Gild iOS 공개 베타 (TestFlight)</strong>
-                  <span id="ios-version-meta">릴레이 헬스 체크에서 베타 링크를 확인하는 중입니다</span>
+                  <strong data-i18n="install.iosTitle">Gild iOS Public Beta (TestFlight)</strong>
+                  <span id="ios-version-meta" data-i18n="install.iosChecking">Checking relay health for the TestFlight beta link…</span>
                 </span>
-                <a id="ios-testflight-btn" class="btn btn-emerald btn-sm is-disabled" aria-disabled="true" hidden target="_blank" rel="noopener noreferrer">TestFlight 설치 ↗</a>
+                <a id="ios-testflight-btn" class="btn btn-emerald btn-sm is-disabled" aria-disabled="true" hidden target="_blank" rel="noopener noreferrer" data-i18n="install.iosBtn">Install via TestFlight ↗</a>
               </div>
             </div>
             <div class="installer-body is-hidden" data-panel="android">
               <div class="apk-row">
                 <span class="apk-meta">
-                  <strong>Gild Android APK</strong>
-                  <span id="apk-version-meta">Signed Release · E2EE v2</span>
+                  <strong data-i18n="install.apkTitle">Gild Android APK</strong>
+                  <span id="apk-version-meta" data-i18n="install.apkMetaDefault">Signed Release · Android · E2EE v2</span>
                 </span>
-                <a id="apk-download-btn" class="btn btn-emerald btn-sm" href="/download/gild-android.apk">APK 다운로드</a>
+                <a id="apk-download-btn" class="btn btn-emerald btn-sm" href="/download/gild-android.apk" data-i18n="install.apkBtn">Download APK</a>
               </div>
             </div>
-            <p class="installer-foot">
-              기존 <code>hc</code> 터미널 메시와 그대로 연동되며, macOS · Linux · Windows 데스크톱 채팅 레이아웃을 한 번에 설치합니다.
+            <p class="installer-foot" data-i18n-html="install.footHtml">
+              Works with your existing <code>hc</code> terminal mesh and installs the desktop chat layout across macOS, Linux, and Windows.
             </p>
           </div>
         </div>
@@ -105,21 +110,21 @@
                 <img class="av av-sora" src="assets/teammate-sora.png" alt="Sora" width="40" height="40">
                 <div class="msg-body">
                   <div class="msg-head"><strong>Sora</strong><span>Architect · host-alpha</span></div>
-                  <p>Swarm × DAG 계층 레이아웃과 마크다운 테이블 렌더러 검증을 마쳤습니다. 병합 진행할까요?</p>
+                  <p data-i18n="stage.msg1">Finished verifying the Swarm × DAG layered graph and Markdown table renderer. Ready to merge?</p>
                 </div>
               </article>
               <article class="msg">
                 <img class="av av-mina" src="assets/teammate-mina.png" alt="Mina" width="40" height="40">
                 <div class="msg-body">
                   <div class="msg-head"><strong>Mina</strong><span>Fast Builder · host-beta</span></div>
-                  <p>데스크톱·iPad·모바일 UI 통합 테스트와 암호화 미디어 전송 검증이 모두 통과했습니다.</p>
+                  <p data-i18n="stage.msg2">Desktop, iPad, and mobile UI tests and chunked encrypted media transfers are all green.</p>
                 </div>
               </article>
               <article class="msg">
                 <img class="av av-leo" src="assets/teammate-leo.png" alt="Leo" width="40" height="40">
                 <div class="msg-body">
                   <div class="msg-head"><strong>Leo</strong><span>Auth · Security</span></div>
-                  <p>기기 간 세션 키 검증 완료. 접근이 회수된 호스트는 즉시 신뢰 목록에서 제외됩니다.</p>
+                  <p data-i18n="stage.msg3">Device session keys verified. Revoked hosts are removed from the trusted host list on disconnect.</p>
                 </div>
               </article>
             </div>
@@ -143,23 +148,23 @@
         <div class="arch-ledger">
           <div class="arch-item">
             <span class="arch-index">01</span>
-            <h2>멀티 머신 팀 채팅</h2>
-            <p>여러 컴퓨터의 코딩 에이전트와 <code>hc</code> 터미널 세션을 한 방에 모아 Slack처럼 깔끔하게 대화하고 필요할 때 즉시 터미널 모드로 전환합니다.</p>
+            <h2 data-i18n="arch.1.title">Multi-Machine Team Chat</h2>
+            <p data-i18n-html="arch.1.descHtml">Follow coding agents and <code>hc</code> terminal sessions across multiple computers in one room, and switch into a live terminal whenever you need direct control.</p>
           </div>
           <div class="arch-item">
             <span class="arch-index">02</span>
-            <h2>종단간 암호화 (E2EE)</h2>
-            <p>X25519 키 교환과 AES-256-GCM 암호화로 대화·터미널·미디어를 보호합니다. 릴레이 서버는 암호문만 중계하며 평문을 볼 수 없습니다.</p>
+            <h2 data-i18n="arch.2.title">End-to-End Encryption (E2EE v2)</h2>
+            <p data-i18n="arch.2.desc">X25519 key exchange and AES-256-GCM encrypt chat, terminal, and media payloads between paired hosts and client devices. The relay forwards ciphertext envelopes.</p>
           </div>
           <div class="arch-item">
             <span class="arch-index">03</span>
-            <h2>Omarchy 테마 동기화</h2>
-            <p>WCAG AA 4.5:1 명도 대비가 검증된 실시간 테마 토큰을 데스크톱·iPad·모바일 전체에 일관되게 동기화합니다.</p>
+            <h2 data-i18n="arch.3.title">Omarchy Theme Sync</h2>
+            <p data-i18n="arch.3.desc">Live theme tokens verified for WCAG AA 4.5:1 contrast stay consistent across desktop, iPad, and mobile clients.</p>
           </div>
           <div class="arch-item">
             <span class="arch-index">04</span>
-            <h2>전 기기 일관 경험</h2>
-            <p>데스크톱 채팅 레이아웃, iPad 2단 워크스페이스, Android APK, iOS TestFlight 공개 베타가 같은 세션·표·트리·크루를 공유합니다.</p>
+            <h2 data-i18n="arch.4.title">One Workspace Across Devices</h2>
+            <p data-i18n="arch.4.desc">Desktop chat layout, iPad split workspace, Android APK, and iOS TestFlight share the same sessions, diffs, artifacts, and crew roster.</p>
           </div>
         </div>
       </div>
@@ -169,21 +174,21 @@
       <div class="container">
         <div class="preview-head">
           <div class="section-head">
-            <h2>데스크톱과 모바일, 하나의 워크스페이스.</h2>
-            <p>PC의 3단 오케스트레이션 화면과 모바일 메신저 UI가 같은 세션·같은 Omarchy 테마·같은 동료로 동기화됩니다.</p>
+            <h2 data-i18n="preview.title">Desktop and mobile, one workspace.</h2>
+            <p data-i18n="preview.subtitle">The 3-pane desktop orchestration view and mobile messenger stay synced with the same sessions, Omarchy theme, and agent crew.</p>
           </div>
           <div class="preview-controls">
             <div class="preview-switch" role="tablist" aria-label="Preview mode">
-              <button class="preview-tab is-active" data-preview="both" role="tab" aria-selected="true" type="button">함께 보기</button>
-              <button class="preview-tab" data-preview="desktop" role="tab" aria-selected="false" type="button">Desktop</button>
-              <button class="preview-tab" data-preview="mobile" role="tab" aria-selected="false" type="button">Mobile</button>
+              <button class="preview-tab is-active" data-preview="both" role="tab" aria-selected="true" type="button" data-i18n="preview.modeBoth">Side by Side</button>
+              <button class="preview-tab" data-preview="desktop" role="tab" aria-selected="false" type="button" data-i18n="preview.modeDesktop">Desktop</button>
+              <button class="preview-tab" data-preview="mobile" role="tab" aria-selected="false" type="button" data-i18n="preview.modeMobile">Mobile</button>
             </div>
           </div>
         </div>
 
         <div class="theme-dock" aria-label="Interactive theme and icon switcher">
           <div class="theme-dock-group">
-            <span class="theme-dock-label">실시간 테마</span>
+            <span class="theme-dock-label" data-i18n="preview.themeLabel">Live Theme</span>
             <div class="theme-pills" role="radiogroup" aria-label="App theme presets">
               <button class="theme-pill is-active" data-theme="atom-one-dark" data-label="atom-one-dark" type="button"><i class="sw sw-atom"></i>Atom One Dark</button>
               <button class="theme-pill" data-theme="tokyo-night" data-label="tokyo-night" type="button"><i class="sw sw-tokyo"></i>Tokyo Night</button>
@@ -196,7 +201,7 @@
             </div>
           </div>
           <div class="theme-dock-group">
-            <span class="theme-dock-label">아이콘</span>
+            <span class="theme-dock-label" data-i18n="preview.iconLabel">Icon</span>
             <div class="icon-pills" role="radiogroup" aria-label="Dynamic icon presets">
               <button class="icon-pill is-active" data-icon-src="assets/gild-icon.png" data-icon-cls="ico-emerald" title="Emerald" type="button"><img class="ico ico-emerald" src="assets/gild-icon.png" alt="Emerald" width="24" height="24"></button>
               <button class="icon-pill" data-icon-src="assets/gild-icon-agy.png" data-icon-cls="ico-cobalt" title="Cobalt" type="button"><img class="ico ico-cobalt" src="assets/gild-icon-agy.png" alt="Cobalt" width="24" height="24"></button>
@@ -204,7 +209,7 @@
               <button class="icon-pill" data-icon-src="assets/gild-icon-claude.png" data-icon-cls="ico-canary" title="Canary" type="button"><img class="ico ico-canary" src="assets/gild-icon-claude.png" alt="Canary" width="24" height="24"></button>
               <button class="icon-pill" data-icon-src="assets/gild-icon-omo.png" data-icon-cls="ico-midnight" title="Midnight" type="button"><img class="ico ico-midnight" src="assets/gild-icon-omo.png" alt="Midnight" width="24" height="24"></button>
             </div>
-            <button id="theme-auto-btn" class="theme-pill theme-auto-btn" type="button" aria-pressed="false">자동 순환</button>
+            <button id="theme-auto-btn" class="theme-pill theme-auto-btn" type="button" aria-pressed="false" data-i18n="preview.autoCycle">Auto Cycle</button>
           </div>
         </div>
 
@@ -213,7 +218,7 @@
             <div class="mock-topbar">
               <div class="mock-tb-left">
                 <span class="mock-tb-brand">Gild</span>
-                <strong class="mock-tb-title">멀티 머신 · E2EE v2 동기화</strong>
+                <strong class="mock-tb-title" data-i18n="mock.tbTitle">Multi-Machine · E2EE v2 Sync</strong>
                 <span class="mock-tb-badge">#workspace-core</span>
               </div>
               <div class="mock-tb-right">
@@ -221,17 +226,17 @@
                 <span class="mock-tb-chip"><span id="mock-theme-name">atom-one-dark</span></span>
                 <span class="mock-tb-chip">chat</span>
                 <button id="mock-slack-toggle" class="mock-tb-btn" type="button">Slack <em>2</em></button>
-                <button id="mock-panel-toggle" class="mock-tb-btn is-on" type="button">패널</button>
+                <button id="mock-panel-toggle" class="mock-tb-btn is-on" type="button" data-i18n="mock.panelBtn">Panel</button>
               </div>
             </div>
 
             <div class="mock-desktop-body">
               <aside class="mock-sidebar">
                 <div class="mock-sb-head">
-                  <strong><span>#</span> 스페이스</strong>
+                  <strong><span>#</span> <span data-i18n="mock.spacesTitle">Spaces</span></strong>
                 </div>
                 <div class="mock-sb-new-row">
-                  <span class="mock-sb-new">+ 새 세션</span>
+                  <span class="mock-sb-new" data-i18n="mock.newSession">+ New Session</span>
                   <span class="mock-sb-spark">✦</span>
                 </div>
 
@@ -240,7 +245,7 @@
                   <img id="mock-direct-icon" class="ico ico-emerald" src="assets/gild-icon.png" alt="" width="24" height="24">
                   <span class="mock-sb-direct-copy">
                     <strong>Direct Bot</strong>
-                    <small>온라인 · 다이렉트 허브</small>
+                    <small data-i18n="mock.directSub">Online · Direct Hub</small>
                   </span>
                   <em>› 1</em>
                 </button>
@@ -263,7 +268,7 @@
                 </div>
 
                 <div class="mock-sb-foot">
-                  <span>머신 3</span>
+                  <span data-i18n="mock.machinesCount">3 hosts</span>
                   <em class="is-amber">e2ee-v2</em>
                 </div>
               </aside>
@@ -287,7 +292,7 @@
                 </div>
 
                 <div class="mock-subbar">
-                  <span class="mock-sub-title">E2EE 미디어 &amp; 마크다운 표 검증</span>
+                  <span class="mock-sub-title" data-i18n="mock.subTitle">E2EE media &amp; Markdown table check</span>
                   <div class="mock-sub-pills">
                     <span>local</span>
                     <span>4/4</span>
@@ -297,7 +302,7 @@
                 <div id="mock-chat-pane" class="mock-turns">
                   <div class="mock-user-wrap">
                     <div class="mock-user-meta">You · 09:42</div>
-                    <div class="mock-user-bubble">미디어 암호화 전송이랑 호스트 접근 회수 상태 확인해줘</div>
+                    <div class="mock-user-bubble" data-i18n="mock.userMsg">Check encrypted media transfer and host revocation state.</div>
                   </div>
 
                   <div class="mock-agent-row">
@@ -312,7 +317,7 @@
                         <code>&gt;_ cargo test --workspace  → passed</code>
                         <code>&gt;_ node --test services/relay/tests/*.test.mjs  → passed</code>
                       </div>
-                      <p>호스트 에이전트와 <code>E2EE v2</code> 키 교환 연동이 정상 동작 중입니다.</p>
+                      <p data-i18n-html="mock.soraReplyHtml">Host agent <code>E2EE v2</code> key exchange and session routing are healthy.</p>
                     </div>
                   </div>
 
@@ -333,8 +338,8 @@
 
                   <div class="mock-typing-row">
                     <img class="av av-leo" src="assets/teammate-leo.png" alt="" width="22" height="22">
-                    <span class="mock-typing-pill">Leo 응답 작성 중…</span>
-                    <span class="mock-stop-btn">중단</span>
+                    <span class="mock-typing-pill" data-i18n="mock.leoTyping">Leo is typing…</span>
+                    <span class="mock-stop-btn" data-i18n="mock.stop">Stop</span>
                   </div>
                 </div>
 
@@ -342,13 +347,13 @@
                   <div class="term-line"><span class="t-g">dev@host-alpha</span>:<span class="t-b">~/workspace/gild</span>$ cargo test --workspace</div>
                   <div class="term-line t-ok">test result: ok · 68 passed · 0 failed</div>
                   <div class="term-line"><span class="t-g">dev@host-alpha</span>:<span class="t-b">~/workspace/gild</span>$ node --test services/relay/tests/*.test.mjs</div>
-                  <div class="term-line t-ok">pass · e2ee-v2 handshake · chunked media · instant revoke</div>
+                  <div class="term-line t-ok">pass · e2ee-v2 handshake · chunked media · host revoke</div>
                   <div class="term-line t-dim">status: hc mesh connected · 3 hosts online</div>
                   <div class="term-line"><span class="t-a">❯</span> <span class="term-cursor"></span></div>
                 </div>
 
                 <div class="mock-composer-box">
-                  <div class="mock-composer-text">#workspace-core에 메시지 보내기… <span class="mock-caret"></span></div>
+                  <div class="mock-composer-text"><span data-i18n="mock.composerPlaceholder">Message #workspace-core…</span> <span class="mock-caret"></span></div>
                   <div class="mock-composer-bar">
                     <div class="mock-composer-tools">
                       <span class="mock-plus-pill">+</span>
@@ -356,7 +361,7 @@
                       <span>/</span>
                     </div>
                     <div class="mock-composer-right">
-                      <span class="mock-enter-hint">Enter 전송</span>
+                      <span class="mock-enter-hint" data-i18n="mock.enterSend">Enter to send</span>
                       <span class="mock-send-btn" aria-hidden="true">↑</span>
                     </div>
                   </div>
@@ -373,15 +378,15 @@
 
               <aside id="mock-inspector" class="mock-inspector">
                 <div class="mock-ins-tabs" role="tablist" aria-label="Right inspector tabs">
-                  <button class="mock-ins-tab is-on" data-instab="work" type="button">작업</button>
-                  <button class="mock-ins-tab" data-instab="git" type="button">Git</button>
-                  <button class="mock-ins-tab" data-instab="art" type="button">아티팩트</button>
-                  <button class="mock-ins-tab" data-instab="slack" type="button">Slack</button>
+                  <button class="mock-ins-tab is-on" data-instab="work" type="button" data-i18n="mock.tabWork">Work</button>
+                  <button class="mock-ins-tab" data-instab="git" type="button" data-i18n="mock.tabGit">Git</button>
+                  <button class="mock-ins-tab" data-instab="art" type="button" data-i18n="mock.tabArt">Artifacts</button>
+                  <button class="mock-ins-tab" data-instab="slack" type="button" data-i18n="mock.tabSlack">Slack</button>
                 </div>
 
                 <div class="mock-ins-pane" data-inspanel="work">
                   <div class="mock-card">
-                    <div class="mock-card-head"><strong>런타임 구성</strong></div>
+                    <div class="mock-card-head"><strong data-i18n="mock.runtimeTitle">RUNTIME</strong></div>
                     <div class="mock-pill-wrap">
                       <span class="mp is-blue">Gild Host</span>
                       <span class="mp">hc mesh</span>
@@ -396,7 +401,7 @@
                     <div class="mock-swarm-row"><span>✓ ui-theme</span><em>pass</em></div>
                   </div>
                   <div class="mock-card">
-                    <div class="mock-card-head"><strong>GIT · 워크트리</strong><span class="mp is-blue">main</span></div>
+                    <div class="mock-card-head"><strong data-i18n="mock.gitWorktree">GIT · WORKTREES</strong><span class="mp is-blue">main</span></div>
                     <div class="mock-commit-row"><code>e2ee</code><span>chunked media upload parity</span></div>
                     <div class="mock-commit-row"><code>ui</code><span>monochrome crafted layout</span></div>
                   </div>
@@ -404,10 +409,10 @@
 
                 <div class="mock-ins-pane is-hidden" data-inspanel="git">
                   <div class="mock-card">
-                    <div class="mock-card-head"><strong>GIT · 변경 · 그래프</strong><span class="mp is-blue">main</span></div>
+                    <div class="mock-card-head"><strong data-i18n="mock.gitChanges">GIT · CHANGES · GRAPH</strong><span class="mp is-blue">main</span></div>
                     <div class="mock-pill-wrap">
-                      <span class="mp is-blue">그래프</span>
-                      <span class="mp">워크트리</span>
+                      <span class="mp is-blue" data-i18n="mock.pillGraph">Graph</span>
+                      <span class="mp" data-i18n="mock.pillWorktree">Worktrees</span>
                       <span class="mp">PR</span>
                     </div>
                     <div class="mock-commit-row"><code>feat</code><span>E2EE v2 media chunking</span></div>
@@ -419,7 +424,7 @@
 
                 <div class="mock-ins-pane is-hidden" data-inspanel="art">
                   <div class="mock-card">
-                    <div class="mock-card-head"><strong>아티팩트</strong><span class="mp">3</span></div>
+                    <div class="mock-card-head"><strong data-i18n="mock.artTitle">ARTIFACTS</strong><span class="mp">3</span></div>
                     <div class="mock-swarm-row"><span>desktop-preview.png</span><em>PNG</em></div>
                     <div class="mock-swarm-row"><span>mobile-preview.png</span><em>PNG</em></div>
                     <div class="mock-swarm-row"><span>wire-v2.md</span><em>MD</em></div>
@@ -428,14 +433,14 @@
 
                 <div class="mock-ins-pane is-hidden" data-inspanel="slack">
                   <div class="mock-card">
-                    <div class="mock-card-head"><strong>Slack</strong><span class="mp is-green">연결됨</span></div>
+                    <div class="mock-card-head"><strong>Slack</strong><span class="mp is-green" data-i18n="mock.slackConnected">Connected</span></div>
                     <div class="mock-slack-sec">DIRECT MESSAGES</div>
-                    <div class="mock-slack-row"><strong>Sora</strong><span>릴레이 배포 검토 부탁</span><em>2</em></div>
+                    <div class="mock-slack-row"><strong>Sora</strong><span data-i18n="mock.slackMsg1">Please review relay deploy</span><em>2</em></div>
                     <div class="mock-slack-row"><strong>Ops</strong><span>host-b tunnel healthy</span></div>
                     <div class="mock-slack-sec">CHANNELS</div>
-                    <div class="mock-slack-row"><strong># release-ops</strong><span>e2ee-v2 전환 확인</span></div>
-                    <div class="mock-slack-row"><strong># design-qa</strong><span>Omarchy 대비 검증 통과</span></div>
-                    <div class="mock-slack-reply">스레드 답장 입력…</div>
+                    <div class="mock-slack-row"><strong># release-ops</strong><span data-i18n="mock.slackMsg2">Verified e2ee-v2 cutover</span></div>
+                    <div class="mock-slack-row"><strong># design-qa</strong><span data-i18n="mock.slackMsg3">Omarchy contrast check passed</span></div>
+                    <div class="mock-slack-reply" data-i18n="mock.slackReply">Reply in thread…</div>
                   </div>
                 </div>
               </aside>
@@ -450,13 +455,13 @@
                 <strong>Juno · #workspace</strong>
                 <span>Pragmatic Fixer · local</span>
               </div>
-              <div class="mock-mode-pill is-sm"><span class="is-on">채팅</span><span>터미널</span></div>
+              <div class="mock-mode-pill is-sm"><span class="is-on" data-i18n="mock.mChat">Chat</span><span data-i18n="mock.mTerm">Term</span></div>
             </div>
 
             <div class="mock-phone-chat">
               <div class="mock-m-user-row">
                 <span class="mock-m-time">09:45</span>
-                <div class="mock-user-bubble is-mobile">모바일에서 암호화 릴레이랑 테마 동기화 상태 보여줘</div>
+                <div class="mock-user-bubble is-mobile" data-i18n="mock.mUserMsg">Show encrypted relay and theme sync status on mobile.</div>
               </div>
 
               <div class="mock-agent-row">
@@ -465,12 +470,12 @@
                   <div class="mock-m-head"><strong>Juno</strong><span class="mp">Fixer</span><em>09:45</em></div>
                   <div class="mock-m-work">3 reads · 2 edits · 1 command</div>
                   <div class="mock-phone-bubble">
-                    <strong>연결됨 (<code>E2EE v2</code>)</strong>
-                    <p>기기 간 X25519 키 교환과 암호화 미디어 복호화가 모바일에서도 동일하게 동작합니다.</p>
+                    <strong data-i18n-html="mock.mConnTitleHtml">Connected (<code>E2EE v2</code>)</strong>
+                    <p data-i18n="mock.mConnDesc">X25519 key exchange and encrypted media decryption run identically on mobile.</p>
                     <div class="mock-m-table">
-                      <div><span>영역</span><span>상태</span></div>
-                      <div><span>호스트 연결</span><span>Gild · hc</span></div>
-                      <div><span>보안 계층</span><span>AES-256-GCM</span></div>
+                      <div><span data-i18n="mock.mTblCol1">Area</span><span data-i18n="mock.mTblCol2">Status</span></div>
+                      <div><span data-i18n="mock.mTblRow1">Host Link</span><span>Gild · hc</span></div>
+                      <div><span data-i18n="mock.mTblRow2">Cipher</span><span>AES-256-GCM</span></div>
                     </div>
                   </div>
                 </div>
@@ -478,25 +483,25 @@
 
               <div class="mock-typing-row is-mobile">
                 <img class="av av-juno" src="assets/teammate-juno.png" alt="" width="22" height="22">
-                <span class="mock-typing-pill">Juno 입력 중…</span>
-                <span class="mock-stop-btn">중단</span>
+                <span class="mock-typing-pill" data-i18n="mock.mTyping">Juno is typing…</span>
+                <span class="mock-stop-btn" data-i18n="mock.stop">Stop</span>
               </div>
             </div>
 
             <div class="mock-m-composer">
-              <div class="mock-m-input">Juno에게 입력 (@ 파일 · / 명령)</div>
+              <div class="mock-m-input" data-i18n="mock.mInput">Message Juno (@ files · / commands)</div>
               <div class="mock-m-actions">
-                <span>@ 파일</span><span>/ 명령</span>
+                <span data-i18n="mock.mAtFile">@ files</span><span data-i18n="mock.mSlashCmd">/ cmd</span>
                 <span class="mock-send-btn is-sm" aria-hidden="true">↑</span>
               </div>
             </div>
 
             <div class="mock-phone-dock">
               <span class="dock-item"><img id="mock-dock-icon" class="ico ico-emerald" src="assets/gild-icon.png" alt="" width="18" height="18"><small>Direct</small></span>
-              <span class="dock-item"><i>◈</i><small>세션</small></span>
-              <span class="dock-item is-on"><i>●</i><small>채팅</small></span>
-              <span class="dock-item"><i>⊞</i><small>도구</small></span>
-              <span class="dock-item"><i>⚙</i><small>설정</small></span>
+              <span class="dock-item"><i>◈</i><small data-i18n="mock.dockSessions">Sessions</small></span>
+              <span class="dock-item is-on"><i>●</i><small data-i18n="mock.dockChat">Chat</small></span>
+              <span class="dock-item"><i>⊞</i><small data-i18n="mock.dockTools">Tools</small></span>
+              <span class="dock-item"><i>⚙</i><small data-i18n="mock.dockSettings">Settings</small></span>
             </div>
           </div>
         </div>
@@ -506,8 +511,8 @@
     <section class="cast-section" id="cast">
       <div class="container">
         <div class="section-head">
-          <h2>기계적인 로그 대신, 8명의 에이전트 동료.</h2>
-          <p>각 세션은 역할과 머신에 맞는 고유한 포트레이트로 구분되어 멀티세션 흐름을 한눈에 파악할 수 있습니다.</p>
+          <h2 data-i18n="cast.title">Eight agent teammates instead of raw logs.</h2>
+          <p data-i18n="cast.subtitle">Each session gets a distinct portrait by role and machine so you can scan multi-session work at a glance.</p>
         </div>
         <div class="cast-grid">
           <figure class="cast-item"><img class="av av-sora" src="assets/teammate-sora.png" alt="Sora" width="128" height="128"><figcaption><strong>Sora</strong><span>Architect</span></figcaption></figure>
@@ -525,11 +530,11 @@
     <section class="principles-section" id="security">
       <div class="container">
         <div class="section-head">
-          <h2>릴레이조차 내용을 볼 수 없는 Zero-Trust 구조.</h2>
-          <p>모든 트래픽은 내 컴퓨터의 Gild 호스트와 클라이언트 기기 사이에서만 복호화됩니다.</p>
+          <h2 data-i18n="sec.title">Encrypted payloads between your host and devices.</h2>
+          <p data-i18n="sec.subtitle">Chat transcripts, terminal streams, and media chunks are encrypted with E2EE v2 between your Gild host and paired clients.</p>
         </div>
 
-        <figure class="wire-diagram" data-gestalt-domain-medium="true" aria-label="Gild E2EE v2 zero-knowledge flow">
+        <figure class="wire-diagram" data-gestalt-domain-medium="true" aria-label="Gild E2EE v2 relay architecture">
           <div class="wire-flow">
             <div class="wire-node">
               <span class="wire-role">CLIENT</span>
@@ -543,10 +548,10 @@
               </svg>
             </div>
             <div class="wire-node is-relay">
-              <span class="wire-role is-muted">ZERO-KNOWLEDGE RELAY</span>
+              <span class="wire-role is-muted" data-i18n="sec.relayRole">CIPHERTEXT RELAY</span>
               <strong>Gild Relay (E2EE v2)</strong>
-              <span class="wire-spec">암호문·미디어 중계 전용</span>
-              <span class="wire-note">Revocation · GitHub Gate</span>
+              <span class="wire-spec" data-i18n="sec.relaySpec">Forwards encrypted RPC · PTY · media</span>
+              <span class="wire-note" data-i18n="sec.relayNote">Invite Gate · Host Revocation</span>
             </div>
             <div class="wire-arrow" aria-hidden="true">
               <svg viewBox="0 0 56 20" width="56" height="20" focusable="false">
@@ -564,17 +569,114 @@
 
         <div class="principles-grid">
           <div class="principle">
-            <h3>종단간 암호화 (E2EE v2)</h3>
-            <p>X25519 키 교환과 HKDF-SHA256, AES-256-GCM으로 대화·터미널·미디어를 기기 간 직접 암호화합니다. 암호화되지 않은 구버전 연결은 차단됩니다.</p>
+            <h3 data-i18n="sec.p1.title">End-to-End Encryption (E2EE v2)</h3>
+            <p data-i18n="sec.p1.desc">X25519 key exchange, HKDF-SHA256, and AES-256-GCM encrypt session payloads between paired hosts and clients. Unencrypted legacy connections are rejected when E2EE is enforced.</p>
           </div>
           <div class="principle">
-            <h3>초대 승인제 GitHub 게이트</h3>
-            <p>GitHub 기기 인증으로 신청하면 대기 상태로 접수됩니다. 승인된 계정만 워크스페이스에 접속할 수 있으며, 접근 회수 시 즉시 호스트 신뢰가 해제됩니다.</p>
+            <h3 data-i18n="sec.p2.title">Invite-Gated GitHub Access</h3>
+            <p data-i18n="sec.p2.desc">Sign in with GitHub Device Flow to request access. Only approved GitHub accounts can connect, and revoking a host or device drops its active tunnel.</p>
           </div>
           <div class="principle">
-            <h3>계정·호스트 완전 격리</h3>
-            <p>각 사용자는 본인 컴퓨터의 세션을 본인 계정에만 연결합니다. 타 사용자의 머신, 터미널, 아티팩트 파일은 릴레이 계층에서 원천 분리됩니다.</p>
+            <h3 data-i18n="sec.p3.title">Per-Account Host Isolation</h3>
+            <p data-i18n="sec.p3.desc">Each user pairs their own machines to their own account. In relay-only mode, hosts, terminals, and artifacts remain isolated per GitHub login.</p>
           </div>
+        </div>
+      </div>
+    </section>
+
+    <section class="stack-section" id="stack" aria-label="Backend technology stack and open-source licenses">
+      <div class="container">
+        <div class="section-head">
+          <p class="eyebrow" data-i18n="stack.eyebrow">BACKEND ARCHITECTURE · OPEN SOURCE</p>
+          <h2 data-i18n="stack.title">Built on Herdr, Rust, Node.js, and Flutter.</h2>
+          <p data-i18n="stack.subtitle">Every layer of Gild is inspectable open-source software — from the Herdr native terminal shell and Doriterm mesh to the Rust host daemon, zero-dependency Node.js relay, and Flutter mobile clients.</p>
+        </div>
+
+        <div class="stack-grid">
+          <article class="stack-card">
+            <div class="stack-card-top">
+              <span class="wire-role">DESKTOP SHELL &amp; PTY</span>
+              <span class="license-pill">Apache-2.0</span>
+            </div>
+            <h3 data-i18n="stack.c1.title">Herdr (herdr-app &amp; herdr-core hc)</h3>
+            <p data-i18n-html="stack.c1.descHtml">Gild's desktop client runs as a modular layout inside <strong>herdr-app</strong> (GPUI + QuickJS) directly over <strong>herdr-core (<code>hc</code>)</strong> persistent PTY sessions — keeping native terminals first-class.</p>
+            <div class="stack-tags"><span>GPUI</span><span>QuickJS</span><span>hc PTY</span><span>ES Modules</span></div>
+          </article>
+
+          <article class="stack-card">
+            <div class="stack-card-top">
+              <span class="wire-role">MULTI-MACHINE MESH</span>
+              <span class="license-pill">Mesh Interop</span>
+            </div>
+            <h3 data-i18n="stack.c2.title">Doriterm (doriface-host)</h3>
+            <p data-i18n-html="stack.c2.descHtml">Integrates cleanly with <strong>doriface-host</strong> so <code>hc</code> sessions across macOS, Linux, and Windows hosts appear together in one sidebar without dual daemons.</p>
+            <div class="stack-tags"><span>doriface-host</span><span>hc exec</span><span>Cross-OS</span></div>
+          </article>
+
+          <article class="stack-card">
+            <div class="stack-card-top">
+              <span class="wire-role">HOST DAEMON</span>
+              <span class="license-pill">Rust · MIT / Apache-2.0</span>
+            </div>
+            <h3 data-i18n="stack.c3.title">gildd (Rust Host Agent)</h3>
+            <p data-i18n-html="stack.c3.descHtml">Compiled Rust 2021 daemon using <code>tokio</code>, <code>axum</code>, <code>rustls</code> (zero OpenSSL), <code>x25519-dalek</code>, <code>aes-gcm</code>, and bundled <code>rusqlite</code> WAL for outbound E2EE v2 tunnels.</p>
+            <div class="stack-tags"><span>tokio</span><span>rustls</span><span>x25519-dalek</span><span>aes-gcm</span><span>rusqlite</span></div>
+          </article>
+
+          <article class="stack-card">
+            <div class="stack-card-top">
+              <span class="wire-role">RELAY SERVER</span>
+              <span class="license-pill">Zero-Dep Node ESM</span>
+            </div>
+            <h3 data-i18n="stack.c4.title">gild-relay (Node.js 22+)</h3>
+            <p data-i18n-html="stack.c4.descHtml">Zero external npm runtime dependencies — built strictly on Node.js HTTP/WebSocket, <code>node:crypto</code>, and built-in SQLite WAL with GitHub Device Flow and invite approval.</p>
+            <div class="stack-tags"><span>Node.js ESM</span><span>node:crypto</span><span>SQLite WAL</span><span>WebSocket</span></div>
+          </article>
+
+          <article class="stack-card">
+            <div class="stack-card-top">
+              <span class="wire-role">PROBES &amp; MEDIA STUDIO</span>
+              <span class="license-pill">Python 3 · Three.js MIT</span>
+            </div>
+            <h3 data-i18n="stack.c5.title">Stdlib Probes &amp; 3D / AV Studio</h3>
+            <p data-i18n-html="stack.c5.descHtml">Stdlib-only Python 3 probes read agent transcripts, Git graphs/diffs, and Swarm × DAG runs. Media Studio uses <strong>Three.js</strong> for 3D mesh/rig inspection and optional host <code>ffmpeg</code>/<code>ffprobe</code> for video keyframes.</p>
+            <div class="stack-tags"><span>Python 3 stdlib</span><span>Three.js 0.180</span><span>Web Audio</span><span>ffmpeg</span></div>
+          </article>
+
+          <article class="stack-card">
+            <div class="stack-card-top">
+              <span class="wire-role">MOBILE &amp; IPAD</span>
+              <span class="license-pill">BSD-3 · MIT · Apache-2.0</span>
+            </div>
+            <h3 data-i18n="stack.c6.title">Flutter Native Client</h3>
+            <p data-i18n-html="stack.c6.descHtml">Single native codebase for iOS, iPadOS, and Android built with <strong>Flutter</strong>, <code>xterm</code> ANSI/VT terminal emulation, <code>cryptography</code> E2EE v2, and <code>webview_flutter</code>.</p>
+            <div class="stack-tags"><span>Flutter</span><span>xterm.dart</span><span>cryptography</span><span>webview_flutter</span></div>
+          </article>
+        </div>
+
+        <div class="oss-panel" id="licenses">
+          <div class="oss-head">
+            <div>
+              <span class="wire-role" data-i18n="oss.eyebrow">OPEN-SOURCE LICENSES &amp; NOTICES</span>
+              <h3 data-i18n="oss.title">Third-Party Components &amp; Attribution</h3>
+            </div>
+            <div class="oss-head-links">
+              <a class="btn btn-outline btn-sm" href="https://github.com/islee23520/gild/blob/main/LICENSE" target="_blank" rel="noopener noreferrer" data-i18n="oss.licenseBtn">Gild LICENSE (Apache-2.0) ↗</a>
+              <a class="btn btn-outline btn-sm" href="https://github.com/islee23520/gild/blob/main/THIRD-PARTY-NOTICES" target="_blank" rel="noopener noreferrer" data-i18n="oss.noticesBtn">THIRD-PARTY-NOTICES ↗</a>
+            </div>
+          </div>
+
+          <ul class="oss-list">
+            <li><strong>Herdr (herdr-app &amp; herdr-core / hc)</strong><span data-i18n="oss.r1">Desktop GPUI/QuickJS host &amp; persistent PTY multiplexer</span><em>Apache-2.0</em></li>
+            <li><strong>Lucide Icons</strong><span data-i18n="oss.r2">Monochrome SVG icon set across desktop UI</span><em>ISC</em></li>
+            <li><strong>Three.js (0.180.0)</strong><span data-i18n="oss.r3">Interactive 3D mesh, material, and skeleton/bone viewer</span><em>MIT</em></li>
+            <li><strong>Flutter, webview_flutter, shared_preferences</strong><span data-i18n="oss.r4">iOS, iPadOS, and Android client framework &amp; plugins</span><em>BSD-3-Clause</em></li>
+            <li><strong>xterm.dart &amp; cupertino_icons</strong><span data-i18n="oss.r5">Mobile ANSI/VT terminal emulation &amp; iOS iconography</span><em>MIT</em></li>
+            <li><strong>cryptography &amp; cryptography_flutter</strong><span data-i18n="oss.r6">X25519 + HKDF-SHA256 + AES-256-GCM E2EE v2 in Dart</span><em>Apache-2.0</em></li>
+            <li><strong>Rust Crates (tokio, axum, rustls, x25519-dalek, aes-gcm, rusqlite)</strong><span data-i18n="oss.r7">Compiled host daemon networking, TLS, crypto, and SQLite</span><em>MIT / Apache-2.0 / BSD-3</em></li>
+            <li><strong>Simple Icons · LobeHub Icons · IBM Plex · JetBrains Mono</strong><span data-i18n="oss.r8">Runtime brand marks via herdr-app &amp; web typography</span><em>CC0 / MIT / OFL-1.1</em></li>
+          </ul>
+          <p class="oss-footnote" data-i18n="oss.footnote">Compatibility and integration references to Herdr, Doriterm, GitHub, Apple, and other projects do not imply official endorsement or affiliation. Full license texts are included inside both the mobile and desktop apps and in THIRD-PARTY-NOTICES.</p>
         </div>
       </div>
     </section>
@@ -582,18 +684,18 @@
     <section class="selfhost-section" id="self-host">
       <div class="container">
         <div class="section-head">
-          <p class="eyebrow">OPEN SOURCE · SELF-HOSTING</p>
-          <h2>내 서버에 직접 올리는 Gild 릴레이.</h2>
-          <p>공용 서버를 쓰지 않고 VPS · 홈서버 · Fly.io에 나만의 Zero-Knowledge E2EE v2 릴레이를 직접 호스팅할 수 있습니다. 승인제 옵션을 켜면 내가 허락한 GitHub 계정만 접속합니다.</p>
+          <p class="eyebrow" data-i18n="sh.eyebrow">OPEN SOURCE · SELF-HOSTING</p>
+          <h2 data-i18n="sh.title">Run your own Gild relay server.</h2>
+          <p data-i18n="sh.subtitle">Host your own isolated E2EE v2 relay on any VPS, home server, or Fly.io. Enable invite approval so only GitHub accounts you authorize can connect.</p>
         </div>
 
         <div class="selfhost-grid">
           <div class="selfhost-card">
             <div class="selfhost-card-head">
               <span class="wire-role">OPTION A · DOCKER COMPOSE</span>
-              <h3>VPS · 홈서버 1분 배포</h3>
+              <h3 data-i18n="sh.optA.title">VPS · Home Server Setup</h3>
             </div>
-            <p class="muted-copy">GitHub App에서 <strong>Device Flow</strong>를 활성화해 발급받은 Client ID를 넣고 실행한 뒤, Caddy · Nginx · Cloudflare Tunnel로 HTTPS(포트 <code>4178</code>)만 연결하면 끝납니다.</p>
+            <p class="muted-copy" data-i18n-html="sh.optA.descHtml">Create a GitHub App with <strong>Device Flow</strong> enabled to get a Client ID, start the container, and put HTTPS (Caddy, Nginx, or Cloudflare Tunnel) in front of port <code>4178</code>.</p>
             <div class="selfhost-code-wrap">
               <pre><code id="cmd-selfhost-docker">git clone https://github.com/islee23520/gild.git
 cd gild/services/relay
@@ -606,14 +708,14 @@ HERDR_ADMIN_LOGINS="your-github-id" \
 HERDR_GITHUB_ALLOWED_USERS="your-github-id" \
 HERDR_GITHUB_CLIENT_ID="Iv23li..." \
 docker compose up -d --build</code></pre>
-              <button class="copy-btn selfhost-copy" data-copy="cmd-selfhost-docker" type="button">복사</button>
+              <button class="copy-btn selfhost-copy" data-copy="cmd-selfhost-docker" type="button" data-i18n="install.copy">Copy</button>
             </div>
           </div>
 
           <div class="selfhost-card">
             <div class="selfhost-card-head">
               <span class="wire-role">OPTION B · FLY.IO &amp; ONBOARDING</span>
-              <h3>Fly.io 배포 · 앱 연결 3단계</h3>
+              <h3 data-i18n="sh.optB.title">Fly.io Deploy · 3-Step Pairing</h3>
             </div>
             <div class="selfhost-code-wrap">
               <pre><code id="cmd-selfhost-fly">cd gild/services/relay
@@ -625,16 +727,16 @@ fly secrets set HERDR_SAAS_RELAY_ONLY=1 HERDR_REQUIRE_E2EE=1 \
   HERDR_GITHUB_ALLOWED_USERS="your-github-id" \
   HERDR_GITHUB_CLIENT_ID="Iv23li..."
 fly deploy</code></pre>
-              <button class="copy-btn selfhost-copy" data-copy="cmd-selfhost-fly" type="button">복사</button>
+              <button class="copy-btn selfhost-copy" data-copy="cmd-selfhost-fly" type="button" data-i18n="install.copy">Copy</button>
             </div>
             <ol class="selfhost-steps">
-              <li><strong>모바일·iPad 앱</strong> 설정 → 연결 관리에서 내 릴레이 URL(<code>https://gild.yourdomain.com</code>)을 입력하고 GitHub 로그인</li>
-              <li><strong>기기 관리</strong>에서 6자리 페어링 코드 발급 후, 내 PC/Mac 호스트와 페어링</li>
-              <li>12자리 <strong>E2EE v2 Safety Code</strong> 일치 확인 — 승인제(<code>HERDR_INVITE_APPROVAL=1</code>)로 미승인 계정은 자동 차단</li>
+              <li data-i18n-html="sh.step1Html">In the <strong>Mobile / iPad app</strong>, open Settings → Connection, enter your relay URL (<code>https://gild.yourdomain.com</code>), and sign in with GitHub.</li>
+              <li data-i18n-html="sh.step2Html">Open <strong>Device Management</strong> to issue a 6-digit pairing code and pair your PC/Mac host.</li>
+              <li data-i18n-html="sh.step3Html">Verify the 12-char <strong>E2EE v2 Safety Code</strong> matches — with <code>HERDR_INVITE_APPROVAL=1</code>, unapproved accounts are held automatically.</li>
             </ol>
             <div class="selfhost-links">
-              <a class="btn btn-outline btn-sm" href="https://github.com/islee23520/gild#self-hosting-your-own-gild-relay" target="_blank" rel="noopener noreferrer">GitHub README 가이드 ↗</a>
-              <a class="btn btn-outline btn-sm" href="https://github.com/islee23520/gild/blob/main/services/relay/SAAS_DEPLOY.md" target="_blank" rel="noopener noreferrer">보안·운영 상세 문서 ↗</a>
+              <a class="btn btn-outline btn-sm" href="https://github.com/islee23520/gild#self-hosting-your-own-gild-relay" target="_blank" rel="noopener noreferrer" data-i18n="sh.readmeBtn">GitHub README Guide ↗</a>
+              <a class="btn btn-outline btn-sm" href="https://github.com/islee23520/gild/blob/main/services/relay/SAAS_DEPLOY.md" target="_blank" rel="noopener noreferrer" data-i18n="sh.opsBtn">Security &amp; Ops Docs ↗</a>
             </div>
           </div>
         </div>
@@ -644,13 +746,13 @@ fly deploy</code></pre>
     <section class="access-section" id="access">
       <div class="container access-grid">
         <div class="access-panel">
-          <p class="eyebrow">1-Click GitHub Access</p>
-          <h2>GitHub으로 1클릭 사용 신청</h2>
-          <p class="muted-copy">아이디를 따로 입력하지 않고 GitHub 계정 인증 한 번으로 신청이 접수됩니다. 이미 승인된 계정이나 운영자는 즉시 로그인됩니다.</p>
+          <p class="eyebrow" data-i18n="acc.eyebrow">1-Click GitHub Access</p>
+          <h2 data-i18n="acc.title">Request Access with GitHub</h2>
+          <p class="muted-copy" data-i18n="acc.desc">Authenticate once with GitHub Device Flow to submit your access request. Already-approved accounts and admins sign in immediately.</p>
           <div class="invite-form">
-            <label for="gh-note">운영자에게 남길 한 줄 메모 (선택)</label>
-            <input id="gh-note" name="note" type="text" placeholder="예: 데스크톱 + 모바일 연동 신청">
-            <button id="oneclick-gh-btn" class="btn btn-emerald" type="button">GitHub으로 1클릭 신청 · 로그인</button>
+            <label for="gh-note" data-i18n="acc.noteLabel">Short note for the admin (optional)</label>
+            <input id="gh-note" name="note" type="text" data-i18n-placeholder="acc.notePlaceholder" placeholder="e.g. Desktop + mobile workspace access">
+            <button id="oneclick-gh-btn" class="btn btn-emerald" type="button" data-i18n="acc.oneClickBtn">Continue with GitHub (Request / Sign In)</button>
             <div id="invite-result" class="form-feedback" role="status" aria-live="polite"></div>
           </div>
         </div>
@@ -658,40 +760,40 @@ fly deploy</code></pre>
         <div class="access-panel admin-panel" id="admin-console">
           <div class="admin-head-row">
             <div>
-              <p class="eyebrow">GitHub Account · Admin</p>
-              <h2 id="admin-heading">인증 상태 &amp; 운영자 콘솔</h2>
+              <p class="eyebrow" data-i18n="adm.eyebrow">GitHub Account · Admin</p>
+              <h2 id="admin-heading" data-i18n="adm.headingDefault">Auth Status &amp; Admin Console</h2>
             </div>
             <div id="admin-session-actions" class="admin-session-actions is-hidden">
-              <button id="admin-refresh-btn" class="btn btn-outline btn-sm" type="button">새로고침</button>
-              <button id="admin-logout-btn" class="btn btn-outline btn-sm" type="button">로그아웃</button>
+              <button id="admin-refresh-btn" class="btn btn-outline btn-sm" type="button" data-i18n="adm.refresh">Refresh</button>
+              <button id="admin-logout-btn" class="btn btn-outline btn-sm" type="button" data-i18n="adm.logout">Sign Out</button>
             </div>
           </div>
-          <p id="admin-subtitle" class="muted-copy">
-            GitHub 로그인 시 운영자 계정이면 승인 대기 목록이 자동으로 열리며, 신청자는 실시간 접수 상태를 확인할 수 있습니다.
+          <p id="admin-subtitle" class="muted-copy" data-i18n="adm.subtitleDefault">
+            Sign in with GitHub to check your request status or open the admin approval queue automatically.
           </p>
 
           <div id="admin-login-box" class="admin-login-box">
-            <button id="admin-gh-login-btn" class="btn btn-outline" type="button">GitHub 계정으로 로그인</button>
+            <button id="admin-gh-login-btn" class="btn btn-outline" type="button" data-i18n="adm.loginBtn">Sign in with GitHub</button>
           </div>
 
           <div id="admin-device-box" class="device-flow-box is-hidden">
             <div class="device-code-row">
-              <span class="device-code-label">인증 코드</span>
+              <span class="device-code-label" data-i18n="adm.deviceCodeLabel">Device Code</span>
               <code id="device-user-code" class="device-code-val">----</code>
-              <button id="device-copy-btn" class="btn btn-outline btn-sm" type="button">복사</button>
+              <button id="device-copy-btn" class="btn btn-outline btn-sm" type="button" data-i18n="install.copy">Copy</button>
             </div>
             <div class="device-actions">
-              <a id="device-open-link" class="btn btn-emerald btn-sm" href="https://github.com/login/device" target="_blank" rel="noopener noreferrer">GitHub에서 바로 승인</a>
-              <button id="device-cancel-btn" class="btn btn-outline btn-sm" type="button">취소</button>
+              <a id="device-open-link" class="btn btn-emerald btn-sm" href="https://github.com/login/device" target="_blank" rel="noopener noreferrer" data-i18n="adm.deviceOpen">Authorize on GitHub</a>
+              <button id="device-cancel-btn" class="btn btn-outline btn-sm" type="button" data-i18n="adm.cancel">Cancel</button>
             </div>
-            <p id="device-poll-hint" class="device-hint">GitHub에서 승인하면 이 화면이 자동으로 완료됩니다.</p>
+            <p id="device-poll-hint" class="device-hint" data-i18n="adm.deviceHint">Once authorized on GitHub, this page completes automatically.</p>
           </div>
 
-          <div id="admin-tabs" class="admin-tabs is-hidden" role="tablist" aria-label="신청 상태 필터">
-            <button class="admin-tab is-active" data-status="pending" type="button">대기 <span id="cnt-pending">0</span></button>
-            <button class="admin-tab" data-status="approved" type="button">승인됨 <span id="cnt-approved">0</span></button>
-            <button class="admin-tab" data-status="revoked" type="button">회수됨 <span id="cnt-revoked">0</span></button>
-            <button class="admin-tab" data-status="" type="button">전체 <span id="cnt-total">0</span></button>
+          <div id="admin-tabs" class="admin-tabs is-hidden" role="tablist" aria-label="Request status filter">
+            <button class="admin-tab is-active" data-status="pending" type="button"><span data-i18n="adm.tabPending">Pending</span> <span id="cnt-pending">0</span></button>
+            <button class="admin-tab" data-status="approved" type="button"><span data-i18n="adm.tabApproved">Approved</span> <span id="cnt-approved">0</span></button>
+            <button class="admin-tab" data-status="revoked" type="button"><span data-i18n="adm.tabRevoked">Revoked</span> <span id="cnt-revoked">0</span></button>
+            <button class="admin-tab" data-status="" type="button"><span data-i18n="adm.tabAll">All</span> <span id="cnt-total">0</span></button>
           </div>
 
           <div id="admin-feedback" class="form-feedback" role="status" aria-live="polite"></div>
@@ -709,13 +811,15 @@ fly deploy</code></pre>
         <span>Desktop · iPad · Mobile · E2EE v2</span>
       </div>
       <div class="footer-links">
-        <a class="footer-gh-link" href="https://github.com/islee23520/gild" target="_blank" rel="noopener noreferrer" aria-label="Gild GitHub 저장소">
+        <a class="footer-gh-link" href="https://github.com/islee23520/gild" target="_blank" rel="noopener noreferrer" data-i18n-aria="nav.githubAria" aria-label="Gild GitHub repository">
           <svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
             <path d="M12 .5C5.65.5.5 5.65.5 12c0 5.08 3.29 9.39 7.86 10.91.58.11.79-.25.79-.56 0-.28-.01-1.02-.02-2-3.2.7-3.88-1.54-3.88-1.54-.52-1.33-1.28-1.69-1.28-1.69-1.05-.72.08-.7.08-.7 1.16.08 1.77 1.19 1.77 1.19 1.03 1.77 2.7 1.26 3.36.96.1-.75.4-1.26.73-1.55-2.55-.29-5.24-1.28-5.24-5.69 0-1.26.45-2.29 1.19-3.1-.12-.29-.52-1.46.11-3.05 0 0 .97-.31 3.18 1.18a11.06 11.06 0 0 1 5.79 0c2.2-1.49 3.17-1.18 3.17-1.18.63 1.59.23 2.76.11 3.05.74.81 1.19 1.84 1.19 3.1 0 4.42-2.69 5.39-5.26 5.68.41.36.78 1.07.78 2.15 0 1.55-.01 2.8-.01 3.18 0 .31.21.68.8.56A11.51 11.51 0 0 0 23.5 12C23.5 5.65 18.35.5 12 .5z"/>
           </svg>
           <span>GitHub</span>
         </a>
-        <a href="#self-host">셀프 호스팅</a>
+        <a href="#stack" data-i18n="footer.stack">Stack &amp; Licenses</a>
+        <a href="#self-host" data-i18n="footer.selfhost">Self-Host</a>
+        <a href="https://github.com/islee23520/gild/blob/main/THIRD-PARTY-NOTICES" target="_blank" rel="noopener noreferrer" data-i18n="footer.notices">Notices</a>
         <a href="/install.sh">install.sh</a>
         <a href="/install.ps1">install.ps1</a>
         <a href="/api/health">API Health</a>
@@ -723,6 +827,7 @@ fly deploy</code></pre>
     </div>
   </footer>
 
+  <script src="i18n.js" defer></script>
   <script src="app.js" defer></script>
 </body>
 </html>

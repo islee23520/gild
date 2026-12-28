@@ -4,6 +4,7 @@ import {
   VERBOSE_KEY,
   VIEW_MODE_KEY,
   buildChannelItems,
+  describeSubTerminal,
   filterNavigableAgents,
   hasLiveAnchoredParent,
   isRealAgent,
@@ -12,19 +13,27 @@ import {
   resolveVerboseMode,
   resolveViewMode,
   shouldTriggerTargetSync,
+  wantsSplitChatTerminal,
   wantsTerminalView,
 } from '../mods/chat-layout/lib/channels.js';
+import { isUnassignedAgentTerminal } from '../mods/chat-layout/lib/unassigned-hc.js';
 
-test('isRealAgent excludes non-agent OSC 7501 programs like mole', () => {
+test('isRealAgent and isUnassignedAgentTerminal exclude non-agent OSC 7501 programs like mo/mole', () => {
   assert.equal(isRealAgent({ program: { key: 'antigravity', agent: true } }), true);
   assert.equal(isRealAgent({ program: { key: 'mole', agent: false } }), false);
   assert.equal(isRealAgent({ program: { key: 'bash', agent: false } }), false);
+  assert.equal(isUnassignedAgentTerminal({ name: 'mo', agent: 'mo', status: 'working' }), false);
+  assert.equal(isUnassignedAgentTerminal({ name: 'mole', program: { key: 'mole', agent: false }, status: 'working' }), false);
+  assert.equal(isUnassignedAgentTerminal({ name: 'zsh', status: 'idle' }), false);
+  assert.equal(isUnassignedAgentTerminal({ name: 'worker', agent: 'codex', status: 'working' }), true);
+  assert.equal(describeSubTerminal({ address: 't9', name: 'mo', agent: 'mo', status: 'working' }, null).isAgent, false);
 });
 
-test('wantsTerminalView follows global chat/terminal mode across sessions while keeping virtual and headless targets in chat', () => {
+test('wantsTerminalView keeps non-agent sessions (mo/mole/shell) in terminal mode and blocks chat/split mode', () => {
   const ag1 = { address: 't1', paneId: 'p1', isAgent: true, isSubAgent: false };
   const ag2 = { address: 't2', paneId: 'p2', isAgent: true, isSubAgent: false };
   const sh = { address: 't3', paneId: 'p3', isAgent: false, isSubAgent: false };
+  const mo = { address: 't6', paneId: 'p6', name: 'mo', program: { key: 'mole', agent: false }, isAgent: false, isSubAgent: false };
   const sub = { address: 't4', paneId: null, isAgent: true, isSubAgent: true };
   const headless = { address: 't5', paneId: null, isAgent: true, isSubAgent: false };
   const dori = { address: 'dori://local', isDori: true, isAgent: false, isSubAgent: false };
@@ -36,7 +45,11 @@ test('wantsTerminalView follows global chat/terminal mode across sessions while 
 
   assert.equal(wantsTerminalView(ag1, 'chat'), false);
   assert.equal(wantsTerminalView(ag2, 'chat'), false);
-  assert.equal(wantsTerminalView(sh, 'chat'), false);
+  assert.equal(wantsTerminalView(sh, 'chat'), true);
+  assert.equal(wantsTerminalView(mo, 'chat'), true);
+  assert.equal(wantsTerminalView(mo, 'split'), true);
+  assert.equal(wantsSplitChatTerminal(mo, 'split'), false);
+  assert.equal(wantsSplitChatTerminal(ag1, 'split'), true);
 
   assert.equal(wantsTerminalView(ag1, 'terminal'), true);
   assert.equal(wantsTerminalView(ag2, 'terminal'), true);

@@ -1,10 +1,96 @@
-# Third-Party Notices
+# Third-Party Notices & Open-Source Attributions
 
-## xterm (`xterm` Dart/Flutter package)
+Gild builds on and interoperates with the following open-source projects,
+libraries, and runtime ecosystems. Compatibility and integration statements
+below do not imply official endorsement or affiliation. All trademarks remain
+the property of their respective owners.
 
-License: MIT License (https://github.com/TerminalStudio/xterm.dart)
-Used for ANSI/VT terminal emulation in `NativeTerminalView`.
+---
 
-## Flutter & Material Icons / Cupertino Icons
+## Core Substrate & Runtime Ecosystem
 
-License: BSD-3-Clause / MIT (Flutter SDK & official packages).
+### Herdr (`herdr-app` & `herdr-core` / `hc`)
+- License: Apache License 2.0
+- Role: Native GPUI + QuickJS desktop window host (`herdr-app`) and persistent
+  cross-platform PTY/session multiplexer (`herdr-core` / `hc`) that Gild's
+  desktop chat layout mod and host probes run on.
+
+### Doriterm (`doriface-host`)
+- Role: Compatible E2EE multi-machine mesh daemon (`doriface-host`) used to
+  connect `hc` sessions across macOS, Linux, and Windows hosts.
+
+---
+
+## Desktop & Media Studio (`apps/desktop`)
+
+### Lucide Icons (`apps/desktop/mods/chat-layout/icons/*.svg`)
+- Copyright (c) for portions of Lucide are held by Cole Bemis 2013-2022 as part
+  of Feather (MIT). All other copyright (c) for Lucide are held by Lucide
+  Contributors 2022.
+- License: ISC License (https://lucide.dev/license)
+- Permission to use, copy, modify, and/or distribute this software for any
+  purpose with or without fee is hereby granted, provided that the above
+  copyright notice and this permission notice appear in all copies.
+
+### Three.js (`three` 0.180.0, fetched on demand with SHA-256 verification)
+- Copyright (c) 2010-2025 three.js authors
+- License: MIT License (https://github.com/mrdoob/three.js/blob/dev/LICENSE)
+- Role: Interactive 3D mesh, material, and skeleton/bone inspection in Media Studio.
+
+### Runtime Program & Agent Brand Icons (`herdr-app/icons/*.svg`)
+- Program and agent brand SVGs referenced at runtime via `herdr-app` follow
+  upstream `herdr-app` (Apache-2.0) notices: Simple Icons (CC0 1.0),
+  LobeHub Icons (MIT), and respective project marks.
+
+### FFmpeg / FFprobe (optional host system binaries)
+- License: LGPL / GPL (invoked as external host CLI subprocesses when present;
+  not bundled in Gild binaries).
+- Role: Optional video keyframe extraction and audio capture on host machines.
+
+---
+
+## Mobile & iPad Client (`apps/mobile`)
+
+### Flutter SDK & Official Packages (`flutter`, `webview_flutter`, `shared_preferences`)
+- License: BSD-3-Clause License (https://github.com/flutter/flutter/blob/master/LICENSE)
+
+### xterm (`xterm` Dart/Flutter package)
+- License: MIT License (https://github.com/TerminalStudio/xterm.dart)
+- Role: ANSI/VT terminal emulation in `NativeTerminalView`.
+
+### cryptography & cryptography_flutter
+- License: Apache License 2.0 (https://github.com/dint-dev/cryptography)
+- Role: X25519 key agreement, HKDF-SHA256, and AES-256-GCM E2EE v2 on iOS & Android.
+
+### cupertino_icons
+- License: MIT License (https://github.com/flutter/packages)
+
+---
+
+## Rust Host Daemon (`core/` — `gildd`)
+
+Built with Rust (MIT / Apache-2.0) and open-source crates including:
+- `tokio`, `axum`, `tower`, `tracing`, `tracing-subscriber`, `rusqlite` (MIT)
+- `tokio-tungstenite`, `serde`, `serde_json`, `thiserror`, `base64`, `hex`,
+  `toml`, `tempfile`, `rand_core`, `aes-gcm`, `hkdf`, `hmac`, `sha2`, `zeroize`
+  (MIT / Apache-2.0)
+- `x25519-dalek` (BSD-3-Clause)
+- `rustls` / `webpki-roots` (Apache-2.0 / ISC / MIT / MPL-2.0)
+- `notify` (CC0-1.0 / Artistic-2.0)
+
+---
+
+## Relay Server (`services/relay`) & Probes
+
+### Node.js & Python 3 Standard Library
+- Node.js (MIT License): Zero-dependency ESM relay server using built-in HTTP,
+  `node:crypto`, and `node:sqlite` WAL.
+- Python 3 (PSF License): Standard-library-only session, Git, DAG, and Media
+  Studio probes.
+
+---
+
+## Web Typography (`apps/web`)
+
+### IBM Plex Sans / IBM Plex Sans KR & JetBrains Mono
+- License: SIL Open Font License 1.1 (OFL-1.1)

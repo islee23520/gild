@@ -123,7 +123,9 @@ export const renderThreadBar = (ctx) => {
       miniBtn('terminal-preview', 'Preview', false, t, (_ev, cx) => openPreview(view, cx), 'Windows 미디어/문서 미리보기')
     ))
     .child(headerDivider(t))
-    .child(viewModeToggle('th', getGlobalViewMode(), (mode, cx) => view.setViewMode(mode, cx), t));
+    .child(activeTarget && !activeTarget.isDori && !activeTarget.isRoom && activeTarget.isAgent === false
+      ? badge('터미널 전용', t, false)
+      : viewModeToggle('th', getGlobalViewMode(), (mode, cx) => view.setViewMode(mode, cx), t));
 
   return v_flex().size_full().min_w(0).overflow_hidden().bg(t.chrome)
     .on_size_change((sz, cx) => syncMeasuredWidth(view, 'feedWidth', sz?.width, settings()?.zoom, cx))

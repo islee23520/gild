@@ -8,6 +8,7 @@ import { isNotificationsOn, isSoundsOn, isVerboseOn, toggleNotificationsMode, to
 import { claimSync, emitWorkspaceSync } from '../lib/workspace-sync.js';
 import { probeAgentConfig, updateAgentConfig } from '../providers/tui-probes.js';
 import { renderOrchestrationGraphCard } from './orchestration-graph.js';
+import { renderOssNoticesCard } from './oss-notices-card.js';
 import { badge, reloadBtn, uiIcon, uiSpinner } from './primitives.js';
 
 export { isGuiConfigCommand, openConfigPanel };
@@ -249,5 +250,6 @@ export const renderConfigPanel = (view, insp, t, query = '', cx = null) => {
           .child(h_flex().h(24).px(8).rounded(6).items_center().justify_center().text_size(9.5).font_semibold()
             .bg(isVerboseOn() ? alpha(t.accent, 0.22) : t.raised).border(1).border_color(isVerboseOn() ? t.accent : t.border)
             .text_color(isVerboseOn() ? t.accent : t.muted).child(isVerboseOn() ? 'ON' : 'OFF')))
-    );
+    )
+    .child(renderOssNoticesCard(view, t));
 };

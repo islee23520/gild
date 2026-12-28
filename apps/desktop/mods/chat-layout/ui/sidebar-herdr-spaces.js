@@ -19,6 +19,10 @@ import { saveSidebarState } from './sidebar-projects.js';
 
 const openHerdrSpace = (view, sp, cx) => {
   if (sp.isUnassigned && sp.unassignedTerminal) {
+    if (!sp.isUnassignedAgent) {
+      if (sp.unassignedAddress) run('terminal.peek', { terminal: sp.unassignedAddress });
+      return;
+    }
     const target = describeUnassignedTerminal(sp.unassignedTerminal);
     view.selectItem(target, false, cx);
     emitFeedPulse(target.address, { focus: true });
@@ -38,6 +42,24 @@ const openHerdrSpace = (view, sp, cx) => {
     }, false, cx);
     emitFeedPulse(sp.primaryAgent.address, { focus: true });
     return;
+  }
+  if (sp.agentCount === 0 && Array.isArray(sp.panes) && sp.panes.length > 0) {
+    const p = sp.panes.find((x) => x?.terminal) || sp.panes[0];
+    if (p?.terminal) {
+      view.selectItem({
+        address: p.terminal,
+        machine: sp.machine,
+        cwd: p.cwd || sp.cwd,
+        spaceId: sp.id,
+        tabId: p.tab,
+        paneId: p.pane,
+        name: p.name || p.program?.name || sp.name,
+        spaceName: sp.name,
+        program: p.program || null,
+        isAgent: false,
+      }, false, cx);
+      return;
+    }
   }
   if (sp.space) {
     selectProjectRoom(view, sp.space, cx, {

@@ -217,7 +217,7 @@ export async function handleSiteRequest(req, res, pathname, { dataDir = '', base
 
   const staticTarget = (relPath === '/' || relPath === '/index.html')
     ? 'index.html'
-    : (relPath === '/style.css' || relPath === '/app.js' ? relPath.slice(1) : (relPath.startsWith('/assets/') ? relPath.slice(1) : ''));
+    : (relPath === '/style.css' || relPath === '/app.js' || relPath === '/i18n.js' ? relPath.slice(1) : (relPath.startsWith('/assets/') ? relPath.slice(1) : ''));
   if (!staticTarget) return false;
 
   const fullPath = path.resolve(SITE_DIR, staticTarget);
@@ -227,10 +227,11 @@ export async function handleSiteRequest(req, res, pathname, { dataDir = '', base
     const ext = path.extname(fullPath).toLowerCase();
     let cacheControl = 'no-cache, must-revalidate';
     if (staticTarget === 'index.html') {
-      const [cssHash, jsHash] = await Promise.all([getAssetHash('style.css'), getAssetHash('app.js')]);
+      const [cssHash, i18nHash, jsHash] = await Promise.all([getAssetHash('style.css'), getAssetHash('i18n.js'), getAssetHash('app.js')]);
       const html = buf
         .toString('utf8')
         .replace('href="style.css"', `href="style.css?v=${cssHash}"`)
+        .replace('src="i18n.js"', `src="i18n.js?v=${i18nHash}"`)
         .replace('src="app.js"', `src="app.js?v=${jsHash}"`);
       buf = Buffer.from(html, 'utf8');
       cacheControl = 'no-cache, no-store, must-revalidate';

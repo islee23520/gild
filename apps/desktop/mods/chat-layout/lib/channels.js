@@ -1,5 +1,5 @@
 import { shortPath } from './format.js';
-import { describeUnassignedTerminal, hasLiveParentTerminal } from './unassigned-hc.js';
+import { describeUnassignedTerminal, hasLiveParentTerminal, isUnassignedAgentTerminal } from './unassigned-hc.js';
 
 export const TARGET_KEY = 'chat-layout.target';
 export const TARGET_SET_AT_KEY = 'chat-layout.target-set-at';
@@ -63,11 +63,12 @@ export const isRealAgent = (a) => Boolean(a?.program?.agent);
 
 export const wantsTerminalView = (item, viewMode = 'chat') => {
   if (!item || item.isDori || item.isRoom || item.isSubAgent || item.paneId === null) return false;
+  if (item.isAgent === false) return true;
   return resolveViewMode(viewMode) === 'terminal';
 };
 
 export const wantsSplitChatTerminal = (item, viewMode = 'chat') => {
-  if (!item || item.isDori || item.isRoom || item.isSubAgent || item.paneId === null) return false;
+  if (!item || item.isDori || item.isRoom || item.isSubAgent || item.paneId === null || item.isAgent === false) return false;
   return resolveViewMode(viewMode) === 'split';
 };
 
@@ -159,7 +160,7 @@ export const describeSubTerminal = (tm, parentItem) => {
     tmAgent: tm.agent || null,
     tmTemplate: tm.template || null,
     program: tm.program || null,
-    isAgent: Boolean(tm.program?.agent || tm.status || tm.agent),
+    isAgent: isUnassignedAgentTerminal(tm),
     isSubAgent: true,
   };
 };

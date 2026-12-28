@@ -187,7 +187,9 @@ export const renderFeedHeader = (ctx) => {
         .when(diffStats.deleted > 0, (x) => x.child(div().text_size(10.5).font_medium().text_color(sem.blocked).child(`-${diffStats.deleted}`)))
     ))
     .child(headerDivider(t))
-    .child(viewModeToggle(`feed-${pid}`, getGlobalViewMode(), (mode, cx) => view.setViewMode(mode, cx), t));
+    .child(target && !target.isDori && !target.isRoom && target.isAgent === false
+      ? div().px(7).py(2).rounded(5).bg(t.surface).border(1).border_color(t.border).text_size(10).font_medium().text_color(t.muted).child('터미널 전용')
+      : viewModeToggle(`feed-${pid}`, getGlobalViewMode(), (mode, cx) => view.setViewMode(mode, cx), t));
 };
 
 export const renderFeedTitleBar = (ctx) => {

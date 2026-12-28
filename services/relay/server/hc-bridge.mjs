@@ -62,8 +62,11 @@ export const detectProvider = (tm) => {
 export const isAgentTerminal = (tm) => {
   if (tm?.program && typeof tm.program.agent === 'boolean') return tm.program.agent;
   if (detectProvider(tm) !== 'generic') return true;
-  const key = String(tm?.foreground?.name || '').toLowerCase();
-  return NON_AGENT_KEYS.has(key) ? false : Boolean(tm?.status);
+  const keys = [tm?.foreground?.name, tm?.program?.key, tm?.agent, tm?.name]
+    .map((v) => String(v || '').trim().toLowerCase())
+    .filter(Boolean);
+  if (keys.some((k) => NON_AGENT_KEYS.has(k))) return false;
+  return false;
 };
 
 const PROBE_BUNDLES = {

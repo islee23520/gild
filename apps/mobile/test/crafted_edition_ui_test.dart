@@ -226,14 +226,17 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(find.byKey(const Key('needs-answer-card')), findsOneWidget);
-    final primaryBtn = tester.widget<FilledButton>(find.byType(FilledButton).first);
-    expect(
-      primaryBtn.style?.backgroundColor?.resolve({}),
-      HerdrPalette.dark.monoPrimaryBg,
+    final primaryOpt = find.byKey(const Key('answer-option-1'));
+    expect(primaryOpt, findsOneWidget);
+    final primaryBox = tester.widget<Container>(
+      find.descendant(of: primaryOpt, matching: find.byType(Container)).first,
     );
-    expect(
-      primaryBtn.style?.foregroundColor?.resolve({}),
-      HerdrPalette.dark.monoPrimaryFg,
+    expect((primaryBox.decoration as BoxDecoration?)?.color, HerdrPalette.dark.monoPrimaryBg);
+    final primaryLabel = tester.widget<Text>(
+      find.descendant(of: primaryOpt, matching: find.byType(Text)).at(1),
     );
+    expect(primaryLabel.style?.color, HerdrPalette.dark.monoPrimaryFg);
+    expect(primaryLabel.maxLines, isNull);
+    expect(primaryLabel.softWrap, isTrue);
   });
 }

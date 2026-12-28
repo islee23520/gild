@@ -8,6 +8,7 @@ import 'dori_avatar_badge.dart';
 import 'keybar_settings_sheet.dart';
 import 'machines_status_page.dart';
 import 'main_agent_icon_picker.dart';
+import 'oss_licenses_sheet.dart';
 import 'setup_onboarding_screen.dart';
 import 'user_profile_avatar.dart';
 
@@ -475,6 +476,16 @@ class _MobileSettingsViewState extends State<MobileSettingsView> {
                         },
                         child: const Text('확인', style: TextStyle(fontSize: 12)),
                       ),
+              ),
+              Divider(height: 12, color: p.border),
+              ListTile(
+                key: const Key('settings-oss-licenses-btn'),
+                contentPadding: EdgeInsets.zero,
+                leading: Icon(Icons.balance_rounded, color: p.accent, size: 20),
+                title: Text('오픈소스 라이선스 · 사용 기술', style: TextStyle(color: p.fg, fontSize: 13, fontWeight: FontWeight.w600)),
+                subtitle: Text('Herdr · Doriterm · Rust · Flutter · xterm · Three.js · Lucide', maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(color: p.muted, fontSize: 11.5)),
+                trailing: Icon(Icons.chevron_right_rounded, color: p.dim),
+                onTap: () => openOssLicensesPage(context),
               ),
             ],
           ),

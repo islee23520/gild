@@ -93,6 +93,7 @@ export const applyTargetView = (view, item, cx) => {
 export const setExplicitView = (view, mode, cx) => {
   const target = getCurrentTarget();
   if (target?.isDori && mode !== 'chat') return;
+  if (target && !target.isDori && !target.isRoom && target.isAgent === false && mode !== 'terminal') return;
   if (target?.isRoom && mode !== 'chat') {
     const allSp = spaces(), sp = allSp.find((s) => s.id === target.spaceId) || activeSpace();
     const pick = pickRoomTerminalTarget(sp ? collectProjectSessions({ space: sp, workspaceCwd: target.workspaceCwd || '', allSpaces: allSp, allPanes: panes(), allAgents: agents(), liveTerminals: liveTerms(), doriHcData: shared(DORI_FEED_KEY)?.hc || null, doriInfo: shared(DORI_INFO_KEY) }) : []);
