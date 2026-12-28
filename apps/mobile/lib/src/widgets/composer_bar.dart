@@ -30,6 +30,7 @@ class _ComposerBarState extends State<ComposerBar> {
   int _lastQuoteFocusSeq = 0;
   bool _showSlash = false;
   bool _showFiles = false;
+  bool _showSessions = false;
   bool _hasNonEmptyText = false;
   String? _lastSessionStatus;
   bool _wasComposing = false;
@@ -149,7 +150,7 @@ class _ComposerBarState extends State<ComposerBar> {
     final txt = _textCtrl.text.trim();
     if (txt.isEmpty || widget.controller.sending) return;
     HapticFeedback.lightImpact();
-    setState(() { _showSlash = false; _showFiles = false; });
+    setState(() { _showSlash = false; _showFiles = false; _showSessions = false; });
     final low = txt.toLowerCase();
     if (low == '/resume') {
       _textCtrl.clear(); widget.controller.updateDraft('');
@@ -188,24 +189,28 @@ class _ComposerBarState extends State<ComposerBar> {
     if (val.isNotEmpty) widget.controller.requestScrollToBottom();
     final off = _textCtrl.selection.baseOffset;
     final hasSlash = matchComposerToken(val, '/', off) != null;
-    final hasAt = !hasSlash && matchComposerToken(val, '@', off) != null;
+    final hasHash = !hasSlash && matchComposerToken(val, '#', off) != null;
+    final hasAt = !hasSlash && !hasHash && matchComposerToken(val, '@', off) != null;
     final nonEmpty = val.trim().isNotEmpty;
-    if (hasSlash != _showSlash || hasAt != _showFiles || nonEmpty != _hasNonEmptyText) {
+    if (hasSlash != _showSlash || hasAt != _showFiles || hasHash != _showSessions || nonEmpty != _hasNonEmptyText) {
       setState(() {
         _showSlash = hasSlash;
         _showFiles = hasAt;
+        _showSessions = hasHash;
         _hasNonEmptyText = nonEmpty;
       });
     }
   }
 
-  void _insertToken(String token, {bool replaceSlash = false}) {
-    final res = spliceComposerToken(_textCtrl.text, token, replaceSlash ? '/' : '@', _textCtrl.selection.baseOffset);
+  void _insertToken(String token, {bool replaceSlash = false, String? sigil}) {
+    final effSigil = sigil ?? (replaceSlash ? '/' : '@');
+    final res = spliceComposerToken(_textCtrl.text, token, effSigil, _textCtrl.selection.baseOffset);
     _textCtrl.value = TextEditingValue(text: res.text, selection: TextSelection.collapsed(offset: res.cursor));
     widget.controller.updateDraft(res.text);
     setState(() {
       _showSlash = false;
       _showFiles = false;
+      _showSessions = false;
       _hasNonEmptyText = res.text.trim().isNotEmpty;
     });
   }
@@ -240,6 +245,17 @@ class _ComposerBarState extends State<ComposerBar> {
               onTap: () {
                 Navigator.of(ctx).pop();
                 setState(() { _showFiles = true; _showSlash = false; });
+                _inputFocusNode.requestFocus();
+              },
+            ),
+            ListTile(
+              key: const Key('composer-action-session-tag'),
+              leading: Icon(Icons.tag_rounded, size: 18, color: p.muted),
+              title: Text('다른 HC 세션 태그 (#)', style: TextStyle(color: p.fg, fontSize: 13.5, fontWeight: FontWeight.w600)),
+              subtitle: Text('입력창에 # 입력 시 전체 머신 라이브 세션을 태그합니다', style: TextStyle(color: p.dim, fontSize: 11.5)),
+              onTap: () {
+                Navigator.of(ctx).pop();
+                setState(() { _showSessions = true; _showFiles = false; _showSlash = false; });
                 _inputFocusNode.requestFocus();
               },
             ),
@@ -289,6 +305,16 @@ class _ComposerBarState extends State<ComposerBar> {
     final doriHandle = doriLabel.replaceAll(RegExp(r'\s+'), '');
     final canSummonDori = session != null && !session.isDori && c.doriInfo != null &&
         (fileQuery.isEmpty || doriHandle.toLowerCase().contains(fileQuery) || 'dori'.contains(fileQuery) || '도리'.contains(fileQuery) || 'direct'.contains(fileQuery));
+    final hashQuery = (matchComposerToken(_textCtrl.text, '#', off)?.query ?? '').toLowerCase();
+    final filteredSessions = c.sessions
+        .where((s) => !s.isDori && s.address.trim().isNotEmpty)
+        .where((s) {
+          if (hashQuery.isEmpty) return true;
+          final hay = '${s.address} ${s.name} ${s.workspace} ${s.machine ?? 'local'} ${s.cwd}'.toLowerCase();
+          return hay.contains(hashQuery);
+        })
+        .take(10)
+        .toList();
     final filteredFiles = c.workspaceFiles
         .where((f) => f.toLowerCase().contains(fileQuery))
         .take(8)
@@ -448,6 +474,50 @@ class _ComposerBarState extends State<ComposerBar> {
                     title: Text(name, style: TextStyle(color: p.fg, fontWeight: FontWeight.w600, fontSize: 13)),
                     subtitle: Text('${cmd['description'] ?? ''}', maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(color: p.dim, fontSize: 11.5)),
                     onTap: () => _insertToken(name, replaceSlash: true),
+                  );
+                },
+              ),
+            ),
+          if (_showSessions && filteredSessions.isNotEmpty)
+            Container(
+              key: const Key('composer-session-tag-menu'),
+              constraints: BoxConstraints(maxHeight: isCover ? 96 : 190),
+              margin: const EdgeInsets.only(bottom: 4),
+              decoration: BoxDecoration(color: tok.surfaceBg, borderRadius: BorderRadius.circular(10), border: Border.all(color: tok.hairline)),
+              child: ListView.builder(
+                shrinkWrap: true,
+                itemCount: filteredSessions.length,
+                itemBuilder: (_, idx) {
+                  final s = filteredSessions[idx];
+                  final mach = (s.machine ?? '').trim().isNotEmpty ? s.machine!.trim() : 'local';
+                  final isCur = s.address == session?.address;
+                  final dotColor = s.status == 'blocked' ? p.red : (s.status == 'working' ? p.yellow : p.green);
+                  return ListTile(
+                    key: ValueKey('composer-session-tag-${s.address}'),
+                    dense: true,
+                    leading: Container(width: 8, height: 8, decoration: BoxDecoration(color: dotColor, shape: BoxShape.circle)),
+                    title: Row(
+                      children: [
+                        Text('#${s.address}', style: TextStyle(color: p.fg, fontSize: 12.5, fontFamily: 'monospace', fontWeight: FontWeight.w700)),
+                        const SizedBox(width: 6),
+                        Container(
+                          padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 1),
+                          decoration: BoxDecoration(color: p.tonalWash, borderRadius: BorderRadius.circular(4)),
+                          child: Text(mach, style: TextStyle(color: p.muted, fontSize: 10, fontFamily: 'monospace')),
+                        ),
+                        if (isCur) ...[
+                          const SizedBox(width: 4),
+                          Text('현재', style: TextStyle(color: p.accent, fontSize: 10, fontWeight: FontWeight.w700)),
+                        ],
+                      ],
+                    ),
+                    subtitle: Text(
+                      [s.name, if (s.workspace.isNotEmpty && s.workspace != s.name) s.workspace, if (s.cwd.isNotEmpty) s.cwd].join(' · '),
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(color: p.dim, fontSize: 11),
+                    ),
+                    onTap: () => _insertToken(s.address, sigil: '#'),
                   );
                 },
               ),

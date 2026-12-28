@@ -163,7 +163,28 @@ $('clearRange').onclick = () => { rangeStart = rangeEnd = null; syncTicks(); sho
 $('tags').querySelectorAll('.chip').forEach((btn) => {
   btn.onclick = () => { activeTag = activeTag === btn.dataset.tag ? '' : btn.dataset.tag; $('tags').querySelectorAll('.chip').forEach((el) => el.classList.toggle('active', el.dataset.tag === activeTag)); };
 });
-$('closeBtn').onclick = async () => { await fetch(`/api/close?token=${encodeURIComponent(cfg.token)}`, { method: 'POST' }).catch(() => {}); window.close(); };
+const assetUrl = cfg.assetUrl || '/asset';
+const relBase = cfg.relBase || '/rel/';
+const postStudioResult = async (payload) => {
+  if (window.GildStudio?.postMessage) {
+    window.GildStudio.postMessage(JSON.stringify({ type: 'submit', mode: 'model3d', source: cfg.source || '', ...payload }));
+    return;
+  }
+  await fetch(`/api/submit?token=${encodeURIComponent(cfg.token || '')}`, {
+    method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload),
+  });
+  window.close();
+};
+const postStudioClose = async () => {
+  if (window.GildStudio?.postMessage) {
+    window.GildStudio.postMessage(JSON.stringify({ type: 'close' }));
+    return;
+  }
+  await fetch(`/api/close?token=${encodeURIComponent(cfg.token || '')}`, { method: 'POST' }).catch(() => {});
+  window.close();
+};
+
+$('closeBtn').onclick = postStudioClose;
 $('save').onclick = async () => {
   $('save').disabled = true;
   const { png, mask } = markup.exportImages(() => renderer.render(scene, camera));
@@ -176,27 +197,24 @@ $('save').onclick = async () => {
     skeleton: $('skelBtn').getAttribute('aria-pressed') === 'true',
     actionTag: activeTag, note: $('note').value.trim(),
   };
-  await fetch(`/api/submit?token=${encodeURIComponent(cfg.token)}`, {
-    method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload),
-  });
-  window.close();
+  await postStudioResult(payload);
 };
 
 async function loadModel() {
   const ext = String(cfg.ext || 'glb').toLowerCase();
   const manager = new T.LoadingManager();
-  manager.setURLModifier((u) => (u === '/asset' || u.startsWith('/') || u.startsWith('data:') || u.startsWith('blob:') ? u : `/rel/${u}`));
+  manager.setURLModifier((u) => (u === assetUrl || u === '/asset' || u.startsWith('/') || u.startsWith('http') || u.startsWith('data:') || u.startsWith('blob:') ? u : `${relBase}${u}`));
   let root, animations = [];
   if (ext === 'fbx') {
     const { FBXLoader } = await import('addons/loaders/FBXLoader.js');
-    root = await new FBXLoader(manager).loadAsync('/asset');
+    root = await new FBXLoader(manager).loadAsync(assetUrl);
     animations = root.animations || [];
   } else if (ext === 'obj') {
     const { OBJLoader } = await import('addons/loaders/OBJLoader.js');
-    root = await new OBJLoader(manager).loadAsync('/asset');
+    root = await new OBJLoader(manager).loadAsync(assetUrl);
   } else {
     const { GLTFLoader } = await import('addons/loaders/GLTFLoader.js');
-    const res = await new GLTFLoader(manager).loadAsync('/asset');
+    const res = await new GLTFLoader(manager).loadAsync(assetUrl);
     root = res.scene; animations = res.animations || [];
   }
   model = root; model.animations = animations;

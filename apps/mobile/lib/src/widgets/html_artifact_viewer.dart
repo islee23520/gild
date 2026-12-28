@@ -1,7 +1,9 @@
+import 'dart:convert';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:webview_flutter/webview_flutter.dart';
 
+import '../app_controller.dart';
 import '../theme.dart';
 
 final RegExp _kHtmlExtRe = RegExp(r'\.html?(?:[?#].*)?$', caseSensitive: false);
@@ -85,12 +87,16 @@ class HtmlArtifactViewer extends StatefulWidget {
     required this.htmlContent,
     required this.title,
     this.path,
+    this.controller,
+    this.machine,
     this.onCopySource,
   });
 
   final String htmlContent;
   final String title;
   final String? path;
+  final HerdrAppController? controller;
+  final String? machine;
   final VoidCallback? onCopySource;
 
   @override
@@ -163,6 +169,10 @@ class _HtmlArtifactViewerState extends State<HtmlArtifactViewer> {
               return NavigationDecision.navigate;
             }
             if (lower.startsWith('http://') || lower.startsWith('https://')) {
+              final base = widget.controller?.activeProfile.cleanBaseUrl.toLowerCase() ?? '';
+              if (base.isNotEmpty && lower.startsWith('$base/api/html-asset/')) {
+                return NavigationDecision.navigate;
+              }
               if (request.isMainFrame) {
                 _interceptExternalUrl(raw);
               }
@@ -176,12 +186,32 @@ class _HtmlArtifactViewerState extends State<HtmlArtifactViewer> {
     _loadHtml();
   }
 
-  void _loadHtml() {
+  Future<void> _loadHtml() async {
     final ctrl = _controller;
     if (ctrl == null) return;
     _loading = true;
     _loadError = null;
-    ctrl.loadHtmlString(widget.htmlContent);
+    final app = widget.controller;
+    final rawPath = (widget.path ?? '').trim().replaceAll('\\', '/');
+    if (app != null && !app.demoMode && !app.isE2eeMediaActive && rawPath.contains('/') && app.activeProfile.cleanBaseUrl.isNotEmpty) {
+      final slash = rawPath.lastIndexOf('/');
+      final dir = slash > 0 ? rawPath.substring(0, slash) : '/';
+      final file = rawPath.substring(slash + 1);
+      final b64Dir = base64Url.encode(utf8.encode(dir)).replaceAll('=', '');
+      final ticket = await app.api.refreshMediaTicket(app.activeProfile);
+      final effMachine = (widget.machine ?? '').trim().isNotEmpty ? widget.machine!.trim() : (app.activeSession?.machine ?? '');
+      final qp = <String, String>{
+        if (effMachine.isNotEmpty) 'machine': effMachine,
+        if (ticket != null && ticket.isNotEmpty) 'ticket': ticket,
+      };
+      final uri = Uri.parse('${app.activeProfile.cleanBaseUrl}/api/html-asset/$b64Dir/${Uri.encodeComponent(file)}').replace(queryParameters: qp.isEmpty ? null : qp);
+      final tok = app.activeProfile.token.trim();
+      final headers = tok.isNotEmpty ? {'Authorization': 'Bearer $tok'} : const <String, String>{};
+      if (!mounted) return;
+      await ctrl.loadRequest(uri, headers: headers);
+      return;
+    }
+    await ctrl.loadHtmlString(widget.htmlContent);
   }
 
   void _interceptExternalUrl(String url) {
@@ -203,7 +233,7 @@ class _HtmlArtifactViewerState extends State<HtmlArtifactViewer> {
         _loadError = null;
         _reloadSeq += 1;
       });
-      _controller!.loadHtmlString(widget.htmlContent);
+      _loadHtml();
     } else {
       setState(() => _reloadSeq += 1);
     }

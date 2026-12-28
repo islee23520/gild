@@ -4,6 +4,7 @@ import '../media_e2ee_cache.dart';
 import '../models.dart';
 import '../theme.dart';
 import 'artifact_preview_sheet.dart';
+import 'media_studio_viewer.dart';
 
 /// Inline image thumbnails and file/doc artifact chips rendered directly on both
 /// Direct Bot and regular agent chat turns with Bearer auth and offline fallbacks.
@@ -144,8 +145,12 @@ class TurnAttachmentsStrip extends StatelessWidget {
     final path = '${doc['path'] ?? ''}';
     final title = '${doc['name'] ?? doc['title'] ?? path.split('/').last}';
     final machine = doc['machine'] == null ? controller.activeSession?.machine : '${doc['machine']}';
+    final mKind = mediaArtifactKind(doc);
     final isDoc = '${doc['kind'] ?? ''}' == 'doc' || path.endsWith('.md');
     final reqFb = doc['requestFeedback'] == true && controller.activeSession != null && !controller.activeSession!.isDori;
+    final iconData = mKind.isNotEmpty
+        ? mediaArtifactIcon(mKind)
+        : (isDoc ? Icons.description_outlined : Icons.insert_drive_file_outlined);
     return InkWell(
       key: ValueKey('turn-artifact-$path'),
       onTap: () => showArtifactPreviewSheet(context, controller, p, title, path, machine, requestFeedback: reqFb),
@@ -161,7 +166,7 @@ class TurnAttachmentsStrip extends StatelessWidget {
         child: Row(
           mainAxisSize: MainAxisSize.min,
           children: [
-            Icon(isDoc ? Icons.description_outlined : Icons.insert_drive_file_outlined, size: 14, color: reqFb ? p.accent : p.muted),
+            Icon(iconData, size: 14, color: (reqFb || mKind.isNotEmpty) ? p.accent : p.muted),
             const SizedBox(width: 5),
             Flexible(child: Text(title, maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(color: p.fg, fontSize: 11.5, fontWeight: FontWeight.w600))),
             if (reqFb) ...[

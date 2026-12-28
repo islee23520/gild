@@ -11,6 +11,7 @@ import { createGithubAuth } from './github-auth.mjs';
 import { detectPendingPrompt } from './prompt-detect.mjs';
 import { APP_VERSION, handleSiteRequest, resolveApkInfo } from './site-routes.mjs';
 import { handleSseEvents } from './sse-events.mjs';
+import { handleMediaAndStudioRoutes, handlePublicStudioAssets } from './studio-routes.mjs';
 import { maybeRouteViaTenantHub } from './tenant-proxy.mjs';
 import { foldTerminalsAndWorkspaces } from './terminal-rules.mjs';
 import { groupTurnParts, normalizeChatTurns, parseScreenTranscript, summarizeWorkBlock } from './transcript.mjs';
@@ -80,18 +81,21 @@ export const createRouter = ({ bridge, dataDir, authToken = '', githubAuth = nul
     return next;
   };
 
-  const TICKET_PATHS = new Set(['/api/image', '/api/dori-avatar', '/api/user-avatar', '/api/events']);
+  const TICKET_PATHS = new Set(['/api/image', '/api/media', '/api/studio', '/api/dori-avatar', '/api/user-avatar', '/api/events']);
+  const isTicketPath = (pn) => TICKET_PATHS.has(pn) || pn.startsWith('/api/studio/') || pn.startsWith('/api/html-asset/');
   const resolveAuthUser = async (req, url) => {
     if (await localSec.verifyLoopbackRequest(req)) {
       const ghOn = await ghAuth.isConfigured();
       const owners = ghOn && ghAuth.getLocalOwners ? await ghAuth.getLocalOwners() : [];
       return { login: owners[0] || '__local__', id: 'local-mcp', kind: 'local-mcp', isLocalOwner: true };
     }
-    if (TICKET_PATHS.has(url.pathname)) {
-      const tUser = tickets.verify(url.searchParams.get('ticket') || '');
+    if (isTicketPath(url.pathname)) {
+      const qTkt = url.searchParams.get('ticket') || '';
+      const cMatch = url.pathname.startsWith('/api/html-asset/') ? /(?:^|;\s*)gild_asset_tkt=([^;]+)/.exec(String(req.headers.cookie || '')) : null;
+      const tUser = tickets.verify(qTkt || (cMatch ? decodeURIComponent(cMatch[1]) : ''));
       if (tUser) return tUser;
     }
-    const tok = extractBearer(req, url, { allowQueryToken: TICKET_PATHS.has(url.pathname) && process.env.HERDR_ALLOW_QUERY_TOKEN === '1', allowCookie: true });
+    const tok = extractBearer(req, url, { allowQueryToken: isTicketPath(url.pathname) && process.env.HERDR_ALLOW_QUERY_TOKEN === '1', allowCookie: true });
     if (authToken && tok === authToken) return { login: '__local__', id: 'static', kind: 'client', isLocalOwner: true };
     const ghEnabled = await ghAuth.isConfigured();
     if (ghEnabled && tok) {
@@ -158,6 +162,9 @@ export const createRouter = ({ bridge, dataDir, authToken = '', githubAuth = nul
     if (!p.startsWith('/api/')) {
       if (await handleSiteRequest(req, res, p, { dataDir, basePath: prefix })) return undefined;
       return sendJson(res, 404, { error: 'Not found' });
+    }
+    if (await handlePublicStudioAssets({ req, res, pathname: p, dataDir })) {
+      return undefined;
     }
     const authUser = await resolveAuthUser(req, url);
     if (!authUser) return sendJson(res, 401, { error: 'Unauthorized' });
@@ -406,6 +413,9 @@ export const createRouter = ({ bridge, dataDir, authToken = '', githubAuth = nul
         if (!out.ok) return sendJson(res, 404, { error: out.error });
         res.writeHead(200, { ...buildCorsHeaders(req), 'content-type': out.mime, 'cache-control': 'private, max-age=120' });
         return res.end(out.data);
+      }
+      if (await handleMediaAndStudioRoutes({ req, res, url, pathname: p, bridge, dataDir, prefix })) {
+        return undefined;
       }
       if (p === '/api/sessions/history' && req.method === 'GET') {
         const out = bridge.probeSessionHistory

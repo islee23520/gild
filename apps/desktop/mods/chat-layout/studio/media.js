@@ -17,6 +17,27 @@ const fmtTime = (sec) => {
   return `${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}.${String(ms).padStart(3, '0')}`;
 };
 
+const assetUrl = cfg.assetUrl || '/asset';
+const kfUrl = cfg.keyframesUrl || '/api/keyframes?count=10';
+const postStudioResult = async (payload) => {
+  if (window.GildStudio?.postMessage) {
+    window.GildStudio.postMessage(JSON.stringify({ type: 'submit', mode: cfg.mode || (isVideo ? 'video' : 'image'), source: cfg.source || '', ...payload }));
+    return;
+  }
+  await fetch(`/api/submit?token=${encodeURIComponent(cfg.token || '')}`, {
+    method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload),
+  });
+  window.close();
+};
+const postStudioClose = async () => {
+  if (window.GildStudio?.postMessage) {
+    window.GildStudio.postMessage(JSON.stringify({ type: 'close' }));
+    return;
+  }
+  await fetch(`/api/close?token=${encodeURIComponent(cfg.token || '')}`, { method: 'POST' }).catch(() => {});
+  window.close();
+};
+
 $('title').textContent = cfg.fileName || 'Media Review Studio';
 media.hidden = false;
 if (isVideo) $('videoBar').hidden = false;
@@ -111,7 +132,7 @@ const renderFilmstrip = (frames) => {
 const sampleBrowserKeyframes = async () => {
   if (!isVideo || !duration || duration <= 0) return;
   const v = document.createElement('video');
-  v.src = '/asset'; v.muted = true; v.preload = 'auto';
+  v.src = assetUrl; v.muted = true; v.preload = 'auto';
   await new Promise((res) => { v.onloadeddata = res; v.onerror = res; });
   if (!v.videoWidth) return;
   const tmp = document.createElement('canvas');
@@ -140,7 +161,7 @@ const onReady = async () => {
     duration = media.duration || 0;
     $('scrubber').max = String(duration || 1);
     $('timeLbl').textContent = `${fmtTime(0)} / ${fmtTime(duration)}`;
-    const kf = await fetch('/api/keyframes?count=10').then((r) => r.json()).catch(() => null);
+    const kf = cfg.keyframesUrl === '' ? null : await fetch(kfUrl).then((r) => r.json()).catch(() => null);
     if (kf?.fps) fps = kf.fps;
     if (kf?.available && kf.frames?.length) renderFilmstrip(kf.frames);
     else sampleBrowserKeyframes();
@@ -150,7 +171,7 @@ const onReady = async () => {
 
 media.addEventListener(isVideo ? 'loadeddata' : 'load', onReady);
 media.onerror = () => { $('dims').textContent = '미디어를 디코딩할 수 없습니다'; };
-media.src = '/asset';
+media.src = assetUrl;
 
 if (isVideo) {
   const syncTime = () => {
@@ -220,7 +241,7 @@ $('tags').querySelectorAll('.chip').forEach((btn) => {
     updateSaveState();
   };
 });
-$('closeBtn').onclick = async () => { await fetch(`/api/close?token=${encodeURIComponent(cfg.token)}`, { method: 'POST' }).catch(() => {}); window.close(); };
+$('closeBtn').onclick = postStudioClose;
 $('save').onclick = async () => {
   $('save').disabled = true;
   let png = '', mask = '';
@@ -240,8 +261,5 @@ $('save').onclick = async () => {
     rangeEnd: rangeStart != null && rangeEnd != null && rangeEnd > rangeStart ? rangeEnd : null,
     keyframe: activeKf, actionTag: activeTag, note: $('note').value.trim(),
   };
-  await fetch(`/api/submit?token=${encodeURIComponent(cfg.token)}`, {
-    method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload),
-  });
-  window.close();
+  await postStudioResult(payload);
 };

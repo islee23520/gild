@@ -8,6 +8,7 @@ import 'dag_inspector_tab.dart';
 import 'dori_slack_hub.dart';
 import 'git_diff_config_tabs.dart';
 import 'html_artifact_viewer.dart';
+import 'media_studio_viewer.dart';
 
 /// Parses `mtime` (epoch seconds or ms) or ISO `updatedAt` into epoch milliseconds for sorting.
 int artifactTimestampMs(Map<String, dynamic> a) {
@@ -246,8 +247,11 @@ class _RightInspectorDrawerState extends State<RightInspectorDrawer> {
 
   Widget _artifactRow(BuildContext context, HerdrPalette p, Map<String, dynamic> a, int idx, void Function(String) copyAddr) {
     final name = '${a['name'] ?? ''}', path = '${a['path'] ?? ''}', kind = '${a['kind'] ?? 'file'}';
-    final isImg = kind == 'image' || RegExp(r'\.(png|jpe?g|gif|webp|bmp|svg)$', caseSensitive: false).hasMatch(path);
-    final isHtml = !isImg && (isHtmlArtifactMap(a) || isHtmlArtifactPath(path));
+    final mKind = mediaArtifactKind(a);
+    final isRich = mKind.isNotEmpty;
+    final isImg = !isRich && (kind == 'image' || RegExp(r'\.(png|jpe?g|gif|webp|bmp|svg)$', caseSensitive: false).hasMatch(path));
+    final isHtml = !isImg && !isRich && (isHtmlArtifactMap(a) || isHtmlArtifactPath(path));
+    final badgeTxt = isHtml ? 'HTML' : mediaArtifactBadge(mKind);
     final ts = formatArtifactTimestamp(artifactTimestampMs(a));
     final machine = (a['machine'] as String?)?.trim().isNotEmpty == true
         ? (a['machine'] as String).trim()
@@ -263,17 +267,17 @@ class _RightInspectorDrawerState extends State<RightInspectorDrawer> {
         key: ValueKey('inspector-art-$idx-$path'),
         dense: true,
         leading: Icon(
-          isImg ? Icons.image_outlined : (isHtml ? Icons.language_rounded : Icons.description_outlined),
-          color: p.muted,
+          isRich ? mediaArtifactIcon(mKind) : (isImg ? Icons.image_outlined : (isHtml ? Icons.language_rounded : Icons.description_outlined)),
+          color: isRich ? p.accent : p.muted,
           size: 17,
         ),
         title: Row(
           children: [
             Expanded(child: Text(name, maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(color: p.fg, fontSize: 12.5, fontWeight: FontWeight.w600))),
-            if (isHtml) ...[
+            if (badgeTxt.isNotEmpty) ...[
               const SizedBox(width: 6),
               Container(
-                key: ValueKey('inspector-art-html-$idx'),
+                key: ValueKey(isHtml ? 'inspector-art-html-$idx' : 'inspector-art-media-$idx'),
                 padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 1.5),
                 decoration: BoxDecoration(
                   color: p.tonalWash,
@@ -281,7 +285,7 @@ class _RightInspectorDrawerState extends State<RightInspectorDrawer> {
                   border: Border.all(color: p.hairline),
                 ),
                 child: Text(
-                  'HTML',
+                  badgeTxt,
                   style: TextStyle(color: p.fg, fontSize: 9.5, fontFamily: 'monospace', fontWeight: FontWeight.w700),
                 ),
               ),

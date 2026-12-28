@@ -6,6 +6,7 @@ import '../theme.dart';
 import '../viewport_layout.dart';
 import 'html_artifact_viewer.dart';
 import 'markdown_view.dart';
+import 'media_studio_viewer.dart';
 import 'right_inspector_drawer.dart';
 
 final RegExp _kImgExtRe = RegExp(r'\.(png|jpe?g|gif|webp|bmp|svg)(?:\?.*)?$', caseSensitive: false);
@@ -334,6 +335,17 @@ class _AdaptiveImageViewerDialogState extends State<_AdaptiveImageViewerDialog> 
                     IconButton(tooltip: '확대', icon: Icon(Icons.add_rounded, size: 17, color: p.muted), onPressed: () => _stepScale(1.25)),
                     TextButton(onPressed: _resetZoom, child: const Text('Fit', style: TextStyle(fontSize: 11.5))),
                     IconButton(
+                      tooltip: '마크업 · 피드백',
+                      onPressed: () {
+                        final path = _curPath;
+                        final title = _curTitle;
+                        final mach = _curMachine;
+                        Navigator.of(context).pop();
+                        showArtifactPreviewSheet(context, widget.controller, p, title, path, mach, openImageMarkup: true);
+                      },
+                      icon: Icon(Icons.edit_outlined, color: p.accent, size: 17),
+                    ),
+                    IconButton(
                       tooltip: '주소 복사',
                       onPressed: () {
                         Clipboard.setData(ClipboardData(text: _curPath));
@@ -390,6 +402,17 @@ class _AdaptiveImageViewerDialogState extends State<_AdaptiveImageViewerDialog> 
                           child: Text('${(_scale * 100).round()}%', style: const TextStyle(color: Colors.white, fontSize: 12, fontWeight: FontWeight.w700)),
                         ),
                       IconButton(
+                        tooltip: '마크업 · 피드백',
+                        onPressed: () {
+                          final path = _curPath;
+                          final title = _curTitle;
+                          final mach = _curMachine;
+                          Navigator.of(context).pop();
+                          showArtifactPreviewSheet(context, widget.controller, p, title, path, mach, openImageMarkup: true);
+                        },
+                        icon: const Icon(Icons.edit_outlined, color: Colors.white, size: 19),
+                      ),
+                      IconButton(
                         tooltip: '주소 복사',
                         onPressed: () {
                           Clipboard.setData(ClipboardData(text: _curPath));
@@ -423,6 +446,7 @@ void showArtifactPreviewSheet(
   String path,
   String? machine, {
   bool requestFeedback = false,
+  bool openImageMarkup = false,
 }) {
   final items = _buildNavigableArtifacts(
     controller,
@@ -445,6 +469,7 @@ void showArtifactPreviewSheet(
       initialIndex: startIdx >= 0 ? startIdx : 0,
       fallbackMachine: machine,
       requestFeedback: requestFeedback,
+      initialImageMarkup: openImageMarkup,
     ),
   );
 }
@@ -457,6 +482,7 @@ class _ArtifactPreviewSheetBody extends StatefulWidget {
     required this.initialIndex,
     required this.fallbackMachine,
     required this.requestFeedback,
+    this.initialImageMarkup = false,
   });
 
   final HerdrAppController controller;
@@ -465,6 +491,7 @@ class _ArtifactPreviewSheetBody extends StatefulWidget {
   final int initialIndex;
   final String? fallbackMachine;
   final bool requestFeedback;
+  final bool initialImageMarkup;
 
   @override
   State<_ArtifactPreviewSheetBody> createState() => _ArtifactPreviewSheetBodyState();
@@ -475,6 +502,7 @@ class _ArtifactPreviewSheetBodyState extends State<_ArtifactPreviewSheetBody> {
   final TransformationController _imgTx = TransformationController();
   double _imgScale = 1.0;
   late int _index;
+  late bool _imageMarkupMode;
   Future<String>? _docFuture;
   double _headerSwipeDx = 0.0;
 
@@ -482,6 +510,7 @@ class _ArtifactPreviewSheetBodyState extends State<_ArtifactPreviewSheetBody> {
   void initState() {
     super.initState();
     _index = widget.initialIndex.clamp(0, (widget.items.length - 1).clamp(0, 9999));
+    _imageMarkupMode = widget.initialImageMarkup;
     _loadCurrent();
   }
 
@@ -513,11 +542,13 @@ class _ArtifactPreviewSheetBodyState extends State<_ArtifactPreviewSheetBody> {
   String get _curPath => (_cur['path'] ?? '').toString();
   String get _curTitle => (_cur['name'] ?? _curPath.split(RegExp(r'[/\\]')).last).toString();
   String? get _curMachine => (_cur['machine'] as String?) ?? widget.fallbackMachine;
-  bool get _isImg => _isImageArtifact(_cur);
-  bool get _isHtml => !_isImg && (isHtmlArtifactMap(_cur) || isHtmlArtifactPath(_curPath));
+  String get _mediaKind => mediaArtifactKind(_cur);
+  bool get _isRichMedia => _mediaKind.isNotEmpty;
+  bool get _isImg => !_isRichMedia && _isImageArtifact(_cur);
+  bool get _isHtml => !_isImg && !_isRichMedia && (isHtmlArtifactMap(_cur) || isHtmlArtifactPath(_curPath));
 
   void _loadCurrent() {
-    if (_isImg) {
+    if (_isImg || _isRichMedia) {
       _docFuture = null;
     } else {
       _docFuture = widget.controller.readArtifactPreview(_curPath, machine: _curMachine);
@@ -530,6 +561,7 @@ class _ArtifactPreviewSheetBodyState extends State<_ArtifactPreviewSheetBody> {
     _imgTx.value = Matrix4.identity();
     setState(() {
       _imgScale = 1.0;
+      _imageMarkupMode = false;
       _index = (_index + delta + widget.items.length) % widget.items.length;
       _loadCurrent();
     });
@@ -539,8 +571,9 @@ class _ArtifactPreviewSheetBodyState extends State<_ArtifactPreviewSheetBody> {
   Widget build(BuildContext context) {
     final p = widget.palette;
     final c = widget.controller;
-    final canReview = !_isImg && c.activeSession != null && !c.activeSession!.isDori;
+    final canReview = !_isImg && !_isRichMedia && c.activeSession != null && !c.activeSession!.isDori;
     final multi = widget.items.length > 1;
+    final mediaBadge = mediaArtifactBadge(_mediaKind);
 
     return Padding(
       padding: EdgeInsets.only(bottom: MediaQuery.of(context).viewInsets.bottom),
@@ -564,11 +597,11 @@ class _ArtifactPreviewSheetBodyState extends State<_ArtifactPreviewSheetBody> {
                 padding: const EdgeInsets.fromLTRB(14, 10, 8, 8),
                 child: Row(children: [
                   Icon(
-                    _isImg
-                        ? Icons.image_outlined
-                        : (_isHtml ? Icons.language_rounded : Icons.description_outlined),
+                    _isRichMedia
+                        ? mediaArtifactIcon(_mediaKind)
+                        : (_isImg ? Icons.image_outlined : (_isHtml ? Icons.language_rounded : Icons.description_outlined)),
                     size: 16,
-                    color: (widget.requestFeedback || _isImg || _isHtml) ? p.accent : p.muted,
+                    color: (widget.requestFeedback || _isImg || _isHtml || _isRichMedia) ? p.accent : p.muted,
                   ),
                   const SizedBox(width: 6),
                   Expanded(
@@ -580,10 +613,19 @@ class _ArtifactPreviewSheetBodyState extends State<_ArtifactPreviewSheetBody> {
                       style: TextStyle(color: p.fg, fontSize: 13.5, fontWeight: FontWeight.w700),
                     ),
                   ),
-                  if (_isHtml) ...[
+                  if (_isImg) ...[
+                    const SizedBox(width: 4),
+                    TextButton.icon(
+                      key: const Key('artifact-sheet-markup-toggle'),
+                      onPressed: () => setState(() => _imageMarkupMode = !_imageMarkupMode),
+                      icon: Icon(_imageMarkupMode ? Icons.image_outlined : Icons.edit_outlined, size: 14, color: p.accent),
+                      label: Text(_imageMarkupMode ? '원본' : '마크업', style: TextStyle(color: p.accent, fontSize: 11.5, fontWeight: FontWeight.w700)),
+                    ),
+                  ],
+                  if (_isHtml || mediaBadge.isNotEmpty) ...[
                     const SizedBox(width: 6),
                     Container(
-                      key: const Key('artifact-sheet-html-badge'),
+                      key: Key(_isHtml ? 'artifact-sheet-html-badge' : 'artifact-sheet-media-badge'),
                       padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
                       decoration: BoxDecoration(
                         color: p.tonalWash,
@@ -591,7 +633,7 @@ class _ArtifactPreviewSheetBodyState extends State<_ArtifactPreviewSheetBody> {
                         border: Border.all(color: p.hairline),
                       ),
                       child: Text(
-                        'HTML',
+                        _isHtml ? 'HTML' : mediaBadge,
                         style: TextStyle(
                           color: p.fg,
                           fontSize: 10,
@@ -629,7 +671,17 @@ class _ArtifactPreviewSheetBodyState extends State<_ArtifactPreviewSheetBody> {
             ),
             Divider(height: 1, color: p.border),
             Expanded(
-              child: _isImg
+              child: (_isRichMedia || (_isImg && _imageMarkupMode))
+                  ? MediaStudioViewer(
+                      key: ValueKey('sheet-studio-$_curPath-$_mediaKind-$_imageMarkupMode'),
+                      controller: c,
+                      path: _curPath,
+                      title: _curTitle,
+                      mode: _isRichMedia ? _mediaKind : 'image',
+                      machine: _curMachine,
+                      onCompleted: () { if (mounted) Navigator.of(context).pop(); },
+                    )
+                  : (_isImg
                   ? LayoutBuilder(
                       builder: (_, box) {
                         final vp = Size(box.maxWidth, box.maxHeight);
@@ -731,9 +783,11 @@ class _ArtifactPreviewSheetBodyState extends State<_ArtifactPreviewSheetBody> {
                                       htmlContent: snap.data ?? '',
                                       title: _curTitle,
                                       path: _curPath,
+                                      controller: c,
+                                      machine: _curMachine,
                                     )
                                   : SingleChildScrollView(padding: const EdgeInsets.all(14), child: MarkdownBlockView(text: snap.data ?? '')),
-                    ),
+                    )),
             ),
             if (canReview) ...[
               Divider(height: 1, color: p.border),

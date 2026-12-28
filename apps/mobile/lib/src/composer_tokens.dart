@@ -56,6 +56,7 @@ class CraftedComposerTokens {
 
 final _slashEndRe = RegExp(r'/([^\s/]*)$');
 final _atEndRe = RegExp(r'@([^\s@]*)$');
+final _hashEndRe = RegExp(r'#([^\s#]*)$');
 final _slashBeforeRe = RegExp(r'[\s(\[{]|[^\x00-\x7F]');
 final _emailBeforeRe = RegExp(r'[A-Za-z0-9._%+-]');
 final _sepBeforeRe = RegExp(r'[\s(\[{]$');
@@ -66,13 +67,14 @@ int clampCursorOffset(String text, int rawOffset) =>
 ComposerTokenHit? matchComposerToken(String text, String sigil, [int? cursorOffset]) {
   final end = clampCursorOffset(text, cursorOffset ?? text.length);
   final prefix = text.substring(0, end);
-  final m = (sigil == '/' ? _slashEndRe : _atEndRe).firstMatch(prefix);
+  final re = sigil == '/' ? _slashEndRe : (sigil == '#' ? _hashEndRe : _atEndRe);
+  final m = re.firstMatch(prefix);
   if (m == null) return null;
   final q = m.group(1) ?? '';
   final start = end - q.length - 1;
   if (start > 0) {
     final before = prefix[start - 1];
-    final ok = sigil == '/' ? _slashBeforeRe.hasMatch(before) : !_emailBeforeRe.hasMatch(before);
+    final ok = (sigil == '/' || sigil == '#') ? _slashBeforeRe.hasMatch(before) : !_emailBeforeRe.hasMatch(before);
     if (!ok) return null;
   }
   return (start: start, end: end, query: q);

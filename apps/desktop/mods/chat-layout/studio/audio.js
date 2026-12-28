@@ -137,10 +137,30 @@ const tick = () => {
   }
 };
 
+const assetUrl = cfg.assetUrl || '/asset';
+const postStudioResult = async (payload) => {
+  if (window.GildStudio?.postMessage) {
+    window.GildStudio.postMessage(JSON.stringify({ type: 'submit', mode: 'audio', source: cfg.source || '', ...payload }));
+    return;
+  }
+  await fetch(`/api/submit?token=${encodeURIComponent(cfg.token || '')}`, {
+    method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload),
+  });
+  window.close();
+};
+const postStudioClose = async () => {
+  if (window.GildStudio?.postMessage) {
+    window.GildStudio.postMessage(JSON.stringify({ type: 'close' }));
+    return;
+  }
+  await fetch(`/api/close?token=${encodeURIComponent(cfg.token || '')}`, { method: 'POST' }).catch(() => {});
+  window.close();
+};
+
 const initAudio = async () => {
-  audio.src = '/asset';
+  audio.src = assetUrl;
   try {
-    const arr = await fetch('/asset').then((r) => r.arrayBuffer());
+    const arr = await fetch(assetUrl).then((r) => r.arrayBuffer());
     const ac = new (window.AudioContext || window.webkitAudioContext)();
     audioBuf = await ac.decodeAudioData(arr);
     duration = audioBuf.duration || 0;
@@ -212,7 +232,7 @@ window.addEventListener('keydown', (ev) => {
   else if (ev.key.toLowerCase() === 'l') $('loopBtn').click();
 });
 window.addEventListener('resize', draw);
-$('closeBtn').onclick = async () => { await fetch(`/api/close?token=${encodeURIComponent(cfg.token)}`, { method: 'POST' }).catch(() => {}); window.close(); };
+$('closeBtn').onclick = postStudioClose;
 $('save').onclick = async () => {
   $('save').disabled = true;
   draw();
@@ -223,10 +243,7 @@ $('save').onclick = async () => {
     rangeEnd: hasRange() ? Number(rangeEnd.toFixed(3)) : null,
     actionTag: activeTag, note: $('note').value.trim(),
   };
-  await fetch(`/api/submit?token=${encodeURIComponent(cfg.token)}`, {
-    method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload),
-  });
-  window.close();
+  await postStudioResult(payload);
 };
 
 initAudio();
