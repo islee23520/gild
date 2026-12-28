@@ -10,6 +10,8 @@ import {
   archiveKeyForFleetSession,
   buildFleetResumeHcArgs,
   collectOnlineFleetMachines,
+  detectTerminalProvider,
+  extractTerminalSessionId,
   filterFleetSessions,
   folderLabelFromCwd,
   loadFleetSessions,
@@ -150,24 +152,30 @@ test('buildResumeArgv & buildFleetResumeHcArgs support agy, codex, claude, omo, 
 
   assert.deepEqual(
     buildFleetResumeHcArgs({ provider: 'agy', id: UUID_A, cwd: '/work/alpha', machine: null }),
-    ['run', '--json', '--bg', '--keep', '--no-parent', '--cwd', '/work/alpha', '--', 'agy', '--resume', UUID_A],
+    ['run', '--json', '--bg', '--keep', '--no-parent', '--cwd', '/work/alpha', '--', 'sh', '-lc', 'exec "$@"', '_', 'agy', '--resume', UUID_A],
+  );
+  assert.deepEqual(
+    buildFleetResumeHcArgs({ provider: 'agy', id: UUID_A, cwd: 'E:\\git\\alpha', machine: 'win-box' }),
+    ['run', '--json', '--bg', '--keep', '--no-parent', '--on', 'win-box', '--cwd', 'E:\\git\\alpha', '--', 'cmd.exe', '/c', 'agy', '--resume', UUID_A],
   );
   assert.deepEqual(
     buildFleetResumeHcArgs({ provider: 'codex', id: UUID_B, cwd: '/srv/beta', machine: 'node-a' }),
-    ['run', '--json', '--bg', '--keep', '--no-parent', '--on', 'node-a', '--cwd', '/srv/beta', '--', 'codex', 'resume', '--all', UUID_B, '-C', '/srv/beta'],
+    ['run', '--json', '--bg', '--keep', '--no-parent', '--on', 'node-a', '--cwd', '/srv/beta', '--', 'sh', '-lc', 'exec "$@"', '_', 'codex', 'resume', '--all', UUID_B, '-C', '/srv/beta'],
   );
   assert.deepEqual(
     buildFleetResumeHcArgs({ provider: 'claude', id: UUID_C, cwd: '/srv/gamma', machine: 'node-b' }),
-    ['run', '--json', '--bg', '--keep', '--no-parent', '--on', 'node-b', '--cwd', '/srv/gamma', '--', 'claude', '--resume', UUID_C],
+    ['run', '--json', '--bg', '--keep', '--no-parent', '--on', 'node-b', '--cwd', '/srv/gamma', '--', 'sh', '-lc', 'exec "$@"', '_', 'claude', '--resume', UUID_C],
   );
   assert.deepEqual(
     buildFleetResumeHcArgs({ provider: 'omo', id: 'omo_sess-01', cwd: '/work/omo', sessionFile: '/data/s1.jsonl', machine: null }),
-    ['run', '--json', '--bg', '--keep', '--no-parent', '--cwd', '/work/omo', '--', 'omo', '--session', '/data/s1.jsonl'],
+    ['run', '--json', '--bg', '--keep', '--no-parent', '--cwd', '/work/omo', '--', 'sh', '-lc', 'exec "$@"', '_', 'omo', '--session', '/data/s1.jsonl'],
   );
   assert.deepEqual(
     buildFleetResumeHcArgs({ provider: 'opencode', id: 'ses_oc1', cwd: '/work/oc', machine: 'node-a' }),
-    ['run', '--json', '--bg', '--keep', '--no-parent', '--on', 'node-a', '--cwd', '/work/oc', '--', 'opencode', '--session', 'ses_oc1'],
+    ['run', '--json', '--bg', '--keep', '--no-parent', '--on', 'node-a', '--cwd', '/work/oc', '--', 'sh', '-lc', 'exec "$@"', '_', 'opencode', '--session', 'ses_oc1'],
   );
+  assert.equal(detectTerminalProvider({ argv: ['sh', '-lc', 'exec "$@"', '_', 'agy', '--resume', UUID_A] }), 'agy');
+  assert.equal(extractTerminalSessionId({ argv: ['sh', '-lc', 'exec "$@"', '_', 'agy', '--resume', UUID_A] }), UUID_A);
   assert.equal(buildFleetResumeHcArgs({ provider: 'agy', id: 'not-a-uuid', cwd: '/work/alpha' }), null);
   assert.equal(parseSpawnedTerminalAddress('{"address":"t9"}', 'node-a'), 'node-a/t9');
   assert.equal(parseSpawnedTerminalAddress('{"address":"node-a/t9"}', 'node-a'), 'node-a/t9');
@@ -322,7 +330,7 @@ test('loadFleetSessions queries online machines in parallel and openOrResumeFlee
     notify: () => {},
   });
   await cx.flush();
-  assert.deepEqual(hcCalls[0], ['run', '--json', '--bg', '--keep', '--no-parent', '--on', 'node-a', '--cwd', '/srv/beta', '--', 'codex', 'resume', '--all', UUID_B, '-C', '/srv/beta']);
+  assert.deepEqual(hcCalls[0], ['run', '--json', '--bg', '--keep', '--no-parent', '--on', 'node-a', '--cwd', '/srv/beta', '--', 'sh', '-lc', 'exec "$@"', '_', 'codex', 'resume', '--all', UUID_B, '-C', '/srv/beta']);
   assert.deepEqual(runs, [['terminal.keep', { terminal: 'node-a/t42' }]]);
 });
 

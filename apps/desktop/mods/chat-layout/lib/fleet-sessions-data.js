@@ -18,9 +18,18 @@ export const folderLabelFromCwd = (cwd) => {
   return parts[parts.length - 1] || s;
 };
 
+const unwrapExecArgv = (argv) => {
+  if (!Array.isArray(argv) || !argv.length) return [];
+  const head = exeName(argv[0]);
+  if ((head === 'sh' || head === 'bash' || head === 'zsh') && argv[2] === 'exec "$@"' && argv.length > 4) return argv.slice(4);
+  if (head === 'cmd' && String(argv[1] || '').toLowerCase() === '/c' && argv.length > 2) return argv.slice(2);
+  return argv;
+};
+
 export const detectTerminalProvider = (tm) => {
-  for (const argv of [tm?.argv, tm?.foreground?.argv]) {
-    if (Array.isArray(argv) && argv.length && PROVIDERS.includes(exeName(argv[0]))) return exeName(argv[0]);
+  for (const rawArgv of [tm?.argv, tm?.foreground?.argv]) {
+    const argv = unwrapExecArgv(rawArgv);
+    if (argv.length && PROVIDERS.includes(exeName(argv[0]))) return exeName(argv[0]);
   }
   const hay = [tm?.report?.app, tm?.program?.key, tm?.agent, tm?.template, tm?.foreground?.name].filter(Boolean).join(' ').toLowerCase();
   if (/\bagy\b|antigravity/.test(hay)) return 'agy';
@@ -31,8 +40,9 @@ export const detectTerminalProvider = (tm) => {
 };
 
 export const extractTerminalSessionId = (tm) => {
-  for (const argv of [tm?.argv, tm?.foreground?.argv]) {
-    if (!Array.isArray(argv)) continue;
+  for (const rawArgv of [tm?.argv, tm?.foreground?.argv]) {
+    const argv = unwrapExecArgv(rawArgv);
+    if (!argv.length) continue;
     const prov = exeName(argv[0]);
     let id = '';
     if (prov === 'codex' && argv[1] === 'resume') id = argv[2] === '--all' ? argv[3] : argv[2];
@@ -154,6 +164,14 @@ export const filterFleetSessions = (sessions, { provider = 'all', query = '' } =
   });
 };
 
+export const wrapHcDirectArgv = (argv, { machine = '', cwd = '' } = {}) => {
+  if (!Array.isArray(argv) || !argv.length) return argv;
+  const isWin = /^[a-z]:[\\/]/i.test(String(cwd || '').trim())
+    || (!machine && typeof process !== 'undefined' && process.platform === 'win32')
+    || /\bwin(?:dows|32|64)?\b/i.test(String(machine || ''));
+  return isWin ? ['cmd.exe', '/c', ...argv] : ['sh', '-lc', 'exec "$@"', '_', ...argv];
+};
+
 export const buildFleetResumeHcArgs = (session) => {
   const argv = buildResumeArgv(session?.provider, session?.id, session?.cwd || '', session?.sessionFile || '');
   if (!argv) return null;
@@ -161,7 +179,7 @@ export const buildFleetResumeHcArgs = (session) => {
   const machine = normalizeMachine(session?.machine), cwd = String(session?.cwd || '').trim();
   if (machine) args.push('--on', machine);
   if (cwd) args.push('--cwd', cwd);
-  return [...args, '--', ...argv];
+  return [...args, '--', ...wrapHcDirectArgv(argv, { machine: machine || '', cwd })];
 };
 
 export const parseSpawnedTerminalAddress = (stdout, machine = null) => {

@@ -71,6 +71,14 @@ export const buildResumeArgv = (provider, id, cwd = '', sessionFile = '') => {
   return ['agy', '--resume', sid];
 };
 
+export const wrapHcDirectArgv = (argv, { machine = '', cwd = '' } = {}) => {
+  if (!Array.isArray(argv) || !argv.length) return argv;
+  const isWin = /^[a-z]:[\\/]/i.test(String(cwd || '').trim())
+    || (!machine && typeof process !== 'undefined' && process.platform === 'win32')
+    || /\bwin(?:dows|32|64)?\b/i.test(String(machine || ''));
+  return isWin ? ['cmd.exe', '/c', ...argv] : ['sh', '-lc', 'exec "$@"', '_', ...argv];
+};
+
 export const parseLaunchedAddress = (stdout) => {
   const txt = String(stdout || '').trim();
   if (!txt) return '';
@@ -181,7 +189,8 @@ export const createSessionHistoryHelper = ({ runPy, loadProbe, execFn, hcBin, ca
     if (!argv) return { ok: false, status: 400, error: '유효하지 않은 프로바이더 또는 세션 UUID입니다.' };
     const mach = machine ? String(machine).trim() || null : null;
     const folder = String(cwd || '').trim();
-    const args = ['run', '--json', '--bg', '--keep', '--no-parent', ...(mach ? ['--on', mach] : []), ...(folder ? ['--cwd', folder] : []), '--', ...argv];
+    const launchArgv = wrapHcDirectArgv(argv, { machine: mach || '', cwd: folder });
+    const args = ['run', '--json', '--bg', '--keep', '--no-parent', ...(mach ? ['--on', mach] : []), ...(folder ? ['--cwd', folder] : []), '--', ...launchArgv];
     cache?.invalidatePrefix?.('terminals');
     const res = await execFn(hcBin, args, { timeout: 15000 });
     const address = parseLaunchedAddress(res.stdout);

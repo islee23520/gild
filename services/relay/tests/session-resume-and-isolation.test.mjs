@@ -6,7 +6,7 @@ import fs from 'node:fs/promises';
 import test from 'node:test';
 import { createHcBridge } from '../server/hc-bridge.mjs';
 import { createRouter } from '../server/routes.mjs';
-import { buildResumeArgv, extractResumeIdFromArgv, extractScreenHint, parseLaunchedAddress } from '../server/session-history.mjs';
+import { buildResumeArgv, extractResumeIdFromArgv, extractScreenHint, parseLaunchedAddress, wrapHcDirectArgv } from '../server/session-history.mjs';
 
 const reqJson = (port, method, p, body = null) =>
   new Promise((resolve, reject) => {
@@ -39,6 +39,10 @@ test('session-history helpers extract resume UUIDs, detect blank screens, and bu
   assert.deepEqual(buildResumeArgv('codex', id, '/work'), ['codex', 'resume', '--all', id, '-C', '/work']);
   assert.deepEqual(buildResumeArgv('claude', id, '/work'), ['claude', '--resume', id]);
   assert.equal(buildResumeArgv('agy', 'not-a-uuid', '/work'), null);
+
+  assert.deepEqual(wrapHcDirectArgv(['agy', '--resume', id], { cwd: '/work' }), ['sh', '-lc', 'exec "$@"', '_', 'agy', '--resume', id]);
+  assert.deepEqual(wrapHcDirectArgv(['agy', '--resume', id], { cwd: 'E:\\git\\app' }), ['cmd.exe', '/c', 'agy', '--resume', id]);
+  assert.equal(extractResumeIdFromArgv(['sh', '-lc', 'exec "$@"', '_', 'agy', '--resume', id]), id);
 
   assert.equal(parseLaunchedAddress('{"address":"t9k","state":"live"}'), 't9k');
   assert.equal(parseLaunchedAddress('started macbook/t4a'), 'macbook/t4a');
@@ -95,7 +99,7 @@ test('gateway /api/sessions/history and /api/sessions/resume launch AGY resume a
     assert.equal(ok.status, 200);
     assert.equal(ok.body.ok, true);
     assert.equal(ok.body.address, 'macbook/t7z');
-    assert.ok(calls.some((c) => c.includes('--resume') && c.includes(sampleId) && c.includes('--on') && c.includes('macbook')));
+    assert.ok(calls.some((c) => c.includes('exec "$@"') && c.includes('--resume') && c.includes(sampleId) && c.includes('--on') && c.includes('macbook')));
   } finally {
     server.close();
     await fs.rm(tmpDir, { recursive: true, force: true });
