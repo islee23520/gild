@@ -69,6 +69,12 @@ final List<DesktopThemePreset> kDesktopThemePresets = List.unmodifiable([
     palette: _derivePalette(bg: 0xFF1E1E2E, chrome: 0xFF161622, raised: 0xFF313244, border: 0xFF585B70, fg: 0xFFCDD6F4, accent: 0xFF89B4FA, red: 0xFFF38BA8, green: 0xFFA6E3A1, yellow: 0xFFF9E2AF, purple: 0xFFF5C2E7, isDark: true),
   ),
   DesktopThemePreset(
+    id: 't3-obsidian',
+    label: 'T3 Obsidian',
+    brightness: Brightness.dark,
+    palette: _derivePalette(bg: 0xFF090A0D, chrome: 0xFF0E1015, raised: 0xFF13151B, border: 0xFF20242E, fg: 0xFFF1F4F8, accent: 0xFF34D399, red: 0xFFD94148, green: 0xFF34D399, yellow: 0xFFE5A93C, purple: 0xFFA78BFA, isDark: true),
+  ),
+  DesktopThemePreset(
     id: 'atom-one-dark',
     label: 'Atom One Dark',
     brightness: Brightness.dark,

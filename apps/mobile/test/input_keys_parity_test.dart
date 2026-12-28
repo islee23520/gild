@@ -123,12 +123,16 @@ void main() {
     await tester.pump();
 
     await tester.scrollUntilVisible(find.byKey(const Key('settings-enter-to-send')), 200);
+    await tester.ensureVisible(find.byKey(const Key('settings-enter-to-send')));
+    await tester.pumpAndSettle();
     expect(tester.widget<SwitchListTile>(find.byKey(const Key('settings-enter-to-send'))).value, isFalse);
     await tester.tap(find.byKey(const Key('settings-enter-to-send')));
     await tester.pumpAndSettle();
     expect(c.enterToSend, isTrue);
     expect(tester.widget<SwitchListTile>(find.byKey(const Key('settings-enter-to-send'))).value, isTrue);
 
+    await tester.ensureVisible(find.text('편집'));
+    await tester.pumpAndSettle();
     await tester.tap(find.text('편집'));
     await tester.pumpAndSettle();
     await tester.tap(find.byKey(const Key('aux-preset-dev')));

@@ -6,7 +6,7 @@ import { emitFeedPulse } from '../lib/feed-sync.js';
 import { alpha, semanticTokens } from '../lib/format.js';
 import { setGlobalViewMode } from '../lib/settings-store.js';
 import { TOOL_QUICK_KEYS, TOOL_TARGET_KEY, refreshToolScreen, sendToolCommand, sendToolKey } from '../lib/workspace-tools.js';
-import { badge, uiIcon, uiSpinner } from './primitives.js';
+import { uiIcon, uiSpinner } from './primitives.js';
 
 export const openToolInFullTerminal = (tool, view, cx) => {
   if (!tool?.address) return;
@@ -48,10 +48,10 @@ export const renderWorkspaceToolsPanel = (view, tools = [], t, query = '', cx = 
 
   const toolRow = (it, idx) => {
     const on = it.address === selected.address;
-    return h_flex().id(`rs-tool-row-${idx}`).w_full().min_w(0).px(9).py(6).gap(6).items_center().rounded(7).cursor_pointer()
-      .bg(on ? alpha(t.foreground, 0.09) : t.surface)
-      .border(1).border_color(on ? alpha(t.accent, 0.55) : alpha(t.border, 0.6))
-      .hover((s) => s.bg(on ? alpha(t.foreground, 0.09) : t.hover))
+    return h_flex().id(`rs-tool-row-${idx}`).w_full().min_w(0).px(8).py(6).gap(6).items_center().rounded(6).cursor_pointer()
+      .bg(on ? alpha(t.foreground, 0.08) : '#00000000')
+      .border_l(2).border_color(on ? t.accent : '#00000000')
+      .hover((s) => s.bg(on ? alpha(t.foreground, 0.08) : t.hover))
       .on_click((_e, ncx) => {
         ncx.stop_propagation();
         view.toolSelectedAddr = it.address;
@@ -61,10 +61,10 @@ export const renderWorkspaceToolsPanel = (view, tools = [], t, query = '', cx = 
       })
       .child(uiIcon('terminal', 12, on ? t.accent : t.muted))
       .child(v_flex().flex_1().min_w(0).overflow_hidden().gap(1)
-        .child(h_flex().w_full().min_w(0).gap(5).items_center()
+        .child(h_flex().w_full().min_w(0).gap(6).items_center()
           .child(div().min_w(0).truncate().text_size(11.5).font_semibold().text_color(t.foreground).child(it.programName))
-          .child(badge(`#${it.workspaceName}`, t, it.isCurrentWorkspace)))
-        .child(div().w_full().min_w(0).truncate().text_size(9.5).text_color(t.dim)
+          .child(div().flex_shrink(0).text_size(10).text_color(it.isCurrentWorkspace ? t.accent : t.dim).child(`#${it.workspaceName}`)))
+        .child(div().w_full().min_w(0).truncate().text_size(10).text_color(t.dim)
           .child([it.machineLabel, it.shortAddr, it.title && it.title !== it.programName ? it.title : it.folder].filter(Boolean).join(' · '))));
   };
 

@@ -150,7 +150,7 @@ export const renderComposer = (ctx) => {
     .when(Boolean(target?.isRoom), (e) => withChild(e, renderRoomComposerBar(ctx)))
     .child(
       v_flex().id('composer-drop').min_w(0).overflow_hidden().mx(18).mb(12).mt(anyMenu ? 0 : 6).rounded(10)
-        .border(1).border_color(view.inputFocused ? alpha(t.foreground, 0.35) : alpha(t.border, 0.85)).bg(t.surface)
+        .border(1).border_color(view.inputFocused ? alpha(t.accent, 0.55) : alpha(t.border, 0.85)).bg(t.surface)
         .on_drop((e, cx) => { if (e?.paths?.length) { cx.stop_propagation(); appendAttachments(view, e.paths, cx); } })
         .when(!anyMenu && !target?.isDori && !target?.isRoom, (el) => withChild(el, renderPlanStrip(ctx)))
         .when(showDoriToBar, (el) => withChild(el, renderDoriComposerToBar(ctx)))

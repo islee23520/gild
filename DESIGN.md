@@ -6,18 +6,18 @@ profile: "editorial-showcase"
 platform: "web-editorial-launch"
 spacing_base_px: 8
 colors:
-  - "#0B0E12"
-  - "#11161C"
-  - "#161D26"
-  - "#25303F"
-  - "#EEF2F6"
-  - "#B6C2CF"
-  - "#93A2B3"
+  - "#090A0D"
+  - "#101217"
+  - "#15181F"
+  - "#222732"
+  - "#F1F4F8"
+  - "#B6C0CE"
+  - "#929DAD"
   - "#34D399"
   - "#047857"
   - "#065F46"
   - "#FFFFFF"
-  - "#0D2820"
+  - "#0C261E"
   - "#FBBF24"
   - "#B91C1C"
 fonts:
@@ -34,25 +34,25 @@ forbidden:
 # Gild Design System
 
 ## Aesthetic Direction
-Dark editorial terminal-craft engineered for a zero-knowledge multi-machine AI agent workspace. The visual language favors calm architectural precision over noisy marketing flourishes: deep obsidian graphite planes, crisp `1px` structural hairlines, disciplined emerald signals reserved strictly for active state and primary actions, and generous vertical cadence across desktop and mobile viewports.
+Dark editorial terminal-craft inspired by calm developer workspaces (neutral obsidian planes, hairline dividers, zero nested-card clutter) engineered for an end-to-end encrypted (E2EE v2) multi-machine AI agent workspace. The visual language favors calm architectural precision over noisy marketing flourishes: deep neutral obsidian planes, crisp `1px` structural hairlines, disciplined emerald signals reserved strictly for active state and primary actions, and generous vertical cadence across desktop and mobile viewports.
 
 ## Color Tokens
 
 ### Core Surfaces & Hairlines
-- **Ground / Canvas** (`#0B0E12`): Deep obsidian graphite background reducing harsh pure-black contrast glare.
-- **Surface / Chrome** (`#11161C`): Sticky navigation bar, architectural ledger bands, and terminal chrome.
-- **Surface / Panel** (`#161D26`): Interactive preview dock, installer container, and authentication workspace panels.
-- **Border / Hairline** (`#25303F`): Clean structural separation (`1px solid`); strong focus/active dividers use `#374659`.
+- **Ground / Canvas** (`#090A0D`): Deep neutral obsidian background reducing harsh pure-black contrast glare (unified across Web, Desktop `gild-obsidian.json`, and Mobile `HerdrPalette.dark`).
+- **Surface / Chrome** (`#101217`): Architectural ledger bands, sidebars, and terminal chrome.
+- **Surface / Panel** (`#15181F`): Interactive preview dock, code blocks, and raised panels.
+- **Border / Hairline** (`#222732`): Clean structural separation (`1px solid`); strong focus/active dividers use `#313847`.
 
 ### Ink & Readability (WCAG AA Verified >= 4.5:1)
-- **Primary Ink** (`#EEF2F6`): Display headlines, primary headings, active controls (`>= 15:1` on canvas and panels).
-- **Secondary Ink** (`#B6C2CF`): Body prose and descriptions (`>= 8.4:1` across all surfaces).
-- **Muted Ink** (`#93A2B3`): Metadata, table headers, hints, and secondary labels (`>= 5.8:1` on `#161D26`, `>= 6.4:1` on `#11161C`, `>= 7.3:1` on `#0B0E12`).
+- **Primary Ink** (`#F1F4F8`): Display headlines, primary headings, active controls (`>= 15:1` on canvas and panels).
+- **Secondary Ink** (`#B6C0CE`): Body prose and descriptions (`>= 8.4:1` across all surfaces).
+- **Muted Ink** (`#929DAD`): Metadata, table headers, hints, and secondary labels (`>= 5.8:1` on `#15181F`, `>= 6.6:1` on `#101217`, `>= 7.3:1` on `#090A0D`).
 
 ### Signal & Semantic Accents
-- **Emerald Signal** (`#34D399`): Interactive links, focus rings, active borders, and architectural accents (`>= 9.3:1` on `#161D26`).
+- **Emerald Signal** (`#34D399`): Interactive links, focus rings, active borders, and architectural accents (`>= 9.3:1` on `#15181F`).
 - **Emerald Primary Fill** (`#065F46`, hover `#047857`) + **White Ink** (`#FFFFFF`): Primary CTA buttons (`7.56:1` default / `5.49:1` hover; refined dark-emerald fill with crisp `#34D399` hairline edge).
-- **Emerald Soft Tint** (`#0D2820`): Approved/verified surface fills paired with `#6EE7B7` or `#34D399` ink.
+- **Emerald Soft Tint** (`#0C261E`): Approved/verified surface fills paired with `#6EE7B7` or `#34D399` ink.
 - **Warning / Pending** (`#FBBF24` on `#2A200B`): Pending invite state and in-flight work indicators.
 - **Danger / Unread** (`#B91C1C` with `#FFFFFF`, `6.47:1`): Revoked status, unread counts, and error alerts.
 

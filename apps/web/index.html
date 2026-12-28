@@ -51,7 +51,7 @@
     <section class="hero">
       <div class="container hero-grid">
         <div class="hero-copy">
-          <p class="eyebrow" data-i18n="hero.eyebrow">DESKTOP · IPAD · MOBILE · E2EE V2</p>
+          <p class="eyebrow" data-i18n="hero.eyebrow">Desktop, iPad, and Mobile · E2EE v2</p>
           <h1 data-i18n-html="hero.titleHtml">Every machine's<br>agent sessions,<br>in one encrypted room.</h1>
           <p class="lead" data-i18n-html="hero.leadHtml">
             Bring coding agents running across macOS, Linux, and Windows into
@@ -81,7 +81,7 @@
                   <strong data-i18n="install.iosTitle">Gild iOS Public Beta (TestFlight)</strong>
                   <span id="ios-version-meta" data-i18n="install.iosChecking">Checking relay health for the TestFlight beta link…</span>
                 </span>
-                <a id="ios-testflight-btn" class="btn btn-emerald btn-sm is-disabled" aria-disabled="true" hidden target="_blank" rel="noopener noreferrer" data-i18n="install.iosBtn">Install via TestFlight ↗</a>
+                <a id="ios-testflight-btn" class="btn btn-emerald btn-sm is-disabled" aria-disabled="true" hidden target="_blank" rel="noopener noreferrer" data-i18n="install.iosBtn">Install via TestFlight</a>
               </div>
             </div>
             <div class="installer-body is-hidden" data-panel="android">
@@ -94,7 +94,7 @@
               </div>
             </div>
             <p class="installer-foot" data-i18n-html="install.footHtml">
-              Works with your existing <code>hc</code> terminal mesh and installs the desktop chat layout across macOS, Linux, and Windows.
+              Connects to an existing <code>hc</code> mesh with zero extra daemon setup.
             </p>
           </div>
         </div>
@@ -146,23 +146,19 @@
     <section class="arch-section" id="architecture" aria-label="Unified architecture">
       <div class="container">
         <div class="arch-ledger">
-          <div class="arch-item">
-            <span class="arch-index">01</span>
+          <div class="arch-item is-primary">
             <h2 data-i18n="arch.1.title">Multi-Machine Team Chat</h2>
             <p data-i18n-html="arch.1.descHtml">Follow coding agents and <code>hc</code> terminal sessions across multiple computers in one room, and switch into a live terminal whenever you need direct control.</p>
           </div>
           <div class="arch-item">
-            <span class="arch-index">02</span>
             <h2 data-i18n="arch.2.title">End-to-End Encryption (E2EE v2)</h2>
             <p data-i18n="arch.2.desc">X25519 key exchange and AES-256-GCM encrypt chat, terminal, and media payloads between paired hosts and client devices. The relay forwards ciphertext envelopes.</p>
           </div>
           <div class="arch-item">
-            <span class="arch-index">03</span>
             <h2 data-i18n="arch.3.title">Omarchy Theme Sync</h2>
             <p data-i18n="arch.3.desc">Live theme tokens verified for WCAG AA 4.5:1 contrast stay consistent across desktop, iPad, and mobile clients.</p>
           </div>
           <div class="arch-item">
-            <span class="arch-index">04</span>
             <h2 data-i18n="arch.4.title">One Workspace Across Devices</h2>
             <p data-i18n="arch.4.desc">Desktop chat layout, iPad split workspace, Android APK, and iOS TestFlight share the same sessions, diffs, artifacts, and crew roster.</p>
           </div>
@@ -175,7 +171,7 @@
         <div class="preview-head">
           <div class="section-head">
             <h2 data-i18n="preview.title">Desktop and mobile, one workspace.</h2>
-            <p data-i18n="preview.subtitle">The 3-pane desktop orchestration view and mobile messenger stay synced with the same sessions, Omarchy theme, and agent crew.</p>
+            <p data-i18n="preview.subtitle">Switch live themes, inspect Git graphs and diffs, or toggle between chat and raw PTY without losing context.</p>
           </div>
           <div class="preview-controls">
             <div class="preview-switch" role="tablist" aria-label="Preview mode">
@@ -240,7 +236,7 @@
                   <span class="mock-sb-spark">✦</span>
                 </div>
 
-                <div class="mock-sb-sec"><span>DIRECT</span><em>1</em></div>
+                <div class="mock-sb-sec"><span>Direct</span><em>1</em></div>
                 <button id="mock-direct-row" class="mock-sb-direct" type="button">
                   <img id="mock-direct-icon" class="ico ico-emerald" src="assets/gild-icon.png" alt="" width="24" height="24">
                   <span class="mock-sb-direct-copy">
@@ -250,7 +246,7 @@
                   <em>› 1</em>
                 </button>
 
-                <div class="mock-sb-sec"><span>SPACES</span><em>3</em></div>
+                <div class="mock-sb-sec"><span>Spaces</span><em>3</em></div>
                 <div class="mock-sb-space">
                   <span class="sb-dot"></span>
                   <span class="sb-name"># mobile-app</span>
@@ -295,7 +291,7 @@
                   <span class="mock-sub-title" data-i18n="mock.subTitle">E2EE media &amp; Markdown table check</span>
                   <div class="mock-sub-pills">
                     <span>local</span>
-                    <span>4/4</span>
+                    <span>synced</span>
                   </div>
                 </div>
 
@@ -371,7 +367,7 @@
                   <span class="sb-model">Gild</span>
                   <span class="sb-perm">hc mesh</span>
                   <span class="sb-pill is-ctx">e2ee-v2</span>
-                  <span class="sb-pill">3-DH</span>
+                  <span class="sb-pill">X25519</span>
                   <span class="sb-pill">dag 2</span>
                 </div>
               </div>
@@ -386,22 +382,22 @@
 
                 <div class="mock-ins-pane" data-inspanel="work">
                   <div class="mock-card">
-                    <div class="mock-card-head"><strong data-i18n="mock.runtimeTitle">RUNTIME</strong></div>
+                    <div class="mock-card-head"><strong data-i18n="mock.runtimeTitle">Runtime</strong></div>
                     <div class="mock-pill-wrap">
                       <span class="mp is-blue">Gild Host</span>
                       <span class="mp">hc mesh</span>
-                      <span class="mp">AES-256-GCM</span>
+                      <span class="mp">AES-GCM</span>
                       <span class="mp is-green">revoke sync</span>
                     </div>
                   </div>
                   <div class="mock-card">
-                    <div class="mock-card-head"><strong>SWARM × DAG</strong><span class="mp">3 runs</span></div>
+                    <div class="mock-card-head"><strong>Swarm × DAG</strong><span class="mp">3 runs</span></div>
                     <div class="mock-swarm-row"><span>✓ core</span><em>pass</em></div>
                     <div class="mock-swarm-row"><span>✓ relay-e2ee</span><em>pass</em></div>
                     <div class="mock-swarm-row"><span>✓ ui-theme</span><em>pass</em></div>
                   </div>
                   <div class="mock-card">
-                    <div class="mock-card-head"><strong data-i18n="mock.gitWorktree">GIT · WORKTREES</strong><span class="mp is-blue">main</span></div>
+                    <div class="mock-card-head"><strong data-i18n="mock.gitWorktree">Git · Worktrees</strong><span class="mp is-blue">main</span></div>
                     <div class="mock-commit-row"><code>e2ee</code><span>chunked media upload parity</span></div>
                     <div class="mock-commit-row"><code>ui</code><span>monochrome crafted layout</span></div>
                   </div>
@@ -409,7 +405,7 @@
 
                 <div class="mock-ins-pane is-hidden" data-inspanel="git">
                   <div class="mock-card">
-                    <div class="mock-card-head"><strong data-i18n="mock.gitChanges">GIT · CHANGES · GRAPH</strong><span class="mp is-blue">main</span></div>
+                    <div class="mock-card-head"><strong data-i18n="mock.gitChanges">Git · Changes · Graph</strong><span class="mp is-blue">main</span></div>
                     <div class="mock-pill-wrap">
                       <span class="mp is-blue" data-i18n="mock.pillGraph">Graph</span>
                       <span class="mp" data-i18n="mock.pillWorktree">Worktrees</span>
@@ -424,7 +420,7 @@
 
                 <div class="mock-ins-pane is-hidden" data-inspanel="art">
                   <div class="mock-card">
-                    <div class="mock-card-head"><strong data-i18n="mock.artTitle">ARTIFACTS</strong><span class="mp">3</span></div>
+                    <div class="mock-card-head"><strong data-i18n="mock.artTitle">Artifacts</strong><span class="mp">3</span></div>
                     <div class="mock-swarm-row"><span>desktop-preview.png</span><em>PNG</em></div>
                     <div class="mock-swarm-row"><span>mobile-preview.png</span><em>PNG</em></div>
                     <div class="mock-swarm-row"><span>wire-v2.md</span><em>MD</em></div>
@@ -434,10 +430,10 @@
                 <div class="mock-ins-pane is-hidden" data-inspanel="slack">
                   <div class="mock-card">
                     <div class="mock-card-head"><strong>Slack</strong><span class="mp is-green" data-i18n="mock.slackConnected">Connected</span></div>
-                    <div class="mock-slack-sec">DIRECT MESSAGES</div>
+                    <div class="mock-slack-sec">Direct Messages</div>
                     <div class="mock-slack-row"><strong>Sora</strong><span data-i18n="mock.slackMsg1">Please review relay deploy</span><em>2</em></div>
                     <div class="mock-slack-row"><strong>Ops</strong><span>host-b tunnel healthy</span></div>
-                    <div class="mock-slack-sec">CHANNELS</div>
+                    <div class="mock-slack-sec">Channels</div>
                     <div class="mock-slack-row"><strong># release-ops</strong><span data-i18n="mock.slackMsg2">Verified e2ee-v2 cutover</span></div>
                     <div class="mock-slack-row"><strong># design-qa</strong><span data-i18n="mock.slackMsg3">Omarchy contrast check passed</span></div>
                     <div class="mock-slack-reply" data-i18n="mock.slackReply">Reply in thread…</div>
@@ -531,15 +527,15 @@
       <div class="container">
         <div class="section-head">
           <h2 data-i18n="sec.title">Encrypted payloads between your host and devices.</h2>
-          <p data-i18n="sec.subtitle">Chat transcripts, terminal streams, and media chunks are encrypted with E2EE v2 between your Gild host and paired clients.</p>
+          <p data-i18n="sec.subtitle">Transcripts, terminal streams, and media chunks stay opaque to the relay through X25519 and AES-256-GCM.</p>
         </div>
 
         <figure class="wire-diagram" data-gestalt-domain-medium="true" aria-label="Gild E2EE v2 relay architecture">
           <div class="wire-flow">
             <div class="wire-node">
-              <span class="wire-role">CLIENT</span>
+              <span class="wire-role">Client</span>
               <strong>Desktop · Mobile · iPad</strong>
-              <span class="wire-spec">X25519 + AES-256-GCM</span>
+              <span class="wire-spec">X25519 key agreement · AES-256-GCM</span>
             </div>
             <div class="wire-arrow" aria-hidden="true">
               <svg viewBox="0 0 56 20" width="56" height="20" focusable="false">
@@ -548,7 +544,7 @@
               </svg>
             </div>
             <div class="wire-node is-relay">
-              <span class="wire-role is-muted" data-i18n="sec.relayRole">CIPHERTEXT RELAY</span>
+              <span class="wire-role is-muted" data-i18n="sec.relayRole">Ciphertext Relay</span>
               <strong>Gild Relay (E2EE v2)</strong>
               <span class="wire-spec" data-i18n="sec.relaySpec">Forwards encrypted RPC · PTY · media</span>
               <span class="wire-note" data-i18n="sec.relayNote">Invite Gate · Host Revocation</span>
@@ -560,9 +556,9 @@
               </svg>
             </div>
             <div class="wire-node">
-              <span class="wire-role">YOUR MACHINES</span>
+              <span class="wire-role">Your Machines</span>
               <strong>Gild Host</strong>
-              <span class="wire-spec">hc · macOS · Linux · Windows</span>
+              <span class="wire-spec">hc mesh · macOS · Linux · Windows</span>
             </div>
           </div>
         </figure>
@@ -587,15 +583,15 @@
     <section class="stack-section" id="stack" aria-label="Backend technology stack and open-source licenses">
       <div class="container">
         <div class="section-head">
-          <p class="eyebrow" data-i18n="stack.eyebrow">BACKEND ARCHITECTURE · OPEN SOURCE</p>
+          <p class="eyebrow" data-i18n="stack.eyebrow">Architecture &amp; Open Source</p>
           <h2 data-i18n="stack.title">Built on Herdr, Rust, Node.js, and Flutter.</h2>
-          <p data-i18n="stack.subtitle">Every layer of Gild is inspectable open-source software — from the Herdr native terminal shell and Doriterm mesh to the Rust host daemon, zero-dependency Node.js relay, and Flutter mobile clients.</p>
+          <p data-i18n="stack.subtitle">Inspectable from native GPUI terminal shell and Doriterm mesh down to the zero-dependency relay and Flutter client.</p>
         </div>
 
         <div class="stack-grid">
-          <article class="stack-card">
+          <article class="stack-card is-wide">
             <div class="stack-card-top">
-              <span class="wire-role">DESKTOP SHELL &amp; PTY</span>
+              <span class="wire-role">Desktop Shell &amp; PTY</span>
               <span class="license-pill">Apache-2.0</span>
             </div>
             <h3 data-i18n="stack.c1.title">Herdr (herdr-app &amp; herdr-core hc)</h3>
@@ -603,9 +599,9 @@
             <div class="stack-tags"><span>GPUI</span><span>QuickJS</span><span>hc PTY</span><span>ES Modules</span></div>
           </article>
 
-          <article class="stack-card">
+          <article class="stack-card is-narrow">
             <div class="stack-card-top">
-              <span class="wire-role">MULTI-MACHINE MESH</span>
+              <span class="wire-role">Multi-Machine Mesh</span>
               <span class="license-pill">Mesh Interop</span>
             </div>
             <h3 data-i18n="stack.c2.title">Doriterm (doriface-host)</h3>
@@ -613,9 +609,9 @@
             <div class="stack-tags"><span>doriface-host</span><span>hc exec</span><span>Cross-OS</span></div>
           </article>
 
-          <article class="stack-card">
+          <article class="stack-card is-narrow">
             <div class="stack-card-top">
-              <span class="wire-role">HOST DAEMON</span>
+              <span class="wire-role">Host Daemon</span>
               <span class="license-pill">Rust · MIT / Apache-2.0</span>
             </div>
             <h3 data-i18n="stack.c3.title">gildd (Rust Host Agent)</h3>
@@ -623,9 +619,9 @@
             <div class="stack-tags"><span>tokio</span><span>rustls</span><span>x25519-dalek</span><span>aes-gcm</span><span>rusqlite</span></div>
           </article>
 
-          <article class="stack-card">
+          <article class="stack-card is-wide">
             <div class="stack-card-top">
-              <span class="wire-role">RELAY SERVER</span>
+              <span class="wire-role">Relay Server</span>
               <span class="license-pill">Zero-Dep Node ESM</span>
             </div>
             <h3 data-i18n="stack.c4.title">gild-relay (Node.js 22+)</h3>
@@ -633,9 +629,9 @@
             <div class="stack-tags"><span>Node.js ESM</span><span>node:crypto</span><span>SQLite WAL</span><span>WebSocket</span></div>
           </article>
 
-          <article class="stack-card">
+          <article class="stack-card is-wide">
             <div class="stack-card-top">
-              <span class="wire-role">PROBES &amp; MEDIA STUDIO</span>
+              <span class="wire-role">Probes &amp; Media Studio</span>
               <span class="license-pill">Python 3 · Three.js MIT</span>
             </div>
             <h3 data-i18n="stack.c5.title">Stdlib Probes &amp; 3D / AV Studio</h3>
@@ -643,9 +639,9 @@
             <div class="stack-tags"><span>Python 3 stdlib</span><span>Three.js 0.180</span><span>Web Audio</span><span>ffmpeg</span></div>
           </article>
 
-          <article class="stack-card">
+          <article class="stack-card is-narrow">
             <div class="stack-card-top">
-              <span class="wire-role">MOBILE &amp; IPAD</span>
+              <span class="wire-role">Mobile &amp; iPad</span>
               <span class="license-pill">BSD-3 · MIT · Apache-2.0</span>
             </div>
             <h3 data-i18n="stack.c6.title">Flutter Native Client</h3>
@@ -657,12 +653,12 @@
         <div class="oss-panel" id="licenses">
           <div class="oss-head">
             <div>
-              <span class="wire-role" data-i18n="oss.eyebrow">OPEN-SOURCE LICENSES &amp; NOTICES</span>
+              <span class="wire-role" data-i18n="oss.eyebrow">Open-Source Licenses &amp; Notices</span>
               <h3 data-i18n="oss.title">Third-Party Components &amp; Attribution</h3>
             </div>
             <div class="oss-head-links">
-              <a class="btn btn-outline btn-sm" href="https://github.com/islee23520/gild/blob/main/LICENSE" target="_blank" rel="noopener noreferrer" data-i18n="oss.licenseBtn">Gild LICENSE (Apache-2.0) ↗</a>
-              <a class="btn btn-outline btn-sm" href="https://github.com/islee23520/gild/blob/main/THIRD-PARTY-NOTICES" target="_blank" rel="noopener noreferrer" data-i18n="oss.noticesBtn">THIRD-PARTY-NOTICES ↗</a>
+              <a class="btn btn-outline btn-sm" href="https://github.com/islee23520/gild/blob/main/LICENSE" target="_blank" rel="noopener noreferrer" data-i18n="oss.licenseBtn">Gild LICENSE (Apache-2.0)</a>
+              <a class="btn btn-outline btn-sm" href="https://github.com/islee23520/gild/blob/main/THIRD-PARTY-NOTICES" target="_blank" rel="noopener noreferrer" data-i18n="oss.noticesBtn">THIRD-PARTY-NOTICES</a>
             </div>
           </div>
 
@@ -684,15 +680,15 @@
     <section class="selfhost-section" id="self-host">
       <div class="container">
         <div class="section-head">
-          <p class="eyebrow" data-i18n="sh.eyebrow">OPEN SOURCE · SELF-HOSTING</p>
+          <p class="eyebrow" data-i18n="sh.eyebrow">Self-Hosting</p>
           <h2 data-i18n="sh.title">Run your own Gild relay server.</h2>
-          <p data-i18n="sh.subtitle">Host your own isolated E2EE v2 relay on any VPS, home server, or Fly.io. Enable invite approval so only GitHub accounts you authorize can connect.</p>
+          <p data-i18n="sh.subtitle">Deploy on any VPS, home server, or Fly.io with invite approval restricting access to approved GitHub accounts.</p>
         </div>
 
         <div class="selfhost-grid">
           <div class="selfhost-card">
             <div class="selfhost-card-head">
-              <span class="wire-role">OPTION A · DOCKER COMPOSE</span>
+              <span class="wire-role">Docker Compose</span>
               <h3 data-i18n="sh.optA.title">VPS · Home Server Setup</h3>
             </div>
             <p class="muted-copy" data-i18n-html="sh.optA.descHtml">Create a GitHub App with <strong>Device Flow</strong> enabled to get a Client ID, start the container, and put HTTPS (Caddy, Nginx, or Cloudflare Tunnel) in front of port <code>4178</code>.</p>
@@ -714,8 +710,8 @@ docker compose up -d --build</code></pre>
 
           <div class="selfhost-card">
             <div class="selfhost-card-head">
-              <span class="wire-role">OPTION B · FLY.IO &amp; ONBOARDING</span>
-              <h3 data-i18n="sh.optB.title">Fly.io Deploy · 3-Step Pairing</h3>
+              <span class="wire-role">Fly.io &amp; Pairing</span>
+              <h3 data-i18n="sh.optB.title">Fly.io Deploy · Pairing Flow</h3>
             </div>
             <div class="selfhost-code-wrap">
               <pre><code id="cmd-selfhost-fly">cd gild/services/relay
@@ -735,8 +731,8 @@ fly deploy</code></pre>
               <li data-i18n-html="sh.step3Html">Verify the 12-char <strong>E2EE v2 Safety Code</strong> matches — with <code>HERDR_INVITE_APPROVAL=1</code>, unapproved accounts are held automatically.</li>
             </ol>
             <div class="selfhost-links">
-              <a class="btn btn-outline btn-sm" href="https://github.com/islee23520/gild#self-hosting-your-own-gild-relay" target="_blank" rel="noopener noreferrer" data-i18n="sh.readmeBtn">GitHub README Guide ↗</a>
-              <a class="btn btn-outline btn-sm" href="https://github.com/islee23520/gild/blob/main/services/relay/SAAS_DEPLOY.md" target="_blank" rel="noopener noreferrer" data-i18n="sh.opsBtn">Security &amp; Ops Docs ↗</a>
+              <a class="btn btn-outline btn-sm" href="https://github.com/islee23520/gild#self-hosting-your-own-gild-relay" target="_blank" rel="noopener noreferrer" data-i18n="sh.readmeBtn">GitHub README Guide</a>
+              <a class="btn btn-outline btn-sm" href="https://github.com/islee23520/gild/blob/main/services/relay/SAAS_DEPLOY.md" target="_blank" rel="noopener noreferrer" data-i18n="sh.opsBtn">Security &amp; Ops Docs</a>
             </div>
           </div>
         </div>
@@ -746,9 +742,9 @@ fly deploy</code></pre>
     <section class="access-section" id="access">
       <div class="container access-grid">
         <div class="access-panel">
-          <p class="eyebrow" data-i18n="acc.eyebrow">1-Click GitHub Access</p>
+          <p class="eyebrow" data-i18n="acc.eyebrow">GitHub Device Flow</p>
           <h2 data-i18n="acc.title">Request Access with GitHub</h2>
-          <p class="muted-copy" data-i18n="acc.desc">Authenticate once with GitHub Device Flow to submit your access request. Already-approved accounts and admins sign in immediately.</p>
+          <p class="muted-copy" data-i18n="acc.desc">Approved accounts and admins enter immediately; new requests appear in the approval queue.</p>
           <div class="invite-form">
             <label for="gh-note" data-i18n="acc.noteLabel">Short note for the admin (optional)</label>
             <input id="gh-note" name="note" type="text" data-i18n-placeholder="acc.notePlaceholder" placeholder="e.g. Desktop + mobile workspace access">
