@@ -89,7 +89,11 @@ export const applyDesktopUpdate = async ({ exec, shared, setShared, run, notify,
     if (cur.repoDir) {
       await exec('git', ['-C', cur.repoDir, 'pull', '--ff-only']);
       const py = isWin ? 'python' : 'python3';
-      r = await exec(py, ['-B', `${cur.repoDir}/install.py`, '--json']);
+      const base = cur.repoDir.replace(/[\\/]+$/, '');
+      r = await exec(py, ['-B', `${base}/install.py`, '--json']);
+      if (!r || (r.code !== 0 && r.status !== 0 && r.ok !== true)) {
+        r = await exec(py, ['-B', `${base}/apps/desktop/install.py`, '--json']);
+      }
     } else if (cur.relayUrl) {
       r = isWin
         ? await exec('powershell', ['-NoProfile', '-Command', `irm '${cur.relayUrl}/install.ps1' | iex`])

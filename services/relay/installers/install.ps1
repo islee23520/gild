@@ -51,17 +51,18 @@ if (-not ($UserPath -split ';' | Where-Object { $_ -eq $BinDir })) {
 
 $HerdrDir = Join-Path $env:APPDATA "herdr-app"
 if (-not $SkipDesktop -and (Test-Path $HerdrDir) -and (Get-Command git -ErrorAction SilentlyContinue) -and (Get-Command python -ErrorAction SilentlyContinue)) {
-  $LayoutDir = Join-Path $env:LOCALAPPDATA "herdr-chat-layout"
+  $LayoutDir = Join-Path $env:LOCALAPPDATA "gild"
   if (Test-Path (Join-Path $LayoutDir ".git")) {
     git -C $LayoutDir pull --ff-only | Out-Null
   } else {
     git clone --depth 1 "{{LAYOUT_REPO}}" $LayoutDir | Out-Null
   }
-  $InstallPy = Join-Path $LayoutDir "install.py"
+  $DesktopDir = if (Test-Path (Join-Path $LayoutDir "apps\desktop\install.py")) { Join-Path $LayoutDir "apps\desktop" } else { $LayoutDir }
+  $InstallPy = Join-Path $DesktopDir "install.py"
   if (Test-Path $InstallPy) {
     python -B $InstallPy | Out-Null
-    @{ relayUrl = $RelayUrl; repoDir = $LayoutDir; autoApply = $true } | ConvertTo-Json -Compress | Set-Content -Encoding UTF8 -Path (Join-Path $HerdrDir "chat-layout-update.json")
-    Write-Gild "Updated herdr-chat-layout desktop mod (auto-update enabled)."
+    @{ relayUrl = $RelayUrl; repoDir = $DesktopDir; autoApply = $true } | ConvertTo-Json -Compress | Set-Content -Encoding UTF8 -Path (Join-Path $HerdrDir "chat-layout-update.json")
+    Write-Gild "Updated Gild desktop chat-layout mod (auto-update enabled)."
   }
 }
 

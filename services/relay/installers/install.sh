@@ -71,17 +71,19 @@ if ! command -v gild-host >/dev/null 2>&1; then
 fi
 
 if [ "$SKIP_DESKTOP" -eq 0 ] && [ -d "$HOME/.config/herdr-app" ] && command -v git >/dev/null 2>&1 && command -v python3 >/dev/null 2>&1; then
-  LAYOUT_DIR="${GILD_LAYOUT_DIR:-$HOME/.local/share/herdr-chat-layout}"
+  LAYOUT_DIR="${GILD_LAYOUT_DIR:-$HOME/.local/share/gild}"
   LAYOUT_REPO="${GILD_LAYOUT_REPO:-{{LAYOUT_REPO}}}"
-  log "Syncing herdr-chat-layout desktop mod..."
+  log "Syncing Gild desktop mod..."
   if [ -d "${LAYOUT_DIR}/.git" ]; then
     git -C "$LAYOUT_DIR" pull --ff-only >/dev/null 2>&1 || warn "Could not fast-forward ${LAYOUT_DIR}; keeping existing copy."
   else
     git clone --depth 1 "$LAYOUT_REPO" "$LAYOUT_DIR" >/dev/null 2>&1 || warn "Could not clone ${LAYOUT_REPO}; skipping desktop mod."
   fi
-  if [ -f "${LAYOUT_DIR}/install.py" ]; then
-    python3 -B "${LAYOUT_DIR}/install.py" >/dev/null 2>&1 && log "herdr-chat-layout installed." || warn "herdr-chat-layout install skipped."
-    printf '{"relayUrl":"%s","repoDir":"%s","autoApply":true}\n' "$RELAY_URL" "$LAYOUT_DIR" > "$HOME/.config/herdr-app/chat-layout-update.json"
+  DESKTOP_DIR="$LAYOUT_DIR"
+  [ -f "${LAYOUT_DIR}/apps/desktop/install.py" ] && DESKTOP_DIR="${LAYOUT_DIR}/apps/desktop"
+  if [ -f "${DESKTOP_DIR}/install.py" ]; then
+    python3 -B "${DESKTOP_DIR}/install.py" >/dev/null 2>&1 && log "Gild desktop chat-layout installed." || warn "Gild desktop install skipped."
+    printf '{"relayUrl":"%s","repoDir":"%s","autoApply":true}\n' "$RELAY_URL" "$DESKTOP_DIR" > "$HOME/.config/herdr-app/chat-layout-update.json"
   fi
 fi
 

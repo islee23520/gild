@@ -3,13 +3,12 @@
 ## Structure & Ownership
 - `core/`: Rust `gonowd` binary, 5 core crates, and canonical specs (`core/spec/wire-v2.md`, `e2ee-v2-vectors.json`, `theme-tokens-v1.schema.json`).
 - `services/relay/`: Node E2EE v2 relay server (`server/`, `host/`, `probes/`, `installers/`, `tests/`). Resolves static web assets from `apps/web/` (with standalone `site/` fallback).
-- `apps/desktop/`: Canonical source for the public `islee23520/herdr-chat-layout` mirror.
+- `apps/desktop/`: Canonical Gild desktop `herdr-app` chat-layout mod (`mods/chat-layout/`, `install.py`, `deploy_fleet.py`, `tests/`).
 - `apps/mobile/`: Flutter iOS/iPadOS/Android client (`lib/`, `ios/`, `android/`, `assets/`, `test/`, `scripts/`).
 - `apps/web/`: Product website served by `services/relay/server/site-routes.mjs`.
 
 ## Guardrails
-1. **Strict public neutrality inside `apps/desktop/`**:
-   - `apps/desktop/` is mirrored publicly to `islee23520/herdr-chat-layout` via `scripts/mirror-desktop.sh`.
+1. **Strict public neutrality across the monorepo**:
    - Every `.js`, `.mjs`, `.py`, and `.sh` under `apps/desktop/mods/chat-layout/` MUST stay `<= 250` pure LOC.
    - Never hardcode personal hostnames, usernames, bot names (`"Dori"`), Tailscale domains, secrets, or local absolute paths anywhere in `apps/desktop/` or `core/`.
 2. **Rust `core/` hygiene**:
@@ -20,4 +19,3 @@
 4. **General discipline**:
    - Always pass `PYTHONDONTWRITEBYTECODE=1` / `python3 -B` (zero `__pycache__` / `*.pyc`).
    - Do not add `Co-Authored-By` trailers to commits.
-   - Run `./scripts/mirror-desktop.sh --dry-run` before pushing updates to the public `herdr-chat-layout` mirror.

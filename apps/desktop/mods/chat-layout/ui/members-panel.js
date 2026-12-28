@@ -7,7 +7,7 @@ import { emitFeedPulse } from '../lib/feed-sync.js';
 import { alpha, semanticTokens } from '../lib/format.js';
 import { PERSONAS_KEY, resolveProjectPersonas } from '../lib/personas.js';
 import { collectProjectSessions, isRoomAddress, makeRoomAddress } from '../lib/project-room.js';
-import { openPersonaEditor, selectProjectRoom } from '../lib/room-actions.js';
+import { openPersonaEditor } from '../lib/room-actions.js';
 import { SESSION_DUTIES_KEY } from '../lib/session-duty.js';
 import { personaAccentColor, personaAvatar, personaRolePill } from './persona-avatar.js';
 import { badge, quoteToChat, statusPill, uiIcon, withChild } from './primitives.js';
@@ -139,26 +139,14 @@ export const renderMembersPanel = (view, insp, t, query = '', _cx = null) => {
     return { ...g, shown: sliced };
   }).filter((g) => g.shown.length > 0);
 
-  const headerCard = v_flex().w_full().min_w(0).overflow_hidden().p(10).gap(8)
-    .rounded(8).bg(t.surface).border(1).border_color(roomActive ? alpha(t.accent, 0.55) : t.border)
+  const headerCard = v_flex().w_full().min_w(0).overflow_hidden().p(10).gap(6)
+    .rounded(8).bg(t.surface).border(1).border_color(t.border)
     .child(h_flex().w_full().min_w(0).overflow_hidden().gap(6).items_center()
       .child(div().flex_1().min_w(0).overflow_hidden().truncate().text_size(12).font_semibold().text_color(t.foreground)
         .child(`# ${space?.name || 'Project'}`))
       .child(badge(`${sessions.length}`, t, false))
       .when(workingCount > 0, (e) => e.child(statusPill('working', t, `${workingCount}`)))
-      .when(blockedCount > 0, (e) => e.child(statusPill('blocked', t, `${blockedCount}`))))
-    .child(h_flex().id('mem-open-room').w_full().h(28).px(8).gap(5).min_w(0).overflow_hidden()
-      .items_center().justify_center().rounded(6).cursor_pointer()
-      .bg(roomActive ? alpha(t.accent, 0.2) : t.raised)
-      .border(1).border_color(roomActive ? t.accent : t.border)
-      .text_size(11).font_semibold().text_color(roomActive ? t.accent : t.foreground)
-      .hover((st) => st.bg(t.hover).border_color(t.accent))
-      .on_click((_e, nextCx) => {
-        if (!space) return;
-        selectProjectRoom(view, space, nextCx, { setShared, run, TARGET_KEY, emitFeedPulse, workspaceCwd: wsCwd });
-      })
-      .child(uiIcon(roomActive ? 'check' : 'message', 12, roomActive ? t.accent : t.muted))
-      .child(div().min_w(0).overflow_hidden().truncate().child(roomActive ? '채널 룸 활성 중' : '# 채널 룸 열기')));
+      .when(blockedCount > 0, (e) => e.child(statusPill('blocked', t, `${blockedCount}`))));
 
   const activeMainPersona = insp?.address ? personaMap.get(insp.address) : null;
   const activeHcKids = insp?.address ? sessions.filter((s) => s.isSubAgent && s.parentAddress === insp.address) : [];

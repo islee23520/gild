@@ -38,8 +38,8 @@ Installs the official **`herdr-app`** desktop app (which bundles **`herdr-core (
 
 ```sh
 curl -fsSL https://releases.herdr.dev/app/install.sh | sh && \
-git clone https://github.com/islee23520/herdr-chat-layout.git && \
-cd herdr-chat-layout && \
+git clone https://github.com/islee23520/gild.git && \
+cd gild/apps/desktop && \
 python3 -B install.py && \
 herdr-app do layout.switch --name chat
 ```
@@ -48,8 +48,8 @@ herdr-app do layout.switch --name chat
 
 ```powershell
 irm https://releases.herdr.dev/app/install.ps1 | iex
-git clone https://github.com/islee23520/herdr-chat-layout.git
-cd herdr-chat-layout
+git clone https://github.com/islee23520/gild.git
+cd gild\apps\desktop
 python -B install.py
 herdr-app do layout.switch --name chat
 ```
@@ -65,8 +65,8 @@ On Windows, use `python -B install.py --install-app`.
 ### Option 3: `herdr-app` Already Installed
 
 ```sh
-git clone https://github.com/islee23520/herdr-chat-layout.git
-cd herdr-chat-layout
+git clone https://github.com/islee23520/gild.git
+cd gild/apps/desktop
 python3 -B install.py
 herdr-app do layout.switch --name chat
 ```
