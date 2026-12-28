@@ -145,14 +145,17 @@ void main() {
     expect(fired, containsAll(['toggle-thread', 'tab-1', 'focus-input', 'agent-next']));
   });
 
-  testWidgets('RightInspectorDrawer Tools tab lists non-agent mo terminal with workspace tag and expands to terminal mode', (tester) async {
+  testWidgets('RightInspectorDrawer Tools tab scopes tools to active workspace, embeds NativeTerminalView, and expands', (tester) async {
     SharedPreferences.setMockInitialValues(<String, Object>{});
     final c = HerdrAppController(initialDemoMode: true);
     await c.init(enablePolling: false);
     addTearDown(c.dispose);
+    final activeWs = c.activeSession?.workspace ?? 'herdr-chat-mobile';
+    final activeMach = c.activeSession?.machine;
     c.terminals = [
       ...c.terminals,
-      const TerminalSession(address: 't99', name: 'mo', workspace: 'gild', provider: 'generic', isAgent: false, status: 'idle'),
+      TerminalSession(address: 't99', machine: activeMach, name: 'mo', workspace: activeWs, provider: 'generic', isAgent: false, status: 'idle'),
+      const TerminalSession(address: 'remote-x/t77', machine: 'remote-x', name: 'htop', workspace: 'unrelated-ws', provider: 'generic', isAgent: false, status: 'idle'),
     ];
     c.setInspectorTab(InspectorTab.tools);
 
@@ -166,7 +169,9 @@ void main() {
 
     expect(find.byKey(const Key('inspector-tools-list')), findsOneWidget);
     expect(find.byKey(const ValueKey('inspector-tool-row-t99')), findsOneWidget);
-    expect(find.text('#gild'), findsOneWidget);
+    expect(find.byKey(const ValueKey('inspector-tool-row-remote-x/t77')), findsNothing);
+    expect(find.byKey(const ValueKey('inspector-tool-native-term-t99')), findsOneWidget);
+    expect(find.byKey(const Key('native-terminal-screen')), findsOneWidget);
 
     await tester.tap(find.byKey(const ValueKey('inspector-tool-row-t99')));
     await tester.pumpAndSettle();

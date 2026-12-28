@@ -6,18 +6,23 @@ import { isInternalHiddenTerminal, isUnassignedAgentTerminal } from './unassigne
 export const TOOL_TARGET_KEY = 'chat-layout:tool-target';
 
 export const TOOL_QUICK_KEYS = [
-  ['↑', ['up']],
-  ['↓', ['down']],
-  ['←', ['left']],
-  ['→', ['right']],
-  ['Enter', ['enter']],
-  ['Space', ['space']],
-  ['Esc', ['esc']],
-  ['q', ['q']],
-  ['Ctrl+C', ['ctrl+c']],
+  ['↑', ['up']], ['↓', ['down']], ['←', ['left']], ['→', ['right']],
+  ['Enter', ['enter']], ['Space', ['space']], ['Esc', ['esc']], ['q', ['q']], ['Ctrl+C', ['ctrl+c']],
 ];
 
 const cleanWsName = (raw) => String(raw || '').trim().replace(/^#+\s*/, '');
+const normCwd = (raw) => String(raw || '').trim().replace(/\\/g, '/').replace(/\/+$/, '').toLowerCase();
+const isHomeOnlyPath = (p) => /^(\/home\/[^/]+|\/users\/[^/]+|[a-z]:\/users\/[^/]+|~)$/.test(p);
+
+const matchesWorkspaceScope = ({ toolSpaceId, toolMach, toolWs, toolCwd, activeSpaceId, effMachine, effWsName, effCwd }) => {
+  if (activeSpaceId && toolSpaceId && toolSpaceId === activeSpaceId) return true;
+  if (toolMach !== effMachine) return false;
+  if (effWsName && toolWs && toolWs.toLowerCase() === effWsName) return true;
+  if (effCwd && toolCwd && !isHomeOnlyPath(effCwd) && !isHomeOnlyPath(toolCwd)) {
+    if (toolCwd === effCwd || toolCwd.startsWith(`${effCwd}/`)) return true;
+  }
+  return false;
+};
 
 const workspaceFromWhereOrCwd = (tm, spaceName = '') => {
   const sp = cleanWsName(spaceName);
@@ -49,10 +54,19 @@ export const collectWorkspaceToolTerminals = ({
   liveTerminals = [],
   hiddenAddrs = new Set(),
   activeSpaceId = '',
+  activeWorkspaceName = '',
+  activeCwd = '',
+  activeMachine = undefined,
+  scopeToWorkspace = true,
 } = {}) => {
   const liveOnly = (Array.isArray(liveTerminals) ? liveTerminals : []).filter((t) => t?.address && (!t.state || t.state === 'live'));
   const termByAddr = new Map(liveOnly.map((t) => [t.address, t]));
   const spaceById = new Map((Array.isArray(spaceList) ? spaceList : []).filter((s) => s?.id).map((s) => [s.id, s]));
+  const activeSpace = activeSpaceId ? (spaceById.get(activeSpaceId) || null) : null;
+  const effWsName = cleanWsName(activeWorkspaceName || activeSpace?.name || '').toLowerCase();
+  const effMachine = normalizeMachine(activeMachine !== undefined ? activeMachine : (activeSpace?.machine ?? null));
+  const effCwd = normCwd(activeCwd || activeSpace?.folder || '');
+  const hasScope = Boolean(scopeToWorkspace && (activeSpaceId || effWsName || (effCwd && !isHomeOnlyPath(effCwd))));
   const realAgentAddrs = new Set(
     (Array.isArray(allAgents) ? allAgents : [])
       .filter((a) => a?.address && isRealAgent(a))
@@ -72,6 +86,11 @@ export const collectWorkspaceToolTerminals = ({
     const wsName = workspaceFromWhereOrCwd(tm, sp?.name || '');
     const mach = normalizeMachine(sp?.machine || (addr.includes('/') ? addr.split('/')[0] : null));
     const cwd = String(tm?.foreground?.cwd || p?.cwd || tm?.cwd || '').trim();
+    const isCur = matchesWorkspaceScope({
+      toolSpaceId: sp?.id || p?.space || '', toolMach: mach, toolWs: wsName, toolCwd: normCwd(cwd),
+      activeSpaceId, effMachine, effWsName, effCwd,
+    });
+    if (hasScope && !isCur) continue;
     out.push({
       address: addr,
       shortAddr: bareAddr(addr),
@@ -85,7 +104,7 @@ export const collectWorkspaceToolTerminals = ({
       title: String(p?.title || tm?.title || '').trim(),
       cwd,
       folder: shortPath(cwd),
-      isCurrentWorkspace: Boolean(activeSpaceId && (sp?.id === activeSpaceId || p?.space === activeSpaceId)),
+      isCurrentWorkspace: isCur,
       isUnassigned: false,
     });
   }
@@ -97,6 +116,12 @@ export const collectWorkspaceToolTerminals = ({
     seen.add(addr);
     const mach = normalizeMachine(addr.includes('/') ? addr.split('/')[0] : null);
     const cwd = String(tm.foreground?.cwd || tm.cwd || '').trim();
+    const wsName = workspaceFromWhereOrCwd(tm, '');
+    const isCur = matchesWorkspaceScope({
+      toolSpaceId: '', toolMach: mach, toolWs: wsName, toolCwd: normCwd(cwd),
+      activeSpaceId, effMachine, effWsName, effCwd,
+    });
+    if (hasScope && !isCur) continue;
     out.push({
       address: addr,
       shortAddr: bareAddr(addr),
@@ -105,12 +130,12 @@ export const collectWorkspaceToolTerminals = ({
       spaceId: '',
       tabId: null,
       paneId: null,
-      workspaceName: workspaceFromWhereOrCwd(tm, '') || '미배정 워크스페이스',
+      workspaceName: wsName || '미배정 워크스페이스',
       programName: resolveToolProgramName(null, tm),
       title: String(tm.title || '').trim(),
       cwd,
       folder: shortPath(cwd),
-      isCurrentWorkspace: false,
+      isCurrentWorkspace: isCur,
       isUnassigned: true,
     });
   }
@@ -121,6 +146,50 @@ export const collectWorkspaceToolTerminals = ({
     if (wsCmp !== 0) return wsCmp;
     return a.programName.localeCompare(b.programName) || a.address.localeCompare(b.address);
   });
+};
+
+const SIDEBAR_TERM_ID = 'artifact-pane-term';
+
+export const setRightSidebarToolTerminal = (tree, terminalAddr = '') => {
+  if (!tree || typeof tree !== 'object') return null;
+  const addr = String(terminalAddr || '').trim();
+  let changed = false;
+  const walk = (node) => {
+    if (!node || typeof node !== 'object') return node;
+    if (node.id === 'artifact-pane') {
+      const termChild = node.type === 'column' && Array.isArray(node.children) ? node.children.find((c) => c?.id === SIDEBAR_TERM_ID) : null;
+      const curAddr = String(termChild?.content?.terminal || '').trim();
+      const base = { id: 'artifact-pane', size: node.size || { px: 420 }, min: node.min || 300, hidden: Boolean(node.hidden) };
+      if (addr) {
+        if (node.type === 'column' && curAddr === addr) return node;
+        changed = true;
+        return {
+          ...base, type: 'column', resizable: true,
+          children: [
+            { id: 'artifact-pane-top', type: 'block', size: { px: 96 }, min: 76, content: { mod: 'chat-layout', props: { role: 'artifact-sidebar' } } },
+            { id: SIDEBAR_TERM_ID, type: 'block', size: { weight: 1 }, min: 160, content: { terminal: addr } },
+          ],
+        };
+      }
+      if (node.type === 'block' && !termChild) return node;
+      changed = true;
+      return { ...base, type: 'block', content: { mod: 'chat-layout', props: { role: 'artifact-sidebar' } } };
+    }
+    return Array.isArray(node.children) ? { ...node, children: node.children.map(walk) } : node;
+  };
+  const next = walk(JSON.parse(JSON.stringify(tree)));
+  return changed ? next : null;
+};
+
+export const syncRightSidebarToolTerminal = ({ activeTab, tools = [], selectedAddr = '', isDrawerOverlay = false, layout, run, checking } = {}) => {
+  const wanted = !isDrawerOverlay && activeTab === 'tools' && tools.length > 0
+    ? (tools.find((it) => it.address === selectedAddr)?.address || tools[0].address)
+    : '';
+  if (!checking?.() && typeof layout === 'function' && typeof run === 'function') {
+    const next = setRightSidebarToolTerminal(layout(), wanted);
+    if (next) run('layout.set', { layout: next });
+  }
+  return Boolean(wanted);
 };
 
 export const formatToolScreenLines = (raw, maxLines = 42) => {

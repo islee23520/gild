@@ -10,7 +10,7 @@ import { HTML_BUNDLE_PY, HTML_RENDER_PY } from '../mods/chat-layout/lib/html-ren
 const DESKTOP_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 import { parseCrossAgentSummon } from '../mods/chat-layout/lib/agent-summon.js';
 import { buildHerdrAgentsModel } from '../mods/chat-layout/lib/sidebar-herdr-model.js';
-import { collectWorkspaceToolTerminals } from '../mods/chat-layout/lib/workspace-tools.js';
+import { collectWorkspaceToolTerminals, setRightSidebarToolTerminal } from '../mods/chat-layout/lib/workspace-tools.js';
 
 test('HTML_BUNDLE_PY blocks parent directory traversal and symlink escapes', () => {
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'gild-sec-bundle-'));
@@ -85,6 +85,7 @@ test('non-agent tools are excluded from Agents model and collected with workspac
   const allPanes = [
     { pane: 'p1', space: 'sp1', tab: 'tb1', terminal: 't1', program: { name: 'Antigravity', key: 'agy', agent: true }, cwd: '/work/gild' },
     { pane: 'p2', space: 'sp1', tab: 'tb2', terminal: 't2', program: { name: 'mo', key: 'mo', agent: false }, name: 'mo', cwd: '/work/gild' },
+    { pane: 'p3', space: 'sp2', tab: 'tb3', terminal: 't3', program: { name: 'zsh', key: 'zsh', agent: false }, name: 'zsh', cwd: '/work/other' },
   ];
   const allAgents = [
     { address: 't1', pane: 'p1', space: 'sp1', space_name: 'gild', status: 'working', program: { name: 'Antigravity', agent: true } },
@@ -93,6 +94,7 @@ test('non-agent tools are excluded from Agents model and collected with workspac
   const liveTerminals = [
     { address: 't1', state: 'live', agent: 'antigravity', cwd: '/work/gild', status: 'working' },
     { address: 't2', state: 'live', agent: 'mo', cwd: '/work/gild', foreground: { name: 'mo', cwd: '/work/gild' } },
+    { address: 't3', state: 'live', agent: 'zsh', cwd: '/work/other', foreground: { name: 'zsh', cwd: '/work/other' } },
   ];
   const agentsModel = buildHerdrAgentsModel({ chatAgents: allAgents, liveTerminals, paneMap: new Map(allPanes.map((p) => [p.pane, p])) });
   assert.equal(agentsModel.totalAgents, 1);
@@ -104,6 +106,22 @@ test('non-agent tools are excluded from Agents model and collected with workspac
   assert.equal(tools[0].programName, 'mo');
   assert.equal(tools[0].workspaceName, 'gild');
   assert.equal(tools[0].isCurrentWorkspace, true);
+
+  const baseLayout = {
+    id: 'root', type: 'row', children: [
+      { id: 'feed', type: 'block', content: { mod: 'chat-layout', props: { role: 'feed' } } },
+      { id: 'artifact-pane', type: 'block', size: { px: 420 }, min: 300, hidden: false, content: { mod: 'chat-layout', props: { role: 'artifact-sidebar' } } },
+    ],
+  };
+  const mounted = setRightSidebarToolTerminal(baseLayout, 't2');
+  assert.ok(mounted);
+  const paneMounted = mounted.children.find((c) => c.id === 'artifact-pane');
+  assert.equal(paneMounted.type, 'column');
+  assert.deepEqual(paneMounted.children[1].content, { terminal: 't2' });
+  assert.equal(setRightSidebarToolTerminal(mounted, 't2'), null);
+  const restored = setRightSidebarToolTerminal(mounted, '');
+  assert.ok(restored);
+  assert.equal(restored.children.find((c) => c.id === 'artifact-pane').type, 'block');
 });
 
 test('parseCrossAgentSummon matches #workspace, #address, and @address while ignoring non-agents and files', () => {

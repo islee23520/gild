@@ -1,6 +1,6 @@
 import { div } from 'gpui-kit';
 import { Input, h_flex, v_flex } from 'gpui-base';
-import { agents, hc, layout, notify, panes, run, setShared, settings, shared, spaces, terminals } from 'herdr';
+import { agents, checking, hc, layout, notify, panes, run, setShared, settings, shared, spaces, terminals } from 'herdr';
 import { DEFAULT_SIDEBAR_TAB, filterArtifactItems } from '../lib/artifact-state.js';
 import { ARTIFACT_LIST_KEY, DORI_FEED_KEY, INSPECTOR_DATA_KEY, SIDEBAR_PANEL_KEY, WORKSPACE_SYNC_KEY } from '../lib/channels.js';
 import { sendDirectHcMessage } from '../lib/dori-hc-actions.js';
@@ -8,7 +8,7 @@ import { buildDoriHcSessionsState, formatDoriHcPillText } from '../lib/dori-hc-s
 import { formatDoriSourceLabel, isDoriAddress } from '../lib/dori-state.js';
 import { alpha } from '../lib/format.js';
 import { syncMeasuredWidth } from '../lib/sidebar-groups.js';
-import { collectWorkspaceToolTerminals, sendToolCommand } from '../lib/workspace-tools.js';
+import { TOOL_TARGET_KEY, collectWorkspaceToolTerminals, sendToolCommand, syncRightSidebarToolTerminal } from '../lib/workspace-tools.js';
 import { emitWorkspaceSync, markDagStale } from '../lib/workspace-sync.js';
 import { invalidateWorkspaceDag, probeWorkspaceDags } from '../providers/tui-probes.js';
 import { renderDoriAgentRoomPanel } from './agent-room-panel.js';
@@ -113,7 +113,15 @@ export const renderRightSidebar = (ctx) => {
   const dagActiveCount = view.dagState?.data?.activeCount || (insp.dags || []).filter((d) => d.running > 0).length;
   const cntTab = (label, n) => (n > 0 ? `${label} ${n}` : label);
   const liveTerms = terminals().filter((tm) => tm.state === 'live');
-  const workspaceTools = collectWorkspaceToolTerminals({ spaceList: spaces(), allPanes: panes(), allAgents: agents(), liveTerminals: liveTerms, activeSpaceId: insp.spaceId || '' });
+  const workspaceTools = collectWorkspaceToolTerminals({
+    spaceList: spaces(), allPanes: panes(), allAgents: agents(), liveTerminals: liveTerms,
+    activeSpaceId: insp.spaceId || '', activeWorkspaceName: insp.workspace || insp.spaceName || '',
+    activeCwd: insp.cwd || insp.folder || '', activeMachine: insp.machine ?? undefined, scopeToWorkspace: !isDori,
+  });
+  const nativeToolTerm = syncRightSidebarToolTerminal({
+    activeTab, tools: workspaceTools, selectedAddr: String(shared(TOOL_TARGET_KEY) || view.toolSelectedAddr || ''),
+    isDrawerOverlay, layout, run, checking,
+  });
   const workSubTabs = new Set(['overview', 'todos', 'subagents', 'dag', 'members']);
   const rsCompact = (view.rightSidebarWidth || 420) < 380;
   const tabBtn = (id, label, iconName = '') => {
@@ -221,7 +229,7 @@ export const renderRightSidebar = (ctx) => {
 
   const scrollId = `sb-${activeTab}-scroll`;
   const body = activeTab === 'tools'
-    ? renderWorkspaceToolsPanel(view, workspaceTools, t, q, cx)
+    ? renderWorkspaceToolsPanel(view, workspaceTools, t, q, cx, { nativeTerminalMounted: nativeToolTerm })
     : isDori
     ? (activeTab === 'hc' ? renderDoriHcPanel(view, insp, doriHcState, t, q, cx)
       : activeTab === 'rooms' ? renderDoriAgentRoomPanel(view, insp, t, q, cx)

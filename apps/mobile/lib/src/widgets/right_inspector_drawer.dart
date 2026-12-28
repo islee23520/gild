@@ -118,7 +118,7 @@ class _RightInspectorDrawerState extends State<RightInspectorDrawer> {
                         _tabBtn(p, InspectorTab.git, controller.diffFiles.isNotEmpty ? 'Git · ${controller.diffFiles.length}' : 'Git', Icons.account_tree_outlined),
                         _tabBtn(p, InspectorTab.todos, 'Todo ${controller.inspector?.todoDone ?? 0}/${controller.inspector?.todoTotal ?? 0}', Icons.checklist_rounded),
                         _tabBtn(p, InspectorTab.subagents, 'Sub ${controller.inspector?.subagents.length ?? 0}', Icons.memory_rounded),
-                        _tabBtn(p, InspectorTab.tools, '도구 ${controller.terminals.where((s) => !s.isAgent && !s.isDori && !s.isDoriInternal).length}', Icons.terminal_rounded),
+                        _tabBtn(p, InspectorTab.tools, '도구 ${workspaceToolSessionsFor(controller).length}', Icons.terminal_rounded),
                         _tabBtn(p, InspectorTab.config, '설정', Icons.tune_rounded),
                       ],
                     ),

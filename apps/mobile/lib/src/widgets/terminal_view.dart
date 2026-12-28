@@ -22,9 +22,11 @@ import 'terminal_selection_overlay.dart';
 /// - One-tap `폰 폭 (Reflow)` mode sends real PTY resize (`TIOCSWINSZ`) for native mobile-width reflow.
 /// - Korean-IME-safe single-line input bar + sticky-modifier Ovis KeyBar.
 class NativeTerminalView extends StatefulWidget {
-  const NativeTerminalView({super.key, required this.controller, this.viewport});
+  const NativeTerminalView({super.key, required this.controller, this.viewport, this.overrideAddress, this.embedded = false});
   final HerdrAppController controller;
   final ViewportSpec? viewport;
+  final String? overrideAddress;
+  final bool embedded;
 
   @override
   State<NativeTerminalView> createState() => _NativeTerminalViewState();
@@ -310,8 +312,13 @@ class _NativeTerminalViewState extends State<NativeTerminalView> {
     showTerminalImageGallery(context, images: List<TerminalInlineImage>.from(_inlineImages), controller: widget.controller, initialIndex: initialIndex);
   }
 
+  String get _targetAddress {
+    final ov = (widget.overrideAddress ?? '').trim();
+    return ov.isNotEmpty ? ov : (widget.controller.activeAddress ?? '');
+  }
+
   void _syncSession() {
-    final c = widget.controller, addr = c.activeAddress ?? '';
+    final c = widget.controller, addr = _targetAddress;
     final canLivePty = !c.demoMode && c.liveTransport is HttpHerdrTransport && addr.isNotEmpty && !addr.startsWith('dori://');
     final sameRaw = c.turnsAddress == addr ? c.rawScreen : '';
     if (!canLivePty) {
@@ -386,7 +393,7 @@ class _NativeTerminalViewState extends State<NativeTerminalView> {
   }
 
   void _submitImeText(String text) {
-    final activeAddr = widget.controller.activeAddress ?? '';
+    final activeAddr = _targetAddress;
     if (_attachedAddr.isNotEmpty && activeAddr.isNotEmpty && _attachedAddr != activeAddr) return;
     if (text.isEmpty) { _onTerminalOutput('\r'); return; }
     if (!widget.controller.demoMode && _linkState == PtyLinkState.live) { _onTerminalOutput('$text\r'); return; }
@@ -633,8 +640,8 @@ class _NativeTerminalViewState extends State<NativeTerminalView> {
                       key: const Key('terminal-reconnect-btn'),
                       customBorder: const CircleBorder(),
                       onTap: () {
-                        final a = widget.controller.activeAddress;
-                        if (a != null && a.isNotEmpty) {
+                        final a = _targetAddress;
+                        if (a.isNotEmpty) {
                           final http = widget.controller.liveTransport is HttpHerdrTransport
                               ? widget.controller.liveTransport as HttpHerdrTransport
                               : null;
@@ -731,7 +738,7 @@ class _NativeTerminalViewState extends State<NativeTerminalView> {
       OvisTerminalKeyBar(
         ctrlArmed: _ctrlArmed, ctrlLocked: _ctrlLocked, altArmed: _altArmed,
         directInputOpen: _directInput, keyboardOpen: _imeOpen,
-        compact: (widget.viewport ?? ViewportSpec.of(context)).compactKeyBar,
+        compact: widget.embedded || (widget.viewport ?? ViewportSpec.of(context)).compactKeyBar,
         auxKeyIds: widget.controller.terminalAuxKeyIds,
         selectionMode: _selectionMode,
         onToggleSelectionMode: () => setState(() {

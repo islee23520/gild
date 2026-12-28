@@ -22,7 +22,7 @@ export const openToolInFullTerminal = (tool, view, cx) => {
   cx?.notify?.();
 };
 
-export const renderWorkspaceToolsPanel = (view, tools = [], t, query = '', cx = null) => {
+export const renderWorkspaceToolsPanel = (view, tools = [], t, query = '', cx = null, { nativeTerminalMounted = false } = {}) => {
   const sem = semanticTokens(t);
   const q = String(query || '').trim().toLowerCase();
   const filtered = q
@@ -33,13 +33,41 @@ export const renderWorkspaceToolsPanel = (view, tools = [], t, query = '', cx = 
     return v_flex().w_full().p(14).gap(6)
       .child(h_flex().gap(6).items_center()
         .child(uiIcon('terminal', 13, t.dim))
-        .child(div().text_size(12).font_semibold().text_color(t.muted).child(q ? '일치하는 비에이전트 도구가 없습니다.' : '열려 있는 비에이전트 터미널/도구가 없습니다.')))
-      .child(div().text_size(11).text_color(t.dim).child('mo, zsh, bash 같은 일반 TUI/셸 탭은 에이전트 목록 대신 여기에서 워크스페이스 소속과 함께 실시간으로 조작할 수 있습니다.'));
+        .child(div().text_size(12).font_semibold().text_color(t.muted).child(q ? '일치하는 도구가 없습니다.' : '현재 워크스페이스에 열린 도구가 없습니다.')))
+      .child(div().text_size(11).text_color(t.dim).child('이 워크스페이스 소속 비에이전트 터미널(mo, zsh 등)만 표시되며 네이티브 터미널로 바로 렌더됩니다.'));
   }
 
   const wantedAddr = String(shared(TOOL_TARGET_KEY) || view.toolSelectedAddr || '').trim();
   const selected = filtered.find((it) => it.address === wantedAddr) || filtered[0];
   view.toolSelectedAddr = selected.address;
+
+  if (nativeTerminalMounted) {
+    return v_flex().w_full().min_w(0).px(8).py(6).gap(6)
+      .child(h_flex().w_full().min_w(0).gap(5).items_center()
+        .child(h_flex().id('rs-tools-pills').flex_1().min_w(0).overflow_x_scroll().gap(4).items_center()
+          .children(filtered.slice(0, 12).map((it, idx) => {
+            const on = it.address === selected.address;
+            return h_flex().id(`rs-tool-row-${idx}`).h(24).px(8).gap(5).flex_shrink(0).items_center().rounded(6).cursor_pointer()
+              .bg(on ? alpha(t.foreground, 0.12) : t.surface).border(1).border_color(on ? t.accent : alpha(t.border, 0.7))
+              .hover((s) => s.bg(alpha(t.foreground, 0.14)))
+              .on_click((_e, ncx) => {
+                ncx.stop_propagation();
+                view.toolSelectedAddr = it.address;
+                setShared(TOOL_TARGET_KEY, it.address);
+                ncx.notify();
+              })
+              .child(uiIcon('terminal', 11, on ? t.accent : t.muted))
+              .child(div().text_size(11).font_semibold().text_color(on ? t.foreground : t.muted).child(it.programName))
+              .child(div().text_size(9.5).text_color(t.dim).child(it.shortAddr));
+          })))
+        .child(h_flex().id('rs-tool-expand').tooltip('메인 전체 네이티브 터미널로 열기').h(24).px(7).gap(4).flex_shrink(0).rounded(5).items_center().cursor_pointer()
+          .bg(alpha(t.foreground, 0.08)).text_size(10).font_semibold().text_color(t.foreground)
+          .hover((s) => s.bg(alpha(t.foreground, 0.14)))
+          .on_click((_e, ncx) => { ncx.stop_propagation(); openToolInFullTerminal(selected, view, ncx); })
+          .child(uiIcon('maximize', 10, t.muted))
+          .child('크게 보기')));
+  }
+
   const screenState = view.toolScreens?.get?.(selected.address) || null;
   if (cx && (!screenState || (!screenState.loading && (Date.now() - (screenState.at || 0)) >= 2500))) {
     refreshToolScreen(view, selected.address, cx, { hc });
