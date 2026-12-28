@@ -230,10 +230,10 @@ export default class Chat extends View {
     for (const p of allPanes) if (p.tab) paneCountByTab.set(p.tab, (paneCountByTab.get(p.tab) || 0) + 1);
     const allSpaces = spaces(), liveTerminals = terminals().filter((tm) => tm.state === 'live'), paneMap = new Map(allPanes.map((p) => [p.pane, p])), channel = activeSpace();
     const { tabItems, subItems, allItems } = buildChannelItems(channel, allPanes, allAgents, liveTerminals);
-    const doriInfo = shared(DORI_INFO_KEY), savedTarget = shared(TARGET_KEY);
-    const activeTarget = enrichDoriHcTarget(resolveActiveTarget(channel, allItems, allAgents, paneMap, savedTarget, doriInfo, focused()?.terminal, makeDoriTarget, liveTerminals, (a) => resolveRoomForAddr(a, allPanes, allAgents, liveTerminals), { preferSaved: isExplicitTargetFresh(shared(TARGET_SET_AT_KEY), savedTarget) }), shared(DORI_FEED_KEY)?.hc, liveTerminals, doriInfo?.machine || null);
-    const roomCtx = resolveRoomViewContext({ channel, activeTarget, allSpaces, allPanes, allAgents, liveTerminals });
-    const baseCtx = { view: this, t, channel, allAgents, allPanes, paneMap, paneCountByTab, liveTerminals, tabItems, subItems, activeTarget, ...roomCtx, artifactHidden: !isRightPanelOpen({ shared, layout }) };
+    const doriInfo = shared(DORI_INFO_KEY), savedTarget = shared(TARGET_KEY), doriHcData = doriInfo?.detected ? (shared(DORI_FEED_KEY)?.hc || null) : null;
+    const activeTarget = enrichDoriHcTarget(resolveActiveTarget(channel, allItems, allAgents, paneMap, savedTarget, doriInfo, focused()?.terminal, makeDoriTarget, liveTerminals, (a) => resolveRoomForAddr(a, allPanes, allAgents, liveTerminals), { preferSaved: isExplicitTargetFresh(shared(TARGET_SET_AT_KEY), savedTarget) }), doriHcData, liveTerminals, doriInfo?.machine || null);
+    const roomCtx = resolveRoomViewContext({ channel, activeTarget, allSpaces, allPanes, allAgents, liveTerminals, doriHcData, doriInfo });
+    const baseCtx = { view: this, t, channel, allAgents, allPanes, paneMap, paneCountByTab, liveTerminals, tabItems, subItems, activeTarget, doriInfo, doriHcData, ...roomCtx, artifactHidden: !isRightPanelOpen({ shared, layout }) };
     if (role === 'sidebar') return renderSidebar(baseCtx); if (role === 'thread') return renderThreadBar(baseCtx); if (role === 'pane') return renderPaneHeader(baseCtx);
     if (role === 'statusbar') return renderStatusInspector({ ...baseCtx, target: activeTarget, provider: activeTarget?.isDori || activeTarget?.isRoom ? 'generic' : detectProvider(activeTarget), isTerminalBar: true });
     syncFeedOnRender(this, cx, activeTarget);

@@ -158,7 +158,7 @@ export const renderFeedHeader = (ctx) => {
       .child(spinning ? uiSpinner(11.5, t.accent) : uiIcon(iconName, 12, t.muted));
 
   const pid = ctx.paneId || 'feed';
-  const diffStats = extractDiffTelemetry(ctx.nativeState, shared(INSPECTOR_DATA_KEY));
+  const diffStats = extractDiffTelemetry(ctx.nativeState, ctx.nativeState ? null : shared(INSPECTOR_DATA_KEY));
   return h_flex().w_full().min_w(0).overflow_hidden().h(40).flex_shrink(0).px(14).gap(4).items_center()
     .bg(t.chrome).border_b(1).border_color(alpha(t.border, 0.7))
     .child(leftArea)

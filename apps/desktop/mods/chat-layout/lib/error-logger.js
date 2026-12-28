@@ -3,7 +3,7 @@ import { div } from 'gpui-kit';
 import { appHome, checking, readTextFile, setShared, shared, window as appWindow, writeTextFile } from 'herdr';
 
 export const ERRORS_SHARED_KEY = 'chat-layout:errors';
-export const ERROR_LOGGER_VERSION = '0.1.38';
+export const ERROR_LOGGER_VERSION = '0.1.39';
 const MAX_SHARED_ENTRIES = 40;
 const MAX_FILE_LINES = 200;
 const DEDUP_WINDOW_MS = 2000;

@@ -26,22 +26,25 @@ export const initChatViewDefaults = (view, propsObj, ScrollHandle) => Object.ass
   fileManualOpen: false, fileSel: 0, fileTop: 0, fileDismissedAt: null, copiedId: null, activeSel: null, voiceState: 'idle', voiceBackend: null,
 });
 
-export const resolveRoomViewContext = ({ channel, activeTarget, allSpaces = [], allPanes, allAgents, liveTerminals }) => {
+export const resolveRoomViewContext = ({ channel, activeTarget, allSpaces = [], allPanes, allAgents, liveTerminals, doriHcData = undefined, doriInfo = undefined, personaStore = undefined, dutyMap = undefined }) => {
   const roomSpace = (activeTarget?.isRoom && activeTarget.spaceId && Array.isArray(allSpaces)
     ? allSpaces.find((s) => s.id === activeTarget.spaceId)
     : null) || channel;
   const workspaceCwd = activeTarget?.isRoom ? (activeTarget.workspaceCwd || '') : '';
+  const effDoriHc = doriHcData !== undefined ? doriHcData : (shared(DORI_FEED_KEY)?.hc || null);
+  const effDoriInfo = doriInfo !== undefined ? doriInfo : shared(DORI_INFO_KEY);
   const roomSessions = roomSpace
-    ? collectProjectSessions({ space: roomSpace, workspaceCwd, allSpaces, allPanes, allAgents, liveTerminals, doriHcData: shared(DORI_FEED_KEY)?.hc || null, doriInfo: shared(DORI_INFO_KEY) })
+    ? collectProjectSessions({ space: roomSpace, workspaceCwd, allSpaces, allPanes, allAgents, liveTerminals, doriHcData: effDoriHc, doriInfo: effDoriInfo })
     : [];
-  const personaStore = shared(PERSONAS_KEY), dutyMap = shared(SESSION_DUTIES_KEY);
-  const roomPersonas = resolveProjectPersonas(roomSessions, personaStore, dutyMap);
+  const pStore = personaStore !== undefined ? personaStore : shared(PERSONAS_KEY);
+  const dMap = dutyMap !== undefined ? dutyMap : shared(SESSION_DUTIES_KEY);
+  const roomPersonas = resolveProjectPersonas(roomSessions, pStore, dMap);
   const activePersona = activeTarget?.address && !activeTarget.isDori && !activeTarget.isRoom
-    ? (roomPersonas.get(activeTarget.address) || resolveSessionPersona(activeTarget, personaStore, null, null, dutyMap))
+    ? (roomPersonas.get(activeTarget.address) || resolveSessionPersona(activeTarget, pStore, null, null, dMap))
     : null;
-  const dutyRev = Object.values(dutyMap || {}).reduce((acc, v) => acc + (v?.updatedAt || 1), 0);
-  const personaRev = Object.values(personaStore?.byAddress || {}).reduce((acc, v) => acc + (v?.updatedAt || 1), 0) + dutyRev;
-  return { roomSessions, roomPersonas, personaMap: roomPersonas, activePersona, personaRev };
+  const dutyRev = Object.values(dMap || {}).reduce((acc, v) => acc + (v?.updatedAt || 1), 0);
+  const personaRev = Object.values(pStore?.byAddress || {}).reduce((acc, v) => acc + (v?.updatedAt || 1), 0) + dutyRev;
+  return { roomSessions, roomPersonas, personaMap: roomPersonas, activePersona, personaRev, personaStore: pStore, dutyMap: dMap };
 };
 
 const applyPendingComposerInsert = (view, cx, activeTarget, req) => {

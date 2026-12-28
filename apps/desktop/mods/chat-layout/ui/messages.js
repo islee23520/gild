@@ -44,7 +44,7 @@ export const buildFeedChildren = (ctx) => {
   const sem = semanticTokens(t);
   const addr = target?.address || 'x';
   const persona = (!target?.isDori && !target?.isRoom)
-    ? (ctx.activePersona || (target?.address ? resolveSessionPersona(target, shared(PERSONAS_KEY), null, null, shared(SESSION_DUTIES_KEY)) : null))
+    ? (ctx.activePersona || (target?.address ? resolveSessionPersona(target, ctx.personaStore || shared(PERSONAS_KEY), null, null, ctx.dutyMap || shared(SESSION_DUTIES_KEY)) : null))
     : null;
   const accent = persona ? personaAccentColor(persona.colorIdx, t) : t.foreground;
   const openEdit = persona ? (_e, cx) => { cx?.stop_propagation?.(); openPersonaEditor(target, persona, { openOverlay }); } : null;
@@ -69,7 +69,7 @@ export const buildFeedChildren = (ctx) => {
     children.push(div().w_full().min_w(0).overflow_hidden().px(14).py(12).rounded(8).bg(alpha(t.foreground, 0.03)).text_size(12).text_color(t.muted).child(target ? `${persona?.displayName || target.name}의 출력이 아직 없습니다.` : '표시할 에이전트가 없습니다.'));
   }
   const subordinates = (!target?.isDori && !target?.isRoom)
-    ? getMainSubordinatesMemo({ ...ctx, activePersona: persona }, { personaStore: shared(PERSONAS_KEY), dutyMap: shared(SESSION_DUTIES_KEY) })
+    ? getMainSubordinatesMemo({ ...ctx, activePersona: persona }, { personaStore: ctx.personaStore || shared(PERSONAS_KEY), dutyMap: ctx.dutyMap || shared(SESSION_DUTIES_KEY) })
     : null;
   const baseTurns = target?.isDori ? resolveDoriFeedTurns(view, turns, filterDoriChannelView) : turns;
   const subView = resolveSubViewState(shared(SUB_VIEW_KEY), target?.address || '');

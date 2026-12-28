@@ -74,3 +74,18 @@ test('all desktop UI iconName/uiIcon literals exist in icons/ and Sessions tab b
   assert.equal(iconFiles.has('check'), true);
   assert.equal(iconFiles.has('minus'), true);
 });
+
+test('shared-slim shrinks oversized dori hc/turns and swarm board payloads', async () => {
+  const { slimDoriHcForShared, slimDoriTurnsForShared, slimSwarmForShared } = await import('../mods/chat-layout/lib/shared-slim.js');
+  const big = 'x'.repeat(2500);
+  const hc = slimDoriHcForShared({ lanes: Array.from({ length: 30 }, (_, i) => ({ key: `l${i}`, checkpoints: [big, big, big, big], reports: [big, big, big], lastReport: big })) });
+  assert.equal(hc.lanes.length, 24);
+  assert.equal(hc.lanes[0].checkpoints.length, 2);
+  assert.ok(hc.lanes[0].lastReport.length <= 181);
+  const turns = slimDoriTurnsForShared(Array.from({ length: 50 }, (_, i) => ({ role: 'agent', text: `${i}:${big}` })));
+  assert.equal(turns.length, 30);
+  assert.ok(turns[0].text.length <= 421);
+  const sw = slimSwarmForShared({ recentBoard: Array.from({ length: 20 }, (_, i) => ({ seq: i, text: big, preview: big })) });
+  assert.equal(sw.recentBoard.length, 12);
+  assert.ok(sw.recentBoard[0].text.length <= 381);
+});

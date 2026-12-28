@@ -46,9 +46,8 @@ export const renderStatusInspector = (ctx) => {
         .child(div().flex_1().min_w(0))
         .child(div().min_w(0).truncate().text_size(9.5).text_color(t.dim).child('@이름 또는 To 바로 개별 세션 통신')));
   }
-  const sharedInsp = (!nativeState && target?.address)
-    ? (shared(INSPECTOR_DATA_KEY)?.address === target.address ? shared(INSPECTOR_DATA_KEY) : null)
-    : null;
+  const rawInsp = (!nativeState && target?.address) ? shared(INSPECTOR_DATA_KEY) : null;
+  const sharedInsp = rawInsp?.address === target?.address ? rawInsp : null;
   const effState = nativeState || sharedInsp;
   const effProvider = effState?.provider || provider;
   if (!target || (effProvider === 'generic' && !effState)) {

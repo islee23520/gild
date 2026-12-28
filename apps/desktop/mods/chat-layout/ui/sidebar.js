@@ -62,8 +62,8 @@ export const renderSidebar = (ctx) => {
   const { view, t, channel, allAgents, allPanes, paneMap, liveTerminals, activeTarget } = ctx;
   initSidebarControls(view, null);
   const sem = semanticTokens(t);
-  const dori = shared(DORI_INFO_KEY);
-  const doriHcData = shared(DORI_FEED_KEY)?.hc || null;
+  const dori = ctx.doriInfo !== undefined ? ctx.doriInfo : shared(DORI_INFO_KEY);
+  const doriHcData = ctx.doriHcData !== undefined ? ctx.doriHcData : (shared(DORI_FEED_KEY)?.hc || null);
   const machineList = machines();
   const hiddenDoriAddrs = collectDoriManagedAddresses({ doriInfo: dori, hcData: doriHcData, liveTerminals, machineList });
   const spaceList = spaces();

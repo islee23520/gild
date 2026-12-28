@@ -1,4 +1,5 @@
 import { resolveTargetItem, resolveTargetMachine } from './channels.js';
+import { slimDagReportsForShared, slimSwarmForShared } from './shared-slim.js';
 
 export const resolveFocusedTarget = ({ channel, allItems, savedAddr, focusedTerm, terminalMode }) => {
   if (!channel || !Array.isArray(allItems) || allItems.length === 0) return null;
@@ -120,7 +121,7 @@ export const buildInspectorBundle = ({ target, nativeState, loading = false, pro
     ulwArmed: Boolean(st.ulwArmed),
     mem: st.mem || null,
     dags: Array.isArray(st.dags) ? st.dags : [],
-    dagReports: Array.isArray(st.dagReports) ? st.dagReports : [],
+    dagReports: slimDagReportsForShared(st.dagReports),
     activeTodoPreview: activeTodo,
     machine,
     provider: st.provider || provider,
@@ -136,8 +137,8 @@ export const buildInspectorBundle = ({ target, nativeState, loading = false, pro
     plan: st.plan || null,
     liveSubagents: Array.isArray(st.liveSubagents) ? st.liveSubagents : [],
     hcLanes: Array.isArray(st.hcLanes) ? st.hcLanes : [],
-    recentSubagents: Array.isArray(st.recentSubagents) ? st.recentSubagents : [],
-    swarm: st.swarm || null,
+    recentSubagents: Array.isArray(st.recentSubagents) ? st.recentSubagents.slice(0, 12) : [],
+    swarm: slimSwarmForShared(st.swarm),
   };
 };
 
