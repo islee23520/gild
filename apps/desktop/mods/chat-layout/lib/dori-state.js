@@ -125,21 +125,25 @@ export const filterDoriTurns = (turns = [], filter = 'all') => {
 export const buildDoriReplyPayload = (text, replyTarget) => {
   const body = String(text || '').trim();
   if (!replyTarget?.source || !replyTarget?.channel) return body;
-  const isExt = replyTarget.mode === 'external';
-  const hdr = isExt ? '외부메신저 회신요청' : '외부메신저 참고';
+  const isExt = replyTarget.mode === 'external', isFork = replyTarget.mode === 'fork';
+  const hdr = isExt ? '외부메신저 회신요청' : (isFork ? '외부메신저 전용세션 분기' : '외부메신저 참고');
   const th = replyTarget.thread ? ` · ${replyTarget.thread}` : '';
   const tag = `[${hdr} | ${replyTarget.source} · ${replyTarget.channel}${th}]`;
-  if (!isExt) return `${tag}\n${body}`;
+  if (!isExt && !isFork) return `${tag}\n${body}`;
   const chDisp = replyTarget.channelName ? `${replyTarget.channelName}(${replyTarget.channel})` : replyTarget.channel;
   const loc = `${chDisp}${replyTarget.thread ? ` / ${replyTarget.thread}` : ''}`;
+  if (isFork) return `${tag}\n${body}\n(위 작업을 ${replyTarget.source}:${replyTarget.channel}${replyTarget.thread ? `/${replyTarget.thread}` : ''} 스레드 맥락을 연결한 독립 hc 워커 레인으로 분기해 병렬 진행하고, 레인 주소와 결과를 다이렉트에 보고해줘)`;
   return `${tag}\n${body}\n(위 내용으로 해당 ${replyTarget.source} 스레드(${loc})에 회신하고 결과를 다이렉트에도 알려줘)`;
 };
 
 export const parseDoriReplyPrefix = (text) => {
-  const m = /^\[(외부메신저 (참고|회신요청)) \| ([^\]]+)\]\n([\s\S]*)$/.exec(String(text || ''));
+  const m = /^\[(외부메신저 (참고|회신요청|전용세션 분기)) \| ([^\]]+)\]\n([\s\S]*)$/.exec(String(text || ''));
   if (!m) return null;
-  const rawBody = m[4].replace(/\n\(위 내용으로 해당 [^\n]+ 회신하고 결과를 다이렉트에도 알려줘\)\s*$/, '').trim();
-  return { mode: m[2] === '회신요청' ? 'external' : 'discuss', label: `${m[1]} · ${m[3]}`, body: rawBody };
+  const rawBody = m[4]
+    .replace(/\n\(위 내용으로 해당 [^\n]+ 회신하고 결과를 다이렉트에도 알려줘\)\s*$/, '')
+    .replace(/\n\(위 작업을 [^\n]+ 다이렉트에 보고해줘\)\s*$/, '').trim();
+  const mode = m[2] === '회신요청' ? 'external' : (m[2] === '전용세션 분기' ? 'fork' : 'discuss');
+  return { mode, label: `${m[1]} · ${m[3]}`, body: rawBody };
 };
 
 const normalizeExternalTurn = (tn, botLabel) => {
@@ -233,7 +237,7 @@ export const mergeDoriMessages = (inboundLines, outboxLines, botLabel = 'Dori', 
   const keptDirect = directTurns.slice(-80);
   const busTurns = buildAgentBusTurns(agentRoom, outbox, botLabel, inbound);
   const extList = (Array.isArray(externalTurns) ? externalTurns : [])
-    .map((tn) => normalizeExternalTurn(tn, botLabel)).filter(Boolean).slice(-40);
+    .map((tn) => normalizeExternalTurn(tn, botLabel)).filter(Boolean).slice(-80);
   if (extList.length === 0 && busTurns.length === 0) return { turns: keptDirect, waiting, pendingCount };
   const combined = [...keptDirect, ...busTurns, ...extList].map((tn, ord) => {
     const ms = tn.at ? Date.parse(tn.at) : Number.NaN;

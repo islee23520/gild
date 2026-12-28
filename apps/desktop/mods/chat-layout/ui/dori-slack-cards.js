@@ -4,6 +4,7 @@ import { appHome, checking, exec, readTextFile, setShared, shared } from 'herdr'
 import { DORI_ACTION_KEY, DORI_FEED_KEY, DORI_HC_KEY, SIDEBAR_PANEL_KEY } from '../lib/channels.js';
 import { buildDoriFeedSnapshot, fetchDoriThread } from '../lib/dori-client.js';
 import { slimDoriHcLiteForShared } from '../lib/shared-slim.js';
+import { openHcSessionInChat } from '../lib/dori-hc-actions.js';
 import { DORI_INFO_KEY, formatDoriSourceLabel, parseDoriReplyPrefix } from '../lib/dori-state.js';
 import { doriTurnThreadKey } from '../lib/dori-threads.js';
 import { emitFeedPulse } from '../lib/feed-sync.js';
@@ -70,7 +71,7 @@ export const renderSlackMsgCard = (view, tn, idx, t, fullMarkdown = false) => {
   const body = parsed ? parsed.body : String(tn.text || '');
   const srcLabel = tn.external
     ? formatDoriSourceLabel(tn.source, tn.sourceKind)
-    : (parsed ? (parsed.mode === 'external' ? '회신 요청' : '스레드 논의') : '팔로업');
+    : (parsed ? (parsed.mode === 'external' ? '회신 요청' : (parsed.mode === 'fork' ? 'HC 분기' : '스레드 논의')) : '팔로업');
   const copyKey = `dori-sb-cp-${idx}`;
   const copied = view.copiedId === copyKey;
   const tKey = doriTurnThreadKey(tn);
@@ -111,7 +112,10 @@ export const renderSlackMsgCard = (view, tn, idx, t, fullMarkdown = false) => {
       }, 'message'))
       .child(miniAct(`dori-sb-ext-${idx}`, '슬랙 회신', true, t, (_ev, nextCx) => {
         nextCx.stop_propagation(); sendDoriFeedAction({ kind: 'reply', replyTarget: { ...ref, mode: 'external' } }); nextCx.notify();
-      }, 'corner-up-right')));
+      }, 'corner-up-right'))
+      .child(miniAct(`dori-sb-fork-${idx}`, 'HC 분기', false, t, (_ev, nextCx) => {
+        nextCx.stop_propagation(); sendDoriFeedAction({ kind: 'reply', replyTarget: { ...ref, mode: 'fork' } }); nextCx.notify();
+      }, 'terminal')));
 };
 
 export const renderThreadRow = (view, th, idx, t) => {
@@ -126,18 +130,27 @@ export const renderThreadRow = (view, th, idx, t) => {
       .child(semPill(th.sourceLabel || th.source, sem.info))
       .when(Boolean(chDisp), (e) => e.child(badge(chDisp, t, false)))
       .when(Boolean(thMeta), (e) => e.child(div().min_w(0).truncate().text_size(9.5).text_color(t.accent).child(thMeta)))
-      .child(semPill(`${th.count}건`, sem.working))
+      .when(th.count > 0, (e) => e.child(semPill(`${th.count}건`, sem.working)))
+      .when(Boolean(th.linkedLane?.key), (e) => e.child(semPill(`HC · ${th.linkedLane.key}`, sem.done)))
       .child(div().flex_1())
       .when(Boolean(hhmm), (e) => e.child(div().text_size(9).text_color(sem.subtleText).child(hhmm))))
     .child(div().w_full().min_w(0).truncate().text_size(11).font_semibold().text_color(t.foreground).child(th.topic))
     .child(h_flex().gap(4).items_center().flex_wrap()
+      .child(miniAct(`dori-tr-main-${idx}`, '스레드 열기', true, t, (_ev, nextCx) => {
+        nextCx.stop_propagation(); sendDoriFeedAction({ kind: 'open-thread', source: th.source, threadKey: th.key }); nextCx.notify();
+      }, 'message'))
       .child(miniAct(`dori-tr-disc-${idx}`, '논의', false, t, (_ev, nextCx) => {
         nextCx.stop_propagation(); sendDoriFeedAction({ kind: 'reply', replyTarget: { ...th.replyRef, mode: 'discuss' } }); nextCx.notify();
       }, 'message'))
-      .child(miniAct(`dori-tr-ext-${idx}`, '슬랙 회신', true, t, (_ev, nextCx) => {
+      .child(miniAct(`dori-tr-ext-${idx}`, '슬랙 회신', false, t, (_ev, nextCx) => {
         nextCx.stop_propagation(); sendDoriFeedAction({ kind: 'reply', replyTarget: { ...th.replyRef, mode: 'external' } }); nextCx.notify();
       }, 'corner-up-right'))
-      .child(miniAct(`dori-tr-main-${idx}`, '메인에서 열기', false, t, (_ev, nextCx) => {
-        nextCx.stop_propagation(); sendDoriFeedAction({ kind: 'open-thread', source: th.source, threadKey: th.key }); nextCx.notify();
-      }, 'panel')));
+      .child(miniAct(`dori-tr-fork-${idx}`, 'HC 분기', false, t, (_ev, nextCx) => {
+        nextCx.stop_propagation(); sendDoriFeedAction({ kind: 'reply', replyTarget: { ...th.replyRef, mode: 'fork' } }); nextCx.notify();
+      }, 'terminal'))
+      .when(Boolean(th.linkedLane?.address), (e) => e.child(
+        miniAct(`dori-tr-lane-${idx}`, '워커 열기', false, t, (_ev, nextCx) => {
+          nextCx.stop_propagation(); openHcSessionInChat(th.linkedLane.address); nextCx.notify();
+        }, 'sparkles')
+      )));
 };

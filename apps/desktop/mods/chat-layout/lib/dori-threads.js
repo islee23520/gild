@@ -1,4 +1,4 @@
-const PREFIX_RE = /^\[외부메신저 (?:참고|회신요청) \| ([^·\]]+?)\s*·\s*([^·\]]+?)(?:\s*·\s*([^\]]+?))?\]\n/;
+const PREFIX_RE = /^\[외부메신저 (?:참고|회신요청|전용세션 분기) \| ([^·\]]+?)\s*·\s*([^·\]]+?)(?:\s*·\s*([^\]]+?))?\]\n/;
 
 export const doriThreadKey = (ref) => {
   const src = String(ref?.source || '').trim();

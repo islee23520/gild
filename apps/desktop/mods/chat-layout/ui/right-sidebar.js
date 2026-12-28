@@ -5,7 +5,7 @@ import { DEFAULT_SIDEBAR_TAB, filterArtifactItems } from '../lib/artifact-state.
 import { ARTIFACT_LIST_KEY, DORI_FEED_KEY, INSPECTOR_DATA_KEY, SIDEBAR_PANEL_KEY, WORKSPACE_SYNC_KEY } from '../lib/channels.js';
 import { sendDirectHcMessage } from '../lib/dori-hc-actions.js';
 import { buildDoriHcSessionsState, formatDoriHcPillText } from '../lib/dori-hc-sessions.js';
-import { formatDoriSourceLabel, isDoriAddress } from '../lib/dori-state.js';
+import { isDoriAddress } from '../lib/dori-state.js';
 import { alpha } from '../lib/format.js';
 import { syncMeasuredWidth } from '../lib/sidebar-groups.js';
 import { TOOL_TARGET_KEY, collectWorkspaceToolTerminals, sendToolCommand, syncRightSidebarToolTerminal } from '../lib/workspace-tools.js';
@@ -16,6 +16,7 @@ import { renderConfigPanel } from './config-panel.js';
 import { renderDagPanel } from './dag-panel.js';
 import { renderDoriHcPanel } from './dori-hc-panel.js';
 import { renderDoriOverviewPanel } from './dori-sidebar-panel.js';
+import { countDoriThreads, renderDoriSlackPanel } from './dori-slack-panel.js';
 import { renderGitPanel } from './git-panel.js';
 import { renderMembersPanel } from './members-panel.js';
 import { renderOverviewPanel } from './overview-panel.js';
@@ -93,7 +94,7 @@ export const renderRightSidebar = (ctx) => {
   const insp = shared(INSPECTOR_DATA_KEY) || {};
   const rawTab = shared(SIDEBAR_PANEL_KEY) || (insp.isRoom ? 'members' : DEFAULT_SIDEBAR_TAB);
   const isDori = Boolean(insp.isDori || isDoriAddress(insp.address));
-  const isDoriTab = rawTab === 'hc' || rawTab === 'rooms';
+  const isDoriTab = rawTab === 'slack' || rawTab === 'hc' || rawTab === 'rooms';
   const activeTab = isDori
     ? (isDoriTab || rawTab === 'artifacts' || rawTab === 'tools' ? rawTab : DEFAULT_SIDEBAR_TAB)
     : (isDoriTab || rawTab === 'slack' || rawTab === 'discord' || rawTab === 'telegram' ? DEFAULT_SIDEBAR_TAB : (rawTab === 'swarm' ? 'dag' : (rawTab === 'diff' ? 'git' : rawTab)));
@@ -150,7 +151,7 @@ export const renderRightSidebar = (ctx) => {
       .when(Boolean(label), (e) => e.child(label));
   };
 
-  const doriFeed = isDori ? (shared(DORI_FEED_KEY) || {}) : null;
+  const doriFeed = isDori ? (shared(DORI_FEED_KEY) || {}) : null, doriThreadCount = isDori ? countDoriThreads(doriFeed, insp?.machine || null) : 0;
   const doriHcState = isDori ? buildDoriHcSessionsState({ hcData: doriFeed?.hc || null, liveTerminals: liveTerms, doriMachine: insp?.machine || null, query: q, filter: view.doriHcFilter || 'active' }) : null;
   const hcTabText = doriHcState ? (searching ? cntTab('HC', doriHcState.visible.length) : (formatDoriHcPillText(doriHcState.counts) ? `HC ${formatDoriHcPillText(doriHcState.counts)}` : 'HC')) : 'HC';
   const hasArtFilter = activeTab === 'artifacts';
@@ -162,6 +163,7 @@ export const renderRightSidebar = (ctx) => {
   const tabsStrip = h_flex().id('rs-tabs-scroll').flex_1().min_w(0).overflow_x_scroll().gap(3).items_center()
     .when(isDori, (e) => e
       .child(tabBtn('overview', '홈', 'panel'))
+      .child(tabBtn('slack', cntTab('스레드', doriThreadCount), 'message'))
       .child(tabBtn('hc', hcTabText, 'terminal'))
       .child(tabBtn('rooms', '룸', 'bot'))
       .child(tabBtn('artifacts', cntTab('아티팩트', searching || artFilter !== 'all' ? artFiltered : artCount), 'file-text'))
@@ -212,26 +214,20 @@ export const renderRightSidebar = (ctx) => {
 
   const measureWidth = (sz, nextCx) => syncMeasuredWidth(view, 'rightSidebarWidth', sz?.width, settings()?.zoom, nextCx);
 
-  if (activeTab === 'artifacts') {
+  if (activeTab === 'artifacts' || (!isDori && activeTab === 'git')) {
+    const inner = activeTab === 'artifacts'
+      ? withChild(div().flex_1().min_h(0).w_full(), renderArtifactViewer(ctx, true))
+      : v_flex().flex_1().min_w(0).min_h(0).w_full().overflow_hidden().bg(t.background).child(renderGitPanel(view, insp, t, q, cx));
     return v_flex().size_full().bg(t.background).text_color(t.foreground).border_l(1).border_color(alpha(t.border, 0.75)).overflow_hidden().on_size_change(measureWidth)
-      .child(tabBar)
-      .when(Boolean(searchBar), (e) => e.child(searchBar))
-      .child(withChild(div().flex_1().min_h(0).w_full(), renderArtifactViewer(ctx, true)));
-  }
-
-  if (!isDori && activeTab === 'git') {
-    return v_flex().size_full().bg(t.background).text_color(t.foreground).border_l(1).border_color(alpha(t.border, 0.75)).overflow_hidden().on_size_change(measureWidth)
-      .child(tabBar)
-      .when(Boolean(searchBar), (e) => e.child(searchBar))
-      .child(v_flex().flex_1().min_w(0).min_h(0).w_full().overflow_hidden().bg(t.background)
-        .child(renderGitPanel(view, insp, t, q, cx)));
+      .child(tabBar).when(Boolean(searchBar), (e) => e.child(searchBar)).child(inner);
   }
 
   const scrollId = `sb-${activeTab}-scroll`;
   const body = activeTab === 'tools'
     ? renderWorkspaceToolsPanel(view, workspaceTools, t, q, cx, { nativeTerminalMounted: nativeToolTerm })
     : isDori
-    ? (activeTab === 'hc' ? renderDoriHcPanel(view, insp, doriHcState, t, q, cx)
+    ? (activeTab === 'slack' ? renderDoriSlackPanel(view, insp, t, q, cx)
+      : activeTab === 'hc' ? renderDoriHcPanel(view, insp, doriHcState, t, q, cx)
       : activeTab === 'rooms' ? renderDoriAgentRoomPanel(view, insp, t, q, cx)
       : renderDoriOverviewPanel(view, insp, artItems, t, q, cx, doriHcState))
     : activeTab === 'overview'

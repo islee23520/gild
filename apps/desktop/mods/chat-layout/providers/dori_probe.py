@@ -254,7 +254,7 @@ def parse_external_turns(tp, tp_full, bot_label):
                     last_send_body = sent
                     last_send_at = at
     flush_reply()
-    return turns[-30:]
+    return turns[-80:]
 
 
 def main():

@@ -40,17 +40,23 @@ export const slimDoriHcLiteForShared = (hc) => {
     ? hc.lanes.slice(0, 24).map((ln) => (ln && typeof ln === 'object' ? {
         key: ln.key || '', title: clip(ln.title || '', 80), runtime: ln.runtime || 'hc',
         rawId: ln.rawId || '', group: ln.group || '', status: ln.status || 'open',
-        model: ln.model || '', cwd: ln.cwd || '', managed: ln.managed, internal: ln.internal,
+        model: ln.model || '', cwd: ln.cwd || '', thread: ln.thread || '', managed: ln.managed, internal: ln.internal,
         createdMs: ln.createdMs || 0, openedAt: ln.openedAt || '', updatedAt: ln.updatedAt || '',
       } : ln))
     : [];
   return { roles: Array.isArray(hc.roles) ? hc.roles : [], counts: hc.counts || {}, rolesMtimeMs: hc.rolesMtimeMs || 0, lanes };
 };
 
-export const slimDoriTurnsForShared = (turns) => (Array.isArray(turns) ? turns.slice(-12) : []).map((tn) => {
-  if (!tn || typeof tn !== 'object') return tn;
-  return { ...tn, text: clip(tn.text || '', 220), work: Array.isArray(tn.work) ? tn.work.slice(-2) : undefined };
-});
+export const slimDoriTurnsForShared = (turns) => {
+  const list = Array.isArray(turns) ? turns : [];
+  const direct = list.filter((tn) => (!tn?.source || tn.source === 'direct') && !tn?.boundThreadKey).slice(-12);
+  const ext = list.filter((tn) => Boolean(tn?.external || tn?.boundThreadKey || (tn?.source && tn.source !== 'direct'))).slice(-40);
+  const keep = new Set([...direct, ...ext]);
+  return list.filter((tn) => keep.has(tn)).map((tn) => {
+    if (!tn || typeof tn !== 'object') return tn;
+    return { ...tn, text: clip(tn.text || '', 200), work: Array.isArray(tn.work) ? tn.work.slice(-2) : undefined };
+  });
+};
 
 export const slimSwarmForShared = (swarm) => {
   if (!swarm || typeof swarm !== 'object') return null;

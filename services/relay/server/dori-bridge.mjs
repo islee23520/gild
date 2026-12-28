@@ -131,12 +131,27 @@ const SEND_DORI_PY = [
 export const doriThreadKey = (t) =>
   (t?.source && t.source !== 'direct' && t.channel && t.thread ? `${t.source}|${t.channel}|${t.thread}` : '');
 
+export const parseLaneThreadKey = (raw) => {
+  const s = String(raw || '').trim();
+  const m = /^([A-Za-z0-9_-]+):([^/\s]+)\/([^\s]+)$/.exec(s);
+  if (!m) return null;
+  const source = m[1].trim();
+  const channel = m[2].trim();
+  const thread = m[3].trim();
+  if (!source || source === 'direct' || !channel || !thread) return null;
+  return { source, channel, thread, key: `${source}|${channel}|${thread}` };
+};
+
 export const buildDoriReplyPayload = (text, rt) => {
   const body = String(text || '').trim();
   if (!rt || !rt.source || rt.source === 'direct') return body;
   const loc = [rt.source, rt.channelName || rt.channel, rt.thread].filter(Boolean).join(' · ');
   if (rt.mode === 'external') {
     return `[외부메신저 회신요청 | ${loc}]\n${body}\n\n(위 내용을 ${rt.source} ${rt.channel || ''} 스레드 ${rt.thread || ''}에 회신하고 결과를 다이렉트에도 알려줘)`;
+  }
+  if (rt.mode === 'fork') {
+    const chRef = `${rt.source}:${rt.channel || ''}${rt.thread ? `/${rt.thread}` : ''}`;
+    return `[외부메신저 전용세션 분기 | ${loc}]\n${body}\n\n(위 작업을 ${chRef} 스레드 맥락을 연결한 독립 hc 워커 레인으로 분기해 병렬 진행하고, 레인 주소와 결과를 다이렉트에 보고해줘)`;
   }
   return `[외부메신저 참고 | ${loc}]\n${body}`;
 };
@@ -248,6 +263,47 @@ export const mergeDoriFeed = (payload, botLabel = 'Direct Bot') => {
       g.lastPreview = cleanTopic(tn.text);
     }
   }
+  const hcLanes = Array.isArray(payload?.hc?.lanes) ? payload.hc.lanes : [];
+  const doriMach = String(payload?.doriMachine || '').trim();
+  const qualifyAddr = (rawId) => {
+    const id = String(rawId || '').trim().replace(/^hc:/i, '').trim();
+    if (!id) return '';
+    return id.includes('/') ? id : (doriMach ? `${doriMach}/${id}` : id);
+  };
+  for (const ln of hcLanes) {
+    if (!ln || typeof ln !== 'object') continue;
+    const st = String(ln.status || '').toLowerCase();
+    if (st === 'closed' || st === 'done') continue;
+    const parsed = parseLaneThreadKey(ln.thread);
+    if (!parsed) continue;
+    const linked = {
+      key: String(ln.key || ''),
+      title: String(ln.title || ln.key || ''),
+      address: qualifyAddr(ln.rawId),
+      status: st || 'open',
+    };
+    if (!threadMap.has(parsed.key)) {
+      threadMap.set(parsed.key, {
+        key: parsed.key,
+        source: parsed.source,
+        sourceKind: '',
+        channel: parsed.channel,
+        channelName: parsed.channel,
+        thread: parsed.thread,
+        threadTime: '',
+        topic: cleanTopic(ln.title || ln.key || parsed.channel),
+        rootAuthor: '',
+        participants: new Set(),
+        externalCount: 0,
+        followupCount: 0,
+        lastAt: String(ln.updatedAt || ln.openedAt || ''),
+        lastPreview: cleanTopic(ln.done || ln.title || ''),
+        linkedLane: linked,
+      });
+    } else if (!threadMap.get(parsed.key).linkedLane) {
+      threadMap.get(parsed.key).linkedLane = linked;
+    }
+  }
   const threads = [...threadMap.values()]
     .map((g) => ({ ...g, participants: [...g.participants] }))
     .sort((a, b) => String(b.lastAt).localeCompare(String(a.lastAt)));
@@ -311,7 +367,7 @@ export const createDoriHelper = (runPy) => {
     try {
       const parsed = JSON.parse(out);
       return {
-        ...mergeDoriFeed(parsed, doriInfo.label || DEFAULT_DORI_LABEL),
+        ...mergeDoriFeed({ ...parsed, doriMachine: doriInfo.machine || '' }, doriInfo.label || DEFAULT_DORI_LABEL),
         agentRoom: parsed.agentRoom || null,
         hc: parsed.hc || null,
       };

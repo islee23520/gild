@@ -3,6 +3,7 @@ import { h_flex, v_flex } from 'gpui-base';
 import { notify, setShared, shared } from 'herdr';
 import { ARTIFACT_KEY, DORI_FEED_KEY, SIDEBAR_PANEL_KEY } from '../lib/channels.js';
 import { formatDoriSourceLabel } from '../lib/dori-state.js';
+import { attachLinkedLanesToThreads } from '../lib/dori-thread-links.js';
 import { buildDoriSlackPanelState } from '../lib/dori-threads.js';
 import { alpha, semanticTokens } from '../lib/format.js';
 import { copyArtifactAddress } from '../lib/message-copy.js';
@@ -27,6 +28,7 @@ export const renderDoriOverviewPanel = (view, insp, artItems, t, query = '', cx 
     sourceFilter: 'external',
     labelFn: formatDoriSourceLabel,
   });
+  const threadCount = attachLinkedLanesToThreads(state.threads, feed.hc?.lanes || [], insp?.machine || null, formatDoriSourceLabel).length;
   const mediaList = artItems?.length ? artItems : state.artifacts;
   const hubTitle = insp?.label ? `${insp.label} 허브` : '메신저 허브';
   const totalTurns = (feed.turns || []).length;
@@ -47,6 +49,11 @@ export const renderDoriOverviewPanel = (view, insp, artItems, t, query = '', cx 
         .child(miniAct('dori-ov-direct', `다이렉트 ${state.directCount}`, false, t, (_ev, nextCx) => {
           sendDoriFeedAction({ kind: 'open-direct' }); nextCx.notify();
         }, 'message'))
+        .when(threadCount > 0, (e) => e.child(
+          miniAct('dori-ov-threads', `스레드 세션 ${threadCount}`, true, t, (_ev, nextCx) => {
+            setShared(SIDEBAR_PANEL_KEY, 'slack'); nextCx.notify();
+          }, 'message')
+        ))
         .when(totalTurns > state.directCount, (e) => e.child(
           miniAct('dori-ov-all-log', `전체 로그 ${totalTurns}`, false, t, (_ev, nextCx) => {
             sendDoriFeedAction({ kind: 'open-all' }); nextCx.notify();

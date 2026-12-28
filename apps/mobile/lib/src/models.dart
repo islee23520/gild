@@ -161,26 +161,40 @@ class DoriSlackThread {
     this.externalCount = 0,
     this.followupCount = 0,
     this.lastPreview = '',
+    this.linkedLaneKey = '',
+    this.linkedLaneTitle = '',
+    this.linkedLaneAddress = '',
+    this.linkedLaneStatus = '',
   });
 
   final String key, source, channel, channelName, thread, topic, threadTime, rootAuthor, lastPreview;
+  final String linkedLaneKey, linkedLaneTitle, linkedLaneAddress, linkedLaneStatus;
   final List<String> participants;
   final int externalCount, followupCount;
 
-  factory DoriSlackThread.fromJson(Map<String, dynamic> j) => DoriSlackThread(
-        key: '${j['key'] ?? ''}',
-        source: '${j['source'] ?? 'slack'}',
-        channel: '${j['channel'] ?? ''}',
-        channelName: '${j['channelName'] ?? j['channel'] ?? ''}',
-        thread: '${j['thread'] ?? ''}',
-        topic: '${j['topic'] ?? ''}',
-        threadTime: '${j['threadTime'] ?? ''}',
-        rootAuthor: '${j['rootAuthor'] ?? ''}',
-        participants: (j['participants'] is List) ? (j['participants'] as List).map((e) => '$e').toList() : const [],
-        externalCount: asIntVal(j['externalCount']),
-        followupCount: asIntVal(j['followupCount']),
-        lastPreview: '${j['lastPreview'] ?? ''}',
-      );
+  bool get hasLinkedLane => linkedLaneKey.isNotEmpty || linkedLaneAddress.isNotEmpty;
+
+  factory DoriSlackThread.fromJson(Map<String, dynamic> j) {
+    final lane = j['linkedLane'] is Map ? Map<String, dynamic>.from(j['linkedLane'] as Map) : const <String, dynamic>{};
+    return DoriSlackThread(
+      key: '${j['key'] ?? ''}',
+      source: '${j['source'] ?? 'slack'}',
+      channel: '${j['channel'] ?? ''}',
+      channelName: '${j['channelName'] ?? j['channel'] ?? ''}',
+      thread: '${j['thread'] ?? ''}',
+      topic: '${j['topic'] ?? ''}',
+      threadTime: '${j['threadTime'] ?? ''}',
+      rootAuthor: '${j['rootAuthor'] ?? ''}',
+      participants: (j['participants'] is List) ? (j['participants'] as List).map((e) => '$e').toList() : const [],
+      externalCount: asIntVal(j['externalCount']),
+      followupCount: asIntVal(j['followupCount']),
+      lastPreview: '${j['lastPreview'] ?? ''}',
+      linkedLaneKey: '${lane['key'] ?? ''}',
+      linkedLaneTitle: '${lane['title'] ?? ''}',
+      linkedLaneAddress: '${lane['address'] ?? ''}',
+      linkedLaneStatus: '${lane['status'] ?? ''}',
+    );
+  }
 }
 
 class WorkItem {

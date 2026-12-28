@@ -235,7 +235,11 @@ Future<void> dispatchChatMessage(
   required String text,
   required DoriSlackThread? threadTarget,
   required bool replyExternal,
+  String? replyMode,
 }) async {
+  final effMode = (replyMode == 'external' || replyMode == 'fork' || replyMode == 'discuss')
+      ? replyMode!
+      : (replyExternal ? 'external' : 'discuss');
   await transport.postJson(profile, '/api/send', {
     'address': address,
     'text': text,
@@ -246,7 +250,7 @@ Future<void> dispatchChatMessage(
         'channel': threadTarget.channel,
         'channelName': threadTarget.channelName,
         'thread': threadTarget.thread,
-        'mode': replyExternal ? 'external' : 'discuss',
+        'mode': effMode,
       },
   });
 }

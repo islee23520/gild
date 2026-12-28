@@ -21,6 +21,29 @@ class ComposerRoutingBanner extends StatelessWidget {
   Widget build(BuildContext context) {
     final p = HerdrPalette.of(context);
     if (lockedThread != null) {
+      final mode = controller.doriReplyMode;
+      final modeLabel = mode == 'external'
+          ? '↗ Slack 스레드 직접 회신'
+          : (mode == 'fork' ? '⚡ 전용 HC 세션 분기' : '💬 스레드 기반 내부 논의');
+      final accent = mode == 'external' ? p.yellow : (mode == 'fork' ? p.green : p.accent);
+      Widget modeChip(String id, String label, Color color) {
+        final on = mode == id;
+        return InkWell(
+          key: Key('dori-banner-mode-$id'),
+          borderRadius: BorderRadius.circular(6),
+          onTap: () => controller.setDoriThreadIsolation(lockedThread!.key, replyMode: id),
+          child: Container(
+            padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 3),
+            decoration: BoxDecoration(
+              color: on ? color.withValues(alpha: 0.2) : p.raised,
+              borderRadius: BorderRadius.circular(6),
+              border: Border.all(color: on ? color : p.border),
+            ),
+            child: Text(label, style: TextStyle(color: on ? color : p.muted, fontSize: 10.5, fontWeight: FontWeight.w700)),
+          ),
+        );
+      }
+
       return Padding(
         padding: const EdgeInsets.only(bottom: 6),
         child: ClipRRect(
@@ -29,38 +52,58 @@ class ComposerRoutingBanner extends StatelessWidget {
             padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
             decoration: BoxDecoration(
               color: p.surface,
-              border: Border(left: BorderSide(color: p.yellow, width: 2)),
+              border: Border(left: BorderSide(color: accent, width: 2)),
             ),
-            child: Row(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              mainAxisSize: MainAxisSize.min,
               children: [
-                Expanded(
-                  child: Text(
-                    '${controller.doriReplyExternal ? '↗ Slack 스레드 직접 회신' : '💬 스레드 기반 내부 대화'} · ${lockedThread!.channelName}',
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: TextStyle(color: p.fg, fontSize: 12, fontWeight: FontWeight.w600),
-                  ),
+                Row(
+                  children: [
+                    Expanded(
+                      child: Text(
+                        '$modeLabel · ${lockedThread!.channelName}',
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(color: p.fg, fontSize: 11.5, fontWeight: FontWeight.w600),
+                      ),
+                    ),
+                    IconButton(
+                      visualDensity: VisualDensity.compact,
+                      constraints: const BoxConstraints(minWidth: 24, minHeight: 24),
+                      padding: EdgeInsets.zero,
+                      icon: Icon(Icons.close, size: 15, color: p.dim),
+                      onPressed: () => controller.setDoriThreadIsolation(null),
+                    ),
+                  ],
                 ),
-                TextButton(
-                  style: TextButton.styleFrom(
-                    foregroundColor: p.muted,
-                    padding: const EdgeInsets.symmetric(horizontal: 8),
-                    minimumSize: const Size(0, 28),
-                    tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                  ),
-                  onPressed: () => controller.setDoriThreadIsolation(
-                    lockedThread!.key,
-                    replyExternal: !controller.doriReplyExternal,
-                  ),
-                  child: Text(
-                    controller.doriReplyExternal ? '내부모드로' : 'Slack회신으로',
-                    style: const TextStyle(fontSize: 11.5),
-                  ),
-                ),
-                IconButton(
-                  visualDensity: VisualDensity.compact,
-                  icon: Icon(Icons.close, size: 15, color: p.dim),
-                  onPressed: () => controller.setDoriThreadIsolation(null),
+                const SizedBox(height: 5),
+                Wrap(
+                  spacing: 5,
+                  runSpacing: 4,
+                  children: [
+                    modeChip('discuss', '논의', p.accent),
+                    modeChip('external', '슬랙 회신', p.yellow),
+                    modeChip('fork', 'HC 분기', p.green),
+                    if (lockedThread!.linkedLaneAddress.isNotEmpty)
+                      InkWell(
+                        key: const Key('dori-banner-open-lane'),
+                        borderRadius: BorderRadius.circular(6),
+                        onTap: () => controller.selectSession(lockedThread!.linkedLaneAddress),
+                        child: Container(
+                          padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 3),
+                          decoration: BoxDecoration(
+                            color: p.green.withValues(alpha: 0.14),
+                            borderRadius: BorderRadius.circular(6),
+                            border: Border.all(color: p.green.withValues(alpha: 0.5)),
+                          ),
+                          child: Text(
+                            '워커 ${lockedThread!.linkedLaneKey.isNotEmpty ? lockedThread!.linkedLaneKey : '열기'}',
+                            style: TextStyle(color: p.green, fontSize: 10.5, fontWeight: FontWeight.w700),
+                          ),
+                        ),
+                      ),
+                  ],
                 ),
               ],
             ),

@@ -222,7 +222,7 @@ class HerdrAppController extends ChangeNotifier {
   bool _turnsUsingNative = false;
   String _turnsConvId = '';
   List<DoriSlackThread> doriThreads = const [];
-  String doriSourceFilter = 'direct', rawScreen = '', selectedArtifactTitle = '', selectedArtifactPath = '', selectedArtifactContent = '', selectedCommitSha = '';
+  String doriSourceFilter = 'direct', doriReplyMode = 'discuss', rawScreen = '', selectedArtifactTitle = '', selectedArtifactPath = '', selectedArtifactContent = '', selectedCommitSha = '';
   PendingPrompt? pendingPrompt;
   NativeInspectorState? inspector;
   GitRepoState gitState = const GitRepoState();
@@ -1657,7 +1657,7 @@ class HerdrAppController extends ChangeNotifier {
     if (explicitText == null) { _drafts.remove(addr); _save(saveTokens: false).ignore(); }
     channels.onChat(); channels.bump(channels.composer); _emit();
     try {
-      await dispatchChatMessage(_transport, activeProfile, address: addr, text: text, threadTarget: th, replyExternal: doriReplyExternal);
+      await dispatchChatMessage(_transport, activeProfile, address: addr, text: text, threadTarget: th, replyExternal: doriReplyExternal, replyMode: doriReplyMode);
       if (activeAddress == addr) {
         await refreshActiveChat(force: true);
         if (_pollingEnabled && !demoMode) {
@@ -2131,7 +2131,18 @@ class HerdrAppController extends ChangeNotifier {
     return res;
   }
 
-  void setDoriThreadIsolation(String? threadKey, {bool? replyExternal}) { doriThreadKey = threadKey; doriSourceFilter = threadKey == null ? 'direct' : 'thread'; if (replyExternal != null) doriReplyExternal = replyExternal; channels.onDoriThread(); }
+  void setDoriThreadIsolation(String? threadKey, {bool? replyExternal, String? replyMode}) {
+    doriThreadKey = threadKey;
+    doriSourceFilter = threadKey == null ? 'direct' : 'thread';
+    if (replyMode == 'discuss' || replyMode == 'external' || replyMode == 'fork') {
+      doriReplyMode = replyMode!;
+      doriReplyExternal = replyMode == 'external';
+    } else if (replyExternal != null) {
+      doriReplyExternal = replyExternal;
+      doriReplyMode = replyExternal ? 'external' : 'discuss';
+    }
+    channels.onDoriThread();
+  }
 
   @override
   void dispose() {

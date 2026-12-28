@@ -3,8 +3,7 @@ import { InputState, h_flex, v_flex } from 'gpui-base';
 import { layout, machines, run, setAgentOrder, setShared, settings, shared, spaces } from 'herdr';
 import { orderAgentsBySpaceOrder } from '../lib/agent-order.js';
 import { DEFAULT_AGENT_KEY, DORI_FEED_KEY, DORI_HC_KEY, SIDEBAR_STATE_KEY, isRealAgent } from '../lib/channels.js';
-import { openHcSessionInChat } from '../lib/dori-hc-actions.js';
-import { buildDoriHcSessionsState, formatDoriHcPillText, formatDoriHcStatusMeta } from '../lib/dori-hc-sessions.js';
+import { buildDoriHcSessionsState, formatDoriHcPillText } from '../lib/dori-hc-sessions.js';
 import { DORI_INFO_KEY, makeDoriTarget } from '../lib/dori-state.js';
 import { collectDoriManagedAddresses } from '../lib/dori-visibility.js';
 import { clearDrag } from '../lib/drag-reorder.js';
@@ -12,12 +11,13 @@ import { alpha, semanticTokens } from '../lib/format.js';
 import { PINNED_KEY } from '../lib/pins.js';
 import { SIDEBAR_WIDTH_KEY } from '../lib/right-drawer.js';
 import { hydrateSidebarState, normalizeSidebarState } from '../lib/sidebar-archive.js';
-import { effectiveSidebarWidth, isCollapsed, toggleCollapsed } from '../lib/sidebar-groups.js';
+import { effectiveSidebarWidth } from '../lib/sidebar-groups.js';
 import { buildHerdrAgentsModel, buildHerdrSpacesModel } from '../lib/sidebar-herdr-model.js';
 import { SIDEBAR_DEFAULT_PX, buildScrubTargets, collectVisibleSidebarAgentOrder, endFocusScrub, shouldAutoHideSidebar } from '../lib/sidebar-scrub.js';
 import { openLauncherOverlay, quickLaunchDefault } from './launcher.js';
 import { openMachinesOverlay } from './machines-page.js';
-import { botAvatar, dot, statusDot, uiIcon, withChild } from './primitives.js';
+import { dot, statusDot, uiIcon, withChild } from './primitives.js';
+import { renderSidebarDoriSection } from './sidebar-dori.js';
 import { renderHerdrAgentsSection } from './sidebar-herdr-agents.js';
 import { renderHerdrSpacesSection } from './sidebar-herdr-spaces.js';
 import { renderNeedsYouSection } from './sidebar-needs-you.js';
@@ -90,8 +90,6 @@ export const renderSidebar = (ctx) => {
   const doriHcColor = doriHc?.counts?.blockedCount > 0 ? sem.blocked : (doriHc?.counts?.workingCount > 0 ? sem.working : t.accent);
   const pins = shared(PINNED_KEY) || [];
   const col = view.collapsed || (view.collapsed = new Map());
-  const doriHcList = doriHc?.active || [];
-  const doriHcOpen = doriHcList.length > 0 && !isCollapsed(col, 'dori:hc', !doriSelected && !activeTarget?.isDoriHc);
   const machineCount = Math.max(1, new Set(['local', ...machineList.map((m) => m?.name || m?.id).filter(Boolean)]).size);
   const blockedAgents = chatAgents.filter((a) => a.status === 'blocked');
   const workingCount = chatAgents.filter((a) => a.status === 'working').length;
@@ -181,34 +179,9 @@ export const renderSidebar = (ctx) => {
       .child(segTab('sb-tab-agents', 'Agents', agentsModel.totalAgents, activeTab === 'agents', (_e, cx) => { setShared('chat-layout.sidebar-tab', 'agents'); cx.notify(); }, agentsModel.needsCount))
       .child(segTab('sb-tab-sessions', 'Sessions', null, activeTab === 'sessions', (_e, cx) => { setShared('chat-layout.sidebar-tab', 'sessions'); cx.notify(); })))
     .child(v_flex().id('sidebar-scroll').track_scroll(view.sidebarScroll).flex_1().min_h(0).w_full().min_w(0).overflow_hidden().overflow_y_scrollbar().pb(8)
-      .when(Boolean(doriTarget), (el) => el
-        .child(h_flex().id('dori-direct-row').h(34).mx(6).mt(4).px(8).gap(8).items_center().min_w(0).overflow_hidden().rounded(7).cursor_pointer()
-          .bg(doriSelected ? alpha(t.foreground, 0.09) : '#00000000')
-          .hover((st) => st.bg(doriSelected ? alpha(t.foreground, 0.09) : alpha(t.foreground, 0.05)))
-          .on_click((_e, cx) => view.selectItem(doriTarget, false, cx))
-          .child(botAvatar(doriTarget.avatarRel, 20, '', t))
-          .child(div().flex_1().min_w(0).truncate().text_size(12.5).font_semibold().text_color(t.foreground).child(doriTarget.name))
-          .when(Boolean(doriHcText), (e) => e.child(
-            h_flex().id('dori-hc-sb-toggle').h(18).px(4).gap(2).rounded(4).flex_shrink(0).items_center().justify_center().cursor_pointer()
-              .bg(doriHcOpen ? alpha(t.foreground, 0.07) : '#00000000').text_size(9.5).font_medium().text_color(doriHcColor)
-              .hover((st) => st.bg(alpha(t.foreground, 0.08)))
-              .on_click((_e, cx) => { cx.stop_propagation(); toggleCollapsed(col, 'dori:hc', !doriSelected && !activeTarget?.isDoriHc); cx.notify(); })
-              .child(uiIcon(doriHcOpen ? 'chevron-down' : 'chevron-right', 9, doriHcColor))
-              .child(tightSb ? String(doriHc?.counts?.activeCount || doriHcText) : `HC ${doriHcText}`)
-          ))
-          .when(!doriHcText && doriTarget.status !== 'working', (e) => e.child(div().flex_shrink(0).text_size(10).text_color(t.dim).child('Hub')))
-          .when(doriTarget.status === 'working', (e) => e.child(dot('working', t, 6))))
-        .when(doriHcOpen, (x) => x.children(doriHcList.slice(0, 12).map((s) => {
-          const isSel = activeTarget?.address === s.address;
-          const sm = formatDoriHcStatusMeta(s.effectiveStatus);
-          return h_flex().id(`sb-dori-hc-${s.address}`).h(26).ml(18).mr(8).mt(1).px(7).gap(6).items_center().min_w(0).rounded(6).cursor_pointer()
-            .bg(isSel ? alpha(t.foreground, 0.09) : '#00000000')
-            .hover((st) => st.bg(isSel ? alpha(t.foreground, 0.09) : alpha(t.foreground, 0.05)))
-            .on_click((_e, cx) => { openHcSessionInChat(s.address); cx.notify(); })
-            .child(dot(sm.dot, t, 6))
-            .child(div().flex_1().min_w(0).truncate().text_size(11.5).text_color(isSel ? t.foreground : t.muted).child(s.title || s.key))
-            .when(Boolean(s.roleLabel), (e) => e.child(div().max_w(58).truncate().flex_shrink(0).text_size(9.5).text_color(t.dim).child(s.roleLabel)));
-        }))))
+      .when(Boolean(doriTarget), (el) => withChild(el, renderSidebarDoriSection({
+        view, t, sem, col, doriTarget, doriSelected, doriHc, doriHcText, doriHcColor, activeTarget, tightSb,
+      })))
       .when(blockedAgents.length > 0, (el) => {
         const needs = renderNeedsYouSection({ view, t, blockedAgents, paneMap, liveTerminals, activeTarget, doriSelected });
         return needs ? el.child(needs) : el;
