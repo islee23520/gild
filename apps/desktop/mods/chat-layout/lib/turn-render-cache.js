@@ -8,16 +8,16 @@ import { groupTurnParts, summarizeWorkBlock } from './transcript.js';
 const turnModelCache = new WeakMap();
 const EMPTY_MODEL = Object.freeze({
   work: [], text: '', workSummary: '', turnTime: '', rp: null, showText: '',
-  disp: { text: '', truncated: false, totalChars: 0, shownChars: 0 }, showFold: false, artLinks: [],
+  disp: { text: '', truncated: false, totalChars: 0, shownChars: 0 }, showFold: false, artLinks: [], previews: [],
 });
 
-export const prepareTurnRenderModel = (turn, { isDori = false, expanded = false, targetMachine = null } = {}) => {
+export const prepareTurnRenderModel = (turn, { isDori = false, expanded = false, targetMachine = null, previewCwd = '', previewFn = null } = {}) => {
   if (!turn || typeof turn !== 'object') return EMPTY_MODEL;
   const rawText = String(turn.text || '');
   const workLen = Array.isArray(turn.work) ? turn.work.length : 0;
   const partsLen = Array.isArray(turn.parts) ? turn.parts.length : 0;
   const tailChar = rawText.length > 0 ? rawText.charCodeAt(rawText.length - 1) : -1;
-  const variant = `${isDori ? 1 : 0}${expanded ? 1 : 0}${targetMachine || ''}`;
+  const variant = `${isDori ? 1 : 0}${expanded ? 1 : 0}${targetMachine || ''}|${previewFn ? previewCwd : ''}`;
   let byVariant = turnModelCache.get(turn);
   if (byVariant) {
     const hit = byVariant.get(variant);
@@ -38,9 +38,10 @@ export const prepareTurnRenderModel = (turn, { isDori = false, expanded = false,
   const showFold = turn.role !== 'user' && Boolean(text && (disp.truncated || (text.length > MEGA_MSG_CHARS && expanded)));
   const workSummary = work.length > 0 ? summarizeWorkBlock(work) : '';
   const artLinks = (turn.role !== 'user' && text) ? memoExtractArtifactLinks(text, targetMachine, extractArtifactLinks) : [];
+  const previews = (previewFn && text) ? previewFn(text, targetMachine, previewCwd) : [];
   const model = {
     _len: rawText.length, _workLen: workLen, _partsLen: partsLen, _tail: tailChar,
-    work, text, workSummary, turnTime, rp, showText, disp, showFold, artLinks,
+    work, text, workSummary, turnTime, rp, showText, disp, showFold, artLinks, previews,
   };
   byVariant.set(variant, model);
   return model;

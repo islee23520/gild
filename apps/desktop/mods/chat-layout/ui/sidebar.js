@@ -2,7 +2,7 @@ import { div } from 'gpui-kit';
 import { InputState, h_flex, v_flex } from 'gpui-base';
 import { layout, machines, run, setAgentOrder, setShared, settings, shared, spaces } from 'herdr';
 import { orderAgentsBySpaceOrder } from '../lib/agent-order.js';
-import { DEFAULT_AGENT_KEY, DORI_FEED_KEY, SIDEBAR_STATE_KEY, isRealAgent } from '../lib/channels.js';
+import { DEFAULT_AGENT_KEY, DORI_FEED_KEY, DORI_HC_KEY, SIDEBAR_STATE_KEY, isRealAgent } from '../lib/channels.js';
 import { openHcSessionInChat } from '../lib/dori-hc-actions.js';
 import { buildDoriHcSessionsState, formatDoriHcPillText, formatDoriHcStatusMeta } from '../lib/dori-hc-sessions.js';
 import { DORI_INFO_KEY, makeDoriTarget } from '../lib/dori-state.js';
@@ -63,7 +63,7 @@ export const renderSidebar = (ctx) => {
   initSidebarControls(view, null);
   const sem = semanticTokens(t);
   const dori = ctx.doriInfo !== undefined ? ctx.doriInfo : shared(DORI_INFO_KEY);
-  const doriHcData = ctx.doriHcData !== undefined ? ctx.doriHcData : (shared(DORI_FEED_KEY)?.hc || null);
+  const doriHcData = ctx.doriHcData !== undefined ? ctx.doriHcData : (shared(DORI_HC_KEY) || shared(DORI_FEED_KEY)?.hc || null);
   const machineList = machines();
   const hiddenDoriAddrs = collectDoriManagedAddresses({ doriInfo: dori, hcData: doriHcData, liveTerminals, machineList });
   const spaceList = spaces();

@@ -1,7 +1,8 @@
 export const DEFAULT_VISIBLE_TURNS = 8;
+export const WARM_INITIAL_TURNS = 3;
 export const TURN_WINDOW_STEP = 8;
-export const MEGA_MSG_CHARS = 5000;
-export const PREVIEW_MSG_CHARS = 4200;
+export const MEGA_MSG_CHARS = 3600;
+export const PREVIEW_MSG_CHARS = 3000;
 
 export const sliceVisibleTurns = (turns, limit = DEFAULT_VISIBLE_TURNS) => {
   const list = Array.isArray(turns) ? turns : [];
@@ -26,6 +27,23 @@ export const resolveTurnLimit = (view, addr) => {
   const map = view.turnLimits instanceof Map ? view.turnLimits : null;
   const val = map ? map.get(key) : null;
   return Math.max(DEFAULT_VISIBLE_TURNS, Number(val) || DEFAULT_VISIBLE_TURNS);
+};
+
+export const resolveProgressiveTurnLimit = (view, addr, totalTurns, cx = null) => {
+  const full = resolveTurnLimit(view, addr);
+  const key = String(addr || '');
+  if (!view || !key || totalTurns <= WARM_INITIAL_TURNS || view._warmedAddr === key) return full;
+  if (!cx?.timer?.after) { view._warmedAddr = key; return full; }
+  if (view._warmingAddr !== key) {
+    view._warmingAddr = key;
+    cx.timer.after(16, (ncx) => {
+      if (view._warmingAddr === key) {
+        view._warmedAddr = key;
+        ncx.notify();
+      }
+    });
+  }
+  return Math.min(full, WARM_INITIAL_TURNS);
 };
 
 export const expandTurnLimit = (view, addr, totalTurns) => {
@@ -89,10 +107,12 @@ export const resolveLiveActivityMemo = (view, turns, rawScr, extractFn) => {
   for (let i = (turns?.length || 0) - 1; i >= 0; i -= 1) {
     if (turns[i]?.role === 'agent') { lastAgentText = turns[i].text || ''; break; }
   }
-  const m = view?._liveActMemo;
-  if (m && m.raw === rawScr && m.last === lastAgentText) return m.val;
+  const raw = String(rawScr || ''), key = `${raw.length}|${raw.slice(-256)}|${lastAgentText.length}`;
+  const cache = view ? (view._liveActCache instanceof Map ? view._liveActCache : (view._liveActCache = new Map())) : null;
+  const hit = cache?.get(key);
+  if (hit && hit.raw === rawScr && hit.last === lastAgentText) return hit.val;
   const val = extractFn(rawScr, lastAgentText);
-  if (view) view._liveActMemo = { raw: rawScr, last: lastAgentText, val };
+  if (cache) { if (cache.size >= 8) cache.delete(cache.keys().next().value); cache.set(key, { raw: rawScr, last: lastAgentText, val }); }
   return val;
 };
 

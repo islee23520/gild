@@ -1,21 +1,21 @@
 import * as fs from 'fs/promises';
 import { div } from 'gpui-kit';
 import { appHome, checking, readTextFile, setShared, shared, window as appWindow, writeTextFile } from 'herdr';
+import { DORI_FEED_KEY, DORI_HC_KEY } from './channels.js';
+import { slimDoriHcForShared, slimDoriHcLiteForShared, slimDoriTurnsForShared } from './shared-slim.js';
 
 export const ERRORS_SHARED_KEY = 'chat-layout:errors';
-export const ERROR_LOGGER_VERSION = '0.1.39';
+export const ERROR_LOGGER_VERSION = '0.1.41';
 const MAX_SHARED_ENTRIES = 40;
 const MAX_FILE_LINES = 200;
 const DEDUP_WINDOW_MS = 2000;
-const SLOW_RENDER_WARN_MS = 220;
+const SLOW_RENDER_WARN_MS = 45;
 
-let nextId = 1;
-let lastSig = '';
-let lastTs = 0;
-let lastRepeat = 1;
-let dirReady = false;
-let versionSynced = false;
-let writeQueue = Promise.resolve();
+let nextId = 1, lastSig = '', lastTs = 0, lastRepeat = 1;
+let dirReady = false, versionSynced = false, doriSlimmed = false, flushing = false;
+const pendingLines = [];
+const pendingShared = [];
+const inFlight = new Map();
 
 export const errorLogFilePath = () => {
   const base = typeof appHome === 'function' ? String(appHome() || '').replace(/[\\/]+$/, '') : '';
@@ -26,63 +26,123 @@ const writeLogLines = async (fp, nextText, prevRaw) => {
   if (typeof writeTextFile === 'function') {
     for (let attempt = 0; attempt < 3; attempt += 1) {
       const curRaw = attempt === 0 ? prevRaw : await readTextFile(fp).catch(() => null);
-      try {
-        await writeTextFile(fp, nextText, curRaw ?? null);
-        return true;
-      } catch {}
+      try { await writeTextFile(fp, nextText, curRaw ?? null); return true; } catch {}
     }
   }
   await fs.writeFile(fp, nextText, 'utf8');
   return true;
 };
 
-const enqueueAppend = (line) => {
-  if (typeof checking === 'function' && checking()) return;
-  const fp = errorLogFilePath();
-  if (!fp) return;
-  writeQueue = writeQueue.then(async () => {
-    if (!dirReady) {
-      const dir = fp.slice(0, fp.lastIndexOf('/'));
-      await fs.mkdir(dir, { recursive: true }).catch(() => {});
-      dirReady = true;
+const flushQueuedAsync = async () => {
+  if (flushing || (typeof checking === 'function' && checking())) return;
+  flushing = true;
+  try {
+    while (pendingShared.length > 0) {
+      const batch = pendingShared.splice(0, pendingShared.length);
+      try {
+        const rawPrev = shared(ERRORS_SHARED_KEY);
+        const prev = rawPrev?.version === ERROR_LOGGER_VERSION ? rawPrev : emptySharedState();
+        const prevEntries = Array.isArray(prev.entries) ? prev.entries : [];
+        let errDelta = 0, warnDelta = 0;
+        for (const e of batch) { if (e.level === 'warn') warnDelta += 1; else errDelta += 1; }
+        setShared(ERRORS_SHARED_KEY, {
+          version: ERROR_LOGGER_VERSION,
+          count: (Number(prev.count) || 0) + batch.length,
+          errorCount: (Number(prev.errorCount) || 0) + errDelta,
+          warnCount: (Number(prev.warnCount) || 0) + warnDelta,
+          lastAt: batch[batch.length - 1]?.ts || prev.lastAt || '',
+          logPath: errorLogFilePath(),
+          entries: [...prevEntries, ...batch].slice(-MAX_SHARED_ENTRIES),
+        });
+      } catch {}
     }
-    const prev = await readTextFile(fp).catch(() => null);
-    const lines = prev ? String(prev).split('\n').filter(Boolean) : [];
-    lines.push(line);
-    const trimmed = lines.length > MAX_FILE_LINES ? lines.slice(-MAX_FILE_LINES) : lines;
-    await writeLogLines(fp, `${trimmed.join('\n')}\n`, prev).catch(() => {});
-  }).catch(() => {});
+    const fp = errorLogFilePath();
+    while (fp && pendingLines.length > 0) {
+      const batch = pendingLines.splice(0, pendingLines.length);
+      if (!dirReady) {
+        await fs.mkdir(fp.slice(0, fp.lastIndexOf('/')), { recursive: true }).catch(() => {});
+        dirReady = true;
+      }
+      const prev = await readTextFile(fp).catch(() => null);
+      const lines = prev ? String(prev).split('\n').filter(Boolean) : [];
+      lines.push(...batch);
+      const trimmed = lines.length > MAX_FILE_LINES ? lines.slice(-MAX_FILE_LINES) : lines;
+      await writeLogLines(fp, `${trimmed.join('\n')}\n`, prev).catch(() => {});
+    }
+  } finally {
+    flushing = false;
+  }
+};
+
+const scheduleFlush = (cx) => {
+  if (typeof checking === 'function' && checking()) return;
+  const runFlush = (ncx) => {
+    if (ncx?.spawn) ncx.spawn(async () => { await flushQueuedAsync(); });
+    else Promise.resolve().then(() => flushQueuedAsync());
+  };
+  if (cx?.timer?.after) cx.timer.after(0, runFlush);
+  else if (cx?.spawn) cx.spawn(async () => { await flushQueuedAsync(); });
+  else Promise.resolve().then(() => flushQueuedAsync());
 };
 
 const topStackFrame = (stack) => String(stack || '')
-  .split('\n')
-  .map((s) => s.trim())
-  .find((s) => s && !s.startsWith('Error')) || '';
+  .split('\n').map((s) => s.trim()).find((s) => s && !s.startsWith('Error')) || '';
 
 const emptySharedState = () => ({
-  version: ERROR_LOGGER_VERSION,
-  count: 0,
-  errorCount: 0,
-  warnCount: 0,
-  lastAt: '',
-  logPath: errorLogFilePath(),
-  entries: [],
+  version: ERROR_LOGGER_VERSION, count: 0, errorCount: 0, warnCount: 0, lastAt: '',
+  logPath: errorLogFilePath(), entries: [],
 });
 
-const syncVersionOnce = () => {
-  if (versionSynced || (typeof checking === 'function' && checking())) return;
-  versionSynced = true;
-  Promise.resolve().then(() => {
+export const slimOversizedSharedOnce = (cx = null) => {
+  if (doriSlimmed || (typeof checking === 'function' && checking())) return;
+  doriSlimmed = true;
+  const run = () => {
     try {
-      const prev = shared(ERRORS_SHARED_KEY);
-      if (prev && prev.version !== ERROR_LOGGER_VERSION) {
-        setShared(ERRORS_SHARED_KEY, emptySharedState());
+      const cur = shared(DORI_FEED_KEY);
+      if (!cur || typeof cur !== 'object') return;
+      if (!shared(DORI_HC_KEY) && cur.hc) setShared(DORI_HC_KEY, slimDoriHcLiteForShared(cur.hc));
+      const bigTurns = Array.isArray(cur.turns) && cur.turns.length > 30;
+      const bigLanes = Array.isArray(cur.hc?.lanes) && (cur.hc.lanes.length > 16 || cur.hc.lanes.some((ln) => (ln?.checkpoints?.length || 0) > 1 || (ln?.reports?.length || 0) > 1));
+      if (bigTurns || bigLanes) {
+        setShared(DORI_FEED_KEY, { ...cur, turns: slimDoriTurnsForShared(cur.turns), hc: slimDoriHcForShared(cur.hc) });
+        if (cur.hc) setShared(DORI_HC_KEY, slimDoriHcLiteForShared(cur.hc));
       }
     } catch {}
-  });
+  };
+  if (cx?.timer?.after) cx.timer.after(0, run);
+  else run();
 };
 
-export const recordLayoutError = (err, meta = {}) => {
+const syncVersionOnce = (cx) => {
+  if (versionSynced || (typeof checking === 'function' && checking())) return;
+  versionSynced = true;
+  const run = () => {
+    try {
+      const prev = shared(ERRORS_SHARED_KEY);
+      if (prev && prev.version !== ERROR_LOGGER_VERSION) setShared(ERRORS_SHARED_KEY, emptySharedState());
+    } catch {}
+    slimOversizedSharedOnce(null);
+  };
+  if (cx?.timer?.after) cx.timer.after(0, run);
+  else Promise.resolve().then(run);
+};
+
+export const markRenderStage = (role, stage) => {
+  const cur = inFlight.get(role || 'feed');
+  if (!cur) return;
+  const now = Date.now();
+  if (cur.stage && cur.stages.length < 14) cur.stages.push(`${cur.stage}:${Math.max(0, now - cur.stageAt)}ms`);
+  cur.stage = String(stage || '');
+  cur.stageAt = now;
+};
+
+const formatStages = (cur, endMs) => {
+  const list = [...(cur?.stages || [])];
+  if (cur?.stage) list.push(`${cur.stage}:${Math.max(0, endMs - (cur.stageAt || cur.startedAt || endMs))}ms`);
+  return list.join(',');
+};
+
+export const recordLayoutError = (err, meta = {}, cx = null) => {
   const msg = String(err?.message || err || 'Unknown error');
   const stack = String(err?.stack || '');
   const role = String(meta.role || 'feed');
@@ -91,60 +151,40 @@ export const recordLayoutError = (err, meta = {}) => {
   const machine = String(meta.machine || '');
   const now = Date.now();
   const sig = `${scope}|${role}|${msg}|${topStackFrame(stack)}`;
-  if (sig === lastSig && (now - lastTs) < DEDUP_WINDOW_MS) {
-    lastRepeat += 1;
-    return null;
-  }
+  if (sig === lastSig && (now - lastTs) < DEDUP_WINDOW_MS) { lastRepeat += 1; return null; }
   const entry = {
-    id: nextId++,
-    version: ERROR_LOGGER_VERSION,
-    ts: new Date(now).toISOString(),
-    level: String(meta.level || 'error'),
-    scope,
-    role,
-    address,
-    machine,
-    platform: String(appWindow?.()?.platform || ''),
-    message: msg,
-    repeat: lastRepeat,
+    id: nextId++, version: ERROR_LOGGER_VERSION, ts: new Date(now).toISOString(),
+    level: String(meta.level || 'error'), scope, role, address, machine,
+    platform: String(appWindow?.()?.platform || ''), message: msg, repeat: lastRepeat,
     stack: stack.slice(0, 2000),
   };
-  lastSig = sig;
-  lastTs = now;
-  lastRepeat = 1;
-  enqueueAppend(JSON.stringify(entry));
-  Promise.resolve().then(() => {
-    try {
-      const rawPrev = shared(ERRORS_SHARED_KEY);
-      const prev = rawPrev?.version === ERROR_LOGGER_VERSION ? rawPrev : emptySharedState();
-      const prevEntries = Array.isArray(prev.entries) ? prev.entries : [];
-      const nextEntries = [...prevEntries.slice(-(MAX_SHARED_ENTRIES - 1)), entry];
-      setShared(ERRORS_SHARED_KEY, {
-        version: ERROR_LOGGER_VERSION,
-        count: (Number(prev.count) || 0) + 1,
-        errorCount: (Number(prev.errorCount) || 0) + (entry.level === 'warn' ? 0 : 1),
-        warnCount: (Number(prev.warnCount) || 0) + (entry.level === 'warn' ? 1 : 0),
-        lastAt: entry.ts,
-        logPath: errorLogFilePath(),
-        entries: nextEntries,
-      });
-    } catch {}
-  });
+  lastSig = sig; lastTs = now; lastRepeat = 1;
+  pendingLines.push(JSON.stringify(entry));
+  pendingShared.push(entry);
+  scheduleFlush(cx);
   return entry;
 };
 
-export const clearLayoutErrors = () => {
-  lastSig = '';
-  lastTs = 0;
-  lastRepeat = 1;
+export const runSafely = (scope, role, cx, fn, fallback = undefined) => {
+  try { return fn(); } catch (err) {
+    recordLayoutError(err, { scope, role }, cx);
+    return fallback;
+  }
+};
+
+export const clearLayoutErrors = (cx = null) => {
+  lastSig = ''; lastTs = 0; lastRepeat = 1;
+  pendingLines.length = 0; pendingShared.length = 0;
   try { setShared(ERRORS_SHARED_KEY, emptySharedState()); } catch {}
   if (typeof checking === 'function' && checking()) return;
   const fp = errorLogFilePath();
   if (!fp) return;
-  writeQueue = writeQueue.then(async () => {
+  const run = async () => {
     const prev = await readTextFile(fp).catch(() => null);
     await writeLogLines(fp, '', prev).catch(() => {});
-  }).catch(() => {});
+  };
+  if (cx?.spawn) cx.spawn(run);
+  else Promise.resolve().then(run);
 };
 
 export const formatErrorReport = (state) => {
@@ -157,23 +197,43 @@ export const formatErrorReport = (state) => {
   }).join('\n');
 };
 
-export const safeRender = (view, role, t, fn) => {
-  syncVersionOnce();
+export const safeRender = (view, role, t, fn, cx = null) => {
+  const r = String(role || 'feed');
+  const addr = String(view?.lastAddr || view?.lastRenderedAddr || '');
+  syncVersionOnce(cx);
+  const prev = inFlight.get(r);
+  if (prev) {
+    inFlight.delete(r);
+    const now = Date.now();
+    const hungMs = Math.max(0, now - prev.startedAt);
+    const stInfo = prev.stages?.length ? ` [${prev.stages.join(',')}]` : '';
+    recordLayoutError(
+      new Error(`QuickJS interrupted in render(${r}) at stage=${prev.stage} (${hungMs}ms ago)${stInfo}`),
+      { scope: 'interrupted', role: r, address: prev.address || addr, level: 'error' },
+      cx,
+    );
+  }
   const startedAt = Date.now();
+  inFlight.set(r, { stage: 'start', address: addr, startedAt, stageAt: startedAt, stages: [] });
   try {
     const el = fn();
-    const elapsed = Date.now() - startedAt;
+    const cur = inFlight.get(r);
+    inFlight.delete(r);
+    const endMs = Date.now();
+    const elapsed = endMs - startedAt;
     if (elapsed >= SLOW_RENDER_WARN_MS && !(typeof checking === 'function' && checking())) {
-      recordLayoutError(new Error(`Slow render (${elapsed}ms)`), {
-        scope: 'slow-render', role: role || 'feed', level: 'warn',
-        address: String(view?.lastAddr || view?.lastRenderedAddr || ''),
-      });
+      recordLayoutError(
+        new Error(`Slow render(${r}): ${elapsed}ms [${formatStages(cur, endMs)}]`),
+        { scope: 'slow-render', role: r, address: addr, level: 'warn' },
+        cx,
+      );
     }
     return el ?? div();
   } catch (err) {
-    const addr = String(view?.lastAddr || view?.lastRenderedAddr || '');
-    recordLayoutError(err, { scope: 'render', role: role || 'feed', address: addr });
+    const cur = inFlight.get(r);
+    inFlight.delete(r);
+    recordLayoutError(err, { scope: `render:${cur?.stage || 'unknown'}`, role: r, address: addr }, cx);
     const msg = String(err?.message || err || 'Render error').slice(0, 160);
-    return div().w_full().p(8).text_size(11).text_color(t?.foreground || '#e6e8ec').child(`[chat-layout:${String(role || 'feed')}] ${msg}`);
+    return div().w_full().p(8).text_size(11).text_color(t?.foreground || '#e6e8ec').child(`[chat-layout:${r}] ${msg}`);
   }
 };

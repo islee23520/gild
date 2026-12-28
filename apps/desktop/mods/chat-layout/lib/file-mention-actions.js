@@ -1,6 +1,6 @@
 import { checking, setShared, shared } from 'herdr';
 import { probeWorkspaceFiles } from '../providers/index.js';
-import { DORI_FEED_KEY } from './channels.js';
+import { DORI_FEED_KEY, DORI_HC_KEY } from './channels.js';
 import {
   buildDoriAgentMentionCandidates, detectDoriAgentMention, filterDoriAgentMentions,
   insertDoriAgentMention, moveDoriAgentSel,
@@ -154,7 +154,7 @@ export const buildComposerMenuState = ({
   const mentionDet = detectSpaceMention(view.draft, view.mentionManualOpen, cursor);
   const mentionOpen = Boolean(!slashOpen && isDori && mentionDet.open);
   const mentionItems = mentionOpen
-    ? filterMentionCandidates(buildSpaceMentionCandidates({ spaceList, allPanes, allAgents, liveTerminals, doriInfo: shared(DORI_INFO_KEY), doriHcData: shared(DORI_FEED_KEY)?.hc || null }), mentionDet.query)
+    ? filterMentionCandidates(buildSpaceMentionCandidates({ spaceList, allPanes, allAgents, liveTerminals, doriInfo: shared(DORI_INFO_KEY), doriHcData: shared(DORI_HC_KEY) || shared(DORI_FEED_KEY)?.hc || null }), mentionDet.query)
     : [];
   const doriMentionDet = isDori
     ? detectDoriAgentMention(view.draft, view.doriMentionManualOpen, view.doriMentionDismissedAt, cursor)

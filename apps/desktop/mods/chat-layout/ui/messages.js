@@ -6,7 +6,7 @@ import { h_flex, v_flex } from 'gpui-base';
 import { openOverlay, setShared, shared } from 'herdr';
 import { filterDoriChannelView } from '../lib/dori-threads.js';
 import { getDoriSummonTurns } from '../lib/dori-summon.js';
-import { TURN_WINDOW_STEP, expandTurnLimit, isMsgExpanded, resolveDoriFeedTurns, resolveTurnLimit, sliceVisibleTurns } from '../lib/feed-window.js';
+import { TURN_WINDOW_STEP, expandTurnLimit, isMsgExpanded, resolveDoriFeedTurns, resolveProgressiveTurnLimit, sliceVisibleTurns } from '../lib/feed-window.js';
 import { alpha, semanticTokens } from '../lib/format.js';
 import { computeUserBubbleMaxWidth } from '../lib/markdown-blocks.js';
 import { PERSONAS_KEY, resolveSessionPersona } from '../lib/personas.js';
@@ -14,7 +14,7 @@ import { classifyRoomMessage } from '../lib/project-room.js';
 import { openPersonaEditor } from '../lib/room-actions.js';
 import { SESSION_DUTIES_KEY } from '../lib/session-duty.js';
 import { resolveTeammateForSession } from '../lib/teammate-avatars.js';
-import { SUB_VIEW_KEY, getMainSubordinatesMemo, mergeMainChatTimeline, resolveSubViewState } from '../lib/subagent-feed.js';
+import { SUB_VIEW_KEY, getMainSubordinatesMemo, getMergedTimelineMemo, resolveSubViewState } from '../lib/subagent-feed.js';
 import { isSentEntryReflected } from '../lib/transcript.js';
 import { prepareTurnRenderModel } from '../lib/turn-render-cache.js';
 import { renderDoriTurnHeaderMeta } from './dori-bar.js';
@@ -29,6 +29,7 @@ import { buildProjectRoomChildren } from './project-room-feed.js';
 import { quoteBtn } from './quote-banner.js';
 import { renderMessageMagicStrip, renderRainbowInlineBody } from './rainbow-text.js';
 import { renderSubordinateReportCard } from './subagent-feed-cards.js';
+import { markRenderStage } from '../lib/error-logger.js';
 import { renderMarkdownBlocks, renderSelectableText } from './table-view.js';
 const renderPreviewCards = (previews, msgKey, view, t) => previews
   .filter((a) => a.type !== 'Video')
@@ -68,14 +69,16 @@ export const buildFeedChildren = (ctx) => {
   if (!transcript?.loading && turns.length === 0 && !transcript?.error) {
     children.push(div().w_full().min_w(0).overflow_hidden().px(14).py(12).rounded(8).bg(alpha(t.foreground, 0.03)).text_size(12).text_color(t.muted).child(target ? `${persona?.displayName || target.name}의 출력이 아직 없습니다.` : '표시할 에이전트가 없습니다.'));
   }
+  markRenderStage('feed', 'bf-sub');
   const subordinates = (!target?.isDori && !target?.isRoom)
     ? getMainSubordinatesMemo({ ...ctx, activePersona: persona }, { personaStore: ctx.personaStore || shared(PERSONAS_KEY), dutyMap: ctx.dutyMap || shared(SESSION_DUTIES_KEY) })
     : null;
   const baseTurns = target?.isDori ? resolveDoriFeedTurns(view, turns, filterDoriChannelView) : turns;
   const subView = resolveSubViewState(shared(SUB_VIEW_KEY), target?.address || '');
   const merged = subordinates
-    ? mergeMainChatTimeline({ turns: baseTurns, subordinates, showReports: subView.showReports, filterSubId: subView.filterSubId })
+    ? getMergedTimelineMemo(view, { turns: baseTurns, subordinates, showReports: subView.showReports, filterSubId: subView.filterSubId, addr })
     : { items: baseTurns, totalSubReports: 0 };
+  markRenderStage('feed', 'bf-turns');
   const feedTurns = merged.items;
   if (subView.filterSubId) {
     const fltSub = subordinates?.byId?.get?.(subView.filterSubId);
@@ -94,7 +97,7 @@ export const buildFeedChildren = (ctx) => {
             .child('전체 대화 보기')))
     );
   }
-  const { visible, startIndex, hiddenCount } = sliceVisibleTurns(feedTurns, resolveTurnLimit(view, addr));
+  const { visible, startIndex, hiddenCount } = sliceVisibleTurns(feedTurns, resolveProgressiveTurnLimit(view, addr, feedTurns.length, ctx.cx));
   if (hiddenCount > 0) {
     children.push(
       h_flex().id('feed-load-more').w_full().min_w(0).px(10).py(6).gap(5).justify_center().items_center().rounded(6).cursor_pointer()
@@ -116,10 +119,9 @@ export const buildFeedChildren = (ctx) => {
       return;
     }
     const expanded = isMsgExpanded(view, msgKey);
-    const model = prepareTurnRenderModel(turn, { isDori: Boolean(target?.isDori), expanded, targetMachine });
-    const { work, text, turnTime, rp, showText, disp, showFold } = model;
+    const model = prepareTurnRenderModel(turn, { isDori: Boolean(target?.isDori), expanded, targetMachine, previewCwd: target?.cwd || '', previewFn: canPreview() ? previewLinks : null });
+    const { work, text, turnTime, rp, showText, disp, showFold, artLinks, previews } = model;
     const imgStrip = renderImageStrip(view, turn.images, msgKey, t);
-    const previews = canPreview() ? previewLinks(text, targetMachine, target?.cwd) : [];
     const cards = renderPreviewCards(previews, msgKey, view, t);
     const extMeta = target?.isDori ? renderDoriTurnHeaderMeta(turn, idx, view, t) : null;
     if (turn.role === 'user') {
@@ -154,7 +156,7 @@ export const buildFeedChildren = (ctx) => {
     }
     const isLastTurn = idx === feedTurns.length - 1, isLastLive = isLastTurn && target?.status === 'working';
     const workEl = renderWorkBlock(view, `${addr}-${idx}`, work, isLastLive, Boolean(text), isLastTurn, t);
-    const artStrip = renderArtStrip(view, text, idx, targetMachine, t, turn.artifacts, target?.address || '');
+    const artStrip = renderArtStrip(view, text, idx, targetMachine, t, turn.artifacts, target?.address || '', artLinks);
     const agentSelCtx = { view, msgKey, machine: targetMachine, availW };
     const bodyEl = text ? v_flex().w_full().min_w(0).overflow_hidden().text_size(13).text_color(t.foreground)
       .on_mouse_down('right', onRightCopy(msgKey, text, view))
@@ -192,6 +194,7 @@ export const buildFeedChildren = (ctx) => {
     );
     addVideoRows(children, previews, msgKey, view);
   });
+  markRenderStage('feed', 'bf-tail');
   const summonTurns = !target?.isDori ? getDoriSummonTurns(view, addr, { shared }) : [];
   for (let si = 0; si < summonTurns.length; si += 1) {
     children.push(renderDoriSummonTurn(summonTurns[si], si, { view, t, target, targetMachine, availW, userMaxW, userAvailW }));

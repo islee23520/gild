@@ -1,5 +1,5 @@
-import { DORI_FEED_KEY } from './channels.js';
-import { slimDoriHcForShared, slimDoriTurnsForShared } from './shared-slim.js';
+import { DORI_FEED_KEY, DORI_HC_KEY } from './channels.js';
+import { slimDoriHcForShared, slimDoriHcLiteForShared, slimDoriTurnsForShared } from './shared-slim.js';
 import { syncCustomDoriAvatar } from './dori-custom-avatar.js';
 import { uploadFileToDoriHost } from './dori-media.js';
 import { DORI_INFO_KEY, GILD_DEFAULT_AVATAR_REL, buildDoriReplyPayload, collectDoriSources, mergeDoriMessages, parseHcMachineList } from './dori-state.js';
@@ -235,6 +235,7 @@ export const refreshDoriTranscript = (view, cx, address, forceScroll, { exec, ap
       const res = await fetchDoriThread(info, { exec, appHome, readTextFile });
       view.transcripts.set(address, res);
       setShared(DORI_FEED_KEY, buildDoriFeedSnapshot(address, res));
+      if (res.hc) setShared(DORI_HC_KEY, slimDoriHcLiteForShared(res.hc));
       for (const tn of res.turns || []) {
         for (const ref of tn.images || []) view.imgCache?.ensure?.(cx, ref);
       }

@@ -238,8 +238,16 @@ export const resolveDoriDirectHcTarget = (rawTarget, hcState) => {
   return (addr && hcState) ? ((hcState.all || []).find((s) => s.address === addr && s.live) || null) : null;
 };
 
+const maybeDoriHcAddress = (addr, hcData, liveTerminals, doriMachine) => {
+  const bare = bareAddr(addr), mach = String(doriMachine || '').trim() || null;
+  const hitRaw = (raw) => { const q = qualifyDoriHcAddress(raw, mach); return q === addr || bareAddr(q) === bare; };
+  if (Array.isArray(hcData?.roles) && hcData.roles.some((r) => hitRaw(r?.rawId || r?.ref))) return true;
+  if (Array.isArray(hcData?.lanes) && hcData.lanes.some((ln) => hitRaw(ln?.rawId))) return true;
+  return Array.isArray(liveTerminals) && liveTerminals.some((tm) => tm?.address === addr && Boolean(tm.parent));
+};
+
 export const enrichDoriHcTarget = (target, hcData, liveTerminals = [], doriMachine = null) => {
-  if (!target?.address || target.isDori) return target;
+  if (!target?.address || target.isDori || !maybeDoriHcAddress(target.address, hcData, liveTerminals, doriMachine)) return target;
   const st = buildDoriHcSessionsState({ hcData, liveTerminals, doriMachine });
   const hit = st.all.find((s) => s.address === target.address);
   if (!hit) return target;

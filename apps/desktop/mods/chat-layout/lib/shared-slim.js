@@ -7,7 +7,7 @@ const slimTextList = (arr, limit, maxChars) => (Array.isArray(arr) ? arr.slice(-
   if (typeof it === 'string') return clip(it, maxChars);
   if (!it || typeof it !== 'object') return it;
   const out = { ...it };
-  for (const k of ['text', 'summary', 'body', 'message', 'note', 'output', 'detail']) {
+  for (const k of ['text', 'summary', 'body', 'message', 'note', 'output', 'detail', 'result', 'step']) {
     if (typeof out[k] === 'string') out[k] = clip(out[k], maxChars);
   }
   return out;
@@ -16,19 +16,35 @@ const slimTextList = (arr, limit, maxChars) => (Array.isArray(arr) ? arr.slice(-
 export const slimDoriHcForShared = (hc) => {
   if (!hc || typeof hc !== 'object') return null;
   const lanes = Array.isArray(hc.lanes)
-    ? hc.lanes.slice(0, 24).map((ln) => {
+    ? hc.lanes.slice(0, 16).map((ln) => {
         if (!ln || typeof ln !== 'object') return ln;
         const out = { ...ln };
-        if (typeof out.lastCheckpoint === 'string') out.lastCheckpoint = clip(out.lastCheckpoint, 180);
-        else if (out.lastCheckpoint && typeof out.lastCheckpoint === 'object') out.lastCheckpoint = slimTextList([out.lastCheckpoint], 1, 160)[0];
-        if (typeof out.lastReport === 'string') out.lastReport = clip(out.lastReport, 180);
-        else if (out.lastReport && typeof out.lastReport === 'object') out.lastReport = slimTextList([out.lastReport], 1, 160)[0];
-        if (Array.isArray(out.checkpoints)) out.checkpoints = slimTextList(out.checkpoints, 2, 120);
-        if (Array.isArray(out.reports)) out.reports = slimTextList(out.reports, 2, 120);
+        if (typeof out.brief === 'string') out.brief = clip(out.brief, 120);
+        if (typeof out.done === 'string') out.done = clip(out.done, 120);
+        if (typeof out.claimEvidence === 'string') out.claimEvidence = clip(out.claimEvidence, 120);
+        if (typeof out.lastCheckpoint === 'string') out.lastCheckpoint = clip(out.lastCheckpoint, 140);
+        else if (out.lastCheckpoint && typeof out.lastCheckpoint === 'object') out.lastCheckpoint = slimTextList([out.lastCheckpoint], 1, 120)[0];
+        if (typeof out.lastReport === 'string') out.lastReport = clip(out.lastReport, 140);
+        else if (out.lastReport && typeof out.lastReport === 'object') out.lastReport = slimTextList([out.lastReport], 1, 120)[0];
+        if (Array.isArray(out.checkpoints)) out.checkpoints = slimTextList(out.checkpoints, 1, 100);
+        if (Array.isArray(out.reports)) out.reports = slimTextList(out.reports, 1, 100);
         return out;
       })
     : [];
   return { ...hc, lanes };
+};
+
+export const slimDoriHcLiteForShared = (hc) => {
+  if (!hc || typeof hc !== 'object') return null;
+  const lanes = Array.isArray(hc.lanes)
+    ? hc.lanes.slice(0, 24).map((ln) => (ln && typeof ln === 'object' ? {
+        key: ln.key || '', title: clip(ln.title || '', 80), runtime: ln.runtime || 'hc',
+        rawId: ln.rawId || '', group: ln.group || '', status: ln.status || 'open',
+        model: ln.model || '', cwd: ln.cwd || '', managed: ln.managed, internal: ln.internal,
+        createdMs: ln.createdMs || 0, openedAt: ln.openedAt || '', updatedAt: ln.updatedAt || '',
+      } : ln))
+    : [];
+  return { roles: Array.isArray(hc.roles) ? hc.roles : [], counts: hc.counts || {}, rolesMtimeMs: hc.rolesMtimeMs || 0, lanes };
 };
 
 export const slimDoriTurnsForShared = (turns) => (Array.isArray(turns) ? turns.slice(-30) : []).map((tn) => {

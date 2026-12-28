@@ -1,7 +1,7 @@
 import { agents, focused, layout, machines, panes, run, setShared, shared, spaces, terminals } from 'herdr';
 import { orderAgentsBySpaceOrder } from './agent-order.js';
 import {
-  DORI_FEED_KEY, SIDEBAR_STATE_KEY, TARGET_KEY, TARGET_SET_AT_KEY, buildChannelItems, describeAgent, filterNavigableAgents, isExplicitTargetFresh, markExplicitTarget, resolveTargetItem,
+  DORI_FEED_KEY, DORI_HC_KEY, SIDEBAR_STATE_KEY, TARGET_KEY, TARGET_SET_AT_KEY, buildChannelItems, describeAgent, filterNavigableAgents, isExplicitTargetFresh, markExplicitTarget, resolveTargetItem,
 } from './channels.js';
 import { DORI_INFO_KEY, isDoriAddress, makeDoriTarget, pickNextAgentTarget } from './dori-state.js';
 import { collectDoriManagedAddresses } from './dori-visibility.js';
@@ -14,7 +14,7 @@ export const stepAgentTarget = (view, cx, delta, applyTargetView, getCurrentTarg
   const allP = panes(), live = terminals().filter((tm) => tm.state === 'live');
   const paneMap = new Map(allP.map((p) => [p.pane, p]));
   const doriInfo = shared(DORI_INFO_KEY);
-  const hidden = collectDoriManagedAddresses({ doriInfo, hcData: shared(DORI_FEED_KEY)?.hc || null, liveTerminals: live, machineList: machines() });
+  const hidden = collectDoriManagedAddresses({ doriInfo, hcData: shared(DORI_HC_KEY) || shared(DORI_FEED_KEY)?.hc || null, liveTerminals: live, machineList: machines() });
   const rawItems = filterNavigableAgents(agents(), allP, live).filter((a) => !hidden.has(a.address)).map((a) => describeAgent(a, paneMap));
   const savedOrder = shared(SIDEBAR_STATE_KEY)?.spaceOrder || [];
   const fallbackItems = orderAgentsBySpaceOrder(rawItems, spaces(), allP, savedOrder);

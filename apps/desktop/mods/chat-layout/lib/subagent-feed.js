@@ -76,11 +76,11 @@ export const collectMainSubordinates = ({
     byId.set(entry.id, entry); roster.push(entry); return entry;
   };
 
-  for (const s of Array.isArray(nativeState?.recentSubagents) ? nativeState.recentSubagents : []) {
+  for (const s of (Array.isArray(nativeState?.recentSubagents) ? nativeState.recentSubagents : []).slice(-24)) {
     const id = String(s?.conversationId || `native:${s?.name || roster.length}`);
     addRoster(makeSubPersona({ id, seed: id, rawName: s?.name || s?.role || 'Subagent', role: s?.name || s?.role || 'Subagent', duty: s?.duty || s?.detail || '', model: s?.model || '', status: s?.status || 'done', source: 'subagent', sourceLabel: '서브', usedNames }));
   }
-  for (const tn of Array.isArray(nativeState?.turns) ? nativeState.turns : []) {
+  for (const tn of (Array.isArray(nativeState?.turns) ? nativeState.turns : []).slice(-40)) {
     if (tn?.role !== 'subagent' || !tn.subagent) continue;
     const sa = tn.subagent, id = String(sa.id || `native:${sa.name || roster.length}`);
     if (!byId.has(id)) addRoster(makeSubPersona({ id, seed: id, rawName: sa.name || sa.role || 'Subagent', role: sa.name || sa.role || 'Subagent', duty: sa.duty || '', model: sa.model || '', status: sa.status || 'done', source: 'subagent', sourceLabel: '서브', usedNames }));
@@ -89,31 +89,31 @@ export const collectMainSubordinates = ({
   const swarm = nativeState?.swarm;
   if (swarm && typeof swarm === 'object') {
     const swMap = new Map();
-    for (const m of Array.isArray(swarm.members) ? swarm.members : []) {
+    for (const m of (Array.isArray(swarm.members) ? swarm.members : []).slice(0, 24)) {
       if (!m?.name || m.name === 'coordinator') continue;
       const id = `swarm:${m.name}`;
       const entry = addRoster(makeSubPersona({ id, seed: id, rawName: m.name, role: m.role && m.role !== 'worker' ? `${m.name} · ${m.role}` : m.name, duty: m.task || swarm.title || '', model: m.model || '', status: m.phase || 'waiting', source: 'swarm', sourceLabel: 'Swarm', usedNames }));
       if (entry) swMap.set(m.name, entry);
     }
-    for (const post of (Array.isArray(swarm.recentBoard) ? swarm.recentBoard : []).slice(-16)) {
+    for (const post of (Array.isArray(swarm.recentBoard) ? swarm.recentBoard : []).slice(-10)) {
       const ag = String(post?.agent || '').trim(), body = String(post?.text || post?.preview || '').trim();
       if (!ag || ag === 'coordinator' || !body) continue;
-      const id = `swarm:${ag}`;
+      const id = `swarm:${ag}`, head = body.slice(0, 320);
       const sub = swMap.get(ag) || addRoster(makeSubPersona({ id, seed: id, rawName: ag, role: ag, duty: swarm.title || '', status: 'done', source: 'swarm', sourceLabel: 'Swarm', usedNames }));
-      extraReports.push({ id: `sw-${post.seq || extraReports.length}-${ag}`, role: 'subagent', source: 'swarm', at: String(post.time || ''), text: body, title: extractReportTitle(body) || `${sub.role} 보드 보고`, subagent: sub, ...classifySubBadge('swarm', body, sub.status), mentions: Array.isArray(post.mentions) ? post.mentions : [] });
+      extraReports.push({ id: `sw-${post.seq || extraReports.length}-${ag}`, role: 'subagent', source: 'swarm', at: String(post.time || ''), text: body, title: extractReportTitle(head) || `${sub.role} 보드 보고`, subagent: sub, ...classifySubBadge('swarm', head, sub.status), mentions: Array.isArray(post.mentions) ? post.mentions : [] });
     }
   }
 
-  for (const dn of Array.isArray(nativeState?.dagReports) ? nativeState.dagReports : []) {
+  for (const dn of (Array.isArray(nativeState?.dagReports) ? nativeState.dagReports : []).slice(-8)) {
     if (!dn?.id) continue;
     const id = `dag:${dn.runKey || 'run'}:${dn.id}`, wave = Number.isInteger(dn.wave) && dn.wave > 0 ? dn.wave : 1;
     const sub = addRoster(makeSubPersona({ id, seed: id, rawName: dn.id, role: dn.route ? `${dn.id} · ${dn.route}` : dn.id, duty: dn.runName || '', model: dn.model || '', status: dn.status || 'pending', source: 'dag', sourceLabel: `DAG W${wave}`, wave, hcAddress: dn.laneAddress || '', usedNames }));
     const body = dn.error ? `오류: ${dn.error}${dn.preview ? `\n\n${dn.preview}` : ''}` : String(dn.preview || '').trim();
-    if (body) extraReports.push({ id: `dag-${id}`, role: 'subagent', source: 'dag', at: String(dn.at || ''), text: body, title: extractReportTitle(body) || `${dn.runName || 'DAG'} · ${dn.id}`, subagent: sub, hcAddress: dn.laneAddress || '', ...classifySubBadge('dag', body, sub.status, wave) });
+    if (body) { const head = body.slice(0, 320); extraReports.push({ id: `dag-${id}`, role: 'subagent', source: 'dag', at: String(dn.at || ''), text: body, title: extractReportTitle(head) || `${dn.runName || 'DAG'} · ${dn.id}`, subagent: sub, hcAddress: dn.laneAddress || '', ...classifySubBadge('dag', head, sub.status, wave) }); }
   }
 
   const hcSeen = new Set();
-  for (const ch of [...(Array.isArray(hcChildren) ? hcChildren : []), ...(Array.isArray(nativeState?.hcLanes) ? nativeState.hcLanes : [])]) {
+  for (const ch of [...(Array.isArray(hcChildren) ? hcChildren : []), ...(Array.isArray(nativeState?.hcLanes) ? nativeState.hcLanes : []).slice(0, 8)]) {
     const addr = String(ch?.address || '').trim();
     if (!addr || addr === target?.address || hcSeen.has(addr)) continue;
     hcSeen.add(addr);
@@ -121,9 +121,10 @@ export const collectMainSubordinates = ({
     const sub = addRoster({ id: `hc:${addr}`, displayName: p.displayName, handle: p.handle, monogram: p.monogram, colorIdx: p.colorIdx, avatarIcon: p.avatarIcon || 'monogram', provider: p.provider || 'generic', program: p.program || null, rawName: ch.name || bareAddr(addr), role: p.role || ch.category || ch.name || bareAddr(addr), duty: p.duty || ch.detail || ch.title || '', model: ch.model || ch.program?.name || '', status: normalizeSubStatus(ch.status), source: 'hc', sourceLabel: 'HC 서브', wave: 0, hcAddress: addr });
     const nat = mapGet(nativeDataMap, addr), tr = mapGet(transcriptsMap, addr);
     const turns = Array.isArray(nat?.turns) && nat.turns.length ? nat.turns : (tr?.turns || []);
-    const lastAgent = [...turns].reverse().find((x) => x && x.role !== 'user' && String(x.text || '').trim());
+    let lastAgent = null;
+    for (let ti = turns.length - 1; ti >= 0; ti -= 1) { if (turns[ti] && turns[ti].role !== 'user' && String(turns[ti].text || '').trim()) { lastAgent = turns[ti]; break; } }
     const body = String(lastAgent?.text || ch.detail || '').trim();
-    if (body) extraReports.push({ id: `hc-${addr}`, role: 'subagent', source: 'hc', at: String(lastAgent?.at || ''), text: body, title: extractReportTitle(body) || `${sub.role} 실행 보고`, subagent: sub, hcAddress: addr, ...classifySubBadge('hc', body, sub.status) });
+    if (body) { const head = body.slice(0, 320); extraReports.push({ id: `hc-${addr}`, role: 'subagent', source: 'hc', at: String(lastAgent?.at || ''), text: body, title: extractReportTitle(head) || `${sub.role} 실행 보고`, subagent: sub, hcAddress: addr, ...classifySubBadge('hc', head, sub.status) }); }
   }
 
   const rank = (s) => (s.status === 'blocked' ? 0 : s.status === 'failed' ? 1 : s.status === 'working' ? 2 : 3);
@@ -210,11 +211,23 @@ export const getMainSubordinatesMemo = (ctx, { personaStore = null, dutyMap = nu
   const storeRev = Object.values(personaStore?.byAddress || {}).reduce((a, v) => a + (v?.updatedAt || 1), 0);
   const dutyRev = Object.values(dutyMap || {}).reduce((a, v) => a + (v?.updatedAt || 1), 0);
   const sig = [target.address, activePersona?.displayName || '', subSig, lastTurnSig(nativeState?.turns), swMemSig, swBoardSig, dagSig, hcSig, storeRev, dutyRev].join('|');
-  if (view?.[cacheKey]?.sig === sig) return view[cacheKey].val;
+  const cache = view ? (view[cacheKey] instanceof Map ? view[cacheKey] : (view[cacheKey] = new Map())) : null;
+  const hit = cache?.get(target.address);
+  if (hit && hit.sig === sig) return hit.val;
   const val = collectMainSubordinates({
     target, mainPersona: activePersona, nativeState, hcChildren,
     transcriptsMap: view?.transcripts, nativeDataMap: view?.nativeData, personaStore, dutyMap,
   });
-  if (view) view[cacheKey] = { sig, val };
+  if (cache) { if (!cache.has(target.address) && cache.size >= 16) cache.delete(cache.keys().next().value); cache.set(target.address, { sig, val }); }
+  return val;
+};
+
+export const getMergedTimelineMemo = (view, { turns = [], subordinates = null, showReports = true, filterSubId = '', addr = '' } = {}) => {
+  const key = String(addr || 'default');
+  const cache = view ? (view._timelineMemo instanceof Map ? view._timelineMemo : (view._timelineMemo = new Map())) : null;
+  const m = cache?.get(key);
+  if (m && m.turns === turns && m.sub === subordinates && m.sr === showReports && m.flt === filterSubId) return m.val;
+  const val = mergeMainChatTimeline({ turns, subordinates, showReports, filterSubId });
+  if (cache) { if (!cache.has(key) && cache.size >= 16) cache.delete(cache.keys().next().value); cache.set(key, { turns, sub: subordinates, sr: showReports, flt: filterSubId, val }); }
   return val;
 };

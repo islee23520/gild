@@ -1,7 +1,7 @@
 import { checking, closeOverlay, layout, openOverlay, run, setShared, shared } from 'herdr';
 import { isRealReviewSession } from './artifact-review.js';
 import { publishSessionArtifacts } from './artifact-sync.js';
-import { ARTIFACT_KEY, COMPOSER_INSERT_KEY, DORI_ACTION_KEY, DORI_FEED_KEY, FEED_ARTIFACT_KEY, REFRESH_PULSE_KEY, SIDEBAR_PANEL_KEY, shouldTriggerTargetSync } from './channels.js';
+import { ARTIFACT_KEY, COMPOSER_INSERT_KEY, DORI_ACTION_KEY, DORI_FEED_KEY, DORI_HC_KEY, FEED_ARTIFACT_KEY, REFRESH_PULSE_KEY, SIDEBAR_PANEL_KEY, shouldTriggerTargetSync } from './channels.js';
 import { DORI_INFO_KEY } from './dori-state.js';
 import { applyPendingDoriAction } from './dori-threads.js';
 import { DRAFTS_KEY, switchViewDraftState, syncExternalDraftClear, updateActiveDraft } from './draft-sync.js';
@@ -31,7 +31,7 @@ export const resolveRoomViewContext = ({ channel, activeTarget, allSpaces = [], 
     ? allSpaces.find((s) => s.id === activeTarget.spaceId)
     : null) || channel;
   const workspaceCwd = activeTarget?.isRoom ? (activeTarget.workspaceCwd || '') : '';
-  const effDoriHc = doriHcData !== undefined ? doriHcData : (shared(DORI_FEED_KEY)?.hc || null);
+  const effDoriHc = doriHcData !== undefined ? doriHcData : (shared(DORI_HC_KEY) || shared(DORI_FEED_KEY)?.hc || null);
   const effDoriInfo = doriInfo !== undefined ? doriInfo : shared(DORI_INFO_KEY);
   const roomSessions = roomSpace
     ? collectProjectSessions({ space: roomSpace, workspaceCwd, allSpaces, allPanes, allAgents, liveTerminals, doriHcData: effDoriHc, doriInfo: effDoriInfo })

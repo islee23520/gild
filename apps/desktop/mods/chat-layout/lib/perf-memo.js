@@ -73,11 +73,13 @@ export const memoExtractArtifactLinks = (text, targetMachine, extractFn) => {
 
 export const memoDetectPendingPrompt = (view, { status, nativePrompt, rawScreen }, detectFn) => {
   if (!view) return detectFn({ status, nativePrompt, rawScreen });
-  const c = view._promptMemo;
-  if (c && c.status === status && c.nativePrompt === nativePrompt && c.rawScreen === rawScreen) {
-    return c.result;
-  }
+  const cache = view._promptMemoMap instanceof Map ? view._promptMemoMap : (view._promptMemoMap = new Map());
+  const raw = String(rawScreen || ''), tail = raw.length > 1024 ? raw.slice(-1024) : raw;
+  const key = `${status || ''}|${nativePrompt?.kind || ''}|${raw.length}|${tail}`;
+  const hit = cache.get(key);
+  if (hit && hit.nativePrompt === nativePrompt) return hit.result;
   const result = detectFn({ status, nativePrompt, rawScreen });
-  view._promptMemo = { status, nativePrompt, rawScreen, result };
+  if (cache.size >= 8) cache.delete(cache.keys().next().value);
+  cache.set(key, { nativePrompt, result });
   return result;
 };

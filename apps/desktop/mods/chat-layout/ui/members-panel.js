@@ -1,7 +1,7 @@
 import { div } from 'gpui-kit';
 import { h_flex, v_flex } from 'gpui-base';
 import { agents, openOverlay, panes, run, setShared, shared, spaces, terminals } from 'herdr';
-import { DORI_FEED_KEY, TARGET_KEY } from '../lib/channels.js';
+import { DORI_FEED_KEY, DORI_HC_KEY, TARGET_KEY } from '../lib/channels.js';
 import { DORI_INFO_KEY } from '../lib/dori-state.js';
 import { emitFeedPulse } from '../lib/feed-sync.js';
 import { alpha, semanticTokens } from '../lib/format.js';
@@ -110,7 +110,7 @@ export const renderMembersPanel = (view, insp, t, query = '', _cx = null) => {
     allPanes: panes(),
     allAgents: agents(),
     liveTerminals: terminals().filter((tm) => tm.state === 'live'),
-    doriHcData: shared(DORI_FEED_KEY)?.hc || null,
+    doriHcData: shared(DORI_HC_KEY) || shared(DORI_FEED_KEY)?.hc || null,
     doriInfo: shared(DORI_INFO_KEY),
   });
   const personaMap = resolveProjectPersonas(sessions, shared(PERSONAS_KEY), shared(SESSION_DUTIES_KEY));

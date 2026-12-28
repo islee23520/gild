@@ -134,8 +134,9 @@ export const renderWorkBlock = (view, blockId, work, isLive, hasAnswer, isLastTu
     ));
 };
 
-export const renderArtStrip = (view, text, idx, targetMachine, t, extraArtifacts = null, sessionAddr = '') => {
-  const links = mergeTurnArtifacts(extraArtifacts, memoExtractArtifactLinks(text, targetMachine, extractArtifactLinks), sessionAddr, targetMachine)
+export const renderArtStrip = (view, text, idx, targetMachine, t, extraArtifacts = null, sessionAddr = '', precomputedLinks = null) => {
+  const rawLinks = Array.isArray(precomputedLinks) ? precomputedLinks : memoExtractArtifactLinks(text, targetMachine, extractArtifactLinks);
+  const links = mergeTurnArtifacts(extraArtifacts, rawLinks, sessionAddr, targetMachine)
     .filter((a) => !canPreview() || targetMachine || !/^[a-z]:[\\/].*\.md$/i.test(a.path));
   if (!links.length) return null;
   const sem = semanticTokens(t);

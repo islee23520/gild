@@ -76,12 +76,16 @@ test('all desktop UI iconName/uiIcon literals exist in icons/ and Sessions tab b
 });
 
 test('shared-slim shrinks oversized dori hc/turns and swarm board payloads', async () => {
-  const { slimDoriHcForShared, slimDoriTurnsForShared, slimSwarmForShared } = await import('../mods/chat-layout/lib/shared-slim.js');
+  const { slimDoriHcForShared, slimDoriHcLiteForShared, slimDoriTurnsForShared, slimSwarmForShared } = await import('../mods/chat-layout/lib/shared-slim.js');
   const big = 'x'.repeat(2500);
   const hc = slimDoriHcForShared({ lanes: Array.from({ length: 30 }, (_, i) => ({ key: `l${i}`, checkpoints: [big, big, big, big], reports: [big, big, big], lastReport: big })) });
-  assert.equal(hc.lanes.length, 24);
-  assert.equal(hc.lanes[0].checkpoints.length, 2);
-  assert.ok(hc.lanes[0].lastReport.length <= 181);
+  assert.equal(hc.lanes.length, 16);
+  assert.equal(hc.lanes[0].checkpoints.length, 1);
+  assert.ok(hc.lanes[0].lastReport.length <= 141);
+  const lite = slimDoriHcLiteForShared({ roles: [{ role: 'lead', rawId: 't1' }], lanes: [{ key: 'l0', title: big, rawId: 't2', checkpoints: [big], reports: [big] }] });
+  assert.equal(lite.lanes.length, 1);
+  assert.equal(lite.lanes[0].checkpoints, undefined);
+  assert.ok(lite.lanes[0].title.length <= 81);
   const turns = slimDoriTurnsForShared(Array.from({ length: 50 }, (_, i) => ({ role: 'agent', text: `${i}:${big}` })));
   assert.equal(turns.length, 30);
   assert.ok(turns[0].text.length <= 421);

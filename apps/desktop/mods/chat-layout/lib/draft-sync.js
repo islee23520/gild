@@ -129,7 +129,9 @@ const normCmp = (s) => String(s || '').replace(/\s+/g, ' ').trim();
 
 export const extractTerminalDraft = (rawScreen, lastUserText = '') => {
   if (!rawScreen) return '';
-  const tail = String(rawScreen).replace(/\r\n/g, '\n').split('\n').slice(-20)
+  const raw = String(rawScreen);
+  const sliced = raw.length > 4096 ? raw.slice(-4096) : raw;
+  const tail = sliced.replace(/\r\n/g, '\n').split('\n').slice(-20)
     .map((ln) => ln.replace(ANSI_RE, '').trim());
   let end = tail.length;
   while (end > 0 && (!tail[end - 1] || tail[end - 1].startsWith('[hc]'))) end -= 1;

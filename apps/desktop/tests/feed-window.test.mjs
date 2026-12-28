@@ -5,10 +5,13 @@ import {
   MEGA_MSG_CHARS,
   PREVIEW_MSG_CHARS,
   TURN_WINDOW_STEP,
+  WARM_INITIAL_TURNS,
   expandTurnLimit,
   isMsgExpanded,
   nextTurnLimit,
   prepareMessageDisplay,
+  resolveLiveActivityMemo,
+  resolveProgressiveTurnLimit,
   resolveTurnLimit,
   sliceVisibleTurns,
   toggleMsgExpanded,
@@ -66,4 +69,23 @@ test('prepareMessageDisplay folds mega messages cleanly at newlines and closes o
   const fenceFolded = prepareMessageDisplay(withFence, false);
   assert.equal(fenceFolded.truncated, true);
   assert.equal(fenceFolded.text.endsWith('\n```'), true);
+});
+
+test('resolveProgressiveTurnLimit warms large threads in 2 frames and resolveLiveActivityMemo caches across agent switches', () => {
+  const view = {};
+  let timerFn = null;
+  let notified = 0;
+  const cx = { timer: { after: (_ms, fn) => { timerFn = fn; } }, notify: () => { notified += 1; } };
+  assert.equal(resolveProgressiveTurnLimit(view, 'macbook/t150', 12, cx), WARM_INITIAL_TURNS);
+  assert.equal(typeof timerFn, 'function');
+  timerFn(cx);
+  assert.equal(notified, 1);
+  assert.equal(resolveProgressiveTurnLimit(view, 'macbook/t150', 12, cx), DEFAULT_VISIBLE_TURNS);
+
+  let calls = 0;
+  const extract = (raw) => { calls += 1; return { raw, hasActivity: false }; };
+  resolveLiveActivityMemo(view, [], 'screen-a', extract);
+  resolveLiveActivityMemo(view, [], 'screen-b', extract);
+  resolveLiveActivityMemo(view, [], 'screen-a', extract);
+  assert.equal(calls, 2);
 });

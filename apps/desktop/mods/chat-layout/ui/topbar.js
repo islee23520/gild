@@ -3,7 +3,7 @@ import { h_flex, v_flex } from 'gpui-base';
 import { closeOverlay, exec, layout, layouts, notify, openOverlay, props, run, setShared, settings, shared, terminals, themes, window as appWindow } from 'herdr';
 import { UPDATE_STATE_KEY, applyDesktopUpdate } from '../lib/auto-update.js';
 import { DEFAULT_SIDEBAR_TAB } from '../lib/artifact-state.js';
-import { APPEARANCE_KEY, DORI_FEED_KEY, INSPECTOR_DATA_KEY, SIDEBAR_PANEL_KEY } from '../lib/channels.js';
+import { APPEARANCE_KEY, DORI_FEED_KEY, DORI_HC_KEY, INSPECTOR_DATA_KEY, SIDEBAR_PANEL_KEY } from '../lib/channels.js';
 import { buildDoriHcSessionsState } from '../lib/dori-hc-sessions.js';
 import { alpha, semanticTokens } from '../lib/format.js';
 import { computeTopBarChrome } from '../lib/overview-state.js';
@@ -24,7 +24,7 @@ export const renderTopBar = (ctx) => {
   const sem = semanticTokens(t);
   const currentTheme = String(settings()?.theme || 'theme'), currentLayout = String(shared('layout') || 'chat'), apMode = shared(APPEARANCE_KEY), insp = shared(INSPECTOR_DATA_KEY);
   const doriHcCounts = insp?.isDori
-    ? buildDoriHcSessionsState({ hcData: shared(DORI_FEED_KEY)?.hc || null, liveTerminals: terminals().filter((tm) => tm.state === 'live'), doriMachine: insp?.machine || null }).counts
+    ? buildDoriHcSessionsState({ hcData: shared(DORI_HC_KEY) || shared(DORI_FEED_KEY)?.hc || null, liveTerminals: terminals().filter((tm) => tm.state === 'live'), doriMachine: insp?.machine || null }).counts
     : null;
   const sideDotColor = doriHcCounts?.blockedCount > 0
     ? sem.blocked

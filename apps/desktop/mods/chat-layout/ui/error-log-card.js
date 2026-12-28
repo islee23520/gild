@@ -41,7 +41,7 @@ export const renderErrorLogCard = ({ t }) => {
             .bg(t.raised).border(1).border_color(t.border)
             .text_size(9.5).font_medium().text_color(t.muted)
             .hover((s) => s.bg(t.hover).text_color(t.foreground))
-            .on_click((_ev, cx) => { clearLayoutErrors(); cx.notify(); }).child('지우기'))))
+            .on_click((_ev, cx) => { clearLayoutErrors(cx); cx.notify(); }).child('지우기'))))
       .when(recent.length > 0, (e) => e.child(
         v_flex().gap(4).pt(4).border_t(1).border_color(alpha(t.border, 0.55))
           .children(recent.map((it, idx) => {

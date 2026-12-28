@@ -12,7 +12,9 @@ const normalizeActionLine = (line) =>
 export const extractLiveActivity = (rawScreen, lastCommittedAgentText = '') => {
   const empty = { thought: '', running: '', actions: [], streamingText: '', hasActivity: false };
   if (!rawScreen) return empty;
-  const rawLines = stripAnsi(rawScreen).replace(/\r\n/g, '\n').split('\n').map((l) => l.replace(/\s+$/, ''));
+  const raw = String(rawScreen);
+  const tailRaw = raw.length > 6144 ? raw.slice(-6144) : raw;
+  const rawLines = stripAnsi(tailRaw).replace(/\r\n/g, '\n').split('\n').map((l) => l.replace(/\s+$/, ''));
   const lines = stripTuiFooter(rawLines);
   if (!lines.length) return empty;
 

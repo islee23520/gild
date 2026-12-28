@@ -1,6 +1,6 @@
 import { agents, checking, exec, focused, hc, home, layout, panes, readTextFile, setShared, shared, spaces, terminals, watchFolder, window as appWindow } from 'herdr';
 import { buildArtifactListBundle, buildInspectorBundle, reconcileSessionArtifact, resolveFocusedTarget, sameArtifactRef } from './artifact-state.js';
-import { ARTIFACT_KEY, ARTIFACT_LIST_KEY, DORI_FEED_KEY, INSPECTOR_DATA_KEY, TARGET_KEY, WORKSPACE_SYNC_KEY, buildChannelItems, collectLiveChildren, describeSubTerminal, findNode, resolveTargetMachine } from './channels.js';
+import { ARTIFACT_KEY, ARTIFACT_LIST_KEY, DORI_FEED_KEY, DORI_HC_KEY, INSPECTOR_DATA_KEY, TARGET_KEY, WORKSPACE_SYNC_KEY, buildChannelItems, collectLiveChildren, describeSubTerminal, findNode, resolveTargetMachine } from './channels.js';
 import { enrichDoriHcTarget } from './dori-hc-sessions.js';
 import { DORI_INFO_KEY, isDoriAddress, makeDoriTarget } from './dori-state.js';
 import { extractDoriMediaArtifacts } from './dori-threads.js';
@@ -22,16 +22,17 @@ export const getFocusedSessionTarget = () => {
   if (!terminalMode && isRoomAddress(savedAddr)) {
     const { spaceId, workspaceCwd } = parseRoomAddress(savedAddr);
     const sp = allSpaces.find((s) => s.id === spaceId) || allSpaces.find((s) => s.active);
-    if (sp) return makeRoomTarget(sp, collectProjectSessions({ space: sp, workspaceCwd, allSpaces, allPanes: allP, allAgents: allA, liveTerminals: live, doriHcData: shared(DORI_FEED_KEY)?.hc || null, doriInfo }), workspaceCwd);
+    if (sp) return makeRoomTarget(sp, collectProjectSessions({ space: sp, workspaceCwd, allSpaces, allPanes: allP, allAgents: allA, liveTerminals: live, doriHcData: shared(DORI_HC_KEY) || shared(DORI_FEED_KEY)?.hc || null, doriInfo }), workspaceCwd);
   }
   const channel = allSpaces.find((s) => s.active);
   const { allItems } = buildChannelItems(channel, allP, allA, live);
   const resolved = resolveFocusedTarget({ channel, allItems, savedAddr, focusedTerm: focused()?.terminal, terminalMode });
+  const hcLite = shared(DORI_HC_KEY) || shared(DORI_FEED_KEY)?.hc || null;
   if (!terminalMode && savedAddr && resolved?.address !== savedAddr) {
     const headless = live.find((tm) => tm?.address === savedAddr);
-    if (headless) return enrichDoriHcTarget(describeSubTerminal(headless, null), shared(DORI_FEED_KEY)?.hc, live, doriInfo?.machine || null);
+    if (headless) return enrichDoriHcTarget(describeSubTerminal(headless, null), hcLite, live, doriInfo?.machine || null);
   }
-  return enrichDoriHcTarget(resolved, shared(DORI_FEED_KEY)?.hc, live, doriInfo?.machine || null);
+  return enrichDoriHcTarget(resolved, hcLite, live, doriInfo?.machine || null);
 };
 
 export const publishSessionArtifacts = (

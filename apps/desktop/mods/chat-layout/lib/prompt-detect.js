@@ -8,11 +8,14 @@ const AFTER_TURN_RE = /^\s*(?:[○●▸]\s*(?:Thought|Ran|Edited|Explored|Runni
 const MENU_HINT_RE = /(?:press\s+enter|enter\s+to\s+(?:select|confirm|submit)|space\s+to\s+(?:select|toggle)|use\s+arrow|arrow\s+keys|↑\s*\/?\s*↓|번호를?\s*선택|tab\s+to\s+switch)/i;
 const FOOTER_LINE_RE = /(?:esc to (?:cancel|interrupt)|\bWORKING\b|\bIDLE\b|accept-edits|plan mode|ctx\s+\d+%|G[57][hd]\s+\d+%|codex\s+\d|ultraworking|mem:|goal\s+G\d|todo\s+\d+\/\d+|^[▸>❯]\s*)/i;
 
-const cleanLines = (rawScreen) =>
-  stripAnsi(rawScreen)
+const cleanLines = (rawScreen) => {
+  const raw = String(rawScreen || '');
+  const tail = raw.length > 4096 ? raw.slice(-4096) : raw;
+  return stripAnsi(tail)
     .split(/\r?\n/)
     .map((l) => l.replace(/\s+$/, ''))
     .filter((l) => l.trim().length > 0 && !/^[─━═┄┈\-_]{6,}$/.test(l.trim()));
+};
 
 const isRecommended = (label) => /\(recommended\)|추천/i.test(String(label || ''));
 
