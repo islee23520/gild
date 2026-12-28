@@ -24,12 +24,8 @@ const monogram = (name) => {
   return s.slice(0, 2).toUpperCase();
 };
 
-const railDot = (status, t) => {
-  const el = div().size(6).rounded(99).flex_shrink(0).bg(statusColor(status, t));
-  return (status === 'working' || status === 'blocked')
-    ? el.loop('opacity', { from: 0.35, to: 1, period: 1000 })
-    : el;
-};
+const railDot = (status, t) =>
+  div().size(6).rounded(99).flex_shrink(0).bg(statusColor(status, t));
 
 const iconTile = (id, label, active, status, t, onClick, tip = '') =>
   div().id(id).when(Boolean(tip), (e) => e.tooltip(tip)).relative().size(34).flex_shrink(0).rounded(8).cursor_pointer()

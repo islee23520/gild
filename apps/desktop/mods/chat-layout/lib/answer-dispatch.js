@@ -65,10 +65,10 @@ export const sendWithForceRetry = async (hcFn, address, payload, { force = false
   return first;
 };
 
-export const stepDelayMs = (target) => (target?.address?.includes('/') ? 420 : 220);
-export const writeInDelayMs = (target) => (target?.address?.includes('/') ? 400 : 240);
+export const stepDelayMs = (target) => (target?.address?.includes('/') ? 240 : 120);
+export const writeInDelayMs = (target) => (target?.address?.includes('/') ? 260 : 140);
 
-export const sendPacedKeys = async (hcFn, address, keys, sleepFn, settleMs = 65) => {
+export const sendPacedKeys = async (hcFn, address, keys, sleepFn, settleMs = 28) => {
   const chunks = splitPacedKeyChunks(keys);
   let last = { code: 0, stdout: '', stderr: '' };
   for (let i = 0; i < chunks.length; i += 1) {
@@ -153,15 +153,16 @@ export const submitArtifactReview = (
 
 export const dispatchPlan = (target, plan, draft, view, cx, { hc, notify, stepDelay, writeInDelay, verifyDelay }) => {
   if (!target?.address || !plan || draft?.submitting) return;
-  if (draft) draft.submitting = true;
+  const prevDismissed = draft?.dismissedSig ?? null;
+  if (draft) Object.assign(draft, { submitting: true, dismissedSig: draft.sig, locked: false });
   const sDelay = stepDelay ?? stepDelayMs(target);
   const wDelay = writeInDelay ?? writeInDelayMs(target);
-  const vDelay = verifyDelay ?? (target.address.includes('/') ? 650 : 420);
+  const vDelay = verifyDelay ?? (target.address.includes('/') ? 340 : 200);
   view.forceRefreshUntil = Date.now() + 8000;
   cx.notify();
   const fail = (title, res) => {
     notify({ title, body: (res?.stderr || res?.stdout || '').trim(), level: 'error' });
-    if (draft) draft.submitting = false;
+    if (draft) Object.assign(draft, { submitting: false, dismissedSig: prevDismissed, locked: true });
     cx.notify();
   };
   cx.spawn(async (cx) => {
@@ -171,7 +172,7 @@ export const dispatchPlan = (target, plan, draft, view, cx, { hc, notify, stepDe
         const r = await hc(['read', '--lines', '32', target.address]).catch(() => null);
         return r?.code === 0 ? String(r.stdout || '') : '';
       };
-      const maxTransMs = target.address.includes('/') ? 2000 : 1200;
+      const maxTransMs = target.address.includes('/') ? 1400 : 800;
       const runKeyStep = async (rawKeys, hasNext) => {
         const before = await readScr();
         const prevFp = screenFingerprint(before);
@@ -209,7 +210,7 @@ export const dispatchPlan = (target, plan, draft, view, cx, { hc, notify, stepDe
       }
       if (plan.mode === 'keys-seq' || plan.mode === 'steps') {
         for (let pass = 0; pass < 3; pass += 1) {
-          await cx.sleep(pass === 0 ? vDelay : 380);
+          await cx.sleep(pass === 0 ? vDelay : 260);
           const scr = await readScr();
           if (ACTIVE_WORK_RE.test(scr)) break;
           if (needsSubmitConfirm(scr)) {
@@ -224,10 +225,10 @@ export const dispatchPlan = (target, plan, draft, view, cx, { hc, notify, stepDe
         view.refreshTranscript(rcx, target.address, true);
         view.refreshNative(rcx, target, true, true);
       };
-      cx.timer.after(280, refresh);
-      cx.timer.after(1400, refresh);
+      cx.timer.after(140, refresh);
+      cx.timer.after(750, refresh);
     } catch (err) {
-      if (draft) draft.submitting = false;
+      if (draft) Object.assign(draft, { submitting: false, dismissedSig: prevDismissed, locked: true });
       notify({ title: '응답 전송 실패', body: String(err?.message || err), level: 'error' });
       cx.notify();
     }

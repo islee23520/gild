@@ -1,12 +1,12 @@
 import { stripAnsi } from './format.js';
 
-const NUM_OPT_RE = /^\s*(?:([❯›▸>])\s+|(?:[*●•]\s+))?(\d{1,2})[.)]\s+(.+?)\s*$/;
-const CHECK_OPT_RE = /^\s*(?:([❯›▸>])\s+)?(?:\[([ xX])\]|(☐|☑))\s+(.+?)\s*$/;
+const NUM_OPT_RE = /^\s*(?:[│┃┆║]\s*)?(?:([❯›▸>●◉])\s+|(?:[*•○]\s+))?(\d{1,2})[.)]\s+(.+?)\s*$/;
+const CHECK_OPT_RE = /^\s*(?:[│┃┆║]\s*)?(?:([❯›▸>])\s+)?(?:\[([ xX])\]|(☐|☑))\s+(.+?)\s*$/;
 const SPINNER_RE = /[⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏⣾⣽⣻⢿⡿⣟⣯⣷]/g;
 const FOOTER_NOISE_RE = /(?:^\s*[⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏⣾⣽⣻⢿⡿⣟⣯⣷]|\bWORKING\b|\bREADY\b|\bctx\s+\d+%|G[57][hd]\s+\d+%|codex\s+\d)/i;
 
 export const ACTIVE_WORK_RE = /esc to (?:cancel|interrupt)|Thought for \d|Ran \d+ |\bWORKING\b|Running command\.\.\./i;
-export const SUBMIT_CONFIRM_RE = /(?:submit\s+(?:answers?|all|responses?)|confirm\s+(?:and\s+)?(?:submit|answers?)|press\s+enter\s+to\s+(?:submit|confirm)|enter\s+to\s+(?:submit|confirm)|review\s+your\s+answers|ready\s+to\s+submit|✓\s*submit\b|답변\s*제출|제출하시겠습니까|확인\s*후\s*제출)/i;
+export const SUBMIT_CONFIRM_RE = /(?:submit\s+(?:answers?|all|responses?)|confirm\s+(?:and\s+)?(?:submit|answers?)|press\s+enter\s+to\s+(?:submit|confirm|continue)|enter\s+to\s+(?:submit|confirm)|review\s+your\s+answers|ready\s+to\s+submit|✓\s*submit\b|답변\s*제출|제출하시겠습니까|확인\s*후\s*제출)/i;
 
 export const cleanScreenLines = (rawScreen, maxLines = 28) =>
   stripAnsi(String(rawScreen || ''))
@@ -75,8 +75,8 @@ export const splitPacedKeyChunks = (keys = []) =>
     .filter(Boolean)
     .map((k) => [k]);
 
-export const keySettleDelayMs = (key, baseMs = 65) =>
-  (key === 'enter' || key === 'return' || key === 'space' ? Math.max(baseMs, 115) : baseMs);
+export const keySettleDelayMs = (key, baseMs = 28) =>
+  (key === 'enter' || key === 'return' || key === 'space' ? Math.max(baseMs, 55) : baseMs);
 
 export const needsSubmitConfirm = (rawScreen) => {
   const lines = cleanScreenLines(rawScreen, 12).map((l) => l.trim()).filter(Boolean);

@@ -83,9 +83,8 @@ void main() {
 
     await tester.tap(find.byKey(const Key('answer-option-2')));
     await tester.pump();
-    expect(find.text('답변 제출 (2/2)'), findsOneWidget);
-
-    await tester.tap(find.byKey(const Key('answer-submit-all-btn')));
+    // Last single-select question auto-submits and optimistically dismisses immediately
+    expect(find.byKey(const Key('answer-option-2')), findsNothing);
     await tester.pumpAndSettle(const Duration(seconds: 2));
     expect(ctrl.pendingPrompt, isNull);
   });

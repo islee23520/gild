@@ -1,6 +1,7 @@
 import * as fs from 'fs/promises';
-import { appHome, checking, exec, machines, notify, readTextFile, setShared, shared, writeTextFile } from 'herdr';
+import { appHome, checking, exec, layout, machines, notify, readTextFile, run, setShared, shared, writeTextFile } from 'herdr';
 import { APPEARANCE_KEY, NOTIFICATIONS_KEY, SOUNDS_KEY, VERBOSE_KEY, VIEW_MODE_KEY, resolveVerboseMode, resolveViewMode } from './channels.js';
+import { GLASS_MODE_KEY, normalizeGlassMode, patchLayoutTreeForGlass } from './glass-mode.js';
 import { isWindowsTarget } from './py-transport.js';
 
 const prefsFilePath = () => `${appHome().replace(/[\\/]+$/, '')}/data/chat-layout/prefs.json`;
@@ -34,6 +35,18 @@ const savePrefsPatch = (patch, cx) => {
 export const isVerboseOn = () => resolveVerboseMode(shared(VERBOSE_KEY));
 export const isNotificationsOn = () => shared(NOTIFICATIONS_KEY) !== false;
 export const isSoundsOn = () => shared(SOUNDS_KEY) !== false;
+export const getGlassMode = () => normalizeGlassMode(shared(GLASS_MODE_KEY), layout?.()?.window_blur ? 'medium' : 'off');
+
+export const setGlassMode = (mode, cx) => {
+  const next = normalizeGlassMode(mode, 'off');
+  setShared(GLASS_MODE_KEY, next);
+  const curTree = typeof layout === 'function' ? layout() : null;
+  const patched = patchLayoutTreeForGlass(curTree, next);
+  if (patched && typeof run === 'function') run('layout.set', { layout: patched });
+  cx?.notify?.();
+  savePrefsPatch({ glassMode: next }, cx);
+  return next;
+};
 
 export const getGlobalViewMode = () => resolveViewMode(shared(VIEW_MODE_KEY));
 
@@ -56,6 +69,19 @@ export const hydrateChatPrefs = async () => {
   }
   if ((parsed.viewMode === 'chat' || parsed.viewMode === 'split' || parsed.viewMode === 'terminal') && typeof shared(VIEW_MODE_KEY) !== 'string') {
     setShared(VIEW_MODE_KEY, parsed.viewMode);
+  }
+  if (typeof shared(GLASS_MODE_KEY) !== 'string') {
+    const defGlass = (typeof layout === 'function' && layout()?.window_blur) ? 'medium' : 'off';
+    const nextGlass = normalizeGlassMode(parsed.glassMode, defGlass);
+    setShared(GLASS_MODE_KEY, nextGlass);
+    if (typeof layout === 'function' && typeof run === 'function') {
+      const curTree = layout();
+      const wantBlur = nextGlass !== 'off';
+      if (curTree && Boolean(curTree.window_blur) !== wantBlur) {
+        const patched = patchLayoutTreeForGlass(curTree, nextGlass);
+        if (patched) run('layout.set', { layout: patched });
+      }
+    }
   }
   const st = await readSettingsState().catch(() => null);
   if (st && !st.broken) setShared(SOUNDS_KEY, st.person?.sounds?.enabled !== false);

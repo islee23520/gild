@@ -11,6 +11,8 @@ import { SIDEBAR_WIDTH_KEY, WINDOW_WIDTH_KEY, isRightPanelOpen, reconcileRightPa
 import { PERSONAS_KEY } from '../lib/personas.js';
 import { deriveSessionTitle, getSessionTitle } from '../lib/session-title.js';
 import { SHORTCUTS_KEY, formatKeystroke } from '../lib/shortcuts.js';
+import { GLASS_PRESETS } from '../lib/glass-mode.js';
+import { getGlassMode, setGlassMode } from '../lib/settings-store.js';
 import { syncMeasuredWidth } from '../lib/sidebar-groups.js';
 import { SIDEBAR_AUTO_HIDE_PX, SIDEBAR_DEFAULT_PX } from '../lib/sidebar-scrub.js';
 import { renderAlertsSettings, renderTopAlertsBtn } from './alerts-settings.js';
@@ -183,6 +185,18 @@ export const renderSwitcher = (ctx) => {
       .child(div().flex_1().text_size(12).text_color(t.foreground).child(label))
       .child(badge(kbd, t, false));
 
+  const glassNow = getGlassMode();
+  const glassBtn = (p) => {
+    const on = glassNow === p.id;
+    return h_flex().id('sw-glass-' + p.id).flex_1().h(26).items_center().justify_center().rounded(6).cursor_pointer()
+      .bg(on ? t.selected : t.surface)
+      .border(1).border_color(on ? t.accent : t.border)
+      .text_size(11).font_medium().text_color(on ? t.foreground : t.muted)
+      .hover((st) => st.bg(on ? t.selected : t.hover))
+      .on_click((_e, cx) => setGlassMode(p.id, cx))
+      .child(p.label);
+  };
+
   const toggleKey = formatKeystroke(shared(SHORTCUTS_KEY)?.map?.['chat-layout.toggle-thread']?.[0] || 'ctrl-shift-\\');
   const moveKey = formatKeystroke(shared(SHORTCUTS_KEY)?.map?.['chat-layout.move-to']?.[0] || 'alt-m');
   const body = view.switcherTab === 'keys'
@@ -196,6 +210,8 @@ export const renderSwitcher = (ctx) => {
           .child(apBtn(null, 'System'))
           .child(apBtn('dark', 'Dark'))
           .child(apBtn('light', 'Light')))
+        .child(div().px(4).pt(6).pb(2).text_size(10).font_semibold().text_color(t.muted).child('GLASS (투명 레이아웃)'))
+        .child(h_flex().gap(4).px(2).children(GLASS_PRESETS.map(glassBtn)))
         .child(div().px(4).pt(2).pb(6).text_size(10.5).text_color(t.dim)
           .child(currentMode === null
             ? `시스템 테마 따라감 (현재: ${isDarkNow ? 'Dark' : 'Light'})`

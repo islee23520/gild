@@ -13,16 +13,11 @@ export const initAnswerInput = (view, cx, { InputState, getTarget }) => {
   view.answerInput.on('focus', () => { view.answerInputFocused = true; });
   view.answerInput.on('blur', () => { view.answerInputFocused = false; });
   view.answerInput.on('change', (_e, cx) => {
-    const target = getTarget?.();
-    const draft = target?.address ? view.answerDrafts?.get?.(target.address) : null;
-    if (draft) {
-      setDraftCustomText(draft, getPromptStepContext(draft).step, view.answerInput.value());
-      cx.notify();
-    }
+    const target = getTarget?.(), draft = target?.address ? view.answerDrafts?.get?.(target.address) : null;
+    if (draft) { setDraftCustomText(draft, getPromptStepContext(draft).step, view.answerInput.value()); cx.notify(); }
   });
   view.answerInput.on('submit', (_e, cx) => {
-    const target = getTarget?.();
-    const draft = target?.address ? view.answerDrafts?.get?.(target.address) : null;
+    const target = getTarget?.(), draft = target?.address ? view.answerDrafts?.get?.(target.address) : null;
     if (!draft || !target) return;
     const prog = draftProgress(draft);
     if (!prog.ready) { setDraftStep(draft, prog.firstUnanswered); cx.notify(); return; }
@@ -35,7 +30,6 @@ const cardBtn = (id, label, t, tone, disabled, onClick, iconName = null) => {
   const mode = tone === true ? 'primary' : (tone === false ? 'secondary' : (tone || 'secondary'));
   const isPrimary = mode === 'primary', isGhost = mode === 'ghost';
   const fg = isPrimary ? t.background : (isGhost ? t.muted : t.foreground);
-  const icCol = isPrimary ? t.background : t.muted;
   return h_flex().id(id).h(26).px(isPrimary ? 10 : 8).gap(4).rounded(6).flex_shrink(0).items_center().justify_center()
     .bg(isPrimary ? t.foreground : (isGhost ? '#00000000' : t.raised))
     .when(!isPrimary && !isGhost, (e) => e.border(1).border_color(t.border))
@@ -44,7 +38,7 @@ const cardBtn = (id, label, t, tone, disabled, onClick, iconName = null) => {
     .when(!disabled, (e) => e.cursor_pointer()
       .hover((st) => (isPrimary ? st.opacity(0.88) : (isGhost ? st.bg(alpha(t.foreground, 0.08)).text_color(t.foreground) : st.bg(t.hover).border_color(alpha(t.foreground, 0.25)))))
       .on_click(onClick))
-    .when(Boolean(iconName), (e) => e.child(uiIcon(iconName, 11, icCol)))
+    .when(Boolean(iconName), (e) => e.child(uiIcon(iconName, 11, isPrimary ? t.background : t.muted)))
     .child(label);
 };
 
@@ -79,13 +73,8 @@ export const renderAnswerCard = (ctx) => {
   if (view.answerInput && view.answerInputStepKey !== stepKey) {
     view.answerInputStepKey = stepKey;
     const nextVal = customText || '';
-    const applyAns = () => {
-      if (!view.answerInputFocused && view.answerInputStepKey === stepKey && view.answerInput?.value?.() !== nextVal) {
-        view.answerInput?.set_value?.(nextVal);
-      }
-    };
-    if (view._renderCx?.timer?.after) view._renderCx.timer.after(0, applyAns);
-    else applyAns();
+    const applyAns = () => { if (!view.answerInputFocused && view.answerInputStepKey === stepKey && view.answerInput?.value?.() !== nextVal) view.answerInput?.set_value?.(nextVal); };
+    if (view._renderCx?.timer?.after) view._renderCx.timer.after(0, applyAns); else applyAns();
   }
 
   const stripeColor = liveMode ? t.accent : ((isArtApproval || isChoice) ? sem.working : sem.blocked);
@@ -183,11 +172,16 @@ export const renderAnswerCard = (ctx) => {
         .hover((st) => st.bg(t.selected).border_color(t.accent))
         .on_click((_e, cx) => {
           cx.stop_propagation();
-          if (draft) { draft.cursors[qIdx] = idx; toggleDraftOption(draft, qIdx, opt.index, multi); }
-          if (writeIn && view.answerInput) {
-            view.answerInputStepKey = stepKey; view.answerInput.set_value(draft?.customTexts?.[qIdx] || ''); view.answerInput.focus?.();
-          } else view.answerFocus?.focus?.();
-          cx.notify();
+          if (!draft) return;
+          draft.cursors[qIdx] = idx;
+          toggleDraftOption(draft, qIdx, opt.index, multi);
+          if (writeIn && view.answerInput) { view.answerInputStepKey = stepKey; view.answerInput.set_value(draft.customTexts?.[qIdx] || ''); view.answerInput.focus?.(); cx.notify(); return; }
+          if (!multi) {
+            const nextProg = draftProgress(draft);
+            if (nextProg.ready) { const plan = buildSubmissionPlan(draft); if (plan) { dispatchPlan(target, plan, draft, view, cx, deps); return; } }
+            else if (nextProg.firstUnanswered >= 0) setDraftStep(draft, nextProg.firstUnanswered);
+          }
+          view.answerFocus?.focus?.(); cx.notify();
         })
         .child(h_flex().gap(7).items_start().min_w(0)
           .child(div().pt(3).flex_shrink(0).child(focusedOpt ? uiIcon('chevron-right', 11, t.accent) : div().w(11)))

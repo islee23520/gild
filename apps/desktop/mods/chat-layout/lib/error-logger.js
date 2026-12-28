@@ -5,7 +5,7 @@ import { DORI_FEED_KEY, DORI_HC_KEY } from './channels.js';
 import { slimDoriHcForShared, slimDoriHcLiteForShared, slimDoriTurnsForShared } from './shared-slim.js';
 
 export const ERRORS_SHARED_KEY = 'chat-layout:errors';
-export const ERROR_LOGGER_VERSION = '0.1.61';
+export const ERROR_LOGGER_VERSION = '0.1.62';
 const MAX_SHARED_ENTRIES = 40;
 const MAX_FILE_LINES = 200;
 const DEDUP_WINDOW_MS = 2000;
@@ -115,11 +115,19 @@ export const slimOversizedSharedOnce = (cx = null) => {
       const cur = shared(DORI_FEED_KEY);
       if (!cur || typeof cur !== 'object') return;
       if (!shared(DORI_HC_KEY) && cur.hc) setShared(DORI_HC_KEY, slimDoriHcLiteForShared(cur.hc));
-      const bigTurns = Array.isArray(cur.turns) && cur.turns.length > 30;
-      const bigLanes = Array.isArray(cur.hc?.lanes) && (cur.hc.lanes.length > 16 || cur.hc.lanes.some((ln) => (ln?.checkpoints?.length || 0) > 1 || (ln?.reports?.length || 0) > 1));
+      const bigTurns = Array.isArray(cur.turns) && cur.turns.length > 12;
+      const bigLanes = Array.isArray(cur.hc?.lanes) && (cur.hc.lanes.length > 8 || cur.hc.lanes.some((ln) => (ln?.checkpoints?.length || 0) > 1 || (ln?.reports?.length || 0) > 1));
       if (bigTurns || bigLanes) {
         setShared(DORI_FEED_KEY, { ...cur, turns: slimDoriTurnsForShared(cur.turns), hc: slimDoriHcForShared(cur.hc) });
         if (cur.hc) setShared(DORI_HC_KEY, slimDoriHcLiteForShared(cur.hc));
+      }
+      const duties = shared('chat-layout.session-duties');
+      if (duties && typeof duties === 'object') {
+        const entries = Object.entries(duties);
+        if (entries.length > 24) {
+          entries.sort((a, b) => (b[1]?.updatedAt || 0) - (a[1]?.updatedAt || 0));
+          setShared('chat-layout.session-duties', Object.fromEntries(entries.slice(0, 24)));
+        }
       }
     } catch {}
   };

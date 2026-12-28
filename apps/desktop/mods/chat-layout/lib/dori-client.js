@@ -234,8 +234,10 @@ export const refreshDoriTranscript = (view, cx, address, forceScroll, { exec, ap
       const info = shared(DORI_INFO_KEY);
       const res = await fetchDoriThread(info, { exec, appHome, readTextFile });
       view.transcripts.set(address, res);
-      setShared(DORI_FEED_KEY, buildDoriFeedSnapshot(address, res));
-      if (res.hc) setShared(DORI_HC_KEY, slimDoriHcLiteForShared(res.hc));
+      const nextFeed = buildDoriFeedSnapshot(address, res);
+      if (JSON.stringify(shared(DORI_FEED_KEY)) !== JSON.stringify(nextFeed)) setShared(DORI_FEED_KEY, nextFeed);
+      const nextHc = res.hc ? slimDoriHcLiteForShared(res.hc) : null;
+      if (nextHc && JSON.stringify(shared(DORI_HC_KEY)) !== JSON.stringify(nextHc)) setShared(DORI_HC_KEY, nextHc);
       for (const tn of res.turns || []) {
         for (const ref of tn.images || []) view.imgCache?.ensure?.(cx, ref);
       }

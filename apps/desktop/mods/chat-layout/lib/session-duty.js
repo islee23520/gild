@@ -198,9 +198,9 @@ export const mergeDutyIntoMap = (curMap, address, nextDuty) => {
   const prev = base[addr];
   if (prev && prev.role === jt && prev.sessionTitle === st && prev.duty === st) return { next: base, changed: false };
   const entries = Object.entries({ ...base, [addr]: { role: jt, jobTitle: jt, sessionTitle: st, duty: st, updatedAt: Date.now() } });
-  if (entries.length > 120) {
+  if (entries.length > 24) {
     entries.sort((a, b) => (b[1]?.updatedAt || 0) - (a[1]?.updatedAt || 0));
-    entries.length = 120;
+    entries.length = 24;
   }
   return { next: Object.fromEntries(entries), changed: true };
 };

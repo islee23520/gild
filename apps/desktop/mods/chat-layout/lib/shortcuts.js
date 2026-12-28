@@ -180,9 +180,11 @@ export const keepComposerKeyBindings = (view, cx, deps = {}) => {
       try { changed = await deps.watchFolder(dir); }
       catch { if (loopCx.sleep) await loopCx.sleep(5000); else break; continue; }
       if (!Array.isArray(changed)) continue;
-      if (changed.some((p) => p === dir || /(?:^|[\\/])(?:keys|composer-keys)\.json$/i.test(String(p || '')))) {
+      if (changed.some((p) => /(?:^|[\\/])(?:keys|composer-keys)\.json$/i.test(String(p || '')))) {
         const st = await readKeysState(deps).catch(() => null);
         const map = (!st || st.broken) ? (deps.shared?.(SHORTCUTS_KEY)?.map || defaultShortcutMap()) : st.map;
+        const prevMap = deps.shared?.(SHORTCUTS_KEY)?.map;
+        if (prevMap && JSON.stringify(prevMap) === JSON.stringify(map)) continue;
         const ver = Date.now();
         deps.setShared?.(SHORTCUTS_KEY, { ver, map });
         applyComposerKeyBindings(view, loopCx, map, ver, { isMac: deps.isMac });

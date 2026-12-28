@@ -74,9 +74,8 @@ export const personaAvatar = (
   if (toolEl) wrap = wrap.child(toolEl);
 
   if (hasDot && size >= 24) {
-    let dotEl = div().absolute().right(0).bottom(0).size(dotSize).rounded(99)
+    const dotEl = div().absolute().right(0).bottom(0).size(dotSize).rounded(99)
       .bg(statusColor(status, t)).border(1).border_color(bgCutout || t.background);
-    if (isActive) dotEl = dotEl.loop('opacity', { from: 0.4, to: 1, period: 1000 });
     wrap = wrap.child(dotEl);
   }
   return wrap;

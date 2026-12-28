@@ -16,7 +16,7 @@ const slimTextList = (arr, limit, maxChars) => (Array.isArray(arr) ? arr.slice(-
 export const slimDoriHcForShared = (hc) => {
   if (!hc || typeof hc !== 'object') return null;
   const lanes = Array.isArray(hc.lanes)
-    ? hc.lanes.slice(0, 16).map((ln) => {
+    ? hc.lanes.slice(0, 8).map((ln) => {
         if (!ln || typeof ln !== 'object') return ln;
         const out = { ...ln };
         if (typeof out.brief === 'string') out.brief = clip(out.brief, 120);
@@ -47,9 +47,9 @@ export const slimDoriHcLiteForShared = (hc) => {
   return { roles: Array.isArray(hc.roles) ? hc.roles : [], counts: hc.counts || {}, rolesMtimeMs: hc.rolesMtimeMs || 0, lanes };
 };
 
-export const slimDoriTurnsForShared = (turns) => (Array.isArray(turns) ? turns.slice(-30) : []).map((tn) => {
+export const slimDoriTurnsForShared = (turns) => (Array.isArray(turns) ? turns.slice(-12) : []).map((tn) => {
   if (!tn || typeof tn !== 'object') return tn;
-  return { ...tn, text: clip(tn.text || '', 420), work: Array.isArray(tn.work) ? tn.work.slice(-4) : undefined };
+  return { ...tn, text: clip(tn.text || '', 220), work: Array.isArray(tn.work) ? tn.work.slice(-2) : undefined };
 });
 
 export const slimSwarmForShared = (swarm) => {

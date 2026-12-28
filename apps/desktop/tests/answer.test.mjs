@@ -265,16 +265,16 @@ test('needsSubmitConfirm, step delays, and sendWithForceRetry handle remote and 
     ['keys', 't1', 'down'],
     ['sleep', 50],
     ['keys', 't1', 'space'],
-    ['sleep', 115],
+    ['sleep', 55],
     ['keys', 't1', 'down'],
     ['sleep', 50],
     ['keys', 't1', 'enter'],
   ]);
 
-  assert.equal(stepDelayMs({ address: 't1' }), 220);
-  assert.equal(stepDelayMs({ address: 'host-a/t1' }), 420);
-  assert.equal(writeInDelayMs({ address: 't1' }), 240);
-  assert.equal(writeInDelayMs({ address: 'host-a/t1' }), 400);
+  assert.equal(stepDelayMs({ address: 't1' }), 120);
+  assert.equal(stepDelayMs({ address: 'host-a/t1' }), 240);
+  assert.equal(writeInDelayMs({ address: 't1' }), 140);
+  assert.equal(writeInDelayMs({ address: 'host-a/t1' }), 260);
   assert.equal(BLOCKED_SEND_ERR_RE.test('waiting on prompt dialog'), true);
 
   const calls = [];

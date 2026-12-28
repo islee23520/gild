@@ -14,12 +14,8 @@ export const withChild = (el, child) => {
   return el.child(typeof child === 'number' ? String(child) : child);
 };
 
-export const dot = (status, t, size = 6) => {
-  const el = statusDot(statusColor(status, t), size);
-  return (status === 'working' || status === 'blocked')
-    ? el.loop('opacity', { from: 0.35, to: 1, period: 1000 })
-    : el;
-};
+export const dot = (status, t, size = 6) =>
+  statusDot(statusColor(status, t), size);
 
 export const statusPill = (status, t, label) => {
   const color = statusColor(status, t);

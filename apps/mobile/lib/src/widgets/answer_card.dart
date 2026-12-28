@@ -17,6 +17,7 @@ class _NeedsAnswerCardState extends State<NeedsAnswerCard> {
   bool _showWriteIn = false;
   bool _submitting = false;
   String _promptSig = '';
+  String _dismissedSig = '';
   int _step = 0;
   final Map<int, List<int>> _selections = <int, List<int>>{};
 
@@ -43,6 +44,7 @@ class _NeedsAnswerCardState extends State<NeedsAnswerCard> {
     final sig = _signatureOf(prompt);
     if (sig != _promptSig) {
       _promptSig = sig;
+      if (_dismissedSig != sig) _dismissedSig = '';
       _step = 0;
       _selections.clear();
       _showWriteIn = false;
@@ -79,16 +81,22 @@ class _NeedsAnswerCardState extends State<NeedsAnswerCard> {
 
   Future<void> _dispatchSteps(List<Map<String, dynamic>> steps) async {
     if (_submitting || steps.isEmpty) return;
-    setState(() => _submitting = true);
+    final sig = _promptSig;
+    setState(() {
+      _submitting = true;
+      _dismissedSig = sig;
+    });
     try {
       final ok = await widget.controller.submitAnswerSteps(steps);
       if (!ok && mounted) {
+        setState(() => _dismissedSig = '');
         ScaffoldMessenger.maybeOf(context)?.showSnackBar(
           const SnackBar(content: Text('답변 전송에 실패했습니다. 다시 시도해 주세요.'), duration: Duration(seconds: 2)),
         );
       }
     } catch (err) {
       if (mounted) {
+        setState(() => _dismissedSig = '');
         ScaffoldMessenger.maybeOf(context)?.showSnackBar(
           SnackBar(content: Text('답변 전송 오류: $err'), duration: const Duration(seconds: 2)),
         );
@@ -140,6 +148,7 @@ class _NeedsAnswerCardState extends State<NeedsAnswerCard> {
       _dispatchSteps([_buildQuestionStep(prompt, q, [opt.index])]);
       return;
     }
+    bool autoSubmitAll = false;
     setState(() {
       final cur = List<int>.from(_selections[qIdx] ?? const <int>[]);
       if (q.multi) {
@@ -151,12 +160,29 @@ class _NeedsAnswerCardState extends State<NeedsAnswerCard> {
         }
         _selections[qIdx] = cur;
       } else {
+        if (_isWriteInLabel(opt.label)) {
+          _selections[qIdx] = [opt.index];
+          _showWriteIn = true;
+          return;
+        }
         _selections[qIdx] = [opt.index];
-        if (qIdx + 1 < questions.length) {
-          _step = qIdx + 1;
+        var nextUnanswered = -1;
+        for (var i = 0; i < questions.length; i++) {
+          if ((_selections[i] ?? const <int>[]).isEmpty) {
+            nextUnanswered = i;
+            break;
+          }
+        }
+        if (nextUnanswered >= 0) {
+          _step = nextUnanswered;
+        } else {
+          autoSubmitAll = true;
         }
       }
     });
+    if (autoSubmitAll) {
+      _submitAllQuestions(prompt, questions);
+    }
   }
 
   @override
@@ -164,6 +190,7 @@ class _NeedsAnswerCardState extends State<NeedsAnswerCard> {
     final prompt = widget.controller.pendingPrompt;
     if (prompt == null) return const SizedBox.shrink();
     _syncPromptState(prompt);
+    if (_dismissedSig.isNotEmpty && _dismissedSig == _promptSig) return const SizedBox.shrink();
     final p = HerdrPalette.of(context);
     final questions = _questionsOf(prompt);
     final hasQuestions = questions.isNotEmpty;

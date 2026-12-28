@@ -44,6 +44,7 @@ import { detectPendingPrompt } from './lib/prompt-detect.js';
 import { hydrateVerboseMode, readSettingsState, saveAppearanceCAS, syncAppearanceShared } from './lib/settings-store.js';
 import { SlashCatalog, detectSlashQuery, resolveCursorOffset, slashCacheKey } from './lib/slash.js';
 import { SHORTCUTS_KEY, applyComposerKeyBindings, defaultShortcutMap, hydrateChatShortcuts, syncComposerShortcuts } from './lib/shortcuts.js';
+import { GLASS_MODE_KEY, applyGlassTheme } from './lib/glass-mode.js';
 import { resolveActiveTheme } from './lib/theme-tokens.js';
 import { nextStickyAfterWheel, shouldFollowBottom } from './lib/transcript.js';
 import { startOrToggleCallMode, syncVoiceCallOnTargetSwitch, triggerSmartVoiceDictate } from './lib/voice-call-actions.js';
@@ -157,7 +158,7 @@ export default class Chat extends View {
     }
   }); }
 
-  startSyncLoop(cx) { watchHistory(cx); slimOversizedSharedOnce(cx); cx.timer.every(1000, (cx) => runSafely('sync-tick', 'top', cx, () => tickTopSync(this, cx, { visible: appWindow()?.visible }))); }
+  startSyncLoop(cx) { watchHistory(cx); slimOversizedSharedOnce(cx); cx.timer.every(1500, (cx) => runSafely('sync-tick', 'top', cx, () => tickTopSync(this, cx, { visible: appWindow()?.visible }))); }
 
   startFeedLoop(cx) { cx.spawn(async (cx) => {
     for (;;) {
@@ -185,7 +186,7 @@ export default class Chat extends View {
 
   startPolling(cx) {
     cx.timer.every(1500, (cx) => runSafely('poll-tick', 'feed', cx, () => {
-      if (checking() || appWindow()?.visible === false) return;
+      if (checking() || appWindow()?.visible === false || isHidden('feed')) return;
       syncComposerShortcuts(this, cx, shared, { isMac: appWindow()?.platform === 'macos' });
       const target = this.ownTarget(); if (!target?.address) return;
       const key = `${target.address}:${target.seq ?? ''}:${target.status ?? ''}`, switched = target.address !== this.lastAddr;
@@ -209,7 +210,7 @@ export default class Chat extends View {
     runSendMessage(this, target, cx, { ...rc, refreshRoom: (nCx, force) => runRoomRefresh(this, nCx, rc.roomSessions, force) });
   }); }
 
-  render(cx) { this._renderCx = cx; const role = props()?.role, t = resolveActiveTheme(theme(), shared(GILDD_THEME_KEY)); return safeRender(this, role, t, () => this.renderRole(cx, role, t), cx); }
+  render(cx) { this._renderCx = cx; const role = props()?.role, t = applyGlassTheme(resolveActiveTheme(theme(), shared(GILDD_THEME_KEY)), shared(GLASS_MODE_KEY) ?? (layout()?.window_blur ? 'medium' : 'off')); return safeRender(this, role, t, () => this.renderRole(cx, role, t), cx); }
 
   renderRole(cx, role, t) {
     markRenderStage(role, 'dispatch'); if (isToastOverlayProps(props())) return renderChatToast({ t });

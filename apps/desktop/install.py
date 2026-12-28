@@ -160,7 +160,16 @@ def sync_mod_tree_inplace(src_dir: Path, dst_dir: Path) -> int:
 
 
 def install_files(repo_dir: Path, app_home: Path) -> int:
-    shutil.copy2(repo_dir / "layouts" / "chat.json", app_home / "layouts" / "chat.json")
+    chat_layout_dst = app_home / "layouts" / "chat.json"
+    shutil.copy2(repo_dir / "layouts" / "chat.json", chat_layout_dst)
+    if (app_home / "themes" / "omarchy.json").is_file():
+        try:
+            ldata = json.loads(chat_layout_dst.read_text(encoding="utf-8"))
+            if isinstance(ldata, dict):
+                ldata["theme"] = "omarchy"
+                chat_layout_dst.write_text(json.dumps(ldata, indent=2) + "\n", encoding="utf-8")
+        except (OSError, ValueError):
+            pass
     mod_dst = app_home / "mods" / "chat-layout"
     count = sync_mod_tree_inplace(repo_dir / "mods" / "chat-layout", mod_dst)
     themes_src = repo_dir / "themes"

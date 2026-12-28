@@ -151,8 +151,8 @@ export const tickTopSync = (view, cx, { visible }) => {
   const wantTerm = wantsTerminalView(target, vm), wantSplit = wantsSplitChatTerminal(target, vm);
   const switched = target.address !== view.lastAutoSyncAddr, modeMismatch = wantSplit ? (!feedVis || !threadVis) : (wantTerm ? (feedVis || !threadVis) : (!feedVis || threadVis));
   if (switched || modeMismatch) { view.lastAutoSyncAddr = target.address; if (modeMismatch) applyTargetView(view, target, cx); }
-  if ((wantTerm || wantSplit) && !target.isDori && !target.isRoom && detectProvider(target) !== 'generic') {
-    const gap = target.status === 'working' ? 2500 : 6000;
+  if (wantSplit && !target.isDori && !target.isRoom && detectProvider(target) !== 'generic') {
+    const gap = target.status === 'working' ? 3000 : 8000;
     if (switched || (Date.now() - (view.lastProbeAt.get(target.address) || 0)) >= gap) view.refreshNative(cx, target, false, switched);
   }
 };

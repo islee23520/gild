@@ -39,9 +39,14 @@ export const startGilddBridge = (view, cx, deps = {}) => {
   view._gilddStarted = true;
   bridgeOwner = view;
 
+  let lastStatusSig = '';
   const publishStatus = (extra = {}) => {
     const st = singletonClient?.getState?.() || { available: false, fallback: true };
-    try { deps.setShared?.(GILDD_STATUS_KEY, { ...st, ...extra, updatedAt: Date.now() }); } catch {}
+    const next = { ...st, ...extra };
+    const sig = `${Boolean(next.available)}|${Boolean(next.fallback)}|${Boolean(next.disabled)}|${next.reason || ''}|${next.lastEventType || ''}`;
+    if (sig === lastStatusSig) return;
+    lastStatusSig = sig;
+    try { deps.setShared?.(GILDD_STATUS_KEY, next); } catch {}
   };
 
   const syncOnce = async (force = false) => {

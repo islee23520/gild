@@ -1,10 +1,10 @@
 const ANSI_RE = /\x1b(?:\[[0-9;?]*[ -/]*[@-~]|\][^\x07\x1b]*(?:\x07|\x1b\\)|[@-Z\\-_])/g;
-const NUM_OPT_RE = /^\s*(?:([❯›▸>])\s+|(?:[*●•]\s+))?(\d{1,2})[.)]\s+(.+?)\s*$/;
-const CHECK_OPT_RE = /^\s*(?:([❯›▸>])\s+)?(?:\[([ xX])\]|(☐|☑))\s+(.+?)\s*$/;
+const NUM_OPT_RE = /^\s*(?:[│┃┆║]\s*)?(?:([❯›▸>●◉])\s+|(?:[*•○]\s+))?(\d{1,2})[.)]\s+(.+?)\s*$/;
+const CHECK_OPT_RE = /^\s*(?:[│┃┆║]\s*)?(?:([❯›▸>])\s+)?(?:\[([ xX])\]|(☐|☑))\s+(.+?)\s*$/;
 const SPINNER_RE = /[⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏⣾⣽⣻⢿⡿⣟⣯⣷]/g;
 const FOOTER_NOISE_RE = /(?:^\s*[⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏⣾⣽⣻⢿⡿⣟⣯⣷]|\bWORKING\b|\bREADY\b|\bctx\s+\d+%|G[57][hd]\s+\d+%|codex\s+\d)/i;
 const ACTIVE_WORK_RE = /esc to (?:cancel|interrupt)|Thought for \d|Ran \d+ |\bWORKING\b|Running command\.\.\./i;
-const SUBMIT_CONFIRM_RE = /(?:submit\s+(?:answers?|all|responses?)|confirm\s+(?:and\s+)?(?:submit|answers?)|press\s+enter\s+to\s+(?:submit|confirm)|enter\s+to\s+(?:submit|confirm)|review\s+your\s+answers|ready\s+to\s+submit|✓\s*submit\b|답변\s*제출|제출하시겠습니까|확인\s*후\s*제출)/i;
+const SUBMIT_CONFIRM_RE = /(?:submit\s+(?:answers?|all|responses?)|confirm\s+(?:and\s+)?(?:submit|answers?)|press\s+enter\s+to\s+(?:submit|confirm|continue)|enter\s+to\s+(?:submit|confirm)|review\s+your\s+answers|ready\s+to\s+submit|✓\s*submit\b|답변\s*제출|제출하시겠습니까|확인\s*후\s*제출)/i;
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
@@ -79,9 +79,9 @@ export const splitPacedKeyChunks = (keys = []) =>
     .filter(Boolean)
     .map((k) => [k]);
 
-const keyDelay = (k, baseMs = 65) => (k === 'enter' || k === 'return' || k === 'space' ? Math.max(baseMs, 115) : baseMs);
+const keyDelay = (k, baseMs = 28) => (k === 'enter' || k === 'return' || k === 'space' ? Math.max(baseMs, 55) : baseMs);
 
-const sendPaced = async (bridge, address, keys, settleMs = 65, sleepFn = sleep) => {
+const sendPaced = async (bridge, address, keys, settleMs = 28, sleepFn = sleep) => {
   const chunks = splitPacedKeyChunks(keys);
   let last = { code: 0, stdout: '', stderr: '' };
   for (let i = 0; i < chunks.length; i += 1) {
@@ -114,10 +114,10 @@ export const handleChatAnswer = async ({ body, bridge, sleepFn = sleep }) => {
     return { status: 400, payload: { ok: false, error: 'address and steps required' } };
   }
   const remote = address.includes('/');
-  const pollMs = remote ? 320 : 180;
-  const maxWaitMs = remote ? 1900 : 1100;
-  const writeInDelay = remote ? 400 : 240;
-  const verifyDelay = remote ? 580 : 380;
+  const pollMs = remote ? 200 : 110;
+  const maxWaitMs = remote ? 1300 : 750;
+  const writeInDelay = remote ? 260 : 140;
+  const verifyDelay = remote ? 320 : 180;
 
   for (let i = 0; i < steps.length; i += 1) {
     const st = steps[i] || {};
@@ -130,7 +130,7 @@ export const handleChatAnswer = async ({ body, bridge, sleepFn = sleep }) => {
       const text = String(st.text || '').trim();
       if (!text) continue;
       if (navKeys.length) {
-        const kRes = await sendPaced(bridge, address, navKeys, 65, sleepFn);
+        const kRes = await sendPaced(bridge, address, navKeys, 28, sleepFn);
         if (kRes?.code !== 0) return { status: 502, payload: { ok: false, error: String(kRes?.stderr || 'key send failed').trim() } };
         await sleepFn(writeInDelay);
       }
@@ -144,7 +144,7 @@ export const handleChatAnswer = async ({ body, bridge, sleepFn = sleep }) => {
     } else {
       const keys = retargetRelayKeys(Array.isArray(st.keys) ? st.keys.map(String) : [], curCursor);
       if (!keys.length) continue;
-      const kRes = await sendPaced(bridge, address, keys, 65, sleepFn);
+      const kRes = await sendPaced(bridge, address, keys, 28, sleepFn);
       if (kRes?.code !== 0) return { status: 502, payload: { ok: false, error: String(kRes?.stderr || 'key send failed').trim() } };
     }
     if (i < steps.length - 1) await waitTransition(bridge, address, prevFp, sleepFn, { maxWaitMs, pollMs });
@@ -153,7 +153,7 @@ export const handleChatAnswer = async ({ body, bridge, sleepFn = sleep }) => {
   let confirmed = 0;
   if (bridge.readScreen) {
     for (let pass = 0; pass < 3; pass += 1) {
-      await sleepFn(pass === 0 ? verifyDelay : 380);
+      await sleepFn(pass === 0 ? verifyDelay : 240);
       const scr = await bridge.readScreen(address, 28).catch(() => '');
       if (ACTIVE_WORK_RE.test(scr)) break;
       if (needsRelaySubmitConfirm(scr)) {
