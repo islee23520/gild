@@ -73,7 +73,35 @@ export const stepDelayMs = (target) => (target?.address?.includes('/') ? 320 : 1
 export const writeInDelayMs = (target) => (target?.address?.includes('/') ? 360 : 220);
 
 const ACTIVE_WORK_RE = /esc to (?:cancel|interrupt)|Thought for \d|Ran \d+ /i;
-const SUBMIT_CONFIRM_RE = /(?:submit\s+(?:answers?|all|responses?)|confirm\s+(?:and\s+)?submit|press\s+enter\s+to\s+submit|review\s+your\s+answers|답변\s*제출|제출하시겠습니까)/i;
+const SUBMIT_CONFIRM_RE = /(?:submit\s+(?:answers?|all|responses?)|confirm\s+(?:and\s+)?submit|press\s+enter\s+to\s+(?:submit|confirm)|enter\s+to\s+(?:submit|confirm)|review\s+your\s+answers|ready\s+to\s+submit|답변\s*제출|제출하시겠습니까|확인\s*후\s*제출)/i;
+const KEY_SETTLE_MS = 75;
+
+export const splitPacedKeyChunks = (keys = []) => {
+  const chunks = [];
+  let buf = [];
+  const flush = () => { if (buf.length) { chunks.push(buf); buf = []; } };
+  for (const k of (Array.isArray(keys) ? keys : [])) {
+    if (k === 'enter' || k === 'return' || k === 'space') {
+      flush();
+      chunks.push([k]);
+    } else {
+      buf.push(k);
+    }
+  }
+  flush();
+  return chunks;
+};
+
+export const sendPacedKeys = async (hcFn, address, keys, sleepFn, settleMs = KEY_SETTLE_MS) => {
+  const chunks = splitPacedKeyChunks(keys);
+  let last = { code: 0, stdout: '', stderr: '' };
+  for (let i = 0; i < chunks.length; i += 1) {
+    last = await hcFn(['keys', address, ...chunks[i]]);
+    if (last.code !== 0) return last;
+    if (i < chunks.length - 1 && typeof sleepFn === 'function') await sleepFn(settleMs);
+  }
+  return last;
+};
 
 export const needsSubmitConfirm = (rawScreen) => {
   const lines = stripAnsi(rawScreen).split(/\r?\n/)
@@ -162,64 +190,46 @@ export const dispatchPlan = (target, plan, draft, view, cx, { hc, notify, stepDe
   const vDelay = verifyDelay ?? (target.address.includes('/') ? 650 : 420);
   view.forceRefreshUntil = Date.now() + 8000;
   cx.notify();
+  const fail = (title, res) => {
+    notify({ title, body: (res?.stderr || res?.stdout || '').trim(), level: 'error' });
+    if (draft) draft.submitting = false;
+    cx.notify();
+  };
   cx.spawn(async (cx) => {
     try {
+      const wait = (ms) => cx.sleep(ms);
       if (plan.mode === 'keys-seq') {
         for (let i = 0; i < plan.steps.length; i += 1) {
-          const res = await hc(['keys', target.address, ...plan.steps[i]]);
-          if (res.code !== 0) {
-            notify({ title: '키 전송 실패', body: (res.stderr || res.stdout || '').trim(), level: 'error' });
-            if (draft) draft.submitting = false;
-            cx.notify();
-            return;
-          }
+          const res = await sendPacedKeys(hc, target.address, plan.steps[i], wait);
+          if (res.code !== 0) return fail('키 전송 실패', res);
           if (i < plan.steps.length - 1) await cx.sleep(sDelay);
         }
       } else if (plan.mode === 'steps') {
         for (let i = 0; i < plan.steps.length; i += 1) {
           const st = plan.steps[i];
           if (st.type === 'keys') {
-            const res = await hc(['keys', target.address, ...st.keys]);
-            if (res.code !== 0) {
-              notify({ title: '키 전송 실패', body: (res.stderr || res.stdout || '').trim(), level: 'error' });
-              if (draft) draft.submitting = false;
-              cx.notify();
-              return;
-            }
+            const res = await sendPacedKeys(hc, target.address, st.keys, wait);
+            if (res.code !== 0) return fail('키 전송 실패', res);
           } else if (st.type === 'write-in') {
-            const kRes = await hc(['keys', target.address, ...st.navKeys]);
-            if (kRes.code !== 0) {
-              notify({ title: '키 전송 실패', body: (kRes.stderr || kRes.stdout || '').trim(), level: 'error' });
-              if (draft) draft.submitting = false;
-              cx.notify();
-              return;
-            }
+            const kRes = await sendPacedKeys(hc, target.address, st.navKeys, wait);
+            if (kRes.code !== 0) return fail('키 전송 실패', kRes);
             await cx.sleep(wDelay);
             const tRes = await hc(['send', '--force', target.address, st.text]);
-            if (tRes.code !== 0) {
-              notify({ title: '응답 전송 실패', body: (tRes.stderr || tRes.stdout || '').trim(), level: 'error' });
-              if (draft) draft.submitting = false;
-              cx.notify();
-              return;
-            }
+            if (tRes.code !== 0) return fail('응답 전송 실패', tRes);
           }
           if (i < plan.steps.length - 1) await cx.sleep(sDelay);
         }
       } else if (plan.mode === 'text') {
         const res = await hc(['send', '--force', target.address, plan.text]);
-        if (res.code !== 0) {
-          notify({ title: '응답 전송 실패', body: (res.stderr || res.stdout || '').trim(), level: 'error' });
-          if (draft) draft.submitting = false;
-          cx.notify();
-          return;
-        }
+        if (res.code !== 0) return fail('응답 전송 실패', res);
       }
       if (plan.mode === 'keys-seq' || plan.mode === 'steps') {
-        await cx.sleep(vDelay);
-        const chk = await hc(['read', '--lines', '28', target.address]).catch(() => null);
-        if (chk?.code === 0 && needsSubmitConfirm(chk.stdout)) {
-          await hc(['keys', target.address, 'enter']).catch(() => null);
-          await cx.sleep(260);
+        for (let pass = 0; pass < 2; pass += 1) {
+          await cx.sleep(pass === 0 ? vDelay : 320);
+          const chk = await hc(['read', '--lines', '28', target.address]).catch(() => null);
+          if (chk?.code === 0 && needsSubmitConfirm(chk.stdout)) {
+            await hc(['keys', target.address, 'enter']).catch(() => null);
+          } else break;
         }
       }
       view.answerDrafts?.delete?.(target.address);

@@ -22,7 +22,7 @@ import 'theme.dart';
 import 'ui_channels.dart';
 import 'viewport_layout.dart';
 
-const String kAppVersion = '0.2.43';
+const String kAppVersion = '0.2.44';
 const String _kGildRelayEnv = String.fromEnvironment('GILD_DEFAULT_RELAY_URL', defaultValue: '');
 const String _kLegacyRelayEnv = String.fromEnvironment('GONOW_DEFAULT_RELAY_URL', defaultValue: 'http://127.0.0.1:4178');
 const String kDefaultRelayUrl = _kGildRelayEnv != '' ? _kGildRelayEnv : _kLegacyRelayEnv;
@@ -1671,6 +1671,68 @@ class HerdrAppController extends ChangeNotifier {
   Future<void> sendKeys(List<String> keys) async { if (activeAddress == null || activeAddress!.startsWith('dori://') || keys.isEmpty) return; await dispatchTerminalKeys(_transport, activeProfile, activeAddress!, keys); await refreshActiveChat(); }
   Future<void> sendKeysTo(String address, List<String> keys) async { if (address.isEmpty || address.startsWith('dori://') || keys.isEmpty) return; await dispatchTerminalKeys(_transport, activeProfile, address, keys); }
   Future<void> sendCommandTo(String address, String text) async { final t = text.trim(); if (address.isEmpty || address.startsWith('dori://') || t.isEmpty) return; await _transport.postJson(activeProfile, '/api/chat/send', {'address': address, 'text': t}); }
+
+  Future<bool> submitAnswerSteps(List<Map<String, dynamic>> steps) async {
+    final addr = activeAddress;
+    if (addr == null || addr.isEmpty || addr.startsWith('dori://') || steps.isEmpty) return false;
+    bool dispatched = false;
+    if (!demoMode) {
+      try {
+        final res = await _transport.postJson(activeProfile, '/api/chat/answer', {'address': addr, 'steps': steps});
+        dispatched = res['ok'] != false;
+      } catch (_) {
+        dispatched = false;
+      }
+    }
+    if (!dispatched) {
+      for (var i = 0; i < steps.length; i++) {
+        final st = steps[i];
+        final type = '${st['type'] ?? 'keys'}';
+        if (type == 'write-in') {
+          final nav = ((st['navKeys'] as List?) ?? const []).map((e) => '$e').toList();
+          final txt = '${st['text'] ?? ''}'.trim();
+          if (nav.isNotEmpty) {
+            await dispatchTerminalKeys(_transport, activeProfile, addr, nav);
+            await Future<void>.delayed(const Duration(milliseconds: 220));
+          }
+          if (txt.isNotEmpty) {
+            await _transport.postJson(activeProfile, '/api/send', {'address': addr, 'text': txt, 'force': true});
+          }
+        } else if (type == 'text') {
+          final txt = '${st['text'] ?? ''}'.trim();
+          if (txt.isNotEmpty) {
+            await _transport.postJson(activeProfile, '/api/send', {'address': addr, 'text': txt, 'force': true});
+          }
+        } else {
+          final keys = ((st['keys'] as List?) ?? const []).map((e) => '$e').toList();
+          if (keys.isNotEmpty) {
+            await dispatchTerminalKeys(_transport, activeProfile, addr, keys);
+          }
+        }
+        if (i + 1 < steps.length) {
+          await Future<void>.delayed(const Duration(milliseconds: 200));
+        }
+      }
+      dispatched = true;
+    }
+    if (dispatched && !_disposed) {
+      pendingPrompt = null;
+      channels.onChat();
+      _emit();
+      if (!demoMode) {
+        _postSendTimer?.cancel();
+        _postSendTimer = Timer(const Duration(milliseconds: 320), () {
+          if (!_disposed && activeAddress == addr) {
+            unawaited(refreshActiveChat(force: true));
+            Timer(const Duration(milliseconds: 950), () {
+              if (!_disposed && activeAddress == addr) unawaited(refreshActiveChat(force: true));
+            });
+          }
+        });
+      }
+    }
+    return dispatched;
+  }
   Future<void> updateConfigField(String key, dynamic value) async { if (activeAddress == null) return; await dispatchConfigField(_transport, activeProfile, activeAddress!, key, value); await refreshActiveChat(); await refreshSidePanels(); }
 
   Future<String> readArtifactPreview(String path, {String? machine}) => fetchArtifactContent(_transport, activeProfile, path: path, machine: machine ?? activeSession?.machine);

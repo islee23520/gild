@@ -44,7 +44,9 @@ void main() {
   });
 
   testWidgets('NeedsAnswerCard renders multi-question Q 1/2 stepper and submits', (tester) async {
+    SharedPreferences.setMockInitialValues(<String, Object>{});
     final ctrl = HerdrAppController(initialDemoMode: true);
+    await ctrl.init(enablePolling: false);
     addTearDown(ctrl.dispose);
     ctrl.pendingPrompt = PendingPrompt.fromJson({
       'kind': 'questions',
@@ -82,6 +84,10 @@ void main() {
     await tester.tap(find.byKey(const Key('answer-option-2')));
     await tester.pump();
     expect(find.text('답변 제출 (2/2)'), findsOneWidget);
+
+    await tester.tap(find.byKey(const Key('answer-submit-all-btn')));
+    await tester.pumpAndSettle(const Duration(seconds: 2));
+    expect(ctrl.pendingPrompt, isNull);
   });
 
   testWidgets('Desktop-parity keyboard shortcuts dispatch on Mobile/iPad', (tester) async {

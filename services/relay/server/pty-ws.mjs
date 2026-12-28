@@ -187,6 +187,7 @@ export const attachPtyUpgrade = (server, {
     }
 
     if (relayHub && authUser.login && authUser.login !== '__local__' && relayHub.pickHost(authUser.login, hostId)) {
+      socket.setNoDelay?.(true);
       socket.write(
         `HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Accept: ${computeWsAccept(key)}\r\n\r\n`,
       );
@@ -216,6 +217,7 @@ export const attachPtyUpgrade = (server, {
 
     localActivePtys.set(loginKey, (localActivePtys.get(loginKey) || 0) + 1);
 
+    socket.setNoDelay?.(true);
     socket.write(
       `HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Accept: ${computeWsAccept(key)}\r\n\r\n`,
     );

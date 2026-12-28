@@ -89,7 +89,7 @@ export const renderAnswerCard = (ctx) => {
   }
 
   const stripeColor = liveMode ? t.accent : ((isArtApproval || isChoice) ? sem.working : sem.blocked);
-  const root = v_flex().id('answer-card').relative().mx(18).mt(4).mb(2).pl(13).pr(11).py(11).gap(7).rounded(8).overflow_hidden()
+  const root = v_flex().id('answer-card').relative().w_full().max_w(800).self_center().mx(20).mt(4).mb(2).pl(13).pr(11).py(11).gap(7).rounded(10).overflow_hidden()
     .when(Boolean(view.answerFocus), (e) => e.track_focus(view.answerFocus))
     .on_mouse_down('left', () => view.answerFocus?.focus?.())
     .on_key_down((e, cx) => {
@@ -230,6 +230,7 @@ export const renderAnswerCard = (ctx) => {
           .child(cardBtn('ans-prev', '이전', t, false, step <= 0 || submitting, (_e, cx) => { if (draft) setDraftStep(draft, step - 1); view.answerFocus?.focus?.(); cx.notify(); }))
           .child(cardBtn('ans-next', '다음', t, false, step >= questions.length - 1 || submitting, (_e, cx) => { if (draft) setDraftStep(draft, step + 1); view.answerFocus?.focus?.(); cx.notify(); })))
         .child(cardBtn('ans-submit', submitting ? '전송 중…' : `답변 제출 (${prog.answered}/${prog.total})`, t, prog.ready, submitting, (_e, cx) => {
+          cx.stop_propagation();
           if (!draft) return;
           if (!prog.ready) { setDraftStep(draft, prog.firstUnanswered); view.answerFocus?.focus?.(); cx.notify(); return; }
           const plan = buildSubmissionPlan(draft);
@@ -246,6 +247,7 @@ export const renderAnswerCard = (ctx) => {
     .when(isChoice && Boolean(stepOpts.length), (e) => e.child(renderOptList(stepOpts, false, 0)))
     .child(h_flex().gap(5).items_center().flex_wrap()
       .when(isChoice, (e) => e.child(cardBtn('ans-send-choice', submitting ? '전송 중…' : '선택 전송 (Enter)', t, prog.ready, !prog.ready || submitting, (_e, cx) => {
+        cx.stop_propagation();
         const plan = draft ? buildSubmissionPlan(draft) : null;
         if (plan) dispatchPlan(target, plan, draft, view, cx, deps);
       }, 'check')))

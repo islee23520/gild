@@ -50,49 +50,94 @@ class _NeedsAnswerCardState extends State<NeedsAnswerCard> {
     }
   }
 
-  Future<void> _submitAllQuestions(List<PendingQuestion> questions) async {
-    if (_submitting || questions.isEmpty) return;
+  static List<String> _navDown(int count) => List<String>.filled(count < 0 ? 0 : count, 'down');
+
+  static bool _isWriteInLabel(String label) =>
+      RegExp(r'^(?:write[- ]?in|other|custom|type\b|직접\s*입력|기타)', caseSensitive: false).hasMatch(label.trim());
+
+  Map<String, dynamic> _buildQuestionStep(PendingPrompt prompt, PendingQuestion q, List<int> picked) {
+    final sorted = List<int>.from(picked)..sort();
+    if (prompt.kind == 'confirm' && sorted.isNotEmpty) {
+      final opt = q.options.where((o) => o.index == sorted.first).firstOrNull;
+      if (opt != null && opt.keys.isNotEmpty) return {'type': 'keys', 'keys': opt.keys};
+    }
+    if (!q.multi) {
+      final idx = sorted.first;
+      return {'type': 'keys', 'keys': [..._navDown(idx - 1), 'enter']};
+    }
+    final keys = <String>[];
+    var cur = 0;
+    for (final idx in sorted) {
+      final ti = (idx - 1).clamp(0, 32);
+      keys.addAll(_navDown(ti - cur));
+      keys.add('space');
+      cur = ti;
+    }
+    keys.add('enter');
+    return {'type': 'keys', 'keys': keys};
+  }
+
+  Future<void> _dispatchSteps(List<Map<String, dynamic>> steps) async {
+    if (_submitting || steps.isEmpty) return;
     setState(() => _submitting = true);
     try {
-      for (var qi = 0; qi < questions.length; qi++) {
-        final q = questions[qi];
-        final picked = _selections[qi] ?? const <int>[];
-        if (picked.isEmpty) continue;
-        if (q.multi) {
-          for (final idx in picked) {
-            await widget.controller.sendKeys([idx.toString()]);
-            await Future<void>.delayed(const Duration(milliseconds: 140));
-          }
-          await widget.controller.sendKeys(const ['enter']);
-        } else {
-          final opt = q.options.where((o) => o.index == picked.first).firstOrNull;
-          final keys = (opt != null && opt.keys.isNotEmpty) ? opt.keys : [picked.first.toString(), 'enter'];
-          await widget.controller.sendKeys(keys);
-        }
-        if (qi + 1 < questions.length) {
-          await Future<void>.delayed(const Duration(milliseconds: 280));
-        }
+      final ok = await widget.controller.submitAnswerSteps(steps);
+      if (!ok && mounted) {
+        ScaffoldMessenger.maybeOf(context)?.showSnackBar(
+          const SnackBar(content: Text('답변 전송에 실패했습니다. 다시 시도해 주세요.'), duration: Duration(seconds: 2)),
+        );
       }
-      if (questions.length > 1) {
-        await Future<void>.delayed(const Duration(milliseconds: 300));
-        await widget.controller.sendKeys(const ['enter']);
+    } catch (err) {
+      if (mounted) {
+        ScaffoldMessenger.maybeOf(context)?.showSnackBar(
+          SnackBar(content: Text('답변 전송 오류: $err'), duration: const Duration(seconds: 2)),
+        );
       }
     } finally {
       if (mounted) setState(() => _submitting = false);
     }
   }
 
-  void _onTapOption(List<PendingQuestion> questions, int qIdx, PromptOption opt) {
+  Future<void> _submitAllQuestions(PendingPrompt prompt, List<PendingQuestion> questions) async {
+    if (_submitting || questions.isEmpty) return;
+    final steps = <Map<String, dynamic>>[];
+    for (var qi = 0; qi < questions.length; qi++) {
+      final q = questions[qi];
+      final picked = _selections[qi] ?? const <int>[];
+      if (picked.isEmpty) continue;
+      steps.add(_buildQuestionStep(prompt, q, picked));
+    }
+    await _dispatchSteps(steps);
+  }
+
+  Future<void> _submitWriteIn(PendingPrompt prompt, PendingQuestion? curQ, String text) async {
+    final v = text.trim();
+    if (v.isEmpty || _submitting) return;
+    final opts = curQ?.options ?? prompt.options;
+    if (opts.isNotEmpty && (prompt.kind == 'questions' || prompt.kind == 'choice')) {
+      final wiOpt = opts.where((o) => _isWriteInLabel(o.label)).firstOrNull;
+      final wiIdx = wiOpt?.index ?? (opts.length + 1);
+      await _dispatchSteps([
+        {'type': 'write-in', 'navKeys': [..._navDown(wiIdx - 1), 'enter'], 'text': v},
+      ]);
+      return;
+    }
+    await _dispatchSteps([
+      {'type': 'text', 'text': v},
+    ]);
+  }
+
+  void _onTapOption(PendingPrompt prompt, List<PendingQuestion> questions, int qIdx, PromptOption opt) {
     if (_submitting) return;
     HapticFeedback.lightImpact();
     final q = questions[qIdx];
     final isMultiQuestion = questions.length > 1;
     if (!isMultiQuestion && !q.multi) {
-      if (opt.keys.isNotEmpty) {
-        widget.controller.sendKeys(opt.keys);
-      } else {
-        widget.controller.sendMessage('${opt.index}');
+      if (_isWriteInLabel(opt.label)) {
+        setState(() => _showWriteIn = true);
+        return;
       }
+      _dispatchSteps([_buildQuestionStep(prompt, q, [opt.index])]);
       return;
     }
     setState(() {
@@ -276,7 +321,7 @@ class _NeedsAnswerCardState extends State<NeedsAnswerCard> {
                                     return InkWell(
                                       key: Key('answer-option-${opt.index}'),
                                       borderRadius: BorderRadius.circular(8),
-                                      onTap: () => _onTapOption(questions, clampedStep, opt),
+                                      onTap: () => _onTapOption(prompt, questions, clampedStep, opt),
                                       child: Container(
                                         width: double.infinity,
                                         padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 9),
@@ -352,7 +397,7 @@ class _NeedsAnswerCardState extends State<NeedsAnswerCard> {
                                     FilledButton(
                                       key: const Key('answer-submit-all-btn'),
                                       style: primaryStyle,
-                                      onPressed: (_submitting || !allAnswered) ? null : () => _submitAllQuestions(questions),
+                                      onPressed: (_submitting || !allAnswered) ? null : () => _submitAllQuestions(prompt, questions),
                                       child: Text(
                                         _submitting
                                             ? '제출 중…'
@@ -417,12 +462,12 @@ class _NeedsAnswerCardState extends State<NeedsAnswerCard> {
                           const SizedBox(width: 8),
                           FilledButton(
                             style: primaryStyle,
-                            onPressed: () {
+                            onPressed: _submitting ? null : () {
                               final v = _writeIn.text.trim();
                               if (v.isEmpty) return;
-                              widget.controller.sendMessage(v);
                               _writeIn.clear();
                               setState(() => _showWriteIn = false);
+                              _submitWriteIn(prompt, curQ, v);
                             },
                             child: const Text('전송', style: TextStyle(fontSize: 12, fontWeight: FontWeight.w700)),
                           ),

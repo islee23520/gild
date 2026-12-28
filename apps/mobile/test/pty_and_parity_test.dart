@@ -60,7 +60,7 @@ void main() {
     expect(acc.consume(10, 15), 1);
   });
 
-  testWidgets('NativeTerminalView exposes Herdr/Ovis Fit+InteractiveViewer, Reflow toggle, IME bar, and pinch badge', (tester) async {
+  testWidgets('NativeTerminalView hides top Fit overlay while keeping Direct/IME keyboard, keybar, and pinch zoom', (tester) async {
     final c = HerdrAppController(initialDemoMode: true);
     await c.init(enablePolling: false);
     await tester.pumpWidget(MaterialApp(
@@ -70,17 +70,7 @@ void main() {
     await tester.pump();
     expect(find.byKey(const Key('native-terminal-screen')), findsOneWidget);
     expect(find.byKey(const Key('ovis-terminal-keybar')), findsOneWidget);
-    expect(find.byKey(const Key('terminal-fit-toggle')), findsOneWidget);
-    // Default is Auto-Width Reflow mode so terminal always matches viewport width cleanly
-    expect(find.textContaining('자동 폭'), findsOneWidget);
-    // Toggle to Desktop Scale-Fit mode -> shows InteractiveViewer, then toggle back to Auto-Width Reflow
-    await tester.tap(find.byKey(const Key('terminal-fit-toggle')));
-    await tester.pump();
-    expect(find.byKey(const Key('terminal-interactive-viewer')), findsOneWidget);
-    expect(find.text('화면 축소'), findsOneWidget);
-    await tester.tap(find.byKey(const Key('terminal-fit-toggle')));
-    await tester.pump();
-    expect(find.textContaining('자동 폭'), findsOneWidget);
+    expect(find.byKey(const Key('terminal-fit-toggle')), findsNothing);
     expect(find.text('Ctrl'), findsOneWidget);
     expect(find.text('Alt'), findsOneWidget);
     expect(find.text('붙여넣기'), findsOneWidget);
@@ -110,7 +100,6 @@ void main() {
     await g2.moveTo(const Offset(290, 220));
     await tester.pump();
     expect(find.byKey(const Key('terminal-pinch-badge')), findsOneWidget);
-    expect(find.text('A+'), findsOneWidget);
     await g1.up();
     await g2.up();
     await tester.pump(const Duration(seconds: 1));

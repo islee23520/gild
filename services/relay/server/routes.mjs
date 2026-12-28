@@ -1,6 +1,7 @@
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { handleAgentSummon, handleAgentSummonPoll } from './agent-summon.mjs';
+import { handleChatAnswer } from './answer-dispatch.mjs';
 import { handleArtifactReview, handleDoriSummon, handleSessionClose, handleSessionPin, handleSidebarArchive } from './artifact-review.mjs';
 import { buildCorsHeaders, extractBearer, handleAuthAndSetupRoutes, readBodyJson, sendJson, sendJsonWithEtag } from './auth-routes.mjs';
 import { createDeviceControlHub } from './device-control.mjs';
@@ -341,6 +342,10 @@ export const createRouter = ({ bridge, dataDir, authToken = '', githubAuth = nul
         if (!b.address || !Array.isArray(b.keys) || !b.keys.length) return sendJson(res, 400, { error: 'address and keys required' });
         const out = await bridge.sendKeys(String(b.address), b.keys.map(String));
         return sendJson(res, out.code === 0 ? 200 : 502, { ok: out.code === 0, stdout: out.stdout, stderr: out.stderr });
+      }
+      if (p === '/api/chat/answer' && req.method === 'POST') {
+        const r = await handleChatAnswer({ body: await readBodyJson(req), bridge });
+        return sendJson(res, r.status, r.payload);
       }
       if (p === '/api/upload' && req.method === 'POST') {
         const b = await readBodyJson(req);

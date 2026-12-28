@@ -120,6 +120,8 @@ class OvisTerminalKeyBar extends StatelessWidget {
     required this.onToggleKeyboard,
     this.auxKeyIds = kDefaultAuxKeyIds,
     this.onOpenKeySettings,
+    this.selectionMode = false,
+    this.onToggleSelectionMode,
     this.compact = false,
   });
 
@@ -128,6 +130,7 @@ class OvisTerminalKeyBar extends StatelessWidget {
   final bool altArmed;
   final bool directInputOpen;
   final bool keyboardOpen;
+  final bool selectionMode;
   final bool compact;
   final VoidCallback onToggleCtrl;
   final VoidCallback onLockCtrl;
@@ -138,6 +141,7 @@ class OvisTerminalKeyBar extends StatelessWidget {
   final VoidCallback onToggleKeyboard;
   final List<String> auxKeyIds;
   final VoidCallback? onOpenKeySettings;
+  final VoidCallback? onToggleSelectionMode;
 
   @override
   Widget build(BuildContext context) {
@@ -170,6 +174,17 @@ class OvisTerminalKeyBar extends StatelessWidget {
                     padding: const EdgeInsets.only(right: 5),
                     child: _KeyChip(label: 'Alt', active: altArmed, onTap: onToggleAlt),
                   ),
+                  if (onToggleSelectionMode != null)
+                    Padding(
+                      padding: const EdgeInsets.only(right: 5),
+                      child: _KeyChip(
+                        key: const Key('terminal-select-mode-toggle'),
+                        label: compact ? '' : '선택',
+                        icon: Icons.text_fields_rounded,
+                        active: selectionMode,
+                        onTap: onToggleSelectionMode!,
+                      ),
+                    ),
                   for (final def in keys)
                     Padding(
                       padding: const EdgeInsets.only(right: 5),

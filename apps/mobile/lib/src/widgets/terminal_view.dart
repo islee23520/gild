@@ -54,6 +54,8 @@ class _NativeTerminalViewState extends State<NativeTerminalView> {
   bool _selectionMode = false, _draggingSelectionHandle = false;
   double _zoomFontSize = 12.5, _pinchStartSize = 12.5, _pinchStartDist = 0, _fitZoomScale = 1.0;
   double _lastViewportW = 390.0, _lastViewportH = 560.0;
+  double _cachedCellFont = -1;
+  ({double w, double h}) _cachedCell = (w: 7.5, h: 16.0);
   Timer? _badgeTimer;
   Timer? _resizeDebounce;
 
@@ -176,12 +178,15 @@ class _NativeTerminalViewState extends State<NativeTerminalView> {
   }
 
   ({double w, double h}) _measureCell(double fontSize) {
+    if ((fontSize - _cachedCellFont).abs() < 0.01) return _cachedCell;
     final tp = TextPainter(
       text: TextSpan(text: 'MMMMMMMMMM', style: TextStyle(fontSize: fontSize, height: 1.25, fontFamily: 'monospace')),
       textDirection: TextDirection.ltr,
       textScaler: TextScaler.noScaling,
     )..layout();
-    return (w: (tp.width / 10.0).clamp(4.0, 24.0), h: tp.height.clamp(8.0, 42.0));
+    _cachedCellFont = fontSize;
+    _cachedCell = (w: (tp.width / 10.0).clamp(4.0, 24.0), h: tp.height.clamp(8.0, 42.0));
+    return _cachedCell;
   }
 
   void _onVScroll() {
@@ -313,14 +318,15 @@ class _NativeTerminalViewState extends State<NativeTerminalView> {
     }
   }
 
-  void _scheduleViewportResize({required bool majorChange}) {
+  void _scheduleViewportResize({required bool majorChange, required bool widthChanged}) {
     if (_fitWidth && majorChange && _fitZoomScale != 1.0) {
       _zoomCtrl.value = Matrix4.identity();
       _fitZoomScale = 1.0;
     }
     if (_fitWidth) return;
+    if (_directInput && !widthChanged) return;
     _resizeDebounce?.cancel();
-    _resizeDebounce = Timer(const Duration(milliseconds: 120), () {
+    _resizeDebounce = Timer(Duration(milliseconds: _directInput ? 320 : 120), () {
       if (mounted && !_fitWidth) _applyMobileReflow();
     });
   }
@@ -335,22 +341,6 @@ class _NativeTerminalViewState extends State<NativeTerminalView> {
       _terminal.resize(grid.cols, grid.rows);
     }
     if (_linkState == PtyLinkState.live) _pty.sendResize(grid.cols, grid.rows);
-  }
-
-  void _toggleFitMode() {
-    final nextFit = !_fitWidth;
-    setState(() {
-      _fitWidth = nextFit;
-      _fitZoomScale = nextFit ? widget.controller.terminalFitZoom : 1.0;
-      _zoomCtrl.value = (nextFit && _fitZoomScale > 1.01) ? Matrix4.diagonal3Values(_fitZoomScale, _fitZoomScale, 1.0) : Matrix4.identity();
-    });
-    widget.controller.setTerminalFitWidth(nextFit);
-    if (nextFit) {
-      _lastSentCols = _desktopCols; _lastSentRows = _desktopRows;
-      setState(() { _cols = _desktopCols; _rows = _desktopRows; });
-      _terminal.resize(_desktopCols, _desktopRows);
-      if (_linkState == PtyLinkState.live) _pty.sendResize(_desktopCols, _desktopRows);
-    } else { _lastSentCols = 0; _lastSentRows = 0; _applyMobileReflow(); }
   }
 
   void _onTerminalOutput(String data) {
@@ -420,22 +410,6 @@ class _NativeTerminalViewState extends State<NativeTerminalView> {
     _badgeTimer = Timer(const Duration(milliseconds: 850), () { if (mounted) setState(() => _pinching = false); });
   }
 
-  void _stepZoom(double delta) {
-    if (_fitWidth) {
-      final next = (_fitZoomScale + (delta > 0 ? 0.35 : -0.35)).clamp(1.0, 3.5);
-      _fitZoomScale = next;
-      _zoomCtrl.value = Matrix4.diagonal3Values(next, next, 1.0);
-      widget.controller.setTerminalFitZoom(next);
-      _showZoomBadge();
-      return;
-    }
-    final next = (_zoomFontSize + delta).clamp(kTerminalFontMin, kTerminalFontMax);
-    setState(() { _zoomFontSize = next; });
-    widget.controller.setTerminalFontSize(next);
-    _applyMobileReflow();
-    _showZoomBadge();
-  }
-
   void _toggleDoubleTapZoom() {
     if (!_fitWidth) return;
     final next = _fitZoomScale > 1.25 ? 1.0 : 2.0;
@@ -485,7 +459,6 @@ class _NativeTerminalViewState extends State<NativeTerminalView> {
   Widget build(BuildContext context) {
     final p = HerdrPalette.of(context);
     final isLive = _linkState == PtyLinkState.live;
-    final dotColor = widget.controller.demoMode ? p.muted : (isLive ? p.green : (_linkState == PtyLinkState.connecting ? p.yellow : p.red));
 
     return Column(children: [
       Expanded(
@@ -502,7 +475,7 @@ class _NativeTerminalViewState extends State<NativeTerminalView> {
             _lastViewportH = constraints.maxHeight;
             if (sizeChanged) {
               WidgetsBinding.instance.addPostFrameCallback((_) {
-                if (mounted) _scheduleViewportResize(majorChange: majorChange);
+                if (mounted) _scheduleViewportResize(majorChange: majorChange, widthChanged: dw > 2);
               });
             }
 
@@ -615,34 +588,62 @@ class _NativeTerminalViewState extends State<NativeTerminalView> {
                       )
                     : tv,
               ),
-              Positioned(
-                top: 8, right: 10,
-                child: TerminalStatusPill(
-                  dotColor: dotColor, fitWidth: _fitWidth, cols: _cols, rows: _rows, fontSize: _zoomFontSize, showReconnect: !widget.controller.demoMode && !isLive,
-                  selectionMode: _selectionMode,
-                  onToggleSelectionMode: () => setState(() {
-                    _selectionMode = !_selectionMode;
-                    if (!_selectionMode) _termCtrl.clearSelection();
-                  }),
-                  imageCount: _inlineImages.length,
-                  onOpenGallery: () => _openImageGallery(_inlineImages.length - 1),
-                  onToggleFit: _toggleFitMode, onStepZoom: _stepZoom,
-                  onReconnect: () {
-                    final a = widget.controller.activeAddress;
-                    if (a != null && a.isNotEmpty) {
-                      final http = widget.controller.liveTransport is HttpHerdrTransport
-                          ? widget.controller.liveTransport as HttpHerdrTransport
-                          : null;
-                      _pty.connect(
-                        widget.controller.activeProfile,
-                        a,
-                        requireE2ee: http?.isE2eeRequired(widget.controller.activeProfile),
-                        hostId: http?.currentHostId(widget.controller.activeProfile),
-                      );
-                    }
-                  },
+              if (!widget.controller.demoMode && !isLive)
+                Positioned(
+                  right: 12,
+                  bottom: _scrolledUp ? 58 : 12,
+                  child: Material(
+                    color: p.chrome.withValues(alpha: 0.92),
+                    shape: const CircleBorder(),
+                    child: InkWell(
+                      key: const Key('terminal-reconnect-btn'),
+                      customBorder: const CircleBorder(),
+                      onTap: () {
+                        final a = widget.controller.activeAddress;
+                        if (a != null && a.isNotEmpty) {
+                          final http = widget.controller.liveTransport is HttpHerdrTransport
+                              ? widget.controller.liveTransport as HttpHerdrTransport
+                              : null;
+                          _pty.connect(
+                            widget.controller.activeProfile,
+                            a,
+                            requireE2ee: http?.isE2eeRequired(widget.controller.activeProfile),
+                            hostId: http?.currentHostId(widget.controller.activeProfile),
+                          );
+                        }
+                      },
+                      child: Container(
+                        width: 34,
+                        height: 34,
+                        decoration: BoxDecoration(shape: BoxShape.circle, border: Border.all(color: p.border)),
+                        child: Icon(Icons.refresh_rounded, size: 16, color: p.accent),
+                      ),
+                    ),
+                  ),
                 ),
-              ),
+              if (_inlineImages.isNotEmpty)
+                Positioned(
+                  left: 12,
+                  bottom: 12,
+                  child: InkWell(
+                    key: const Key('terminal-images-badge'),
+                    onTap: () => _openImageGallery(_inlineImages.length - 1),
+                    borderRadius: BorderRadius.circular(999),
+                    child: Container(
+                      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+                      decoration: BoxDecoration(
+                        color: p.chrome.withValues(alpha: 0.92),
+                        borderRadius: BorderRadius.circular(999),
+                        border: Border.all(color: p.accent.withValues(alpha: 0.55)),
+                      ),
+                      child: Row(mainAxisSize: MainAxisSize.min, children: [
+                        Icon(Icons.image_rounded, size: 12, color: p.accent),
+                        const SizedBox(width: 4),
+                        Text('${_inlineImages.length}', style: TextStyle(color: p.accent, fontSize: 11, fontFamily: 'monospace', fontWeight: FontWeight.w700)),
+                      ]),
+                    ),
+                  ),
+                ),
               if (_termCtrl.selection != null)
                 Positioned(
                   top: 44, left: 10, right: 10,
@@ -698,6 +699,11 @@ class _NativeTerminalViewState extends State<NativeTerminalView> {
         directInputOpen: _directInput, keyboardOpen: _imeOpen,
         compact: (widget.viewport ?? ViewportSpec.of(context)).compactKeyBar,
         auxKeyIds: widget.controller.terminalAuxKeyIds,
+        selectionMode: _selectionMode,
+        onToggleSelectionMode: () => setState(() {
+          _selectionMode = !_selectionMode;
+          if (!_selectionMode) _termCtrl.clearSelection();
+        }),
         onOpenKeySettings: () => showKeybarSettingsSheet(context, widget.controller),
         onToggleCtrl: () => setState(() { if (_ctrlLocked) { _ctrlLocked = false; _ctrlArmed = false; } else { _ctrlArmed = !_ctrlArmed; } }),
         onLockCtrl: () => setState(() { _ctrlLocked = !_ctrlLocked; _ctrlArmed = _ctrlLocked; }),

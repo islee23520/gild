@@ -332,6 +332,7 @@ export const createRelayHub = ({ hostTrustStore = null, saasGuard = null } = {})
       }
     }
 
+    socket.setNoDelay?.(true);
     socket.write(
       `HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Accept: ${computeWsAccept(key)}\r\n\r\n`,
     );

@@ -66,6 +66,8 @@ class PtySocketClient {
   bool _fatalPolicyError = false;
   Future<void> _sendChain = Future<void>.value();
   Future<void> _recvChain = Future<void>.value();
+  String _pendingInputBuf = '';
+  bool _inputFlushScheduled = false;
   int _gen = 0;
   bool _disposed = false;
   GatewayProfile? _lastProfile;
@@ -324,7 +326,47 @@ class PtySocketClient {
 
   void sendInput(String data) {
     if (data.isEmpty) return;
-    sendControl(<String, dynamic>{'type': 'input', 'data': data});
+    final ws = _ws;
+    if (ws == null || ws.readyState != WebSocket.open) return;
+    if (!_activeRequireE2ee && _activeCipher == null) {
+      ws.add(jsonEncode(<String, dynamic>{'type': 'input', 'data': data}));
+      return;
+    }
+    _pendingInputBuf += data;
+    if (_inputFlushScheduled) return;
+    _inputFlushScheduled = true;
+    final gen = _gen;
+    _sendChain = _sendChain.then((_) async {
+      _inputFlushScheduled = false;
+      final batch = _pendingInputBuf;
+      _pendingInputBuf = '';
+      if (batch.isEmpty || _disposed || gen != _gen || ws.readyState != WebSocket.open) return;
+      final cipher = _activeCipher;
+      if (cipher == null) {
+        onState(
+          PtyLinkState.error,
+          const E2eeV2Exception('e2ee_required', 'Cannot send unencrypted PTY frame').toString(),
+        );
+        return;
+      }
+      final env = await cipher.sealEnvelope(
+        dir: E2eeDirection.c2h,
+        kind: E2eeFrameKind.ptyCtrl,
+        streamId: streamId,
+        plaintext: utf8.encode(jsonEncode(<String, dynamic>{'type': 'input', 'data': batch})),
+      );
+      if (_disposed || gen != _gen || ws.readyState != WebSocket.open) return;
+      if (useCompactBinary) {
+        ws.add(encodeCompactPtyFrame(env));
+      } else {
+        ws.add(jsonEncode(<String, dynamic>{'type': 'e2ee_frame', 'e2ee': env.toJson()}));
+      }
+    }).catchError((Object err) {
+      _inputFlushScheduled = false;
+      if (!_disposed && gen == _gen) {
+        onState(PtyLinkState.error, '$err');
+      }
+    });
   }
 
   void sendResize(int cols, int rows) {

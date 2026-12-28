@@ -16,7 +16,8 @@ import {
   toggleDraftOption,
 } from '../mods/chat-layout/lib/answer-state.js';
 import {
-  BLOCKED_SEND_ERR_RE, mapKeyEventToHcKey, needsSubmitConfirm, sendWithForceRetry, stepDelayMs, writeInDelayMs,
+  BLOCKED_SEND_ERR_RE, mapKeyEventToHcKey, needsSubmitConfirm, sendPacedKeys, sendWithForceRetry,
+  splitPacedKeyChunks, stepDelayMs, writeInDelayMs,
 } from '../mods/chat-layout/lib/answer-dispatch.js';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
@@ -236,8 +237,32 @@ test('needsSubmitConfirm, step delays, and sendWithForceRetry handle remote and 
   assert.equal(needsSubmitConfirm('Review your answers\nPress Enter to submit'), true);
   assert.equal(needsSubmitConfirm('Submit answers (2/2)?'), true);
   assert.equal(needsSubmitConfirm('답변 제출하시겠습니까?'), true);
+  assert.equal(needsSubmitConfirm('Ready to submit'), true);
   assert.equal(needsSubmitConfirm('Thought for 4s\nesc to cancel'), false);
   assert.equal(needsSubmitConfirm('All done.'), false);
+
+  assert.deepEqual(splitPacedKeyChunks(['down', 'down', 'enter']), [['down', 'down'], ['enter']]);
+  assert.deepEqual(splitPacedKeyChunks(['down', 'space', 'down', 'space', 'enter']), [['down'], ['space'], ['down'], ['space'], ['enter']]);
+  assert.deepEqual(splitPacedKeyChunks(['enter']), [['enter']]);
+
+  const pacedLog = [];
+  const pacedRes = await sendPacedKeys(
+    async (args) => { pacedLog.push(args); return { code: 0, stdout: '' }; },
+    't1',
+    ['down', 'space', 'down', 'enter'],
+    async (ms) => { pacedLog.push(['sleep', ms]); },
+    50,
+  );
+  assert.equal(pacedRes.code, 0);
+  assert.deepEqual(pacedLog, [
+    ['keys', 't1', 'down'],
+    ['sleep', 50],
+    ['keys', 't1', 'space'],
+    ['sleep', 50],
+    ['keys', 't1', 'down'],
+    ['sleep', 50],
+    ['keys', 't1', 'enter'],
+  ]);
 
   assert.equal(stepDelayMs({ address: 't1' }), 180);
   assert.equal(stepDelayMs({ address: 'host-a/t1' }), 320);
