@@ -124,6 +124,30 @@ code { font-family: var(--font-mono); font-variant-numeric: tabular-nums; }
   flex-shrink: 0;
 }
 
+.icon-link-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 34px;
+  height: 34px;
+  border-radius: 8px;
+  background: var(--surface-panel);
+  border: 1px solid var(--border);
+  color: var(--ink-soft);
+  transition: color 140ms var(--ease), border-color 140ms var(--ease), background 140ms var(--ease);
+}
+.icon-link-btn:hover {
+  color: var(--ink);
+  border-color: var(--accent);
+  background: var(--surface-raised, var(--surface-panel));
+}
+
+.footer-gh-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+
 .relay-readout {
   display: inline-flex;
   align-items: center;

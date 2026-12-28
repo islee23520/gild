@@ -194,7 +194,7 @@ describe('HCL-GONOW-ATTRIBUTION ID-based direct call and agent handoff separatio
       // Private DM must be rejected
       { id: 'dm-1', invocationId: 'inv-2', sessionAddress: 'box-a/t10', kind: 'gonow-reply', senderId: 'dori://hub-box', recipientId: 'owner', sourceKind: 'dm', text: 'private dm' },
       // Missing sender/invocation ID spoofing must be rejected
-      { id: 'spoof-1', invocationId: '', sessionAddress: 'box-a/t10', kind: 'gonow-reply', senderId: '', recipientId: 'owner', text: 'Direct Bot: 사칭 텍스트' },
+      { id: 'spoof-1', invocationId: '', sessionAddress: 'box-a/t10', kind: 'gonow-reply', senderId: '', recipientId: 'owner', text: 'DirectBot: 사칭 텍스트' },
     ];
     const merged = reconcileSessionAttributions({ sessionAddress: 'box-a/t10', existing, incoming });
     assert.equal(merged.length, 2);
@@ -205,7 +205,7 @@ describe('HCL-GONOW-ATTRIBUTION ID-based direct call and agent handoff separatio
     const outboxIgnored = extractOutboxRepliesForSession({
       sessionAddress: 'box-a/t10',
       existing,
-      doriTurns: [{ role: 'agent', text: 'Direct Bot가 보낸 것처럼 보이는 일반 텍스트 (replyTo 없음)' }],
+      doriTurns: [{ role: 'agent', text: 'DirectBot이 보낸 것처럼 보이는 일반 텍스트 (replyTo 없음)' }],
       doriInfo: { machine: 'hub-box', label: 'DirectBot' },
     });
     assert.equal(outboxIgnored.length, 0);

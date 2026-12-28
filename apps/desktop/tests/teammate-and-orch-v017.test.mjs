@@ -45,7 +45,7 @@ test('TEAMMATE_CAST has 8 distinct avatars with colored studio backgrounds and d
 });
 
 test('parseDoriSummonCommand and summon turn helpers support inline Direct Bot summon in any session', () => {
-  assert.deepEqual(parseDoriSummonCommand('@Direct Bot 배포 체크해줘'), { handle: 'Direct Bot', prompt: '배포 체크해줘' });
+  assert.deepEqual(parseDoriSummonCommand('@direct 배포 체크해줘'), { handle: 'direct', prompt: '배포 체크해줘' });
   assert.deepEqual(parseDoriSummonCommand('@dori status'), { handle: 'dori', prompt: 'status' });
   assert.deepEqual(parseDoriSummonCommand('@MyDirect ping', { name: 'MyDirect' }), { handle: 'MyDirect', prompt: 'ping' });
   assert.equal(parseDoriSummonCommand('@src/main.js review'), null);

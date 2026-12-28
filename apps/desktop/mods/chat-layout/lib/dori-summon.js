@@ -19,7 +19,7 @@ export const parseDoriSummonCommand = (rawText, doriInfo = null) => {
   if (!handle || !prompt) return null;
   const low = handle.toLowerCase();
   const custom = String(doriInfo?.name || doriInfo?.label || '').trim().toLowerCase().replace(/\s+/g, '');
-  const matches = low === 'dori' || low === '도리' || low === 'Direct Bot' || low === 'gonow' || low === 'direct' || (Boolean(custom) && low === custom);
+  const matches = low === 'dori' || low === '도리' || low === 'direct' || (Boolean(custom) && low === custom);
   if (!matches) return null;
   return { handle, prompt };
 };

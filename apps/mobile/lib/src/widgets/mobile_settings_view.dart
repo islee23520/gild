@@ -309,7 +309,7 @@ class _MobileSettingsViewState extends State<MobileSettingsView> {
           ),
         ),
         section(
-          '내 프로필 · Direct Bot 아이콘 · 알림',
+          '내 프로필 · 메인 에이전트 아이콘 · 알림',
           Column(
             children: [
               ListenableBuilder(

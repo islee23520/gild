@@ -1149,7 +1149,7 @@ class HerdrAppController extends ChangeNotifier {
   /// Summons Direct Bot inline into ANY active coding agent session with ID-based
   /// attribution (persisted across refresh/reconnect) so direct replies and agent
   /// handoffs stay distinct from normal user/agent turns.
-  Future<bool> summonDoriInSession(String sessionAddr, String prompt, {String handle = 'Direct Bot'}) async {
+  Future<bool> summonDoriInSession(String sessionAddr, String prompt, {String handle = 'dori'}) async {
     final cleanPrompt = prompt.trim();
     if (sessionAddr.isEmpty || cleanPrompt.isEmpty || sending) return false;
     final sess = activeSession;

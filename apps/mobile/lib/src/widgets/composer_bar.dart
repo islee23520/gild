@@ -288,7 +288,7 @@ class _ComposerBarState extends State<ComposerBar> {
     final doriLabel = (c.doriInfo?.label.trim().isNotEmpty == true) ? c.doriInfo!.label.trim() : 'Direct Bot';
     final doriHandle = doriLabel.replaceAll(RegExp(r'\s+'), '');
     final canSummonDori = session != null && !session.isDori && c.doriInfo != null &&
-        (fileQuery.isEmpty || doriHandle.toLowerCase().contains(fileQuery) || 'dori'.contains(fileQuery) || '도리'.contains(fileQuery) || 'Direct Bot'.contains(fileQuery));
+        (fileQuery.isEmpty || doriHandle.toLowerCase().contains(fileQuery) || 'dori'.contains(fileQuery) || '도리'.contains(fileQuery) || 'direct'.contains(fileQuery));
     final filteredFiles = c.workspaceFiles
         .where((f) => f.toLowerCase().contains(fileQuery))
         .take(8)

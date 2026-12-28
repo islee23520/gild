@@ -158,7 +158,7 @@ class DoriSummonMatch {
   final String prompt;
 }
 
-/// Detects `@dori`, `@도리`, `@Direct Bot`, or `@<doriLabel>` at the start of a message
+/// Detects `@dori`, `@도리`, `@direct`, or `@<doriLabel>` at the start of a message
 /// so the user can summon Direct Bot inline into any coding agent session.
 DoriSummonMatch? parseDoriSummonCommand(String rawText, {String? doriLabel}) {
   final text = rawText.trim();
@@ -172,8 +172,6 @@ DoriSummonMatch? parseDoriSummonCommand(String rawText, {String? doriLabel}) {
   final custom = (doriLabel ?? '').trim().toLowerCase().replaceAll(RegExp(r'\s+'), '');
   final matches = low == 'dori' ||
       low == '도리' ||
-      low == 'Direct Bot' ||
-      low == 'gonow' ||
       low == 'direct' ||
       (custom.isNotEmpty && low == custom);
   if (!matches) return null;

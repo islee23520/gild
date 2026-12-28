@@ -187,7 +187,7 @@ export const buildComposerMenuState = ({
   const doriHandle = doriName.replace(/\s+/g, '') || 'dori';
   const showDoriSummon = Boolean(
     fileOpen && doriInfo?.detected &&
-    (!doriQ || doriHandle.toLowerCase().includes(doriQ) || 'dori'.includes(doriQ) || '도리'.includes(doriQ) || 'Direct Bot'.includes(doriQ))
+    (!doriQ || doriHandle.toLowerCase().includes(doriQ) || 'dori'.includes(doriQ) || '도리'.includes(doriQ) || 'direct'.includes(doriQ))
   );
   const fileItems = showDoriSummon
     ? [{ kind: 'dori-summon', handle: doriHandle, label: doriName, avatarRel: isCustomDoriAvatarRel(doriInfo?.customAvatarRel) ? doriInfo.customAvatarRel : GILD_DEFAULT_AVATAR_REL }, ...rawFileItems]

@@ -26,15 +26,22 @@ The application version is read from the repository root `VERSION` file (SSOT) a
 
 ## Option 1: Deploy to Fly.io (Recommended — ~2 minutes)
 ```bash
-cd gateway
+cd services/relay
 fly launch --copy-config --no-deploy
 fly volumes create gild_relay_data --region nrt --size 1
 
-# Invite-only beta (with fail-closed E2EE v2):
-fly secrets set HERDR_REQUIRE_E2EE=1 HERDR_GITHUB_CLIENT_ID=Iv23li... HERDR_GITHUB_ALLOWED_USERS="alice,bob"
+# Invite-only / owner-approved server (with fail-closed E2EE v2):
+fly secrets set \
+  HERDR_SAAS_RELAY_ONLY=1 \
+  HERDR_REQUIRE_E2EE=1 \
+  HERDR_MULTI_TENANT=1 \
+  HERDR_INVITE_APPROVAL=1 \
+  HERDR_ADMIN_LOGINS="your-github-login" \
+  HERDR_GITHUB_ALLOWED_USERS="your-github-login" \
+  HERDR_GITHUB_CLIENT_ID=Iv23li...
 
 # Or open public SaaS signup:
-# fly secrets set HERDR_REQUIRE_E2EE=1 HERDR_GITHUB_CLIENT_ID=Iv23li... HERDR_ALLOW_PUBLIC_SIGNUP=1
+# fly secrets set HERDR_SAAS_RELAY_ONLY=1 HERDR_REQUIRE_E2EE=1 HERDR_GITHUB_CLIENT_ID=Iv23li... HERDR_ALLOW_PUBLIC_SIGNUP=1
 
 fly deploy
 curl https://<your-app>.fly.dev/api/health
@@ -42,8 +49,15 @@ curl https://<your-app>.fly.dev/api/health
 
 ## Option 2: Deploy to Any VPS with Docker Compose
 ```bash
-cd gateway
-HERDR_REQUIRE_E2EE=1 HERDR_GITHUB_CLIENT_ID=Iv23li... HERDR_ALLOW_PUBLIC_SIGNUP=1 docker compose up -d --build
+cd services/relay
+HERDR_SAAS_RELAY_ONLY=1 \
+HERDR_REQUIRE_E2EE=1 \
+HERDR_MULTI_TENANT=1 \
+HERDR_INVITE_APPROVAL=1 \
+HERDR_ADMIN_LOGINS="your-github-login" \
+HERDR_GITHUB_ALLOWED_USERS="your-github-login" \
+HERDR_GITHUB_CLIENT_ID=Iv23li... \
+docker compose up -d --build
 ```
 Put Caddy / Nginx / Cloudflare Tunnel in front for HTTPS + WebSocket upgrade.
 

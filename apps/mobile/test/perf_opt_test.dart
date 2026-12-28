@@ -143,7 +143,7 @@ void main() {
     final inspectorBefore = ctrl.channels.inspector.value;
     final composerBefore = ctrl.channels.composer.value;
 
-    await tester.enterText(find.byKey(const Key('chat-composer-input')), 'Direct Bot 리빌드 격리 테스트');
+    await tester.enterText(find.byKey(const Key('chat-composer-input')), '컴포저 리빌드 격리 테스트');
     await tester.pump();
 
     expect(ctrl.channels.composer.value, greaterThan(composerBefore));

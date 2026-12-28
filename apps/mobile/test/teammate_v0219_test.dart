@@ -30,8 +30,8 @@ void main() {
     expect(ids.length, greaterThanOrEqualTo(4));
   });
 
-  test('parseDoriSummonCommand matches @Direct Bot, @dori, @도리 and custom direct label', () {
-    expect(parseDoriSummonCommand('@Direct Bot 배포 상태 확인해줘')?.prompt, '배포 상태 확인해줘');
+  test('parseDoriSummonCommand matches @dori, @도리, @direct and custom direct label', () {
+    expect(parseDoriSummonCommand('@direct 배포 상태 확인해줘')?.prompt, '배포 상태 확인해줘');
     expect(parseDoriSummonCommand('@dori check status')?.prompt, 'check status');
     expect(parseDoriSummonCommand('@도리 이거 같이 봐줘')?.prompt, '이거 같이 봐줘');
     expect(parseDoriSummonCommand('@MyBot check', doriLabel: 'MyBot')?.prompt, 'check');
@@ -47,7 +47,7 @@ void main() {
     expect(resolveAdjacentToolsTab(InspectorTab.diff, 1), InspectorTab.todos);
   });
 
-  testWidgets('Tools tab switches sub-tabs on horizontal swipe & @Direct Bot summons Direct Bot inline in any agent session', (tester) async {
+  testWidgets('Tools tab switches sub-tabs on horizontal swipe & @dori summons Direct Bot inline in any agent session', (tester) async {
     tester.view.physicalSize = const Size(412, 915);
     tester.view.devicePixelRatio = 1.0;
     addTearDown(tester.view.resetPhysicalSize);
@@ -60,10 +60,10 @@ void main() {
     await tester.pumpWidget(HerdrChatMobileApp(controller: ctrl));
     await tester.pumpAndSettle();
 
-    // 1. Summon Direct Bot inline inside an agent session via @Direct Bot
+    // 1. Summon Direct Bot inline inside an agent session via @dori
     final activeAddr = ctrl.activeAddress!;
     expect(activeAddr.startsWith('dori://'), isFalse);
-    await tester.enterText(find.byKey(const Key('chat-composer-input')), '@Direct Bot 현재 빌드 체크해줘');
+    await tester.enterText(find.byKey(const Key('chat-composer-input')), '@dori 현재 빌드 체크해줘');
     await tester.pump();
     await tester.tap(find.byKey(const Key('chat-send-button')));
     await tester.pumpAndSettle();
