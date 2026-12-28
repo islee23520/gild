@@ -1,10 +1,11 @@
 import { div, image } from 'gpui-kit';
 import { Input, InputState, h_flex, v_flex } from 'gpui-base';
-import { appHome, checking, exec, hc, home, notify, readTextFile, setShared, settings, shared } from 'herdr';
+import { appHome, checking, exec, hc, home, notify, readTextFile, run, setShared, settings, shared } from 'herdr';
 import { submitArtifactReview } from '../lib/answer-dispatch.js';
 import { resolveReviewSessionAddr } from '../lib/artifact-review.js';
 import { resolveAdjacentArtifact, sortArtifactsNewestFirst } from '../lib/artifact-state.js';
-import { ARTIFACT_KEY, ARTIFACT_LIST_KEY, COMPOSER_INSERT_KEY, FEED_ARTIFACT_KEY, TARGET_KEY } from '../lib/channels.js';
+import { ARTIFACT_KEY, ARTIFACT_LIST_KEY, COMPOSER_INSERT_KEY, FEED_ARTIFACT_KEY, TARGET_KEY, wantsTerminalView } from '../lib/channels.js';
+import { getGlobalViewMode } from '../lib/settings-store.js';
 import { alpha, baseName, fnvHash, semanticTokens } from '../lib/format.js';
 import { ensureHtmlPreview, formatArtifactBodyText, isHtmlArt, openHtmlInBrowser } from '../lib/html-preview.js';
 import { copyImageToClipboard } from '../lib/image-clipboard.js';
@@ -42,9 +43,15 @@ const depthBtn = (id, iconName, label, active, t, onClick, iconColor = null, tip
     .hover((st) => st.bg(t.hover).border_color(t.accent).text_color(t.foreground)).on_click(onClick)
     .child(uiIcon(iconName, 11, iconColor || (active ? t.accent : t.muted))).when(Boolean(label), (e) => e.child(label));
 
-export const closeFeedArtifactDepth = (view, cx) => {
+export const closeFeedArtifactDepth = (view, cx, target = null) => {
   if (view) { view.artReviewOpen = false; view.depthZoomCtrl?.dragEnd?.(); }
   setShared(FEED_ARTIFACT_KEY, null);
+  const tgt = target || view?.ownTarget?.() || null;
+  if (tgt ? wantsTerminalView(tgt, getGlobalViewMode()) : getGlobalViewMode() === 'terminal') {
+    run('layout.hide', { id: 'feed' });
+    run('layout.show', { id: 'thread' });
+    if (tgt?.address) run('pane.focus', { terminal: tgt.address });
+  }
   cx?.notify?.();
 };
 
@@ -130,6 +137,7 @@ export const renderFeedArtifactDepth = (ctx) => {
   const rect = zoomCtrl.layoutRect(), cpId = 'feed-art-copy-path', copied = view.copiedId === cpId, cpBodyId = 'feed-art-copy-body', bodyCopied = view.copiedId === cpBodyId, htmlZoom = view.viewerZoom || 1;
   const bodyText = richMedia ? '' : formatArtifactBodyText(name, view.artifactContent, htmlMode);
   const feedW = view.feedWidth || 720, compact = feedW < 620, availW = Math.max(260, Math.round(feedW - 44)), mdId = `feed-art-md-${fnvHash(loadKey)}`;
+  const backToTerm = target ? wantsTerminalView(target, getGlobalViewMode()) : getGlobalViewMode() === 'terminal';
   const htmlTools = htmlMode ? buildHtmlToolbarItems({ idPrefix: 'feed-art', view, art, artMachine, htmlContent: view.artifactContent || '', t, compact, appHome, exec, homeDir, checking }) : [];
   const artIcon = mediaIconName(art);
 
@@ -141,7 +149,7 @@ export const renderFeedArtifactDepth = (ctx) => {
       if (k === 'escape') {
         nextCx.stop_propagation();
         if (view.artReviewOpen) { view.artReviewOpen = false; view.depthFocus?.focus?.(); nextCx.notify(); return; }
-        closeFeedArtifactDepth(view, nextCx); return;
+        closeFeedArtifactDepth(view, nextCx, target); return;
       }
       if (view.artReviewOpen || m.platform || m.control || m.alt) return;
       if (hasMultiArts && (k === 'left' || k === 'arrowleft' || k === 'up' || k === 'arrowup' || ch === '[')) { nextCx.stop_propagation(); stepArtifact(-1, nextCx); return; }
@@ -157,7 +165,7 @@ export const renderFeedArtifactDepth = (ctx) => {
     .on_hover((h, nextCx) => { if (!h && zoomCtrl.dragEnd()) nextCx.notify(); })
     .child(
       h_flex().id('feed-art-bar').w_full().min_w(0).overflow_hidden().min_h(40).flex_shrink(0).px(12).py(6).gap(6).items_center().bg(t.chrome).border_b(1).border_color(t.border)
-        .child(depthBtn('feed-art-back', 'chevron-left', compact ? '' : '대화', false, t, (_e, nextCx) => closeFeedArtifactDepth(view, nextCx), t.foreground, '대화로 돌아가기 (Esc)'))
+        .child(depthBtn('feed-art-back', 'chevron-left', compact ? '' : (backToTerm ? '터미널' : '대화'), false, t, (_e, nextCx) => closeFeedArtifactDepth(view, nextCx, target), t.foreground, backToTerm ? '터미널로 돌아가기 (Esc)' : '대화로 돌아가기 (Esc)'))
         .when(hasMultiArts, (e) => e
           .child(depthBtn('feed-art-prev', 'chevron-left', '', false, t, (_ev, nextCx) => stepArtifact(-1, nextCx), t.muted, '이전 아티팩트 (←)'))
           .child(div().flex_shrink(0).px(2).text_size(9.5).font_semibold().text_color(t.muted).child(`${curArtIdx >= 0 ? curArtIdx + 1 : 1}/${listItems.length}`))
@@ -193,7 +201,7 @@ export const renderFeedArtifactDepth = (ctx) => {
           view.loadArtifact(nextCx, { ...art, machine: artMachine }, true);
           if (htmlRenderMode) ensureHtmlPreview(view, { ...art, machine: artMachine }, { appHome, exec, cx: nextCx, viewport: htmlVp, htmlContent: view.artifactContent || '', force: true, checking, homeDir });
         })))
-        .child(depthBtn('feed-art-close', 'x', '', false, t, (_e, nextCx) => closeFeedArtifactDepth(view, nextCx), t.muted, '닫기 (Esc)'))
+        .child(depthBtn('feed-art-close', 'x', '', false, t, (_e, nextCx) => closeFeedArtifactDepth(view, nextCx, target), t.muted, '닫기 (Esc)'))
     )
     .when(Boolean(reviewInput), (e) => e.child(
       h_flex().w_full().min_w(0).px(14).py(7).gap(6).items_center().bg(alpha(t.accent, 0.08)).border_b(1).border_color(alpha(t.accent, 0.4))

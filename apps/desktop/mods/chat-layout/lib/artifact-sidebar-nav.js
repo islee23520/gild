@@ -1,4 +1,4 @@
-import { ARTIFACT_KEY, FEED_ARTIFACT_KEY, TARGET_KEY } from './channels.js';
+import { ARTIFACT_KEY, FEED_ARTIFACT_KEY, TARGET_KEY, VIEW_MODE_KEY, resolveViewMode } from './channels.js';
 import { mediaKindOf } from './media-kinds.js';
 
 export const selectSidebarArtifactItem = ({
@@ -52,6 +52,7 @@ export const handleSidebarArtifactKey = ({
   if (m.platform || m.control || m.alt) return false;
   if (k === 'escape' && shared(FEED_ARTIFACT_KEY)?.path) {
     setShared(FEED_ARTIFACT_KEY, null);
+    if (resolveViewMode(shared(VIEW_MODE_KEY)) === 'terminal') { run?.('layout.hide', { id: 'feed' }); run?.('layout.show', { id: 'thread' }); }
     nextCx?.stop_propagation?.();
     nextCx?.notify?.();
     return true;

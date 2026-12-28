@@ -153,9 +153,10 @@ export const runStartArtifactSync = (view, cx) => {
 
   // The agent's resolved cwd (e.g. a worktree) wins over the pane cwd.
   const watchTarget = (cur = getFocusedSessionTarget(), insp = shared(INSPECTOR_DATA_KEY)) => (cur?.address && insp?.address === cur.address && insp.cwd ? { ...cur, cwd: insp.cwd } : cur);
-  startWorkspaceWatcher(view, cx, { getTarget: watchTarget, watchFolder, setShared, shared, checking, isVisible: () => appWindow()?.visible !== false });
+  const isRightPanelOpen = () => !Boolean(findNode(layout(), 'artifact-pane')?.hidden) || Boolean(getActiveDrawerOverlayId(shared));
+  startWorkspaceWatcher(view, cx, { getTarget: watchTarget, watchFolder, setShared, shared, checking, isVisible: () => appWindow()?.visible !== false, isPanelOpen: isRightPanelOpen });
 
-  cx.timer.every(1000, (cx) => {
+  cx.timer.every(2000, (cx) => {
     if (checking() || appWindow()?.visible === false) return;
     const tree = layout();
     const sidebarHidden = Boolean(findNode(tree, 'artifact-pane')?.hidden) && !getActiveDrawerOverlayId(shared);

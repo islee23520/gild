@@ -12,7 +12,7 @@ import { isCollapsed, toggleCollapsed } from '../lib/sidebar-groups.js';
 import { formatElapsedShort } from '../lib/sidebar-herdr-model.js';
 import { endFocusScrub, startFocusScrub, stepFocusScrub } from '../lib/sidebar-scrub.js';
 import { personaAvatar } from './persona-avatar.js';
-import { dot, statusDot, uiIcon, uiSpinner } from './primitives.js';
+import { dot, statusDot, uiIcon } from './primitives.js';
 
 const toggleAgentPin = (view, item, pinEntry, cx) => {
   const nextPinned = !item.pinned;
@@ -32,7 +32,7 @@ const toggleAgentPin = (view, item, pinEntry, cx) => {
 };
 
 const renderHerdrStatusGlyph = (status, t, sem, compactBlocked = false) => {
-  if (status === 'working') return uiSpinner(10.5, sem.working);
+  if (status === 'working') return statusDot(sem.working, 6);
   if (status === 'blocked') {
     return compactBlocked
       ? dot('blocked', t, 6)

@@ -1,7 +1,7 @@
 import { agents, appHome, checking, exec, focused, hc, home, layout, panes, readTextFile, run, setShared, shared, spaces, terminals, window as appWindow } from 'herdr';
 import { collectRoomArtifacts } from './artifact-review.js';
 import { getFocusedSessionTarget, publishSessionArtifacts, runLoadArtifact, runStartArtifactSync } from './artifact-sync.js';
-import { ARTIFACT_LIST_KEY, DORI_FEED_KEY, TARGET_KEY, TARGET_SET_AT_KEY, buildChannelItems, collectLiveChildren, describeSubTerminal, findNode, isExplicitTargetFresh, resolveActiveTarget, resolveTargetMachine, wantsSplitChatTerminal, wantsTerminalView } from './channels.js';
+import { ARTIFACT_LIST_KEY, DORI_FEED_KEY, FEED_ARTIFACT_KEY, TARGET_KEY, TARGET_SET_AT_KEY, buildChannelItems, collectLiveChildren, describeSubTerminal, findNode, isExplicitTargetFresh, resolveActiveTarget, resolveTargetMachine, wantsSplitChatTerminal, wantsTerminalView } from './channels.js';
 import { refreshDoriTranscript } from './dori-client.js';
 import { tryGilddChatRead } from './gildd-bridge.js';
 import { enrichDoriHcTarget } from './dori-hc-sessions.js';
@@ -27,6 +27,7 @@ import { detectProvider, mergeProviderState, probeProvider } from '../providers/
 export { activeSpace, getFocusedSessionTarget, getGlobalViewMode, publishSessionArtifacts, runLoadArtifact, runStartArtifactSync, setGlobalViewMode };
 
 export const isHidden = (id) => Boolean(findNode(layout(), id)?.hidden);
+export const hasOpenFeedArtifact = (art, addr) => Boolean(art?.path && (!art.ownerAddr || !addr || art.ownerAddr === addr));
 const liveTerms = () => terminals().filter((tm) => tm.state === 'live');
 
 export const resolveRoomForAddr = (addr, allP, allA, live) => {
@@ -82,7 +83,11 @@ export const applyTargetView = (view, item, cx) => {
   if (view.nativeData?.has?.(item.address)) publishSessionArtifacts(item, view.nativeData.get(item.address), { loading: false, guardCurrent: false });
   else if (shared(ARTIFACT_LIST_KEY)?.address !== item.address) publishSessionArtifacts(item, null, { loading: detectProvider(item) !== 'generic', guardCurrent: false });
   const vm = getGlobalViewMode();
-  if (wantsTerminalView(item, vm)) { showThreadPane(); focusTerminalTarget(item); return; }
+  if (wantsTerminalView(item, vm)) {
+    if (hasOpenFeedArtifact(shared(FEED_ARTIFACT_KEY), item.address)) { showFeedPane(); return; }
+    if (shared(FEED_ARTIFACT_KEY)?.path) setShared(FEED_ARTIFACT_KEY, null);
+    showThreadPane(); focusTerminalTarget(item); return;
+  }
   if (wantsSplitChatTerminal(item, vm)) { showSplitPane(); focusTerminalTarget(item); } else showFeedPane();
   if (!view.ta) return emitFeedPulse(item.address, { focus: !wantsSplitChatTerminal(item, vm) });
   if (!wantsSplitChatTerminal(item, vm)) view.focusComposer(cx);
@@ -91,6 +96,7 @@ export const applyTargetView = (view, item, cx) => {
 };
 
 export const setExplicitView = (view, mode, cx) => {
+  if (shared(FEED_ARTIFACT_KEY)?.path) setShared(FEED_ARTIFACT_KEY, null);
   const target = getCurrentTarget();
   if (target?.isDori && mode !== 'chat') return;
   if (target && !target.isDori && !target.isRoom && target.isAgent === false && mode !== 'terminal') return;
@@ -148,8 +154,12 @@ export const tickTopSync = (view, cx, { visible }) => {
   const target = getCurrentTarget();
   if (!target?.address) return;
   const fid = feedRootId(), feedVis = !isHidden(fid), threadVis = !isHidden('thread'), vm = getGlobalViewMode();
-  const wantTerm = wantsTerminalView(target, vm), wantSplit = wantsSplitChatTerminal(target, vm);
-  const switched = target.address !== view.lastAutoSyncAddr, modeMismatch = wantSplit ? (!feedVis || !threadVis) : (wantTerm ? (feedVis || !threadVis) : (!feedVis || threadVis));
+  const openDepth = shared(FEED_ARTIFACT_KEY);
+  const switched = target.address !== view.lastAutoSyncAddr;
+  if (switched && openDepth?.ownerAddr && openDepth.ownerAddr !== target.address) setShared(FEED_ARTIFACT_KEY, null);
+  const depthOpen = hasOpenFeedArtifact(shared(FEED_ARTIFACT_KEY), target.address);
+  const wantTerm = !depthOpen && wantsTerminalView(target, vm), wantSplit = !depthOpen && wantsSplitChatTerminal(target, vm);
+  const modeMismatch = wantSplit ? (!feedVis || !threadVis) : (wantTerm ? (feedVis || !threadVis) : (!feedVis || threadVis));
   if (switched || modeMismatch) { view.lastAutoSyncAddr = target.address; if (modeMismatch) applyTargetView(view, target, cx); }
   if (wantSplit && !target.isDori && !target.isRoom && detectProvider(target) !== 'generic') {
     const gap = target.status === 'working' ? 3000 : 8000;

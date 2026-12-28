@@ -16,7 +16,7 @@ import { switchWorkspaceLayout } from '../lib/workspace-layout.js';
 import { TOOL_TARGET_KEY } from '../lib/workspace-tools.js';
 import { describeUnassignedTerminal } from '../lib/unassigned-hc.js';
 import { openLauncherOverlay } from './launcher.js';
-import { dot, statusDot, uiIcon, uiSpinner } from './primitives.js';
+import { dot, statusDot, uiIcon } from './primitives.js';
 import { saveSidebarState } from './sidebar-projects.js';
 
 const openHerdrSpace = (view, sp, cx) => {
@@ -171,7 +171,7 @@ export const renderHerdrSpacesSection = ({
           ))
           .when(showRole, (e) => e.child(
             h_flex().id(`hsp-role-${sp.id}`).gap(4).flex_shrink(0).items_center()
-              .when(roleMeta.tone === 'working', (x) => x.child(uiSpinner(9, sem.working)))
+              .when(roleMeta.tone === 'working', (x) => x.child(statusDot(sem.working, 6)))
               .when(roleMeta.tone === 'blocked', (x) => x.child(dot('blocked', t, 6)))
               .when(roleMeta.tone === 'done', (x) => x.child(statusDot(sem.done, 6)))
               .child(div().text_size(10).font_medium().text_color(roleColor).child(roleMeta.label))

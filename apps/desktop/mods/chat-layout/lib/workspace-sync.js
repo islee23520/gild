@@ -107,8 +107,8 @@ export const startWorkspaceWatcher = (view, cx, deps = {}) => {
     });
   };
 
-  cx.timer.every(1000, (tickCx) => {
-    if (w.stopped || deps.checking?.()) return;
+  cx.timer.every(2000, (tickCx) => {
+    if (w.stopped || deps.checking?.() || (deps.isPanelOpen && !deps.isPanelOpen())) return;
     const target = deps.getTarget?.() || null;
     const local = target && !target.isDori && !target.isRoom;
     const cwd = local ? String(target.cwd || '') : '';

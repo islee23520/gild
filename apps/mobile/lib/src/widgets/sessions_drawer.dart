@@ -484,30 +484,34 @@ class _SessionsDrawerState extends State<SessionsDrawer> {
                       if (!widget.isPermanent && Navigator.of(context).canPop()) Navigator.of(context).pop();
                     },
                   ),
-                ],
-                if (c.sidebarState.archived.isNotEmpty) ...[
-                  InkWell(
-                    onTap: () => setState(() => _archivedOpen = !_archivedOpen),
-                    borderRadius: BorderRadius.circular(6),
-                    child: Padding(
-                      padding: const EdgeInsets.fromLTRB(6, 10, 6, 4),
-                      child: Row(children: [
-                        Icon(_archivedOpen ? Icons.expand_more : Icons.chevron_right, size: 15, color: p.dim),
-                        const SizedBox(width: 4),
-                        Text('ARCHIVED (${c.sidebarState.archived.length})', style: TextStyle(color: p.dim, fontSize: 10.5, fontWeight: FontWeight.w800)),
-                      ]),
-                    ),
-                  ),
-                  if (_archivedOpen)
-                    for (final e in c.sidebarState.archived.reversed)
-                      ListTile(
-                        dense: true,
-                        visualDensity: VisualDensity.compact,
-                        contentPadding: const EdgeInsets.symmetric(horizontal: 8),
-                        leading: Icon(Icons.archive_outlined, size: 14, color: p.dim),
-                        title: Text(e.branch.isNotEmpty ? e.branch : e.label, maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(color: p.dim, fontSize: 11.5)),
-                        trailing: IconButton(tooltip: '복원', icon: Icon(Icons.restore_rounded, size: 15, color: p.muted), onPressed: () => c.unarchiveSidebarKey(e.key)),
+                  if (c.sidebarState.archived.any((e) => !e.key.startsWith('fleet:'))) ...[
+                    InkWell(
+                      key: const Key('drawer-other-archived-toggle'),
+                      onTap: () => setState(() => _archivedOpen = !_archivedOpen),
+                      borderRadius: BorderRadius.circular(6),
+                      child: Padding(
+                        padding: const EdgeInsets.fromLTRB(6, 10, 6, 4),
+                        child: Row(children: [
+                          Icon(_archivedOpen ? Icons.expand_more : Icons.chevron_right, size: 15, color: p.dim),
+                          const SizedBox(width: 4),
+                          Text(
+                            '보관된 스페이스 (${c.sidebarState.archived.where((e) => !e.key.startsWith('fleet:')).length})',
+                            style: TextStyle(color: p.dim, fontSize: 10.5, fontWeight: FontWeight.w800),
+                          ),
+                        ]),
                       ),
+                    ),
+                    if (_archivedOpen)
+                      for (final e in c.sidebarState.archived.reversed.where((e) => !e.key.startsWith('fleet:')))
+                        ListTile(
+                          dense: true,
+                          visualDensity: VisualDensity.compact,
+                          contentPadding: const EdgeInsets.symmetric(horizontal: 8),
+                          leading: Icon(Icons.archive_outlined, size: 14, color: p.dim),
+                          title: Text(e.branch.isNotEmpty ? e.branch : e.label, maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(color: p.dim, fontSize: 11.5)),
+                          trailing: IconButton(tooltip: '복원', icon: Icon(Icons.restore_rounded, size: 15, color: p.muted), onPressed: () => c.unarchiveSidebarKey(e.key)),
+                        ),
+                  ],
                 ],
               ],
             ),

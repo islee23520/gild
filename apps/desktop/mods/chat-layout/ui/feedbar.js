@@ -21,7 +21,8 @@ import { openLauncherOverlay } from './launcher.js';
 import { pinBtn } from './sidebar-pins.js';
 
 export const renderFeedHeader = (ctx) => {
-  const { view, t, channel, target, transcript, tabItems, subItems, paneCountByTab } = ctx;
+  const { view, t, channel, target, transcript, tabItems, subItems, paneCountByTab, isTerminalBar = false, extraRight = [] } = ctx;
+  const pid = ctx.paneId || 'feed';
   const sem = semanticTokens(t), isDori = Boolean(target?.isDori), isRoom = Boolean(target?.isRoom);
   const personaMap = ctx.roomPersonas || resolveProjectPersonas([...tabItems, ...subItems], shared(PERSONAS_KEY), shared(SESSION_DUTIES_KEY));
   const roomSessions = ctx.roomSessions || tabItems;
@@ -99,14 +100,17 @@ export const renderFeedHeader = (ctx) => {
     const canClose = !s.isSubAgent && Boolean(s.tabId || s.paneId);
     const closeKey = `hdr-close-${s.address}`;
     const closing = canClose && view.isConfirming(closeKey);
-    return h_flex().id(`hdr-ag-${s.address}`).tooltip(`${label} (${p?.runtime || 'Agent'} · ${chipMach} · ${shortId}) · 우클릭 메뉴`)
+    return h_flex().id(`hdr-ag-${pid}-${s.address}`).tooltip(`${label} (${p?.runtime || 'Agent'} · ${chipMach} · ${shortId}) · 우클릭 메뉴`)
       .h(26).pl(6).pr(canClose ? 4 : 7).gap(5).flex_shrink(0).items_center().rounded(6).cursor_pointer()
       .bg(active ? alpha(t.foreground, 0.09) : '#00000000')
       .hover((st) => st.bg(active ? alpha(t.foreground, 0.09) : alpha(t.foreground, 0.06)))
       .on_mouse_down('right', (_e, cx) => { cx.stop_propagation(); if (s.tabId) view.openMenu('tab', { id: s.tabId, space: channel?.id }, cx); })
       .on_click((_e, cx) => {
         cx.stop_propagation();
-        if (active) { view.focusComposer?.(cx, true); return; }
+        if (active) {
+          if (isTerminalBar) { if (s.address) run('pane.focus', { terminal: s.address }); return; }
+          view.focusComposer?.(cx, true); return;
+        }
         view.selectItem(s, false, cx);
       })
       .child(dot(s.status, t, 6))
@@ -115,7 +119,7 @@ export const renderFeedHeader = (ctx) => {
       .when(Boolean(shortId), (x) => x.child(div().text_size(9.5).text_color(t.dim).child(shortId)))
       .when(kids > 0, (x) => x.child(div().text_size(9.5).font_medium().text_color(t.dim).child(`↳${kids}`)))
       .when(canClose, (x) => x.child(
-        h_flex().id(`hdr-close-chip-${s.address}`).tooltip(closing ? '한 번 더 클릭해 탭 닫기' : '탭 닫기').px(3).py(1).rounded(4).items_center().justify_center()
+        h_flex().id(`hdr-close-chip-${pid}-${s.address}`).tooltip(closing ? '한 번 더 클릭해 탭 닫기' : '탭 닫기').px(3).py(1).rounded(4).items_center().justify_center()
           .bg(closing ? alpha(sem.blocked, 0.18) : '#00000000').text_color(closing ? sem.blocked : t.dim)
           .hover((st) => st.bg(alpha(sem.blocked, 0.16)).text_color(sem.blocked))
           .on_mouse_down('left', stop).on_mouse_up('left', stop)
@@ -127,7 +131,7 @@ export const renderFeedHeader = (ctx) => {
   const leftArea = h_flex().flex_1().min_w(0).gap(6).items_center().overflow_hidden()
     .when(multiAgent, (e) => e
       .child(
-        h_flex().id('feed-room-all').tooltip('워크스페이스 전체 타임라인')
+        h_flex().id(`feed-room-all-${pid}`).tooltip('워크스페이스 전체 타임라인')
           .h(26).px(7).gap(4).flex_shrink(0).items_center().rounded(6).cursor_pointer()
           .bg(isRoom ? alpha(t.foreground, 0.09) : '#00000000')
           .hover((s) => s.bg(isRoom ? alpha(t.foreground, 0.09) : alpha(t.foreground, 0.06)))
@@ -135,16 +139,20 @@ export const renderFeedHeader = (ctx) => {
           .child(div().text_size(12.5).font_semibold().text_color(isRoom ? t.foreground : t.muted).child(`# ${spaceLabel}`))
       )
       .child(
-        h_flex().id('feed-hdr-agents').flex_1().min_w(0).h(30).gap(3).items_center().overflow_x_scroll()
+        h_flex().id(`feed-hdr-agents-${pid}`).flex_1().min_w(0).h(30).gap(3).items_center().overflow_x_scroll()
           .children(mainSessions.slice(0, 12).map(agentChip))
       ))
     .when(!multiAgent, (e) => e.child(
-      h_flex().id('feed-space-title').min_w(0).gap(8).items_center().cursor_pointer()
+      h_flex().id(`feed-space-title-${pid}`).min_w(0).gap(8).items_center().cursor_pointer()
         .on_mouse_down('right', (_ev, cx) => {
           if (singleSession?.tabId) { cx.stop_propagation(); view.openMenu('tab', { id: singleSession.tabId, space: channel?.id }, cx); }
         })
         .on_click((_ev, cx) => {
-          if (singleSession && !isRoom) { cx.stop_propagation(); view.focusComposer?.(cx, true); }
+          if (singleSession && !isRoom) {
+            cx.stop_propagation();
+            if (isTerminalBar) { if (singleSession.address) run('pane.focus', { terminal: singleSession.address }); }
+            else view.focusComposer?.(cx, true);
+          }
         })
         .child(div().min_w(0).truncate().text_size(13.5).font_semibold().text_color(t.foreground).child(
           spaceLabel ? `# ${spaceLabel}` : (target && !isRoom ? formatSessionDisplayLabel(target, activePersona) : '# workspace')
@@ -157,19 +165,19 @@ export const renderFeedHeader = (ctx) => {
       .text_color(t.muted).hover((st) => st.bg(alpha(t.foreground, 0.08)).text_color(t.foreground)).on_click(onClick)
       .child(spinning ? uiSpinner(11.5, t.accent) : uiIcon(iconName, 12, t.muted));
 
-  const pid = ctx.paneId || 'feed';
   const diffStats = extractDiffTelemetry(ctx.nativeState, ctx.nativeState ? null : shared(INSPECTOR_DATA_KEY));
   return h_flex().w_full().min_w(0).overflow_hidden().h(42).flex_shrink(0).px(16).gap(5).items_center()
     .bg(t.background).border_b(1).border_color(alpha(t.border, 0.65))
     .child(leftArea)
     .when(Boolean(livePill), (e) => e.child(livePill))
-    .when(Boolean(view.hasUnseenBelow), (e) => e.child(scrollBottomBtn))
+    .when(Boolean(!isTerminalBar && view.hasUnseenBelow), (e) => e.child(scrollBottomBtn))
+    .children(extraRight.filter(Boolean))
     .child(iconBtn(`feed-new-tab-${pid}`, '새 에이전트 / 터미널 열기', 'plus', () => openLauncherOverlay(channel)))
     .child(iconBtn(`feed-resume-btn-${pid}`, '이전 세션 이어가기 (Ctrl+Shift+R)', 'clock', (_ev, cx) => {
       cx.stop_propagation();
       openLauncherOverlay(target && !isRoom ? target : channel, { mode: 'resume', activeAddress: !isRoom ? (target?.address || '') : '', activeProvider: ctx.provider || '' });
     }))
-    .when(Boolean(target?.address), (e) => e.child(iconBtn(`refresh-chat-${pid}`, '대화 및 상태 새로고침', 'rotate', (_ev, cx) => {
+    .when(Boolean(!isTerminalBar && target?.address), (e) => e.child(iconBtn(`refresh-chat-${pid}`, '대화 및 상태 새로고침', 'rotate', (_ev, cx) => {
       if (isRoom) { view.refreshRoom?.(cx, true); return; }
       view.refreshTranscript(cx, target.address, true); view.refreshNative(cx, target, true, true);
     }, view.readingAddr === target.address)))

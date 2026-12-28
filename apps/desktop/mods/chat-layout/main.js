@@ -10,7 +10,7 @@ import { ARTIFACT_KEY, DORI_FEED_KEY, DORI_HC_KEY, SIDEBAR_PANEL_KEY, TARGET_KEY
 import { pasteClipboardImage } from './lib/clipboard.js';
 import { appendAttachments, runSendMessage } from './lib/composer-actions.js';
 import { clearDrag } from './lib/drag-reorder.js';
-import { activeSpace, applyTargetView, getCurrentTarget, isHidden, publishSessionArtifacts, resolveRoomForAddr, runLoadArtifact, runNativeRefresh, runRoomRefresh, runStartArtifactSync, runTranscriptRefresh, selectTabByIndex, setExplicitView, setGlobalViewMode, stepAgentTarget, stepSpaceTarget, stepTabTarget, tickTopSync, toggleExclusiveView } from './lib/controller.js';
+import { activeSpace, applyTargetView, getCurrentTarget, getGlobalViewMode, isHidden, publishSessionArtifacts, resolveRoomForAddr, runLoadArtifact, runNativeRefresh, runRoomRefresh, runStartArtifactSync, runTranscriptRefresh, selectTabByIndex, setExplicitView, setGlobalViewMode, stepAgentTarget, stepSpaceTarget, stepTabTarget, tickTopSync, toggleExclusiveView } from './lib/controller.js';
 import { runInitDori } from './lib/dori-client.js';
 import { startGilddBridge, stopGilddBridge } from './lib/gildd-bridge.js';
 import { GILDD_THEME_KEY } from './lib/gildd-client.js';
@@ -186,7 +186,7 @@ export default class Chat extends View {
 
   startPolling(cx) {
     cx.timer.every(1500, (cx) => runSafely('poll-tick', 'feed', cx, () => {
-      if (checking() || appWindow()?.visible === false || isHidden('feed')) return;
+      if (checking() || appWindow()?.visible === false || isHidden('feed') || getGlobalViewMode() === 'terminal') return;
       syncComposerShortcuts(this, cx, shared, { isMac: appWindow()?.platform === 'macos' });
       const target = this.ownTarget(); if (!target?.address) return;
       const key = `${target.address}:${target.seq ?? ''}:${target.status ?? ''}`, switched = target.address !== this.lastAddr;

@@ -59,7 +59,7 @@ export const uiIcon = (name, size = 13, color = null) => {
 };
 
 export const uiSpinner = (size = 12, color = null) => {
-  const el = svg('mods/chat-layout/icons/spinner.svg').size(size).flex_shrink(0).spin(900);
+  const el = svg('mods/chat-layout/icons/spinner.svg').size(size).flex_shrink(0);
   return color ? el.text_color(color) : el;
 };
 
