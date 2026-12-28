@@ -9,6 +9,7 @@ import 'dori_slack_hub.dart';
 import 'git_diff_config_tabs.dart';
 import 'html_artifact_viewer.dart';
 import 'media_studio_viewer.dart';
+import 'tools_inspector_tab.dart';
 
 /// Parses `mtime` (epoch seconds or ms) or ISO `updatedAt` into epoch milliseconds for sorting.
 int artifactTimestampMs(Map<String, dynamic> a) {
@@ -62,6 +63,7 @@ const List<InspectorTab> kToolsSwipeTabOrder = [
   InspectorTab.git,
   InspectorTab.todos,
   InspectorTab.subagents,
+  InspectorTab.tools,
   InspectorTab.config,
 ];
 
@@ -104,7 +106,7 @@ class _RightInspectorDrawerState extends State<RightInspectorDrawer> {
           : Column(
               children: [
                 Container(
-                  padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+                  padding: const EdgeInsets.symmetric(horizontal: 10),
                   decoration: BoxDecoration(border: Border(bottom: BorderSide(color: p.hairline))),
                   child: SingleChildScrollView(
                     scrollDirection: Axis.horizontal,
@@ -116,6 +118,7 @@ class _RightInspectorDrawerState extends State<RightInspectorDrawer> {
                         _tabBtn(p, InspectorTab.git, controller.diffFiles.isNotEmpty ? 'Git · ${controller.diffFiles.length}' : 'Git', Icons.account_tree_outlined),
                         _tabBtn(p, InspectorTab.todos, 'Todo ${controller.inspector?.todoDone ?? 0}/${controller.inspector?.todoTotal ?? 0}', Icons.checklist_rounded),
                         _tabBtn(p, InspectorTab.subagents, 'Sub ${controller.inspector?.subagents.length ?? 0}', Icons.memory_rounded),
+                        _tabBtn(p, InspectorTab.tools, '도구 ${controller.terminals.where((s) => !s.isAgent && !s.isDori && !s.isDoriInternal).length}', Icons.terminal_rounded),
                         _tabBtn(p, InspectorTab.config, '설정', Icons.tune_rounded),
                       ],
                     ),
@@ -161,12 +164,10 @@ class _RightInspectorDrawerState extends State<RightInspectorDrawer> {
       padding: const EdgeInsets.only(right: 4),
       child: InkWell(
         onTap: () { controller.setInspectorTab(tab); controller.refreshSidePanels(); },
-        borderRadius: BorderRadius.circular(7),
         child: Container(
-          padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 5),
+          padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 10),
           decoration: BoxDecoration(
-            color: active ? p.tonalWash : Colors.transparent,
-            borderRadius: BorderRadius.circular(7),
+            border: Border(bottom: BorderSide(color: active ? p.fg : Colors.transparent, width: 2)),
           ),
           child: Row(
             mainAxisSize: MainAxisSize.min,
@@ -200,6 +201,7 @@ class _RightInspectorDrawerState extends State<RightInspectorDrawer> {
       case InspectorTab.dag: return DagInspectorTab(controller: controller, onCloseDrawer: closeIfOverlay);
       case InspectorTab.git: return GitInspectorTab(controller: controller, onCloseDrawer: closeIfOverlay);
       case InspectorTab.diff: return GitInspectorTab(controller: controller, onCloseDrawer: closeIfOverlay, initialSubTab: 'diff');
+      case InspectorTab.tools: return MobileToolsInspectorTab(controller: controller, onCloseDrawer: closeIfOverlay);
       case InspectorTab.config: return ConfigInspectorTab(controller: controller);
       case InspectorTab.todos:
         final todos = st?.todos ?? const [];
@@ -257,11 +259,8 @@ class _RightInspectorDrawerState extends State<RightInspectorDrawer> {
         ? (a['machine'] as String).trim()
         : controller.activeSession?.machine;
     return Container(
-      margin: const EdgeInsets.only(bottom: 4),
       decoration: BoxDecoration(
-        color: p.surface,
-        borderRadius: BorderRadius.circular(9),
-        border: Border.all(color: p.hairline),
+        border: Border(bottom: BorderSide(color: p.hairline)),
       ),
       child: ListTile(
         key: ValueKey('inspector-art-$idx-$path'),
@@ -319,12 +318,9 @@ class _RightInspectorDrawerState extends State<RightInspectorDrawer> {
     final ctxPct = st?.ctxPct;
     return Container(
       key: const Key('inspector-quota-card'),
-      margin: const EdgeInsets.only(bottom: 8),
-      padding: const EdgeInsets.all(11),
+      padding: const EdgeInsets.symmetric(vertical: 10, horizontal: 2),
       decoration: BoxDecoration(
-        color: p.surface,
-        borderRadius: BorderRadius.circular(10),
-        border: Border.all(color: p.hairline),
+        border: Border(bottom: BorderSide(color: p.hairline)),
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -417,12 +413,9 @@ class _RightInspectorDrawerState extends State<RightInspectorDrawer> {
     final key = target.name;
     final collapsed = _collapsed.contains(key);
     return Container(
-      margin: const EdgeInsets.only(bottom: 8),
-      padding: const EdgeInsets.all(11),
+      padding: const EdgeInsets.symmetric(vertical: 10, horizontal: 2),
       decoration: BoxDecoration(
-        color: p.surface,
-        borderRadius: BorderRadius.circular(10),
-        border: Border.all(color: p.hairline),
+        border: Border(bottom: BorderSide(color: p.hairline)),
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,

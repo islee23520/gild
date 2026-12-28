@@ -22,14 +22,14 @@ import 'theme.dart';
 import 'ui_channels.dart';
 import 'viewport_layout.dart';
 
-const String kAppVersion = '0.2.41';
+const String kAppVersion = '0.2.42';
 const String _kGildRelayEnv = String.fromEnvironment('GILD_DEFAULT_RELAY_URL', defaultValue: '');
 const String _kLegacyRelayEnv = String.fromEnvironment('GONOW_DEFAULT_RELAY_URL', defaultValue: 'http://127.0.0.1:4178');
 const String kDefaultRelayUrl = _kGildRelayEnv != '' ? _kGildRelayEnv : _kLegacyRelayEnv;
 const String _kDefaultRelayName = kDefaultRelayUrl == 'http://127.0.0.1:4178' ? 'Local / Tailscale Gateway' : 'Gild Relay';
 
 enum ChatViewMode { chat, terminal }
-enum InspectorTab { overview, dag, git, config, diff, todos, subagents, artifacts }
+enum InspectorTab { overview, dag, git, config, diff, todos, subagents, tools, artifacts }
 
 class _CachedFeedSnapshot {
   const _CachedFeedSnapshot({
@@ -1669,6 +1669,8 @@ class HerdrAppController extends ChangeNotifier {
   }
 
   Future<void> sendKeys(List<String> keys) async { if (activeAddress == null || activeAddress!.startsWith('dori://') || keys.isEmpty) return; await dispatchTerminalKeys(_transport, activeProfile, activeAddress!, keys); await refreshActiveChat(); }
+  Future<void> sendKeysTo(String address, List<String> keys) async { if (address.isEmpty || address.startsWith('dori://') || keys.isEmpty) return; await dispatchTerminalKeys(_transport, activeProfile, address, keys); }
+  Future<void> sendCommandTo(String address, String text) async { final t = text.trim(); if (address.isEmpty || address.startsWith('dori://') || t.isEmpty) return; await _transport.postJson(activeProfile, '/api/chat/send', {'address': address, 'text': t}); }
   Future<void> updateConfigField(String key, dynamic value) async { if (activeAddress == null) return; await dispatchConfigField(_transport, activeProfile, activeAddress!, key, value); await refreshActiveChat(); await refreshSidePanels(); }
 
   Future<String> readArtifactPreview(String path, {String? machine}) => fetchArtifactContent(_transport, activeProfile, path: path, machine: machine ?? activeSession?.machine);

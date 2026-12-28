@@ -138,12 +138,12 @@ export const buildFeedChildren = (ctx) => {
         return;
       }
       children.push(
-        h_flex().w_full().min_w(0).max_w(840).gap(10).items_start()
+        h_flex().w_full().min_w(0).max_w(840).px(12).py(9).gap(10).items_start().rounded(10).bg(t.surface).border(1).border_color(alpha(t.border, 0.65))
           .child(userAvatar(userAvatarRel, 30, t, { onClick: openUserProfile }))
-          .child(v_flex().flex_1().min_w(0).overflow_hidden().gap(5)
+          .child(v_flex().flex_1().min_w(0).overflow_hidden().gap(4)
             .child(h_flex().w_full().min_w(0).gap(6).items_center().flex_wrap()
-              .child(div().text_size(12.5).font_semibold().text_color(t.foreground).child('You'))
-              .when(Boolean(turnTime), (e) => e.child(div().text_size(11).text_color(t.muted).child(turnTime)))
+              .child(div().text_size(12).font_semibold().text_color(t.foreground).child('You'))
+              .when(Boolean(turnTime), (e) => e.child(div().text_size(10.5).text_color(t.dim).child(turnTime)))
               .when(Boolean(rp), (e) => e.child(badge(rp.label, t, rp.mode === 'external')))
               .when(Boolean(extMeta), (e) => e.child(extMeta)))
             .when(Boolean(showText), (e) => {
@@ -156,7 +156,7 @@ export const buildFeedChildren = (ctx) => {
             })
             .children(cards)
             .when(Boolean(imgStrip), (e) => e.child(imgStrip))
-            .when(Boolean(text), (e) => e.child(h_flex().w_full().min_w(0).h(20).gap(8).items_center().child(copyBtn(msgKey, showText, view, t)))))
+            .when(Boolean(text), (e) => e.child(h_flex().w_full().min_w(0).h(18).gap(8).items_center().child(copyBtn(msgKey, showText, view, t)))))
       );
       if (canPreview()) addVideoRows(children, previews, msgKey, view);
       return;
@@ -213,12 +213,12 @@ export const buildFeedChildren = (ctx) => {
     const sentImgStrip = renderImageStrip(view, attImgs, sentKey, t);
     const statusTone = m.status === 'error' ? sem.blocked : (m.status === 'sending' ? sem.working : sem.done);
     children.push(
-      h_flex().w_full().min_w(0).max_w(840).gap(10).items_start()
-        .child(userAvatar(userAvatarRel, 30, t, { onClick: openUserProfile }))
-        .child(v_flex().flex_1().min_w(0).overflow_hidden().gap(5)
+      h_flex().w_full().min_w(0).max_w(840).px(12).py(9).gap(10).items_start().rounded(10).bg(t.surface).border(1).border_color(alpha(t.border, 0.65))
+        .child(userAvatar(userAvatarRel, 28, t, { onClick: openUserProfile }))
+        .child(v_flex().flex_1().min_w(0).overflow_hidden().gap(4)
           .child(h_flex().w_full().min_w(0).gap(6).items_center()
-            .child(div().text_size(12.5).font_semibold().text_color(t.foreground).child('You'))
-            .child(div().text_size(11).text_color(t.muted).child(m.time))
+            .child(div().text_size(12).font_semibold().text_color(t.foreground).child('You'))
+            .child(div().text_size(10.5).text_color(t.dim).child(m.time))
             .child(div().text_size(10).text_color(statusTone).child(m.status === 'error' ? 'Failed' : m.status === 'sending' ? 'Sending…' : 'Sent')))
           .when(Boolean(m.text), (e) => {
             const rainbowEl = renderRainbowInlineBody(sentKey, m.text, t);

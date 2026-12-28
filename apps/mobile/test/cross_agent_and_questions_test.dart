@@ -1,12 +1,15 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 import 'package:herdr_chat_mobile/src/agent_summon.dart';
 import 'package:herdr_chat_mobile/src/app_controller.dart';
 import 'package:herdr_chat_mobile/src/herdr_sidebar_model.dart';
 import 'package:herdr_chat_mobile/src/keyboard_shortcuts.dart';
 import 'package:herdr_chat_mobile/src/models.dart';
+import 'package:herdr_chat_mobile/src/theme.dart';
 import 'package:herdr_chat_mobile/src/widgets/answer_card.dart';
+import 'package:herdr_chat_mobile/src/widgets/right_inspector_drawer.dart';
 
 void main() {
   test('parseCrossAgentSummon resolves #workspace, #address, and @address excluding non-agents', () {
@@ -134,5 +137,36 @@ void main() {
     await tester.sendKeyUpEvent(LogicalKeyboardKey.altLeft);
 
     expect(fired, containsAll(['toggle-thread', 'tab-1', 'focus-input', 'agent-next']));
+  });
+
+  testWidgets('RightInspectorDrawer Tools tab lists non-agent mo terminal with workspace tag and expands to terminal mode', (tester) async {
+    SharedPreferences.setMockInitialValues(<String, Object>{});
+    final c = HerdrAppController(initialDemoMode: true);
+    await c.init(enablePolling: false);
+    addTearDown(c.dispose);
+    c.terminals = [
+      ...c.terminals,
+      const TerminalSession(address: 't99', name: 'mo', workspace: 'gild', provider: 'generic', isAgent: false, status: 'idle'),
+    ];
+    c.setInspectorTab(InspectorTab.tools);
+
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: buildHerdrTheme(Brightness.dark),
+        home: Scaffold(body: RightInspectorDrawer(controller: c, isPermanent: true)),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.byKey(const Key('inspector-tools-list')), findsOneWidget);
+    expect(find.byKey(const ValueKey('inspector-tool-row-t99')), findsOneWidget);
+    expect(find.text('#gild'), findsOneWidget);
+
+    await tester.tap(find.byKey(const ValueKey('inspector-tool-row-t99')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('inspector-tool-expand-btn')));
+    await tester.pumpAndSettle();
+    expect(c.activeAddress, 't99');
+    expect(c.activeViewMode, ChatViewMode.terminal);
   });
 }

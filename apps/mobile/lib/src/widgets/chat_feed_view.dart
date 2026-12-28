@@ -411,7 +411,7 @@ class _ChatFeedViewState extends State<ChatFeedView> {
                             '나',
                             maxLines: 1,
                             overflow: TextOverflow.ellipsis,
-                            style: TextStyle(color: p.fg, fontWeight: FontWeight.w700, fontSize: 13),
+                            style: TextStyle(color: p.fg, fontWeight: FontWeight.w700, fontSize: 12.5),
                           ),
                         ),
                         if (timeStr.isNotEmpty) ...[
@@ -421,9 +421,15 @@ class _ChatFeedViewState extends State<ChatFeedView> {
                       ],
                     ),
                     if (turn.text.isNotEmpty || turn.media.isNotEmpty || turn.artifacts.isNotEmpty) ...[
-                      const SizedBox(height: 4),
-                      SizedBox(
+                      const SizedBox(height: 5),
+                      Container(
                         width: double.infinity,
+                        padding: const EdgeInsets.fromLTRB(11, 8, 11, 9),
+                        decoration: BoxDecoration(
+                          color: p.userBubble,
+                          borderRadius: BorderRadius.circular(11),
+                          border: Border.all(color: p.hairline),
+                        ),
                         child: Column(
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [

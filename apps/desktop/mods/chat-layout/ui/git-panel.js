@@ -90,41 +90,43 @@ const stateTone = (state, isDraft, sem) => {
 };
 
 const gitStatPill = (id, label, count, t, onClick) =>
-  h_flex().id(id).h(24).px(7).gap(4).rounded(6).cursor_pointer().flex_shrink(0).items_center()
-    .bg(t.raised).border(1).border_color(alpha(t.border, 0.8))
-    .hover((s) => s.bg(t.hover).border_color(t.accent))
+  h_flex().id(id).h(22).px(7).gap(4).rounded(5).cursor_pointer().flex_shrink(0).items_center()
+    .bg(alpha(t.foreground, 0.05))
+    .hover((s) => s.bg(t.hover))
     .on_click(onClick)
     .child(div().text_size(10).font_medium().text_color(t.muted).child(label))
     .when(count > 0, (e) => e.child(
-      div().px(4).rounded(4).bg(alpha(t.accent, 0.14)).text_size(9.5).font_semibold().text_color(t.accent).child(`${count}`)
+      div().text_size(10).font_semibold().text_color(t.accent).child(`${count}`)
     ));
 
 export const renderOverviewGitCard = (view, git, t, searching = false) => {
   const sem = semanticTokens(t), ab = formatAheadBehind(git.ahead, git.behind), collapsed = isSectionCollapsed(view, 'git', searching);
   const jump = (sub) => (_ev, nextCx) => { nextCx.stop_propagation?.(); view.gitSubTab = sub; setShared(SIDEBAR_PANEL_KEY, 'git'); nextCx.notify(); };
-  return v_flex().w_full().min_w(0).p(9).gap(5).rounded(8).bg(t.surface).border(1).border_color(t.border)
-    .child(h_flex().id('ov-sec-git').w_full().min_w(0).gap(5).items_center().flex_wrap().cursor_pointer()
+  return v_flex().w_full().min_w(0).px(12).py(10).gap(5).border_b(1).border_color(alpha(t.border, 0.5))
+    .child(h_flex().id('ov-sec-git').w_full().min_w(0).pb(2).gap(5).items_center().flex_wrap().cursor_pointer()
       .on_click((_ev, nextCx) => { toggleSectionCollapsed(view, 'git'); nextCx.notify(); })
-      .child(uiIcon(collapsed ? 'chevron-right' : 'chevron-down', 11, t.muted))
-      .child(uiIcon('git-branch', 12, t.accent))
-      .child(div().text_size(10).font_semibold().text_color(t.muted).child('GIT · 변경 · 워크트리 · PR'))
-      .when(Boolean(git.branch), (e) => e.child(badge(git.branch, t, true)))
-      .when(Boolean(ab), (e) => e.child(badge(ab, t, false)))
+      .child(uiIcon(collapsed ? 'chevron-right' : 'chevron-down', 11, t.dim))
+      .child(uiIcon('git-branch', 11.5, t.muted))
+      .child(div().text_size(10.5).font_semibold().text_color(t.muted).child('Git · 변경 · 워크트리'))
+      .when(Boolean(git.branch), (e) => e.child(div().text_size(10).font_semibold().text_color(t.accent).child(git.branch)))
+      .when(Boolean(ab), (e) => e.child(div().text_size(10).text_color(t.dim).child(ab)))
       .child(div().flex_1())
-      .child(miniBtn('ov-jump-git', h_flex().gap(3).items_center().child('Git').child(uiIcon('chevron-right', 10, t.accent)), true, t, jump('diff'))))
+      .child(h_flex().id('ov-jump-git').h(22).px(6).gap(3).rounded(5).items_center().cursor_pointer()
+        .text_size(10).font_medium().text_color(t.muted).hover((s) => s.bg(t.hover).text_color(t.foreground))
+        .on_click(jump('diff')).child('Git').child(uiIcon('chevron-right', 10, t.dim))))
     .when(!collapsed && !git.isRepo, (e) => e.child(
       div().text_size(10.5).text_color(sem.subtleText).child(view.gitState?.loading ? 'Git 저장소 정보를 불러오는 중…' : 'Git 저장소가 아닙니다.')
     ))
     .when(!collapsed && git.isRepo, (e) => e
       .child(h_flex().gap(4).flex_wrap().items_center()
-        .child(gitStatPill('ov-git-df', '변경(Diff)', view.diffState?.data?.files?.length || 0, t, jump('diff')))
+        .child(gitStatPill('ov-git-df', 'Diff', view.diffState?.data?.files?.length || 0, t, jump('diff')))
         .child(gitStatPill('ov-git-gr', '그래프', git.commitTotal, t, jump('graph')))
         .child(gitStatPill('ov-git-wt', '워크트리', git.worktreeTotal, t, jump('worktrees')))
         .child(gitStatPill('ov-git-pr', 'PR', git.openPrCount, t, jump('prs')))
         .child(gitStatPill('ov-git-is', '이슈', git.openIssueCount, t, jump('issues'))))
       .children(git.recentCommits.map((c, idx) =>
-        h_flex().id(`ov-git-c-${idx}`).px(7).py(4).gap(5).items_center().rounded(5).bg(t.raised).cursor_pointer().hover((s) => s.bg(t.hover)).on_click(jump('graph'))
-          .child(uiIcon('git-commit', 11, t.accent)).child(div().flex_shrink(0).text_size(9.5).font_semibold().text_color(t.muted).child(c.hash)).child(div().flex_1().min_w(0).truncate().text_size(10).text_color(t.foreground).child(c.subject))
+        h_flex().id(`ov-git-c-${idx}`).px(6).py(4).gap(6).items_center().rounded(5).bg('#00000000').cursor_pointer().hover((s) => s.bg(t.hover)).on_click(jump('graph'))
+          .child(uiIcon('git-commit', 11, t.dim)).child(div().flex_shrink(0).text_size(10).font_semibold().text_color(t.accent).child(c.hash)).child(div().flex_1().min_w(0).truncate().text_size(10.5).text_color(t.foreground).child(c.subject))
       )));
 };
 

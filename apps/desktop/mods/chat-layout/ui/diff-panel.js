@@ -117,30 +117,31 @@ export const renderDiffPanel = (view, insp, t, query = '', cx = null) => {
       div().p(10).rounded(7).bg(t.surface).border(1).border_color(t.border).text_size(11).text_color(sem.subtleText).child('커밋되지 않은 변경 사항이 없습니다.')
     ))
     .when(files.length > 0, (e) => e.child(
-      v_flex().id('rs-diff-files').w_full().min_w(0).max_h(160).overflow_y_scrollbar().gap(2).p(4)
-        .rounded(7).bg(t.surface).border(1).border_color(t.border)
+      v_flex().id('rs-diff-files').w_full().min_w(0).max_h(168).overflow_y_scrollbar().gap(1).py(4)
+        .border_t(1).border_b(1).border_color(alpha(t.border, 0.5))
         .children(files.map((f, i) => {
           const active = f.path === (st.selected || data?.selectedPath);
           const sc = diffStatusColor(f.status, sem);
-          return h_flex().id(`rs-df-${i}`).w_full().min_w(0).px(6).py(3).gap(5).items_center().rounded(5).cursor_pointer()
-            .bg(active ? t.selected : '#00000000').border(1).border_color(active ? t.accent : '#00000000')
-            .hover((s) => s.bg(active ? t.selected : t.hover))
+          return h_flex().id(`rs-df-${i}`).w_full().min_w(0).px(6).py(4).gap(6).items_center().rounded(5).cursor_pointer()
+            .bg(active ? alpha(t.foreground, 0.07) : '#00000000')
+            .border_l(2).border_color(active ? t.accent : '#00000000')
+            .hover((s) => s.bg(active ? alpha(t.foreground, 0.07) : t.hover))
             .on_click((_ev, nextCx) => { loadDiff(view, insp, f.path, nextCx, true); nextCx.notify(); })
             .child(div().w(16).flex_shrink(0).text_size(9.5).font_semibold().text_color(sc).child(f.status))
             .child(div().flex_1().min_w(0).truncate().text_size(10.5).text_color(active ? t.foreground : t.muted).child(f.path))
             .when(f.staged, (x) => x.child(div().flex_shrink(0).text_size(8.5).text_color(sem.info).child('S')))
-            .when(f.additions > 0, (x) => x.child(div().flex_shrink(0).text_size(9).text_color(sem.done).child(`+${f.additions}`)))
-            .when(f.deletions > 0, (x) => x.child(div().flex_shrink(0).text_size(9).text_color(sem.blocked).child(`-${f.deletions}`)))
-            .child(h_flex().id(`rs-df-q-${i}`).size(18).flex_shrink(0).rounded(4).items_center().justify_center().cursor_pointer().hover((s) => s.bg(t.hover))
+            .when(f.additions > 0, (x) => x.child(div().flex_shrink(0).text_size(9.5).text_color(sem.done).child(`+${f.additions}`)))
+            .when(f.deletions > 0, (x) => x.child(div().flex_shrink(0).text_size(9.5).text_color(sem.blocked).child(`-${f.deletions}`)))
+            .child(h_flex().id(`rs-df-q-${i}`).size(18).flex_shrink(0).rounded(4).items_center().justify_center().cursor_pointer().hover((s) => s.bg(t.selected))
               .on_click((_ev, nextCx) => { nextCx.stop_propagation(); quoteDiffToChat(insp, quoteDiffFileText(f), nextCx); })
-              .child(uiIcon('corner-up-right', 10, t.muted)));
+              .child(uiIcon('corner-up-right', 10, t.dim)));
         }))
     ))
     .when(parsed.lines.length > 0, (e) => e.child(
-      v_flex().relative().w_full().min_w(0).overflow_hidden().rounded(7).border(1).border_color(t.border).bg(t.background)
-        .child(h_flex().w_full().min_w(0).px(8).py(4).gap(5).items_center().bg(t.raised).border_b(1).border_color(t.border)
-          .child(div().flex_1().min_w(0).truncate().text_size(10).font_semibold().text_color(t.foreground).child(st.selected || data?.selectedPath || 'diff'))
-          .when(Boolean(data?.truncated || parsed.truncated), (x) => x.child(badge('truncated', t, false))))
+      v_flex().relative().w_full().min_w(0).overflow_hidden().rounded(8).border(1).border_color(alpha(t.border, 0.65)).bg(t.background)
+        .child(h_flex().w_full().min_w(0).px(10).py(5).gap(5).items_center().bg(t.chrome).border_b(1).border_color(alpha(t.border, 0.55))
+          .child(div().flex_1().min_w(0).truncate().text_size(10.5).font_semibold().text_color(t.foreground).child(st.selected || data?.selectedPath || 'diff'))
+          .when(Boolean(data?.truncated || parsed.truncated), (x) => x.child(div().text_size(9.5).text_color(t.dim).child('truncated'))))
         .child(v_flex().id(scrollId).w_full().min_w(0).items_start().overflow_x_scroll().px(6).pt(6).pb(14)
           .child(v_flex().w(lineW).min_w_full().flex_shrink(0).gap(1)
             .children(parsed.lines.map((ln) => {

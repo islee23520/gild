@@ -107,19 +107,39 @@ class SessionFeedBar extends StatelessWidget {
           ],
           if (!isDori) ...[
             const SizedBox(width: 4),
-            SegmentedButton<ChatViewMode>(
+            Container(
               key: const Key('chat-term-segmented-toggle'),
-              showSelectedIcon: false,
-              style: const ButtonStyle(
-                visualDensity: VisualDensity.compact,
-                tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+              padding: const EdgeInsets.all(2),
+              decoration: BoxDecoration(
+                color: p.chrome,
+                borderRadius: BorderRadius.circular(8),
+                border: Border.all(color: p.hairline),
               ),
-              segments: const [
-                ButtonSegment(value: ChatViewMode.chat, label: Text('Chat', style: TextStyle(fontSize: 11))),
-                ButtonSegment(value: ChatViewMode.terminal, label: Text('Term', style: TextStyle(fontSize: 11))),
-              ],
-              selected: {controller.activeViewMode},
-              onSelectionChanged: (s) => controller.setViewMode(s.first),
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  for (final (mode, label) in const [(ChatViewMode.chat, 'Chat'), (ChatViewMode.terminal, 'Term')])
+                    InkWell(
+                      borderRadius: BorderRadius.circular(6),
+                      onTap: () => controller.setViewMode(mode),
+                      child: Container(
+                        padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 4),
+                        decoration: BoxDecoration(
+                          color: controller.activeViewMode == mode ? p.segActive : Colors.transparent,
+                          borderRadius: BorderRadius.circular(6),
+                        ),
+                        child: Text(
+                          label,
+                          style: TextStyle(
+                            color: controller.activeViewMode == mode ? p.fg : p.dim,
+                            fontSize: 11,
+                            fontWeight: controller.activeViewMode == mode ? FontWeight.w600 : FontWeight.w500,
+                          ),
+                        ),
+                      ),
+                    ),
+                ],
+              ),
             ),
             IconButton(
               key: const Key('session-actions-more-btn'),
