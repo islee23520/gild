@@ -1,6 +1,11 @@
 import { formatArtifactReviewMessage, isRealReviewSession } from './artifact-review.js';
-import { stripAnsi } from './format.js';
+import {
+  ACTIVE_WORK_RE, detectCursorIndex, keySettleDelayMs, needsSubmitConfirm,
+  retargetKeysFromCursor, screenFingerprint, splitPacedKeyChunks, waitForScreenTransition,
+} from './answer-screen.js';
 import { detectPendingPrompt } from './prompt-detect.js';
+
+export { detectCursorIndex, needsSubmitConfirm, retargetKeysFromCursor, screenFingerprint, splitPacedKeyChunks };
 
 export const WRITE_IN_RE = /^(?:write[- ]?in|other|custom|type\b|직접\s*입력|기타)/i;
 
@@ -22,18 +27,9 @@ export const withWriteInOption = (options = [], allowAppend = true) => {
 };
 
 export const LIVE_KEYS = [
-  ['↑', ['up']],
-  ['↓', ['down']],
-  ['←', ['left']],
-  ['→', ['right']],
-  ['Space', ['space']],
-  ['Tab', ['tab']],
-  ['Shift+Tab', ['shift-tab']],
-  ['Enter', ['enter']],
-  ['Esc', ['esc']],
-  ['y', ['y', 'enter']],
-  ['n', ['n', 'enter']],
-  ['Ctrl+C', ['ctrl+c']],
+  ['↑', ['up']], ['↓', ['down']], ['←', ['left']], ['→', ['right']],
+  ['Space', ['space']], ['Tab', ['tab']], ['Shift+Tab', ['shift-tab']],
+  ['Enter', ['enter']], ['Esc', ['esc']], ['y', ['y', 'enter']], ['n', ['n', 'enter']], ['Ctrl+C', ['ctrl+c']],
 ];
 
 export const mapKeyEventToHcKey = (e) => {
@@ -69,47 +65,20 @@ export const sendWithForceRetry = async (hcFn, address, payload, { force = false
   return first;
 };
 
-export const stepDelayMs = (target) => (target?.address?.includes('/') ? 320 : 180);
-export const writeInDelayMs = (target) => (target?.address?.includes('/') ? 360 : 220);
+export const stepDelayMs = (target) => (target?.address?.includes('/') ? 420 : 220);
+export const writeInDelayMs = (target) => (target?.address?.includes('/') ? 400 : 240);
 
-const ACTIVE_WORK_RE = /esc to (?:cancel|interrupt)|Thought for \d|Ran \d+ /i;
-const SUBMIT_CONFIRM_RE = /(?:submit\s+(?:answers?|all|responses?)|confirm\s+(?:and\s+)?submit|press\s+enter\s+to\s+(?:submit|confirm)|enter\s+to\s+(?:submit|confirm)|review\s+your\s+answers|ready\s+to\s+submit|답변\s*제출|제출하시겠습니까|확인\s*후\s*제출)/i;
-const KEY_SETTLE_MS = 75;
-
-export const splitPacedKeyChunks = (keys = []) => {
-  const chunks = [];
-  let buf = [];
-  const flush = () => { if (buf.length) { chunks.push(buf); buf = []; } };
-  for (const k of (Array.isArray(keys) ? keys : [])) {
-    if (k === 'enter' || k === 'return' || k === 'space') {
-      flush();
-      chunks.push([k]);
-    } else {
-      buf.push(k);
-    }
-  }
-  flush();
-  return chunks;
-};
-
-export const sendPacedKeys = async (hcFn, address, keys, sleepFn, settleMs = KEY_SETTLE_MS) => {
+export const sendPacedKeys = async (hcFn, address, keys, sleepFn, settleMs = 65) => {
   const chunks = splitPacedKeyChunks(keys);
   let last = { code: 0, stdout: '', stderr: '' };
   for (let i = 0; i < chunks.length; i += 1) {
     last = await hcFn(['keys', address, ...chunks[i]]);
     if (last.code !== 0) return last;
-    if (i < chunks.length - 1 && typeof sleepFn === 'function') await sleepFn(settleMs);
+    if (i < chunks.length - 1 && typeof sleepFn === 'function') {
+      await sleepFn(keySettleDelayMs(chunks[i][0], settleMs));
+    }
   }
   return last;
-};
-
-export const needsSubmitConfirm = (rawScreen) => {
-  const lines = stripAnsi(rawScreen).split(/\r?\n/)
-    .map((l) => l.trim()).filter(Boolean).slice(-12);
-  if (!lines.length) return false;
-  const tail = lines.join('\n');
-  if (ACTIVE_WORK_RE.test(tail)) return false;
-  return SUBMIT_CONFIRM_RE.test(tail);
 };
 
 export const buildArtifactApprovalPlan = (prompt, decision = 'approve') => {
@@ -198,41 +167,58 @@ export const dispatchPlan = (target, plan, draft, view, cx, { hc, notify, stepDe
   cx.spawn(async (cx) => {
     try {
       const wait = (ms) => cx.sleep(ms);
+      const readScr = async () => {
+        const r = await hc(['read', '--lines', '32', target.address]).catch(() => null);
+        return r?.code === 0 ? String(r.stdout || '') : '';
+      };
+      const maxTransMs = target.address.includes('/') ? 2000 : 1200;
+      const runKeyStep = async (rawKeys, hasNext) => {
+        const before = await readScr();
+        const prevFp = screenFingerprint(before);
+        const aligned = retargetKeysFromCursor(rawKeys, detectCursorIndex(before));
+        const res = await sendPacedKeys(hc, target.address, aligned, wait);
+        if (res.code !== 0) return res;
+        if (hasNext) await waitForScreenTransition(readScr, prevFp, wait, { maxWaitMs: maxTransMs, pollMs: sDelay });
+        return res;
+      };
       if (plan.mode === 'keys-seq') {
         for (let i = 0; i < plan.steps.length; i += 1) {
-          const res = await sendPacedKeys(hc, target.address, plan.steps[i], wait);
+          const res = await runKeyStep(plan.steps[i], i < plan.steps.length - 1);
           if (res.code !== 0) return fail('키 전송 실패', res);
-          if (i < plan.steps.length - 1) await cx.sleep(sDelay);
         }
       } else if (plan.mode === 'steps') {
         for (let i = 0; i < plan.steps.length; i += 1) {
           const st = plan.steps[i];
           if (st.type === 'keys') {
-            const res = await sendPacedKeys(hc, target.address, st.keys, wait);
+            const res = await runKeyStep(st.keys, i < plan.steps.length - 1);
             if (res.code !== 0) return fail('키 전송 실패', res);
           } else if (st.type === 'write-in') {
-            const kRes = await sendPacedKeys(hc, target.address, st.navKeys, wait);
+            const before = await readScr();
+            const prevFp = screenFingerprint(before);
+            const kRes = await sendPacedKeys(hc, target.address, retargetKeysFromCursor(st.navKeys, detectCursorIndex(before)), wait);
             if (kRes.code !== 0) return fail('키 전송 실패', kRes);
             await cx.sleep(wDelay);
             const tRes = await hc(['send', '--force', target.address, st.text]);
             if (tRes.code !== 0) return fail('응답 전송 실패', tRes);
+            if (i < plan.steps.length - 1) await waitForScreenTransition(readScr, prevFp, wait, { maxWaitMs: maxTransMs, pollMs: sDelay });
           }
-          if (i < plan.steps.length - 1) await cx.sleep(sDelay);
         }
       } else if (plan.mode === 'text') {
         const res = await hc(['send', '--force', target.address, plan.text]);
         if (res.code !== 0) return fail('응답 전송 실패', res);
       }
       if (plan.mode === 'keys-seq' || plan.mode === 'steps') {
-        for (let pass = 0; pass < 2; pass += 1) {
-          await cx.sleep(pass === 0 ? vDelay : 320);
-          const chk = await hc(['read', '--lines', '28', target.address]).catch(() => null);
-          if (chk?.code === 0 && needsSubmitConfirm(chk.stdout)) {
+        for (let pass = 0; pass < 3; pass += 1) {
+          await cx.sleep(pass === 0 ? vDelay : 380);
+          const scr = await readScr();
+          if (ACTIVE_WORK_RE.test(scr)) break;
+          if (needsSubmitConfirm(scr)) {
             await hc(['keys', target.address, 'enter']).catch(() => null);
           } else break;
         }
       }
-      view.answerDrafts?.delete?.(target.address);
+      if (draft) Object.assign(draft, { dismissedSig: draft.sig, locked: false, submitting: false });
+      else view.answerDrafts?.delete?.(target.address);
       cx.notify();
       const refresh = (rcx) => {
         view.refreshTranscript(rcx, target.address, true);
