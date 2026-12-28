@@ -6,8 +6,9 @@ import path from 'node:path';
 import test from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { buildDoriReplyPayload, parseDoriReplyPrefix } from '../mods/chat-layout/lib/dori-state.js';
+import { buildDirectTimelineWithInlineThreads, resolveDoriDirectTimeline } from '../mods/chat-layout/lib/dori-inline-threads.js';
 import { attachLinkedLanesToThreads, formatThreadChipLabel, parseLaneThreadKey } from '../mods/chat-layout/lib/dori-thread-links.js';
-import { parseBoundThreadFromPrefix } from '../mods/chat-layout/lib/dori-threads.js';
+import { filterDoriChannelView, parseBoundThreadFromPrefix } from '../mods/chat-layout/lib/dori-threads.js';
 import { slimDoriTurnsForShared } from '../mods/chat-layout/lib/shared-slim.js';
 
 const PROBE_PATH = fileURLToPath(new URL('../mods/chat-layout/providers/dori_probe.py', import.meta.url));
@@ -116,4 +117,60 @@ test('slimDoriTurnsForShared keeps external thread turns even when >12 direct tu
   const slim = slimDoriTurnsForShared([ext, ...directs]);
   assert.equal(slim.some((t) => t.external && t.channel === 'C1'), true);
   assert.equal(slim.filter((t) => t.source === 'direct').length, 12);
+});
+
+test('buildDirectTimelineWithInlineThreads interleaves direct messages and Slack-style nested inline reply threads chronologically', () => {
+  const turns = [
+    { role: 'user', source: 'direct', at: '2026-12-28T10:00:00Z', text: '아침 확인해줘' },
+    { role: 'agent', source: 'direct', at: '2026-12-28T10:01:00Z', text: '네 확인했습니다.' },
+    {
+      role: 'user', source: 'slack-work', sourceKind: 'dm', channel: 'D01', channelName: 'DM @kim',
+      thread: '1700.1', external: true, at: '2026-12-28T10:05:00Z',
+      sender: 'U01', senderName: 'kim', text: '쿠키 만료 8시간 맞나요?',
+    },
+    {
+      role: 'agent', source: 'slack-work', sourceKind: 'dm', channel: 'D01', channelName: 'DM @kim',
+      thread: '1700.1', external: true, at: '2026-12-28T10:06:00Z',
+      model: 'Direct Bot', text: '네 8시간 유지로 확인했습니다.',
+    },
+    {
+      role: 'user', source: 'direct', boundThreadKey: 'slack-work|D01|1700.1', at: '2026-12-28T10:07:00Z',
+      text: '[외부메신저 참고 | slack-work · D01 · 1700.1]\n내부적으로 Redis TTL도 같이 봐줘',
+    },
+    {
+      role: 'user', source: 'slack-work', channel: 'C09', channelName: '#ops',
+      thread: '1800.9', external: true, at: '2026-12-28T10:08:00Z',
+      threadRootText: '배포 일정 문의드립니다', threadRootAuthor: 'lee',
+      sender: 'U02', senderName: 'park', text: '오후 3시로 잡았습니다',
+    },
+    { role: 'user', source: 'direct', at: '2026-12-28T10:10:00Z', text: '고마워!' },
+  ];
+  const lanes = [
+    { key: 'cookie-worker', title: 'Cookie TTL', rawId: 't4', status: 'working', thread: 'slack-work:D01/1700.1' },
+  ];
+  const timeline = buildDirectTimelineWithInlineThreads(turns, lanes, 'host-a');
+  // 3 direct messages + 2 grouped Slack inline thread cards = 5 chronological items
+  assert.equal(timeline.length, 5);
+  assert.equal(timeline[0].text, '아침 확인해줘');
+  assert.equal(timeline[1].text, '네 확인했습니다.');
+  assert.equal(timeline[2].kind, 'dori-inline-thread');
+  assert.equal(timeline[2].threadKey, 'slack-work|D01|1700.1');
+  assert.equal(timeline[2].parentText, '쿠키 만료 8시간 맞나요?');
+  assert.equal(timeline[2].replies.length, 2);
+  assert.equal(timeline[2].meta.linkedLane.address, 'host-a/t4');
+  // Distinct threadRootText becomes parent card, and the reply turn becomes a nested child comment
+  assert.equal(timeline[3].kind, 'dori-inline-thread');
+  assert.equal(timeline[3].parentText, '배포 일정 문의드립니다');
+  assert.equal(timeline[3].parentAuthor, 'lee');
+  assert.equal(timeline[3].replies.length, 1);
+  assert.equal(timeline[3].replies[0].text, '오후 3시로 잡았습니다');
+  assert.equal(timeline[4].text, '고마워!');
+
+  // resolveDoriDirectTimeline uses inline threads in default 'direct' view, and isolated turns when doriThreadKey is set
+  const view = { doriSourceFilter: 'direct', doriThreadKey: '' };
+  assert.equal(resolveDoriDirectTimeline(view, turns, lanes, 'host-a', filterDoriChannelView).length, 5);
+  view.doriThreadKey = 'slack-work|D01|1700.1';
+  const isolated = resolveDoriDirectTimeline(view, turns, lanes, 'host-a', filterDoriChannelView);
+  assert.equal(isolated.length, 3);
+  assert.equal(isolated.every((t) => !t.kind), true);
 });

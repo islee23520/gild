@@ -5,8 +5,9 @@ import { div } from 'gpui-kit';
 import { h_flex, v_flex } from 'gpui-base';
 import { openOverlay, setShared, shared } from 'herdr';
 import { filterDoriChannelView } from '../lib/dori-threads.js';
+import { resolveDoriDirectTimeline } from '../lib/dori-inline-threads.js';
 import { getDoriSummonTurns } from '../lib/dori-summon.js';
-import { TURN_WINDOW_STEP, expandTurnLimit, isMsgExpanded, resolveDoriFeedTurns, resolveProgressiveTurnLimit, sliceVisibleTurns } from '../lib/feed-window.js';
+import { TURN_WINDOW_STEP, expandTurnLimit, isMsgExpanded, resolveProgressiveTurnLimit, sliceVisibleTurns } from '../lib/feed-window.js';
 import { alpha, semanticTokens } from '../lib/format.js';
 import { computeUserBubbleMaxWidth } from '../lib/markdown-blocks.js';
 import { PERSONAS_KEY, resolveSessionPersona } from '../lib/personas.js';
@@ -17,6 +18,7 @@ import { resolveTeammateForSession } from '../lib/teammate-avatars.js';
 import { SUB_VIEW_KEY, getMainSubordinatesMemo, getMergedTimelineMemo, resolveSubViewState } from '../lib/subagent-feed.js';
 import { isSentEntryReflected } from '../lib/transcript.js';
 import { prepareTurnRenderModel } from '../lib/turn-render-cache.js';
+import { renderDoriInlineThreadCard } from './dori-inline-thread-card.js';
 import { renderDoriTurnHeaderMeta } from './dori-bar.js';
 import { renderDoriRoomAgentTurn } from './dori-mention-menu.js';
 import { renderDoriSummonTurn } from './dori-summon-card.js';
@@ -58,9 +60,7 @@ export const buildFeedChildren = (ctx) => {
   const openEdit = persona ? (_e, cx) => { cx?.stop_propagation?.(); openPersonaEditor(target, persona, { openOverlay }); } : null;
   const userAvatarRel = resolveUserAvatarRel(shared(USER_AVATAR_KEY));
   const openUserProfile = (_e, cx) => { cx?.stop_propagation?.(); openOverlay({ mod: 'chat-layout', props: { role: 'switcher', tab: 'alerts' }, kind: 'popup', width: 340, height: 480 }); };
-  const userMaxW = computeUserBubbleMaxWidth(view.feedWidth);
-  const availW = Math.max(260, (view.feedWidth || 640) - 92);
-  const userAvailW = Math.max(220, userMaxW - 28);
+  const userMaxW = computeUserBubbleMaxWidth(view.feedWidth), availW = Math.max(260, (view.feedWidth || 640) - 92), userAvailW = Math.max(220, userMaxW - 28);
   const pendingSent = (target?.address ? (view.sent.get(target.address) || []) : [])
     .filter((m) => !isSentEntryReflected(m, turns, transcript?.raw || ''));
   const children = [];
@@ -80,7 +80,7 @@ export const buildFeedChildren = (ctx) => {
   const subordinates = (!target?.isDori && !target?.isRoom)
     ? getMainSubordinatesMemo({ ...ctx, activePersona: persona }, { personaStore: ctx.personaStore || shared(PERSONAS_KEY), dutyMap: ctx.dutyMap || shared(SESSION_DUTIES_KEY) })
     : null;
-  const baseTurns = target?.isDori ? resolveDoriFeedTurns(view, turns, filterDoriChannelView) : turns;
+  const baseTurns = target?.isDori ? resolveDoriDirectTimeline(view, turns, ctx.doriHcData?.lanes || [], target?.machine || null, filterDoriChannelView) : turns;
   const subView = resolveSubViewState(shared(SUB_VIEW_KEY), target?.address || '');
   const merged = subordinates
     ? getMergedTimelineMemo(view, { turns: baseTurns, subordinates, showReports: subView.showReports, filterSubId: subView.filterSubId, addr })
@@ -116,15 +116,10 @@ export const buildFeedChildren = (ctx) => {
   }
   visible.forEach((turn, localIdx) => {
     const idx = startIndex + localIdx;
-    if (turn?.isSubReport || turn?.role === 'subagent') {
-      children.push(renderSubordinateReportCard(turn, { view, t, mainPersona: persona, target, availW, targetMachine, idx }));
-      return;
-    }
+    if (turn?.isSubReport || turn?.role === 'subagent') { children.push(renderSubordinateReportCard(turn, { view, t, mainPersona: persona, target, availW, targetMachine, idx })); return; }
+    if (turn?.kind === 'dori-inline-thread') { children.push(renderDoriInlineThreadCard(turn, idx, { view, t, target, targetMachine, availW })); return; }
     const msgKey = `turn-${addr}-${idx}`;
-    if (target?.isDori && turn?.roomAgent) {
-      children.push(renderDoriRoomAgentTurn(turn, msgKey, idx, ctx, availW));
-      return;
-    }
+    if (target?.isDori && turn?.roomAgent) { children.push(renderDoriRoomAgentTurn(turn, msgKey, idx, ctx, availW)); return; }
     const expanded = isMsgExpanded(view, msgKey);
     const model = prepareTurnRenderModel(turn, { isDori: Boolean(target?.isDori), expanded, targetMachine, previewCwd: target?.cwd || '', previewFn: mediaPreviewLinks });
     const { work, text, turnTime, rp, showText, disp, showFold, artLinks, previews } = model;

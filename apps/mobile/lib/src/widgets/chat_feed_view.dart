@@ -8,6 +8,7 @@ import '../teammate_avatars.dart';
 import '../terminal_viewport.dart';
 import '../theme.dart';
 import 'dori_avatar_badge.dart';
+import 'dori_inline_thread_card.dart';
 import 'dori_threads_inbox.dart';
 import 'feed_chrome.dart';
 import 'inline_github_card.dart';
@@ -29,6 +30,7 @@ class _ChatFeedViewState extends State<ChatFeedView> {
   final ScrollController _scroll = ScrollController();
   final Set<int> _expandedWork = {};
   final Set<int> _expandedNotices = {};
+  final Set<String> _expandedDoriThreads = {};
   bool _stickToBottom = true;
   bool _userDragging = false;
   String? _lastAddress;
@@ -79,6 +81,7 @@ class _ChatFeedViewState extends State<ChatFeedView> {
       _lastAddress = addr;
       _expandedWork.clear();
       _expandedNotices.clear();
+      _expandedDoriThreads.clear();
       if (!_stickToBottom) setState(() => _stickToBottom = true);
       WidgetsBinding.instance.addPostFrameCallback((_) => _jumpBottom(animate: false));
     }
@@ -131,6 +134,14 @@ class _ChatFeedViewState extends State<ChatFeedView> {
       _zoomBadgeTimer?.cancel();
       _zoomBadgeTimer = Timer(const Duration(milliseconds: 700), () { if (mounted) setState(() => _showZoomBadge = false); });
     }
+  }
+
+  List<DirectTimelineEntry> _visibleEntries() {
+    final c = widget.controller, s = c.activeSession;
+    if (s?.isDori == true && c.doriSourceFilter == 'direct' && c.doriThreadKey == null) {
+      return buildDirectTimelineEntries(c.turns, c.doriThreads);
+    }
+    return _visibleTurns().map(DirectTimelineEntry.turn).toList();
   }
 
   List<ChatTurn> _visibleTurns() {
@@ -205,7 +216,7 @@ class _ChatFeedViewState extends State<ChatFeedView> {
   @override
   Widget build(BuildContext context) {
     final p = HerdrPalette.of(context), c = widget.controller, session = c.activeSession;
-    final list = (c.turnsAddress == null || c.turnsAddress == c.activeAddress) ? _visibleTurns() : const <ChatTurn>[];
+    final entries = (c.turnsAddress == null || c.turnsAddress == c.activeAddress) ? _visibleEntries() : const <DirectTimelineEntry>[];
     final mq = MediaQuery.of(context);
     final bottomInset = mq.viewInsets.bottom;
     if (bottomInset > _lastBottomInset + 1 && _stickToBottom) {
@@ -229,7 +240,7 @@ class _ChatFeedViewState extends State<ChatFeedView> {
             Column(
               children: [
                 if (session?.isDori == true) DoriThreadFilterBar(controller: c),
-                if (c.chatRefreshing && list.isNotEmpty)
+                if (c.chatRefreshing && entries.isNotEmpty)
                   LinearProgressIndicator(
                     key: const Key('chat-refreshing-bar'),
                     minHeight: 2,
@@ -239,7 +250,7 @@ class _ChatFeedViewState extends State<ChatFeedView> {
                 Expanded(
                   child: (session?.isDori == true && c.doriSourceFilter == 'threads' && c.doriThreadKey == null)
                       ? DoriThreadsInbox(controller: c)
-                      : list.isEmpty && c.chatLoading && session != null
+                      : entries.isEmpty && c.chatLoading && session != null
                       ? Center(
                           child: Column(
                             mainAxisSize: MainAxisSize.min,
@@ -250,7 +261,7 @@ class _ChatFeedViewState extends State<ChatFeedView> {
                             ],
                           ),
                         )
-                      : list.isEmpty && !showTyping
+                      : entries.isEmpty && !showTyping
                       ? (c.connectionError != null || (session == null && !c.demoMode))
                           ? Center(child: SingleChildScrollView(child: InlineGithubCard(controller: c)))
                           : Center(child: Text(session == null ? '하단 세션 탭에서 대상을 선택하세요' : '${session.effectiveName} 대화가 아직 없습니다', style: TextStyle(color: p.dim, fontSize: 13.5)))
@@ -279,13 +290,35 @@ class _ChatFeedViewState extends State<ChatFeedView> {
                               physics: const AlwaysScrollableScrollPhysics(),
                               keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
                               padding: const EdgeInsets.fromLTRB(14, 12, 14, 18),
-                              itemCount: list.length + (showTyping ? 1 : 0),
+                              itemCount: entries.length + (showTyping ? 1 : 0),
                               itemBuilder: (ctx, revIdx) {
                                 if (showTyping && revIdx == 0) {
                                   return LiveWorkingActivityBox(controller: c, session: session);
                                 }
-                                final idx = list.length - 1 - (showTyping ? revIdx - 1 : revIdx);
-                                return _buildTurnBubble(ctx, p, c, list[idx], idx);
+                                final idx = entries.length - 1 - (showTyping ? revIdx - 1 : revIdx);
+                                final entry = entries[idx];
+                                if (entry.isInlineThread) {
+                                  final grp = entry.inlineThread!;
+                                  final open = _expandedDoriThreads.contains(grp.threadKey);
+                                  return DoriInlineThreadCard(
+                                    controller: c,
+                                    group: grp,
+                                    index: idx,
+                                    expanded: open,
+                                    onToggleExpanded: () => setState(() {
+                                      if (open) {
+                                        _expandedDoriThreads.remove(grp.threadKey);
+                                      } else {
+                                        _expandedDoriThreads.add(grp.threadKey);
+                                      }
+                                    }),
+                                    onStartReply: (mode) {
+                                      setState(() => _expandedDoriThreads.add(grp.threadKey));
+                                      c.setDoriInlineReply(grp.threadKey, replyMode: mode);
+                                    },
+                                  );
+                                }
+                                return _buildTurnBubble(ctx, p, c, entry.turn!, idx);
                               },
                             ),
                           ),

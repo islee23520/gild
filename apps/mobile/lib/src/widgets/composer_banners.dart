@@ -31,7 +31,9 @@ class ComposerRoutingBanner extends StatelessWidget {
         return InkWell(
           key: Key('dori-banner-mode-$id'),
           borderRadius: BorderRadius.circular(6),
-          onTap: () => controller.setDoriThreadIsolation(lockedThread!.key, replyMode: id),
+          onTap: () => controller.doriThreadKey != null
+              ? controller.setDoriThreadIsolation(lockedThread!.key, replyMode: id)
+              : controller.setDoriInlineReply(lockedThread!.key, replyMode: id),
           child: Container(
             padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 3),
             decoration: BoxDecoration(
@@ -73,7 +75,9 @@ class ComposerRoutingBanner extends StatelessWidget {
                       constraints: const BoxConstraints(minWidth: 24, minHeight: 24),
                       padding: EdgeInsets.zero,
                       icon: Icon(Icons.close, size: 15, color: p.dim),
-                      onPressed: () => controller.setDoriThreadIsolation(null),
+                      onPressed: () => controller.doriThreadKey != null
+                          ? controller.setDoriThreadIsolation(null)
+                          : controller.setDoriInlineReply(null),
                     ),
                   ],
                 ),

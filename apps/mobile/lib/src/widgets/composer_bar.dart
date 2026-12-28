@@ -306,9 +306,7 @@ class _ComposerBarState extends State<ComposerBar> {
     final p = HerdrPalette.of(context);
     final c = widget.controller;
     final session = c.activeSession;
-    final lockedThread = (session?.isDori == true && c.doriThreadKey != null)
-        ? c.doriThreads.where((t) => t.key == c.doriThreadKey).firstOrNull
-        : null;
+    final lockedThread = session?.isDori == true ? c.activeDoriReplyThread : null;
 
     final off = _textCtrl.selection.baseOffset;
     final slashQuery = (matchComposerToken(_textCtrl.text, '/', off)?.query ?? '').toLowerCase();

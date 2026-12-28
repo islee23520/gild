@@ -28,22 +28,22 @@ const hasBlockingAftermath = (tail, lastLineIdx) => {
 
 const parseNumberedMenu = (tail) => {
   const groups = [];
-  let cur = [];
+  let cur = [], wrapSkip = 0;
   for (let i = 0; i < tail.length; i += 1) {
     const m = NUM_OPT_RE.exec(tail[i]);
     if (m) {
-      const cursor = Boolean(m[1]);
-      const idx = Number(m[2]);
-      const label = m[3].trim();
+      wrapSkip = 0;
+      const cursor = Boolean(m[1]), idx = Number(m[2]), label = m[3].trim();
       if (cur.length === 0 && idx === 1) cur.push({ lineIdx: i, index: idx, label, cursor });
       else if (cur.length > 0 && idx === cur[cur.length - 1].index + 1) cur.push({ lineIdx: i, index: idx, label, cursor });
       else if (cur.length >= 2) { groups.push(cur); cur = idx === 1 ? [{ lineIdx: i, index: idx, label, cursor }] : []; }
       else cur = idx === 1 ? [{ lineIdx: i, index: idx, label, cursor }] : [];
-    } else if (cur.length >= 2) {
-      groups.push(cur);
-      cur = [];
+    } else if (cur.length > 0 && !FOOTER_LINE_RE.test(tail[i]) && !MENU_HINT_RE.test(tail[i]) && !AFTER_TURN_RE.test(tail[i]) && wrapSkip < 3) {
+      wrapSkip += 1;
+      cur[cur.length - 1].lineIdx = i;
     } else {
-      cur = [];
+      if (cur.length >= 2) groups.push(cur);
+      cur = []; wrapSkip = 0;
     }
   }
   if (cur.length >= 2) groups.push(cur);

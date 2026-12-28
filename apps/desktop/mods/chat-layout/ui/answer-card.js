@@ -36,6 +36,7 @@ const cardBtn = (id, label, t, tone, disabled, onClick, iconName = null) => {
     .text_size(10.5).font_semibold().text_color(fg)
     .when(disabled, (e) => e.opacity(0.45))
     .when(!disabled, (e) => e.cursor_pointer()
+      .on_mouse_down('left', (_ev, cx) => cx.stop_propagation())
       .hover((st) => (isPrimary ? st.opacity(0.88) : (isGhost ? st.bg(alpha(t.foreground, 0.08)).text_color(t.foreground) : st.bg(t.hover).border_color(alpha(t.foreground, 0.25)))))
       .on_click(onClick))
     .when(Boolean(iconName), (e) => e.child(uiIcon(iconName, 11, isPrimary ? t.background : t.muted)))
@@ -170,6 +171,7 @@ export const renderAnswerCard = (ctx) => {
         .bg(picked ? t.selected : (focusedOpt ? alpha(t.accent, 0.12) : t.surface))
         .border(1).border_color(focusedOpt ? t.accent : (picked ? alpha(t.accent, 0.65) : (opt.recommended ? alpha(t.accent, 0.4) : t.border)))
         .hover((st) => st.bg(t.selected).border_color(t.accent))
+        .on_mouse_down('left', (_ev, cx) => cx.stop_propagation())
         .on_click((_e, cx) => {
           cx.stop_propagation();
           if (!draft) return;

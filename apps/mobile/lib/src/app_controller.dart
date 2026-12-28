@@ -114,7 +114,7 @@ class HerdrAppController extends ChangeNotifier {
   bool uploadingUserAvatar = false;
   String? userAvatarMessage;
   int _lastUserAvatarMetaSyncMs = 0;
-  String? connectionError, activeAddress, doriThreadKey;
+  String? connectionError, activeAddress, doriThreadKey, doriInlineReplyKey;
   int _consecutiveStateErrors = 0;
 
   bool get hasAuthError {
@@ -737,7 +737,7 @@ class HerdrAppController extends ChangeNotifier {
     selectedCommitSha = ''; selectedCommitDetail = null;
     gitState = const GitRepoState(); dagState = const DagWorkspaceState();
     diffFiles = const []; configFields = const []; slashCommands = const []; workspaceFiles = const [];
-    _lastChatSig = ''; _lastSideSig = ''; doriThreadKey = null;
+    _lastChatSig = ''; _lastSideSig = ''; doriThreadKey = null; doriInlineReplyKey = null;
   }
 
   bool _applyLiveSessionMeta(String addr, {String nextTitle = '', String nextStatus = ''}) {
@@ -1645,7 +1645,7 @@ class HerdrAppController extends ChangeNotifier {
     if (expectedAddress != null && expectedAddress.isNotEmpty && expectedAddress != addr) return false;
     final activeQuote = rawText.startsWith('/') ? null : _quotes.remove(addr);
     final text = activeQuote != null ? activeQuote.formatOutbound(rawText) : rawText;
-    final th = (addr.startsWith('dori://') && doriThreadKey != null) ? doriThreads.where((t) => t.key == doriThreadKey).firstOrNull : null;
+    final th = addr.startsWith('dori://') ? activeDoriReplyThread : null;
     final entry = OptimisticTurnEntry(turn: ChatTurn(role: 'user', text: text, at: DateTime.now().toIso8601String(), threadKey: th?.key ?? ''), atMs: DateTime.now().millisecondsSinceEpoch);
     final bucket = _pendingSent.putIfAbsent(addr, () => <OptimisticTurnEntry>[])..add(entry);
     if (bucket.length > 10) bucket.removeRange(0, bucket.length - 10);
@@ -2131,8 +2131,36 @@ class HerdrAppController extends ChangeNotifier {
     return res;
   }
 
+  DoriSlackThread? get activeDoriReplyThread {
+    final key = doriThreadKey ?? doriInlineReplyKey;
+    if (key == null || key.isEmpty) return null;
+    final found = doriThreads.where((t) => t.key == key).firstOrNull;
+    if (found != null) return found;
+    final parts = key.split('|');
+    if (parts.length < 2) return null;
+    return DoriSlackThread(
+      key: key,
+      source: parts[0],
+      channel: parts[1],
+      channelName: parts[1],
+      thread: parts.length >= 3 && parts[2] != 'root' ? parts[2] : '',
+      topic: parts[1],
+    );
+  }
+
+  void setDoriInlineReply(String? threadKey, {String? replyMode}) {
+    doriInlineReplyKey = threadKey;
+    if (replyMode == 'discuss' || replyMode == 'external' || replyMode == 'fork') {
+      doriReplyMode = replyMode!;
+      doriReplyExternal = replyMode == 'external';
+    }
+    channels.onDoriThread();
+    channels.bump(channels.composer);
+  }
+
   void setDoriThreadIsolation(String? threadKey, {bool? replyExternal, String? replyMode}) {
     doriThreadKey = threadKey;
+    doriInlineReplyKey = null;
     doriSourceFilter = threadKey == null ? 'direct' : 'thread';
     if (replyMode == 'discuss' || replyMode == 'external' || replyMode == 'fork') {
       doriReplyMode = replyMode!;
@@ -2142,6 +2170,7 @@ class HerdrAppController extends ChangeNotifier {
       doriReplyMode = replyExternal ? 'external' : 'discuss';
     }
     channels.onDoriThread();
+    channels.bump(channels.composer);
   }
 
   @override

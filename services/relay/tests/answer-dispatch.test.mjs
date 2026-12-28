@@ -18,6 +18,7 @@ test('splitPacedKeyChunks emits 1 key per call to avoid TUI/ConPTY burst drops',
 
 test('detectRelayCursorIndex and retargetRelayKeys align relative to live cursor position', () => {
   assert.equal(detectRelayCursorIndex('Pick:\n  1. A\n❯ 2. B\n  3. C'), 1);
+  assert.equal(detectRelayCursorIndex('Pick:\n  1. Long option A\n     wrapped line\n❯ 2. Option B\n     wrapped B\n  3. C'), 1);
   assert.equal(detectRelayCursorIndex('Pick:\n  [ ] A\n  [ ] B\n▸ [x] C'), 2);
   assert.deepEqual(retargetRelayKeys(['down', 'enter'], 1), ['enter']);
   assert.deepEqual(retargetRelayKeys(['enter'], 2), ['up', 'up', 'enter']);
@@ -76,23 +77,23 @@ test('handleChatAnswer aligns cursor, waits for screen transition, and confirms 
   assert.equal(res.status, 200);
   assert.deepEqual(res.payload, { ok: true, steps: 2, confirmed: 1 });
   assert.deepEqual(events, [
-    ['read', 't1', 32],
+    ['read', 't1', 40],
     ['keys', 't1', ['enter']],
-    ['sleep', 110],
+    ['sleep', 120],
     ['read', 't1', 32],
-    ['read', 't1', 32],
+    ['read', 't1', 40],
     ['keys', 't1', ['down']],
-    ['sleep', 28],
+    ['sleep', 55],
     ['keys', 't1', ['down']],
-    ['sleep', 28],
+    ['sleep', 55],
     ['keys', 't1', ['enter']],
-    ['sleep', 140],
+    ['sleep', 160],
     ['text', 't1', 'custom reply', true],
-    ['sleep', 180],
-    ['read', 't1', 28],
+    ['sleep', 220],
+    ['read', 't1', 40],
     ['keys', 't1', ['enter']],
-    ['sleep', 240],
-    ['read', 't1', 28],
+    ['sleep', 260],
+    ['read', 't1', 40],
   ]);
 });
 
