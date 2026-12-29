@@ -1,6 +1,7 @@
 import { div, image } from 'gpui-kit';
 import { h_flex, v_flex } from 'gpui-base';
 import { appHome, checking, exec, layout, settings } from 'herdr';
+import { findLayoutBlock } from '../lib/right-drawer.js';
 import { videoPosition } from '../lib/video-position.js';
 import { openPreview } from './preview.js';
 
@@ -67,11 +68,10 @@ export function trackVideo(view, cx, slot, socket) {
     if (view.inlineVideo !== slot) next = 'close';
     else if (slot.present) {
       const tree = layout();
-      const body = tree?.children?.find(it => it.id === 'body');
-      const side = body?.children?.find(it => it.id === 'sidebar');
-      const feed = body?.children?.find(it => it.id === 'feed');
+      const side = findLayoutBlock(tree, 'sidebar');
+      const feed = findLayoutBlock(tree, 'feed');
       const zoom = settings()?.zoom || 1;
-      const top = (tree?.children?.find(it => it.id === 'top')?.size?.px ?? 39) * zoom + (view.feedBarHeight || 0) + (view.feedHeading || 59 * zoom);
+      const top = (findLayoutBlock(tree, 'top')?.size?.px ?? 39) * zoom + (view.feedBarHeight || 0) + (view.feedHeading || 59 * zoom);
       if (feed && !feed.hidden) next = videoPosition({
         ...globalThis.window.viewport_size(), top, zoom,
         left: ((side?.hidden ? 0 : side?.size?.px ?? 210) + 20) * zoom,

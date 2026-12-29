@@ -168,7 +168,7 @@ void main() {
     expect(c.viewportSpec?.tier, ViewportTier.wideDesktop);
     expect(find.byKey(const Key('pad-toggle-sidebar-btn')), findsOneWidget);
     expect(find.byKey(const Key('pad-sessions-sidebar')), findsOneWidget);
-    expect(find.byKey(const Key('pad-sidebar-scrub-bar')), findsOneWidget);
+    expect(find.byKey(const Key('pad-sidebar-scrub-bar')), findsNothing);
     expect(find.byKey(const Key('pad-machine-rail')), findsNothing);
     expect(find.byKey(const Key('session-feed-bar')), findsNothing);
     expect(find.byKey(const Key('topbar-chat-term-toggle')), findsOneWidget);

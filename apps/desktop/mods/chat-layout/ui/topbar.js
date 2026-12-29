@@ -63,17 +63,19 @@ export const renderTopBar = (ctx) => {
   return h_flex().size_full().min_w(0).overflow_hidden().items_center().bg(t.canvas).text_color(t.foreground)
     .on_size_change((sz, cx) => {
       syncMeasuredWidth(view, 'topWidth', sz?.width, settings()?.zoom, cx);
-      const nextRawW = syncRawWindowWidth(view, sz?.width, setShared);
+      const sbRaw = sidebarHidden ? 0 : (Number(shared(SIDEBAR_WIDTH_KEY)) || SIDEBAR_DEFAULT_PX);
+      const totalRawW = Number(sz?.width) > 0 ? Math.round(Number(sz.width) + sbRaw) : 0;
+      const nextRawW = syncRawWindowWidth(view, totalRawW, setShared);
       if (nextRawW > 0) reconcileRightPanelForResize({ windowWidth: nextRawW }, { ...panelDeps, windowWidth: nextRawW });
     })
-    .pl(chrome.padLeft).pr(chrome.padRight).gap(compactTop ? 4 : 6)
+    .pl(sidebarHidden ? chrome.padLeft : 12).pr(chrome.padRight).gap(compactTop ? 4 : 6)
     .border_b(1).border_color(t.border)
-    .child(topIconBtn('top-sidebar-btn', sidebarHidden ? '사이드바 열기' : '사이드바 숨기기', 'panel', () => {
-      if (sidebarHidden && Number(shared(SIDEBAR_WIDTH_KEY) || 0) < SIDEBAR_AUTO_HIDE_PX) run('layout.resize', { id: 'sidebar', px: SIDEBAR_DEFAULT_PX });
+    .when(sidebarHidden, (el) => el.child(topIconBtn('top-sidebar-btn', '사이드바 열기', 'panel', () => {
+      if (Number(shared(SIDEBAR_WIDTH_KEY) || 0) < SIDEBAR_AUTO_HIDE_PX) run('layout.resize', { id: 'sidebar', px: SIDEBAR_DEFAULT_PX });
       run('layout.toggle', { id: 'sidebar' });
       const curRawW = Number(view.rawWindowWidth || shared(WINDOW_WIDTH_KEY) || 0);
-      reconcileRightPanelForResize({ windowWidth: curRawW, sidebarHidden: !sidebarHidden }, { ...panelDeps, windowWidth: curRawW });
-    }, sidebarHidden))
+      reconcileRightPanelForResize({ windowWidth: curRawW, sidebarHidden: false }, { ...panelDeps, windowWidth: curRawW });
+    }, true)))
     .when(Boolean(quickStrip), (el) => el
       .child(quickStrip)
       .child(own(h_flex().id('top-palette-mini').tooltip(`명령 팔레트 열기 (${chrome.paletteHint})`).h(24).px(compactTop ? 7 : 8).gap(4).flex_shrink(0).items_center().rounded(6).bg(t.surface).border(1).border_color(alpha(t.border, 0.85)).text_size(11).text_color(t.muted).cursor_pointer()
@@ -82,15 +84,7 @@ export const renderTopBar = (ctx) => {
         .child(uiIcon('search', 11.5, t.dim))
         .when(!compactTop, (x) => x.child(chrome.paletteHint)))))
     .when(!quickStrip, (el) => el
-      .child(h_flex().flex_shrink(0).gap(6).items_center()
-        .child(uiIcon('message', 13, t.accent))
-        .child(div().text_size(12.5).font_semibold().text_color(t.foreground).child('Gild')))
-      .when(Boolean(sessionMeta), (x) => x.child(
-        h_flex().id('top-session-title').tooltip([sessionTitle, sessionMeta].filter(Boolean).join(' · ')).flex_1().min_w(0).overflow_hidden().gap(6).items_center().px(6)
-          .child(dot(insp?.status || 'idle', t))
-          .child(badge(sessionMeta, t, false).max_w(220).truncate())
-      ))
-      .when(!sessionMeta, (x) => x.child(div().flex_1().min_w(4)))
+      .child(div().flex_1().min_w(4))
       .child(own(h_flex().id('top-palette-bar').tooltip(`명령 팔레트 열기 (${chrome.paletteHint})`).flex_shrink(0).h(24).px(compactTop ? 7 : 8).gap(5).items_center().rounded(6).bg(t.surface).border(1).border_color(alpha(t.border, 0.85)).text_size(11).text_color(t.muted).cursor_pointer()
         .hover((st) => st.bg(t.hover).text_color(t.foreground))
         .on_click(() => run('app.palette'))

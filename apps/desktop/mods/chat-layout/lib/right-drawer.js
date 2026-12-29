@@ -89,13 +89,13 @@ export const closeRightPanel = ({ shared, setShared, run, closeOverlay, layout }
   }
 };
 
-export const openRightPanel = (tab, { shared, setShared, run, openOverlay, closeOverlay, layout, windowWidth } = {}) => {
+export const openRightPanel = (tab, { shared, setShared, run, openOverlay, closeOverlay, layout, windowWidth, forceDocked = false } = {}) => {
   if (tab) setShared?.(SIDEBAR_PANEL_KEY, tab);
   const tree = layout?.();
   const { sidebarHidden, sidebarWidth } = readSidebarGeometry(tree, shared);
   const ovId = getActiveDrawerOverlayId(shared);
   const winW = Number(windowWidth || shared?.(WINDOW_WIDTH_KEY) || 0);
-  const slideIn = shouldUseSlideInRightDrawer({
+  const slideIn = !forceDocked && tab !== 'session' && shouldUseSlideInRightDrawer({
     windowWidth: winW,
     sidebarHidden,
     sidebarWidth,
@@ -136,6 +136,7 @@ export const toggleRightPanel = (defaultTab, deps = {}) => {
 
 export const reconcileRightPanelForResize = ({ windowWidth, sidebarHidden, sidebarWidth } = {}, deps = {}) => {
   const { shared, setShared, run, openOverlay, closeOverlay, layout } = deps;
+  if (shared?.(SIDEBAR_PANEL_KEY) === 'session') return 'unchanged';
   const tree = layout?.();
   const geom = (sidebarHidden === undefined || sidebarWidth === undefined) ? readSidebarGeometry(tree, shared) : { sidebarHidden, sidebarWidth };
   const dockedOpen = !isDockedArtifactHidden(tree);

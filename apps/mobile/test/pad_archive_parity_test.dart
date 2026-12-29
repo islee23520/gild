@@ -30,17 +30,12 @@ void main() {
     await tester.pumpAndSettle();
     expect(c.sidebarState.archived, isNotEmpty);
 
-    // Spaces tab (default): no archived section leaked
+    // Spaces tab (default): no archived section leaked, and redundant Agents tab is removed
     expect(find.textContaining('ARCHIVED'), findsNothing);
     expect(find.byKey(const Key('drawer-other-archived-toggle')), findsNothing);
+    expect(find.byKey(const Key('drawer-tab-agents')), findsNothing);
 
-    // Agents tab: still no archived section leaked
-    await tester.tap(find.byKey(const Key('drawer-tab-agents')));
-    await tester.pumpAndSettle();
-    expect(find.textContaining('ARCHIVED'), findsNothing);
-    expect(find.byKey(const Key('drawer-other-archived-toggle')), findsNothing);
-
-    // Sessions tab: non-fleet archived entry appears here without leaking into Spaces/Agents
+    // Sessions tab: non-fleet archived entry appears here without leaking into Spaces
     await tester.tap(find.byKey(const Key('drawer-tab-sessions')));
     await tester.pumpAndSettle();
     final sidebarScroll = find.descendant(

@@ -155,11 +155,14 @@ export const emitFeedPulse = (addr = '', { focus = false } = {}) => {
 
 export const syncFeedOnRender = (view, cx, activeTarget) => {
   if (checking() || !activeTarget?.address) return;
-  applyPendingDoriAction(view, cx, activeTarget, shared(DORI_ACTION_KEY));
-  applyPendingComposerInsert(view, cx, activeTarget, shared(COMPOSER_INSERT_KEY));
-  if (!view._startupWarmed && cx?.timer?.after) {
-    view._startupWarmed = true;
-    cx.timer.after(120, (cx2) => view.refreshRoom?.(cx2, false));
+  const isSide = Boolean(view?._isSidePanel);
+  if (!isSide) {
+    applyPendingDoriAction(view, cx, activeTarget, shared(DORI_ACTION_KEY));
+    applyPendingComposerInsert(view, cx, activeTarget, shared(COMPOSER_INSERT_KEY));
+    if (!view._startupWarmed && cx?.timer?.after) {
+      view._startupWarmed = true;
+      cx.timer.after(120, (cx2) => view.refreshRoom?.(cx2, false));
+    }
   }
   const prevAddr = view.lastRenderedAddr;
   const d = shouldTriggerTargetSync({
@@ -174,16 +177,20 @@ export const syncFeedOnRender = (view, cx, activeTarget) => {
     return;
   }
   if (d.switched) {
-    const openDepth = shared(FEED_ARTIFACT_KEY);
-    if (openDepth?.ownerAddr && openDepth.ownerAddr !== activeTarget.address) setShared(FEED_ARTIFACT_KEY, null);
+    if (!isSide) {
+      const openDepth = shared(FEED_ARTIFACT_KEY);
+      if (openDepth?.ownerAddr && openDepth.ownerAddr !== activeTarget.address) setShared(FEED_ARTIFACT_KEY, null);
+    }
     switchViewDraftState(view, prevAddr, activeTarget.address, { setShared, shared, defer });
     view.roomFilterPersonaAddr = '';
     view.roomDefaultTargetAddr = '';
     view.roomReplyTarget = null;
     view.roomNeedRecipientHint = false;
     view._roomFeedMemo = null;
-    const sv = shared(SUB_VIEW_KEY);
-    if (sv?.filterSubId) setShared(SUB_VIEW_KEY, { ...sv, filterSubId: '', targetAddr: activeTarget.address });
+    if (!isSide) {
+      const sv = shared(SUB_VIEW_KEY);
+      if (sv?.filterSubId) setShared(SUB_VIEW_KEY, { ...sv, filterSubId: '', targetAddr: activeTarget.address });
+    }
   }
   view.lastRenderedAddr = activeTarget.address;
   view.lastAddr = activeTarget.address;
@@ -195,10 +202,10 @@ export const syncFeedOnRender = (view, cx, activeTarget) => {
   const runSync = (cx2) => {
     if (view.lastRenderedAddr !== activeTarget.address) return;
     if (activeTarget.isRoom) {
-      publishSessionArtifacts(activeTarget, null, { loading: false, guardCurrent: true });
+      if (!isSide) publishSessionArtifacts(activeTarget, null, { loading: false, guardCurrent: true });
       view.refreshRoom?.(cx2, true);
     } else {
-      if (!activeTarget.isDori) {
+      if (!isSide && !activeTarget.isDori) {
         publishSessionArtifacts(activeTarget, view.nativeData.get(activeTarget.address), {
           loading: detectProvider(activeTarget) !== 'generic' && !view.nativeData.has(activeTarget.address),
           guardCurrent: true,
@@ -210,7 +217,7 @@ export const syncFeedOnRender = (view, cx, activeTarget) => {
         view.refreshSlash(cx2, activeTarget, false);
       }
     }
-    if (d.focus) view.focusComposer(cx2);
+    if (d.focus && !isSide) view.focusComposer(cx2);
     view.scrollToBottom(cx2, true);
   };
   if (cx?.timer?.after) cx.timer.after(0, runSync);

@@ -1,16 +1,17 @@
 import { div } from 'gpui-kit';
 import { Input, h_flex, v_flex } from 'gpui-base';
-import { agents, checking, hc, layout, notify, panes, run, setShared, settings, shared, spaces, terminals } from 'herdr';
+import { agents, checking, closeOverlay, hc, layout, notify, openOverlay, panes, run, setShared, settings, shared, spaces, terminals } from 'herdr';
 import { DEFAULT_SIDEBAR_TAB, filterArtifactItems } from '../lib/artifact-state.js';
-import { ARTIFACT_LIST_KEY, DORI_FEED_KEY, DORI_FEED_REV_KEY, INSPECTOR_DATA_KEY, SIDEBAR_PANEL_KEY, WORKSPACE_SYNC_KEY } from '../lib/channels.js';
+import { ARTIFACT_LIST_KEY, DORI_FEED_KEY, DORI_FEED_REV_KEY, INSPECTOR_DATA_KEY, SIDEBAR_PANEL_KEY, TARGET_KEY, WORKSPACE_SYNC_KEY } from '../lib/channels.js';
 import { markRenderStage } from '../lib/error-logger.js';
 import { sendDirectHcMessage } from '../lib/dori-hc-actions.js';
 import { buildDoriHcSessionsState, formatDoriHcPillText } from '../lib/dori-hc-sessions.js';
 import { isDoriAddress } from '../lib/dori-state.js';
+import { emitFeedPulse } from '../lib/feed-sync.js';
 import { alpha } from '../lib/format.js';
 import { syncMeasuredWidth } from '../lib/sidebar-groups.js';
 import { resolveSidebarDoriFeedMemo } from '../lib/sidebar-render-cache.js';
-import { syncRightSidebarToolTerminal } from '../lib/workspace-tools.js';
+import { SIDE_PANEL_TAB_ID, cancelTabDrag, dockTabToSidePanel, getSidePanelDrag, getSidePanelTab, reconcileSidePanelLayout, switchSidePanelMode, undockSidePanelTab } from '../lib/side-panel-tab.js';
 import { emitWorkspaceSync, markDagStale } from '../lib/workspace-sync.js';
 import { invalidateWorkspaceDag, probeWorkspaceDags } from '../providers/tui-probes.js';
 import { renderDoriAgentRoomPanel } from './agent-room-panel.js';
@@ -23,6 +24,7 @@ import { renderGitPanel } from './git-panel.js';
 import { renderMembersPanel } from './members-panel.js';
 import { renderOverviewPanel } from './overview-panel.js';
 import { renderSubagentsPanel, renderTodoPanel } from './right-sidebar-panels.js';
+import { renderRightSidebarDropOverlay, renderSidePanelSessionShell } from './side-panel-drop.js';
 import { renderSwarmWorkerView } from './swarm-worker-view.js';
 import { renderArtifactViewer } from './viewers.js';
 import { uiIcon, withChild } from './primitives.js';
@@ -35,7 +37,7 @@ const SEARCH_PLACEHOLDERS = {
 const TAB_TIPS = {
   overview: '세션 요약 홈', members: '프로젝트 세션 멤버', artifacts: '생성된 문서·이미지 아티팩트', todos: '진행 중인 체크리스트',
   subagents: '서브에이전트 · HC 워커', dag: 'DAG · 스웜 작업 보드', git: 'Git Diff · 그래프 · 워크트리 · PR · 이슈',
-  config: '에이전트 설정 · 모델', hc: 'Dori HC 레인 목록', slack: 'Dori Slack 스레드', rooms: '에이전트 룸 목록',
+  config: '에이전트 설정 · 모델', hc: 'Dori HC 레인 목록', slack: 'Dori Slack 스레드', rooms: '에이전트 룸 목록', session: '사이드 패널 고정 탭',
 };
 
 const getTabSearchInput = (view, tab, deferCx = null) => {
@@ -88,12 +90,15 @@ export const initArtifactSidebar = (view, cx, { InputState, ScrollHandle, checki
 export const renderRightSidebar = (ctx) => {
   const { view, t, cx, isDrawerOverlay = false, onCloseDrawer = null } = ctx;
   const insp = shared(INSPECTOR_DATA_KEY) || {};
+  const sideTab = getSidePanelTab({ shared }), sideDrag = getSidePanelDrag({ shared });
   const rawTab = shared(SIDEBAR_PANEL_KEY) || (insp.isRoom ? 'members' : DEFAULT_SIDEBAR_TAB);
   const isDori = Boolean(insp.isDori || isDoriAddress(insp.address));
   const isDoriTab = rawTab === 'slack' || rawTab === 'hc' || rawTab === 'rooms';
-  const activeTab = isDori
-    ? (isDoriTab || rawTab === 'artifacts' ? rawTab : DEFAULT_SIDEBAR_TAB)
-    : (isDoriTab || rawTab === 'tools' || rawTab === 'slack' || rawTab === 'discord' || rawTab === 'telegram' ? DEFAULT_SIDEBAR_TAB : (rawTab === 'swarm' ? 'dag' : (rawTab === 'diff' ? 'git' : rawTab)));
+  const activeTab = rawTab === SIDE_PANEL_TAB_ID && sideTab
+    ? SIDE_PANEL_TAB_ID
+    : (isDori
+      ? (isDoriTab || rawTab === 'artifacts' ? rawTab : DEFAULT_SIDEBAR_TAB)
+      : (isDoriTab || rawTab === 'tools' || rawTab === 'slack' || rawTab === 'discord' || rawTab === 'telegram' || rawTab === SIDE_PANEL_TAB_ID ? DEFAULT_SIDEBAR_TAB : (rawTab === 'swarm' ? 'dag' : (rawTab === 'diff' ? 'git' : rawTab))));
   markRenderStage('artifact-sidebar', `rs:${activeTab}`);
   if (!isDori && rawTab === 'diff' && view.gitSubTab !== 'diff') view.gitSubTab = 'diff';
   if (view.rsLastAddr !== insp.address) {
@@ -110,11 +115,14 @@ export const renderRightSidebar = (ctx) => {
   const subTotal = (insp.liveSubagents?.length || 0) + (insp.hcLanes?.length || 0);
   const dagActiveCount = view.dagState?.data?.activeCount || (insp.dags || []).filter((d) => d.running > 0).length;
   const cntTab = (label, n) => (n > 0 ? `${label} ${n}` : label);
-  const liveTerms = isDori ? terminals().filter((tm) => tm.state === 'live') : [];
-  if (!view._rsToolTermSynced) {
-    view._rsToolTermSynced = true;
-    syncRightSidebarToolTerminal({ activeTab: '', tools: [], selectedAddr: '', isDrawerOverlay, layout, run, checking });
-  }
+  const liveTerms = (isDori || sideTab) ? terminals().filter((tm) => tm.state === 'live') : [];
+  const allPanes = sideTab ? panes() : [], allAgents = sideTab ? agents() : [];
+  const sideSync = reconcileSidePanelLayout({ activeTab, sideTab, liveTerminals: liveTerms, allPanes, allAgents, isDrawerOverlay, layout, run, checking });
+  const sideDropOverlay = sideDrag ? renderRightSidebarDropOverlay({
+    drag: sideDrag, t,
+    onDock: (drag, nextCx) => dockTabToSidePanel(drag, { view, layout, run, shared, setShared, openOverlay, closeOverlay, currentMainAddr: insp.address || '', cx: nextCx }),
+    onCancel: (nextCx) => cancelTabDrag(view, { shared, setShared, run, cx: nextCx }),
+  }) : null;
   const workSubTabs = new Set(['overview', 'todos', 'subagents', 'dag', 'members']);
   const rsCompact = (view.rightSidebarWidth || 420) < 380;
   const tabBtn = (id, label, iconName = '') => {
@@ -153,6 +161,7 @@ export const renderRightSidebar = (ctx) => {
 
   const workBadge = subTotal + dagActiveCount + (todoTotal > todoDone ? (todoTotal - todoDone) : 0);
   const tabsStrip = h_flex().id('rs-tabs-scroll').flex_1().min_w(0).overflow_x_scroll().gap(3).items_center()
+    .when(Boolean(sideTab), (e) => e.child(tabBtn(SIDE_PANEL_TAB_ID, (sideTab.label || '사이드').slice(0, 12), 'panel-right')))
     .when(isDori, (e) => e
       .child(tabBtn('overview', '홈', 'panel'))
       .child(tabBtn('slack', cntTab('스레드', doriThreadCount), 'message'))
@@ -204,12 +213,17 @@ export const renderRightSidebar = (ctx) => {
 
   const measureWidth = (sz, nextCx) => syncMeasuredWidth(view, 'rightSidebarWidth', sz?.width, settings()?.zoom, nextCx);
 
+  if (activeTab === SIDE_PANEL_TAB_ID && sideTab) {
+    return renderSidePanelSessionShell({ sideTab, liveTerms, allAgents, sideSync, tabBar, sideDropOverlay, measureWidth, t, layout, run, shared, setShared, emitFeedPulse, switchSidePanelMode, undockSidePanelTab, TARGET_KEY });
+  }
+
   if (activeTab === 'artifacts' || (!isDori && activeTab === 'git')) {
     const inner = activeTab === 'artifacts'
       ? withChild(div().flex_1().min_h(0).w_full(), renderArtifactViewer(ctx, true))
       : v_flex().flex_1().min_w(0).min_h(0).w_full().overflow_hidden().bg(t.background).child(renderGitPanel(view, insp, t, q, cx));
-    return v_flex().size_full().bg(t.background).text_color(t.foreground).border_l(1).border_color(alpha(t.border, 0.75)).overflow_hidden().on_size_change(measureWidth)
-      .child(tabBar).when(Boolean(searchBar), (e) => e.child(searchBar)).child(inner);
+    return v_flex().relative().size_full().bg(t.background).text_color(t.foreground).border_l(1).border_color(alpha(t.border, 0.75)).overflow_hidden().on_size_change(measureWidth)
+      .child(tabBar).when(Boolean(searchBar), (e) => e.child(searchBar)).child(inner)
+      .when(Boolean(sideDropOverlay), (e) => e.child(sideDropOverlay));
   }
 
   markRenderStage('artifact-sidebar', `rs:body:${activeTab}`);
@@ -233,7 +247,7 @@ export const renderRightSidebar = (ctx) => {
         : renderConfigPanel(view, insp, t, q, cx);
 
   const isWorkSubView = !isDori && activeTab !== 'overview' && workSubTabs.has(activeTab);
-  return v_flex().size_full().bg(t.background).text_color(t.foreground).border_l(1).border_color(alpha(t.border, 0.75)).overflow_hidden().on_size_change(measureWidth)
+  return v_flex().relative().size_full().bg(t.background).text_color(t.foreground).border_l(1).border_color(alpha(t.border, 0.75)).overflow_hidden().on_size_change(measureWidth)
     .child(tabBar)
     .when(isWorkSubView, (e) => e.child(
       h_flex().id('rs-back-work').h(28).px(10).gap(5).flex_shrink(0).items_center().cursor_pointer()
@@ -244,5 +258,6 @@ export const renderRightSidebar = (ctx) => {
     ))
     .when(Boolean(searchBar), (e) => e.child(searchBar))
     .child(v_flex().id(scrollId).track_scroll(view.sideScroll).flex_1().min_w(0).min_h(0).w_full().overflow_y_scrollbar().bg(t.background)
-      .child(body));
+      .child(body))
+    .when(Boolean(sideDropOverlay), (e) => e.child(sideDropOverlay));
 };

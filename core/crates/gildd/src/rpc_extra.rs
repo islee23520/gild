@@ -8,6 +8,10 @@ use serde_json::{json, Value};
 
 use crate::events::now_epoch_ms;
 use crate::file_guard::{read_guarded_artifact, read_guarded_image};
+use crate::remote_view_rpc::{
+    handle_remote_view_frame, handle_remote_view_info, handle_remote_view_input,
+    handle_remote_view_pause, handle_remote_view_signal,
+};
 use crate::rpc_data::RpcResponse;
 use crate::rpc_terminal::{
     handle_device_control, handle_device_control_ack, handle_device_presence_get,
@@ -60,6 +64,11 @@ pub(crate) async fn handle_extra_rpc(
         ("GET", "/api/device/presence") => Some(handle_device_presence_get(state)),
         ("POST", "/api/device/control") => Some(handle_device_control(state, body)),
         ("POST", "/api/device/control/ack") => Some(handle_device_control_ack(state, body)),
+        ("GET", "/api/remote-view/info") => Some(handle_remote_view_info(state)),
+        ("GET", "/api/remote-view/frame") => Some(handle_remote_view_frame(state, query)),
+        ("POST", "/api/remote-view/input") => Some(handle_remote_view_input(state, body)),
+        ("POST", "/api/remote-view/signal") => Some(handle_remote_view_signal(state, body)),
+        ("POST", "/api/remote-view/pause") => Some(handle_remote_view_pause(state, body)),
         _ => None,
     }
 }

@@ -5,6 +5,7 @@ import { alpha, semanticTokens } from '../lib/format.js';
 import { formatBytes, mergeMachineStatus } from '../lib/machines-status.js';
 import { openLauncherOverlay } from './launcher.js';
 import { renderMachineMetricsBlock } from './machine-metrics.js';
+import { openRemoteViewOverlay } from './remote-view.js';
 import { badge, dot, modalHeader, reloadBtn, uiIcon, uiSpinner } from './primitives.js';
 
 const PROBE_PATH = 'mods/chat-layout/providers/machines_probe.py';
@@ -110,6 +111,13 @@ export const renderMachinesOverlay = ({ view, t, readTextFile }) => {
         .when(row.presence && !row.isSelf, (e) => e.child(badge('활성', t, true)))
         .child(div().flex_1())
         .when(row.agents.total > 0, (e) => e.child(badge(`에이전트 ${row.agents.total}`, t, row.agents.working > 0)))
+        .when(healthy, (e) => e.child(
+          h_flex().id(`mc-rv-${row.key}`).tooltip('이 머신 원격 화면 열기').h(22).px(7).gap(3).rounded(5).cursor_pointer().items_center()
+            .bg(t.raised).border(1).border_color(t.border).text_size(10).font_semibold().text_color(t.foreground)
+            .hover((st) => st.bg(t.hover).border_color(t.accent))
+            .on_click(() => openRemoteViewOverlay({ machine: row.name, label: row.label }))
+            .child(uiIcon('eye', 10, t.accent)).child('원격 화면')
+        ))
         .when(healthy, (e) => e.child(
           h_flex().id(`mc-new-${row.key}`).tooltip('이 머신에서 새 세션 실행').h(22).px(7).gap(3).rounded(5).cursor_pointer().items_center()
             .bg(t.raised).border(1).border_color(t.border).text_size(10).font_semibold().text_color(t.foreground)

@@ -328,6 +328,38 @@ class DemoHerdrTransport implements HerdrTransport {
           'devices': [{'id': 'DEV01', 'pairedAt': '2026-12-20T00:00:00Z', 'name': 'Mobile Browser'}],
           'revoked': const [],
         };
+      case '/api/remote-view/info':
+        return {
+          'ok': true, 'state': 'ready', 'code': 'ready', 'platform': 'linux',
+          'transport': 'e2ee-frame-v1', 'supportedTransports': const ['e2ee-frame-v1'], 'signalingReady': false,
+          'captureBackend': 'demo', 'inputAvailable': true, 'inputBackend': 'demo',
+          'consent': const {'screenShareEnabled': true, 'remoteControlEnabled': true, 'hostAppInstalled': true},
+          'displays': const [{'id': '0', 'name': 'Display 1', 'x': 0, 'y': 0, 'width': 1280, 'height': 800, 'primary': true}],
+        };
+      case '/api/remote-view/frame':
+        if ((uri.queryParameters['machine'] ?? '') == 'locked-host') {
+          return {
+            'ok': false, 'code': 'consent_required', 'state': 'consent_required',
+            'platform': 'darwin', 'transport': 'e2ee-frame-v1', 'supportedTransports': const ['e2ee-frame-v1'],
+            'error': '호스트 머신에서 화면 공유가 비활성화되어 있습니다.',
+            'setupHint': "GildHost.app 메뉴바에서 '이 Mac 화면 공유 허용'을 켜세요.",
+            'setupCmd': 'gildd remote-view enable',
+            'consent': const {'screenShareEnabled': false, 'remoteControlEnabled': false, 'hostAppInstalled': false},
+          };
+        }
+        const tinyPng = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=';
+        final since = uri.queryParameters['sinceHash'] ?? '';
+        const h = 'demo_frame_v1';
+        return {
+          'ok': true, 'state': 'ready', 'code': 'ready', 'changed': since != h, 'hash': h, 'mime': 'image/png',
+          'transport': 'e2ee-frame-v1', 'supportedTransports': const ['e2ee-frame-v1'],
+          'consent': const {'screenShareEnabled': true, 'remoteControlEnabled': true, 'hostAppInstalled': true},
+          'width': 1280, 'height': 800, 'bytes': 68, 'displayId': uri.queryParameters['displayId'] ?? '0',
+          'displays': const [{'id': '0', 'name': 'Display 1', 'x': 0, 'y': 0, 'width': 1280, 'height': 800, 'primary': true}],
+          'platform': 'linux', 'captureBackend': 'demo', 'inputAvailable': true, 'inputBackend': 'demo',
+          'capturedAt': DateTime.now().millisecondsSinceEpoch, 'latencyMs': 12,
+          if (since != h) 'dataBase64': tinyPng,
+        };
       default:
         return {'ok': true};
     }
@@ -353,6 +385,8 @@ class DemoHerdrTransport implements HerdrTransport {
     } else if (path == '/api/dags/invalidate') {
       _failedCleared = true;
       return {'ok': true, 'removed': const ['optional-bench']};
+    } else if (path == '/api/remote-view/input') {
+      return {'ok': true, 'backend': 'demo', 'kind': body['kind'] ?? ''};
     } else if (path == '/api/user-avatar') {
       if (body['action'] == 'reset') {
         _userAvatarVersion = 0;

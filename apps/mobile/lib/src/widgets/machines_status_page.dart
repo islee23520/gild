@@ -3,6 +3,7 @@ import '../app_controller.dart';
 import '../theme.dart';
 import 'launch_sheet.dart';
 import 'machine_metrics_card.dart';
+import 'remote_view_page.dart';
 
 String formatTrafficBytes(num? raw) {
   final n = (raw ?? 0).toDouble();
@@ -288,13 +289,26 @@ class _MachinesStatusPageState extends State<MachinesStatusPage> {
                     ],
                   ),
                 ),
-                if (healthy)
+                if (healthy) ...[
+                  TextButton.icon(
+                    key: Key('machine-remote-view-${m['key'] ?? m['label']}'),
+                    style: TextButton.styleFrom(visualDensity: VisualDensity.compact, padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4)),
+                    onPressed: () => openRemoteViewPage(
+                      context,
+                      widget.controller,
+                      machine: isSelf ? null : (m['name'] as String?),
+                      label: '${m['label'] ?? 'machine'}',
+                    ),
+                    icon: Icon(Icons.desktop_windows_rounded, size: 14, color: p.accent),
+                    label: Text('원격 화면', style: TextStyle(color: p.accent, fontSize: 11.5, fontWeight: FontWeight.w700)),
+                  ),
                   TextButton.icon(
                     style: TextButton.styleFrom(visualDensity: VisualDensity.compact, padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4)),
                     onPressed: () { Navigator.of(context).pop(); showLaunchSessionSheet(context, widget.controller); },
                     icon: Icon(Icons.add_rounded, size: 15, color: p.accent),
                     label: Text('새 작업', style: TextStyle(color: p.accent, fontSize: 11.5, fontWeight: FontWeight.w700)),
                   ),
+                ],
               ],
             ),
           ],

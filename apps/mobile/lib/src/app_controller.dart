@@ -24,7 +24,7 @@ import 'theme.dart';
 import 'ui_channels.dart';
 import 'viewport_layout.dart';
 
-const String kAppVersion = '0.2.58';
+const String kAppVersion = '0.2.59';
 const String _kGildRelayEnv = String.fromEnvironment('GILD_DEFAULT_RELAY_URL', defaultValue: '');
 const String _kLegacyRelayEnv = String.fromEnvironment('GONOW_DEFAULT_RELAY_URL', defaultValue: 'http://127.0.0.1:4178');
 const String kDefaultRelayUrl = _kGildRelayEnv != '' ? _kGildRelayEnv : _kLegacyRelayEnv;
@@ -1959,6 +1959,33 @@ class HerdrAppController extends ChangeNotifier {
 
   Future<String> readArtifactPreview(String path, {String? machine}) => fetchArtifactContent(_transport, activeProfile, path: path, machine: machine ?? activeSession?.machine);
   Future<Map<String, dynamic>> fetchMachinesStatus({bool force = false}) => _transport.getJson(activeProfile, force ? '/api/machines/status?force=1' : '/api/machines/status');
+  Future<Map<String, dynamic>> fetchRemoteViewInfo({String? machine, bool force = false}) {
+    final qp = Uri(queryParameters: {
+      if (machine != null && machine.trim().isNotEmpty) 'machine': machine.trim(),
+      if (force) 'force': '1',
+    }).query;
+    return _transport.getJson(activeProfile, qp.isEmpty ? '/api/remote-view/info' : '/api/remote-view/info?$qp');
+  }
+
+  Future<Map<String, dynamic>> fetchRemoteViewFrame({
+    String? machine,
+    String displayId = '',
+    int maxWidth = 1080,
+    int quality = 68,
+    String sinceHash = '',
+  }) {
+    final qp = Uri(queryParameters: {
+      if (machine != null && machine.trim().isNotEmpty) 'machine': machine.trim(),
+      if (displayId.trim().isNotEmpty) 'displayId': displayId.trim(),
+      'maxWidth': '$maxWidth',
+      'quality': '$quality',
+      if (sinceHash.trim().isNotEmpty) 'sinceHash': sinceHash.trim(),
+    }).query;
+    return _transport.getJson(activeProfile, '/api/remote-view/frame?$qp');
+  }
+
+  Future<Map<String, dynamic>> sendRemoteViewInput(Map<String, dynamic> payload) =>
+      _transport.postJson(activeProfile, '/api/remote-view/input', payload);
   Future<void> setSessionTitle(String address, String title) async { if (address.isEmpty || address.startsWith('dori://')) return; await _transport.postJson(activeProfile, '/api/session/title', {'address': address, 'title': title.trim()}); await refreshStateOnly(forceSync: true); }
 
   Future<void> _syncSidebar(DesktopSidebarState next, Map<String, dynamic> body) async {

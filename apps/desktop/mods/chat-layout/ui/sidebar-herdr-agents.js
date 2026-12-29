@@ -11,7 +11,6 @@ import { SESSION_DUTIES_KEY, SESSION_DUTIES_REV_KEY } from '../lib/session-duty.
 import { isCollapsed, toggleCollapsed } from '../lib/sidebar-groups.js';
 import { formatElapsedShort } from '../lib/sidebar-herdr-model.js';
 import { resolveAgentPersonaMemo, resolveSharedRevMemo } from '../lib/sidebar-render-cache.js';
-import { endFocusScrub, startFocusScrub, stepFocusScrub } from '../lib/sidebar-scrub.js';
 import { personaAvatar } from './persona-avatar.js';
 import { dot, statusDot, uiIcon } from './primitives.js';
 
@@ -73,7 +72,7 @@ export const formatAgentRowMeta = (item, elapsed = '') => {
 };
 
 export const renderHerdrAgentsSection = ({
-  view, t, col, model, activeTarget, doriSelected, paneMap,
+  view, t, col, model, activeTarget, doriSelected, paneMap, priorityOnly = false,
 }) => {
   const sem = semanticTokens(t);
   const sbW = view.sidebarWidth || 240;
@@ -91,16 +90,29 @@ export const renderHerdrAgentsSection = ({
     return v_flex().w_full().min_w(0).children(rows);
   }
 
-  for (const grp of model.groups) {
+  const priorityGroups = priorityOnly
+    ? model.groups.filter((g) => g.status === 'blocked' || g.status === 'working' || g.status === 'done' || g.id === 'pinned')
+    : model.groups;
+  const idleGroups = priorityOnly
+    ? model.groups.filter((g) => !(g.status === 'blocked' || g.status === 'working' || g.status === 'done' || g.id === 'pinned'))
+    : [];
+  if (priorityOnly && priorityGroups.length === 0) {
+    rows.push(
+      div().px(14).py(6).text_size(11).text_color(t.dim).child('지금 확인이 필요한 우선순위 에이전트가 없습니다.')
+    );
+  }
+
+  for (const grp of [...priorityGroups, ...idleGroups]) {
+    const isIdleGrp = priorityOnly && idleGroups.includes(grp);
     const gKey = `herdr-ag:${grp.id}`;
-    const folded = isCollapsed(col, gKey, false);
+    const folded = isCollapsed(col, gKey, isIdleGrp);
     const hdrColor = grp.status === 'blocked' ? sem.blocked
       : (grp.status === 'working' ? sem.working
         : (grp.status === 'done' ? sem.done : t.dim));
     rows.push(
       h_flex().id(`hag-grp-${grp.id}`).h(25).mx(6).mt(4).px(6).gap(6).items_center().min_w(0).overflow_hidden().rounded(5).cursor_pointer()
         .hover((s) => s.bg(alpha(t.foreground, 0.05)))
-        .on_click((_e, cx) => { toggleCollapsed(col, gKey, false); cx.notify(); })
+        .on_click((_e, cx) => { toggleCollapsed(col, gKey, isIdleGrp); cx.notify(); })
         .child(div().truncate().text_size(10.5).font_semibold().text_color(hdrColor).child(grp.label))
         .child(div().text_size(10).text_color(t.dim).child(String(grp.items.length)))
         .child(div().flex_1())
@@ -146,19 +158,9 @@ export const renderHerdrAgentsSection = ({
         h_flex().id(`hag-row-${item.address}`).tooltip(rowTip).mx(6).px(8).py(metaLine ? 5 : 6).gap(8).items_center().min_w(0).overflow_hidden().rounded(7).cursor_pointer()
           .bg(on ? alpha(t.foreground, 0.09) : '#00000000')
           .hover((s) => s.bg(on ? alpha(t.foreground, 0.09) : alpha(t.foreground, 0.05)))
-          .on_mouse_down('left', (_e, cx) => {
-            cx.stop_propagation();
-            startFocusScrub(view, item.address);
-            selectThisRow(cx);
-          })
-          .on_mouse_move((_ev, cx) => {
-            if (!stepFocusScrub(view, item.address)) return;
+          .on_click((_e, cx) => {
             cx.stop_propagation();
             selectThisRow(cx);
-          })
-          .on_mouse_up('left', (_e, cx) => {
-            cx.stop_propagation();
-            if (endFocusScrub(view)) cx.notify();
           })
           .on_mouse_down('right', (_e, cx) => {
             cx.stop_propagation();

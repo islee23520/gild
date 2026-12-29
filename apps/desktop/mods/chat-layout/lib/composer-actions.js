@@ -170,7 +170,7 @@ export const runSendMessage = (view, target, cx, extra = {}) => {
   view.sending = true;
   const isDirectAgent = doriRoute?.mode === 'direct-agent' || doriRoute?.mode === 'mixed';
   view.forceRefreshUntil = Date.now() + (isDirectAgent ? 65000 : 8000);
-  setShared(TARGET_KEY, target.address);
+  if (!view._isSidePanel) setShared(TARGET_KEY, target.address);
   const replyTarget = target.isDori && !directHc && !isDirectAgent ? resolveEffectiveDoriReplyTarget(view, doriFeed?.turns || [], formatDoriSourceLabel) : null;
   const persona = target.isDori ? null : (extra.activePersona || resolveSessionPersona(target, shared(PERSONAS_KEY)));
   const outboundText = (target.isDori || text.startsWith('/')) ? text : formatPersonaOutboundText(text, persona);
@@ -213,7 +213,8 @@ export const runSendMessage = (view, target, cx, extra = {}) => {
       }
       if (res.restore) {
         if (activeQuote) setComposerQuote(view, target.address, activeQuote);
-        if (shared(TARGET_KEY) === target.address && !String(view.draft || '').trim()) {
+        const curMatches = view._isSidePanel ? view.lastRenderedAddr === target.address : shared(TARGET_KEY) === target.address;
+        if (curMatches && !String(view.draft || '').trim()) {
           view.syncingDraft = true;
           try { view.ta?.set_value(rawText); } finally { view.syncingDraft = false; }
           view.draft = rawText; view.attachments = files;
@@ -242,7 +243,7 @@ export const runSendMessage = (view, target, cx, extra = {}) => {
       notify({ title: '메시지 전송 실패', body: entry.error || '알 수 없는 오류', level: 'error' });
     } finally {
       view.sending = false;
-      const stillSame = shared(TARGET_KEY) === target.address;
+      const stillSame = view._isSidePanel ? view.lastRenderedAddr === target.address : shared(TARGET_KEY) === target.address;
       if (stillSame) view.focusComposer(cx, true);
       cx.notify();
       if (stillSame) view.scrollToBottom(cx, true);

@@ -166,19 +166,8 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(find.byKey(const Key('drawer-tab-spaces')), findsOneWidget);
-    expect(find.byKey(const Key('drawer-tab-agents')), findsOneWidget);
+    expect(find.byKey(const Key('drawer-tab-agents')), findsNothing);
     expect(find.byKey(const Key('drawer-tab-sessions')), findsOneWidget);
-
-    // Agents tab on permanent iPad sidebar exposes Archive & Close + Sub-agent Kill controls
-    await tester.tap(find.byKey(const Key('drawer-tab-agents')));
-    await tester.pumpAndSettle();
-
-    expect(find.byKey(const Key('drawer-archive-t1')), findsOneWidget);
-    expect(find.byKey(const Key('drawer-close-t1')), findsOneWidget);
-
-    await tester.tap(find.byKey(const Key('drawer-sub-fold-t1')));
-    await tester.pumpAndSettle();
-    expect(find.byKey(const Key('drawer-close-t2')), findsOneWidget);
 
     // Switch to Sessions tab -> loads unified multi-machine sessions across all installed agents
     await tester.tap(find.byKey(const Key('drawer-tab-sessions')));

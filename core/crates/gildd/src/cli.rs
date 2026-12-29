@@ -9,6 +9,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::json;
 use sha2::{Digest, Sha256};
 
+use crate::cli_remote_view::cmd_remote_view;
 use crate::doctor::run_doctor;
 use crate::live_sync::spawn_live_sync_tasks;
 use crate::relay_client::run_relay_tunnel;
@@ -32,8 +33,9 @@ pub async fn run_cli(args: &[String]) -> Result<(), DaemonError> {
         Some("login") => cmd_login(&args[1..]),
         Some("start") => cmd_start(&args[1..]).await,
         Some("update") => cmd_update(&args[1..]),
+        Some("remote-view") => cmd_remote_view(&args[1..], &home_dir()),
         _ => Err(DaemonError::Transport(
-            "usage: gildd <doctor|status|login|start|update --verify-sha256>".to_owned(),
+            "usage: gildd <doctor|status|login|start|update|remote-view>".to_owned(),
         )),
     }
 }
@@ -197,14 +199,8 @@ pub fn verify_and_install_update(
 }
 
 fn cmd_update(args: &[String]) -> Result<(), DaemonError> {
-    let expected = flag_value(args, "--verify-sha256").ok_or_else(|| {
-        DaemonError::Transport(
-            "manual update requires --verify-sha256 <64-hex> --file <path> [--dest <path>]".to_owned(),
-        )
-    })?;
-    let file = flag_value(args, "--file").ok_or_else(|| {
-        DaemonError::Transport("missing --file <path> for verified update".to_owned())
-    })?;
+    let expected = flag_value(args, "--verify-sha256").ok_or_else(|| DaemonError::Transport("manual update requires --verify-sha256 <64-hex> --file <path> [--dest <path>]".to_owned()))?;
+    let file = flag_value(args, "--file").ok_or_else(|| DaemonError::Transport("missing --file <path> for verified update".to_owned()))?;
     let dest = flag_value(args, "--dest").map(PathBuf::from);
     let actual = verify_and_install_update(Path::new(&file), &expected, dest.as_deref())?;
     println!("{}", json!({ "ok": true, "sha256": actual, "installed": dest.is_some() }));

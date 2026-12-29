@@ -553,6 +553,20 @@ class _HerdrHomeScreenState extends State<HerdrHomeScreen> with WidgetsBindingOb
               children: [
                 Scaffold(
               key: _scaffoldKey,
+              drawer: isPad
+                  ? null
+                  : ValueListenableBuilder<int>(
+                      valueListenable: ch.chrome,
+                      builder: (_, _, _) => SessionsDrawer(
+                        controller: c,
+                        isPermanent: false,
+                        onSessionSelected: (addr) {
+                          final nextTab = addr.startsWith('dori://') ? MobileShellTab.direct : MobileShellTab.thread;
+                          if (_mobileTab != nextTab) _setMobileTabAnimated(nextTab);
+                        },
+                      ),
+                    ),
+              drawerEnableOpenDragGesture: !isPad && !(canTerminal && c.activeViewMode == ChatViewMode.terminal),
               appBar: vp.hideAppBar
                   ? null
                   : PreferredSize(
@@ -603,18 +617,13 @@ class _HerdrHomeScreenState extends State<HerdrHomeScreen> with WidgetsBindingOb
                         icon: Icon(_padSidebarOpen ? Icons.menu_open_rounded : Icons.menu_rounded, size: 22),
                         onPressed: () => setState(() => _padSidebarOpen = !_padSidebarOpen),
                       )
-                    : (_mobileTab != MobileShellTab.inbox && _mobileTab != MobileShellTab.direct && _mobileTab != MobileShellTab.settings
-                        ? IconButton(
-                            key: const Key('mobile-back-to-inbox-btn'),
-                            tooltip: '세션 목록',
-                            icon: Icon(Icons.chevron_left_rounded, size: vp.isCompactHeight ? 22 : 26),
-                            onPressed: () {
-                              if (c.activeViewMode == ChatViewMode.terminal && (c.activeSession?.isAgent ?? true)) { c.setViewMode(ChatViewMode.chat); return; }
-                              _setMobileTabAnimated(MobileShellTab.inbox);
-                            },
-                          )
-                        : null),
-                titleSpacing: !isPad && _mobileTab != MobileShellTab.inbox && _mobileTab != MobileShellTab.direct && _mobileTab != MobileShellTab.settings ? 0 : (vp.isCover ? 10 : 14),
+                    : IconButton(
+                        key: const Key('mobile-open-sidebar-btn'),
+                        tooltip: '좌측 사이드바 열기',
+                        icon: Icon(Icons.menu_rounded, size: vp.isCompactHeight ? 20 : 22),
+                        onPressed: () => _scaffoldKey.currentState?.openDrawer(),
+                      ),
+                titleSpacing: !isPad ? 0 : (vp.isCover ? 10 : 14),
                 title: ValueListenableBuilder<int>(
                   valueListenable: ch.chrome,
                   builder: (_, _, _) {

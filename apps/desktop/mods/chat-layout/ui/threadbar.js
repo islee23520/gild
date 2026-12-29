@@ -1,6 +1,6 @@
 import { div } from 'gpui-kit';
 import { h_flex, v_flex } from 'gpui-base';
-import { hc, notify, props, run, setShared, settings, shared } from 'herdr';
+import { hc, layout, notify, props, run, setShared, settings, shared } from 'herdr';
 import { sendWithForceRetry } from '../lib/answer-dispatch.js';
 import { INSPECTOR_DATA_KEY } from '../lib/channels.js';
 import { DRAFTS_KEY, removeSharedDraft } from '../lib/draft-sync.js';
@@ -8,6 +8,7 @@ import { alpha, semanticTokens } from '../lib/format.js';
 import { PERSONAS_KEY, resolveProjectPersonas } from '../lib/personas.js';
 import { SESSION_DUTIES_KEY } from '../lib/session-duty.js';
 import { syncMeasuredWidth } from '../lib/sidebar-groups.js';
+import { cancelTabDrag, getSidePanelDrag, updateTabDragMove } from '../lib/side-panel-tab.js';
 import { detectProvider } from '../providers/index.js';
 import { renderFeedHeader, renderFeedTitleBar } from './feedbar.js';
 import { canPreview, openPreview } from './preview.js';
@@ -66,6 +67,8 @@ export const renderThreadBar = (ctx) => {
 
   return v_flex().size_full().min_w(0).overflow_hidden().bg(t.background)
     .on_size_change((sz, cx) => syncMeasuredWidth(view, 'feedWidth', sz?.width, settings()?.zoom, cx))
+    .on_mouse_move((ev, cx) => updateTabDragMove(view, ev, { layout, run, shared, setShared, cx }))
+    .on_mouse_up('left', (_ev, cx) => { if (view._tabDragPending || getSidePanelDrag({ shared })) cancelTabDrag(view, { layout, run, shared, setShared, cx }); })
     .when(Boolean(header), (e) => e.child(header))
     .when(Boolean(titleBar), (e) => e.child(titleBar));
 };

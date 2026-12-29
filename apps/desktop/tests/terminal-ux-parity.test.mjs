@@ -73,8 +73,13 @@ test('startWorkspaceWatcher skips target probing when right panel is closed and 
   stopWorkspaceWatcher(view);
 });
 
-test('layouts/chat.json aligns thread-title height (66px) with feed header and sets pane header reveal to hover', () => {
+test('layouts/chat.json uses full-height left sidebar layout, aligns thread-title (66px), and sets pane header hover', () => {
   const layout = JSON.parse(fs.readFileSync(path.join(ROOT, 'layouts', 'chat.json'), 'utf8'));
+  assert.equal(layout.type, 'row');
+  assert.equal(layout.children?.[0]?.id, 'sidebar');
+  assert.equal(layout.children?.[1]?.id, 'workspace-shell');
+  assert.equal(layout.children?.[1]?.children?.[0]?.id, 'top');
+  assert.equal(layout.children?.[1]?.children?.[1]?.id, 'body');
   const threadTitle = findNode(layout, 'thread-title');
   const terminalsNode = findNode(layout, 'terminals');
   assert.equal(threadTitle?.size?.px, 66);

@@ -370,6 +370,47 @@ export const createRouter = ({ bridge, dataDir, authToken = '', githubAuth = nul
         const out = bridge.probeMachinesStatus ? await bridge.probeMachinesStatus(force) : { ok: true, machines: [], devices: [], revoked: [], summary: { total: 0, connected: 0, issues: 0, activeAgents: 0 } };
         return sendJson(res, 200, out);
       }
+      if (p === '/api/remote-view/info' && req.method === 'GET') {
+        const out = bridge.probeRemoteViewInfo
+          ? await bridge.probeRemoteViewInfo({ machine: url.searchParams.get('machine') || null, force: url.searchParams.get('force') === '1' })
+          : { ok: false, error: 'remote view not supported' };
+        return sendJson(res, out?.ok ? 200 : 502, out);
+      }
+      if (p === '/api/remote-view/frame' && req.method === 'GET') {
+        const out = bridge.captureRemoteViewFrame
+          ? await bridge.captureRemoteViewFrame({
+              machine: url.searchParams.get('machine') || null,
+              displayId: url.searchParams.get('displayId') || '',
+              maxWidth: url.searchParams.get('maxWidth') || 1280,
+              quality: url.searchParams.get('quality') || 70,
+              sinceHash: url.searchParams.get('sinceHash') || '',
+            })
+          : { ok: false, status: 501, error: 'remote view not supported' };
+        return sendJson(res, out?.status || (out?.ok ? 200 : 502), out);
+      }
+      if (p === '/api/remote-view/input' && req.method === 'POST') {
+        const b = await readBodyJson(req);
+        const out = bridge.sendRemoteViewInput
+          ? await bridge.sendRemoteViewInput(b)
+          : { ok: false, status: 501, error: 'remote view not supported' };
+        return sendJson(res, out?.status || (out?.ok ? 200 : 502), out);
+      }
+      if (p === '/api/remote-view/pause' && req.method === 'POST') {
+        const b = await readBodyJson(req);
+        const out = bridge.pauseRemoteView
+          ? await bridge.pauseRemoteView(b)
+          : { ok: false, status: 501, error: 'remote view pause not supported' };
+        return sendJson(res, out?.status || (out?.ok ? 200 : 502), out);
+      }
+      if (p === '/api/remote-view/signal' && req.method === 'POST') {
+        return sendJson(res, 501, {
+          ok: false,
+          code: 'webrtc_not_enabled',
+          transport: 'e2ee-frame-v1',
+          supportedTransports: ['e2ee-frame-v1'],
+          error: 'Phase 2 WebRTC signaling is not enabled yet; use e2ee-frame-v1.',
+        });
+      }
       if (p === '/api/dori-avatar/meta' && req.method === 'GET') {
         const out = bridge.fetchDoriAvatarMeta ? await bridge.fetchDoriAvatarMeta(await bridge.getDori(await bridge.listMachines())) : { ok: true, hasCustom: false, version: 0 };
         return sendJson(res, 200, out);

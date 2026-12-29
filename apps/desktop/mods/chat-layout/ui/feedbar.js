@@ -3,6 +3,7 @@ import { h_flex } from 'gpui-base';
 import { closeOverlay, layout, openOverlay, run, setShared, shared } from 'herdr';
 import { DORI_FEED_KEY, INSPECTOR_DATA_KEY, SIDEBAR_PANEL_KEY, TARGET_KEY, resolveTargetMachine } from '../lib/channels.js';
 import { closeTabItem } from '../lib/composer-actions.js';
+import { computeTabMoveTarget } from '../lib/drag-reorder.js';
 import { extractDiffTelemetry } from '../lib/crafted-telemetry.js';
 import { buildDoriHcSessionsState } from '../lib/dori-hc-sessions.js';
 import { emitFeedPulse } from '../lib/feed-sync.js';
@@ -10,14 +11,16 @@ import { alpha, bareAddr, semanticTokens } from '../lib/format.js';
 import { PERSONAS_KEY, resolveProjectPersonas, resolveSessionPersona } from '../lib/personas.js';
 import { PINNED_KEY, isPinned, makeItemPin, pinKeyForItem } from '../lib/pins.js';
 import { openPersonaEditor, selectProjectRoom } from '../lib/room-actions.js';
-import { openRightPanel } from '../lib/right-drawer.js';
+import { findLayoutBlock, openRightPanel } from '../lib/right-drawer.js';
 import { SESSION_DUTIES_KEY } from '../lib/session-duty.js';
 import { deriveSessionTitle, formatSessionDisplayLabel } from '../lib/session-title.js';
 import { getGlobalViewMode } from '../lib/settings-store.js';
+import { beginTabDragPending, cancelTabDrag, dockTabToSidePanel, getSidePanelDrag, updateTabDragMove } from '../lib/side-panel-tab.js';
 import { renderDoriHcFeedHeader } from './dori-hc-header.js';
 import { personaAvatar } from './persona-avatar.js';
 import { botAvatar, dot, headerDivider, miniBtn, statusPill, uiIcon, uiSpinner, viewModeToggle } from './primitives.js';
 import { openLauncherOverlay } from './launcher.js';
+import { renderHeaderSideDropPill } from './side-panel-drop.js';
 import { pinBtn } from './sidebar-pins.js';
 
 export const renderFeedHeader = (ctx) => {
@@ -90,34 +93,51 @@ export const renderFeedHeader = (ctx) => {
   const singleSession = mainSessions.length === 1 ? mainSessions[0] : null;
   const hdrTarget = singleSession || target;
   const hdrBreadcrumb = [hdrTarget?.branch || target?.branch || '', resolveTargetMachine(hdrTarget) || 'local'].filter(Boolean).join(' / ');
-  const multiAgent = mainSessions.length >= 2;
+  const multiAgent = mainSessions.length >= 2, hasAgents = mainSessions.length >= 1;
+  const sideDrag = getSidePanelDrag({ shared }), dragDeps = { layout, run, shared, setShared };
+  const dockFromHeader = (drag, cx) => dockTabToSidePanel(drag, {
+    view, ...dragDeps, openOverlay, closeOverlay, cx, currentMainAddr: target?.address || '', roomSessions: mainSessions,
+    onSelectMain: (alt) => view.selectItem(alt, false, cx),
+  });
   const openAllRoom = (_e, cx) => {
     cx.stop_propagation();
     if (channel) selectProjectRoom(view, channel, cx, { setShared, run, TARGET_KEY, emitFeedPulse, workspaceCwd: target?.cwd || target?.workspaceCwd || '' });
   };
   const stop = (_e, cx) => cx.stop_propagation();
+  const closeChipBtn = (s) => {
+    const closeKey = `hdr-close-${s.address}`, closing = view.isConfirming(closeKey);
+    return h_flex().id(`hdr-close-chip-${pid}-${s.address}`).tooltip(closing ? '한 번 더 클릭해 탭 닫기' : '탭 닫기').px(3).py(1).rounded(4).items_center().justify_center().cursor_pointer()
+      .bg(closing ? alpha(sem.blocked, 0.18) : '#00000000').text_color(closing ? sem.blocked : t.dim)
+      .hover((st) => st.bg(alpha(sem.blocked, 0.16)).text_color(sem.blocked))
+      .on_mouse_down('left', stop).on_mouse_up('left', stop)
+      .on_click((_e, cx) => { cx.stop_propagation(); view.requestClose(closeKey, () => closeTabItem(s, paneCountByTab?.get(s.tabId) || 1), cx); })
+      .child(closing ? div().text_size(9.5).child('?') : uiIcon('x', 10.5, t.dim));
+  };
   const agentChip = (s, idx = 0) => {
     const p = personaMap.get(s.address) || resolveSessionPersona(s, pStore, null, null, dMap);
     const active = !isRoom && (target?.address === s.address || target?.parentAddress === s.address);
-    const label = formatSessionDisplayLabel(s, p);
-    const kids = subCounts.get(s.address) || s.subCount || 0;
-    const shortId = bareAddr(s.address);
-    const chipMach = resolveTargetMachine(s) || 'local';
-    const canClose = !s.isSubAgent && Boolean(s.tabId || s.paneId);
-    const closeKey = `hdr-close-${s.address}`;
-    const closing = canClose && view.isConfirming(closeKey);
+    const label = formatSessionDisplayLabel(s, p), kids = subCounts.get(s.address) || s.subCount || 0, shortId = bareAddr(s.address);
+    const chipMach = resolveTargetMachine(s) || 'local', canClose = !s.isSubAgent && Boolean(s.tabId || s.paneId || s.address);
     const keyHint = idx + 2 <= 9 ? ` · Ctrl+${idx + 2}` : '';
-    return h_flex().id(`hdr-ag-${pid}-${s.address}`).tooltip(`${label} (${p?.runtime || 'Agent'} · ${chipMach} · ${shortId})${keyHint} · 우클릭 메뉴`)
+    const isDragged = Boolean(sideDrag && sideDrag.address === s.address), isDropPeer = Boolean(sideDrag && sideDrag.address !== s.address && sideDrag.tabId && s.tabId);
+    return h_flex().id(`hdr-ag-${pid}-${s.address}`).tooltip(`${label} (${p?.runtime || 'Agent'} · ${chipMach} · ${shortId})${keyHint} · 드래그해 사이드 패널 이동 · 우클릭 메뉴`)
       .h(26).pl(6).pr(canClose ? 4 : 7).gap(5).flex_shrink(0).items_center().rounded(6).cursor_pointer()
       .bg(active ? alpha(t.foreground, 0.09) : '#00000000')
+      .when(isDragged, (e) => e.opacity(0.45).border(1).border_color(t.accent))
+      .when(isDropPeer, (e) => e.border(1).border_color(alpha(t.accent, 0.45)))
       .hover((st) => st.bg(active ? alpha(t.foreground, 0.09) : alpha(t.foreground, 0.06)))
       .on_mouse_down('right', (_e, cx) => { cx.stop_propagation(); if (s.tabId) view.openMenu('tab', { id: s.tabId, space: channel?.id }, cx); })
-      .on_click((_e, cx) => {
+      .on_mouse_down('left', (ev, cx) => { cx.stop_propagation(); beginTabDragPending(view, { ...s, spaceName: spaceLabel }, ev, { label, mode: isTerminalBar || s.isAgent === false ? 'terminal' : 'chat', isTerminalBar }); })
+      .on_mouse_move((ev, cx) => updateTabDragMove(view, ev, { ...dragDeps, cx }))
+      .on_mouse_up('left', (_ev, cx) => {
         cx.stop_propagation();
-        if (active) {
-          if (isTerminalBar) { if (s.address) run('pane.focus', { terminal: s.address }); return; }
-          view.focusComposer?.(cx, true); return;
+        const activeDrag = getSidePanelDrag({ shared });
+        if (activeDrag) {
+          if (activeDrag.address !== s.address && activeDrag.tabId && s.tabId) { const mv = computeTabMoveTarget(channel?.tabs, activeDrag.tabId, s.tabId); if (mv) run('tab.move', mv); }
+          cancelTabDrag(view, { ...dragDeps, cx }); return;
         }
+        view._tabDragPending = null;
+        if (active) { if (isTerminalBar) { if (s.address) run('pane.focus', { terminal: s.address }); return; } view.focusComposer?.(cx, true); return; }
         view.selectItem(s, false, cx);
       })
       .child(dot(s.status, t, 6))
@@ -125,47 +145,38 @@ export const renderFeedHeader = (ctx) => {
       .child(div().max_w(116).truncate().text_size(11).when(active, (e) => e.font_semibold()).when(!active, (e) => e.font_medium()).text_color(active ? t.foreground : t.muted).child(label))
       .when(Boolean(shortId), (x) => x.child(div().text_size(9.5).text_color(t.dim).child(shortId)))
       .when(kids > 0, (x) => x.child(div().text_size(9.5).font_medium().text_color(t.dim).child(`↳${kids}`)))
-      .when(canClose, (x) => x.child(
-        h_flex().id(`hdr-close-chip-${pid}-${s.address}`).tooltip(closing ? '한 번 더 클릭해 탭 닫기' : '탭 닫기').px(3).py(1).rounded(4).items_center().justify_center()
-          .bg(closing ? alpha(sem.blocked, 0.18) : '#00000000').text_color(closing ? sem.blocked : t.dim)
-          .hover((st) => st.bg(alpha(sem.blocked, 0.16)).text_color(sem.blocked))
-          .on_mouse_down('left', stop).on_mouse_up('left', stop)
-          .on_click((_e, cx) => { cx.stop_propagation(); view.requestClose(closeKey, () => closeTabItem(s, paneCountByTab?.get(s.tabId) || 1), cx); })
-          .child(closing ? div().text_size(9.5).child('?') : uiIcon('x', 10.5, t.dim))
-      ));
+      .when(canClose, (x) => x.child(closeChipBtn(s)));
   };
 
+  const crumbPill = hdrBreadcrumb ? div().flex_shrink(0).px(7).py(2).rounded(99).bg(alpha(t.foreground, 0.05)).text_size(10).font_medium().text_color(t.muted).child(hdrBreadcrumb) : null;
+  const fallbackClosable = !hasAgents && target && !isRoom && !isDori && !target.isSubAgent && Boolean(target.tabId || target.paneId);
+  const showTopTabs = Boolean(ctx.sidebarHidden ?? findLayoutBlock(layout(), 'sidebar')?.hidden ?? false);
+  const focusedSession = !isRoom
+    ? (mainSessions.find((s) => s.address === target?.address || s.address === target?.parentAddress) || singleSession || null)
+    : null;
   const leftArea = h_flex().flex_1().min_w(0).gap(6).items_center().overflow_hidden()
-    .when(multiAgent, (e) => e
-      .child(
-        h_flex().id(`feed-room-all-${pid}`).tooltip('워크스페이스 전체 타임라인 · Ctrl+1')
-          .h(26).px(7).gap(4).flex_shrink(0).items_center().rounded(6).cursor_pointer()
-          .bg(isRoom ? alpha(t.foreground, 0.09) : '#00000000')
-          .hover((s) => s.bg(isRoom ? alpha(t.foreground, 0.09) : alpha(t.foreground, 0.06)))
-          .on_click(openAllRoom)
-          .child(div().text_size(12.5).font_semibold().text_color(isRoom ? t.foreground : t.muted).child(`# ${spaceLabel}`))
-      )
-      .child(
-        h_flex().id(`feed-hdr-agents-${pid}`).flex_1().min_w(0).h(30).gap(3).items_center().overflow_x_scroll()
-          .children(mainSessions.slice(0, 12).map(agentChip))
-      ))
+    .when(multiAgent, (e) => e.child(
+      h_flex().id(`feed-room-all-${pid}`).tooltip('워크스페이스 전체 타임라인 · Ctrl+1').h(26).px(7).gap(4).flex_shrink(0).items_center().rounded(6).cursor_pointer()
+        .bg(isRoom ? alpha(t.foreground, 0.09) : '#00000000').hover((s) => s.bg(isRoom ? alpha(t.foreground, 0.09) : alpha(t.foreground, 0.06)))
+        .on_click(openAllRoom).child(div().text_size(12.5).font_semibold().text_color(isRoom ? t.foreground : t.muted).child(`# ${spaceLabel}`))
+    ))
     .when(!multiAgent, (e) => e.child(
-      h_flex().id(`feed-space-title-${pid}`).min_w(0).gap(8).items_center().cursor_pointer()
-        .on_mouse_down('right', (_ev, cx) => {
-          if (singleSession?.tabId) { cx.stop_propagation(); view.openMenu('tab', { id: singleSession.tabId, space: channel?.id }, cx); }
-        })
-        .on_click((_ev, cx) => {
-          if (singleSession && !isRoom) {
-            cx.stop_propagation();
-            if (isTerminalBar) { if (singleSession.address) run('pane.focus', { terminal: singleSession.address }); }
-            else view.focusComposer?.(cx, true);
-          }
-        })
-        .child(div().min_w(0).truncate().text_size(13.5).font_semibold().text_color(t.foreground).child(
-          spaceLabel ? `# ${spaceLabel}` : (target && !isRoom ? formatSessionDisplayLabel(target, activePersona) : '# workspace')
-        ))
-        .when(Boolean(hdrBreadcrumb), (x) => x.child(div().flex_shrink(0).px(7).py(2).rounded(99).bg(alpha(t.foreground, 0.05)).text_size(10).font_medium().text_color(t.muted).child(hdrBreadcrumb)))
-    ));
+      h_flex().id(`feed-space-title-${pid}`).min_w(0).flex_shrink(0).gap(6).items_center().cursor_pointer()
+        .on_mouse_down('right', (_ev, cx) => { if (singleSession?.tabId) { cx.stop_propagation(); view.openMenu('tab', { id: singleSession.tabId, space: channel?.id }, cx); } })
+        .on_click((_ev, cx) => { if (singleSession && !isRoom) { cx.stop_propagation(); if (isTerminalBar) { if (singleSession.address) run('pane.focus', { terminal: singleSession.address }); } else view.focusComposer?.(cx, true); } })
+        .child(div().min_w(0).truncate().text_size(13).font_semibold().text_color(t.foreground).child(spaceLabel ? `# ${spaceLabel}` : (target && !isRoom ? formatSessionDisplayLabel(target, activePersona) : '# workspace')))
+    ))
+    .when(hasAgents && showTopTabs, (e) => e.child(
+      h_flex().id(`feed-hdr-agents-${pid}`).flex_1().min_w(0).h(30).gap(4).items_center().overflow_x_scroll()
+        .children(mainSessions.slice(0, 12).map(agentChip))
+        .when(!multiAgent && Boolean(crumbPill), (x) => x.child(crumbPill))
+    ))
+    .when(hasAgents && !showTopTabs && Boolean(focusedSession), (e) => e
+      .child(div().flex_shrink(0).text_size(11).text_color(t.dim).child('›'))
+      .child(agentChip(focusedSession, 0))
+      .when(Boolean(crumbPill), (x) => x.child(crumbPill)))
+    .when((!hasAgents || (!showTopTabs && !focusedSession)) && Boolean(crumbPill), (e) => e.child(crumbPill))
+    .when(Boolean(fallbackClosable), (e) => e.child(closeChipBtn(target)));
 
   const iconBtn = (id, tip, iconName, onClick, spinning = false) =>
     h_flex().id(id).tooltip(tip).size(26).flex_shrink(0).items_center().justify_center().rounded(6).cursor_pointer()
@@ -173,9 +184,13 @@ export const renderFeedHeader = (ctx) => {
       .child(spinning ? uiSpinner(11.5, t.accent) : uiIcon(iconName, 12, t.muted));
 
   const diffStats = isRoom ? null : extractDiffTelemetry(ctx.nativeState, ctx.nativeState ? null : shared(INSPECTOR_DATA_KEY));
+  const dropPill = sideDrag ? renderHeaderSideDropPill({ drag: sideDrag, t, onDock: dockFromHeader, onCancel: (cx) => cancelTabDrag(view, { ...dragDeps, cx }) }) : null;
   return h_flex().w_full().min_w(0).overflow_hidden().h(42).flex_shrink(0).px(16).gap(5).items_center()
     .bg(t.background).border_b(1).border_color(alpha(t.border, 0.65))
+    .on_mouse_move((ev, cx) => updateTabDragMove(view, ev, { ...dragDeps, cx }))
+    .on_mouse_up('left', (_ev, cx) => { if (view._tabDragPending || getSidePanelDrag({ shared })) cancelTabDrag(view, { ...dragDeps, cx }); })
     .child(leftArea)
+    .when(Boolean(dropPill), (e) => e.child(dropPill))
     .when(Boolean(livePill), (e) => e.child(livePill))
     .when(Boolean(!isTerminalBar && view.hasUnseenBelow), (e) => e.child(scrollBottomBtn))
     .children(extraRight.filter(Boolean))

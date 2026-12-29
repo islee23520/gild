@@ -207,10 +207,10 @@ export const runNativeRefresh = (view, cx, target, forceScroll = false, force = 
           publishSessionTitle(target.address, deriveSessionTitle({ target, nativeState: next, transcript: view.transcripts.get(target.address) || null }), { shared, setShared });
           const machine = resolveTargetMachine(target), kind = machine ? 'remote' : 'local';
           for (const art of (next.artifacts || []).filter((a) => a.kind === 'image').slice(0, 12)) view.imgCache.ensure(cx, { key: `${kind}|${machine || ''}|${art.path}`, src: art.path, label: art.name, kind, machine, explicit: true });
-          publishSessionArtifacts(target, next, { loading: false, guardCurrent: true });
+          if (!view._isSidePanel) publishSessionArtifacts(target, next, { loading: false, guardCurrent: true });
           if ((view.ownTarget?.() || getCurrentTarget())?.address === target.address) view.scrollToBottom(cx, forceScroll);
         }
-      } else if (shared(ARTIFACT_LIST_KEY)?.address === target.address && shared(ARTIFACT_LIST_KEY)?.loading) {
+      } else if (!view._isSidePanel && shared(ARTIFACT_LIST_KEY)?.address === target.address && shared(ARTIFACT_LIST_KEY)?.loading) {
         emitted = true; publishSessionArtifacts(target, null, { loading: false, guardCurrent: true });
       }
     } finally {

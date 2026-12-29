@@ -1,6 +1,9 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+import 'package:herdr_chat_mobile/src/app_controller.dart';
 import 'package:herdr_chat_mobile/src/herdr_sidebar_model.dart';
+import 'package:herdr_chat_mobile/src/home_screen.dart';
 import 'package:herdr_chat_mobile/src/inbox_model.dart';
 import 'package:herdr_chat_mobile/src/models.dart';
 import 'package:herdr_chat_mobile/src/theme.dart';
@@ -150,5 +153,33 @@ void main() {
     expect(find.text('DISK'), findsOneWidget);
     expect(find.textContaining('가동 35d 15h'), findsOneWidget);
     expect(find.text('mediaanalysisd 70%'), findsOneWidget);
+  });
+
+  testWidgets('Phone layout opens unified left SessionsDrawer from top-left sidebar button', (tester) async {
+    SharedPreferences.setMockInitialValues(<String, Object>{});
+    tester.view.physicalSize = const Size(390, 844);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+
+    final ctrl = HerdrAppController(initialDemoMode: true);
+    addTearDown(ctrl.dispose);
+    await ctrl.init(enablePolling: false);
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: buildHerdrTheme(Brightness.dark),
+        home: HerdrHomeScreen(controller: ctrl),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    final openBtn = find.byKey(const Key('mobile-open-sidebar-btn'));
+    expect(openBtn, findsOneWidget);
+    await tester.tap(openBtn);
+    await tester.pumpAndSettle();
+
+    expect(find.byKey(const Key('drawer-tab-spaces')), findsOneWidget);
+    expect(find.byKey(const Key('drawer-tab-agents')), findsNothing);
+    expect(find.byKey(const Key('drawer-tab-sessions')), findsOneWidget);
   });
 }

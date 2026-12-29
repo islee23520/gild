@@ -34,6 +34,7 @@ import { buildComposerMenuState, refreshFileCatalog, resetComposerDraftMentions,
 import { hydrateSidebarState } from './lib/sidebar-archive.js';
 import { syncMeasuredWidth } from './lib/sidebar-groups.js';
 import { hasFeedSplits, resetFeedSplits } from './lib/split-layout.js';
+import { cancelTabDrag, dockTabToSidePanel, getSidePanelDrag, resolveSidePanelFeedTarget, updateTabDragMove } from './lib/side-panel-tab.js';
 import { emitWorkspaceSync, stopWorkspaceWatcher } from './lib/workspace-sync.js';
 import { FileCatalog, detectFileMention } from './lib/file-mentions.js';
 import { ImageCacheManager } from './lib/media.js';
@@ -67,9 +68,9 @@ import { initSidebarControls, renderSidebar } from './ui/sidebar.js';
 import { renderSlashOverlay } from './ui/slash-menu.js';
 import { renderPaneHeader, renderThreadBar } from './ui/threadbar.js';
 import { renderSwitcher, renderTopBar } from './ui/topbar.js';
-import { isToastOverlayProps, maybeSuppressToast, renderArtifactViewer, renderChatToast, renderFeedArtifactDepth, renderImageViewer } from './ui/viewers.js';
-import { withChild } from './ui/primitives.js';
-import { markRenderStage, recordLayoutError, runSafely, safeRender, slimOversizedSharedOnce } from './lib/error-logger.js';
+import { initRemoteView, isToastOverlayProps, maybeSuppressToast, releaseRemoteView, renderArtifactViewer, renderChatToast, renderFeedArtifactDepth, renderImageViewer, renderRemoteView } from './ui/viewers.js';
+import { renderFeedRootShell, renderFeedSideDropOverlay } from './ui/side-panel-drop.js';
+import { markRenderStage, runSafely, safeRender, slimOversizedSharedOnce } from './lib/error-logger.js';
 
 export default class Chat extends View {
   init(_props, cx) {
@@ -84,16 +85,17 @@ export default class Chat extends View {
     else if (role === 'artifact-sidebar' || role === 'right-drawer') initArtifactSidebar(this, cx, { InputState, ScrollHandle, checking });
     else if (role === 'slash-picker') this.initSlashOverlay(cx);
     else if (role === 'launcher') initLauncherState(this, cx, props(), { InputState, knownAgents, checking, appHome, readTextFile, setShared, shared, spaces, panes, terminals });
-    else if (role === 'machines') initMachinesPage(this, cx, { exec, checking, readTextFile });
+    else if (role === 'machines' || role === 'remote-view') role === 'machines' ? initMachinesPage(this, cx, { exec, checking, readTextFile }) : initRemoteView(this, cx, props());
     else if (role === 'persona-editor') initPersonaEditor(this, cx, props(), { InputState, shared });
-    else if (!role || role === 'feed') this.initFeed(cx);
+    else if (!role || role === 'feed' || role === 'side-panel-feed') this.initFeed(cx);
   }
 
   initDori(cx) { runInitDori(cx, { machinesList: machines(), depsAddrList: [...agents().map((a) => a?.address), ...terminals().map((t) => t?.address)], appHome, readTextFile, exec, hc, checking, shared, setShared }, this); }
 
-  ownTarget() { return getCurrentTarget(); }
+  ownTarget() { if (props()?.role === 'side-panel-feed') { const allP = panes(), allA = agents(), live = terminals().filter((tm) => tm.state === 'live'), dori = shared(DORI_INFO_KEY); return resolveSidePanelFeedTarget({ shared, allSpaces: spaces(), allPanes: allP, allAgents: allA, liveTerminals: live, doriInfo: dori, doriHcData: shared(DORI_FEED_KEY)?.hc, makeDoriTarget, resolveRoomForAddr: (a) => resolveRoomForAddr(a, allP, allA, live), enrichDoriHcTarget })?.target || null; } return getCurrentTarget(); }
 
   initFeed(cx) {
+    this._isSidePanel = props()?.role === 'side-panel-feed';
     const own = () => this.ownTarget();
     this.answerFocus = cx.focus_handle(); this.depthFocus = cx.focus_handle(); this.artifactSidebarFocus = cx.focus_handle(); initAnswerInput(this, cx, { InputState, getTarget: own });
     this.ta = TextareaState.new({ placeholder: '메시지 입력…   @ 파일   / · $ 스킬/명령어' });
@@ -112,9 +114,9 @@ export default class Chat extends View {
     this.ta.on('blur', (_e, cx) => { this.inputFocused = false; cx.notify(); });
     this.ta.on('paste_other', (_e, cx) => pasteClipboardImage(this, cx, { appHome, checking, exec, fs, notify, shared, getTargetAddress: () => own()?.address || shared(TARGET_KEY) || '' }));
     if (checking()) return;
-    const curTree = layout(); if (hasFeedSplits(curTree)) { const flat = resetFeedSplits(curTree); if (flat) run('layout.set', { layout: flat }); }
+    if (!this._isSidePanel) { const curTree = layout(); if (hasFeedSplits(curTree)) { const flat = resetFeedSplits(curTree); if (flat) run('layout.set', { layout: flat }); } }
     hydrateChatShortcuts(this, cx, { appHome, checking, exec, fs, readTextFile, setShared, shared, watchFolder, writeTextFile, isMac: () => appWindow()?.platform === 'macos' });
-    hydratePins({ appHome, readTextFile, setShared, checking }); hydratePersonas({ appHome, readTextFile, setShared, checking }); hydrateVerboseMode(); this.initDori(cx); this.startFeedLoop(cx); this.startPolling(cx);
+    hydratePins({ appHome, readTextFile, setShared, checking }); hydratePersonas({ appHome, readTextFile, setShared, checking }); hydrateVerboseMode(); if (!this._isSidePanel) { this.initDori(cx); this.startFeedLoop(cx); } this.startPolling(cx);
     const target = own();
     if (target?.address) { this.refreshTranscript(cx, target.address, true); this.refreshNative(cx, target, true, true); this.refreshSlash(cx, target, false); }
   }
@@ -124,7 +126,7 @@ export default class Chat extends View {
   loadSettings(cx) { cx.spawn(async (cx) => { const s = await readSettingsState().catch(() => null); if (s) { this.person = s.person; this.personLoaded = true; syncAppearanceShared(s.person); } cx.notify(); }); }
   saveAppearance(mode, cx) { cx.spawn(async (cx) => { const n = await saveAppearanceCAS(mode); if (n) { this.person = n; this.personLoaded = true; } cx.notify(); }); }
   loadArtifact(cx, artOverride = null, force = false) { runLoadArtifact(this, cx, artOverride, props(), force); }
-  async close() { if (props()?.role === 'right-drawer') clearRightDrawerIfMatches(props()?.overlay, { shared, setShared }); stopGilddBridge(this); stopWorkspaceWatcher(this); this.sidebarSearchInput?.release?.(); releaseChatViewResources(this, releasePersonaEditor); }
+  async close() { if (props()?.role === 'right-drawer') clearRightDrawerIfMatches(props()?.overlay, { shared, setShared }); if (props()?.role === 'remote-view') releaseRemoteView(this); stopGilddBridge(this); stopWorkspaceWatcher(this); this.sidebarSearchInput?.release?.(); releaseChatViewResources(this, releasePersonaEditor); }
   isConfirming(key) { return Boolean(this.confirmClose && this.confirmClose.key === key && Date.now() < this.confirmClose.expiresAt); }
   requestClose(key, actionFn, cx) { if (this.isConfirming(key)) { this.confirmClose = null; actionFn(); cx.notify(); return; } this.confirmClose = { key, expiresAt: Date.now() + 4000 }; cx.notify(); if (!checking()) cx.timer.after(4100, (cx) => { if (this.confirmClose?.key === key && Date.now() >= this.confirmClose.expiresAt) { this.confirmClose = null; cx.notify(); } }); }
   focusComposer(cx, force = false) { if (!force && isInteractionLocked(this.answerDrafts, this.ownTarget()?.address)) return; this.ta?.focus(); cx?.timer?.after(60, () => { if (force || !isInteractionLocked(this.answerDrafts, this.ownTarget()?.address)) this.ta?.focus(); }); }
@@ -187,7 +189,7 @@ export default class Chat extends View {
 
   startPolling(cx) {
     cx.timer.every(1500, (cx) => runSafely('poll-tick', 'feed', cx, () => {
-      if (checking() || appWindow()?.visible === false || isHidden('feed') || getGlobalViewMode() === 'terminal') return;
+      if (checking() || appWindow()?.visible === false || (this._isSidePanel ? isHidden('artifact-pane') : (isHidden('feed') || getGlobalViewMode() === 'terminal'))) return;
       syncComposerShortcuts(this, cx, shared, { isMac: appWindow()?.platform === 'macos' });
       const target = this.ownTarget(); if (!target?.address) return;
       const key = `${target.address}:${target.seq ?? ''}:${target.status ?? ''}`, switched = target.address !== this.lastAddr;
@@ -195,11 +197,11 @@ export default class Chat extends View {
       this.lastPolledStatus = target.status || '';
       if (finishedEdge) { this.forceRefreshUntil = Math.max(this.forceRefreshUntil || 0, Date.now() + 2500); emitWorkspaceSync({ cwd: target.cwd || '', address: target.address, reason: 'turn-done', setShared, shared }); }
       const activeStream = target.status === 'working' || Date.now() < this.forceRefreshUntil;
-      if (target.isRoom) { if (switched) { this.lastAddr = target.address; this.stickToBottom = true; publishSessionArtifacts(target, null, { loading: false, guardCurrent: true }); } this.refreshRoom(cx, switched); return; }
+      if (target.isRoom) { if (switched) { this.lastAddr = target.address; this.stickToBottom = true; if (!this._isSidePanel) publishSessionArtifacts(target, null, { loading: false, guardCurrent: true }); } this.refreshRoom(cx, switched); return; }
       if (target.isDori) { if (switched || (Date.now() - this.lastDoriPollAt) >= 2500) { this.lastAddr = target.address; this.lastDoriPollAt = Date.now(); this.refreshTranscript(cx, target.address, switched); } return; }
       const spId = activeSpace()?.id || '';
-      if (spId && spId !== this._dutyWarmSpace) { this._dutyWarmSpace = spId; this.refreshRoom(cx, false); }
-      if (switched || finishedEdge || key !== this.lastPollKey || activeStream || !this.transcripts.has(target.address)) { this.lastAddr = target.address; this.lastPollKey = key; if (switched) publishSessionArtifacts(target, this.nativeData.get(target.address), { loading: detectProvider(target) !== 'generic' && !this.nativeData.has(target.address), guardCurrent: true }); this.refreshTranscript(cx, target.address, switched || finishedEdge); }
+      if (!this._isSidePanel && spId && spId !== this._dutyWarmSpace) { this._dutyWarmSpace = spId; this.refreshRoom(cx, false); }
+      if (switched || finishedEdge || key !== this.lastPollKey || activeStream || !this.transcripts.has(target.address)) { this.lastAddr = target.address; this.lastPollKey = key; if (switched && !this._isSidePanel) publishSessionArtifacts(target, this.nativeData.get(target.address), { loading: detectProvider(target) !== 'generic' && !this.nativeData.has(target.address), guardCurrent: true }); this.refreshTranscript(cx, target.address, switched || finishedEdge); }
       if (switched) { this.stickToBottom = true; this.refreshSlash(cx, target, false); }
       if (detectProvider(target) !== 'generic' && (switched || finishedEdge || (Date.now() - (this.lastProbeAt.get(target.address) || 0)) >= (activeStream ? 1800 : 8000))) this.refreshNative(cx, target, switched || finishedEdge, switched || finishedEdge);
     }));
@@ -216,7 +218,7 @@ export default class Chat extends View {
   renderRole(cx, role, t) {
     markRenderStage(role, 'dispatch'); if (isToastOverlayProps(props())) return renderChatToast({ t });
     if (role === 'history') return renderHistory(this, t); if (role === 'switcher') return renderSwitcher({ view: this, t, feedHidden: isHidden('feed') });
-    if (role === 'image-viewer') return renderImageViewer({ view: this, t });
+    if (role === 'image-viewer' || role === 'remote-view') return role === 'remote-view' ? renderRemoteView({ view: this, t }) : renderImageViewer({ view: this, t });
     if (role === 'artifact-viewer') return renderArtifactViewer({ view: this, t }, false);
     if (role === 'artifact-sidebar') return renderRightSidebar({ view: this, t, cx, art: shared(ARTIFACT_KEY) || null });
     if (role === 'right-drawer') return renderRightDrawerOverlay({ view: this, t, cx, art: shared(ARTIFACT_KEY) || null });
@@ -228,36 +230,34 @@ export default class Chat extends View {
     const allSpaces = spaces(), liveTerminals = terminals().filter((tm) => tm.state === 'live'), paneMap = new Map(allPanes.map((p) => [p.pane, p])), channel = activeSpace();
     const { tabItems, subItems, allItems } = role === 'sidebar' ? { tabItems: [], subItems: [], allItems: [] } : buildChannelItems(channel, allPanes, allAgents, liveTerminals);
     markRenderStage(role, 'resolve-target'); const doriInfo = shared(DORI_INFO_KEY), savedTarget = shared(TARGET_KEY), doriHcData = doriInfo?.detected ? (shared(DORI_HC_KEY) || shared(DORI_FEED_KEY)?.hc || null) : null;
-    const activeTarget = enrichDoriHcTarget(resolveActiveTarget(channel, allItems, allAgents, paneMap, savedTarget, doriInfo, focused()?.terminal, makeDoriTarget, liveTerminals, (a) => resolveRoomForAddr(a, allPanes, allAgents, liveTerminals, allSpaces, doriHcData, doriInfo), { preferSaved: isExplicitTargetFresh(shared(TARGET_SET_AT_KEY), savedTarget) }), doriHcData, liveTerminals, doriInfo?.machine || null);
-    const liteCtx = { view: this, cx, t, channel, allSpaces, allAgents, allPanes, paneMap, paneCountByTab, liveTerminals, tabItems, subItems, activeTarget, doriInfo, doriHcData, artifactHidden: (!role || role === 'feed') ? !isRightPanelOpen({ shared, layout }) : false };
+    const isSideFeed = role === 'side-panel-feed', sideHit = isSideFeed ? resolveSidePanelFeedTarget({ shared, allSpaces, allPanes, allAgents, liveTerminals, doriInfo, doriHcData, makeDoriTarget, resolveRoomForAddr: (a) => resolveRoomForAddr(a, allPanes, allAgents, liveTerminals), enrichDoriHcTarget }) : null;
+    if (isSideFeed && !sideHit?.target) return v_flex().id('side-feed-empty').size_full().bg(t.background);
+    const activeTarget = isSideFeed ? sideHit.target : enrichDoriHcTarget(resolveActiveTarget(channel, allItems, allAgents, paneMap, savedTarget, doriInfo, focused()?.terminal, makeDoriTarget, liveTerminals, (a) => resolveRoomForAddr(a, allPanes, allAgents, liveTerminals, allSpaces, doriHcData, doriInfo), { preferSaved: isExplicitTargetFresh(shared(TARGET_SET_AT_KEY), savedTarget) }), doriHcData, liveTerminals, doriInfo?.machine || null);
+    const effChan = isSideFeed ? (sideHit.channel || channel) : channel, effTabItems = isSideFeed ? (sideHit.tabItems || tabItems) : tabItems, effSubItems = isSideFeed ? (sideHit.subItems || subItems) : subItems;
+    const liteCtx = { view: this, cx, t, channel: effChan, allSpaces, allAgents, allPanes, paneMap, paneCountByTab, liveTerminals, tabItems: effTabItems, subItems: effSubItems, activeTarget, doriInfo, doriHcData, sidebarHidden: (!role || role === 'feed' || role === 'thread') ? isHidden('sidebar') : false, artifactHidden: (!role || role === 'feed') ? !isRightPanelOpen({ shared, layout }) : false };
     if (role === 'sidebar') { markRenderStage(role, 'render-sidebar'); return renderSidebar(liteCtx); } if (role === 'thread') return renderThreadBar(liteCtx); if (role === 'pane') return renderPaneHeader(liteCtx);
     if (role === 'statusbar') return renderStatusInspector({ ...liteCtx, target: activeTarget, provider: activeTarget?.isDori || activeTarget?.isRoom ? 'generic' : detectProvider(activeTarget), isTerminalBar: true });
-    markRenderStage(role, 'room-ctx'); const roomCtx = resolveRoomViewContext({ view: this, channel, activeTarget, allSpaces, allPanes, allAgents, liveTerminals, tabItems, doriHcData, doriInfo });
+    markRenderStage(role, 'room-ctx'); const roomCtx = resolveRoomViewContext({ view: this, channel: effChan, activeTarget, allSpaces, allPanes, allAgents, liveTerminals, tabItems: effTabItems, doriHcData, doriInfo });
     const baseCtx = { ...liteCtx, ...roomCtx };
     markRenderStage(role, 'sync-feed'); syncFeedOnRender(this, cx, activeTarget);
     const provider = activeTarget?.isDori || activeTarget?.isRoom ? 'generic' : detectProvider(activeTarget), nativeState = activeTarget?.address && !activeTarget?.isDori && !activeTarget?.isRoom ? this.nativeData.get(activeTarget.address) : null;
     const transcript = activeTarget?.address && !activeTarget?.isRoom ? this.transcripts.get(activeTarget.address) : null, usingNativeTurns = Boolean(nativeState?.turns?.length);
-    markRenderStage(role, 'menus'); const menus = buildComposerMenuState({ view: this, activeTarget, channel, provider, nativeState, cx, spaceList: allSpaces, allPanes, allAgents, liveTerminals, roomSessions: roomCtx.roomSessions, personaMap: roomCtx.personaMap });
+    markRenderStage(role, 'menus'); const menus = buildComposerMenuState({ view: this, activeTarget, channel: effChan, provider, nativeState, cx, spaceList: allSpaces, allPanes, allAgents, liveTerminals, roomSessions: roomCtx.roomSessions, personaMap: roomCtx.personaMap });
     const livePrompt = activeTarget?.isDori || activeTarget?.isRoom ? null : memoDetectPendingPrompt(this, { status: activeTarget?.status, nativePrompt: nativeState?.pendingPrompt, rawScreen: transcript?.raw }, detectPendingPrompt);
-    const feedCtx = { ...baseCtx, ...menus, target: activeTarget, provider, nativeState, transcript, usingNativeTurns, roomSent: activeTarget?.isRoom ? (this.roomSentBySpace.get(roomSentKey(activeTarget)) || []) : [], turns: usingNativeTurns ? nativeState.turns : (transcript?.turns || []), targetMachine: resolveTargetMachine(activeTarget), canSend: Boolean((this.draft.trim() || this.attachments.some((a) => !a.pending)) && !this.attachments.some((a) => a.pending) && activeTarget && !this.sending), pendingPrompt: resolveActivePrompt(this.answerDrafts, activeTarget?.address, livePrompt, activeTarget?.status) };
-    const doriSubBar = activeTarget?.isDori ? renderDoriSourceBar(feedCtx) : null, callBanner = renderActiveCallBanner(feedCtx), depthArt = renderFeedArtifactDepth({ ...feedCtx, cx });
+    const feedCtx = { ...baseCtx, ...menus, paneId: isSideFeed ? 'side-panel' : 'feed', target: activeTarget, provider, nativeState, transcript, usingNativeTurns, roomSent: activeTarget?.isRoom ? (this.roomSentBySpace.get(roomSentKey(activeTarget)) || []) : [], turns: usingNativeTurns ? nativeState.turns : (transcript?.turns || []), targetMachine: resolveTargetMachine(activeTarget), canSend: Boolean((this.draft.trim() || this.attachments.some((a) => !a.pending)) && !this.attachments.some((a) => a.pending) && activeTarget && !this.sending), pendingPrompt: resolveActivePrompt(this.answerDrafts, activeTarget?.address, livePrompt, activeTarget?.status) };
+    const doriSubBar = !isSideFeed && activeTarget?.isDori ? renderDoriSourceBar(feedCtx) : null, callBanner = !isSideFeed ? renderActiveCallBanner(feedCtx) : null, depthArt = !isSideFeed ? renderFeedArtifactDepth({ ...feedCtx, cx }) : null;
     markRenderStage(role, 'build-feed'); const feedChildren = depthArt ? [] : buildFeedChildren(feedCtx);
     markRenderStage(role, 'render-composer'); const composerEl = depthArt ? null : renderComposer(feedCtx);
     markRenderStage(role, 'render-inspector'); const inspEl = renderStatusInspector(feedCtx) || div();
-    markRenderStage(role, 'render-header'); const hdrEl = renderFeedHeader(feedCtx) || div(), titleEl = !activeTarget?.isDori ? renderFeedTitleBar(feedCtx) : null, guestBarEl = !activeTarget?.isDori && !activeTarget?.isRoom ? renderGuestSpeakerBar({ ...feedCtx, allSpaces }) : null, ansEl = (!depthArt && feedCtx.pendingPrompt) ? renderAnswerCard(feedCtx) : null;
+    markRenderStage(role, 'render-header'); const hdrEl = isSideFeed ? null : (renderFeedHeader(feedCtx) || div()), titleEl = !isSideFeed && !activeTarget?.isDori ? renderFeedTitleBar(feedCtx) : null, guestBarEl = !isSideFeed && !activeTarget?.isDori && !activeTarget?.isRoom ? renderGuestSpeakerBar({ ...feedCtx, allSpaces }) : null, ansEl = (!depthArt && feedCtx.pendingPrompt) ? renderAnswerCard(feedCtx) : null;
+    const sideDrag = !isSideFeed ? getSidePanelDrag({ shared }) : null, sideDropEl = sideDrag ? renderFeedSideDropOverlay({ view: this, drag: sideDrag, t, onDock: (d, nCx) => dockTabToSidePanel(d, { view: this, layout, run, shared, setShared, openOverlay, closeOverlay, cx: nCx, currentMainAddr: activeTarget?.address || '', roomSessions: roomCtx.roomSessions, onSelectMain: (alt) => this.selectItem(alt, false, nCx) }), onCancel: (nCx) => cancelTabDrag(this, { layout, run, shared, setShared, cx: nCx }) }) : null;
     markRenderStage(role, 'assemble-root');
-    return v_flex().id('feed-root').relative().size_full().bg(t.background).text_color(t.foreground).overflow_hidden().on_size_change((sz, cx) => syncMeasuredWidth(this, 'feedWidth', sz?.width, settings()?.zoom, cx))
-      .on_mouse_up('left', (_e, cx) => clearDrag(this, cx)).on_drop((e, cx) => { if (e?.paths?.length) appendAttachments(this, e.paths, cx); })
-      .child(hdrEl).when(Boolean(titleEl), (el) => el.child(titleEl)).when(Boolean(guestBarEl), (el) => el.child(guestBarEl)).when(Boolean(callBanner), (el) => el.child(callBanner)).when(Boolean(doriSubBar), (el) => el.child(doriSubBar))
-      .when(Boolean(depthArt), (el) => el.child(depthArt))
-      .when(!depthArt, (el) => el
-        .child(v_flex().id('feed-scroll').track_scroll(this.scroll)
-          .on_size_change((s, cx) => { const room = Math.round(s.height / (settings()?.zoom || 1)); if (room !== this.videoRoom) { this.videoRoom = room; cx.notify(); } })
-          .flex_1().w_full().min_w(0).min_h(0).items_center().overflow_y_scrollbar().px(24).pt(18).pb(26).gap(18)
-          .on_scroll_wheel((e, cx) => { const off = this.scroll?.offset?.(), vp = this.scroll?.viewport_size?.(), cs = this.scroll?.content_size?.(), next = nextStickyAfterWheel(this.stickToBottom, e.delta.y, off?.y ?? 0, vp?.height ?? 0, cs?.height ?? 0); if (next !== this.stickToBottom) { this.stickToBottom = next; if (next) this.hasUnseenBelow = false; cx.notify(); } })
-          .children(feedChildren))
-        .when(Boolean(ansEl), (x) => x.child(ansEl))
-        .when(Boolean(composerEl), (x) => x.child(composerEl)))
-      .child(inspEl);
+    return renderFeedRootShell({
+      view: this, isSideFeed, t, hdrEl, titleEl, guestBarEl, callBanner, doriSubBar, depthArt, feedChildren, ansEl, composerEl, inspEl, sideDropEl,
+      onResize: (sz, nCx) => syncMeasuredWidth(this, 'feedWidth', sz?.width, settings()?.zoom, nCx), onDrop: (e, nCx) => { if (e?.paths?.length) appendAttachments(this, e.paths, nCx); },
+      onMouseMove: (ev, nCx) => { if (!isSideFeed) updateTabDragMove(this, ev, { layout, run, shared, setShared, cx: nCx }); }, onMouseUp: (_e, nCx) => { clearDrag(this, nCx); if (!isSideFeed) cancelTabDrag(this, { layout, run, shared, setShared, cx: nCx }); },
+      onScrollSize: (s, nCx) => { const room = Math.round(s.height / (settings()?.zoom || 1)); if (room !== this.videoRoom) { this.videoRoom = room; nCx.notify(); } },
+      onWheel: (e, nCx) => { const off = this.scroll?.offset?.(), vp = this.scroll?.viewport_size?.(), cs = this.scroll?.content_size?.(), next = nextStickyAfterWheel(this.stickToBottom, e.delta.y, off?.y ?? 0, vp?.height ?? 0, cs?.height ?? 0); if (next !== this.stickToBottom) { this.stickToBottom = next; if (next) this.hasUnseenBelow = false; nCx.notify(); } },
+    });
   }
 }

@@ -5,7 +5,6 @@ import '../app_controller.dart';
 import '../herdr_sidebar_model.dart';
 import '../models.dart';
 import '../sidebar_state.dart';
-import '../teammate_avatars.dart';
 import '../theme.dart';
 import '../ui_regions.dart';
 import 'all_machine_sessions_tab.dart';
@@ -196,6 +195,7 @@ class SessionsDrawer extends StatefulWidget {
     this.widthNotifier,
     this.screenWidth,
     this.rightInspectorWidth = 0.0,
+    this.onSessionSelected,
   });
 
   final HerdrAppController controller;
@@ -204,6 +204,7 @@ class SessionsDrawer extends StatefulWidget {
   final ValueListenable<double>? widthNotifier;
   final double? screenWidth;
   final double rightInspectorWidth;
+  final ValueChanged<String>? onSessionSelected;
 
   @override
   State<SessionsDrawer> createState() => _SessionsDrawerState();
@@ -214,42 +215,7 @@ class _SessionsDrawerState extends State<SessionsDrawer> {
   String _drawerTab = 'spaces';
   bool _archivedOpen = false;
   final Set<String> _folded = {};
-  final Set<String> _expandedSubs = {};
   final WheelFocusStepper _wheel = WheelFocusStepper();
-
-  Widget _statusGlyph(HerdrPalette p, String? status, {bool compactBlocked = false}) {
-    final st = (status ?? 'idle').toLowerCase();
-    if (st == 'working') {
-      return Container(
-        width: 6,
-        height: 6,
-        margin: const EdgeInsets.symmetric(horizontal: 2),
-        decoration: BoxDecoration(color: p.green, shape: BoxShape.circle),
-      );
-    }
-    if (st == 'blocked') {
-      return Container(
-        width: 6,
-        height: 6,
-        margin: const EdgeInsets.symmetric(horizontal: 2),
-        decoration: BoxDecoration(color: p.yellow, shape: BoxShape.circle),
-      );
-    }
-    if (st == 'done') {
-      return Container(
-        width: 6,
-        height: 6,
-        margin: const EdgeInsets.symmetric(horizontal: 2),
-        decoration: BoxDecoration(color: p.green.withValues(alpha: 0.72), shape: BoxShape.circle),
-      );
-    }
-    return Container(
-      width: 6,
-      height: 6,
-      margin: const EdgeInsets.symmetric(horizontal: 2),
-      decoration: BoxDecoration(color: p.dim.withValues(alpha: 0.4), shape: BoxShape.circle),
-    );
-  }
 
   @override
   Widget build(BuildContext context) {
@@ -277,35 +243,33 @@ class _SessionsDrawerState extends State<SessionsDrawer> {
     );
     final totalSpaces = spaceMachines.fold<int>(0, (acc, m) => acc + m.spaces.length);
     final visibleAgents = visibleRoots.where((s) => !s.isDori && s.isAgent).toList();
-    final agentGroups = buildMobileAgentsModel(sessions: visibleRoots, stableOrder: true);
+    final allFlatSpaces = spaceMachines.expand((m) => m.spaces).toList();
+    final spaceNameCounts = <String, int>{};
+    for (final sp in allFlatSpaces) {
+      spaceNameCounts[sp.name] = (spaceNameCounts[sp.name] ?? 0) + 1;
+    }
+    final priorityAgents = visibleAgents.where((s) => s.status == 'blocked' || s.status == 'working').toList();
+    final idleAgents = visibleAgents.where((s) => s.status != 'blocked' && s.status != 'working').toList();
     final visibleOrder = <String>[];
     final seenOrder = <String>{};
     void pushOrder(String addr) {
       if (addr.isNotEmpty && seenOrder.add(addr)) visibleOrder.add(addr);
     }
-    if (_drawerTab == 'agents') {
-      for (final g in agentGroups) {
-        for (final s in g.items) {
+    for (final m in spaceMachines) {
+      for (final sp in m.spaces) {
+        pushOrder(sp.primarySession.address);
+        for (final s in sp.sessions) {
           pushOrder(s.address);
-        }
-      }
-    } else {
-      for (final m in spaceMachines) {
-        for (final sp in m.spaces) {
-          pushOrder(sp.primarySession.address);
-          for (final s in sp.sessions) {
-            pushOrder(s.address);
-          }
         }
       }
     }
     if (visibleOrder.isNotEmpty) c.recordRenderedSessionOrder(visibleOrder);
     final blockedRoots = visibleAgents.where((s) => s.status == 'blocked').toList();
-    final needsCount = blockedRoots.length;
     final scrubTargets = buildPadScrubTargets(c);
 
     void pick(String addr) {
       c.selectSession(addr);
+      widget.onSessionSelected?.call(addr);
       if (!widget.isPermanent && Navigator.of(context).canPop()) Navigator.of(context).pop();
     }
 
@@ -428,12 +392,12 @@ class _SessionsDrawerState extends State<SessionsDrawer> {
                         Expanded(
                           child: _drawerSegTab(
                             p,
-                            key: const Key('drawer-tab-agents'),
-                            label: 'Agents',
-                            count: visibleAgents.length,
-                            alertCount: needsCount,
-                            active: _drawerTab == 'agents',
-                            onTap: () => setState(() => _drawerTab = 'agents'),
+                            key: const Key('drawer-tab-priority'),
+                            label: '우선순위',
+                            count: priorityAgents.isNotEmpty ? priorityAgents.length : null,
+                            alertCount: blockedRoots.length,
+                            active: _drawerTab == 'priority',
+                            onTap: () => setState(() => _drawerTab = 'priority'),
                           ),
                         ),
                         const SizedBox(width: 2),
@@ -457,7 +421,7 @@ class _SessionsDrawerState extends State<SessionsDrawer> {
                 if (_drawerTab == 'spaces') ...[
                   _sectionRow(
                     p,
-                    title: '머신별 스페이스',
+                    title: '스페이스',
                     count: totalSpaces,
                     trailing: doneRoots.isNotEmpty
                         ? InkWell(
@@ -470,33 +434,51 @@ class _SessionsDrawerState extends State<SessionsDrawer> {
                           )
                         : null,
                   ),
-                  if (spaceMachines.isEmpty)
+                  if (allFlatSpaces.isEmpty)
                     Padding(padding: const EdgeInsets.only(left: 8, bottom: 8), child: Text('열린 스페이스 없음', style: TextStyle(color: p.dim, fontSize: 11.5)))
                   else
-                    for (final mg in spaceMachines) ...[
-                      if (spaceMachines.length > 1) _buildMachineHeader(p, c, mg),
-                      if (!_folded.contains('m:${mg.id}'))
-                        for (final sp in mg.spaces) _buildSpaceRow(p, c, sp, () => pick(sp.primarySession.address)),
-                    ],
-                ] else if (_drawerTab == 'agents') ...[
+                    for (final sp in allFlatSpaces)
+                      _buildSpaceRow(
+                        p,
+                        c,
+                        sp,
+                        () => pick(sp.primarySession.address),
+                        pick,
+                        showMachineTag: (sp.machine != null && sp.machine!.isNotEmpty) || (spaceNameCounts[sp.name] ?? 0) > 1,
+                      ),
+                ] else if (_drawerTab == 'priority') ...[
                   _sectionRow(
                     p,
-                    title: '실행 중인 에이전트',
-                    count: visibleAgents.length,
-                    needsCount: needsCount,
+                    title: '우선순위 에이전트',
+                    count: priorityAgents.length,
+                    needsCount: blockedRoots.length,
                   ),
-                  if (agentGroups.isEmpty)
-                    Padding(padding: const EdgeInsets.only(left: 8, bottom: 8), child: Text('실행 중인 에이전트 없음', style: TextStyle(color: p.dim, fontSize: 11.5)))
+                  if (priorityAgents.isEmpty)
+                    Padding(
+                      padding: const EdgeInsets.fromLTRB(8, 6, 8, 8),
+                      child: Text('지금 확인이 필요한 우선순위 에이전트가 없습니다.', style: TextStyle(color: p.dim, fontSize: 11.5)),
+                    )
                   else
-                    for (final grp in agentGroups) ...[
-                      _buildAgentGroupHeader(p, grp),
-                      if (!_folded.contains('ag:${grp.id}'))
-                        for (final s in grp.items) ...[
-                          _buildAgentRow(p, c, s, () => pick(s.address)),
-                          if (s.children.isNotEmpty && _expandedSubs.contains(s.address))
-                            for (final sub in s.children) _buildSubAgentRow(p, c, sub, () => pick(sub.address)),
-                        ],
-                    ],
+                    for (final s in priorityAgents) _buildSpaceSessionRow(p, c, s, false, () => pick(s.address)),
+                  if (idleAgents.isNotEmpty) ...[
+                    InkWell(
+                      key: const Key('drawer-priority-idle-toggle'),
+                      onTap: () => setState(() {
+                        if (!_folded.remove('priority:idle')) _folded.add('priority:idle');
+                      }),
+                      borderRadius: BorderRadius.circular(6),
+                      child: Padding(
+                        padding: const EdgeInsets.fromLTRB(6, 10, 6, 4),
+                        child: Row(children: [
+                          Icon(_folded.contains('priority:idle') ? Icons.expand_more : Icons.chevron_right, size: 15, color: p.dim),
+                          const SizedBox(width: 4),
+                          Text('대기 중 (${idleAgents.length})', style: TextStyle(color: p.dim, fontSize: 10.5, fontWeight: FontWeight.w700)),
+                        ]),
+                      ),
+                    ),
+                    if (_folded.contains('priority:idle'))
+                      for (final s in idleAgents) _buildSpaceSessionRow(p, c, s, false, () => pick(s.address)),
+                  ],
                 ] else ...[
                   AllMachineSessionsTab(
                     controller: c,
@@ -539,7 +521,6 @@ class _SessionsDrawerState extends State<SessionsDrawer> {
               ],
             ),
           ),
-          PadSidebarScrubBar(controller: c, entries: scrubTargets, onSelectAddress: pick),
           Listener(
             onPointerSignal: stepWheel,
             child: buildDrawerFooter(p, c, onTap: () => openMachinesStatusPage(context, c)),
@@ -802,40 +783,24 @@ class _SessionsDrawerState extends State<SessionsDrawer> {
         ),
       );
 
-  Widget _buildMachineHeader(HerdrPalette p, HerdrAppController c, HerdrMachineSpaces mg) {
-    final key = 'm:${mg.id}';
-    final folded = _folded.contains(key);
-    return InkWell(
-      onTap: () => setState(() { if (folded) { _folded.remove(key); } else { _folded.add(key); } }),
-      borderRadius: BorderRadius.circular(6),
-      child: Padding(
-        padding: const EdgeInsets.fromLTRB(6, 4, 4, 2),
-        child: Row(
-          children: [
-            Icon(mg.machine == null ? Icons.computer_rounded : Icons.dns_rounded, size: 12, color: p.dim),
-            const SizedBox(width: 6),
-            Expanded(child: Text(mg.label, maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(color: p.dim, fontSize: 11, fontWeight: FontWeight.w600))),
-            InkWell(
-              onTap: () => showLaunchSessionSheet(context, c, initialMachine: mg.machine, hasInitialMachine: true),
-              borderRadius: BorderRadius.circular(4),
-              child: Padding(padding: const EdgeInsets.all(2), child: Icon(Icons.add_rounded, size: 14, color: p.dim)),
-            ),
-            const SizedBox(width: 4),
-            Container(width: 6, height: 6, decoration: BoxDecoration(color: mg.connected ? p.green : p.dim, shape: BoxShape.circle)),
-            const SizedBox(width: 3),
-            Icon(folded ? Icons.chevron_right : Icons.expand_more, size: 13, color: p.dim),
-          ],
-        ),
-      ),
-    );
-  }
-
-  Widget _buildSpaceRow(HerdrPalette p, HerdrAppController c, HerdrSpaceEntry sp, VoidCallback onTap) {
+  Widget _buildSpaceRow(
+    HerdrPalette p,
+    HerdrAppController c,
+    HerdrSpaceEntry sp,
+    VoidCallback onTap,
+    void Function(String addr) onPick, {
+    bool showMachineTag = false,
+  }) {
     final selected = sp.sessions.any((s) => s.address == c.activeAddress);
     final shellCount = sp.sessions.where((s) => !s.isAgent).length;
     final isShellOnly = sp.isShellOnly && shellCount > 0;
     final hasChildShell = sp.sessions.any((s) => !s.isAgent && ((s.parent ?? '').trim().isNotEmpty || s.isSubAgent));
-    final dotColor = isShellOnly
+    final hasTreeChildren = sp.sessions.length >= 2 || (sp.sessions.length == 1 && !isShellOnly);
+    final treeKey = 'sp:${sp.key}';
+    final defaultExpanded = selected || sp.sessions.length >= 2;
+    final toggled = _folded.contains(treeKey);
+    final treeExpanded = hasTreeChildren && (defaultExpanded ? !toggled : toggled);
+    final dotColor = (isShellOnly || treeExpanded)
         ? null
         : (sp.hasBlocked
             ? p.yellow
@@ -844,296 +809,196 @@ class _SessionsDrawerState extends State<SessionsDrawer> {
     return LayoutBuilder(
       builder: (context, constraints) {
         final compact = constraints.maxWidth < 210;
-        final auxLabel = compact
-            ? (shellCount > 0 ? '$shellCount' : (sp.sessions.length > 1 ? '${sp.sessions.length}' : ''))
-            : (isShellOnly
-                ? (hasChildShell ? '보조 셸 $shellCount' : '셸 $shellCount')
-                : (shellCount > 0 ? '보조 셸 $shellCount' : (sp.sessions.length > 1 ? '${sp.sessions.length}' : '')));
-        return InkWell(
-          key: Key('drawer-space-${sp.name}'),
-          onTap: onTap,
-          onLongPress: () => showSessionActionsSheet(context, c, sp.primarySession),
-          borderRadius: BorderRadius.circular(8),
-          child: Container(
-            margin: const EdgeInsets.symmetric(vertical: 1),
-            padding: EdgeInsets.symmetric(horizontal: compact ? 6 : 8, vertical: 6.5),
-            decoration: BoxDecoration(
-              color: selected ? p.tonalWash : Colors.transparent,
+        final auxLabel = treeExpanded
+            ? ''
+            : (compact
+                ? (shellCount > 0 ? '$shellCount' : (sp.sessions.length > 1 ? '${sp.sessions.length}' : ''))
+                : (isShellOnly
+                    ? (hasChildShell ? '보조 셸 $shellCount' : '셸 $shellCount')
+                    : (shellCount > 0 ? '보조 셸 $shellCount' : (sp.sessions.length > 1 ? '${sp.sessions.length}' : ''))));
+        return Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            InkWell(
+              key: Key('drawer-space-${sp.name}'),
+              onTap: onTap,
+              onLongPress: () => showSessionActionsSheet(context, c, sp.primarySession),
               borderRadius: BorderRadius.circular(8),
+              child: Container(
+                margin: const EdgeInsets.symmetric(vertical: 1),
+                padding: EdgeInsets.symmetric(horizontal: compact ? 6 : 8, vertical: 6.5),
+                decoration: BoxDecoration(
+                  color: selected && !treeExpanded ? p.tonalWash : (selected ? p.tonalWash.withValues(alpha: 0.45) : Colors.transparent),
+                  borderRadius: BorderRadius.circular(8),
+                ),
+                child: Row(
+                  children: [
+                    if (hasTreeChildren)
+                      InkWell(
+                        key: Key('drawer-space-fold-${sp.name}'),
+                        onTap: () => setState(() {
+                          if (!_folded.remove(treeKey)) _folded.add(treeKey);
+                        }),
+                        borderRadius: BorderRadius.circular(4),
+                        child: Padding(
+                          padding: const EdgeInsets.only(right: 2),
+                          child: Icon(treeExpanded ? Icons.expand_more : Icons.chevron_right, size: 13, color: p.dim),
+                        ),
+                      ),
+                    SizedBox(
+                      width: 15,
+                      child: Text(
+                        isShellOnly ? '>_' : '#',
+                        textAlign: TextAlign.center,
+                        style: TextStyle(
+                          color: selected ? p.muted : p.dim,
+                          fontSize: isShellOnly ? 10.5 : 13,
+                          fontFamily: isShellOnly ? 'monospace' : null,
+                          fontWeight: FontWeight.w600,
+                        ),
+                      ),
+                    ),
+                    SizedBox(width: compact ? 4 : 6),
+                    Expanded(
+                      child: Text(
+                        sp.name,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                          color: selected ? p.fg : (isShellOnly ? p.muted : p.fg.withValues(alpha: 0.92)),
+                          fontSize: 12.5,
+                          fontWeight: selected ? FontWeight.w600 : FontWeight.w500,
+                        ),
+                      ),
+                    ),
+                    if (showMachineTag && !compact) ...[
+                      const SizedBox(width: 5),
+                      ConstrainedBox(
+                        constraints: const BoxConstraints(maxWidth: 68),
+                        child: Text(
+                          (() {
+                            final raw = (sp.machine ?? 'local').replaceAll(RegExp(r'\.local$', caseSensitive: false), '');
+                            final parts = raw.split('-').where((e) => e.isNotEmpty).toList();
+                            return raw.length > 10 && parts.length >= 2 ? parts.sublist(parts.length - 2).join('-') : raw;
+                          })(),
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(color: p.dim, fontSize: 9.5, fontWeight: FontWeight.w500),
+                        ),
+                      ),
+                    ],
+                    if (auxLabel.isNotEmpty) ...[
+                      SizedBox(width: compact ? 4 : 6),
+                      Text(
+                        auxLabel,
+                        maxLines: 1,
+                        style: TextStyle(color: p.dim, fontSize: 10.5, fontWeight: FontWeight.w500),
+                      ),
+                    ],
+                    if (dotColor != null) ...[
+                      SizedBox(width: compact ? 4 : 6),
+                      Container(width: 6, height: 6, decoration: BoxDecoration(color: dotColor, shape: BoxShape.circle)),
+                    ],
+                    const SizedBox(width: 2),
+                    Tooltip(
+                      message: '${sp.name}에서 새 세션 열기',
+                      child: InkWell(
+                        onTap: () => showLaunchSessionSheet(context, c, initialMachine: sp.machine, hasInitialMachine: true, initialCwd: sp.cwd, initialWorkspace: sp.name),
+                        borderRadius: BorderRadius.circular(4),
+                        child: Padding(padding: const EdgeInsets.all(2), child: Icon(Icons.add_rounded, size: 14, color: p.dim)),
+                      ),
+                    ),
+                    if (!compact) ...[
+                      const SizedBox(width: 1),
+                      Tooltip(
+                        message: '세션 작업 (아카이브 · 닫기)',
+                        child: InkWell(
+                          key: Key('drawer-space-more-${sp.name}'),
+                          onTap: () => showSessionActionsSheet(context, c, sp.primarySession),
+                          borderRadius: BorderRadius.circular(4),
+                          child: Padding(padding: const EdgeInsets.all(2), child: Icon(Icons.more_horiz_rounded, size: 14, color: p.dim)),
+                        ),
+                      ),
+                    ],
+                  ],
+                ),
+              ),
             ),
-            child: Row(
-              children: [
-                SizedBox(
-                  width: 16,
-                  child: Text(
-                    isShellOnly ? '>_' : '#',
-                    textAlign: TextAlign.center,
-                    style: TextStyle(
-                      color: selected ? p.muted : p.dim,
-                      fontSize: isShellOnly ? 10.5 : 13,
-                      fontFamily: isShellOnly ? 'monospace' : null,
-                      fontWeight: FontWeight.w600,
-                    ),
-                  ),
+            if (treeExpanded)
+              Container(
+                margin: const EdgeInsets.only(left: 16, right: 2, bottom: 2),
+                padding: const EdgeInsets.only(left: 8),
+                decoration: BoxDecoration(border: Border(left: BorderSide(color: p.hairline))),
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    for (final s in sp.sessions) _buildSpaceSessionRow(p, c, s, compact, () => onPick(s.address)),
+                  ],
                 ),
-                SizedBox(width: compact ? 5 : 7),
-                Expanded(
-                  child: Text(
-                    sp.name,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: TextStyle(
-                      color: selected ? p.fg : (isShellOnly ? p.muted : p.fg.withValues(alpha: 0.92)),
-                      fontSize: 12.5,
-                      fontWeight: selected ? FontWeight.w600 : FontWeight.w500,
-                    ),
-                  ),
-                ),
-                if (auxLabel.isNotEmpty) ...[
-                  SizedBox(width: compact ? 4 : 6),
-                  Text(
-                    auxLabel,
-                    maxLines: 1,
-                    style: TextStyle(color: p.dim, fontSize: 10.5, fontWeight: FontWeight.w500),
-                  ),
-                ],
-                if (dotColor != null) ...[
-                  SizedBox(width: compact ? 4 : 6),
-                  Container(width: 6, height: 6, decoration: BoxDecoration(color: dotColor, shape: BoxShape.circle)),
-                ],
-                const SizedBox(width: 2),
-                Tooltip(
-                  message: '${sp.name}에서 새 세션 열기',
-                  child: InkWell(
-                    onTap: () => showLaunchSessionSheet(context, c, initialMachine: sp.machine, hasInitialMachine: true, initialCwd: sp.cwd, initialWorkspace: sp.name),
-                    borderRadius: BorderRadius.circular(4),
-                    child: Padding(padding: const EdgeInsets.all(2), child: Icon(Icons.add_rounded, size: 14, color: p.dim)),
-                  ),
-                ),
-                if (!compact) ...[
-                  const SizedBox(width: 1),
-                  Tooltip(
-                    message: '세션 작업 (아카이브 · 닫기)',
-                    child: InkWell(
-                      key: Key('drawer-space-more-${sp.name}'),
-                      onTap: () => showSessionActionsSheet(context, c, sp.primarySession),
-                      borderRadius: BorderRadius.circular(4),
-                      child: Padding(padding: const EdgeInsets.all(2), child: Icon(Icons.more_horiz_rounded, size: 14, color: p.dim)),
-                    ),
-                  ),
-                ],
-              ],
-            ),
-          ),
+              ),
+          ],
         );
       },
     );
   }
 
-  Widget _buildAgentGroupHeader(HerdrPalette p, HerdrAgentGroup grp) {
-    final key = 'ag:${grp.id}';
-    final folded = _folded.contains(key);
-    final color = switch (grp.status) {
-      'blocked' => p.yellow,
-      'working' => p.accent,
-      'done' => p.green,
-      _ => p.dim,
-    };
+  Widget _buildSpaceSessionRow(
+    HerdrPalette p,
+    HerdrAppController c,
+    TerminalSession s,
+    bool compact,
+    VoidCallback onTap,
+  ) {
+    final active = c.activeAddress == s.address;
+    final isShell = !s.isAgent;
+    final label = isShell ? (s.effectiveName.isNotEmpty ? s.effectiveName : bareAddress(s.address)) : resolveMobileAgentDetail(s);
+    final shortId = bareAddress(s.address);
     return InkWell(
-      onTap: () => setState(() { if (folded) { _folded.remove(key); } else { _folded.add(key); } }),
+      key: Key('drawer-space-sess-${s.address}'),
+      onTap: onTap,
+      onLongPress: () => showSessionActionsSheet(context, c, s),
       borderRadius: BorderRadius.circular(6),
-      child: Padding(
-        padding: const EdgeInsets.fromLTRB(6, 5, 4, 2),
+      child: Container(
+        margin: const EdgeInsets.symmetric(vertical: 1),
+        padding: EdgeInsets.symmetric(horizontal: compact ? 5 : 7, vertical: 5),
+        decoration: BoxDecoration(
+          color: active ? p.tonalWash : Colors.transparent,
+          borderRadius: BorderRadius.circular(6),
+        ),
         child: Row(
           children: [
-            Text(grp.label, style: TextStyle(color: color, fontSize: 11, fontWeight: FontWeight.w700)),
-            const SizedBox(width: 5),
-            Text('${grp.items.length}', style: TextStyle(color: p.dim, fontSize: 10.5)),
-            const Spacer(),
-            if (folded) Icon(Icons.chevron_right, size: 13, color: p.dim),
+            if (isShell)
+              Text('>_', style: TextStyle(color: active ? p.fg : p.dim, fontSize: 10, fontFamily: 'monospace', fontWeight: FontWeight.w600))
+            else
+              Container(width: 6, height: 6, decoration: BoxDecoration(color: p.statusColor(s.status), shape: BoxShape.circle)),
+            const SizedBox(width: 7),
+            Expanded(
+              child: Text(
+                label,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(
+                  color: active ? p.fg : (isShell ? p.muted : p.fg.withValues(alpha: 0.86)),
+                  fontSize: 11.5,
+                  fontWeight: active ? FontWeight.w600 : FontWeight.w500,
+                ),
+              ),
+            ),
+            if (!compact && shortId.isNotEmpty) ...[
+              const SizedBox(width: 4),
+              Text(shortId, style: TextStyle(color: p.dim, fontSize: 9.5, fontFamily: 'monospace')),
+            ],
+            if (!compact)
+              ConfirmCloseButton(
+                key: Key('drawer-space-close-${s.address}'),
+                onConfirm: () => c.closeSession(s.address, mode: 'tab'),
+                tooltip: '탭 닫기',
+                confirmLabel: '닫기?',
+              ),
           ],
         ),
       ),
-    );
-  }
-
-  Widget _buildAgentRow(HerdrPalette p, HerdrAppController c, TerminalSession s, VoidCallback onTap) {
-    final selected = c.activeAddress == s.address;
-    final ws = cleanSpaceName(s.workspace);
-    final detail = resolveMobileAgentDetail(s);
-    final primary = ws.isNotEmpty ? ws : detail;
-    final secondary = ws.isNotEmpty && detail.toLowerCase() != ws.toLowerCase() ? '· $detail' : '';
-    final tm = teammateForSession(s);
-    final remote = isRemoteSession(s);
-    final subsOpen = _expandedSubs.contains(s.address);
-    return LayoutBuilder(
-      builder: (context, constraints) {
-        final compact = constraints.maxWidth < 210;
-        return InkWell(
-          key: Key('drawer-agent-${s.address}'),
-          onTap: onTap,
-          onLongPress: () => showSessionActionsSheet(context, c, s),
-          borderRadius: BorderRadius.circular(8),
-          child: Container(
-            margin: const EdgeInsets.symmetric(vertical: 1),
-            padding: EdgeInsets.symmetric(horizontal: compact ? 6 : 8, vertical: 6),
-            decoration: BoxDecoration(color: selected ? p.tonalWash : Colors.transparent, borderRadius: BorderRadius.circular(8)),
-            child: Row(
-              children: [
-                TeammateAvatarBadge(teammate: tm, size: 19, showRing: false),
-                SizedBox(width: compact ? 6 : 8),
-                Expanded(
-                  child: Text.rich(
-                    TextSpan(
-                      children: [
-                        TextSpan(
-                          text: primary,
-                          style: TextStyle(
-                            color: (s.status == 'idle' && !selected) ? p.muted : p.fg,
-                            fontSize: 12,
-                            fontWeight: selected ? FontWeight.w700 : FontWeight.w500,
-                          ),
-                        ),
-                        if (!compact && secondary.isNotEmpty)
-                          TextSpan(
-                            text: ' $secondary',
-                            style: TextStyle(color: p.dim, fontSize: 11),
-                          ),
-                      ],
-                    ),
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                  ),
-                ),
-                if (!compact && remote && (s.machine ?? '').isNotEmpty) ...[
-                  const SizedBox(width: 4),
-                  ConstrainedBox(
-                    constraints: const BoxConstraints(maxWidth: 44),
-                    child: Text(s.machine!, maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(color: p.dim, fontSize: 9.5)),
-                  ),
-                ],
-                if (s.children.isNotEmpty) ...[
-                  const SizedBox(width: 3),
-                  InkWell(
-                    key: Key('drawer-sub-fold-${s.address}'),
-                    onTap: () => setState(() {
-                      if (subsOpen) {
-                        _expandedSubs.remove(s.address);
-                      } else {
-                        _expandedSubs.add(s.address);
-                      }
-                    }),
-                    borderRadius: BorderRadius.circular(4),
-                    child: Padding(
-                      padding: const EdgeInsets.symmetric(horizontal: 2, vertical: 1),
-                      child: Row(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          Icon(subsOpen ? Icons.expand_more : Icons.chevron_right, size: 12, color: p.dim),
-                          if (!subsOpen) Text('${s.children.length}', style: TextStyle(color: p.dim, fontSize: 10)),
-                        ],
-                      ),
-                    ),
-                  ),
-                ],
-                const SizedBox(width: 3),
-                _statusGlyph(p, s.status, compactBlocked: true),
-                const SizedBox(width: 2),
-                if (compact)
-                  Tooltip(
-                    message: '세션 작업',
-                    child: InkWell(
-                      key: Key('drawer-more-${s.address}'),
-                      borderRadius: BorderRadius.circular(4),
-                      onTap: () => showSessionActionsSheet(context, c, s),
-                      child: Padding(
-                        padding: const EdgeInsets.all(2),
-                        child: Icon(Icons.more_horiz_rounded, size: 14, color: p.dim),
-                      ),
-                    ),
-                  )
-                else ...[
-                  Tooltip(
-                    message: s.isPinned ? '고정 해제' : '상단에 고정',
-                    child: InkWell(
-                      key: Key('drawer-pin-${s.address}'),
-                      borderRadius: BorderRadius.circular(4),
-                      onTap: () => c.togglePinSession(s),
-                      child: Padding(
-                        padding: const EdgeInsets.all(2),
-                        child: Icon(s.isPinned ? Icons.push_pin_rounded : Icons.push_pin_outlined, size: 13.5, color: s.isPinned ? p.accent : p.dim),
-                      ),
-                    ),
-                  ),
-                  if (s.status != 'blocked')
-                    Tooltip(
-                      message: '아카이브',
-                      child: InkWell(
-                        key: Key('drawer-archive-${s.address}'),
-                        borderRadius: BorderRadius.circular(4),
-                        onTap: () => c.toggleArchiveSession(s),
-                        child: Padding(
-                          padding: const EdgeInsets.all(3),
-                          child: Icon(Icons.visibility_off_outlined, size: 13, color: p.dim),
-                        ),
-                      ),
-                    ),
-                  ConfirmCloseButton(
-                    key: Key('drawer-close-${s.address}'),
-                    onConfirm: () => c.closeSession(s.address, mode: 'tab'),
-                    tooltip: '탭 닫기',
-                    confirmLabel: '닫기?',
-                  ),
-                ],
-              ],
-            ),
-          ),
-        );
-      },
-    );
-  }
-
-  Widget _buildSubAgentRow(HerdrPalette p, HerdrAppController c, TerminalSession sub, VoidCallback onTap) {
-    final selected = c.activeAddress == sub.address;
-    return LayoutBuilder(
-      builder: (context, constraints) {
-        final compact = constraints.maxWidth < 210;
-        return InkWell(
-          onTap: onTap,
-          onLongPress: () => showSessionActionsSheet(context, c, sub),
-          borderRadius: BorderRadius.circular(6),
-          child: Container(
-            margin: EdgeInsets.only(left: compact ? 14 : 24, top: 1, bottom: 1),
-            padding: EdgeInsets.symmetric(horizontal: compact ? 6 : 8, vertical: 4),
-            decoration: BoxDecoration(color: selected ? p.tonalWash : Colors.transparent, borderRadius: BorderRadius.circular(6)),
-            child: Row(
-              children: [
-                Text('└ ', style: TextStyle(color: p.dim, fontSize: 11)),
-                Expanded(child: Text(sub.effectiveName, maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(color: selected ? p.fg : p.muted, fontSize: 11.5))),
-                const SizedBox(width: 4),
-                _statusGlyph(p, sub.status, compactBlocked: true),
-                if (compact)
-                  InkWell(
-                    key: Key('drawer-more-${sub.address}'),
-                    borderRadius: BorderRadius.circular(4),
-                    onTap: () => showSessionActionsSheet(context, c, sub),
-                    child: Padding(
-                      padding: const EdgeInsets.all(2),
-                      child: Icon(Icons.more_horiz_rounded, size: 13, color: p.dim),
-                    ),
-                  )
-                else
-                  ConfirmCloseButton(
-                    key: Key('drawer-close-${sub.address}'),
-                    onConfirm: () => c.closeSession(sub.address, mode: 'kill'),
-                    tooltip: '서브에이전트 종료',
-                    confirmLabel: '종료?',
-                  ),
-              ],
-            ),
-          ),
-        );
-      },
     );
   }
 }

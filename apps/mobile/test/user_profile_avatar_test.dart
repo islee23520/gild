@@ -213,21 +213,7 @@ void main() {
     expect(spaceRow, findsOneWidget);
     final spaceTitle = find.descendant(of: spaceRow, matching: find.text('herdr-chat-mobile'));
     expect(tester.getSize(spaceTitle).width, greaterThanOrEqualTo(60.0));
-    expect(tester.takeException(), isNull);
-
-    // Switch to Agents tab where remote machine + sub-agents + status + pin share the row
-    await tester.tap(find.byKey(const Key('drawer-tab-agents')));
-    await tester.pumpAndSettle();
-
-    final agentRow1 = find.byKey(const Key('drawer-agent-t1'));
-    final agentRow2 = find.byKey(const Key('drawer-agent-workstation-a/t5'));
-    expect(agentRow1, findsOneWidget);
-    expect(agentRow2, findsOneWidget);
-
-    final title1 = find.descendant(of: agentRow1, matching: find.byType(Text)).first;
-    final title2 = find.descendant(of: agentRow2, matching: find.byType(Text)).first;
-    expect(tester.getSize(title1).width, greaterThanOrEqualTo(50.0));
-    expect(tester.getSize(title2).width, greaterThanOrEqualTo(50.0));
+    expect(find.byKey(const Key('drawer-tab-agents')), findsNothing);
     expect(tester.takeException(), isNull);
   });
 }

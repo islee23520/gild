@@ -11,6 +11,7 @@ import { createDoriHelper } from './dori-bridge.mjs';
 import { createFileIoHelper } from './file-io.mjs';
 import { createMachinesStatusHelper } from './machines-status.mjs';
 import { createProbeCache } from './probe-cache.mjs';
+import { createRemoteViewHelper } from './remote-view.mjs';
 import { createSessionHistoryHelper, extractResumeIdFromArgv, extractScreenHint, extractSessionDirFromArgv, parseLaunchedAddress } from './session-history.mjs';
 import { foldTerminalsAndWorkspaces } from './terminal-rules.mjs';
 
@@ -79,12 +80,13 @@ const PROBE_BUNDLES = {
   codex_probe: ['probe_common.py', 'codex_transcript.py', 'codex_probe.py'],
   omo_probe: ['probe_common.py', 'omo_transcript.py', 'omo_probe.py'],
   config_probe: ['config_helpers.py', 'omo_graph_helper.py', 'config_probe.py'],
+  remote_view_probe: ['remote_view_consent.py', 'remote_view_displays.py', 'remote_view_input.py', 'remote_view_probe.py'],
 };
 
 const stripLocalImports = (code) =>
   code
     .replace(/^sys\.path\.insert\(.*$/gm, '')
-    .replace(/^from (?:probe_common|agy_discover|agy_subagents|agy_transcript|agy_swarm|codex_transcript|omo_transcript|config_helpers|omo_graph_helper|git_manygit) import (?:\([\s\S]*?\)|[^\n]+)$/gm, '');
+    .replace(/^from (?:probe_common|agy_discover|agy_subagents|agy_transcript|agy_swarm|codex_transcript|omo_transcript|config_helpers|omo_graph_helper|git_manygit|remote_view_consent|remote_view_displays|remote_view_input) import (?:\([\s\S]*?\)|[^\n]+)$/gm, '');
 
 export const createHcBridge = (execFn = defaultExec) => {
   const scriptCache = new Map(), zipCache = new Map(), pyBinCache = new Map(), pinnedConvMap = new Map();
@@ -347,6 +349,7 @@ export const createHcBridge = (execFn = defaultExec) => {
   };
 
   const machinesStatus = createMachinesStatusHelper({ runPy, loadProbe, cache, listMachines, listTerminals });
+  const remoteView = createRemoteViewHelper({ runPy, loadProbe, cache });
   const sessionHistory = createSessionHistoryHelper({ runPy, loadProbe, execFn, hcBin: HC_BIN, cache, listMachines, listTerminals });
 
   return {
@@ -354,6 +357,10 @@ export const createHcBridge = (execFn = defaultExec) => {
     fetchDoriAvatar: doriAvatar.fetchDoriAvatar, fetchDoriAvatarMeta: doriAvatar.fetchDoriAvatarMeta,
     uploadDoriAvatar: doriAvatar.uploadDoriAvatar, deleteDoriAvatar: doriAvatar.deleteDoriAvatar,
     probeMachinesStatus: machinesStatus.probeMachinesStatus,
+    probeRemoteViewInfo: remoteView.probeRemoteViewInfo,
+    captureRemoteViewFrame: remoteView.captureRemoteViewFrame,
+    sendRemoteViewInput: remoteView.sendRemoteViewInput,
+    pauseRemoteView: remoteView.pauseRemoteView,
     probeSessionHistory: sessionHistory.probeHistory,
     resumeSession: sessionHistory.resumeSession,
     enrichTerminal, collectNativeTitles,

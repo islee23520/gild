@@ -1,6 +1,6 @@
 import { div } from 'gpui-kit';
 import { InputState, h_flex, v_flex } from 'gpui-base';
-import { layout, machines, run, setAgentOrder, setShared, settings, shared, spaces } from 'herdr';
+import { layout, machines, run, setAgentOrder, setShared, settings, shared, spaces, window as appWindow } from 'herdr';
 import { DEFAULT_AGENT_KEY, DORI_FEED_KEY, DORI_HC_KEY, SIDEBAR_STATE_KEY, SIDEBAR_STATE_REV_KEY } from '../lib/channels.js';
 import { buildDoriHcSessionsState, formatDoriHcPillText } from '../lib/dori-hc-sessions.js';
 import { DORI_INFO_KEY, makeDoriTarget } from '../lib/dori-state.js';
@@ -9,12 +9,13 @@ import { clearDrag } from '../lib/drag-reorder.js';
 import { markRenderStage } from '../lib/error-logger.js';
 import { alpha, semanticTokens } from '../lib/format.js';
 import { VISIBLE_AGENT_ORDER_KEY, VISIBLE_WORKSPACE_ORDER_KEY, serializeVisibleWorkspaceOrderKey } from '../lib/nav-order.js';
+import { computeTopBarChrome } from '../lib/overview-state.js';
 import { PINNED_KEY } from '../lib/pins.js';
 import { SIDEBAR_WIDTH_KEY } from '../lib/right-drawer.js';
 import { hydrateSidebarState, normalizeSidebarState } from '../lib/sidebar-archive.js';
 import { effectiveSidebarWidth } from '../lib/sidebar-groups.js';
 import { resolveSidebarMachinesMemo, resolveSidebarModelsMemo, resolveSidebarStateMemo } from '../lib/sidebar-render-cache.js';
-import { SIDEBAR_DEFAULT_PX, buildScrubTargets, endFocusScrub, shouldAutoHideSidebar } from '../lib/sidebar-scrub.js';
+import { SIDEBAR_DEFAULT_PX, buildScrubTargets, shouldAutoHideSidebar } from '../lib/sidebar-scrub.js';
 import { openLauncherOverlay, quickLaunchDefault } from './launcher.js';
 import { openMachinesOverlay } from './machines-page.js';
 import { dot, statusDot, uiIcon, withChild } from './primitives.js';
@@ -23,7 +24,7 @@ import { renderHerdrAgentsSection } from './sidebar-herdr-agents.js';
 import { renderHerdrSpacesSection } from './sidebar-herdr-spaces.js';
 import { renderNeedsYouSection } from './sidebar-needs-you.js';
 import { SEARCH_PLACEHOLDER, renderSearchBar, sidebarDeps } from './sidebar-projects.js';
-import { handleSidebarWheelFocus, renderSessionScrubRail } from './sidebar-scrub.js';
+import { handleSidebarWheelFocus } from './sidebar-scrub.js';
 import { renderSidebarSessionsTab } from './sidebar-sessions-tab.js';
 
 export const initSidebarControls = (view, cx, deps = {}) => {
@@ -60,7 +61,7 @@ const trackAgentChanges = (view, list) => {
 };
 
 export const renderSidebar = (ctx) => {
-  const { view, t, channel, allAgents, allPanes, paneMap, liveTerminals, activeTarget } = ctx;
+  const { view, t, channel, allAgents, allPanes, paneMap, paneCountByTab, liveTerminals, activeTarget } = ctx;
   initSidebarControls(view, null);
   const sem = semanticTokens(t);
   const dori = ctx.doriInfo !== undefined ? ctx.doriInfo : shared(DORI_INFO_KEY);
@@ -92,7 +93,7 @@ export const renderSidebar = (ctx) => {
   const query = view.sidebarQuery || '';
   const searchOpen = Boolean(view.sidebarSearchInput && (view.sidebarSearchOpen || query));
   const rawTab = shared('chat-layout.sidebar-tab');
-  const activeTab = rawTab === 'agents' ? 'agents' : (rawTab === 'sessions' ? 'sessions' : 'spaces');
+  const activeTab = rawTab === 'sessions' ? 'sessions' : ((rawTab === 'priority' || rawTab === 'agents') ? 'priority' : 'spaces');
   const changedMap = trackAgentChanges(view, allAgents);
   markRenderStage('sidebar', 'sb:models');
   const { chatAgents, spacesModel, agentsModel, visibleOrder, visibleWorkspaceOrder } = resolveSidebarModelsMemo(view, {
@@ -102,6 +103,7 @@ export const renderSidebar = (ctx) => {
   markRenderStage('sidebar', 'sb:body');
   const blockedAgents = chatAgents.filter((a) => a.status === 'blocked');
   const workingCount = chatAgents.filter((a) => a.status === 'working').length;
+  const priorityCount = blockedAgents.length + workingCount;
   const visibleOrderKey = visibleOrder.join('\n');
   if (view._lastVisibleOrderKey !== visibleOrderKey) {
     view._lastVisibleOrderKey = visibleOrderKey;
@@ -115,7 +117,6 @@ export const renderSidebar = (ctx) => {
   }
   const scrubEntries = buildScrubTargets({ visibleOrder, doriTarget, chatAgents, paneMap });
   const scrubActiveAddr = doriSelected ? (doriTarget?.address || '') : (activeTarget?.address || '');
-  const scrubRail = renderSessionScrubRail({ view, t, entries: scrubEntries, activeAddr: scrubActiveAddr });
   const aggStatus = blockedAgents.length > 0 ? 'blocked' : (workingCount > 0 ? 'working' : 'done');
   const tightSb = (view.sidebarWidth || 220) < 215;
 
@@ -134,12 +135,15 @@ export const renderSidebar = (ctx) => {
           .child(div().text_size(9.5).font_semibold().text_color(sem.blocked).child(String(alertCount)))
       ));
 
+  const stopDrag = (_e, cx) => cx.stop_propagation();
   const hdrBtn = (id, tip, iconName, onClick, { active = false, size = 24, iconSize = 11.5, color = t.muted } = {}) =>
     h_flex().id(id).tooltip(tip).size(size).flex_shrink(0).rounded(6).items_center().justify_center().cursor_pointer()
       .bg(active ? alpha(t.foreground, 0.09) : '#00000000')
       .hover((st) => st.bg(alpha(t.foreground, 0.08)))
+      .on_mouse_down('left', stopDrag)
       .on_click(onClick)
       .child(uiIcon(iconName, iconSize, active ? t.foreground : color));
+  const sbChrome = view._sbChrome || (view._sbChrome = computeTopBarChrome({ win: appWindow(), trafficLights: layout()?.traffic_lights, zoom: settings()?.zoom, basePad: 10 }));
 
   const footerBadge = (label, color) =>
     h_flex().h(18).px(4).flex_shrink(0).items_center().justify_center()
@@ -147,7 +151,7 @@ export const renderSidebar = (ctx) => {
 
   return v_flex().id('sidebar-root').size_full().bg(t.chrome).text_color(t.foreground).text_size(13).overflow_hidden()
     .border_r(1).border_color(t.border)
-    .on_mouse_up('left', (_e, cx) => { clearDrag(view, cx); endFocusScrub(view); cx.notify(); })
+    .on_mouse_up('left', (_e, cx) => { clearDrag(view, cx); cx.notify(); })
     .on_size_change((sz, cx) => {
       const rawW = Math.round(Number(sz?.width) || 0);
       const w = effectiveSidebarWidth(sz?.width, settings()?.zoom);
@@ -162,7 +166,7 @@ export const renderSidebar = (ctx) => {
       if (rawW > 0 && Math.abs((view.rawSidebarWidth || 0) - rawW) >= 4) { view.rawSidebarWidth = rawW; setShared(SIDEBAR_WIDTH_KEY, rawW); }
       if (w > 0 && Math.abs((view.sidebarWidth || 0) - w) >= 2) { view.sidebarWidth = w; cx.notify(); }
     })
-    .child(h_flex().h(40).flex_shrink(0).px(10).items_center().gap(2).min_w(0).overflow_hidden().border_b(1).border_color(alpha(t.border, 0.7))
+    .child(h_flex().h(39).flex_shrink(0).pl(sbChrome.padLeft).pr(10).items_center().gap(2).min_w(0).overflow_hidden().border_b(1).border_color(alpha(t.border, 0.7))
       .child(h_flex().flex_1().min_w(0).gap(5).items_center().overflow_hidden()
         .child(div().min_w(0).truncate().text_size(13).font_semibold().text_color(t.foreground).child('Gild')))
       .when(!tightSb, (e) => e.child(hdrBtn('sidebar-machines-btn', '머신 · 메시 연결 상태', 'globe', () => openMachinesOverlay())))
@@ -175,7 +179,7 @@ export const renderSidebar = (ctx) => {
     .child(h_flex().id('sb-mode-tabs').tooltip('스크롤(휠)로 세션 포커스 이동').flex_shrink(0).mx(8).mt(6).mb(2).p(2).gap(2).rounded(7).bg(t.surface).border(1).border_color(alpha(t.border, 0.6))
       .on_scroll_wheel((ev, cx) => handleSidebarWheelFocus(view, ev, cx, scrubEntries, scrubActiveAddr))
       .child(segTab('sb-tab-spaces', 'Spaces', spacesModel.totalSpaces, activeTab === 'spaces', (_e, cx) => { setShared('chat-layout.sidebar-tab', 'spaces'); cx.notify(); }))
-      .child(segTab('sb-tab-agents', 'Agents', agentsModel.totalAgents, activeTab === 'agents', (_e, cx) => { setShared('chat-layout.sidebar-tab', 'agents'); cx.notify(); }, agentsModel.needsCount))
+      .child(segTab('sb-tab-priority', 'Priority', priorityCount > 0 ? priorityCount : null, activeTab === 'priority', (_e, cx) => { setShared('chat-layout.sidebar-tab', 'priority'); cx.notify(); }, blockedAgents.length))
       .child(segTab('sb-tab-sessions', 'Sessions', null, activeTab === 'sessions', (_e, cx) => { setShared('chat-layout.sidebar-tab', 'sessions'); cx.notify(); })))
     .child(v_flex().id('sidebar-scroll').track_scroll(view.sidebarScroll).flex_1().min_h(0).w_full().min_w(0).overflow_hidden().overflow_y_scrollbar().pb(8)
       .when(Boolean(doriTarget), (el) => withChild(el, renderSidebarDoriSection({
@@ -187,7 +191,7 @@ export const renderSidebar = (ctx) => {
       })
       .when(activeTab === 'spaces', (x) => withChild(
         x.child(h_flex().id('sec-spaces-hdr').h(24).mt(4).px(12).gap(5).items_center()
-          .child(div().text_size(10.5).font_semibold().text_color(t.dim).child('머신별 스페이스'))
+          .child(div().text_size(10.5).font_semibold().text_color(t.dim).child('스페이스'))
           .child(div().flex_1())
           .child(h_flex().id('sec-spaces-add').tooltip('새 스페이스 열기').size(20).rounded(5).items_center().justify_center().cursor_pointer()
             .hover((s) => s.bg(alpha(t.foreground, 0.08)).text_color(t.foreground))
@@ -195,20 +199,18 @@ export const renderSidebar = (ctx) => {
             .child(uiIcon('plus', 11.5, t.dim)))),
         renderHerdrSpacesSection({
           view, t, col, model: spacesModel, activeTarget, doriSelected, spaceColors: shared('space.colors'),
+          allPanes, allAgents, liveTerminals, paneCountByTab,
         }),
       ))
-      .when(activeTab === 'agents', (x) => withChild(
-        x.child(h_flex().id('sec-agents-hdr').h(24).mt(4).px(12).gap(6).items_center()
-          .child(div().text_size(10.5).font_semibold().text_color(t.dim).child(agentsModel.needsCount > 0 ? `${agentsModel.needsCount} needs you` : '실행 중인 에이전트'))
+      .when(activeTab === 'priority', (x) => withChild(
+        x.child(h_flex().id('sec-priority-hdr').h(24).mt(4).px(12).gap(5).items_center()
+          .child(div().text_size(10.5).font_semibold().text_color(t.dim).child('우선순위 에이전트'))
           .child(div().flex_1())),
-        renderHerdrAgentsSection({
-          view, t, col, model: agentsModel, activeTarget, doriSelected, paneMap,
-        }),
+        renderHerdrAgentsSection({ view, t, col, model: agentsModel, activeTarget, doriSelected, paneMap, priorityOnly: true }),
       ))
       .when(activeTab === 'sessions', (x) => withChild(x, renderSidebarSessionsTab({
         view, t, cx: view._renderCx, col, liveTerminals, query, activeTarget, sidebarState, archivedSet,
       }))))
-    .when(Boolean(scrubRail), (el) => el.child(scrubRail))
     .child(h_flex().id('sidebar-machines-footer').tooltip('머신 · 메시 연결 상태 페이지 열기 · 스크롤로 세션 이동').h(32).flex_shrink(0).px(10).gap(5).items_center().min_w(0).overflow_hidden().cursor_pointer()
       .border_t(1).border_color(alpha(t.border, 0.7)).hover((st) => st.bg(alpha(t.foreground, 0.05)))
       .on_scroll_wheel((ev, cx) => handleSidebarWheelFocus(view, ev, cx, scrubEntries, scrubActiveAddr))

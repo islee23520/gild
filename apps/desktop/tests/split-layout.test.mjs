@@ -61,7 +61,8 @@ for (const [dir, type, order] of [
     const input = baseTree();
     const next = split(input, 'feed', dir);
     assert.deepEqual(input, baseTree());
-    assert.deepEqual(bodyIds(next), ['sidebar', 'split-feed-s1', 'thread', 'artifact-pane']);
+    assert.deepEqual(bodyIds(next), ['split-feed-s1', 'thread', 'artifact-pane']);
+    assert.equal(next.children?.[0]?.id, 'sidebar');
     const wrap = find(next, 'split-feed-s1');
     assert.deepEqual(
       { type: wrap.type, resizable: wrap.resizable, size: wrap.size, min: wrap.min },
@@ -137,7 +138,8 @@ test('closing down to one pane restores the single primary feed block', () => {
   const two = split(baseTree(), 'feed', 'right');
   for (const removed of ['feed-s1', 'feed']) {
     const next = closeFeedSplitNode(two, removed);
-    assert.deepEqual(bodyIds(next), ['sidebar', 'feed', 'thread', 'artifact-pane']);
+    assert.deepEqual(bodyIds(next), ['feed', 'thread', 'artifact-pane']);
+    assert.equal(next.children?.[0]?.id, 'sidebar');
     assert.deepEqual(find(next, 'feed'), find(baseTree(), 'feed'));
     assertSiblingsUntouched(next);
   }
