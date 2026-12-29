@@ -24,8 +24,7 @@ const segToggle = (id, text, active, t, onClick) =>
     .hover((s) => s.text_color(t.foreground))
     .on_click(onClick).child(text);
 
-const renderBezierGraphCell = (row, commit, colors, t, sem, graphWidth) => {
-  const z = settings()?.zoom || 1;
+const renderBezierGraphCell = (row, commit, colors, t, sem, graphWidth, z = 1) => {
   const x = (ln) => PAD_X + ln * LANE_W + LANE_W / 2;
   const y = (v) => v * ROW_H;
   const paths = new Map();
@@ -126,9 +125,9 @@ export const renderVectorGitGraphView = (view, insp, data, query, t, reloadFn) =
   }
 
   const gm = view._gitLaneMemo;
-  let fullCommits, rows, laneCount;
-  if (gm && gm.data === data && gm.query === query) {
-    ({ fullCommits, rows, laneCount } = gm);
+  let fullCommits, rows, laneCount, labelRows;
+  if (gm && gm.data === data && gm.query === query && gm.showTags === prefs.showTags && gm.showRemotes === prefs.showRemotes) {
+    ({ fullCommits, rows, laneCount, labelRows } = gm);
   } else {
     const baseCommits = filterGitCommits((data?.commits || []).filter((c) => !c.graphOnly), query);
     fullCommits = !query
@@ -136,8 +135,13 @@ export const renderVectorGitGraphView = (view, insp, data, query, t, reloadFn) =
       : baseCommits;
     const laid = layoutGitLanes(fullCommits);
     rows = laid.rows; laneCount = laid.width;
-    view._gitLaneMemo = { data, query, fullCommits, rows, laneCount };
+    labelRows = fullCommits.map((c) => buildCommitLabels(c, prefs));
+    view.gitGraphLimit = 45;
+    view._gitLaneMemo = { data, query, showTags: prefs.showTags, showRemotes: prefs.showRemotes, fullCommits, rows, laneCount, labelRows };
   }
+  const commitCap = Math.max(40, Number(view.gitGraphLimit) || 45);
+  const visibleCommits = fullCommits.slice(0, commitCap);
+  const zoom = settings()?.zoom || 1;
   const graphWidth = Math.min(180, Math.max(44, PAD_X * 2 + laneCount * LANE_W));
   const colors = gitLaneColors(t);
   const detailsPane = renderGitDetailsPane(view, { ...insp, cwd: st?.openedSubRepo || cwd }, t, reloadFn);
@@ -188,11 +192,11 @@ export const renderVectorGitGraphView = (view, insp, data, query, t, reloadFn) =
     .when(fullCommits.length > 0, (e) => e.child(
       v_flex().id('gg-commits-scroll').flex_1().min_w(0).min_h(0).w_full().overflow_y_scrollbar()
         .rounded(6).bg(t.background).border(1).border_color(alpha(t.border, 0.75))
-        .child(v_flex().w_full().min_w(0).pb(8).children(fullCommits.map((commit, idx) => {
+        .child(v_flex().w_full().min_w(0).pb(8).children(visibleCommits.map((commit, idx) => {
           const row = rows[idx] || { lane: 0, segments: [] };
           const laneColor = colors[(row.lane || 0) % colors.length];
           const selected = st?.commitSha === commit.hash;
-          const labels = buildCommitLabels(commit, prefs);
+          const labels = labelRows[idx] || [];
           const isMerge = (commit.parents?.length || 0) > 1;
           const fg = commit.uncommitted ? t.muted : (isMerge ? sem.subtleText : t.foreground);
           return h_flex().id(`gg-row-${idx}`).w_full().h(ROW_H).pl(0).pr(8).gap(6).items_center().cursor_pointer().overflow_hidden()
@@ -206,7 +210,7 @@ export const renderVectorGitGraphView = (view, insp, data, query, t, reloadFn) =
                 loadSelectedCommitDetails(view, st?.openedSubRepo || cwd, machine, commit, ncx); ncx.notify();
               }
             })
-            .child(renderBezierGraphCell(row, commit, colors, t, sem, graphWidth))
+            .child(renderBezierGraphCell(row, commit, colors, t, sem, graphWidth, zoom))
             .child(h_flex().flex_1().min_w(0).h_full().gap(5).items_center().overflow_hidden()
               .children(labels.map((lbl, lIdx) => renderRefPill(lbl, laneColor, idx, lIdx, view, insp, reloadFn, t, sem)))
               .child(div().flex_1().min_w(0).truncate().text_size(10.5).when(Boolean(commit.head), (x) => x.font_semibold()).text_color(fg).child(commit.subject || '')))
@@ -215,7 +219,13 @@ export const renderVectorGitGraphView = (view, insp, data, query, t, reloadFn) =
             .when(wide, (x) => x
               .child(div().w(84).flex_shrink(0).truncate().text_size(9.5).text_color(t.muted).child(commit.uncommitted ? '' : (commit.author || '')))
               .child(div().w(58).flex_shrink(0).truncate().text_size(9.5).text_color(sem.subtleText).child(commit.uncommitted ? 'working' : (commit.hash || '').slice(0, 7))));
-        })))
+        })).when(fullCommits.length > visibleCommits.length, (x) => x.child(
+          h_flex().id('gg-load-more').mx(8).mt(6).h(26).px(10).rounded(6).items_center().justify_center().cursor_pointer()
+            .bg(t.surface).border(1).border_color(t.border).text_size(10).font_medium().text_color(t.muted)
+            .hover((s) => s.bg(t.hover).text_color(t.foreground))
+            .on_click((_e, ncx) => { view.gitGraphLimit = commitCap + 50; ncx.notify(); })
+            .child(`커밋 더 보기 (${visibleCommits.length}/${fullCommits.length})`)
+        )))
     ))
     .when(Boolean(detailsPane), (e) => e.child(detailsPane));
 };

@@ -90,8 +90,13 @@ export const renderDiffPanel = (view, insp, t, query = '', cx = null) => {
   } else {
     parsed = parseDiffLines(rawDiff);
     lineW = diffLineWidth(parsed.lines);
+    view.diffLineLimit = 180;
     view._diffLinesMemo = { raw: rawDiff, parsed, lineW };
   }
+  const fileCap = Math.max(40, Number(view.diffFileLimit) || 50);
+  const visibleFiles = files.slice(0, fileCap);
+  const lineCap = Math.max(120, Number(view.diffLineLimit) || 180);
+  const visibleLines = parsed.lines.slice(0, lineCap);
   const scrollId = 'rs-diff-hscroll';
 
   return v_flex().w_full().min_w(0).overflow_hidden().p(10).gap(7)
@@ -119,7 +124,7 @@ export const renderDiffPanel = (view, insp, t, query = '', cx = null) => {
     .when(files.length > 0, (e) => e.child(
       v_flex().id('rs-diff-files').w_full().min_w(0).max_h(168).overflow_y_scrollbar().gap(1).py(4)
         .border_t(1).border_b(1).border_color(alpha(t.border, 0.5))
-        .children(files.map((f, i) => {
+        .children(visibleFiles.map((f, i) => {
           const active = f.path === (st.selected || data?.selectedPath);
           const sc = diffStatusColor(f.status, sem);
           return h_flex().id(`rs-df-${i}`).w_full().min_w(0).px(6).py(4).gap(6).items_center().rounded(5).cursor_pointer()
@@ -136,6 +141,12 @@ export const renderDiffPanel = (view, insp, t, query = '', cx = null) => {
               .on_click((_ev, nextCx) => { nextCx.stop_propagation(); quoteDiffToChat(insp, quoteDiffFileText(f), nextCx); })
               .child(uiIcon('corner-up-right', 10, t.dim)));
         }))
+        .when(files.length > visibleFiles.length, (x) => x.child(
+          h_flex().id('rs-df-more').mx(4).mt(3).h(22).px(8).rounded(5).items_center().justify_center().cursor_pointer()
+            .bg(t.surface).text_size(9.5).text_color(t.muted).hover((s) => s.bg(t.hover).text_color(t.foreground))
+            .on_click((_ev, nextCx) => { view.diffFileLimit = fileCap + 50; nextCx.notify(); })
+            .child(`파일 더 보기 (${visibleFiles.length}/${files.length})`)
+        ))
     ))
     .when(parsed.lines.length > 0, (e) => e.child(
       v_flex().relative().w_full().min_w(0).overflow_hidden().rounded(8).border(1).border_color(alpha(t.border, 0.65)).bg(t.background)
@@ -144,7 +155,7 @@ export const renderDiffPanel = (view, insp, t, query = '', cx = null) => {
           .when(Boolean(data?.truncated || parsed.truncated), (x) => x.child(div().text_size(9.5).text_color(t.dim).child('truncated'))))
         .child(v_flex().id(scrollId).w_full().min_w(0).items_start().overflow_x_scroll().px(6).pt(6).pb(14)
           .child(v_flex().w(lineW).min_w_full().flex_shrink(0).gap(1)
-            .children(parsed.lines.map((ln) => {
+            .children(visibleLines.map((ln) => {
               const bg = ln.kind === 'add' ? alpha(sem.done, sem.dark ? 0.14 : 0.12)
                 : ln.kind === 'del' ? alpha(sem.blocked, sem.dark ? 0.14 : 0.12)
                 : ln.kind === 'hunk' ? alpha(sem.info, sem.dark ? 0.14 : 0.10)
@@ -155,7 +166,13 @@ export const renderDiffPanel = (view, insp, t, query = '', cx = null) => {
                 : ln.kind === 'meta' ? sem.subtleText
                 : t.foreground;
               return div().w_full().px(4).whitespace_nowrap().bg(bg).text_size(10.5).text_color(fg).child(ln.text || ' ');
-            }))))
+            }))
+            .when(parsed.lines.length > visibleLines.length, (x) => x.child(
+              h_flex().id('rs-diff-more').mt(6).h(24).px(10).rounded(5).items_center().justify_center().cursor_pointer()
+                .bg(t.surface).border(1).border_color(t.border).text_size(9.5).text_color(t.muted).hover((s) => s.bg(t.hover).text_color(t.foreground))
+                .on_click((_ev, nextCx) => { view.diffLineLimit = lineCap + 200; nextCx.notify(); })
+                .child(`줄 더 보기 (${visibleLines.length}/${parsed.lines.length})`)
+            ))))
         .child(div().absolute().left(0).right(0).bottom(0).h(10).child(Scrollbar.horizontal(scrollId).mode('always')))
     ));
 };
