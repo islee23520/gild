@@ -19,3 +19,6 @@
 4. **General discipline**:
    - Always pass `PYTHONDONTWRITEBYTECODE=1` / `python3 -B` (zero `__pycache__` / `*.pyc`).
    - Do not add `Co-Authored-By` trailers to commits.
+5. **Local-only verification (No GitHub Actions CI)**:
+   - This repository does **not** use GitHub Actions CI. Never add `.github/workflows/*.yml`.
+   - Always verify directly on local/fleet hosts before pushing or deploying via `bash scripts/verify-local.sh` (or `--quick` when `core/` is untouched, plus `flutter analyze && flutter test` for `apps/mobile/`).
