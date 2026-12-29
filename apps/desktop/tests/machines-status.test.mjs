@@ -116,7 +116,7 @@ test('sidebar uses flat # workspace rows with no Machines tab or Chat-mode split
   assert.equal(tb.includes('ws-tab-sp-'), false);
   assert.equal(fb.includes('split-r-'), false);
   assert.equal(fb.includes('split-d-'), false);
-  assert.equal(sb.includes('shouldAutoHideSidebar'), true);
+  assert.equal(sb.includes('shouldAutoHideSidebar'), false);
   const hsp = fs.readFileSync(new URL('../mods/chat-layout/ui/sidebar-herdr-spaces.js', import.meta.url), 'utf8');
   assert.equal(hsp.includes('hsp-split-'), false);
   const pins = fs.readFileSync(new URL('../mods/chat-layout/ui/sidebar-pins.js', import.meta.url), 'utf8');

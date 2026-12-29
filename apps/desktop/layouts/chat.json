@@ -13,7 +13,7 @@
   "font_size": 11,
   "terminal_padding": [8, 6],
   "children": [
-    { "id": "sidebar", "type": "block", "size": { "px": 264 }, "min": 56, "max": 360, "window_drag": true, "content": { "mod": "chat-layout", "props": { "role": "sidebar" } } },
+    { "id": "sidebar", "type": "block", "size": { "px": 264 }, "min": 176, "max": 360, "window_drag": true, "content": { "mod": "chat-layout", "props": { "role": "sidebar" } } },
     { "id": "workspace-shell", "type": "column", "size": { "weight": 1 }, "children": [
       { "id": "top", "type": "block", "size": { "px": 39 }, "window_drag": true, "content": { "mod": "chat-layout", "props": { "role": "top" } } },
       { "id": "body", "type": "row", "resizable": true, "size": { "weight": 1 }, "children": [

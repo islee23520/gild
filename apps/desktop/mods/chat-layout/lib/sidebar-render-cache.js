@@ -5,7 +5,7 @@ import { collectVisibleWorkspaceOrder } from './nav-order.js';
 import { buildHerdrAgentsModel, buildHerdrSpacesModel } from './sidebar-herdr-model.js';
 import { collectVisibleSidebarAgentOrder } from './sidebar-scrub.js';
 
-const SIDEBAR_MODEL_TTL_MS = 500;
+const SIDEBAR_MODEL_TTL_MS = 1000;
 const SIDEBAR_STATE_TTL_MS = 600;
 const SIDEBAR_DORI_FEED_TTL_MS = 1200;
 const COMPOSER_MENU_TTL_MS = 250;
@@ -129,12 +129,13 @@ export const resolveSidebarModelsMemo = (view, params) => {
       ? { ...view._lastSpacesModel, totalSpaces: lite.totalSpaces }
       : { groups: [], totalSpaces: lite.totalSpaces };
   }
-  const agentsModel = activeTab !== 'sessions'
+  const needAgentsModel = activeTab === 'priority' || activeTab === 'agents';
+  const agentsModel = needAgentsModel
     ? buildHerdrAgentsModel({ chatAgents, liveTerminals, paneMap, pins, pinOverrides, spacesModel, spaceRankMap, hiddenAddrs, machineList, query, changedMap, now })
     : (view?._lastAgentsModel || { groups: [], totalAgents: chatAgents.length, needsCount: chatAgents.filter((a) => a.status === 'blocked').length });
   if (view) {
     if (activeTab === 'spaces') view._lastSpacesModel = spacesModel;
-    if (activeTab !== 'sessions') view._lastAgentsModel = agentsModel;
+    if (needAgentsModel) view._lastAgentsModel = agentsModel;
   }
   const visibleOrder = collectVisibleSidebarAgentOrder({ activeTab, spacesModel, agentsModel });
   const visibleWorkspaceOrder = collectVisibleWorkspaceOrder({ activeTab, spacesModel, agentsModel });

@@ -79,8 +79,8 @@ export const renderFeedArtifactDepth = (ctx) => {
     } else if (!richMedia && view.artifactLoadedKey !== loadKey && !view.artifactLoading) view.loadArtifact(cx, { ...art, machine: artMachine }, false);
   }
 
-  const listBundle = shared(ARTIFACT_LIST_KEY) || {};
-  const listItems = sortArtifactsNewestFirst(Array.isArray(listBundle.items) ? listBundle.items : []);
+  const nowDepth = Date.now(), dMemo = (view._depthListMemo && (nowDepth - view._depthListMemo.at) < 800) ? view._depthListMemo : (() => { const lb = shared(ARTIFACT_LIST_KEY) || {}; return (view._depthListMemo = { at: nowDepth, listBundle: lb, listItems: sortArtifactsNewestFirst(Array.isArray(lb.items) ? lb.items : []) }); })();
+  const { listBundle, listItems } = dMemo;
   const curArtIdx = listItems.findIndex((it) => it.path === path), hasMultiArts = listItems.length > 1;
   const reviewSession = resolveReviewSessionAddr(art.session ? art : (curArtIdx >= 0 ? listItems[curArtIdx] : null), listBundle, target?.address || shared(TARGET_KEY));
   const stepArtifact = (delta, nextCx) => {

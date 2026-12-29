@@ -15,7 +15,7 @@ import { SIDEBAR_WIDTH_KEY } from '../lib/right-drawer.js';
 import { hydrateSidebarState, normalizeSidebarState } from '../lib/sidebar-archive.js';
 import { effectiveSidebarWidth } from '../lib/sidebar-groups.js';
 import { resolveSharedRevMemo, resolveSidebarMachinesMemo, resolveSidebarModelsMemo, resolveSidebarStateMemo } from '../lib/sidebar-render-cache.js';
-import { SIDEBAR_DEFAULT_PX, buildScrubTargets, shouldAutoHideSidebar } from '../lib/sidebar-scrub.js';
+import { buildScrubTargets } from '../lib/sidebar-scrub.js';
 import { openLauncherOverlay, quickLaunchDefault } from './launcher.js';
 import { openMachinesOverlay } from './machines-page.js';
 import { dot, statusDot, uiIcon, withChild } from './primitives.js';
@@ -69,7 +69,7 @@ export const renderSidebar = (ctx) => {
   const now = Date.now();
   const machineList = resolveSidebarMachinesMemo(view, machines, now);
   const hiddenSig = `${liveTerminals.length}|${machineList.length}|${dori?.rolesMtimeMs || 0}|${doriHcData?.lanes?.length || 0}`;
-  const hiddenDoriAddrs = (view._sbHiddenMemo?.sig === hiddenSig && (now - view._sbHiddenMemo.at) < 800)
+  const hiddenDoriAddrs = (view._sbHiddenMemo?.sig === hiddenSig && (now - view._sbHiddenMemo.at) < 2000)
     ? view._sbHiddenMemo.val
     : (view._sbHiddenMemo = { sig: hiddenSig, at: now, val: collectDoriManagedAddresses({ doriInfo: dori, hcData: doriHcData, liveTerminals, machineList }) }).val;
   const spaceList = ctx.allSpaces || spaces();
@@ -80,7 +80,7 @@ export const renderSidebar = (ctx) => {
   const doriSelected = Boolean(activeTarget?.isDori);
   const doriHcSig = `${doriTarget?.machine || ''}|${liveTerminals.length}|${doriHcData?.lanes?.length || 0}|${doriHcData?.rolesMtimeMs || 0}`;
   const doriHc = doriTarget
-    ? ((view._sbDoriHcMemo?.sig === doriHcSig && (now - view._sbDoriHcMemo.at) < 800)
+    ? ((view._sbDoriHcMemo?.sig === doriHcSig && (now - view._sbDoriHcMemo.at) < 2000)
         ? view._sbDoriHcMemo.val
         : (view._sbDoriHcMemo = { sig: doriHcSig, at: now, val: buildDoriHcSessionsState({ hcData: doriHcData, liveTerminals, doriMachine: doriTarget.machine || null }) }).val)
     : null;
@@ -156,14 +156,6 @@ export const renderSidebar = (ctx) => {
     .on_size_change((sz, cx) => {
       const rawW = Math.round(Number(sz?.width) || 0);
       const w = effectiveSidebarWidth(sz?.width, settings()?.zoom);
-      if (shouldAutoHideSidebar(w, view)) {
-        view.rawSidebarWidth = SIDEBAR_DEFAULT_PX;
-        view.sidebarWidth = SIDEBAR_DEFAULT_PX;
-        setShared(SIDEBAR_WIDTH_KEY, SIDEBAR_DEFAULT_PX);
-        run('layout.resize', { id: 'sidebar', px: SIDEBAR_DEFAULT_PX });
-        run('layout.hide', { id: 'sidebar' });
-        return;
-      }
       if (rawW > 0 && Math.abs((view.rawSidebarWidth || 0) - rawW) >= 4) { view.rawSidebarWidth = rawW; setShared(SIDEBAR_WIDTH_KEY, rawW); }
       if (w > 0 && Math.abs((view.sidebarWidth || 0) - w) >= 2) { view.sidebarWidth = w; cx.notify(); }
     })

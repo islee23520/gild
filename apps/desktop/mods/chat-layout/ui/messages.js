@@ -58,8 +58,7 @@ export const buildFeedChildren = (ctx) => {
     : null;
   const accent = persona ? personaAccentColor(persona.colorIdx, t) : t.foreground;
   const openEdit = persona ? (_e, cx) => { cx?.stop_propagation?.(); openPersonaEditor(target, persona, { openOverlay }); } : null;
-  const nowMs = Date.now();
-  const userAvatarRel = (view._uaMemo && (nowMs - view._uaMemo.at) < 2000) ? view._uaMemo.val : (view._uaMemo = { at: nowMs, val: resolveUserAvatarRel(shared(USER_AVATAR_KEY)) }).val;
+  const nowMs = Date.now(), userAvatarRel = (view._uaMemo && (nowMs - view._uaMemo.at) < 2000) ? view._uaMemo.val : (view._uaMemo = { at: nowMs, val: resolveUserAvatarRel(shared(USER_AVATAR_KEY)) }).val;
   const openUserProfile = (_e, cx) => { cx?.stop_propagation?.(); openOverlay({ mod: 'chat-layout', props: { role: 'switcher', tab: 'alerts' }, kind: 'popup', width: 340, height: 480 }); };
   const userMaxW = computeUserBubbleMaxWidth(view.feedWidth), availW = Math.max(260, (view.feedWidth || 640) - 92), userAvailW = Math.max(220, userMaxW - 28);
   const pendingSent = prunePendingSentEntries(view.sent, target?.address, turns, transcript?.raw || '');
@@ -198,7 +197,7 @@ export const buildFeedChildren = (ctx) => {
     if (canPreview()) addVideoRows(children, previews, msgKey, view);
   });
   markRenderStage('feed', 'bf-tail');
-  const summonTurns = !target?.isDori ? getDoriSummonTurns(view, addr, { shared }) : [];
+  const summonTurns = !target?.isDori ? ((view._doriSumMemo?.addr === addr && (nowMs - view._doriSumMemo.at) < 800) ? view._doriSumMemo.val : (view._doriSumMemo = { addr, at: nowMs, val: getDoriSummonTurns(view, addr, { shared }) }).val) : [];
   for (let si = 0; si < summonTurns.length; si += 1) {
     children.push(renderDoriSummonTurn(summonTurns[si], si, { view, t, target, targetMachine, availW, userMaxW, userAvailW }));
   }

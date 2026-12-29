@@ -7,7 +7,7 @@ import { APPEARANCE_KEY, DORI_FEED_KEY, DORI_HC_KEY, INSPECTOR_DATA_KEY, SIDEBAR
 import { buildDoriHcSessionsState } from '../lib/dori-hc-sessions.js';
 import { alpha, semanticTokens } from '../lib/format.js';
 import { computeTopBarChrome } from '../lib/overview-state.js';
-import { SIDEBAR_WIDTH_KEY, WINDOW_WIDTH_KEY, isRightPanelOpen, reconcileRightPanelForResize, syncRawWindowWidth, toggleRightPanel } from '../lib/right-drawer.js';
+import { SIDEBAR_WIDTH_KEY, WINDOW_WIDTH_KEY, isRightPanelOpen, syncRawWindowWidth, toggleRightPanel } from '../lib/right-drawer.js';
 import { PERSONAS_KEY } from '../lib/personas.js';
 import { deriveSessionTitle, getSessionTitle } from '../lib/session-title.js';
 import { SHORTCUTS_KEY, formatKeystroke } from '../lib/shortcuts.js';
@@ -65,16 +65,13 @@ export const renderTopBar = (ctx) => {
       syncMeasuredWidth(view, 'topWidth', sz?.width, settings()?.zoom, cx);
       const sbRaw = sidebarHidden ? 0 : (Number(shared(SIDEBAR_WIDTH_KEY)) || SIDEBAR_DEFAULT_PX);
       const totalRawW = Number(sz?.width) > 0 ? Math.round(Number(sz.width) + sbRaw) : 0;
-      const nextRawW = syncRawWindowWidth(view, totalRawW, setShared);
-      if (nextRawW > 0) reconcileRightPanelForResize({ windowWidth: nextRawW }, { ...panelDeps, windowWidth: nextRawW });
+      syncRawWindowWidth(view, totalRawW, setShared);
     })
     .pl(sidebarHidden ? chrome.padLeft : 12).pr(chrome.padRight).gap(compactTop ? 4 : 6)
     .border_b(1).border_color(t.border)
     .when(sidebarHidden, (el) => el.child(topIconBtn('top-sidebar-btn', '사이드바 열기', 'panel', () => {
       if (Number(shared(SIDEBAR_WIDTH_KEY) || 0) < SIDEBAR_AUTO_HIDE_PX) run('layout.resize', { id: 'sidebar', px: SIDEBAR_DEFAULT_PX });
       run('layout.toggle', { id: 'sidebar' });
-      const curRawW = Number(view.rawWindowWidth || shared(WINDOW_WIDTH_KEY) || 0);
-      reconcileRightPanelForResize({ windowWidth: curRawW, sidebarHidden: false }, { ...panelDeps, windowWidth: curRawW });
     }, true)))
     .when(Boolean(quickStrip), (el) => el
       .child(quickStrip)

@@ -22,8 +22,8 @@ test('sliceVisibleTurns returns tail window with stable startIndex and hiddenCou
   const def = sliceVisibleTurns(turns);
   assert.equal(def.visible.length, DEFAULT_VISIBLE_TURNS);
   assert.equal(def.startIndex, 15 - DEFAULT_VISIBLE_TURNS);
-  assert.equal(def.hiddenCount, 7);
-  assert.equal(def.visible[0].id, 7);
+  assert.equal(def.hiddenCount, 15 - DEFAULT_VISIBLE_TURNS);
+  assert.equal(def.visible[0].id, 15 - DEFAULT_VISIBLE_TURNS);
   assert.equal(def.visible.at(-1).id, 14);
 
   const short = sliceVisibleTurns(turns.slice(0, 3), 8);
@@ -37,8 +37,8 @@ test('nextTurnLimit, resolveTurnLimit, expandTurnLimit, and toggleMsgExpanded tr
   assert.equal(nextTurnLimit(16, 20), 20);
   const view = {};
   assert.equal(resolveTurnLimit(view, 't1'), DEFAULT_VISIBLE_TURNS);
-  assert.equal(expandTurnLimit(view, 't1', 20), 16);
-  assert.equal(resolveTurnLimit(view, 't1'), 16);
+  assert.equal(expandTurnLimit(view, 't1', 20), DEFAULT_VISIBLE_TURNS + TURN_WINDOW_STEP);
+  assert.equal(resolveTurnLimit(view, 't1'), DEFAULT_VISIBLE_TURNS + TURN_WINDOW_STEP);
   assert.equal(resolveTurnLimit(view, 't2'), DEFAULT_VISIBLE_TURNS);
 
   assert.equal(isMsgExpanded(view, 'm1'), false);

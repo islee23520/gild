@@ -10,7 +10,14 @@ import { formatGfmTable } from '../lib/markdown-structure.js';
 import { copyTextToClipboard, handleTextSelectionChange, selectionHighlightColor } from '../lib/message-copy.js';
 import { uiIcon } from './primitives.js';
 
-const monoFont = () => settings()?.font_family || settings()?.font || 'JetBrains Mono';
+let _monoFontCache = { at: 0, val: 'JetBrains Mono' };
+const monoFont = () => {
+  const now = Date.now();
+  if ((now - _monoFontCache.at) < 3000) return _monoFontCache.val;
+  const s = settings();
+  _monoFontCache = { at: now, val: s?.font_family || s?.font || 'JetBrains Mono' };
+  return _monoFontCache.val;
+};
 
 const handleMdLink = (url, cx, selCtx) => {
   const raw = String(url || '').trim();
