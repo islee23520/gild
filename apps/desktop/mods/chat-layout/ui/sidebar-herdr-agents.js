@@ -5,11 +5,12 @@ import { appHome, run, setShared, shared } from 'herdr';
 import { TARGET_KEY } from '../lib/channels.js';
 import { emitFeedPulse } from '../lib/feed-sync.js';
 import { alpha, semanticTokens } from '../lib/format.js';
-import { PERSONAS_KEY, resolveSessionPersona } from '../lib/personas.js';
+import { PERSONAS_KEY, PERSONAS_REV_KEY, resolveSessionPersona } from '../lib/personas.js';
 import { PINNED_KEY, makeItemPin, savePins } from '../lib/pins.js';
-import { SESSION_DUTIES_KEY } from '../lib/session-duty.js';
+import { SESSION_DUTIES_KEY, SESSION_DUTIES_REV_KEY } from '../lib/session-duty.js';
 import { isCollapsed, toggleCollapsed } from '../lib/sidebar-groups.js';
 import { formatElapsedShort } from '../lib/sidebar-herdr-model.js';
+import { resolveAgentPersonaMemo, resolveSharedRevMemo } from '../lib/sidebar-render-cache.js';
 import { endFocusScrub, startFocusScrub, stepFocusScrub } from '../lib/sidebar-scrub.js';
 import { personaAvatar } from './persona-avatar.js';
 import { dot, statusDot, uiIcon } from './primitives.js';
@@ -77,9 +78,9 @@ export const renderHerdrAgentsSection = ({
   const sem = semanticTokens(t);
   const sbW = view.sidebarWidth || 240;
   const compact = sbW < 255;
-  const personaStore = shared(PERSONAS_KEY);
-  const dutyMap = shared(SESSION_DUTIES_KEY);
   const now = Date.now();
+  const personaStore = resolveSharedRevMemo(view, 'personas', () => shared(PERSONAS_KEY), shared(PERSONAS_REV_KEY), 1500, now);
+  const dutyMap = resolveSharedRevMemo(view, 'duties', () => shared(SESSION_DUTIES_KEY), shared(SESSION_DUTIES_REV_KEY), 1500, now);
   const activeAddr = !doriSelected && !activeTarget?.isRoom ? (activeTarget?.address || '') : '';
   const rows = [];
 
@@ -118,10 +119,7 @@ export const renderHerdrAgentsSection = ({
       const showPinBtn = item.pinned || !compact;
       const rowTip = [primary, item.machine || 'local', item.detail !== primary ? item.detail : '', elapsed, item.subs.length ? `서브 ${item.subs.length}` : ''].filter(Boolean).join(' · ');
       const pane = item.paneId ? paneMap.get(item.paneId) : null;
-      const persona = resolveSessionPersona(
-        { address: item.address, spaceName: item.spaceName, name: item.detail, program: item.agent.program },
-        personaStore, null, null, dutyMap,
-      );
+      const persona = resolveAgentPersonaMemo(view, item, personaStore, dutyMap, resolveSessionPersona);
       const pin = makeItemPin({
         address: item.address, name: item.detail, spaceName: item.spaceName,
         machine: item.machine, paneId: item.paneId, spaceId: item.spaceId,

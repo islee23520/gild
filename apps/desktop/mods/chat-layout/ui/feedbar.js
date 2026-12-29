@@ -76,8 +76,10 @@ export const renderFeedHeader = (ctx) => {
 
   if (target?.isDoriHc && !target.paneId) return renderDoriHcFeedHeader(ctx, { livePill, scrollBottomBtn, sem });
 
+  const pStore = ctx.personaStore !== undefined ? ctx.personaStore : shared(PERSONAS_KEY);
+  const dMap = ctx.dutyMap !== undefined ? ctx.dutyMap : shared(SESSION_DUTIES_KEY);
   const activePersona = !isRoom && target?.address
-    ? (personaMap.get(target.address) || resolveSessionPersona(target, shared(PERSONAS_KEY), null, null, shared(SESSION_DUTIES_KEY)))
+    ? (personaMap.get(target.address) || resolveSessionPersona(target, pStore, null, null, dMap))
     : null;
   const mainSessions = roomSessions.filter((s) => !s?.isSubAgent);
   const subCounts = new Map();
@@ -95,7 +97,7 @@ export const renderFeedHeader = (ctx) => {
   };
   const stop = (_e, cx) => cx.stop_propagation();
   const agentChip = (s, idx = 0) => {
-    const p = personaMap.get(s.address) || resolveSessionPersona(s, shared(PERSONAS_KEY), null, null, shared(SESSION_DUTIES_KEY));
+    const p = personaMap.get(s.address) || resolveSessionPersona(s, pStore, null, null, dMap);
     const active = !isRoom && (target?.address === s.address || target?.parentAddress === s.address);
     const label = formatSessionDisplayLabel(s, p);
     const kids = subCounts.get(s.address) || s.subCount || 0;
@@ -170,7 +172,7 @@ export const renderFeedHeader = (ctx) => {
       .text_color(t.muted).hover((st) => st.bg(alpha(t.foreground, 0.08)).text_color(t.foreground)).on_click(onClick)
       .child(spinning ? uiSpinner(11.5, t.accent) : uiIcon(iconName, 12, t.muted));
 
-  const diffStats = extractDiffTelemetry(ctx.nativeState, ctx.nativeState ? null : shared(INSPECTOR_DATA_KEY));
+  const diffStats = isRoom ? null : extractDiffTelemetry(ctx.nativeState, ctx.nativeState ? null : shared(INSPECTOR_DATA_KEY));
   return h_flex().w_full().min_w(0).overflow_hidden().h(42).flex_shrink(0).px(16).gap(5).items_center()
     .bg(t.background).border_b(1).border_color(alpha(t.border, 0.65))
     .child(leftArea)

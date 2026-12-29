@@ -6,13 +6,14 @@ import { buildDoriHcSessionsState, formatDoriHcPillText } from '../lib/dori-hc-s
 import { DORI_INFO_KEY, makeDoriTarget } from '../lib/dori-state.js';
 import { collectDoriManagedAddresses } from '../lib/dori-visibility.js';
 import { clearDrag } from '../lib/drag-reorder.js';
+import { markRenderStage } from '../lib/error-logger.js';
 import { alpha, semanticTokens } from '../lib/format.js';
 import { VISIBLE_AGENT_ORDER_KEY, VISIBLE_WORKSPACE_ORDER_KEY, serializeVisibleWorkspaceOrderKey } from '../lib/nav-order.js';
 import { PINNED_KEY } from '../lib/pins.js';
 import { SIDEBAR_WIDTH_KEY } from '../lib/right-drawer.js';
 import { hydrateSidebarState, normalizeSidebarState } from '../lib/sidebar-archive.js';
 import { effectiveSidebarWidth } from '../lib/sidebar-groups.js';
-import { resolveSidebarModelsMemo, resolveSidebarStateMemo } from '../lib/sidebar-render-cache.js';
+import { resolveSidebarMachinesMemo, resolveSidebarModelsMemo, resolveSidebarStateMemo } from '../lib/sidebar-render-cache.js';
 import { SIDEBAR_DEFAULT_PX, buildScrubTargets, endFocusScrub, shouldAutoHideSidebar } from '../lib/sidebar-scrub.js';
 import { openLauncherOverlay, quickLaunchDefault } from './launcher.js';
 import { openMachinesOverlay } from './machines-page.js';
@@ -65,7 +66,7 @@ export const renderSidebar = (ctx) => {
   const dori = ctx.doriInfo !== undefined ? ctx.doriInfo : shared(DORI_INFO_KEY);
   const doriHcData = ctx.doriHcData !== undefined ? ctx.doriHcData : (shared(DORI_HC_KEY) || shared(DORI_FEED_KEY)?.hc || null);
   const now = Date.now();
-  const machineList = machines();
+  const machineList = resolveSidebarMachinesMemo(view, machines, now);
   const hiddenSig = `${liveTerminals.length}|${machineList.length}|${dori?.rolesMtimeMs || 0}|${doriHcData?.lanes?.length || 0}`;
   const hiddenDoriAddrs = (view._sbHiddenMemo?.sig === hiddenSig && (now - view._sbHiddenMemo.at) < 800)
     ? view._sbHiddenMemo.val
@@ -93,10 +94,12 @@ export const renderSidebar = (ctx) => {
   const rawTab = shared('chat-layout.sidebar-tab');
   const activeTab = rawTab === 'agents' ? 'agents' : (rawTab === 'sessions' ? 'sessions' : 'spaces');
   const changedMap = trackAgentChanges(view, allAgents);
+  markRenderStage('sidebar', 'sb:models');
   const { chatAgents, spacesModel, agentsModel, visibleOrder, visibleWorkspaceOrder } = resolveSidebarModelsMemo(view, {
     activeTab, machineList, spaceList, allPanes, liveTerminals, allAgents, paneMap,
     hiddenAddrs: hiddenDoriAddrs, spaceOrder, archivedSet, pins, pinOverrides: view.pinOverrides, query, changedMap, now,
   });
+  markRenderStage('sidebar', 'sb:body');
   const blockedAgents = chatAgents.filter((a) => a.status === 'blocked');
   const workingCount = chatAgents.filter((a) => a.status === 'working').length;
   const visibleOrderKey = visibleOrder.join('\n');

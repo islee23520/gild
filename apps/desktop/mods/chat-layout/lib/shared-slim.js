@@ -47,6 +47,14 @@ export const slimDoriHcLiteForShared = (hc) => {
   return { roles: Array.isArray(hc.roles) ? hc.roles : [], counts: hc.counts || {}, rolesMtimeMs: hc.rolesMtimeMs || 0, lanes };
 };
 
+export const slimDoriAgentRoomForShared = (agentRoom) => {
+  if (!agentRoom || typeof agentRoom !== 'object') return null;
+  const messages = Array.isArray(agentRoom.messages)
+    ? agentRoom.messages.slice(-16).map((m) => (m && typeof m === 'object' ? { ...m, text: clip(m.text || '', 240) } : m))
+    : [];
+  return { ...agentRoom, messages };
+};
+
 export const slimDoriTurnsForShared = (turns) => {
   const list = Array.isArray(turns) ? turns : [];
   const direct = list.filter((tn) => (!tn?.source || tn.source === 'direct') && !tn?.boundThreadKey).slice(-12);
@@ -54,7 +62,12 @@ export const slimDoriTurnsForShared = (turns) => {
   const keep = new Set([...direct, ...ext]);
   return list.filter((tn) => keep.has(tn)).map((tn) => {
     if (!tn || typeof tn !== 'object') return tn;
-    return { ...tn, text: clip(tn.text || '', 200), work: Array.isArray(tn.work) ? tn.work.slice(-2) : undefined };
+    const out = { ...tn, text: clip(tn.text || '', 200), work: Array.isArray(tn.work) ? tn.work.slice(-2) : undefined };
+    if (typeof out.threadRootText === 'string' && out.threadRootText.length > 160) out.threadRootText = clip(out.threadRootText, 160);
+    if (out.replyRef && typeof out.replyRef === 'object' && typeof out.replyRef.preview === 'string' && out.replyRef.preview.length > 120) {
+      out.replyRef = { ...out.replyRef, preview: clip(out.replyRef.preview, 120) };
+    }
+    return out;
   });
 };
 

@@ -1,6 +1,7 @@
 import { bareAddr, shortPath } from './format.js';
 
 export const SESSION_DUTIES_KEY = 'chat-layout.session-duties';
+export const SESSION_DUTIES_REV_KEY = 'chat-layout.session-duties-rev';
 
 const GENERIC_NAMES_RE = /^(?:antigravity|agy|codex|claude|claude-code|omo|omp|senpi|terminal|agent|sub-agent|session|shell|zsh|bash|fish|sh|pwsh|powershell|nu|cmd|(?:agent|session|tab)[-_#\s]*\d+|\d+)$/i;
 const SHORT_ADDR_RE = /^(?:[a-z0-9._-]+\/)?t[0-9a-z]{1,6}$/i;
@@ -209,6 +210,6 @@ export const publishSessionDuty = (session, nativeState, transcript, { shared, s
   if (!session?.address || typeof shared !== 'function' || typeof setShared !== 'function') return null;
   const duty = inferSessionDuty({ session, nativeState, transcript });
   const { next, changed } = mergeDutyIntoMap(shared(SESSION_DUTIES_KEY), session.address, duty);
-  if (changed) setShared(SESSION_DUTIES_KEY, next);
+  if (changed) { setShared(SESSION_DUTIES_KEY, next); setShared(SESSION_DUTIES_REV_KEY, Date.now()); }
   return duty;
 };

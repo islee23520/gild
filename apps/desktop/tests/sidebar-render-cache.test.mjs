@@ -6,13 +6,19 @@ import {
   ROOM_WARM_INITIAL,
   ROOM_WARM_MID,
   isComposerMenuIdle,
+  resolveAgentPersonaMemo,
   resolveComposerMenuMemo,
   resolveRoomRenderLimit,
+  resolveSharedRevMemo,
   resolveSidebarDoriFeedMemo,
   resolveSidebarDoriThreadsMemo,
+  resolveSidebarMachinesMemo,
   resolveSidebarModelsMemo,
   resolveSidebarStateMemo,
 } from '../mods/chat-layout/lib/sidebar-render-cache.js';
+import { slimDoriAgentRoomForShared, slimDoriTurnsForShared } from '../mods/chat-layout/lib/shared-slim.js';
+import { setRightSidebarToolTerminal } from '../mods/chat-layout/lib/workspace-tools.js';
+import { buildProjectRoomFeed } from '../mods/chat-layout/lib/project-room.js';
 import { prunePendingSentEntries } from '../mods/chat-layout/lib/transcript.js';
 
 test('resolveSidebarModelsMemo reuses cached spaces/agents models within TTL and invalidates on state change', () => {
@@ -102,7 +108,7 @@ test('resolveSidebarStateMemo and resolveSidebarDoriFeedMemo invalidate immediat
   assert.equal(feedReads, 2);
 });
 
-test('resolveRoomRenderLimit auto-warms 4 -> 14 -> 28 across two ticks and respects manual expansion', () => {
+test('resolveRoomRenderLimit auto-warms 4 -> 10 -> 16 across two ticks and respects manual expansion', () => {
   const view = {};
   const scheduled = [];
   let notified = 0;
@@ -190,4 +196,67 @@ test('isComposerMenuIdle fast-paths empty drafts and resolveComposerMenuMemo cac
   assert.equal(v1, v2);
   assert.equal(runs, 2);
   assert.equal(v3.n, 2);
+});
+
+test('resolveSharedRevMemo, resolveAgentPersonaMemo, and resolveSidebarMachinesMemo skip redundant work with 0ms rev invalidation', () => {
+  const view = {};
+  let reads = 0;
+  let val = { byAddress: { t1: { displayName: 'Nova' } } };
+  const p1 = resolveSharedRevMemo(view, 'personas', () => { reads += 1; return val; }, 10, 1500, 1000);
+  const p2 = resolveSharedRevMemo(view, 'personas', () => { reads += 1; return val; }, 10, 1500, 9999);
+  assert.equal(p1, p2);
+  assert.equal(reads, 1);
+  val = { byAddress: { t1: { displayName: 'Sora' } } };
+  const p3 = resolveSharedRevMemo(view, 'personas', () => { reads += 1; return val; }, 11, 1500, 1005);
+  assert.equal(p3, val);
+  assert.equal(reads, 2);
+
+  let resolved = 0;
+  const resolveFn = (s, store) => { resolved += 1; return { name: store.byAddress[s.address]?.displayName || s.name }; };
+  const item = { address: 't1', spaceName: 'gild', detail: 'dev', agent: { program: { key: 'agy' } } };
+  const dMap = {};
+  const a1 = resolveAgentPersonaMemo(view, item, p1, dMap, resolveFn);
+  const a2 = resolveAgentPersonaMemo(view, item, p1, dMap, resolveFn);
+  assert.equal(a1, a2);
+  assert.equal(resolved, 1);
+  const a3 = resolveAgentPersonaMemo(view, item, p3, dMap, resolveFn);
+  assert.equal(a3.name, 'Sora');
+  assert.equal(resolved, 2);
+
+  let mReads = 0;
+  const m1 = resolveSidebarMachinesMemo(view, () => { mReads += 1; return [{ name: 'host-a' }]; }, 2000, 1500);
+  const m2 = resolveSidebarMachinesMemo(view, () => { mReads += 1; return [{ name: 'host-b' }]; }, 3000, 1500);
+  assert.equal(m1, m2);
+  assert.equal(mReads, 1);
+});
+
+test('setRightSidebarToolTerminal short-circuits without cloning when unchanged, and slimDori helpers cap payloads', () => {
+  const tree = {
+    type: 'row',
+    children: [{ id: 'artifact-pane', type: 'block', content: { mod: 'chat-layout', props: { role: 'artifact-sidebar' } } }],
+  };
+  assert.equal(setRightSidebarToolTerminal(tree, ''), null);
+  const withTerm = setRightSidebarToolTerminal(tree, 't9');
+  assert.equal(withTerm.children[0].type, 'column');
+  assert.equal(setRightSidebarToolTerminal(withTerm, 't9'), null);
+
+  const turns = slimDoriTurnsForShared([{ source: 'slack', external: true, text: 'ok', threadRootText: 'a'.repeat(500), replyRef: { preview: 'b'.repeat(300) } }]);
+  assert.ok(turns[0].threadRootText.length <= 160);
+  assert.ok(turns[0].replyRef.preview.length <= 120);
+
+  const ar = slimDoriAgentRoomForShared({ hasConfig: true, messages: Array.from({ length: 30 }, (_, i) => ({ id: i, text: 'm'.repeat(400) })) });
+  assert.equal(ar.messages.length, 16);
+  assert.ok(ar.messages[0].text.length <= 240);
+});
+
+test('buildProjectRoomFeed turn meta cache stays accurate when a turn mutates', () => {
+  const turn = { role: 'agent', text: 'short hello', at: '2026-12-29T06:00:00Z' };
+  const sessions = [{ address: 't1', status: 'idle' }];
+  const nativeDataMap = new Map([['t1', { turns: [turn] }]]);
+  const f1 = buildProjectRoomFeed({ sessions, nativeDataMap });
+  assert.equal(f1.items[0].kind, 'chat');
+  turn.text = '# Final Report\n- item 1\n- item 2\n- item 3';
+  const f2 = buildProjectRoomFeed({ sessions, nativeDataMap });
+  assert.equal(f2.items[0].kind, 'report');
+  assert.equal(f2.items[0].title, 'Final Report');
 });

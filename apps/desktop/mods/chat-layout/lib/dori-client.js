@@ -1,5 +1,5 @@
 import { DORI_FEED_KEY, DORI_FEED_REV_KEY, DORI_HC_KEY } from './channels.js';
-import { slimDoriHcForShared, slimDoriHcLiteForShared, slimDoriTurnsForShared } from './shared-slim.js';
+import { slimDoriAgentRoomForShared, slimDoriHcForShared, slimDoriHcLiteForShared, slimDoriTurnsForShared } from './shared-slim.js';
 import { syncCustomDoriAvatar } from './dori-custom-avatar.js';
 import { uploadFileToDoriHost } from './dori-media.js';
 import { DORI_INFO_KEY, GILD_DEFAULT_AVATAR_REL, buildDoriReplyPayload, collectDoriSources, mergeDoriMessages, parseHcMachineList } from './dori-state.js';
@@ -218,7 +218,7 @@ export const runInitDori = (cx, deps, view = null) => {
 
 export const buildDoriFeedSnapshot = (address, res = {}) => ({
   address: address || '', turns: slimDoriTurnsForShared(res.turns), sources: res.sources || [],
-  agentRoom: res.agentRoom || null, hc: slimDoriHcForShared(res.hc),
+  agentRoom: slimDoriAgentRoomForShared(res.agentRoom), hc: slimDoriHcForShared(res.hc),
   waiting: Boolean(res.waiting), updatedAt: res.updatedAt || '', error: res.error || null,
 });
 

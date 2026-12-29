@@ -6,8 +6,9 @@ import {
   persistAttributionStore,
   reconcileSessionAttributions,
 } from './gonow-attribution.js';
-import { DORI_FEED_KEY } from './channels.js';
+import { DORI_FEED_KEY, DORI_FEED_REV_KEY } from './channels.js';
 import { DORI_INFO_KEY } from './dori-state.js';
+import { resolveSidebarDoriFeedMemo } from './sidebar-render-cache.js';
 
 export const parseDoriSummonCommand = (rawText, doriInfo = null) => {
   const text = String(rawText ?? '').trim();
@@ -87,9 +88,11 @@ export const getDoriSummonTurns = (view, sessionAddr, deps = {}) => {
   if (!sessionAddr) return [];
   const local = (view?.doriSummonTurns instanceof Map ? view.doriSummonTurns.get(sessionAddr) : null) || [];
   const persisted = readSharedBySession(deps)[sessionAddr] || [];
+  if (local.length === 0 && persisted.length === 0) return [];
   let base = reconcileSessionAttributions({ sessionAddress: sessionAddr, existing: persisted, incoming: local });
   if (base.length === 0) return [];
-  const feedTurns = deps.shared?.(DORI_FEED_KEY)?.turns || [];
+  const feed = resolveSidebarDoriFeedMemo(view, () => deps.shared?.(DORI_FEED_KEY), Date.now(), deps.shared?.(DORI_FEED_REV_KEY));
+  const feedTurns = feed?.turns || [];
   const doriInfo = deps.shared?.(DORI_INFO_KEY) || null;
   const replies = extractOutboxRepliesForSession({ sessionAddress: sessionAddr, existing: base, doriTurns: feedTurns, doriInfo });
   if (replies.length > 0) {

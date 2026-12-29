@@ -5,7 +5,10 @@ import { submitArtifactReview } from '../lib/answer-dispatch.js';
 import { COMPOSER_INSERT_KEY, resolveTargetMachine } from '../lib/channels.js';
 import { MEGA_MSG_CHARS, isMsgExpanded, prepareMessageDisplay, sliceVisibleTurns } from '../lib/feed-window.js';
 import { alpha, bareAddr, semanticTokens, shortTimeHHMM } from '../lib/format.js';
+import { extractArtifactLinks } from '../lib/media.js';
+import { memoExtractArtifactLinks } from '../lib/perf-memo.js';
 import { ROOM_WINDOW_STEP, buildProjectRoomFeed } from '../lib/project-room.js';
+import { summarizeWorkBlock } from '../lib/transcript.js';
 import { openPersonaEditor } from '../lib/room-actions.js';
 import { openRightPanel } from '../lib/right-drawer.js';
 import { resolveRoomRenderLimit } from '../lib/sidebar-render-cache.js';
@@ -43,7 +46,13 @@ export const getRoomFeedMemo = (ctx) => {
   return val;
 };
 
-const ROOM_EMBED_MAX_CHARS = 460, ROOM_EMBED_MAX_LINES = 8;
+const roomWorkSumCache = new WeakMap(), ROOM_EMBED_MAX_CHARS = 460, ROOM_EMBED_MAX_LINES = 8;
+const getRoomWorkSummary = (work) => {
+  if (!Array.isArray(work) || !work.length) return '';
+  let hit = roomWorkSumCache.get(work);
+  if (!hit || hit.len !== work.length) { hit = { len: work.length, val: summarizeWorkBlock(work) }; roomWorkSumCache.set(work, hit); }
+  return hit.val;
+};
 
 const prepareRoomDisplay = (text, isEmbed, expanded) => {
   const raw = String(text || '');
@@ -101,30 +110,16 @@ export const renderRoomFilterBar = (ctx) => {
 };
 
 const renderUserRoomRow = (item, msgKey, timeStr, { view, t, sem, personaMap, targetMachine, availW }) => {
-  const recChips = (item.recipients || []).map((rAddr) => {
-    if (rAddr === '__all__') return badge('→ @all', t, true);
-    const rp = personaMap.get(rAddr);
-    return badge(`→ @${rp?.handle || bareAddr(rAddr) || 'agent'}`, t, false);
-  });
-  const ds = item.deliveryStatus;
-  const stLabel = ds === 'sending' ? '전송 중…' : (ds === 'partial' ? '일부 실패' : (ds === 'error' ? '실패' : ''));
-  const stTone = ds === 'sending' ? sem.working : sem.blocked;
+  const recChips = (item.recipients || []).map((rAddr) => (rAddr === '__all__' ? badge('→ @all', t, true) : badge(`→ @${personaMap.get(rAddr)?.handle || bareAddr(rAddr) || 'agent'}`, t, false)));
+  const ds = item.deliveryStatus, stLabel = ds === 'sending' ? '전송 중…' : (ds === 'partial' ? '일부 실패' : (ds === 'error' ? '실패' : '')), stTone = ds === 'sending' ? sem.working : sem.blocked;
   return h_flex().w_full().min_w(0).gap(10).items_start()
-    .child(h_flex().size(32).flex_shrink(0).rounded(8).items_center().justify_center()
-      .bg(alpha(t.accent, 0.22)).border(1).border_color(alpha(t.accent, 0.55)).text_size(10).font_bold().text_color(t.accent).child('You'))
+    .child(h_flex().size(32).flex_shrink(0).rounded(8).items_center().justify_center().bg(alpha(t.accent, 0.22)).border(1).border_color(alpha(t.accent, 0.55)).text_size(10).font_bold().text_color(t.accent).child('You'))
     .child(v_flex().flex_1().min_w(0).overflow_hidden().gap(4)
-      .child(h_flex().w_full().min_w(0).gap(6).items_center().flex_wrap()
-        .child(div().text_size(12.5).font_semibold().text_color(t.accent).child('You'))
-        .children(recChips)
+      .child(h_flex().w_full().min_w(0).gap(6).items_center().flex_wrap().child(div().text_size(12.5).font_semibold().text_color(t.accent).child('You')).children(recChips)
         .when(Boolean(timeStr), (e) => e.child(div().text_size(9.5).text_color(t.dim).child(timeStr)))
         .when(Boolean(stLabel), (e) => e.child(div().text_size(9.5).font_semibold().text_color(stTone).child(stLabel)))
         .when(Boolean(item.text), (e) => e.child(copyBtn(msgKey, item.text, view, t))))
-      .when(Boolean(item.text), (e) => e.child(
-        div().w_full().min_w(0).overflow_hidden().px(12).py(8).rounded(8)
-          .bg(alpha(t.accent, 0.12)).border(1).border_color(ds === 'error' ? sem.blocked : alpha(t.accent, 0.35))
-          .text_size(12.5).text_color(t.foreground).on_mouse_down('right', onRightCopy(msgKey, item.text, view))
-          .child(renderSelectableText(msgKey, item.text, t, { view, msgKey, machine: targetMachine, availW }))
-      ))
+      .when(Boolean(item.text), (e) => e.child(div().w_full().min_w(0).overflow_hidden().px(12).py(8).rounded(8).bg(alpha(t.accent, 0.12)).border(1).border_color(ds === 'error' ? sem.blocked : alpha(t.accent, 0.35)).text_size(12.5).text_color(t.foreground).on_mouse_down('right', onRightCopy(msgKey, item.text, view)).child(renderSelectableText(msgKey, item.text, t, { view, msgKey, machine: targetMachine, availW }))))
       .when(Boolean(item.error), (e) => e.child(div().w_full().min_w(0).text_size(10.5).text_color(sem.blocked).child(item.error))));
 };
 
@@ -174,9 +169,9 @@ export const buildProjectRoomChildren = (ctx) => {
     }
     const persona = item.persona || personaMap.get(item.address) || { displayName: bareAddr(item.address) || 'Agent', handle: bareAddr(item.address) || 'agent', role: '', colorIdx: 0, avatarIcon: 'monogram', monogram: '?' };
     const accent = personaAccentColor(persona.colorIdx, t), isLastTurn = idx === feed.items.length - 1, isLastLive = isLastTurn && item.session?.status === 'working';
-    const workEl = renderWorkBlock(view, `room-${roomAddr}-${idx}`, item.work || [], isLastLive, Boolean(item.text), isLastTurn, t);
-    const itemMach = resolveTargetMachine(item.session) ?? targetMachine;
-    const artEl = renderArtStrip(view, item.text, idx, itemMach, t, item.artifacts, item.address), imgEl = renderImageStrip(view, item.images || [], msgKey, t);
+    const workEl = renderWorkBlock(view, `room-${roomAddr}-${idx}`, item.work || [], isLastLive, Boolean(item.text), isLastTurn, t, getRoomWorkSummary(item.work));
+    const itemMach = resolveTargetMachine(item.session) ?? targetMachine, artLinks = item.text ? memoExtractArtifactLinks(item.text, itemMach, extractArtifactLinks) : [];
+    const artEl = renderArtStrip(view, item.text, idx, itemMach, t, item.artifacts, item.address, artLinks), imgEl = renderImageStrip(view, item.images || [], msgKey, t);
     const isEmbed = item.kind === 'report' || item.kind === 'approval' || item.kind === 'progress';
     const expanded = isMsgExpanded(view, msgKey), disp = prepareRoomDisplay(item.text, isEmbed, expanded);
     const showFold = Boolean(item.text && (disp.truncated || disp.canCollapse || (item.text.length > MEGA_MSG_CHARS && expanded)));

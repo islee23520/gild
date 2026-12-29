@@ -39,6 +39,8 @@ export const resolveRoomViewContext = ({ view = null, channel, activeTarget, all
   let roomSessions;
   if (!isRoom && Array.isArray(tabItems)) {
     roomSessions = tabItems;
+  } else if (isRoom && Array.isArray(activeTarget?._roomSessions)) {
+    roomSessions = activeTarget._roomSessions;
   } else {
     const roomSpace = (isRoom && activeTarget.spaceId && Array.isArray(allSpaces)
       ? allSpaces.find((s) => s.id === activeTarget.spaceId)

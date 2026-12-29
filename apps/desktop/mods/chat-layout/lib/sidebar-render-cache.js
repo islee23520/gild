@@ -10,8 +10,8 @@ const SIDEBAR_STATE_TTL_MS = 600;
 const SIDEBAR_DORI_FEED_TTL_MS = 1200;
 const COMPOSER_MENU_TTL_MS = 250;
 export const ROOM_WARM_INITIAL = 4;
-export const ROOM_WARM_MID = 14;
-export const ROOM_VISIBLE_INIT = 28;
+export const ROOM_WARM_MID = 10;
+export const ROOM_VISIBLE_INIT = 16;
 
 const fastAgentSig = (list) => {
   let out = `${list.length}:`;
@@ -216,6 +216,38 @@ export const isComposerMenuIdle = (view) => Boolean(
   && !view?.doriRecipientPickerOpen
   && !view?.personaMentionManualOpen
 );
+
+export const resolveSidebarMachinesMemo = (view, readFn, now = Date.now(), ttlMs = 1500) => {
+  const prev = view?._sbMachinesMemo;
+  if (prev && (now - prev.at) < ttlMs) return prev.val;
+  const val = readFn() || [];
+  if (view) view._sbMachinesMemo = { at: now, val };
+  return val;
+};
+
+export const resolveSharedRevMemo = (view, slot, readFn, rev = null, ttlMs = 1200, now = Date.now()) => {
+  const bag = view ? (view._sharedRevMemo || (view._sharedRevMemo = {})) : null;
+  const prev = bag?.[slot];
+  const hasRev = rev !== null && rev !== undefined && rev !== 0;
+  if (prev && (hasRev ? prev.rev === rev : (now - prev.at) < ttlMs)) return prev.val;
+  const val = readFn();
+  if (bag) bag[slot] = { at: now, rev: hasRev ? rev : null, val };
+  return val;
+};
+
+export const resolveAgentPersonaMemo = (view, item, personaStore, dutyMap, resolveFn) => {
+  const cache = view ? (view._sbPersonaMemo || (view._sbPersonaMemo = new Map())) : null;
+  const prog = item?.agent?.program;
+  const sig = `${item?.address || ''}|${item?.spaceName || ''}|${item?.detail || ''}|${prog?.key || prog?.name || ''}`;
+  const hit = cache?.get(item?.address || '');
+  if (hit && hit.sig === sig && hit.store === personaStore && hit.duty === dutyMap) return hit.val;
+  const val = resolveFn(
+    { address: item.address, spaceName: item.spaceName, name: item.detail, program: prog },
+    personaStore, null, null, dutyMap,
+  );
+  if (cache) { if (cache.size > 96) cache.clear(); cache.set(item?.address || '', { sig, store: personaStore, duty: dutyMap, val }); }
+  return val;
+};
 
 export const resolveComposerMenuMemo = (view, sig, buildFn, now = Date.now()) => {
   const prev = view?._composerMenuMemo;

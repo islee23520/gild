@@ -2,6 +2,7 @@ import { bareAddr } from './format.js';
 import { inferSessionDuty, isGenericLabel } from './session-duty.js';
 
 export const PERSONAS_KEY = 'chat-layout.personas';
+export const PERSONAS_REV_KEY = 'chat-layout.personas-rev';
 export const PERSONA_NAMES = [
   'Nova', 'Sora', 'Kairo', 'Mina', 'Theo', 'Lina', 'Vega', 'Riku',
   'Hana', 'Bora', 'Juni', 'Taro', 'Sera', 'Nori', 'Aira', 'Kodi',
@@ -253,7 +254,7 @@ export const hydratePersonas = async ({ appHome, readTextFile, setShared, checki
     const raw = await readTextFile(personasFile(appHome));
     if (!raw) return normalizePersonaStore(null);
     const next = normalizePersonaStore(JSON.parse(raw));
-    setShared?.(PERSONAS_KEY, next);
+    setShared?.(PERSONAS_KEY, next); setShared?.(PERSONAS_REV_KEY, Date.now());
     return next;
   } catch {
     return normalizePersonaStore(null);
@@ -262,7 +263,7 @@ export const hydratePersonas = async ({ appHome, readTextFile, setShared, checki
 
 export const savePersonas = async (store, { appHome, fs, setShared }) => {
   const next = normalizePersonaStore(store);
-  setShared?.(PERSONAS_KEY, next);
+  setShared?.(PERSONAS_KEY, next); setShared?.(PERSONAS_REV_KEY, Date.now());
   const dir = `${appHome().replace(/[\\/]+$/, '')}/data/chat-layout`;
   await fs.mkdir(dir, { recursive: true });
   await fs.writeFile(`${dir}/personas.json`, JSON.stringify(next, null, 2), 'utf8');

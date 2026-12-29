@@ -21,20 +21,10 @@ const stripContextPrefix = (s) => String(s || '').replace(/^\[To: [^\r\n]+\]\r?\
 const stripMentionTokens = (s) => String(s || '').replace(/(^|[\s(\[{<,:;"'`]|[^\x00-\x7F])@[A-Za-z0-9가-힣._-]+/g, '$1').replace(/\s+/g, ' ').trim();
 
 export const makeRoomTarget = (space, sessions = [], workspaceCwd = '', workspaceLabel = '') => {
-  const list = Array.isArray(sessions) ? sessions : [];
-  const workingCount = list.filter((s) => s?.status === 'working').length;
-  const blockedCount = list.filter((s) => s?.status === 'blocked').length;
-  const aggStatus = (blockedCount > 0 || space?.status === 'blocked') ? 'blocked'
-    : (workingCount > 0 ? 'working' : (list.some((s) => s?.status === 'done' || s?.isAgent) ? 'done' : 'idle'));
-  const wsCwd = normWorkspacePath(workspaceCwd);
-  const cwd = wsCwd || space?.folder || list[0]?.cwd || null;
-  const label = String(workspaceLabel || (wsCwd ? shortPath(wsCwd) : '') || space?.name || 'project');
-  return {
-    address: makeRoomAddress(space?.id, wsCwd), isRoom: true, isDori: false, isAgent: true, isSubAgent: false,
-    spaceId: space?.id || '', spaceName: space?.name || '', workspaceCwd: wsCwd, name: `# ${label}`, tabLabel: '채널 룸',
-    machine: space?.machine || null, cwd, folder: shortPath(cwd || ''), status: aggStatus,
-    memberCount: list.length, workingCount, blockedCount, liveCount: list.filter(isLive).length, program: null,
-  };
+  const list = Array.isArray(sessions) ? sessions : [], workingCount = list.filter((s) => s?.status === 'working').length, blockedCount = list.filter((s) => s?.status === 'blocked').length;
+  const aggStatus = (blockedCount > 0 || space?.status === 'blocked') ? 'blocked' : (workingCount > 0 ? 'working' : (list.some((s) => s?.status === 'done' || s?.isAgent) ? 'done' : 'idle'));
+  const wsCwd = normWorkspacePath(workspaceCwd), cwd = wsCwd || space?.folder || list[0]?.cwd || null, label = String(workspaceLabel || (wsCwd ? shortPath(wsCwd) : '') || space?.name || 'project');
+  return { address: makeRoomAddress(space?.id, wsCwd), isRoom: true, isDori: false, isAgent: true, isSubAgent: false, spaceId: space?.id || '', spaceName: space?.name || '', workspaceCwd: wsCwd, name: `# ${label}`, tabLabel: '채널 룸', machine: space?.machine || null, cwd, folder: shortPath(cwd || ''), status: aggStatus, memberCount: list.length, workingCount, blockedCount, liveCount: list.filter(isLive).length, program: null };
 };
 
 const attachLane = (session, lanes) => {
@@ -67,15 +57,10 @@ export const collectProjectSessions = ({ space, workspaceCwd = '', allSpaces = [
 };
 
 export const extractReportTitle = (text) => {
-  const s = String(text || '').trim();
-  if (!s) return '';
-  const clip = (v) => (v.length > 64 ? `${v.slice(0, 61)}...` : v);
-  const heading = s.match(/^#{1,6}\s+(.+)$/m);
+  const s = String(text || '').trim(); if (!s) return '';
+  const clip = (v) => (v.length > 64 ? `${v.slice(0, 61)}...` : v), heading = s.match(/^#{1,6}\s+(.+)$/m);
   if (heading) { const clean = heading[1].replace(/\s*#+\s*$/, '').replace(/\s+/g, ' ').trim(); if (clean) return clip(clean); }
-  for (const raw of s.split(/\r?\n/)) {
-    const line = raw.trim();
-    if (line && !/^```/.test(line) && !/^[-*_]{3,}$/.test(line)) return clip(line.replace(/\s+/g, ' ').trim());
-  }
+  for (const raw of s.split(/\r?\n/)) { const line = raw.trim(); if (line && !/^```/.test(line) && !/^[-*_]{3,}$/.test(line)) return clip(line.replace(/\s+/g, ' ').trim()); }
   return '';
 };
 
@@ -95,6 +80,16 @@ const parseTurnTs = (at) => {
   if (!s) return 0;
   const n = /^\d+(?:\.\d+)?$/.test(s) ? Number(s) : Date.parse(s);
   return Number.isFinite(n) && n > 0 ? (/^\d/.test(s) && n < 1e12 ? n * 1000 : n) : 0;
+};
+const roomTurnMetaCache = new WeakMap();
+const getRoomTurnMeta = (turn, role) => {
+  const rawText = String(turn?.text || ''), at = turn?.at || '', kind = turn?.kind || '', rKind = turn?.reportKind || '', step = turn?.step || '';
+  const hit = turn && typeof turn === 'object' ? roomTurnMetaCache.get(turn) : null;
+  if (hit && hit.role === role && hit.rawText === rawText && hit.at === at && hit.kind === kind && hit.rKind === rKind && hit.step === step) return hit;
+  const text = role === 'user' ? stripContextPrefix(rawText) : rawText;
+  const val = { role, rawText, at, kind, rKind, step, text, key: normKey(text), tsMs: parseTurnTs(at), cls: role === 'user' ? { kind: 'chat', badgeLabel: '', title: '', tone: 'user' } : classifyRoomMessage({ turn }) };
+  if (turn && typeof turn === 'object') roomTurnMetaCache.set(turn, val);
+  return val;
 };
 
 const toLaneTurn = (e, kind, reportKind) => {
@@ -133,9 +128,9 @@ export const buildProjectRoomFeed = ({
     const isSubSess = Boolean(session?.isSubAgent), parentAddr = isSubSess ? String(session?.parentAddress || '') : '';
     const parentPersona = parentAddr ? (mapGet(personaMap, parentAddr) || null) : null;
     const pushTurn = (turn, pendingPrompt = null) => {
-      const rawText = String(turn?.text || ''), role = turn?.role || 'agent', tsMs = parseTurnTs(turn?.at);
+      const role = turn?.role || 'agent', meta = getRoomTurnMeta(turn, role);
       const isNativeSub = role === 'subagent', isSubReport = isNativeSub || (isSubSess && role !== 'user');
-      const text = role === 'user' ? stripContextPrefix(rawText) : rawText, key = normKey(text);
+      const { text, key, tsMs } = meta;
       if (role === 'user' && key) {
         if (isEchoOfRoomSent(addr, key, tsMs)) return;
         const prevEcho = echoedUsers.get(key);
@@ -145,9 +140,8 @@ export const buildProjectRoomFeed = ({
       const sortTs = tsMs > 0 ? tsMs : (seenTs > 0 ? seenTs : (lastTs > 0 ? lastTs + 1 : seq + 1));
       lastTs = sortTs;
       const subObj = isNativeSub ? (turn.subagent || { displayName: 'Subagent', role: 'Subagent' }) : (isSubSess ? persona : null);
-      const cls = role === 'user' ? { kind: 'chat', badgeLabel: '', title: '', tone: 'user' }
-        : (isSubReport ? { kind: 'report', badgeLabel: isNativeSub ? '서브 보고' : 'HC 하위 레인', title: extractReportTitle(text) || `${subObj?.displayName || subObj?.name || '하위 레인'} 보고`, tone: session?.status === 'working' ? 'working' : 'persona' }
-          : classifyRoomMessage({ turn, session, pendingPrompt }));
+      const cls = isSubReport ? { kind: 'report', badgeLabel: isNativeSub ? '서브 보고' : 'HC 하위 레인', title: extractReportTitle(text) || `${subObj?.displayName || subObj?.name || '하위 레인'} 보고`, tone: session?.status === 'working' ? 'working' : 'persona' }
+        : (pendingPrompt ? classifyRoomMessage({ turn, session, pendingPrompt }) : meta.cls);
       if (key) seenKeys.add(key);
       const entry = { id: `${addr || 'room'}:${seq}`, address: addr, role: isNativeSub ? 'agent' : role, isSubReport, parentAddress: isNativeSub ? addr : parentAddr, parentPersona: isNativeSub ? persona : parentPersona, subagent: subObj, senderKey: role === 'user' ? 'user' : (isSubReport ? `sub:${subObj?.id || addr}` : (persona?.id || addr || 'agent')), persona, session, text, recipients: role === 'user' && addr ? [addr] : [], at: turn?.at || '', model: turn?.model || subObj?.model || '', images: Array.isArray(turn?.images) ? turn.images : [], artifacts: Array.isArray(turn?.artifacts) ? turn.artifacts : [], artifact: pendingPrompt?.artifact || null, pendingPrompt: pendingPrompt || null, work: Array.isArray(turn?.work) ? turn.work : [], tools: Array.isArray(turn?.tools) ? turn.tools : [], tsMs, sortTs, orderSeq: seq++, ...cls, compact: false };
       if (role === 'user' && key) echoedUsers.set(key, entry);

@@ -1,4 +1,4 @@
-import { normalizePersonaOverride, normalizePersonaStore, savePersonas, PERSONAS_KEY } from './personas.js';
+import { normalizePersonaOverride, normalizePersonaStore, savePersonas, PERSONAS_KEY, PERSONAS_REV_KEY } from './personas.js';
 import { execPythonProbe, parseProbeJson } from './py-transport.js';
 
 const MESH_ID_TTL_MS = 60000;
@@ -220,7 +220,7 @@ export const pullPersonasFromFleet = async ({ exec, appHome, fs, readTextFile, s
   const prevShared = JSON.stringify(shared?.(PERSONAS_KEY)?.byAddress || {});
   const nextAddrJson = JSON.stringify(cur.byAddress || {});
   if (anyChanged && fs) await savePersonas(cur, { appHome, fs, setShared }).catch(() => {});
-  else if (prevShared !== nextAddrJson) setShared?.(PERSONAS_KEY, cur);
+  else if (prevShared !== nextAddrJson) { setShared?.(PERSONAS_KEY, cur); setShared?.(PERSONAS_REV_KEY, Date.now()); }
   return anyChanged || prevShared !== nextAddrJson;
 };
 
@@ -241,7 +241,7 @@ export const startPersonaSyncLoop = (view, cx, deps) => {
         const local = await readLocalStore(deps.appHome, deps.readTextFile);
         const curJson = JSON.stringify(deps.shared?.(PERSONAS_KEY)?.byAddress || {});
         if (JSON.stringify(local.byAddress || {}) !== curJson) {
-          deps.setShared?.(PERSONAS_KEY, local);
+          deps.setShared?.(PERSONAS_KEY, local); deps.setShared?.(PERSONAS_REV_KEY, Date.now());
           updated = true;
         }
       }

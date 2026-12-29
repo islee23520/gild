@@ -134,12 +134,18 @@ test('inferJobTitle classifies crisp job titles and inferSessionDuty pairs jobTi
 test('mergeDutyIntoMap and publishSessionDuty avoid redundant writes and cap entries', () => {
   const mem = new Map();
   const shared = (k) => mem.get(k);
-  let writes = 0;
-  const setShared = (k, v) => { writes += 1; mem.set(k, v); };
+  let dutyWrites = 0;
+  let revWrites = 0;
+  const setShared = (k, v) => {
+    if (k === SESSION_DUTIES_KEY) dutyWrites += 1;
+    else revWrites += 1;
+    mem.set(k, v);
+  };
   const sess = { address: 't1', title: 'Antigravity CLI · 인증 플로우 리팩터' };
   publishSessionDuty(sess, null, null, { shared, setShared });
   publishSessionDuty(sess, null, null, { shared, setShared });
-  assert.equal(writes, 1);
+  assert.equal(dutyWrites, 1);
+  assert.equal(revWrites, 1);
   assert.equal(mem.get(SESSION_DUTIES_KEY).t1.duty, '인증 플로우 리팩터');
 
   const cleared = mergeDutyIntoMap(mem.get(SESSION_DUTIES_KEY), 't1', { role: '', duty: '' });

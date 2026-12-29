@@ -1,11 +1,11 @@
 import * as fs from 'fs/promises';
 import { div } from 'gpui-kit';
 import { appHome, checking, readTextFile, setShared, shared, window as appWindow, writeTextFile } from 'herdr';
-import { DORI_FEED_KEY, DORI_HC_KEY } from './channels.js';
-import { slimDoriHcForShared, slimDoriHcLiteForShared, slimDoriTurnsForShared } from './shared-slim.js';
+import { DORI_FEED_KEY, DORI_FEED_REV_KEY, DORI_HC_KEY, SIDEBAR_STATE_REV_KEY } from './channels.js';
+import { slimDoriAgentRoomForShared, slimDoriHcForShared, slimDoriHcLiteForShared, slimDoriTurnsForShared } from './shared-slim.js';
 
 export const ERRORS_SHARED_KEY = 'chat-layout:errors';
-export const ERROR_LOGGER_VERSION = '0.1.80';
+export const ERROR_LOGGER_VERSION = '0.1.81';
 const MAX_SHARED_ENTRIES = 40;
 const MAX_FILE_LINES = 200;
 const DEDUP_WINDOW_MS = 2000;
@@ -112,14 +112,21 @@ export const slimOversizedSharedOnce = (cx = null) => {
   doriSlimmed = true;
   const run = () => {
     try {
+      const nowRev = Date.now();
+      if (!shared(SIDEBAR_STATE_REV_KEY)) setShared(SIDEBAR_STATE_REV_KEY, nowRev);
       const cur = shared(DORI_FEED_KEY);
-      if (!cur || typeof cur !== 'object') return;
-      if (!shared(DORI_HC_KEY) && cur.hc) setShared(DORI_HC_KEY, slimDoriHcLiteForShared(cur.hc));
-      const bigTurns = Array.isArray(cur.turns) && cur.turns.length > 12;
-      const bigLanes = Array.isArray(cur.hc?.lanes) && (cur.hc.lanes.length > 8 || cur.hc.lanes.some((ln) => (ln?.checkpoints?.length || 0) > 1 || (ln?.reports?.length || 0) > 1));
-      if (bigTurns || bigLanes) {
-        setShared(DORI_FEED_KEY, { ...cur, turns: slimDoriTurnsForShared(cur.turns), hc: slimDoriHcForShared(cur.hc) });
-        if (cur.hc) setShared(DORI_HC_KEY, slimDoriHcLiteForShared(cur.hc));
+      if (cur && typeof cur === 'object') {
+        if (!shared(DORI_HC_KEY) && cur.hc) setShared(DORI_HC_KEY, slimDoriHcLiteForShared(cur.hc));
+        const bigTurns = Array.isArray(cur.turns) && (cur.turns.length > 12 || cur.turns.some((tn) => (tn?.threadRootText?.length || 0) > 160));
+        const bigRoom = Array.isArray(cur.agentRoom?.messages) && cur.agentRoom.messages.length > 16;
+        const bigLanes = Array.isArray(cur.hc?.lanes) && (cur.hc.lanes.length > 8 || cur.hc.lanes.some((ln) => (ln?.checkpoints?.length || 0) > 1 || (ln?.reports?.length || 0) > 1));
+        if (bigTurns || bigLanes || bigRoom) {
+          setShared(DORI_FEED_KEY, { ...cur, turns: slimDoriTurnsForShared(cur.turns), agentRoom: slimDoriAgentRoomForShared(cur.agentRoom), hc: slimDoriHcForShared(cur.hc) });
+          setShared(DORI_FEED_REV_KEY, nowRev);
+          if (cur.hc) setShared(DORI_HC_KEY, slimDoriHcLiteForShared(cur.hc));
+        } else if (!shared(DORI_FEED_REV_KEY)) {
+          setShared(DORI_FEED_REV_KEY, nowRev);
+        }
       }
       const duties = shared('chat-layout.session-duties');
       if (duties && typeof duties === 'object') {

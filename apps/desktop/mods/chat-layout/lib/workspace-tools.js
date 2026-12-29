@@ -150,9 +150,28 @@ export const collectWorkspaceToolTerminals = ({
 
 const SIDEBAR_TERM_ID = 'artifact-pane-term';
 
+const findPaneNode = (node, id) => {
+  if (!node || typeof node !== 'object') return null;
+  if (node.id === id) return node;
+  if (Array.isArray(node.children)) {
+    for (let i = 0; i < node.children.length; i += 1) {
+      const hit = findPaneNode(node.children[i], id);
+      if (hit) return hit;
+    }
+  }
+  return null;
+};
+
 export const setRightSidebarToolTerminal = (tree, terminalAddr = '') => {
   if (!tree || typeof tree !== 'object') return null;
   const addr = String(terminalAddr || '').trim();
+  const pane = findPaneNode(tree, 'artifact-pane');
+  if (!pane) return null;
+  const existingChild = pane.type === 'column' && Array.isArray(pane.children)
+    ? pane.children.find((c) => c?.id === SIDEBAR_TERM_ID) : null;
+  if (addr ? (pane.type === 'column' && String(existingChild?.content?.terminal || '').trim() === addr) : (pane.type === 'block' && !existingChild)) {
+    return null;
+  }
   let changed = false;
   const walk = (node) => {
     if (!node || typeof node !== 'object') return node;

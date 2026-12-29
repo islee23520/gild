@@ -111,7 +111,10 @@ export const renderRightSidebar = (ctx) => {
   const dagActiveCount = view.dagState?.data?.activeCount || (insp.dags || []).filter((d) => d.running > 0).length;
   const cntTab = (label, n) => (n > 0 ? `${label} ${n}` : label);
   const liveTerms = isDori ? terminals().filter((tm) => tm.state === 'live') : [];
-  syncRightSidebarToolTerminal({ activeTab: '', tools: [], selectedAddr: '', isDrawerOverlay, layout, run, checking });
+  if (!view._rsToolTermSynced) {
+    view._rsToolTermSynced = true;
+    syncRightSidebarToolTerminal({ activeTab: '', tools: [], selectedAddr: '', isDrawerOverlay, layout, run, checking });
+  }
   const workSubTabs = new Set(['overview', 'todos', 'subagents', 'dag', 'members']);
   const rsCompact = (view.rightSidebarWidth || 420) < 380;
   const tabBtn = (id, label, iconName = '') => {
@@ -209,6 +212,7 @@ export const renderRightSidebar = (ctx) => {
       .child(tabBar).when(Boolean(searchBar), (e) => e.child(searchBar)).child(inner);
   }
 
+  markRenderStage('artifact-sidebar', `rs:body:${activeTab}`);
   const scrollId = `sb-${activeTab}-scroll`;
   const body = isDori
     ? (activeTab === 'slack' ? renderDoriSlackPanel(view, insp, t, q, cx)

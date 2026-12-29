@@ -1,7 +1,7 @@
 import { agents, appHome, checking, exec, focused, hc, home, layout, panes, readTextFile, run, setShared, shared, spaces, terminals, window as appWindow } from 'herdr';
 import { collectRoomArtifacts } from './artifact-review.js';
 import { getFocusedSessionTarget, publishSessionArtifacts, runLoadArtifact, runStartArtifactSync } from './artifact-sync.js';
-import { ARTIFACT_LIST_KEY, DORI_FEED_KEY, FEED_ARTIFACT_KEY, TARGET_KEY, TARGET_SET_AT_KEY, buildChannelItems, collectLiveChildren, describeSubTerminal, findNode, isExplicitTargetFresh, resolveActiveTarget, resolveTargetMachine, wantsSplitChatTerminal, wantsTerminalView } from './channels.js';
+import { ARTIFACT_LIST_KEY, DORI_FEED_KEY, DORI_HC_KEY, FEED_ARTIFACT_KEY, TARGET_KEY, TARGET_SET_AT_KEY, buildChannelItems, collectLiveChildren, describeSubTerminal, findNode, isExplicitTargetFresh, resolveActiveTarget, resolveTargetMachine, wantsSplitChatTerminal, wantsTerminalView } from './channels.js';
 import { refreshDoriTranscript } from './dori-client.js';
 import { tryGilddChatRead } from './gildd-bridge.js';
 import { enrichDoriHcTarget } from './dori-hc-sessions.js';
@@ -30,11 +30,14 @@ export const isHidden = (id) => Boolean(findNode(layout(), id)?.hidden);
 export const hasOpenFeedArtifact = (art, addr) => Boolean(art?.path && (!art.ownerAddr || !addr || art.ownerAddr === addr));
 const liveTerms = () => terminals().filter((tm) => tm.state === 'live');
 
-export const resolveRoomForAddr = (addr, allP, allA, live) => {
+const readDoriHcLite = () => shared(DORI_HC_KEY) || shared(DORI_FEED_KEY)?.hc || null;
+
+export const resolveRoomForAddr = (addr, allP, allA, live, allSpArg = null, doriHcArg = undefined, doriInfoArg = undefined) => {
   if (!isRoomAddress(addr)) return null;
-  const { spaceId, workspaceCwd } = parseRoomAddress(addr), allSp = spaces(), sp = allSp.find((s) => s.id === spaceId) || activeSpace();
+  const { spaceId, workspaceCwd } = parseRoomAddress(addr), allSp = Array.isArray(allSpArg) ? allSpArg : spaces(), sp = allSp.find((s) => s.id === spaceId) || activeSpace();
   if (!sp) return null;
-  return makeRoomTarget(sp, collectProjectSessions({ space: sp, workspaceCwd, allSpaces: allSp, allPanes: allP, allAgents: allA, liveTerminals: live, doriHcData: shared(DORI_FEED_KEY)?.hc || null, doriInfo: shared(DORI_INFO_KEY) }), workspaceCwd);
+  const sess = collectProjectSessions({ space: sp, workspaceCwd, allSpaces: allSp, allPanes: allP, allAgents: allA, liveTerminals: live, doriHcData: doriHcArg !== undefined ? doriHcArg : readDoriHcLite(), doriInfo: doriInfoArg !== undefined ? doriInfoArg : shared(DORI_INFO_KEY) });
+  return { ...makeRoomTarget(sp, sess, workspaceCwd), _roomSessions: sess };
 };
 
 const publishRoomArtifacts = (view, roomTarget, sessions) => {
@@ -54,7 +57,7 @@ export const getCurrentTarget = () => {
   const saved = shared(TARGET_KEY), dori = shared(DORI_INFO_KEY), channel = activeSpace();
   const allP = panes(), allA = agents(), live = liveTerms(), { allItems } = buildChannelItems(channel, allP, allA, live);
   const resolved = resolveActiveTarget(channel, allItems, allA, new Map(allP.map((p) => [p.pane, p])), saved, dori, focused()?.terminal, makeDoriTarget, live, (a) => resolveRoomForAddr(a, allP, allA, live), { preferSaved: isExplicitTargetFresh(shared(TARGET_SET_AT_KEY), saved) });
-  return enrichDoriHcTarget(resolved, shared(DORI_FEED_KEY)?.hc, live, dori?.machine || null);
+  return enrichDoriHcTarget(resolved, readDoriHcLite(), live, dori?.machine || null);
 };
 
 const feedRootId = () => findFeedAreaRootId(layout());
@@ -74,7 +77,7 @@ export const applyTargetView = (view, item, cx) => {
     if (item.isDori) view.refreshTranscript(cx, item.address, true);
     else {
       const allSp = spaces(), sp = allSp.find((s) => s.id === item.spaceId) || activeSpace();
-      const sess = collectProjectSessions({ space: sp, workspaceCwd: item.workspaceCwd || '', allSpaces: allSp, allPanes: panes(), allAgents: agents(), liveTerminals: liveTerms(), doriHcData: shared(DORI_FEED_KEY)?.hc || null, doriInfo: shared(DORI_INFO_KEY) });
+      const sess = collectProjectSessions({ space: sp, workspaceCwd: item.workspaceCwd || '', allSpaces: allSp, allPanes: panes(), allAgents: agents(), liveTerminals: liveTerms(), doriHcData: readDoriHcLite(), doriInfo: shared(DORI_INFO_KEY) });
       publishRoomArtifacts(view, item, sess); runRoomRefresh(view, cx, sess, true);
     }
     view.scrollToBottom(cx, true);
@@ -106,7 +109,7 @@ export const setExplicitView = (view, mode, cx) => {
   if (target && !target.isDori && !target.isRoom && target.isAgent === false && mode !== 'terminal') return;
   if (target?.isRoom && mode !== 'chat') {
     const allSp = spaces(), sp = allSp.find((s) => s.id === target.spaceId) || activeSpace();
-    const pick = pickRoomTerminalTarget(sp ? collectProjectSessions({ space: sp, workspaceCwd: target.workspaceCwd || '', allSpaces: allSp, allPanes: panes(), allAgents: agents(), liveTerminals: liveTerms(), doriHcData: shared(DORI_FEED_KEY)?.hc || null, doriInfo: shared(DORI_INFO_KEY) }) : []);
+    const pick = pickRoomTerminalTarget(sp ? collectProjectSessions({ space: sp, workspaceCwd: target.workspaceCwd || '', allSpaces: allSp, allPanes: panes(), allAgents: agents(), liveTerminals: liveTerms(), doriHcData: readDoriHcLite(), doriInfo: shared(DORI_INFO_KEY) }) : []);
     if (!pick) return;
     setShared('chat-layout.return-room', target.address); setShared(TARGET_KEY, pick.address);
     setGlobalViewMode(mode === 'split' ? 'split' : 'terminal', cx);
