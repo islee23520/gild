@@ -1,6 +1,6 @@
 import { div, image } from 'gpui-kit';
 import { h_flex, v_flex } from 'gpui-base';
-import { appHome, checking, exec, hc, notify, setShared } from 'herdr';
+import { appHome, checking, exec, hc, notify, run, setShared } from 'herdr';
 import { sendLiveKey, submitArtifactReview } from '../lib/answer-dispatch.js';
 import { mergeTurnArtifacts } from '../lib/artifact-review.js';
 import { COMPOSER_INSERT_KEY } from '../lib/channels.js';
@@ -187,7 +187,7 @@ export const renderArtStrip = (view, text, idx, targetMachine, t, extraArtifacts
           .child(h_flex().id(`turn-art-app-${idx}-${ai}`).h(20).px(7).gap(3).rounded(4).flex_shrink(0).items_center()
             .bg(t.foreground).text_size(9.5).font_semibold().text_color(t.background)
             .hover((s) => s.opacity(0.88))
-            .on_click((_e, cx) => { cx.stop_propagation(); submitArtifactReview(a.session, a.name, 'approve', view, cx, { hc, notify, setShared, insertKey: COMPOSER_INSERT_KEY, artPath: a.path, checkScreenMenu: true }); })
+            .on_click((_e, cx) => { cx.stop_propagation(); submitArtifactReview(a.session, a.name, 'approve', view, cx, { hc, run, notify, setShared, insertKey: COMPOSER_INSERT_KEY, artPath: a.path, checkScreenMenu: true }); })
             .child(uiIcon('check', 9.5, t.background)).child('승인'))
           .child(h_flex().id(`turn-art-rev-${idx}-${ai}`).h(20).px(6).gap(3).rounded(4).flex_shrink(0).items_center()
             .bg(alpha(t.foreground, 0.07)).text_size(9.5).font_medium().text_color(t.foreground)
@@ -232,7 +232,7 @@ export const renderLiveStatusCard = (ctx, addr, targetMachine, availW) => {
         h_flex().id('live-esc-btn').h(22).px(8).gap(4).rounded(6).cursor_pointer().flex_shrink(0).items_center().justify_center()
           .bg(alpha(sem.blocked, 0.12)).text_size(10).font_semibold().text_color(sem.blocked)
           .hover((st) => st.bg(alpha(sem.blocked, 0.22)))
-          .on_click((_e, cx) => { cx.stop_propagation(); sendLiveKey(target, ['esc'], view, cx, { hc, notify }); })
+          .on_click((_e, cx) => { cx.stop_propagation(); sendLiveKey(target, ['esc'], view, cx, { hc, run, notify }); })
           .child(uiIcon('square', 9, sem.blocked))
           .child('중단')
       ));

@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import '../app_controller.dart';
 import '../models.dart';
+import '../pty_answer_sender.dart';
 import '../theme.dart';
 
 class NeedsAnswerCard extends StatefulWidget {
@@ -98,7 +99,14 @@ class _NeedsAnswerCardState extends State<NeedsAnswerCard> {
       if (mounted) {
         setState(() => _dismissedSig = '');
         ScaffoldMessenger.maybeOf(context)?.showSnackBar(
-          SnackBar(content: Text('답변 전송 오류: $err'), duration: const Duration(seconds: 2)),
+          SnackBar(
+            content: Text(formatAnswerDispatchError(err)),
+            duration: const Duration(seconds: 4),
+            action: SnackBarAction(
+              label: '터미널 보기',
+              onPressed: () => widget.controller.setViewMode(ChatViewMode.terminal),
+            ),
+          ),
         );
       }
     } finally {

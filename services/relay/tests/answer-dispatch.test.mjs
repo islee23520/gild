@@ -133,4 +133,18 @@ test('handleChatAnswer validates inputs and surfaces bridge failures', async () 
   });
   assert.equal(failed.status, 502);
   assert.equal(failed.payload.error, 'terminal gone');
+  assert.equal(failed.payload.personOnly, false);
+
+  const po = await handleChatAnswer({
+    body: { address: 'host-win/t2mw', steps: [{ type: 'keys', keys: ['down', 'enter'] }] },
+    bridge: {
+      readScreen: async () => 'Q?\n  1. A\n❯ 2. B\n  3. C',
+      sendKeys: async () => ({ code: 1, stderr: '{"error":{"kind":"person_only","message":"nothing was sent"}}' }),
+    },
+    sleepFn: async () => {},
+  });
+  assert.equal(po.status, 502);
+  assert.equal(po.payload.personOnly, true);
+  assert.equal(po.payload.cursorIndex, 1);
+  assert.equal(po.payload.stepIndex, 0);
 });

@@ -28,7 +28,7 @@ const ensureDepthReviewInput = (view) => {
     const ctx = view._artReviewCtx, comment = String(inp.value() || '').trim();
     if (!ctx?.session || !comment) return;
     submitArtifactReview(ctx.session, ctx.name, 'review', view, nextCx, {
-      hc, notify, setShared, insertKey: COMPOSER_INSERT_KEY, comment, artPath: ctx.path, checkScreenMenu: true,
+      hc, run, notify, setShared, insertKey: COMPOSER_INSERT_KEY, comment, artPath: ctx.path, checkScreenMenu: true,
       onDone: (ok) => { if (ok) { inp.set_value(''); view.artReviewOpen = false; view.depthFocus?.focus?.(); } },
     });
   });
@@ -116,7 +116,7 @@ export const renderFeedArtifactDepth = (ctx) => {
     const comment = mode === 'review' ? String(view.artifactReviewInput?.value?.() || '').trim() : '';
     if (mode === 'review' && !comment) { ensureDepthReviewInput(view).focus?.(); return; }
     submitArtifactReview(reviewSession, name, mode, view, nextCx, {
-      hc, notify, setShared, insertKey: COMPOSER_INSERT_KEY, comment, artPath: path, checkScreenMenu: true,
+      hc, run, notify, setShared, insertKey: COMPOSER_INSERT_KEY, comment, artPath: path, checkScreenMenu: true,
       onDone: (ok) => { if (ok && mode === 'review') { view.artifactReviewInput?.set_value?.(''); view.artReviewOpen = false; view.depthFocus?.focus?.(); } },
     });
   };

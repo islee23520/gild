@@ -17,13 +17,14 @@ import 'media_e2ee_cache.dart';
 import 'models.dart';
 import 'notifications.dart';
 import 'prefs_store.dart';
+import 'pty_answer_sender.dart';
 import 'sse_client.dart';
 import 'state_diff.dart';
 import 'theme.dart';
 import 'ui_channels.dart';
 import 'viewport_layout.dart';
 
-const String kAppVersion = '0.2.46';
+const String kAppVersion = '0.2.54';
 const String _kGildRelayEnv = String.fromEnvironment('GILD_DEFAULT_RELAY_URL', defaultValue: '');
 const String _kLegacyRelayEnv = String.fromEnvironment('GONOW_DEFAULT_RELAY_URL', defaultValue: 'http://127.0.0.1:4178');
 const String kDefaultRelayUrl = _kGildRelayEnv != '' ? _kGildRelayEnv : _kLegacyRelayEnv;
@@ -59,6 +60,7 @@ class HerdrAppController extends ChangeNotifier {
     AgentAlertChannel? alertChannel,
     MediaE2eeCache? mediaCache,
     MediaChunkFetcher? mediaChunkFetcher,
+    PtyAnswerDispatcher? ptyAnswerDispatcher,
     Duration sseInitialBackoff = const Duration(seconds: 2),
     bool initialDemoMode = true,
     bool showOnboardingIfFresh = false,
@@ -69,6 +71,7 @@ class HerdrAppController extends ChangeNotifier {
         mediaCache = mediaCache ?? MediaE2eeCache(),
         _ownsMediaCache = mediaCache == null,
         _mediaChunkFetcher = mediaChunkFetcher,
+        _ptyAnswerDispatcher = ptyAnswerDispatcher,
         _showOnboardingIfFresh = showOnboardingIfFresh,
         _showOnboarding = showOnboardingIfFresh,
         demoMode = showOnboardingIfFresh ? false : initialDemoMode {
@@ -86,6 +89,7 @@ class HerdrAppController extends ChangeNotifier {
   final MediaE2eeCache mediaCache;
   final bool _ownsMediaCache;
   final MediaChunkFetcher? _mediaChunkFetcher;
+  final PtyAnswerDispatcher? _ptyAnswerDispatcher;
   late final EncryptedSseClient _sseClient;
   final AgentAlertTracker _alertTracker = AgentAlertTracker();
   final UiChannels channels = UiChannels();
@@ -1830,8 +1834,42 @@ class HerdrAppController extends ChangeNotifier {
     } finally { sending = false; channels.bump(channels.composer); channels.bump(channels.feed); }
   }
 
-  Future<void> sendKeys(List<String> keys) async { if (activeAddress == null || activeAddress!.startsWith('dori://') || keys.isEmpty) return; await dispatchTerminalKeys(_transport, activeProfile, activeAddress!, keys); await refreshActiveChat(); }
-  Future<void> sendKeysTo(String address, List<String> keys) async { if (address.isEmpty || address.startsWith('dori://') || keys.isEmpty) return; await dispatchTerminalKeys(_transport, activeProfile, address, keys); }
+  Future<void> _sendViaInteractivePty(String address, List<Map<String, dynamic>> steps, {int initialCursor = 0}) {
+    if (_ptyAnswerDispatcher != null) {
+      return _ptyAnswerDispatcher(address, steps, initialCursor: initialCursor);
+    }
+    final http = _liveTransport is HttpHerdrTransport ? _liveTransport : null;
+    return dispatchAnswerViaPty(
+      profile: activeProfile,
+      address: address,
+      steps: steps,
+      initialCursor: initialCursor,
+      httpTransport: http,
+    );
+  }
+
+  Future<void> sendKeys(List<String> keys) async {
+    final addr = activeAddress;
+    if (addr == null || addr.startsWith('dori://') || keys.isEmpty) return;
+    await sendKeysTo(addr, keys);
+    await refreshActiveChat();
+  }
+
+  Future<void> sendKeysTo(String address, List<String> keys) async {
+    if (address.isEmpty || address.startsWith('dori://') || keys.isEmpty) return;
+    try {
+      await dispatchTerminalKeys(_transport, activeProfile, address, keys);
+    } catch (err) {
+      if (!demoMode && isPersonOnlyError(err)) {
+        await _sendViaInteractivePty(address, [
+          {'type': 'keys', 'keys': keys},
+        ]);
+        return;
+      }
+      rethrow;
+    }
+  }
+
   Future<void> sendCommandTo(String address, String text) async { final t = text.trim(); if (address.isEmpty || address.startsWith('dori://') || t.isEmpty) return; await _transport.postJson(activeProfile, '/api/chat/send', {'address': address, 'text': t}); }
 
   Future<bool> submitAnswerSteps(List<Map<String, dynamic>> steps) async {
@@ -1842,8 +1880,27 @@ class HerdrAppController extends ChangeNotifier {
       try {
         final res = await _transport.postJson(activeProfile, '/api/chat/answer', {'address': addr, 'steps': steps});
         dispatched = res['ok'] != false;
-      } catch (_) {
-        dispatched = false;
+        if (!dispatched && res['personOnly'] == true) {
+          final cur = res['cursorIndex'] is num ? (res['cursorIndex'] as num).toInt() : 0;
+          final stepIdx = res['stepIndex'] is num ? (res['stepIndex'] as num).toInt().clamp(0, steps.length - 1) : 0;
+          await _sendViaInteractivePty(addr, steps.sublist(stepIdx), initialCursor: cur);
+          dispatched = true;
+        }
+      } catch (err) {
+        final parsed = parseAnswerErrorPayload(err);
+        if (parsed.personOnly) {
+          final stepIdx = parsed.stepIndex.clamp(0, steps.length - 1);
+          await _sendViaInteractivePty(addr, steps.sublist(stepIdx), initialCursor: parsed.cursorIndex);
+          dispatched = true;
+        } else if (parsed.statusCode == 404 || parsed.statusCode == 405) {
+          dispatched = false;
+        } else if (parsed.statusCode == 502 &&
+            (_ptyAnswerDispatcher != null || _liveTransport is HttpHerdrTransport)) {
+          await _sendViaInteractivePty(addr, steps, initialCursor: parsed.cursorIndex);
+          dispatched = true;
+        } else {
+          rethrow;
+        }
       }
     }
     if (!dispatched) {
@@ -1854,7 +1911,7 @@ class HerdrAppController extends ChangeNotifier {
           final nav = ((st['navKeys'] as List?) ?? const []).map((e) => '$e').toList();
           final txt = '${st['text'] ?? ''}'.trim();
           if (nav.isNotEmpty) {
-            await dispatchTerminalKeys(_transport, activeProfile, addr, nav);
+            await sendKeysTo(addr, nav);
             await Future<void>.delayed(const Duration(milliseconds: 220));
           }
           if (txt.isNotEmpty) {
@@ -1868,7 +1925,7 @@ class HerdrAppController extends ChangeNotifier {
         } else {
           final keys = ((st['keys'] as List?) ?? const []).map((e) => '$e').toList();
           if (keys.isNotEmpty) {
-            await dispatchTerminalKeys(_transport, activeProfile, addr, keys);
+            await sendKeysTo(addr, keys);
           }
         }
         if (i + 1 < steps.length) {

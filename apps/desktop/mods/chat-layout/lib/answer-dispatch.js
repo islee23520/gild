@@ -94,7 +94,7 @@ export const buildArtifactApprovalPlan = (prompt, decision = 'approve') => {
 
 export const submitArtifactReview = (
   sessionAddr, artName, decision, view, cx,
-  { hc, notify, setShared, insertKey, comment = '', artPath = '', checkScreenMenu = false, onDone = null } = {},
+  { hc, run, notify, setShared, insertKey, comment = '', artPath = '', checkScreenMenu = false, onDone = null } = {},
 ) => {
   const name = String(artName || 'artifact').trim() || 'artifact';
   if (!isRealReviewSession(sessionAddr)) {
@@ -107,6 +107,7 @@ export const submitArtifactReview = (
     return true;
   }
   const text = formatArtifactReviewMessage(name, decision, { comment, artPath });
+  const sendOneKey = createKeySender({ runFn: run, hcFn: hc, target: { address: sessionAddr, paneId: sessionAddr } });
   if (view) view.forceRefreshUntil = Date.now() + 8000;
   cx.spawn(async (ncx) => {
     let res = null;
@@ -116,16 +117,16 @@ export const submitArtifactReview = (
       const isMenu = menu && (menu.kind === 'choice' || menu.kind === 'confirm' || menu.kind === 'questions');
       if (isMenu && decision === 'approve') {
         const keys = menu.kind === 'confirm' ? ['y', 'enter'] : ['enter'];
-        res = await hc(['keys', sessionAddr, ...keys]).catch((err) => ({ code: 1, stderr: String(err?.message || err) }));
+        res = await sendPacedKeys(hc, sessionAddr, keys, (ms) => ncx.sleep(ms), 55, sendOneKey).catch((err) => ({ code: 1, stderr: String(err?.message || err) }));
       } else if (isMenu && decision === 'reject') {
         const keys = menu.kind === 'confirm' ? ['n', 'enter'] : ['esc'];
-        res = await hc(['keys', sessionAddr, ...keys]).catch((err) => ({ code: 1, stderr: String(err?.message || err) }));
+        res = await sendPacedKeys(hc, sessionAddr, keys, (ms) => ncx.sleep(ms), 55, sendOneKey).catch((err) => ({ code: 1, stderr: String(err?.message || err) }));
         if (res?.code === 0 && String(comment || '').trim()) {
           await ncx?.sleep?.(220);
           res = await sendWithForceRetry(hc, sessionAddr, text, { force: true }).catch((err) => ({ code: 1, stderr: String(err?.message || err) }));
         }
       } else if (isMenu && (decision === 'review' || decision === 'feedback')) {
-        await hc(['keys', sessionAddr, 'esc']).catch(() => null);
+        await sendOneKey('esc').catch(() => null);
         await ncx?.sleep?.(220);
       }
     }

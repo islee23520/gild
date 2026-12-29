@@ -157,37 +157,35 @@ export const handleChatAnswer = async ({ body, bridge, sleepFn = sleep }) => {
     if (!initialFp) initialFp = prevFp;
     const curCursor = detectRelayCursorIndex(beforeScr);
 
+    const personOnlyReply = (rawErr, stepIndex) => {
+      const po = /person_only/i.test(rawErr);
+      const msg = po ? 'herdr-core 보안 정책(person_only)으로 원격 CLI 키 주입이 차단되었습니다. 터미널 연결을 통해 응답을 전달합니다.' : rawErr;
+      return { status: 502, payload: { ok: false, error: msg, personOnly: po, cursorIndex: curCursor, stepIndex } };
+    };
+
     if (st.type === 'write-in') {
       const navKeys = retargetRelayKeys(Array.isArray(st.navKeys) ? st.navKeys.map(String) : [], curCursor);
       const text = String(st.text || '').trim();
       if (!text) continue;
       if (navKeys.length) {
         const kRes = await sendPaced(bridge, address, navKeys, paceMs, sleepFn);
-        if (kRes?.code !== 0) {
-        const rawErr = String(kRes?.stderr || 'key send failed').trim();
-        const msg = /person_only/i.test(rawErr) ? 'herdr-core 보안 정책(person_only)으로 원격 CLI 키 주입이 차단되었습니다. Term 모드에서 직접 선택해 주세요.' : rawErr;
-        return { status: 502, payload: { ok: false, error: msg, personOnly: /person_only/i.test(rawErr) } };
-      }
+        if (kRes?.code !== 0) return personOnlyReply(String(kRes?.stderr || 'key send failed').trim(), i);
         await sleepFn(writeInDelay);
       }
       const tRes = await bridge.sendText(address, text, true);
-      if (tRes?.code !== 0) return { status: 502, payload: { ok: false, error: String(tRes?.stderr || 'text send failed').trim() } };
+      if (tRes?.code !== 0) return personOnlyReply(String(tRes?.stderr || 'text send failed').trim(), i);
     } else if (st.type === 'text') {
       const text = String(st.text || '').trim();
       if (!text) continue;
       const tRes = await bridge.sendText(address, text, true);
-      if (tRes?.code !== 0) return { status: 502, payload: { ok: false, error: String(tRes?.stderr || 'text send failed').trim() } };
+      if (tRes?.code !== 0) return personOnlyReply(String(tRes?.stderr || 'text send failed').trim(), i);
     } else {
       const rawStepKeys = Array.isArray(st.keys) ? st.keys.map(String) : [];
       if (steps.length === 1) retryKeys = rawStepKeys;
       const keys = retargetRelayKeys(rawStepKeys, curCursor);
       if (!keys.length) continue;
       const kRes = await sendPaced(bridge, address, keys, paceMs, sleepFn);
-      if (kRes?.code !== 0) {
-        const rawErr = String(kRes?.stderr || 'key send failed').trim();
-        const msg = /person_only/i.test(rawErr) ? 'herdr-core 보안 정책(person_only)으로 원격 CLI 키 주입이 차단되었습니다. Term 모드에서 직접 선택해 주세요.' : rawErr;
-        return { status: 502, payload: { ok: false, error: msg, personOnly: /person_only/i.test(rawErr) } };
-      }
+      if (kRes?.code !== 0) return personOnlyReply(String(kRes?.stderr || 'key send failed').trim(), i);
     }
     if (i < steps.length - 1) await waitTransition(bridge, address, prevFp, sleepFn, { maxWaitMs, pollMs });
   }

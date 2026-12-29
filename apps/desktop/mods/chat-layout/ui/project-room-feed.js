@@ -220,7 +220,7 @@ export const buildProjectRoomChildren = (ctx) => {
         else replyTo(_e, cx);
         return;
       }
-      submitArtifactReview(item.address, appArt?.name || item.title || 'artifact', mode, view, cx, { hc, notify, setShared, insertKey: COMPOSER_INSERT_KEY, artPath: appArt?.path || '', checkScreenMenu: true });
+      submitArtifactReview(item.address, appArt?.name || item.title || 'artifact', mode, view, cx, { hc, run, notify, setShared, insertKey: COMPOSER_INSERT_KEY, artPath: appArt?.path || '', checkScreenMenu: true });
     };
     const embedFooter = isEmbed ? h_flex().w_full().min_w(0).gap(5).items_center().flex_wrap()
       .when(isArtApp && Boolean(appArt?.path), (e) => e.child(tinyAct(`room-art-view-${idx}`, '검토', 'panel-right', t.accent, t, onRoomArt('view'))))
