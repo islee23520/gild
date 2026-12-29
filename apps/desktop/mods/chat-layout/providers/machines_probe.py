@@ -20,7 +20,7 @@ def _mo():
  b=_fmo()
  if not b: return None
  try:
-  r=subprocess.run([b,'status','--json'],capture_output=True,text=True,timeout=4.5,env={**os.environ,'NO_COLOR':'1'})
+  r=subprocess.run([b,'status','--json'],capture_output=True,text=True,timeout=8.5,env={**os.environ,'NO_COLOR':'1'})
   if r.returncode!=0 or not (r.stdout or '').strip(): return None
   d=json.loads(r.stdout)
  except Exception: return None
@@ -132,12 +132,12 @@ def _aggregate_usage(usage):
 def _probe_one_metrics(hc_bin, machine=None):
     py = 'python' if os.name == 'nt' else 'python3'
     if not machine:
-        data, _ = _json_cmd([py, '-B', '-c', _METRICS_PY], 6.0)
+        data, _ = _json_cmd([py, '-B', '-c', _METRICS_PY], 10.0)
         return data
     if not hc_bin:
         return None
     for cand in ('python3', 'python'):
-        data, _ = _json_cmd([hc_bin, 'exec', '--on', machine, '--timeout', '6', '--', cand, '-B', '-c', _METRICS_PY], 7.0)
+        data, _ = _json_cmd([hc_bin, 'exec', '--on', machine, '--timeout', '10', '--', cand, '-B', '-c', _METRICS_PY], 11.0)
         if isinstance(data, dict):
             return data
     return None
@@ -150,7 +150,7 @@ def _collect_fleet_metrics(hc_bin, hc_machines):
         futs = {ex.submit(_probe_one_metrics, hc_bin, mach): key for key, mach in targets}
         for fut in concurrent.futures.as_completed(futs):
             try:
-                res = fut.result(timeout=8.0)
+                res = fut.result(timeout=12.0)
                 if isinstance(res, dict):
                     out[futs[fut]] = res
             except Exception:

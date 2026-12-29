@@ -114,7 +114,7 @@ export const createMachinesStatusHelper = ({ runPy, loadProbe, cache, listMachin
   probeMachinesStatus: (force = false) =>
     cache.getOrLoad('machines-status', 15000, async () => {
       const [raw, machines, terminals] = await Promise.all([
-        runPy(null, await loadProbe('machines_probe'), [], 18000).catch(() => ''),
+        runPy(null, await loadProbe('machines_probe'), [], 22000).catch(() => ''),
         listMachines(force),
         listTerminals(force),
       ]);
