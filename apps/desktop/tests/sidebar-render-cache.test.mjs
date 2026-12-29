@@ -116,6 +116,35 @@ test('resolveRoomRenderLimit progressively warms large project rooms from 4 to 1
   assert.equal(resolveRoomRenderLimit(view, 'room://sp-1', 40, cx), 28);
 });
 
+import {
+  ARTIFACT_PREVIEW_INIT,
+  expandArtifactBody,
+  sliceArtifactBody,
+} from '../mods/chat-layout/lib/feed-window.js';
+import { parseRenderedBlocks } from '../mods/chat-layout/lib/markdown-blocks.js';
+
+test('sliceArtifactBody progressively clips huge documents with balanced fences and expands cleanly', () => {
+  const view = {};
+  const huge = '```md\n' + 'line of artifact content\n'.repeat(800);
+  const s1 = sliceArtifactBody(view, 'art-1', huge);
+  assert.equal(s1.truncated, true);
+  assert.ok(s1.shownChars <= ARTIFACT_PREVIEW_INIT + 8);
+  assert.ok(s1.text.endsWith('```'));
+
+  const nextCap = expandArtifactBody(view, 'art-1', huge.length);
+  assert.ok(nextCap > ARTIFACT_PREVIEW_INIT);
+  const s2 = sliceArtifactBody(view, 'art-1', huge);
+  assert.equal(s2.truncated, false);
+});
+
+test('parseRenderedBlocks degrades overflow tables to lightweight code blocks once cell budget is exhausted', () => {
+  const makeTbl = (n) => `| A | B | C | D |\n| --- | --- | --- | --- |\n` + Array.from({ length: 12 }, (_, i) => `| r${n}-${i} | v1 | v2 | v3 |`).join('\n');
+  const md = [makeTbl(1), makeTbl(2), makeTbl(3), makeTbl(4)].join('\n\n');
+  const blocks = parseRenderedBlocks(md);
+  assert.ok(blocks.some((b) => b.type === 'table'));
+  assert.ok(blocks.some((b) => b.type === 'code' && b.lang === 'table'));
+});
+
 test('isComposerMenuIdle fast-paths empty drafts and resolveComposerMenuMemo caches open menu results', () => {
   assert.equal(isComposerMenuIdle({ draft: '' }), true);
   assert.equal(isComposerMenuIdle({ draft: '@' }), false);

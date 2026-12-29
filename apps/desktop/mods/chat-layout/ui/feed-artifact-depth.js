@@ -5,6 +5,8 @@ import { submitArtifactReview } from '../lib/answer-dispatch.js';
 import { resolveReviewSessionAddr } from '../lib/artifact-review.js';
 import { resolveAdjacentArtifact, sortArtifactsNewestFirst } from '../lib/artifact-state.js';
 import { ARTIFACT_KEY, ARTIFACT_LIST_KEY, COMPOSER_INSERT_KEY, FEED_ARTIFACT_KEY, TARGET_KEY, wantsTerminalView } from '../lib/channels.js';
+import { markRenderStage } from '../lib/error-logger.js';
+import { expandArtifactBody, sliceArtifactBody } from '../lib/feed-window.js';
 import { getGlobalViewMode } from '../lib/settings-store.js';
 import { alpha, baseName, fnvHash, semanticTokens } from '../lib/format.js';
 import { ensureHtmlPreview, formatArtifactBodyText, isHtmlArt, openHtmlInBrowser } from '../lib/html-preview.js';
@@ -59,6 +61,7 @@ export const renderFeedArtifactDepth = (ctx) => {
   const { view, t, cx, target } = ctx;
   const art = shared(FEED_ARTIFACT_KEY);
   if (!art?.path || (art.ownerAddr && target?.address && art.ownerAddr !== target.address)) return null;
+  markRenderStage('feed', 'depth-art');
 
   const sem = semanticTokens(t), path = String(art.path || ''), name = String(art.name || baseName(path || 'artifact'));
   const mKind = mediaKindOf(art), imgMode = mKind === 'image', richMedia = mKind === 'audio' || mKind === 'video' || mKind === 'model3d';
@@ -136,6 +139,7 @@ export const renderFeedArtifactDepth = (ctx) => {
     : resolveHtmlArtContext(view, art, artMachine, cx, { appHome, exec, checking, home });
   const rect = zoomCtrl.layoutRect(), cpId = 'feed-art-copy-path', copied = view.copiedId === cpId, cpBodyId = 'feed-art-copy-body', bodyCopied = view.copiedId === cpBodyId, htmlZoom = view.viewerZoom || 1;
   const bodyText = richMedia ? '' : formatArtifactBodyText(name, view.artifactContent, htmlMode);
+  const bodySlice = sliceArtifactBody(view, loadKey, bodyText);
   const feedW = view.feedWidth || 720, compact = feedW < 620, availW = Math.max(260, Math.round(feedW - 44)), mdId = `feed-art-md-${fnvHash(loadKey)}`;
   const backToTerm = target ? wantsTerminalView(target, getGlobalViewMode()) : getGlobalViewMode() === 'terminal';
   const htmlTools = htmlMode ? buildHtmlToolbarItems({ idPrefix: 'feed-art', view, art, artMachine, htmlContent: view.artifactContent || '', t, compact, appHome, exec, homeDir, checking }) : [];
@@ -236,14 +240,16 @@ export const renderFeedArtifactDepth = (ctx) => {
         .when(showHtmlRender, (x) => x.child(renderHtmlPreviewBody({
           idPrefix: 'feed-art', view, entry: htmlEntry, viewport: htmlVp, bodyText, t, boxW: availW, maxH: 620, zoom: htmlZoom, isSidebar: false,
           onOpenBrowser: (nextCx) => openHtmlInBrowser(path, nextCx, { appHome, machine: artMachine, htmlContent: view.artifactContent || '', homeDir, exec }),
-          renderSource: () => v_flex().w_full().min_w(0).overflow_hidden().child(renderMarkdownBlocks(mdId, bodyText, t, { view, msgKey: mdId, machine: artMachine, availW })),
+          renderSource: () => v_flex().w_full().min_w(0).overflow_hidden().child(renderMarkdownBlocks(mdId, bodySlice.text, t, { view, msgKey: mdId, machine: artMachine, availW })),
         })))
         .when(richMedia, (x) => x.child(renderMediaArtifactCard({ idPrefix: 'feed-art', view, art, artMachine, t, cx, isSidebar: false, boxW: availW })))
         .when(!imgMode && !richMedia && !showHtmlRender && view.artifactLoading, (x) => x.child(h_flex().gap(6).items_center()
           .child(uiSpinner(12, t.accent)).child(div().text_size(12).text_color(t.muted).child('아티팩트를 불러오는 중…'))))
         .when(!imgMode && !richMedia && !showHtmlRender && Boolean(view.artifactError), (x) => x.child(div().text_size(12).text_color(sem.blocked).child(view.artifactError)))
-        .when(!imgMode && !richMedia && !showHtmlRender && !view.artifactLoading && !view.artifactError && Boolean(bodyText), (x) => x.child(
-          v_flex().w_full().min_w(0).overflow_hidden().child(renderMarkdownBlocks(mdId, bodyText, t, { view, msgKey: mdId, machine: artMachine, availW }))))
+        .when(!imgMode && !richMedia && !showHtmlRender && !view.artifactLoading && !view.artifactError && Boolean(bodySlice.text), (x) => x.child(
+          v_flex().w_full().min_w(0).overflow_hidden().gap(10)
+            .child(renderMarkdownBlocks(mdId, bodySlice.text, t, { view, msgKey: mdId, machine: artMachine, availW }))
+            .when(bodySlice.truncated, (m) => m.child(h_flex().id('feed-art-load-more').w_full().px(10).py(7).gap(6).justify_center().items_center().rounded(6).cursor_pointer().bg(t.surface).border(1).border_color(t.border).hover((st) => st.bg(t.hover).border_color(t.accent)).on_click((_ev, nextCx) => { expandArtifactBody(view, loadKey, bodySlice.totalChars); nextCx.notify(); }).child(div().text_size(11).font_medium().text_color(t.accent).child(`긴 문서 이어 보기 (${bodySlice.shownChars.toLocaleString()}/${bodySlice.totalChars.toLocaleString()}자 · 복사 버튼은 전체 복사)`))))))
         .when(!imgMode && !richMedia && !showHtmlRender && !view.artifactLoading && !view.artifactError && !bodyText, (x) => x.child(
           div().text_size(12).text_color(sem.subtleText).child('빈 파일입니다.')))
     ));

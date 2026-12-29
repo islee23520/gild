@@ -116,6 +116,32 @@ export const resolveLiveActivityMemo = (view, turns, rawScr, extractFn) => {
   return val;
 };
 
+export const ARTIFACT_PREVIEW_INIT = 12000;
+export const ARTIFACT_PREVIEW_STEP = 16000;
+
+export const sliceArtifactBody = (view, key, bodyText, initCap = ARTIFACT_PREVIEW_INIT) => {
+  const src = String(bodyText || '');
+  const map = view?.artBodyLimits instanceof Map ? view.artBodyLimits : null;
+  const cap = Math.max(initCap, Number(key && map ? map.get(key) : 0) || initCap);
+  if (src.length <= cap) return { text: src, truncated: false, shownChars: src.length, totalChars: src.length };
+  const minCut = Math.floor(cap * 0.75);
+  const nlIdx = src.lastIndexOf('\n', cap);
+  const cutAt = nlIdx >= minCut ? nlIdx : cap;
+  let preview = src.slice(0, cutAt).trimEnd();
+  const openChar = findOpenFence(preview);
+  if (openChar) preview = `${preview}\n${openChar.repeat(3)}`;
+  return { text: preview, truncated: true, shownChars: preview.length, totalChars: src.length };
+};
+
+export const expandArtifactBody = (view, key, totalChars, step = ARTIFACT_PREVIEW_STEP, initCap = ARTIFACT_PREVIEW_INIT) => {
+  if (!view || !key) return initCap;
+  if (!(view.artBodyLimits instanceof Map)) view.artBodyLimits = new Map();
+  const cur = Math.max(initCap, Number(view.artBodyLimits.get(key)) || initCap);
+  const next = Math.min(Math.max(totalChars || cur, cur), cur + step);
+  view.artBodyLimits.set(key, next);
+  return next;
+};
+
 export const prepareMessageDisplay = (text, expanded = false) => {
   const src = String(text || '');
   if (expanded || src.length <= MEGA_MSG_CHARS) {

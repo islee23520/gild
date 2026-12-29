@@ -205,6 +205,11 @@ export const parseRenderedBlocks = (text) => {
   let remainingCells = MAX_TABLE_CELLS_PER_MSG;
   const parsed = splitMarkdownBlocks(src).map((blk) => {
     if (blk.type === 'table') {
+      const rawMarkdown = formatGfmTable(blk.headers, blk.aligns, blk.rows);
+      if (remainingCells <= 0) {
+        const lines = rawMarkdown.split('\n'), shown = lines.slice(0, MAX_CODE_LINES);
+        return { type: 'code', lang: 'table', code: rawMarkdown, codeW: codeBlockWidth(shown.join('\n')), shown, omittedLines: Math.max(0, lines.length - shown.length) };
+      }
       const cols = Math.max(1, blk.headers.length), rowCap = Math.min(MAX_TABLE_ROWS, Math.max(2, Math.floor(remainingCells / cols)));
       const shownRows = blk.rows.slice(0, rowCap);
       remainingCells = Math.max(0, remainingCells - cols * (shownRows.length + 1));
@@ -216,7 +221,7 @@ export const parseRenderedBlocks = (text) => {
         headerTokens: blk.headers.map((h) => parseCellInlineLines(h, wrapLongTokens)),
         bodyTokens: shownRows.map((r) => r.map((v) => parseCellInlineLines(v, wrapLongTokens))),
         omittedRows: Math.max(0, blk.rows.length - shownRows.length),
-        rawMarkdown: formatGfmTable(blk.headers, blk.aligns, blk.rows),
+        rawMarkdown,
       };
     }
     if (blk.type === 'code' || blk.type === 'structure') {

@@ -245,7 +245,7 @@ export const renderArtifactViewer = (ctx, isSidebar = false) => {
         idPrefix: isSidebar ? 'av-sb' : 'av-md', view, entry: htmlEntry, viewport: htmlVp, bodyText, t, boxW, maxH, zoom, isSidebar,
         onOpenFull: () => view.openArtifactViewer({ ...art, rel: htmlEntry?.rel || '', session: reviewSession, machine: artMachine }),
         onOpenBrowser: (nextCx) => openHtmlInBrowser(path, nextCx, { appHome, machine: artMachine, htmlContent: view.artifactContent || '', homeDir, exec }),
-        renderSource: () => v_flex().w_full().min_w(0).overflow_hidden().child(renderMarkdownBlocks(mdId, bodyText, t, mdSelCtx)),
+        renderSource: () => v_flex().w_full().min_w(0).overflow_hidden().child(renderMarkdownBlocks(mdId, renderBodyText, t, mdSelCtx)),
       })))
       .when(Boolean(path) && !imgMode && !richMedia && !showHtmlRender && view.artifactLoading, (e) => e.child(h_flex().gap(6).items_center()
         .child(uiSpinner(12, t.accent))
