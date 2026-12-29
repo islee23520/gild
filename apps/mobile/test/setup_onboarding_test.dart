@@ -20,12 +20,16 @@ void main() {
         hostOs: HostOsChoice.unix,
       );
       final unixSteps = buildSetupSteps(SetupScenario.hostedMesh, unixCfg);
-      expect(unixSteps.length, 4);
+      expect(unixSteps.length, 5);
       expect(unixSteps[2].agentPrompt, contains('https://relay.example.dev'));
       expect(unixSteps[2].agentPrompt, contains('curl -fsSL https://relay.example.dev/install.sh | bash'));
       expect(unixSteps[2].agentPrompt, contains('gild-host start --pair 482913'));
       expect(unixSteps[3].agentPrompt, contains('doriface-host mesh invite'));
       expect(unixSteps[3].agentPrompt, contains('doriface-host mesh join'));
+      expect(unixSteps[4].badge, 'VOICE KEY');
+      expect(unixSteps[4].title, contains('Gemini API'));
+      expect(unixSteps[4].checklist.join('\n'), contains('aistudio.google.com/apikey'));
+      expect(unixSteps[4].action, SetupStepAction.geminiVoiceKey);
 
       const winCfg = SetupGuideConfig(
         relayUrl: 'https://relay.example.dev/gild-relay',
@@ -45,13 +49,15 @@ void main() {
         selfHostPlatform: SelfHostPlatform.docker,
       );
       final dockerSteps = buildSetupSteps(SetupScenario.selfHost, dockerCfg);
-      expect(dockerSteps.length, 4);
+      expect(dockerSteps.length, 5);
       expect(dockerSteps[2].agentPrompt, contains('docker compose up -d --build'));
       expect(dockerSteps[2].agentPrompt, contains('https://gild.myteam.io'));
       expect(dockerSteps[2].agentPrompt, contains('HERDR_ADMIN_LOGINS=alice-dev'));
       expect(dockerSteps[2].agentPrompt, contains('HERDR_REQUIRE_E2EE=1'));
       expect(dockerSteps[2].agentPrompt, contains('HERDR_SAAS_RELAY_ONLY=1'));
       expect(dockerSteps[3].agentPrompt, contains('https://gild.myteam.io/install.sh'));
+      expect(dockerSteps[4].badge, 'VOICE KEY');
+      expect(dockerSteps[4].checklist.join('\n'), contains('aistudio.google.com/apikey'));
 
       const flyCfg = SetupGuideConfig(
         relayUrl: 'https://relay.example.dev',

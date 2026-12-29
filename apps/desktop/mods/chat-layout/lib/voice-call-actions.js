@@ -1,14 +1,20 @@
 import { sendWithForceRetry } from './answer-dispatch.js';
 import { DORI_INFO_KEY } from './dori-state.js';
+import { LOCALE_KEY } from './i18n.js';
 import { toggleVoiceInput } from './voice.js';
 import {
   DEFAULT_VOICE_CALL_STATE, VOICE_CALL_KEY,
   buildVoiceBridgeDirective, buildVoiceHandoffPlan,
-  isRemoteAddress, normalizeVoiceCallState, parseVoiceCommand,
+  isRemoteAddress, normalizeVoiceCallState, parseVoiceCommand, resolveVoiceLocale,
 } from './voice-call.js';
 import {
   ensureMicServeRunning, spawnInProcessBridge, startAgyVoiceOn, stopAgyVoice, stopMicServeProcess,
 } from './voice-call-bridge.js';
+
+let activeCallOpSeq = 0;
+
+const resolveCallLocale = (deps) =>
+  deps?.locale || resolveVoiceLocale(deps?.shared?.(LOCALE_KEY), deps?.systemLocale);
 
 const liveTermsOf = (deps) => {
   const list = typeof deps.terminals === 'function' ? deps.terminals() : deps.liveTerminals;
@@ -17,6 +23,7 @@ const liveTermsOf = (deps) => {
 
 export const endVoiceCall = (view, cx, deps = {}) => {
   if (deps.checking?.()) return;
+  activeCallOpSeq += 1;
   const prev = normalizeVoiceCallState(deps.shared?.(VOICE_CALL_KEY));
   const plan = buildVoiceHandoffPlan(prev, null, 'generic', { action: 'end-call' });
   deps.setShared?.(VOICE_CALL_KEY, plan.nextState);
@@ -50,6 +57,8 @@ const executeCallPlan = (plan, view, target, cx, deps) => {
     endVoiceCall(view, cx, deps);
     return;
   }
+  const opSeq = ++activeCallOpSeq;
+  const callLocale = resolveCallLocale(deps);
   deps.setShared?.(VOICE_CALL_KEY, plan.nextState);
   cx?.notify?.();
   cx.spawn(async (ncx) => {
@@ -59,19 +68,28 @@ const executeCallPlan = (plan, view, target, cx, deps) => {
     try {
       if (plan.stopOwnerAddress && deps.hc) {
         await stopAgyVoice(deps.hc, plan.stopOwnerAddress);
+        if (opSeq !== activeCallOpSeq) return;
         if (ncx.sleep) await ncx.sleep(180);
       }
       if (plan.stopMicServe) {
         await stopMicServeProcess(deps);
         micServePid = 0;
       }
+      if (opSeq !== activeCallOpSeq) return;
       if (plan.ensureMicServe) {
         const ms = await ensureMicServeRunning(plan.nextState.micServeAddr, deps);
+        if (opSeq !== activeCallOpSeq) return;
         if (!ms.ok) deps.notify?.({ title: 'agy mic-serve 시작 실패', body: '로컬 agy CLI가 설치되어 있는지 확인하세요.', level: 'error' });
         else micServePid = ms.pid;
       }
+      let spawnedHere = '';
       if (plan.spawnBridge && deps.hc) {
         ownerAddr = await spawnInProcessBridge(ncx, deps);
+        if (ownerAddr) spawnedHere = ownerAddr;
+        if (opSeq !== activeCallOpSeq) {
+          if (spawnedHere) await deps.hc(['kill', spawnedHere]).catch(() => null);
+          return;
+        }
         if (!ownerAddr) {
           deps.setShared?.(VOICE_CALL_KEY, { ...DEFAULT_VOICE_CALL_STATE, lastError: 'AGY 브리지 실행 실패' });
           deps.notify?.({ title: '음성 브리지 실행 실패', body: '로컬 AGY(--no-server) 세션을 시작하지 못했습니다.', level: 'error' });
@@ -81,20 +99,43 @@ const executeCallPlan = (plan, view, target, cx, deps) => {
       }
       if (plan.bridgeDirective && ownerAddr && deps.hc) {
         await sendWithForceRetry(deps.hc, ownerAddr, plan.bridgeDirective, { force: true }).catch(() => null);
+        if (opSeq !== activeCallOpSeq) {
+          if (spawnedHere) await deps.hc(['kill', spawnedHere]).catch(() => null);
+          return;
+        }
         if (ncx.sleep) await ncx.sleep(200);
       }
       if (plan.op !== 'retarget-bridge' && ownerAddr && deps.hc) {
         let started = await startAgyVoiceOn(ncx, deps, ownerAddr);
+        if (opSeq !== activeCallOpSeq) {
+          if (started.ok) await stopAgyVoice(deps.hc, ownerAddr);
+          if (spawnedHere) await deps.hc(['kill', spawnedHere]).catch(() => null);
+          return;
+        }
         if (!started.ok && started.needsBridge) {
           const bridgeAddr = await spawnInProcessBridge(ncx, deps);
+          if (bridgeAddr) spawnedHere = bridgeAddr;
+          if (opSeq !== activeCallOpSeq) {
+            if (bridgeAddr) await deps.hc(['kill', bridgeAddr]).catch(() => null);
+            return;
+          }
           if (bridgeAddr) {
             ownerAddr = bridgeAddr;
             usedBridge = true;
             const recentTurns = target?.address ? (view?.transcripts?.get?.(target.address)?.turns || []) : [];
-            const dir = buildVoiceBridgeDirective(target, { doriInfo: deps.shared?.(DORI_INFO_KEY) || null, recentTurns });
+            const dir = buildVoiceBridgeDirective(target, { doriInfo: deps.shared?.(DORI_INFO_KEY) || null, recentTurns, locale: callLocale });
             await sendWithForceRetry(deps.hc, ownerAddr, dir, { force: true }).catch(() => null);
             if (ncx.sleep) await ncx.sleep(200);
+            if (opSeq !== activeCallOpSeq) {
+              await deps.hc(['kill', bridgeAddr]).catch(() => null);
+              return;
+            }
             started = await startAgyVoiceOn(ncx, deps, ownerAddr);
+            if (opSeq !== activeCallOpSeq) {
+              if (started.ok) await stopAgyVoice(deps.hc, ownerAddr);
+              await deps.hc(['kill', bridgeAddr]).catch(() => null);
+              return;
+            }
           }
         }
         if (!started.ok) {
@@ -104,6 +145,7 @@ const executeCallPlan = (plan, view, target, cx, deps) => {
           return;
         }
       }
+      if (opSeq !== activeCallOpSeq) return;
       const latest = normalizeVoiceCallState(deps.shared?.(VOICE_CALL_KEY));
       deps.setShared?.(VOICE_CALL_KEY, {
         ...latest,
@@ -142,6 +184,7 @@ export const startOrToggleCallMode = (view, target, provider, cx, deps = {}) => 
     screenVoice,
     remoteMicServe: deps.remoteMicServe,
     forceRestart: Boolean(deps.forceRestart),
+    locale: resolveCallLocale(deps),
   });
   if (plan.op === 'hangup' && !prev.active && plan.stopOwnerAddress) {
     deps.setShared?.(VOICE_CALL_KEY, plan.nextState);
@@ -166,6 +209,7 @@ export const syncVoiceCallOnTargetSwitch = (view, target, provider, cx, deps = {
     liveTerminals: liveTermsOf(deps),
     doriInfo: deps.shared?.(DORI_INFO_KEY) || null,
     recentTurns,
+    locale: resolveCallLocale(deps),
   });
   executeCallPlan(plan, view, target, cx, deps);
   return true;

@@ -22,9 +22,11 @@ import 'widgets/pad_focus_strip.dart';
 import 'widgets/right_inspector_drawer.dart';
 import 'widgets/session_actions_sheet.dart';
 import 'widgets/sessions_drawer.dart';
+import 'widgets/setup_onboarding_screen.dart';
 import 'widgets/terminal_view.dart';
 import 'widgets/thread_inbox_view.dart';
 import 'widgets/top_location_chip.dart';
+import 'widgets/voice_api_key_sheet.dart';
 import 'widgets/voice_call_overlay.dart';
 
 class HerdrHomeScreen extends StatefulWidget {
@@ -58,11 +60,32 @@ class _HerdrHomeScreenState extends State<HerdrHomeScreen> with WidgetsBindingOb
   @override
   void initState() {
     super.initState();
-    _voiceCall = MobileVoiceCallController(widget.controller);
+    _voiceCall = MobileVoiceCallController(
+      widget.controller,
+      onApiKeyRequired: _showVoiceKeyGate,
+    );
     widget.controller.onRemoteNavigate = _onRemoteNavigate;
     widget.controller.setActiveNavTab(_navTabName(_mobileTab));
     WidgetsBinding.instance.addObserver(this);
     _loadPadSidebarWidth();
+  }
+
+  void _openSettingsForVoiceKey() {
+    if (!mounted) return;
+    if (_lastViewportSpec?.isPad == true) {
+      _openPadSettingsSheet(widget.controller);
+    } else {
+      _handleMobileTabSelect(widget.controller, MobileShellTab.settings);
+    }
+  }
+
+  void _showVoiceKeyGate() {
+    if (!mounted) return;
+    showVoiceApiKeyRequiredSheet(
+      context,
+      onOpenSettings: _openSettingsForVoiceKey,
+      onOpenGuide: () => openSetupGuideScreen(context, widget.controller),
+    );
   }
 
   Future<void> _loadPadSidebarWidth() async {

@@ -120,7 +120,7 @@ const SEND_DORI_PY = [
   'inbox, text, raw_ctx = sys.argv[1], sys.argv[2], (sys.argv[3] if len(sys.argv) > 3 else "")',
   'fp = os.path.expanduser(inbox)',
   'os.makedirs(os.path.dirname(fp), exist_ok=True)',
-  'rec = {"id": f"mob-{int(time.time()*1000)}-{uuid.uuid4().hex[:6]}", "at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()), "text": text}',
+  'rec = {"id": f"mob-{int(time.time()*1000)}-{uuid.uuid4().hex[:6]}", "at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()), "source": "gemini-mcp", "user": "owner", "text": text}',
   'if raw_ctx:',
   ' try: rec["replyContext"] = json.loads(raw_ctx)',
   ' except Exception: pass',

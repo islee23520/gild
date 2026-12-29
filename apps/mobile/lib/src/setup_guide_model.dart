@@ -11,6 +11,7 @@ enum SetupStepAction {
   selfHostInputs,
   openGithubAppNew,
   testAndConnectSelfHost,
+  geminiVoiceKey,
   finishAndEnter,
 }
 
@@ -138,7 +139,7 @@ List<SetupStepCardData> buildHostedMeshSteps(SetupGuideConfig cfg) {
   return [
     SetupStepCardData(
       stepNumber: 1,
-      totalSteps: 4,
+      totalSteps: 5,
       badge: 'LOGIN',
       title: '릴레이 서버에 GitHub 로그인',
       subtitle: '공용/초대 릴레이 서버는 제로-트러스트 E2EE v2 브로커로만 동작하며, 로그인한 본인 계정의 머신 메시만 접근할 수 있습니다.',
@@ -151,7 +152,7 @@ List<SetupStepCardData> buildHostedMeshSteps(SetupGuideConfig cfg) {
     ),
     const SetupStepCardData(
       stepNumber: 2,
-      totalSteps: 4,
+      totalSteps: 5,
       badge: 'PAIR CODE',
       title: '6자리 호스트 페어링 코드 발급',
       subtitle: '내 PC/맥이 내 계정과 E2EE v2 키를 안전하게 교환할 수 있도록 일회용 6자리 코드를 발급합니다. (5분 유효)',
@@ -163,7 +164,7 @@ List<SetupStepCardData> buildHostedMeshSteps(SetupGuideConfig cfg) {
     ),
     SetupStepCardData(
       stepNumber: 3,
-      totalSteps: 4,
+      totalSteps: 5,
       badge: 'AGENT PROMPT',
       title: '내 PC/맥에 호스트 설치 & 연결',
       subtitle: 'Claude Code · Codex · Antigravity · OmO 같은 코딩 에이전트에 아래 프롬프트를 그대로 복사해 붙여넣으면 설치부터 페어링까지 자동으로 진행합니다.',
@@ -175,15 +176,27 @@ List<SetupStepCardData> buildHostedMeshSteps(SetupGuideConfig cfg) {
     ),
     SetupStepCardData(
       stepNumber: 4,
-      totalSteps: 4,
+      totalSteps: 5,
       badge: 'MESH SCALE',
-      title: '내 머신 메시 확장 & 시작하기',
+      title: '내 머신 메시 확장 (선택)',
       subtitle: '맥북·데스크톱·리눅스 서버 등 여러 대의 장비를 내 독립 `hc` 메시로 묶으면, 추가 서버 없이 모든 머신의 세션을 한 앱에서 이어서 제어할 수 있습니다.',
       agentPromptTitle: '멀티 머신 메시 확장 에이전트 프롬프트 (선택)',
       agentPrompt: meshExpandPrompt,
       shellLabel: '메시 상태 확인 명령',
       shellCommand: 'doriface-host mesh status\nhc ls',
-      action: SetupStepAction.finishAndEnter,
+    ),
+    const SetupStepCardData(
+      stepNumber: 5,
+      totalSteps: 5,
+      badge: 'VOICE KEY',
+      title: '모바일 실시간 음성 통화 활성화 (Gemini API 키)',
+      subtitle: '모바일 실시간 음성 통화(Gemini Live)를 사용하려면 본인 Gemini API 키를 이 기기에 등록해야 합니다. 키가 없으면 통화 모드는 안전하게 비활성화됩니다.',
+      checklist: [
+        'Google AI Studio (aistudio.google.com/apikey)에서 본인 Gemini API 키 발급',
+        '아래 입력창 또는 설정 → 실시간 음성 통화(Gemini API 키)에서 기기 보안 저장소(Keychain/Keystore)에 저장',
+        'API 키는 기기 밖 릴레이 서버에 영구 저장되거나 URL 쿼리에 노출되지 않습니다',
+      ],
+      action: SetupStepAction.geminiVoiceKey,
     ),
   ];
 }
@@ -274,7 +287,7 @@ curl -fsS $targetUrl/api/health''';
   return [
     const SetupStepCardData(
       stepNumber: 1,
-      totalSteps: 4,
+      totalSteps: 5,
       badge: 'SERVER SPEC',
       title: '호스팅 방식 & 내 서버 정보 설정',
       subtitle: 'VPS/홈서버(Docker) 또는 Fly.io 중 원하는 방식을 선택하고 도메인과 GitHub 아이디를 입력하면, 아래 모든 에이전트 프롬프트에 자동 반영됩니다.',
@@ -286,7 +299,7 @@ curl -fsS $targetUrl/api/health''';
     ),
     const SetupStepCardData(
       stepNumber: 2,
-      totalSteps: 4,
+      totalSteps: 5,
       badge: 'GITHUB APP',
       title: 'GitHub App (Device Flow) 생성',
       subtitle: '모바일 앱에서 비밀번호 없이 안전하게 로그인하려면 본인 GitHub 계정에 Device Flow용 GitHub App을 1개 만들어 Client ID를 얻어야 합니다.',
@@ -300,7 +313,7 @@ curl -fsS $targetUrl/api/health''';
     ),
     SetupStepCardData(
       stepNumber: 3,
-      totalSteps: 4,
+      totalSteps: 5,
       badge: 'AGENT PROMPT',
       title: isFly ? 'Fly.io 서버 자동 배포 프롬프트' : 'Docker 서버 자동 구축 프롬프트',
       subtitle: '서버에 접속된 코딩 에이전트(Claude Code · Codex · Antigravity · OmO)에 아래 프롬프트를 붙여넣으면 환경설정·배포·헬스체크까지 자동으로 처리합니다.',
@@ -311,7 +324,7 @@ curl -fsS $targetUrl/api/health''';
     ),
     SetupStepCardData(
       stepNumber: 4,
-      totalSteps: 4,
+      totalSteps: 5,
       badge: 'CONNECT',
       title: '내 서버 연결 테스트 · 로그인 · PC 페어링',
       subtitle: '서버가 올라왔다면 아래에서 `/api/health` 연결을 확인하고 GitHub 로그인 후, 내 PC 호스트를 연결해 바로 시작하세요.',
@@ -321,6 +334,19 @@ curl -fsS $targetUrl/api/health''';
       shellCommand: selfHostPairCmd,
       action: SetupStepAction.testAndConnectSelfHost,
       showOsToggle: true,
+    ),
+    const SetupStepCardData(
+      stepNumber: 5,
+      totalSteps: 5,
+      badge: 'VOICE KEY',
+      title: '모바일 실시간 음성 통화 활성화 (Gemini API 키)',
+      subtitle: '모바일 실시간 음성 통화(Gemini Live)를 사용하려면 본인 Gemini API 키를 기기 설정에 등록해야 합니다. 키는 기기 보안 저장소에만 저장됩니다.',
+      checklist: [
+        'Google AI Studio (aistudio.google.com/apikey)에서 본인 Gemini API 키 발급',
+        '아래 입력창 또는 설정 → 실시간 음성 통화(Gemini API 키)에 키를 등록',
+        '키가 미설정된 동안 통화 모드는 비활성화되며 언제든 설정에서 등록·삭제 가능',
+      ],
+      action: SetupStepAction.geminiVoiceKey,
     ),
   ];
 }

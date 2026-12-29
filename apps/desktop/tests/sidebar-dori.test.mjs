@@ -405,3 +405,17 @@ test('buildDoriSlackPanelState and applyPendingDoriAction power Dori right-sideb
   assert.equal(view.doriThreadKey, 'slack|#ops|1700.10');
   assert.equal(view.doriReplyTarget, null);
 });
+
+test('sidebar-dori source removes external thread list/toggle while keeping dori-direct-row and dori-hc-sb-toggle intact', async () => {
+  const fs = await import('node:fs/promises');
+  const path = await import('node:path');
+  const src = await fs.readFile(path.resolve('mods/chat-layout/ui/sidebar-dori.js'), 'utf8');
+  assert.doesNotMatch(src, /dori-th-sb-toggle/);
+  assert.doesNotMatch(src, /sb-dori-th-/);
+  assert.doesNotMatch(src, /dori:threads/);
+  assert.doesNotMatch(src, /resolveSidebarDoriThreadsMemo/);
+  assert.match(src, /dori-direct-row/);
+  assert.match(src, /dori-hc-sb-toggle/);
+  assert.match(src, /sb-dori-hc-/);
+  assert.match(src, /!doriHcText && doriTarget\.status !== 'working'/);
+});

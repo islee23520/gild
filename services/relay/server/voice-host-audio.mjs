@@ -1,5 +1,6 @@
 import { spawn } from 'node:child_process';
 import { defaultExec } from './hc-bridge.mjs';
+import { buildVoiceBridgeDirective, isCommandOk, normalizeVoiceLang } from './voice-protocol.mjs';
 
 const HC_BIN = process.env.HERDR_HC_BIN || 'hc';
 const AGY_IN_PROCESS_ERR_RE = /live\s+voice\s+needs\s+the\s+in-process\s+language\s+server/i;
@@ -124,6 +125,7 @@ export const spawnHostAudioBridge = ({ machine = null, inputRate = 16000, output
 
 export const startHostAgyLiveSession = ({
   address,
+  lang = 'ko-KR',
   bridge = null,
   execFn = defaultExec,
   spawnAudio = spawnHostAudioBridge,
@@ -134,6 +136,7 @@ export const startHostAgyLiveSession = ({
   audioReadyTimeoutMs = 3500,
   voiceCheckDelayMs = 850,
 }) => {
+  const normLang = normalizeVoiceLang(lang, 'ko-KR');
   const machine = parseTargetMachine(address);
   let closed = false;
   let muted = false;
@@ -245,15 +248,27 @@ export const startHostAgyLiveSession = ({
     const audioStatus = await audioReadyPromise;
     if (closed || !audioStatus.ok) return;
 
-    await sendTextTo(address, '/voice live');
-    if (closed) return;
+    const startRes = await sendTextTo(address, '/voice live');
+    if (closed) {
+      if (isCommandOk(startRes)) await sendTextTo(address, '/voice stop');
+      return;
+    }
+    if (!isCommandOk(startRes)) {
+      sendJson({ type: 'error', code: 'host_voice_start_failed', message: '호스트 AGY 세션에 /voice live를 전송하지 못했습니다.' });
+      return;
+    }
+    voiceStarted = true;
     if (voiceCheckDelayMs > 0) await sleep(voiceCheckDelayMs);
     if (closed) return;
 
     const tail = await readTail(address);
+    if (closed) return;
     if (AGY_IN_PROCESS_ERR_RE.test(tail)) {
       const bridgeAddr = await spawnInProcessBridge();
-      if (closed) return;
+      if (closed) {
+        if (bridgeAddr) await execFn(HC_BIN, ['kill', bridgeAddr], { timeout: 5000 }).catch(() => null);
+        return;
+      }
       if (!bridgeAddr) {
         sendJson({
           type: 'error',
@@ -264,15 +279,20 @@ export const startHostAgyLiveSession = ({
       }
       spawnedBridgeAddr = bridgeAddr;
       activeVoiceAddr = bridgeAddr;
-      const dir = `[Herdr Voice Call Bridge Active]\nTarget: ${address}\nRelay spoken requests to "${address}" via hc send / hc read and speak concise status updates aloud.`;
+      const dir = buildVoiceBridgeDirective(address, { lang: normLang, isSwitch: false });
       await sendTextTo(bridgeAddr, dir);
       await sleep(200);
-      await sendTextTo(bridgeAddr, '/voice live');
       if (closed) return;
+      const bridgeStart = await sendTextTo(bridgeAddr, '/voice live');
+      if (closed) return;
+      if (!isCommandOk(bridgeStart)) {
+        sendJson({ type: 'error', code: 'host_bridge_start_failed', message: 'in-process 음성 브리지에서 /voice live를 시작하지 못했습니다.' });
+        return;
+      }
     }
 
-    voiceStarted = true;
-    sendJson({ type: 'ready', mode: 'host_agy', inputRate, outputRate, session: activeVoiceAddr, target: address, machine: machine || 'local' });
+    if (closed) return;
+    sendJson({ type: 'ready', mode: 'host_agy', lang: normLang, inputRate, outputRate, session: activeVoiceAddr, target: address, machine: machine || 'local' });
   };
 
   init().catch((err) => {
@@ -296,6 +316,18 @@ export const startHostAgyLiveSession = ({
         }
       } else if (msg.type === 'barge_in') {
         sendJson({ type: 'interrupted' });
+      } else if (msg.type === 'set_target' && typeof msg.address === 'string') {
+        const nextAddr = msg.address.trim();
+        if (!nextAddr || nextAddr.startsWith('dori://') || nextAddr.startsWith('room://')) return;
+        if (spawnedBridgeAddr && activeVoiceAddr === spawnedBridgeAddr) {
+          await sendTextTo(spawnedBridgeAddr, buildVoiceBridgeDirective(nextAddr, { lang: normLang, isSwitch: true }));
+        } else {
+          sendJson({
+            type: 'error',
+            code: 'retarget_requires_restart',
+            message: '직접 연결된 호스트 AGY 세션은 통화를 다시 시작해야 대상을 전환할 수 있습니다.',
+          });
+        }
       } else if (msg.type === 'text' && typeof msg.text === 'string' && msg.text.trim()) {
         await sendTextTo(activeVoiceAddr, msg.text.trim());
       }
@@ -308,7 +340,6 @@ export const startHostAgyLiveSession = ({
       setTimeout(() => { try { if (audioProc && !audioProc.killed) audioProc.kill('SIGKILL'); } catch {} }, 800).unref?.();
       if (voiceStarted && activeVoiceAddr) {
         await sendTextTo(activeVoiceAddr, '/voice stop');
-        await sendKeysTo(activeVoiceAddr, ['esc']);
       }
       if (spawnedBridgeAddr) {
         await execFn(HC_BIN, ['kill', spawnedBridgeAddr], { timeout: 5000 }).catch(() => null);

@@ -30,6 +30,14 @@ void main() {
     expect(GildI18n.t('br.emptyTitle', localePref: 'en', vars: {'scope': 'Global'}), 'Global Isolated Browser');
     expect(GildI18n.t('br.emptyTitle', localePref: 'ko', vars: {'scope': '글로벌'}), '글로벌 격리 브라우저');
     expect(GildI18n.t('br.emptyTitle', localePref: 'ja', vars: {'scope': 'グローバル'}), 'グローバル 分離ブラウザ');
+
+    expect(resolveVoiceBcp47Locale('ko'), 'ko-KR');
+    expect(resolveVoiceBcp47Locale('en'), 'en-US');
+    expect(resolveVoiceBcp47Locale('ja'), 'ja-JP');
+    expect(resolveVoiceBcp47Locale('auto'), 'ko-KR');
+    expect(resolveVoiceBcp47Locale('auto', systemLocale: const Locale('en', 'US')), 'en-US');
+    expect(resolveVoiceBcp47Locale('auto', systemLocale: const Locale('ja', 'JP')), 'ja-JP');
+    expect(resolveVoiceBcp47Locale('auto', systemLocale: const Locale('fr', 'FR')), 'ko-KR');
   });
 
   testWidgets('MobileSettingsView switches appLocale across auto/en/ko/ja', (tester) async {

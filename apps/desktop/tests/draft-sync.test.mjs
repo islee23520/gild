@@ -10,6 +10,8 @@ import {
   updateActiveAttachments,
   updateActiveDraft,
 } from '../mods/chat-layout/lib/draft-sync.js';
+import { COMPOSER_INSERT_KEY, TARGET_KEY } from '../mods/chat-layout/lib/channels.js';
+import { COMPOSER_INSERT_TTL_MS, consumeComposerInsert, emitComposerInsert } from '../mods/chat-layout/lib/composer-insert.js';
 
 test('drafts and attachments stay isolated per session across switches', () => {
   const bag = new Map();
@@ -127,4 +129,61 @@ test('extractTerminalDraft detects active prompt text inside input rules and ign
 
   const empty = ['──────────────────────────', '>   ', '──────────────────────────', '● WORKING'].join('\n');
   assert.equal(extractTerminalDraft(empty), '');
+});
+
+test('emitComposerInsert and consumeComposerInsert enforce strict addr matching, consume-and-clear, TTL expiry, and render-order draft isolation', () => {
+  const bag = new Map();
+  const shared = (k) => bag.get(k);
+  const setShared = (k, v) => bag.set(k, v);
+
+  // Rejects empty addr when TARGET_KEY is also unset
+  assert.equal(emitComposerInsert(setShared, '', 'browser ctx', { sharedFn: shared, now: 1000 }), false);
+  assert.equal(shared(COMPOSER_INSERT_KEY), undefined);
+
+  // Falls back to TARGET_KEY when explicit addr omitted
+  bag.set(TARGET_KEY, 't1');
+  assert.equal(emitComposerInsert(setShared, '', 'browser ctx', { sharedFn: shared, now: 1000 }), true);
+  assert.equal(shared(COMPOSER_INSERT_KEY).addr, 't1');
+  assert.equal(shared(COMPOSER_INSERT_KEY).createdAt, 1000);
+
+  // Wrong session does NOT consume or pollute its own draft
+  const view = { draft: 'draft-t2', draftsByAddr: new Map([['t2', 'draft-t2']]), ta: { set_value() {} }, focusComposer() {} };
+  assert.equal(consumeComposerInsert(view, null, { address: 't2' }, shared(COMPOSER_INSERT_KEY), {
+    setSharedFn: setShared, updateDraftFn: updateActiveDraft, now: 2000,
+  }), false);
+  assert.equal(view.draft, 'draft-t2');
+  assert.equal(shared(COMPOSER_INSERT_KEY).addr, 't1');
+
+  // Switching to t1 runs switchViewDraftState BEFORE consumeComposerInsert -> preserves t2 draft & clears COMPOSER_INSERT_KEY
+  switchViewDraftState(view, 't2', 't1', { shared, setShared });
+  assert.equal(view.draft, '');
+  assert.equal(consumeComposerInsert(view, null, { address: 't1' }, shared(COMPOSER_INSERT_KEY), {
+    setSharedFn: setShared, updateDraftFn: updateActiveDraft, now: 2000,
+  }), true);
+  assert.equal(view.draft, 'browser ctx ');
+  assert.equal(view.draftsByAddr.get('t2'), 'draft-t2');
+  assert.equal(shared(COMPOSER_INSERT_KEY), null);
+
+  // Brand new remounted view sees null -> zero replay
+  const remounted = { draft: '', ta: { set_value() {} } };
+  assert.equal(consumeComposerInsert(remounted, null, { address: 't1' }, shared(COMPOSER_INSERT_KEY), {
+    setSharedFn: setShared, updateDraftFn: updateActiveDraft, now: 2500,
+  }), false);
+  assert.equal(remounted.draft, '');
+
+  // Stale TTL payload is purged without injecting
+  emitComposerInsert(setShared, 't1', 'stale ctx', { now: 1000 });
+  assert.equal(consumeComposerInsert(remounted, null, { address: 't1' }, shared(COMPOSER_INSERT_KEY), {
+    setSharedFn: setShared, updateDraftFn: updateActiveDraft, now: 1000 + COMPOSER_INSERT_TTL_MS + 1,
+  }), false);
+  assert.equal(remounted.draft, '');
+  assert.equal(shared(COMPOSER_INSERT_KEY), null);
+
+  // Wildcard empty-addr payload is purged without injecting
+  setShared(COMPOSER_INSERT_KEY, { seq: 999, addr: '', text: 'wildcard', createdAt: 3000 });
+  assert.equal(consumeComposerInsert(remounted, null, { address: 't1' }, shared(COMPOSER_INSERT_KEY), {
+    setSharedFn: setShared, updateDraftFn: updateActiveDraft, now: 3001,
+  }), false);
+  assert.equal(remounted.draft, '');
+  assert.equal(shared(COMPOSER_INSERT_KEY), null);
 });

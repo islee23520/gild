@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import '../app_controller.dart';
+import '../dori_inbox_policy.dart';
 import '../models.dart';
 import '../theme.dart';
 import '../ui_regions.dart';
@@ -87,7 +88,8 @@ class ComposerRoutingBanner extends StatelessWidget {
                   runSpacing: 4,
                   children: [
                     modeChip('discuss', '논의', p.accent),
-                    modeChip('external', '슬랙 회신', p.yellow),
+                    if (controller.doriReplyPolicy != DoriReplyPolicy.readOnly)
+                      modeChip('external', '슬랙 회신', p.yellow),
                     modeChip('fork', 'HC 분기', p.green),
                     if (lockedThread!.linkedLaneAddress.isNotEmpty)
                       InkWell(

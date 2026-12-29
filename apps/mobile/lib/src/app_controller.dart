@@ -6,6 +6,7 @@ import 'dart:typed_data';
 import 'package:flutter/material.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'agent_summon.dart';
+import 'dori_inbox_policy.dart';
 import 'workspace_guests.dart';
 import 'api_client.dart';
 import 'gateway_rpc.dart';
@@ -19,6 +20,7 @@ import 'models.dart';
 import 'notifications.dart';
 import 'prefs_store.dart';
 import 'pty_answer_sender.dart';
+import 'secure_store.dart';
 import 'sse_client.dart';
 import 'state_diff.dart';
 import 'theme.dart';
@@ -62,6 +64,7 @@ class HerdrAppController extends ChangeNotifier {
     MediaE2eeCache? mediaCache,
     MediaChunkFetcher? mediaChunkFetcher,
     PtyAnswerDispatcher? ptyAnswerDispatcher,
+    SecureStoreChannel? secureStore,
     Duration sseInitialBackoff = const Duration(seconds: 2),
     bool initialDemoMode = true,
     bool showOnboardingIfFresh = false,
@@ -73,6 +76,7 @@ class HerdrAppController extends ChangeNotifier {
         _ownsMediaCache = mediaCache == null,
         _mediaChunkFetcher = mediaChunkFetcher,
         _ptyAnswerDispatcher = ptyAnswerDispatcher,
+        _secureStore = secureStore ?? const SecureStoreChannel(),
         _showOnboardingIfFresh = showOnboardingIfFresh,
         _showOnboarding = showOnboardingIfFresh,
         demoMode = showOnboardingIfFresh ? false : initialDemoMode {
@@ -91,6 +95,35 @@ class HerdrAppController extends ChangeNotifier {
   final bool _ownsMediaCache;
   final MediaChunkFetcher? _mediaChunkFetcher;
   final PtyAnswerDispatcher? _ptyAnswerDispatcher;
+  final SecureStoreChannel _secureStore;
+  String _geminiApiKey = '';
+  bool get hasGeminiApiKey => _geminiApiKey.trim().isNotEmpty;
+  String get geminiApiKey => _geminiApiKey;
+  String get geminiApiKeyMasked {
+    final clean = _geminiApiKey.trim();
+    if (clean.isEmpty) return '';
+    return clean.length >= 4 ? '••••${clean.substring(clean.length - 4)}' : '••••';
+  }
+
+  Future<bool> setGeminiApiKey(String raw) async {
+    final clean = raw.trim();
+    if (clean.isEmpty) {
+      await clearGeminiApiKey();
+      return true;
+    }
+    final ok = await saveSecureGeminiApiKey(clean, store: _secureStore);
+    _geminiApiKey = clean;
+    channels.bump(channels.chrome);
+    _emit();
+    return ok;
+  }
+
+  Future<void> clearGeminiApiKey() async {
+    await deleteSecureGeminiApiKey(store: _secureStore);
+    _geminiApiKey = '';
+    channels.bump(channels.chrome);
+    _emit();
+  }
   late final EncryptedSseClient _sseClient;
   final AgentAlertTracker _alertTracker = AgentAlertTracker();
   final UiChannels channels = UiChannels();
@@ -229,6 +262,8 @@ class HerdrAppController extends ChangeNotifier {
   bool _turnsUsingNative = false;
   String _turnsConvId = '';
   List<DoriSlackThread> doriThreads = const [];
+  DoriReplyPolicy doriReplyPolicy = DoriReplyPolicy.draftApprove;
+  DoriInboxState doriInboxState = const DoriInboxState();
   String doriSourceFilter = 'direct', doriReplyMode = 'discuss', rawScreen = '', selectedArtifactTitle = '', selectedArtifactPath = '', selectedArtifactContent = '', selectedCommitSha = '';
   PendingPrompt? pendingPrompt;
   NativeInspectorState? inspector;
@@ -387,8 +422,17 @@ class HerdrAppController extends ChangeNotifier {
 
   Future<SavedLocalState?> loadSavedPrefs() async {
     if (_localPrefsLoaded) return null;
+    final savedKey = await loadSecureGeminiApiKey(store: _secureStore);
+    if (savedKey.isNotEmpty) _geminiApiKey = savedKey;
+    try {
+      final sp = await SharedPreferences.getInstance();
+      final decoded = DoriInboxState.decodePrefs(sp.getString(kDoriInboxPolicyPrefsKey));
+      doriReplyPolicy = decoded.policy;
+      doriInboxState = decoded.state;
+    } catch (_) {}
     final saved = await loadSavedLocalState(
       demoMode,
+      store: _secureStore,
       defaultRelayUrl: kDefaultRelayUrl,
       defaultRelayName: _kDefaultRelayName,
     );
@@ -1810,6 +1854,9 @@ class HerdrAppController extends ChangeNotifier {
     final activeQuote = rawText.startsWith('/') ? null : _quotes.remove(addr);
     final text = activeQuote != null ? activeQuote.formatOutbound(rawText) : rawText;
     final th = addr.startsWith('dori://') ? activeDoriReplyThread : null;
+    if (addr.startsWith('dori://') && th != null && doriReplyPolicy == DoriReplyPolicy.readOnly && (doriReplyExternal || doriReplyMode == 'external')) {
+      return false;
+    }
     final entry = OptimisticTurnEntry(turn: ChatTurn(role: 'user', text: text, at: DateTime.now().toIso8601String(), threadKey: th?.key ?? ''), atMs: DateTime.now().millisecondsSinceEpoch);
     final bucket = _pendingSent.putIfAbsent(addr, () => <OptimisticTurnEntry>[])..add(entry);
     if (bucket.length > 10) bucket.removeRange(0, bucket.length - 10);
@@ -2415,8 +2462,9 @@ class HerdrAppController extends ChangeNotifier {
   void setDoriInlineReply(String? threadKey, {String? replyMode}) {
     doriInlineReplyKey = threadKey;
     if (replyMode == 'discuss' || replyMode == 'external' || replyMode == 'fork') {
-      doriReplyMode = replyMode!;
-      doriReplyExternal = replyMode == 'external';
+      final effective = (replyMode == 'external' && doriReplyPolicy == DoriReplyPolicy.readOnly) ? 'discuss' : replyMode!;
+      doriReplyMode = effective;
+      doriReplyExternal = effective == 'external';
     }
     channels.onDoriThread();
     channels.bump(channels.composer);
@@ -2427,14 +2475,94 @@ class HerdrAppController extends ChangeNotifier {
     doriInlineReplyKey = null;
     doriSourceFilter = threadKey == null ? 'direct' : 'thread';
     if (replyMode == 'discuss' || replyMode == 'external' || replyMode == 'fork') {
-      doriReplyMode = replyMode!;
-      doriReplyExternal = replyMode == 'external';
+      final effective = (replyMode == 'external' && doriReplyPolicy == DoriReplyPolicy.readOnly) ? 'discuss' : replyMode!;
+      doriReplyMode = effective;
+      doriReplyExternal = effective == 'external';
     } else if (replyExternal != null) {
-      doriReplyExternal = replyExternal;
-      doriReplyMode = replyExternal ? 'external' : 'discuss';
+      final allowExt = replyExternal && doriReplyPolicy != DoriReplyPolicy.readOnly;
+      doriReplyExternal = allowExt;
+      doriReplyMode = allowExt ? 'external' : 'discuss';
     }
     channels.onDoriThread();
     channels.bump(channels.composer);
+  }
+
+  Future<void> _persistDoriInboxPolicy() async {
+    try {
+      final sp = await SharedPreferences.getInstance();
+      await sp.setString(kDoriInboxPolicyPrefsKey, DoriInboxState.encodePrefs(doriReplyPolicy, doriInboxState));
+    } catch (_) {}
+  }
+
+  Future<void> setDoriReplyPolicy(DoriReplyPolicy next) async {
+    if (doriReplyPolicy == next) return;
+    doriReplyPolicy = next;
+    if (next == DoriReplyPolicy.readOnly && (doriReplyExternal || doriReplyMode == 'external')) {
+      doriReplyExternal = false;
+      doriReplyMode = 'discuss';
+    }
+    channels.onDoriThread();
+    channels.bump(channels.composer);
+    channels.bump(channels.chrome);
+    _emit();
+    await _persistDoriInboxPolicy();
+  }
+
+  Future<void> markDoriThreadDone(DoriSlackThread th) async {
+    doriInboxState = doriInboxState.markDone(th);
+    channels.onDoriThread();
+    _emit();
+    await _persistDoriInboxPolicy();
+  }
+
+  Future<void> reopenDoriThread(String key) async {
+    doriInboxState = doriInboxState.reopen(key);
+    channels.onDoriThread();
+    _emit();
+    await _persistDoriInboxPolicy();
+  }
+
+  Future<void> clearDoneDoriThreads(Iterable<DoriSlackThread> doneList) async {
+    doriInboxState = doriInboxState.clearDone(doneList);
+    channels.onDoriThread();
+    _emit();
+    await _persistDoriInboxPolicy();
+  }
+
+  Future<bool> sendOneClickDoriDraft(DoriSlackThread th, String draft) async {
+    if (doriReplyPolicy == DoriReplyPolicy.readOnly) return false;
+    final clean = draft.trim();
+    if (clean.isEmpty) return false;
+    final doriAddr = (doriInfo?.address.trim().isNotEmpty == true) ? doriInfo!.address.trim() : 'dori://local';
+    try {
+      await dispatchChatMessage(
+        _transport,
+        activeProfile,
+        address: doriAddr,
+        text: clean,
+        threadTarget: th,
+        replyExternal: true,
+        replyMode: 'external',
+      );
+      await markDoriThreadDone(th);
+      if (activeAddress == doriAddr) {
+        unawaited(refreshActiveChat(force: true));
+      }
+      return true;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  void editDoriDraftInComposer(DoriSlackThread th, String draft) {
+    if (doriReplyPolicy == DoriReplyPolicy.readOnly) return;
+    final doriAddr = (doriInfo?.address.trim().isNotEmpty == true) ? doriInfo!.address.trim() : 'dori://local';
+    if (activeAddress != doriAddr) {
+      unawaited(selectSession(doriAddr));
+    }
+    setDoriThreadIsolation(th.key, replyMode: 'external');
+    updateDraft(draft);
+    requestComposerFocus();
   }
 
   @override

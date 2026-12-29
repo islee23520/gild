@@ -2,6 +2,9 @@ import { extractBearer, stripRelayBasePath } from './auth-routes.mjs';
 import { createGithubAuth } from './github-auth.mjs';
 import { defaultExec } from './hc-bridge.mjs';
 import { startHostAgyLiveSession } from './voice-host-audio.mjs';
+import {
+  buildTargetSwitchNotice, buildVoiceLangLockLines, isCommandOk, normalizeVoiceLang, resolveDoriInfo,
+} from './voice-protocol.mjs';
 import { computeWsAccept, createWsFrameParser, encodeWsFrame } from './ws-codec.mjs';
 
 const DEFAULT_GEMINI_LIVE_MODEL = 'models/gemini-2.5-flash-native-audio-preview-12-2025';
@@ -51,81 +54,104 @@ const GEMINI_LIVE_TOOLS = [
   },
 ];
 
-const buildGeminiSetupPayload = ({ model, voiceName, address, lang }) => ({
-  setup: {
-    model,
-    generationConfig: {
-      responseModalities: ['AUDIO'],
-      speechConfig: {
-        voiceConfig: {
-          prebuiltVoiceConfig: { voiceName: voiceName || 'Aoede' },
+const buildGeminiSetupPayload = ({ model, voiceName, address, lang }) => {
+  const normLang = normalizeVoiceLang(lang, 'ko-KR');
+  const langLines = buildVoiceLangLockLines(normLang);
+  const roleLine = normLang === 'en-US'
+    ? `You are the Gild real-time voice assistant. Active session address: ${address || 'unspecified'}.`
+    : (normLang === 'ja-JP'
+      ? `あなたは Gild リアルタイム音声アシスタントです。現在の接続セッション: ${address || '未指定'}。`
+      : `당신은 Gild 실시간 음성 비서입니다. 현재 연결된 작업 세션 주소: ${address || '미지정'}.`);
+  const toolLine = normLang === 'en-US'
+    ? 'Whenever the user asks for status, coding instructions, Direct Bot messages, or interruption (escape), always invoke the provided tools (read_session_status, send_to_session, send_keys_to_session) and summarize the result briefly.'
+    : (normLang === 'ja-JP'
+      ? '作業状況確認・指示送信・中断(escape)などを求められたら、必ず提供されたツール(read_session_status, send_to_session, send_keys_to_session)を実行し結果を短く伝えてください。'
+      : '사용자가 현재 작업 상태 확인, 코드 작업 지시, 다이렉트 봇 메시지, 중단(escape) 등을 요청하면 반드시 제공된 도구(read_session_status, send_to_session, send_keys_to_session)를 호출해 실제 세션과 연동한 뒤 결과를 짧게 말해 주세요.');
+  return {
+    setup: {
+      model,
+      generationConfig: {
+        responseModalities: ['AUDIO'],
+        speechConfig: {
+          voiceConfig: {
+            prebuiltVoiceConfig: { voiceName: voiceName || 'Aoede' },
+          },
         },
       },
-    },
-    realtimeInputConfig: {
-      automaticActivityDetection: {
-        disabled: false,
-        startOfSpeechSensitivity: 'START_SENSITIVITY_HIGH',
-        endOfSpeechSensitivity: 'END_SENSITIVITY_HIGH',
-        silenceDurationMs: 600,
-      },
-      activityHandling: 'START_OF_ACTIVITY_INTERRUPTS',
-    },
-    inputAudioTranscription: {},
-    outputAudioTranscription: {},
-    systemInstruction: {
-      parts: [
-        {
-          text: [
-            `당신은 Gild 실시간 음성 비서입니다. 기본 응답 언어는 ${lang || 'ko-KR'}입니다.`,
-            `현재 연결된 작업 세션 주소: ${address || '미지정'}.`,
-            '음성 통화이므로 답변은 자연스럽고 간결하게(2~3문장 이내) 말하세요.',
-            '사용자가 현재 작업 상태 확인, 코드 작업 지시, 중단(escape) 등을 요청하면 반드시 제공된 도구(read_session_status, send_to_session, send_keys_to_session)를 호출해 실제 세션과 연동한 뒤 결과를 짧게 말해 주세요.',
-          ].join('\n'),
+      realtimeInputConfig: {
+        automaticActivityDetection: {
+          disabled: false,
+          startOfSpeechSensitivity: 'START_SENSITIVITY_HIGH',
+          endOfSpeechSensitivity: 'END_SENSITIVITY_HIGH',
+          silenceDurationMs: 600,
         },
-      ],
+        activityHandling: 'START_OF_ACTIVITY_INTERRUPTS',
+      },
+      inputAudioTranscription: {},
+      outputAudioTranscription: {},
+      systemInstruction: {
+        parts: [
+          {
+            text: [roleLine, ...langLines, toolLine].join('\n'),
+          },
+        ],
+      },
+      tools: GEMINI_LIVE_TOOLS,
     },
-    tools: GEMINI_LIVE_TOOLS,
-  },
-});
+  };
+};
 
 const executeLiveToolCall = async (fnCall, { address, bridge }) => {
   const name = String(fnCall?.name || '').trim();
   const args = fnCall?.args && typeof fnCall.args === 'object' ? fnCall.args : {};
   if (!bridge) return { ok: false, error: 'bridge unavailable' };
+  const addr = String(address || '').trim();
+  if (addr.startsWith('room://')) {
+    return { ok: false, error: 'room target unsupported for voice tool' };
+  }
   if (name === 'read_session_status') {
-    if (!address) return { ok: false, error: 'no active session' };
-    if (address.startsWith('dori://') && bridge.fetchDoriFeed) {
-      const feed = await bridge.fetchDoriFeed().catch(() => null);
-      const recent = (feed?.turns || []).slice(-3).map((t) => `${t.role}: ${String(t.text || '').slice(0, 180)}`);
-      return { ok: true, address, recent };
+    if (!addr) return { ok: false, error: 'no active session' };
+    if (addr.startsWith('dori://')) {
+      if (typeof bridge.fetchDoriFeed !== 'function') return { ok: false, error: 'fetchDoriFeed unsupported' };
+      const resolved = await resolveDoriInfo(bridge, addr);
+      if (!resolved.ok) return { ok: false, error: resolved.error };
+      const feed = await bridge.fetchDoriFeed(resolved.doriInfo).catch((e) => ({ __err: String(e?.message || e) }));
+      if (!feed || feed.__err) return { ok: false, error: feed?.__err || 'fetchDoriFeed failed' };
+      const recent = (feed.turns || []).slice(-3).map((t) => `${t.role}: ${String(t.text || '').slice(0, 180)}`);
+      return { ok: true, address: addr, waiting: Boolean(feed.waiting), recent };
     }
-    const screen = bridge.readScreen ? await bridge.readScreen(address).catch(() => '') : '';
+    const screen = bridge.readScreen ? await bridge.readScreen(addr).catch(() => '') : '';
     const tail = String(screen || '').replace(/\x1b\[[0-9;?]*[ -/]*[@-~]/g, '').split(/\r?\n/).filter((l) => l.trim()).slice(-12).join('\n');
-    return { ok: true, address, tail: tail.slice(-1200) };
+    return { ok: true, address: addr, tail: tail.slice(-1200) };
   }
   if (name === 'send_to_session') {
     const msg = String(args.message || '').trim();
-    if (!msg || !address) return { ok: false, error: 'message and address required' };
-    if (address.startsWith('dori://') && bridge.sendDori) {
-      await bridge.sendDori({ text: msg });
-      return { ok: true, sent: msg, address };
+    if (!msg || !addr) return { ok: false, error: 'message and address required' };
+    if (addr.startsWith('dori://')) {
+      if (typeof bridge.sendDori !== 'function') return { ok: false, error: 'sendDori unsupported' };
+      const resolved = await resolveDoriInfo(bridge, addr);
+      if (!resolved.ok) return { ok: false, error: resolved.error };
+      const out = await bridge.sendDori(resolved.doriInfo, msg, null).catch((e) => ({ ok: false, error: String(e?.message || e) }));
+      if (!isCommandOk(out)) return { ok: false, error: String(out?.error || 'sendDori failed') };
+      return { ok: true, sent: msg, address: addr, id: out?.id || '' };
     }
     if (bridge.sendText) {
-      await bridge.sendText(address, msg);
-      return { ok: true, sent: msg, address };
+      const out = await bridge.sendText(addr, msg).catch((e) => ({ ok: false, error: String(e?.message || e) }));
+      if (!isCommandOk(out)) return { ok: false, error: String(out?.error || out?.stderr || 'sendText failed') };
+      return { ok: true, sent: msg, address: addr };
     }
     return { ok: false, error: 'sendText unsupported' };
   }
   if (name === 'send_keys_to_session') {
     const key = String(args.key || '').trim().toLowerCase();
     const allowed = new Set(['escape', 'esc', 'enter', 'ctrl-c', 'shift-tab']);
-    if (!allowed.has(key) || !address || address.startsWith('dori://')) {
+    if (!allowed.has(key) || !addr || addr.startsWith('dori://')) {
       return { ok: false, error: 'unsupported key or target' };
     }
     if (bridge.sendKeys) {
-      await bridge.sendKeys(address, [key === 'esc' ? 'escape' : key]);
-      return { ok: true, key, address };
+      const out = await bridge.sendKeys(addr, [key === 'esc' ? 'escape' : key]).catch((e) => ({ ok: false, error: String(e?.message || e) }));
+      if (!isCommandOk(out)) return { ok: false, error: String(out?.error || out?.stderr || 'sendKeys failed') };
+      return { ok: true, key, address: addr };
     }
     return { ok: false, error: 'sendKeys unsupported' };
   }
@@ -250,14 +276,17 @@ const startGeminiLiveSession = ({
       if (msg.type === 'mute') {
         muted = Boolean(msg.muted);
       } else if (msg.type === 'set_target' && typeof msg.address === 'string') {
-        targetAddress = msg.address.trim();
-        if (setupComplete && targetAddress) {
-          sendUpstream({
-            clientContent: {
-              turns: [{ role: 'user', parts: [{ text: `[시스템 알림] 활성 작업 세션이 ${targetAddress} 로 변경되었습니다. 이후 도구 호출은 이 세션 기준으로 진행하세요.` }] }],
-              turnComplete: false,
-            },
-          });
+        const nextAddr = msg.address.trim();
+        if (nextAddr && !nextAddr.startsWith('room://')) {
+          targetAddress = nextAddr;
+          if (setupComplete) {
+            sendUpstream({
+              clientContent: {
+                turns: [{ role: 'user', parts: [{ text: buildTargetSwitchNotice(targetAddress, lang) }] }],
+                turnComplete: false,
+              },
+            });
+          }
         }
       } else if (msg.type === 'text' && typeof msg.text === 'string' && msg.text.trim()) {
         sendUpstream({
@@ -333,7 +362,7 @@ export const attachVoiceLiveUpgrade = (server, {
 
     const mode = String(url.searchParams.get('mode') || 'gemini').trim().toLowerCase();
     const address = String(url.searchParams.get('address') || '').trim();
-    const lang = String(url.searchParams.get('lang') || 'ko-KR').trim();
+    const lang = normalizeVoiceLang(url.searchParams.get('lang'), 'ko-KR');
     const voiceName = String(url.searchParams.get('voice') || 'Aoede').trim();
 
     socket.setNoDelay?.(true);
@@ -351,6 +380,7 @@ export const attachVoiceLiveUpgrade = (server, {
     if (mode === 'host_agy' || mode === 'agy') {
       session = startHostAgyLiveSession({
         address,
+        lang,
         bridge,
         execFn,
         ...(spawnHostAudio ? { spawnAudio: spawnHostAudio } : {}),

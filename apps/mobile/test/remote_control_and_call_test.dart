@@ -1,10 +1,36 @@
 import 'dart:async';
+import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:herdr_chat_mobile/src/api_client.dart';
 import 'package:herdr_chat_mobile/src/app_controller.dart';
 import 'package:herdr_chat_mobile/src/models.dart';
+import 'package:herdr_chat_mobile/src/secure_store.dart';
+import 'package:herdr_chat_mobile/src/theme.dart';
 import 'package:herdr_chat_mobile/src/voice_call_controller.dart';
+import 'package:herdr_chat_mobile/src/widgets/mobile_settings_view.dart';
+import 'package:herdr_chat_mobile/src/widgets/voice_call_overlay.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+
+class _InMemorySecureStore extends SecureStoreChannel {
+  _InMemorySecureStore() : super(const MethodChannel('test/secure_store'), true);
+  final Map<String, String> data = {};
+
+  @override
+  Future<String?> read(String key) async => data[key];
+
+  @override
+  Future<bool> write(String key, String value) async {
+    data[key] = value;
+    return true;
+  }
+
+  @override
+  Future<bool> delete(String key) async {
+    data.remove(key);
+    return true;
+  }
+}
 
 class _MockRemoteTransport extends DemoHerdrTransport {
   final StreamController<Map<String, dynamic>> sseCtrl = StreamController<Map<String, dynamic>>.broadcast();
@@ -35,17 +61,19 @@ class _FakeVoiceBridge extends VoiceCallBridge {
   int stopLiveCount = 0;
   final List<String> spoken = [];
   final List<({Uint8List pcm, int sampleRate})> playedChunks = [];
+  String lastListenLocale = '';
+  String lastSpeakLocale = '';
 
   @override
   void setHandler(Future<dynamic> Function(MethodCall call)? handler) => _handler = handler;
   @override
   Future<bool> requestPermission({bool micOnly = false}) async => permGranted;
   @override
-  Future<bool> startListening({String locale = 'ko-KR'}) async { listening = true; return true; }
+  Future<bool> startListening({String locale = 'ko-KR'}) async { lastListenLocale = locale; listening = true; return true; }
   @override
   Future<void> stopListening() async { listening = false; }
   @override
-  Future<bool> speak(String text, {String locale = 'ko-KR'}) async { spoken.add(text); return true; }
+  Future<bool> speak(String text, {String locale = 'ko-KR'}) async { lastSpeakLocale = locale; spoken.add(text); return true; }
   @override
   Future<void> stopSpeaking() async {}
   @override
@@ -183,7 +211,7 @@ void main() {
     await ctrl.init(enablePolling: false);
 
     final bridge = _FakeVoiceBridge();
-    final vc = MobileVoiceCallController(ctrl, bridge: bridge);
+    final vc = MobileVoiceCallController(ctrl, bridge: bridge, geminiKeyProvider: () => 'AIza_test_key_1234');
     await vc.startCall();
     expect(vc.active, true);
     expect(vc.mode, VoiceCallMode.phoneLoop);
@@ -236,7 +264,7 @@ void main() {
 
     final bridge = _FakeVoiceBridge();
     final live = _FakeVoiceLiveTransport();
-    final vc = MobileVoiceCallController(ctrl, bridge: bridge, liveTransport: live);
+    final vc = MobileVoiceCallController(ctrl, bridge: bridge, liveTransport: live, geminiKeyProvider: () => 'AIza_test_key_1234');
 
     await vc.startCall();
     expect(vc.active, true);
@@ -333,7 +361,7 @@ void main() {
 
     final bridge = _FakeVoiceBridge();
     final live = _FakeVoiceLiveTransport();
-    final vc = MobileVoiceCallController(ctrl, bridge: bridge, liveTransport: live);
+    final vc = MobileVoiceCallController(ctrl, bridge: bridge, liveTransport: live, geminiKeyProvider: () => 'AIza_test_key_1234');
 
     await vc.startCall();
     expect(vc.mode, VoiceCallMode.geminiLive);
@@ -373,5 +401,134 @@ void main() {
     expect(url.contains('token='), false);
     expect(url.contains('hcm_super_secret_token'), false);
     tr.close();
+  });
+
+  test('on-device Gemini API key uses SecureStore only, gates call activation when unset, and ends active call when deleted', () async {
+    SharedPreferences.setMockInitialValues({});
+    final sec = _InMemorySecureStore();
+    final tr = _MockRemoteTransport();
+    final ctrl = HerdrAppController(liveTransport: tr, demoTransport: tr, secureStore: sec, initialDemoMode: false);
+    await ctrl.init(enablePolling: false);
+
+    final bridge = _FakeVoiceBridge();
+    final live = _FakeVoiceLiveTransport();
+    var gateTriggered = 0;
+    final vc = MobileVoiceCallController(
+      ctrl,
+      bridge: bridge,
+      liveTransport: live,
+      onApiKeyRequired: () => gateTriggered += 1,
+    );
+
+    // 1. Key unset -> call mode strictly disabled
+    expect(ctrl.hasGeminiApiKey, false);
+    expect(vc.canStartVoiceCall, false);
+    await vc.startCall();
+    expect(vc.active, false);
+    expect(bridge.liveAudioActive, false);
+    expect(bridge.listening, false);
+    expect(live.connections, isEmpty);
+    expect(gateTriggered, 1);
+
+    // 2. Save key -> persisted in SecureStore only, zero SharedPreferences or Relay leakage
+    const secretKey = 'AIzaSy_Test_OnDevice_Secret_9876';
+    await ctrl.setGeminiApiKey(secretKey);
+    expect(ctrl.hasGeminiApiKey, true);
+    expect(ctrl.geminiApiKeyMasked, '••••9876');
+    expect(sec.data['gild.gemini.api_key'], secretKey);
+    final sp = await SharedPreferences.getInstance();
+    for (final k in sp.getKeys()) {
+      expect('${sp.get(k)}'.contains(secretKey), false, reason: 'API key must never be written to SharedPreferences ($k)');
+    }
+    expect(tr.posted.toString().contains(secretKey), false);
+
+    // 3. With key set -> call activates in geminiLive even when Relay /api/health reports voiceLiveGeminiAvailable=false
+    ctrl.voiceLiveHealthChecked = true;
+    ctrl.voiceLiveGeminiAvailable = false;
+    ctrl.setAppLocale('en');
+    await vc.startCall();
+    expect(vc.active, true);
+    expect(vc.mode, VoiceCallMode.geminiLive);
+    expect(live.connections.last['mode'], 'gemini');
+    expect(live.connections.last['lang'], 'en-US');
+
+    // 4. Clearing key mid-call immediately terminates active call and re-locks gate
+    await ctrl.clearGeminiApiKey();
+    await Future<void>.delayed(const Duration(milliseconds: 20));
+    expect(ctrl.hasGeminiApiKey, false);
+    expect(vc.canStartVoiceCall, false);
+    expect(vc.active, false);
+    expect(sec.data.containsKey('gild.gemini.api_key'), false);
+
+    await tr.sseCtrl.close();
+    vc.dispose();
+    ctrl.dispose();
+  });
+
+  test('buildDirectGeminiSetupPayload enforces Korean lock by default, supports en-US/ja-JP, and omits unsupported languageCode', () {
+    final ko = buildDirectGeminiSetupPayload(address: 'dori://host-b', lang: 'ko-KR');
+    final koSys = (((ko['setup'] as Map)['systemInstruction'] as Map)['parts'] as List).first['text'] as String;
+    expect(koSys, contains('LANGUAGE LOCK (ko-KR)'));
+    expect(koSys, contains('한국어'));
+    final speechCfg = ((ko['setup'] as Map)['generationConfig'] as Map)['speechConfig'] as Map;
+    expect(speechCfg.containsKey('languageCode'), false);
+    expect(kGeminiLiveWsEndpoint.contains('key='), false);
+
+    final en = buildDirectGeminiSetupPayload(address: 't1', lang: 'en-US');
+    final enSys = (((en['setup'] as Map)['systemInstruction'] as Map)['parts'] as List).first['text'] as String;
+    expect(enSys, contains('LANGUAGE LOCK (en-US)'));
+  });
+
+  testWidgets('VoiceCallToggleChip shows locked state when key unset and MobileSettingsView saves/deletes Gemini API key', (tester) async {
+    SharedPreferences.setMockInitialValues({});
+    final sec = _InMemorySecureStore();
+    final tr = _MockRemoteTransport();
+    final ctrl = HerdrAppController(liveTransport: tr, demoTransport: tr, secureStore: sec, initialDemoMode: true);
+    await ctrl.init(enablePolling: false);
+    var gateOpened = false;
+    final vc = MobileVoiceCallController(ctrl, bridge: _FakeVoiceBridge(), onApiKeyRequired: () => gateOpened = true);
+    addTearDown(() {
+      vc.dispose();
+      ctrl.dispose();
+    });
+
+    await tester.pumpWidget(MaterialApp(
+      theme: buildHerdrTheme(Brightness.dark),
+      home: Scaffold(
+        body: Column(
+          children: [
+            VoiceCallToggleChip(voiceCall: vc),
+            Expanded(child: MobileSettingsView(controller: ctrl)),
+          ],
+        ),
+      ),
+    ));
+    await tester.pumpAndSettle();
+
+    expect(find.byKey(const Key('composer-voice-call-locked')), findsOneWidget);
+    await tester.tap(find.byKey(const Key('composer-voice-call-btn')));
+    await tester.pump();
+    expect(gateOpened, true);
+    expect(vc.active, false);
+
+    // Scroll to Gemini API key section and save key
+    await tester.scrollUntilVisible(
+      find.byKey(const Key('settings-gemini-key-save-btn')),
+      260,
+      scrollable: find.byType(Scrollable).first,
+    );
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byKey(const Key('settings-gemini-key-input')), 'AIzaSy_Widget_4321');
+    await tester.tap(find.byKey(const Key('settings-gemini-key-save-btn')));
+    await tester.pumpAndSettle();
+    expect(ctrl.hasGeminiApiKey, true);
+    expect(find.textContaining('••••4321'), findsOneWidget);
+    expect(find.byKey(const Key('composer-voice-call-locked')), findsNothing);
+
+    // Delete key in MobileSettingsView
+    await tester.tap(find.byKey(const Key('settings-gemini-key-delete-btn')));
+    await tester.pumpAndSettle();
+    expect(ctrl.hasGeminiApiKey, false);
+    expect(find.byKey(const Key('composer-voice-call-locked')), findsOneWidget);
   });
 }

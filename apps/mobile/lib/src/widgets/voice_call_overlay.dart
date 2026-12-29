@@ -16,20 +16,38 @@ class VoiceCallToggleChip extends StatelessWidget {
       listenable: voiceCall,
       builder: (_, _) {
         final on = voiceCall.active;
-        return InkWell(
-          key: const Key('composer-voice-call-btn'),
-          onTap: () => on ? voiceCall.setExpanded(true) : voiceCall.startCall(),
-          borderRadius: BorderRadius.circular(7),
-          child: Container(
-            padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 6),
-            decoration: BoxDecoration(color: on ? p.green.withValues(alpha: 0.14) : Colors.transparent, borderRadius: BorderRadius.circular(999)),
-            child: Row(mainAxisSize: MainAxisSize.min, children: [
-              Icon(on ? Icons.graphic_eq_rounded : Icons.mic_none_rounded, size: 19, color: on ? p.green : p.dim),
-              if (on) ...[
-                const SizedBox(width: 4),
-                Text('통화 중', style: TextStyle(color: p.green, fontSize: 11.5, fontWeight: FontWeight.w600)),
-              ],
-            ]),
+        final locked = !on && !voiceCall.canStartVoiceCall;
+        return Tooltip(
+          message: locked ? 'Gemini API 키 필요 · 설정에서 등록 후 통화 가능' : (on ? '통화 화면 열기' : '실시간 음성 통화'),
+          child: InkWell(
+            key: const Key('composer-voice-call-btn'),
+            onTap: () => on ? voiceCall.setExpanded(true) : voiceCall.startCall(),
+            borderRadius: BorderRadius.circular(7),
+            child: Container(
+              padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 6),
+              decoration: BoxDecoration(
+                color: on ? p.green.withValues(alpha: 0.14) : Colors.transparent,
+                borderRadius: BorderRadius.circular(999),
+              ),
+              child: Row(mainAxisSize: MainAxisSize.min, children: [
+                Icon(
+                  on ? Icons.graphic_eq_rounded : (locked ? Icons.mic_off_rounded : Icons.mic_none_rounded),
+                  size: 19,
+                  color: on ? p.green : (locked ? p.dim.withValues(alpha: 0.55) : p.dim),
+                ),
+                if (locked)
+                  Icon(
+                    Icons.lock_outline_rounded,
+                    key: const Key('composer-voice-call-locked'),
+                    size: 11,
+                    color: p.yellow.withValues(alpha: 0.85),
+                  ),
+                if (on) ...[
+                  const SizedBox(width: 4),
+                  Text('통화 중', style: TextStyle(color: p.green, fontSize: 11.5, fontWeight: FontWeight.w600)),
+                ],
+              ]),
+            ),
           ),
         );
       },

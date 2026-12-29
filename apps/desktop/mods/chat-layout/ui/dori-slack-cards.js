@@ -65,7 +65,7 @@ const semPill = (label, color) =>
   h_flex().h(18).px(5).rounded(4).flex_shrink(0).items_center().justify_center()
     .bg(alpha(color, 0.16)).text_size(9.5).font_semibold().text_color(color).child(label);
 
-export const renderSlackMsgCard = (view, tn, idx, t, fullMarkdown = false) => {
+export const renderSlackMsgCard = (view, tn, idx, t, fullMarkdown = false, policy = 'draft-approve') => {
   const sem = semanticTokens(t);
   const parsed = tn.role === 'user' ? parseDoriReplyPrefix(tn.text) : null;
   const body = parsed ? parsed.body : String(tn.text || '');
@@ -110,19 +110,22 @@ export const renderSlackMsgCard = (view, tn, idx, t, fullMarkdown = false) => {
       .child(miniAct(`dori-sb-disc-${idx}`, '다이렉트 논의', false, t, (_ev, nextCx) => {
         nextCx.stop_propagation(); sendDoriFeedAction({ kind: 'reply', replyTarget: { ...ref, mode: 'discuss' } }); nextCx.notify();
       }, 'message'))
-      .child(miniAct(`dori-sb-ext-${idx}`, '슬랙 회신', true, t, (_ev, nextCx) => {
+      .when(policy !== 'read-only', (e) => e.child(miniAct(`dori-sb-ext-${idx}`, '슬랙 회신', true, t, (_ev, nextCx) => {
         nextCx.stop_propagation(); sendDoriFeedAction({ kind: 'reply', replyTarget: { ...ref, mode: 'external' } }); nextCx.notify();
-      }, 'corner-up-right'))
+      }, 'corner-up-right')))
       .child(miniAct(`dori-sb-fork-${idx}`, 'HC 분기', false, t, (_ev, nextCx) => {
         nextCx.stop_propagation(); sendDoriFeedAction({ kind: 'reply', replyTarget: { ...ref, mode: 'fork' } }); nextCx.notify();
       }, 'terminal')));
 };
 
-export const renderThreadRow = (view, th, idx, t) => {
+export const renderThreadRow = (view, th, idx, t, meta = null) => {
   const sem = semanticTokens(t);
   const hhmm = shortTimeHHMM(th.lastAt);
   const chDisp = th.channelDisplay || th.channel || '';
   const thMeta = [th.threadDisplay ? `${th.threadDisplay} 스레드` : '', (th.rootAuthor || th.senderName) ? `@${th.rootAuthor || th.senderName}` : ''].filter(Boolean).join(' · ');
+  const isDone = meta?.bucket === 'done';
+  const readOnly = meta?.policy === 'read-only';
+  const hasDraft = Boolean(!isDone && meta?.needsDraft && meta?.draftText);
   return v_flex().id(`dori-sb-tr-${idx}`).w_full().min_w(0).p(8).gap(5).rounded(7).cursor_pointer()
     .bg(t.raised).border(1).border_color(alpha(t.border, 0.8)).hover((s) => s.border_color(t.accent).bg(t.hover))
     .on_click((_ev, nextCx) => { view.doriSbThreadKey = th.key; setShared(SIDEBAR_PANEL_KEY, 'slack'); nextCx.notify(); })
@@ -132,22 +135,48 @@ export const renderThreadRow = (view, th, idx, t) => {
       .when(Boolean(thMeta), (e) => e.child(div().min_w(0).truncate().text_size(9.5).text_color(t.accent).child(thMeta)))
       .when(th.count > 0, (e) => e.child(semPill(`${th.count}건`, sem.working)))
       .when(Boolean(th.linkedLane?.key), (e) => e.child(semPill(`HC · ${th.linkedLane.key}`, sem.done)))
+      .when(isDone, (e) => e.child(semPill('처리됨', sem.done)))
       .child(div().flex_1())
       .when(Boolean(hhmm), (e) => e.child(div().text_size(9).text_color(sem.subtleText).child(hhmm))))
     .child(div().w_full().min_w(0).truncate().text_size(11).font_semibold().text_color(t.foreground).child(th.topic))
+    .when(hasDraft, (e) => e.child(
+      v_flex().w_full().min_w(0).p(6).gap(4).rounded(6).bg(t.surface).border(1).border_color(alpha(t.accent, 0.4))
+        .child(div().text_size(9.5).font_semibold().text_color(t.accent).child('제안 초안 (공식 봇 회신 · 1클릭 승인)'))
+        .child(div().w_full().min_w(0).text_size(10.5).text_color(t.foreground).child(meta.draftText))
+        .child(h_flex().gap(4).items_center().flex_wrap()
+          .child(miniAct(`dori-tr-approve-${idx}`, '초안 전송', true, t, (_ev, nextCx) => {
+            nextCx.stop_propagation(); meta.onApproveDraft?.(th, meta.draftText, nextCx);
+          }, 'send'))
+          .child(miniAct(`dori-tr-edit-${idx}`, '수정 후 전송', false, t, (_ev, nextCx) => {
+            nextCx.stop_propagation(); meta.onEditDraft?.(th, meta.draftText, nextCx);
+          }, 'corner-up-right'))
+          .child(miniAct(`dori-tr-done-${idx}`, '완료·무시', false, t, (_ev, nextCx) => {
+            nextCx.stop_propagation(); meta.onMarkDone?.(th, nextCx);
+          }, 'check')))
+    ))
     .child(h_flex().gap(4).items_center().flex_wrap()
-      .child(miniAct(`dori-tr-main-${idx}`, '스레드 열기', true, t, (_ev, nextCx) => {
+      .child(miniAct(`dori-tr-main-${idx}`, '스레드 열기', !hasDraft, t, (_ev, nextCx) => {
         nextCx.stop_propagation(); sendDoriFeedAction({ kind: 'open-thread', source: th.source, threadKey: th.key }); nextCx.notify();
       }, 'message'))
       .child(miniAct(`dori-tr-disc-${idx}`, '논의', false, t, (_ev, nextCx) => {
         nextCx.stop_propagation(); sendDoriFeedAction({ kind: 'reply', replyTarget: { ...th.replyRef, mode: 'discuss' } }); nextCx.notify();
       }, 'message'))
-      .child(miniAct(`dori-tr-ext-${idx}`, '슬랙 회신', false, t, (_ev, nextCx) => {
+      .when(!readOnly, (e) => e.child(miniAct(`dori-tr-ext-${idx}`, '슬랙 회신', false, t, (_ev, nextCx) => {
         nextCx.stop_propagation(); sendDoriFeedAction({ kind: 'reply', replyTarget: { ...th.replyRef, mode: 'external' } }); nextCx.notify();
-      }, 'corner-up-right'))
+      }, 'corner-up-right')))
       .child(miniAct(`dori-tr-fork-${idx}`, 'HC 분기', false, t, (_ev, nextCx) => {
         nextCx.stop_propagation(); sendDoriFeedAction({ kind: 'reply', replyTarget: { ...th.replyRef, mode: 'fork' } }); nextCx.notify();
       }, 'terminal'))
+      .when(!isDone && !hasDraft && Boolean(meta?.onMarkDone), (e) => e.child(
+        miniAct(`dori-tr-done-${idx}`, '완료', false, t, (_ev, nextCx) => {
+          nextCx.stop_propagation(); meta.onMarkDone(th, nextCx);
+        }, 'check')
+      ))
+      .when(isDone && Boolean(meta?.onReopen), (e) => e.child(
+        miniAct(`dori-tr-reopen-${idx}`, '다시 열기', false, t, (_ev, nextCx) => {
+          nextCx.stop_propagation(); meta.onReopen(th, nextCx);
+        })
+      ))
       .when(Boolean(th.linkedLane?.address), (e) => e.child(
         miniAct(`dori-tr-lane-${idx}`, '워커 열기', false, t, (_ev, nextCx) => {
           nextCx.stop_propagation(); openHcSessionInChat(th.linkedLane.address); nextCx.notify();

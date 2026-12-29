@@ -14,6 +14,7 @@ import 'main_agent_icon_picker.dart';
 import 'oss_licenses_sheet.dart';
 import 'setup_onboarding_screen.dart';
 import 'user_profile_avatar.dart';
+import 'voice_api_key_sheet.dart';
 
 /// Dedicated bottom-nav Settings view for app-wide theme, typography, connection,
 /// notifications, and icon preferences (persisted immediately via SharedPreferences).
@@ -29,11 +30,51 @@ class _MobileSettingsViewState extends State<MobileSettingsView> {
   String _themeFilter = 'all';
   Map<String, dynamic>? _machinesStatus;
   bool _loadingMachines = false;
+  final TextEditingController _geminiKeyCtrl = TextEditingController();
+  bool _savingGeminiKey = false;
+  String? _geminiKeyFeedback;
 
   @override
   void initState() {
     super.initState();
     _loadMachineStatus(force: false);
+  }
+
+  @override
+  void dispose() {
+    _geminiKeyCtrl.dispose();
+    super.dispose();
+  }
+
+  Future<void> _saveGeminiKey() async {
+    final raw = _geminiKeyCtrl.text.trim();
+    if (raw.isEmpty || _savingGeminiKey) return;
+    setState(() {
+      _savingGeminiKey = true;
+      _geminiKeyFeedback = null;
+    });
+    await widget.controller.setGeminiApiKey(raw);
+    _geminiKeyCtrl.clear();
+    if (!mounted) return;
+    setState(() {
+      _savingGeminiKey = false;
+      _geminiKeyFeedback = '이 기기의 보안 저장소에 안전하게 저장했습니다.';
+    });
+  }
+
+  Future<void> _deleteGeminiKey() async {
+    if (_savingGeminiKey) return;
+    setState(() {
+      _savingGeminiKey = true;
+      _geminiKeyFeedback = null;
+    });
+    await widget.controller.clearGeminiApiKey();
+    _geminiKeyCtrl.clear();
+    if (!mounted) return;
+    setState(() {
+      _savingGeminiKey = false;
+      _geminiKeyFeedback = '기기에서 Gemini API 키를 삭제했습니다. 통화 모드가 비활성화됩니다.';
+    });
   }
 
   Future<void> _loadMachineStatus({required bool force}) async {
@@ -602,6 +643,103 @@ class _MobileSettingsViewState extends State<MobileSettingsView> {
                 onTap: () => openOssLicensesPage(context),
               ),
             ],
+          ),
+        ),
+        section(
+          '실시간 음성 통화 · Gemini API 키 (기기 전용)',
+          ListenableBuilder(
+            listenable: c.channels.chrome,
+            builder: (context, _) {
+              final hasKey = c.hasGeminiApiKey;
+              return Column(
+                key: const Key('settings-gemini-voice-section'),
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Row(
+                    children: [
+                      Icon(
+                        hasKey ? Icons.verified_user_rounded : Icons.mic_off_rounded,
+                        size: 18,
+                        color: hasKey ? p.green : p.yellow,
+                      ),
+                      const SizedBox(width: 8),
+                      Expanded(
+                        child: Text(
+                          hasKey
+                              ? '설정됨 (${c.geminiApiKeyMasked}) · 실시간 음성 통화 활성'
+                              : '미설정 · 통화 모드 비활성화됨',
+                          key: const Key('settings-gemini-key-status'),
+                          style: TextStyle(
+                            color: hasKey ? p.green : p.yellow,
+                            fontSize: 12.5,
+                            fontWeight: FontWeight.w700,
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 10),
+                  TextField(
+                    key: const Key('settings-gemini-key-input'),
+                    controller: _geminiKeyCtrl,
+                    obscureText: true,
+                    autocorrect: false,
+                    enableSuggestions: false,
+                    style: TextStyle(color: p.fg, fontSize: 13),
+                    decoration: InputDecoration(
+                      isDense: true,
+                      hintText: hasKey ? '새 Gemini API 키로 교체 입력 (AIza...)' : 'Gemini API 키 입력 (AIza...)',
+                      hintStyle: TextStyle(color: p.dim, fontSize: 12),
+                      filled: true,
+                      fillColor: p.bg,
+                      border: OutlineInputBorder(
+                        borderRadius: BorderRadius.circular(10),
+                        borderSide: BorderSide(color: p.border),
+                      ),
+                    ),
+                  ),
+                  const SizedBox(height: 8),
+                  Wrap(
+                    spacing: 8,
+                    runSpacing: 8,
+                    children: [
+                      FilledButton.tonalIcon(
+                        key: const Key('settings-gemini-key-save-btn'),
+                        onPressed: _savingGeminiKey ? null : _saveGeminiKey,
+                        icon: const Icon(Icons.lock_outline_rounded, size: 15),
+                        label: Text(_savingGeminiKey ? '저장 중…' : '보안 저장', style: const TextStyle(fontSize: 12)),
+                      ),
+                      OutlinedButton.icon(
+                        key: const Key('settings-gemini-key-delete-btn'),
+                        onPressed: (hasKey && !_savingGeminiKey) ? _deleteGeminiKey : null,
+                        icon: const Icon(Icons.delete_outline_rounded, size: 15),
+                        label: const Text('키 삭제', style: TextStyle(fontSize: 12)),
+                      ),
+                      TextButton.icon(
+                        key: const Key('settings-gemini-aistudio-btn'),
+                        onPressed: () => GithubAuthClient(c.liveTransport).openExternalUrl(kGeminiApiKeyGuideUrl),
+                        icon: const Icon(Icons.open_in_new_rounded, size: 14),
+                        label: const Text('AI Studio 발급', style: TextStyle(fontSize: 11.5)),
+                      ),
+                    ],
+                  ),
+                  if (_geminiKeyFeedback != null) ...[
+                    const SizedBox(height: 6),
+                    Text(
+                      _geminiKeyFeedback!,
+                      key: const Key('settings-gemini-key-feedback'),
+                      style: TextStyle(color: p.accent, fontSize: 11.5),
+                    ),
+                  ],
+                  const SizedBox(height: 8),
+                  Text(
+                    '활성화 방법: Google AI Studio에서 본인 Gemini API 키를 발급받아 위 입력창에 저장하세요. 키는 이 기기의 OS 보안 저장소(Keychain/Keystore)에만 저장되며 로그·URL·릴레이 서버에 영구 저장되지 않습니다.',
+                    key: const Key('settings-gemini-key-guide'),
+                    style: TextStyle(color: p.dim, fontSize: 11, height: 1.4),
+                  ),
+                ],
+              );
+            },
           ),
         ),
         Center(

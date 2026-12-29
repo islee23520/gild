@@ -2,6 +2,7 @@ import { checking, closeOverlay, layout, openOverlay, run, setShared, shared } f
 import { isRealReviewSession } from './artifact-review.js';
 import { publishSessionArtifacts } from './artifact-sync.js';
 import { ARTIFACT_KEY, COMPOSER_INSERT_KEY, DORI_ACTION_KEY, DORI_FEED_KEY, DORI_HC_KEY, FEED_ARTIFACT_KEY, REFRESH_PULSE_KEY, SIDEBAR_PANEL_KEY, shouldTriggerTargetSync } from './channels.js';
+import { consumeComposerInsert } from './composer-insert.js';
 import { DORI_INFO_KEY } from './dori-state.js';
 import { applyPendingDoriAction } from './dori-threads.js';
 import { DRAFTS_KEY, switchViewDraftState, syncExternalDraftClear, updateActiveDraft } from './draft-sync.js';
@@ -62,23 +63,8 @@ export const resolveRoomViewContext = ({ view = null, channel, activeTarget, all
   return val;
 };
 
-const applyPendingComposerInsert = (view, cx, activeTarget, req) => {
-  if (!req?.seq || req.seq === view.lastComposerInsertSeq || !req.text) return;
-  if (req.addr && activeTarget?.address && req.addr !== activeTarget.address) return;
-  view.lastComposerInsertSeq = req.seq;
-  const cur = String(view.draft || '');
-  const next = cur.trim() ? `${cur.trimEnd()} ${req.text} ` : `${req.text} `;
-  updateActiveDraft(view, activeTarget?.address, next, { setShared });
-  const apply = (cx2) => {
-    if (String(view.draft || '') === next && view.ta?.set_value) {
-      view.syncingDraft = true;
-      try { view.ta.set_value(next); } finally { view.syncingDraft = false; }
-    }
-    view.focusComposer?.(cx2, true);
-  };
-  if (cx?.timer?.after) cx.timer.after(0, apply);
-  else apply(cx);
-};
+export const applyPendingComposerInsert = (view, cx, activeTarget, req, opts = {}) =>
+  consumeComposerInsert(view, cx, activeTarget, req, { setSharedFn: setShared, updateDraftFn: updateActiveDraft, ...opts });
 
 export const openConfigPanel = (cx = null) => {
   openRightPanel('config', { shared, setShared, run, openOverlay, closeOverlay, layout });
@@ -158,7 +144,6 @@ export const syncFeedOnRender = (view, cx, activeTarget) => {
   const isSide = Boolean(view?._isSidePanel);
   if (!isSide) {
     applyPendingDoriAction(view, cx, activeTarget, shared(DORI_ACTION_KEY));
-    applyPendingComposerInsert(view, cx, activeTarget, shared(COMPOSER_INSERT_KEY));
     if (!view._startupWarmed && cx?.timer?.after) {
       view._startupWarmed = true;
       cx.timer.after(120, (cx2) => view.refreshRoom?.(cx2, false));
@@ -174,6 +159,7 @@ export const syncFeedOnRender = (view, cx, activeTarget) => {
   const defer = cx?.timer?.after ? (fn) => cx.timer.after(0, () => fn()) : null;
   if (!d.switched && !d.pulsed) {
     syncExternalDraftClear(view, activeTarget.address, shared(DRAFTS_KEY), { defer });
+    if (!isSide) applyPendingComposerInsert(view, cx, activeTarget, shared(COMPOSER_INSERT_KEY));
     return;
   }
   if (d.switched) {
@@ -192,6 +178,7 @@ export const syncFeedOnRender = (view, cx, activeTarget) => {
       if (sv?.filterSubId) setShared(SUB_VIEW_KEY, { ...sv, filterSubId: '', targetAddr: activeTarget.address });
     }
   }
+  if (!isSide) applyPendingComposerInsert(view, cx, activeTarget, shared(COMPOSER_INSERT_KEY));
   view.lastRenderedAddr = activeTarget.address;
   view.lastAddr = activeTarget.address;
   view.lastPulseSeq = d.nextPulseSeq;

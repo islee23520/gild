@@ -28,6 +28,18 @@ String resolveAppLocaleCode(String? pref, {Locale? systemLocale}) {
   return norm == 'auto' ? detectSystemLocaleCode(systemLocale) : norm;
 }
 
+String resolveVoiceBcp47Locale(String? pref, {Locale? systemLocale}) {
+  final norm = normalizeAppLocale(pref);
+  if (norm == 'ko') return 'ko-KR';
+  if (norm == 'en') return 'en-US';
+  if (norm == 'ja') return 'ja-JP';
+  if (systemLocale == null) return 'ko-KR';
+  final sys = systemLocale.languageCode.toLowerCase();
+  if (sys == 'en') return 'en-US';
+  if (sys == 'ja') return 'ja-JP';
+  return 'ko-KR';
+}
+
 class GildI18n {
   static const Map<String, Map<String, String>> catalog = {
     'en': {

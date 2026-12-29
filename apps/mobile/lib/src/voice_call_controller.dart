@@ -2,6 +2,7 @@ import 'dart:async';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'app_controller.dart';
+import 'i18n.dart';
 import 'models.dart';
 import 'voice_live_socket.dart';
 
@@ -89,10 +90,21 @@ class MobileVoiceCallController extends ChangeNotifier {
     this.app, {
     VoiceCallBridge? bridge,
     VoiceLiveTransport? liveTransport,
+    VoiceLiveTransport? hostLiveTransport,
+    String Function()? geminiKeyProvider,
+    this.onApiKeyRequired,
   })  : _bridge = bridge ?? const VoiceCallBridge(),
-        _live = liveTransport ?? WsVoiceLiveTransport() {
+        _geminiKeyProvider = geminiKeyProvider ?? (() => app.geminiApiKey),
+        _customLive = liveTransport,
+        _hostLive = hostLiveTransport ?? liveTransport ?? WsVoiceLiveTransport() {
+    _directGeminiLive = liveTransport ??
+        DirectGeminiLiveTransport(
+          apiKeyProvider: _geminiKeyProvider,
+          onToolCall: _executeMobileToolCall,
+        );
     _bridge.setHandler(_onNativeEvent);
     app.channels.feed.addListener(_onFeedChanged);
+    app.channels.chrome.addListener(_onChromeChanged);
   }
 
   static const double _kClientBargeInRmsThreshold = 0.14;
@@ -100,7 +112,18 @@ class MobileVoiceCallController extends ChangeNotifier {
 
   final HerdrAppController app;
   final VoiceCallBridge _bridge;
-  final VoiceLiveTransport _live;
+  final String Function() _geminiKeyProvider;
+  final VoiceLiveTransport? _customLive;
+  late final VoiceLiveTransport _directGeminiLive;
+  final VoiceLiveTransport _hostLive;
+  VoidCallback? onApiKeyRequired;
+
+  VoiceLiveTransport get _live =>
+      _customLive ?? (mode == VoiceCallMode.geminiLive ? _directGeminiLive : _hostLive);
+
+  bool get hasGeminiApiKey => _geminiKeyProvider().trim().isNotEmpty;
+  bool get canStartVoiceCall => hasGeminiApiKey;
+  String get voiceLang => resolveVoiceBcp47Locale(app.appLocale);
 
   VoiceCallPhase phase = VoiceCallPhase.idle;
   VoiceCallMode mode = VoiceCallMode.geminiLive;
@@ -120,8 +143,62 @@ class MobileVoiceCallController extends ChangeNotifier {
 
   bool get active => phase != VoiceCallPhase.idle;
   bool get isLiveMode => mode == VoiceCallMode.geminiLive || mode == VoiceCallMode.hostAgyLive;
-  bool get isAgyTarget => (app.activeSession?.provider ?? '').toLowerCase() == 'agy' && app.activeSession?.isDori != true;
+  bool get isAgyTarget {
+    final s = app.activeSession;
+    if (s == null) return false;
+    if (s.isDori || s.address.startsWith('dori://')) return false;
+    return s.provider.toLowerCase() == 'agy';
+  }
   String get wsModeParam => mode == VoiceCallMode.hostAgyLive ? 'host_agy' : 'gemini';
+
+  void _onChromeChanged() {
+    if (_disposed) return;
+    if (active && !canStartVoiceCall) {
+      unawaited(endCall());
+      return;
+    }
+    _emit();
+  }
+
+  Future<Map<String, dynamic>> _executeMobileToolCall(
+    String name,
+    Map<String, dynamic> args,
+    String currentAddress,
+  ) async {
+    final addr = currentAddress.trim();
+    if (addr.startsWith('room://')) {
+      return {'ok': false, 'error': 'room target unsupported for voice tool'};
+    }
+    if (name == 'read_session_status') {
+      if (addr.isEmpty) return {'ok': false, 'error': 'no active session'};
+      final recent = app.turns
+          .where((t) => t.text.trim().isNotEmpty)
+          .toList()
+          .reversed
+          .take(3)
+          .toList()
+          .reversed
+          .map((t) => '${t.role}: ${t.text.trim().substring(0, t.text.trim().length > 180 ? 180 : t.text.trim().length)}')
+          .toList();
+      return {'ok': true, 'address': addr, 'recent': recent};
+    }
+    if (name == 'send_to_session') {
+      final msg = '${args['message'] ?? ''}'.trim();
+      if (msg.isEmpty || addr.isEmpty) return {'ok': false, 'error': 'message and address required'};
+      final ok = await app.sendMessage(msg, addr);
+      return ok ? {'ok': true, 'sent': msg, 'address': addr} : {'ok': false, 'error': 'sendMessage failed'};
+    }
+    if (name == 'send_keys_to_session') {
+      final key = '${args['key'] ?? ''}'.trim().toLowerCase();
+      const allowed = {'escape', 'esc', 'enter', 'ctrl-c', 'shift-tab'};
+      if (!allowed.contains(key) || addr.isEmpty || addr.startsWith('dori://')) {
+        return {'ok': false, 'error': 'unsupported key or target'};
+      }
+      await app.sendKeysTo(addr, [key == 'esc' ? 'escape' : key]);
+      return {'ok': true, 'key': key, 'address': addr};
+    }
+    return {'ok': false, 'error': 'unknown tool: $name'};
+  }
 
   String get formattedDuration {
     if (startedAt == null) return '00:00';
@@ -175,6 +252,12 @@ class MobileVoiceCallController extends ChangeNotifier {
   }
 
   Future<void> startCall({VoiceCallMode? preferredMode, bool openFullSheet = true}) async {
+    if (!canStartVoiceCall) {
+      errorText = '실시간 음성 통화를 사용하려면 설정에서 Gemini API 키를 등록해 주세요.';
+      _emit();
+      onApiKeyRequired?.call();
+      return;
+    }
     final s = app.activeSession;
     if (s == null) return;
     final gen = ++_callGen;
@@ -186,11 +269,11 @@ class MobileVoiceCallController extends ChangeNotifier {
     mode = preferredMode ??
         (app.demoMode
             ? VoiceCallMode.phoneLoop
-            : (app.voiceLiveHealthChecked && !app.voiceLiveGeminiAvailable
-                ? (isAgyTarget && app.voiceLiveHostStreamAvailable
+            : (hasGeminiApiKey
+                ? VoiceCallMode.geminiLive
+                : (isAgyTarget && app.voiceLiveHostStreamAvailable
                     ? VoiceCallMode.hostAgyLive
-                    : VoiceCallMode.phoneLoop)
-                : VoiceCallMode.geminiLive));
+                    : VoiceCallMode.phoneLoop)));
     startedAt = DateTime.now();
     muted = false;
     expanded = openFullSheet;
@@ -211,7 +294,7 @@ class MobileVoiceCallController extends ChangeNotifier {
       return;
     }
 
-    final granted = await _bridge.requestPermission(micOnly: true);
+    final granted = await _bridge.requestPermission(micOnly: false);
     if (_disposed || gen != _callGen) return;
     if (!granted && !app.demoMode) {
       errorText = '마이크 및 음성 인식 권한을 허용해 주세요';
@@ -228,7 +311,7 @@ class MobileVoiceCallController extends ChangeNotifier {
     phase = VoiceCallPhase.connecting;
     _emit();
 
-    final granted = await _bridge.requestPermission(micOnly: true);
+    final granted = await _bridge.requestPermission(micOnly: false);
     if (_disposed || gen != _callGen) return;
     if (!granted && !app.demoMode) {
       errorText = '마이크 권한을 허용해 주세요';
@@ -249,13 +332,13 @@ class MobileVoiceCallController extends ChangeNotifier {
     }
 
     try {
-      final ticket = await app.refreshMediaTicket();
+      final ticket = mode == VoiceCallMode.hostAgyLive ? await app.refreshMediaTicket() : null;
       if (_disposed || gen != _callGen || !active) return;
       await _live.connect(
         app.activeProfile,
         mode: wsModeParam,
         address: targetAddress,
-        lang: 'ko-KR',
+        lang: voiceLang,
         ticket: ticket,
         onAudio: (pcm) => _onLiveAudio(gen, pcm),
         onEvent: (ev) => _onLiveEvent(gen, ev),
@@ -285,6 +368,12 @@ class MobileVoiceCallController extends ChangeNotifier {
   }
 
   Future<void> switchMode(VoiceCallMode next, {String? notice}) async {
+    if (!canStartVoiceCall) {
+      errorText = '실시간 음성 통화를 사용하려면 설정에서 Gemini API 키를 등록해 주세요.';
+      _emit();
+      onApiKeyRequired?.call();
+      return;
+    }
     if (mode == next && active) return;
     final wasLive = isLiveMode;
     _callGen++;
@@ -361,7 +450,7 @@ class MobileVoiceCallController extends ChangeNotifier {
     errorText = '';
     _emit();
     if (muted) return;
-    final ok = await _bridge.startListening();
+    final ok = await _bridge.startListening(locale: voiceLang);
     if (!ok && !app.demoMode && active) {
       errorText = '음성 인식을 시작할 수 없습니다 (마이크 버튼을 탭해 재시도)';
       _emit();
@@ -573,7 +662,7 @@ class MobileVoiceCallController extends ChangeNotifier {
         _pushLine('agent', clean);
         phase = VoiceCallPhase.speaking;
         _emit();
-        _bridge.speak(clean).then((ok) {
+        _bridge.speak(clean, locale: voiceLang).then((ok) {
           if (!ok && active && phase == VoiceCallPhase.speaking) _beginListening();
         });
       }
@@ -587,8 +676,10 @@ class MobileVoiceCallController extends ChangeNotifier {
     _clockTimer?.cancel();
     _retryTimer?.cancel();
     app.channels.feed.removeListener(_onFeedChanged);
+    app.channels.chrome.removeListener(_onChromeChanged);
     _bridge.setHandler(null);
-    unawaited(_live.close());
+    unawaited(_directGeminiLive.close());
+    if (!identical(_hostLive, _directGeminiLive)) unawaited(_hostLive.close());
     super.dispose();
   }
 }

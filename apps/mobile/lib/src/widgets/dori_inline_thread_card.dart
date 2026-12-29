@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import '../app_controller.dart';
+import '../dori_inbox_policy.dart';
 import '../models.dart';
 import '../theme.dart';
 import 'markdown_view.dart';
@@ -361,13 +362,14 @@ class DoriInlineThreadCard extends StatelessWidget {
                     () => onStartReply('discuss'),
                     active: isReplyLocked && c.doriReplyMode == 'discuss',
                   ),
-                  actionPill(
-                    ValueKey('dori-inline-reply-ext-$index'),
-                    '슬랙 회신',
-                    p.yellow,
-                    () => onStartReply('external'),
-                    active: isReplyLocked && c.doriReplyMode == 'external',
-                  ),
+                  if (c.doriReplyPolicy != DoriReplyPolicy.readOnly)
+                    actionPill(
+                      ValueKey('dori-inline-reply-ext-$index'),
+                      '슬랙 회신',
+                      p.yellow,
+                      () => onStartReply('external'),
+                      active: isReplyLocked && c.doriReplyMode == 'external',
+                    ),
                   actionPill(
                     ValueKey('dori-inline-reply-fork-$index'),
                     'HC 분기',

@@ -8,6 +8,7 @@ import '../theme.dart';
 import 'connection_sheet.dart';
 import 'github_auth_sheet.dart';
 import 'main_agent_icon_badge.dart';
+import 'voice_api_key_sheet.dart';
 
 /// Opens the step-by-step Login & Server/Mesh Setup Guide as a full screen route
 /// (callable anytime from Settings or Connection Sheet).
@@ -57,6 +58,7 @@ class _SetupOnboardingScreenState extends State<SetupOnboardingScreen> {
   late final TextEditingController _hostedUrlCtrl;
   late final TextEditingController _selfDomainCtrl;
   late final TextEditingController _githubLoginCtrl;
+  late final TextEditingController _geminiKeyCtrl;
 
   String _pairingCode = '';
   bool _issuingCode = false;
@@ -75,6 +77,7 @@ class _SetupOnboardingScreenState extends State<SetupOnboardingScreen> {
     _hostedUrlCtrl = TextEditingController(text: widget.controller.activeProfile.cleanBaseUrl);
     _selfDomainCtrl = TextEditingController();
     _githubLoginCtrl = TextEditingController(text: widget.controller.accountLogin);
+    _geminiKeyCtrl = TextEditingController();
   }
 
   @override
@@ -82,6 +85,7 @@ class _SetupOnboardingScreenState extends State<SetupOnboardingScreen> {
     _hostedUrlCtrl.dispose();
     _selfDomainCtrl.dispose();
     _githubLoginCtrl.dispose();
+    _geminiKeyCtrl.dispose();
     super.dispose();
   }
 
@@ -850,6 +854,88 @@ class _SetupOnboardingScreenState extends State<SetupOnboardingScreen> {
               onPressed: () => _loginWithProfile(cfg.effectiveSelfHostUrl, 'My Gild Relay'),
               icon: const Icon(Icons.verified_user_outlined, size: 18),
               label: const Text('내 서버로 GitHub 로그인', style: TextStyle(fontSize: 14, fontWeight: FontWeight.w700)),
+            ),
+          ),
+        ];
+
+      case SetupStepAction.geminiVoiceKey:
+        final hasKey = widget.controller.hasGeminiApiKey;
+        return [
+          const SizedBox(height: 12),
+          Text(
+            hasKey
+                ? '기기 보안 저장소에 등록됨 (${widget.controller.geminiApiKeyMasked})'
+                : '아직 미등록 (나중에 설정에서도 언제든 등록할 수 있습니다)',
+            key: const Key('setup-gemini-key-status'),
+            style: TextStyle(
+              color: hasKey ? p.green : p.yellow,
+              fontSize: 12,
+              fontWeight: FontWeight.w700,
+            ),
+          ),
+          const SizedBox(height: 8),
+          TextField(
+            key: const Key('setup-gemini-key-input'),
+            controller: _geminiKeyCtrl,
+            obscureText: true,
+            autocorrect: false,
+            enableSuggestions: false,
+            style: TextStyle(color: p.fg, fontSize: 13),
+            decoration: InputDecoration(
+              isDense: true,
+              hintText: 'Gemini API 키 입력 (AIza...)',
+              hintStyle: TextStyle(color: p.dim, fontSize: 12),
+              filled: true,
+              fillColor: p.bg,
+              border: OutlineInputBorder(
+                borderRadius: BorderRadius.circular(10),
+                borderSide: BorderSide(color: p.border),
+              ),
+            ),
+          ),
+          const SizedBox(height: 8),
+          Wrap(
+            spacing: 8,
+            runSpacing: 8,
+            children: [
+              FilledButton.tonalIcon(
+                key: const Key('setup-gemini-key-save-btn'),
+                onPressed: () async {
+                  final raw = _geminiKeyCtrl.text.trim();
+                  if (raw.isEmpty) return;
+                  await widget.controller.setGeminiApiKey(raw);
+                  _geminiKeyCtrl.clear();
+                  if (mounted) setState(() {});
+                },
+                icon: const Icon(Icons.lock_outline_rounded, size: 16),
+                label: const Text('기기에 안전하게 저장', style: TextStyle(fontSize: 12.5)),
+              ),
+              OutlinedButton.icon(
+                key: const Key('setup-open-aistudio-btn'),
+                onPressed: () => GithubAuthClient(widget.controller.liveTransport).openExternalUrl(kGeminiApiKeyGuideUrl),
+                icon: const Icon(Icons.open_in_new_rounded, size: 15),
+                label: const Text('Google AI Studio 열기', style: TextStyle(fontSize: 12.5)),
+              ),
+            ],
+          ),
+          const SizedBox(height: 12),
+          SizedBox(
+            width: double.infinity,
+            height: 44,
+            child: FilledButton.icon(
+              key: const Key('setup-finish-enter-btn'),
+              style: FilledButton.styleFrom(
+                backgroundColor: p.fg,
+                foregroundColor: p.bg,
+                elevation: 0,
+                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(11)),
+              ),
+              onPressed: _finishGuide,
+              icon: const Icon(Icons.rocket_launch_outlined, size: 17),
+              label: Text(
+                _isAuthenticated ? '설정 완료하고 Gild 시작하기' : '가이드 완료 (나중에 로그인)',
+                style: const TextStyle(fontSize: 13.5, fontWeight: FontWeight.w700),
+              ),
             ),
           ),
         ];

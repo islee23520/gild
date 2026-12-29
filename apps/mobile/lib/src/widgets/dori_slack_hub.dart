@@ -1,10 +1,11 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import '../app_controller.dart';
-import '../models.dart';
+import '../dori_inbox_policy.dart';
 import '../theme.dart';
 import 'browser_panel.dart';
 import 'dori_avatar_badge.dart';
+import 'dori_threads_inbox.dart';
 import 'main_agent_icon_picker.dart';
 
 class DoriSlackHubView extends StatefulWidget {
@@ -27,6 +28,13 @@ class _DoriSlackHubViewState extends State<DoriSlackHubView> {
     final threads = controller.doriThreads;
     final hcSessions = controller.doriHcSessions;
     final doriName = (controller.doriInfo?.label.trim().isNotEmpty == true) ? controller.doriInfo!.label.trim() : 'Direct Bot';
+    final partitioned = partitionDoriThreads(
+      threads,
+      controller.turns,
+      controller.doriInboxState,
+      policy: controller.doriReplyPolicy,
+      botLabel: doriName,
+    );
 
     Widget tabPill(int idx, String label) {
       final on = _subTab == idx;
@@ -44,27 +52,6 @@ class _DoriSlackHubViewState extends State<DoriSlackHubView> {
           child: Text(label, style: TextStyle(color: on ? p.green : p.muted, fontSize: 11.5, fontWeight: FontWeight.w700)),
         ),
       );
-    }
-
-    Widget actionPill(Key key, String label, Color color, VoidCallback onTap) => InkWell(
-          key: key,
-          borderRadius: BorderRadius.circular(6),
-          onTap: onTap,
-          child: Container(
-            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-            decoration: BoxDecoration(
-              color: color.withValues(alpha: 0.14),
-              borderRadius: BorderRadius.circular(6),
-              border: Border.all(color: color.withValues(alpha: 0.5)),
-            ),
-            child: Text(label, style: TextStyle(color: color, fontSize: 11, fontWeight: FontWeight.w700)),
-          ),
-        );
-
-    void openThreadWithMode(DoriSlackThread th, String mode) {
-      HapticFeedback.selectionClick();
-      controller.setDoriThreadIsolation(th.key, replyMode: mode);
-      widget.onCloseDrawer();
     }
 
     return Column(
@@ -98,7 +85,7 @@ class _DoriSlackHubViewState extends State<DoriSlackHubView> {
                   children: [
                     tabPill(0, '허브'),
                     const SizedBox(width: 6),
-                    tabPill(1, '스레드 (${threads.length})'),
+                    tabPill(1, '스레드 (${partitioned.needsYou.length})'),
                     const SizedBox(width: 6),
                     tabPill(2, 'HC 세션 (${hcSessions.length})'),
                     const SizedBox(width: 6),
@@ -169,69 +156,7 @@ class _DoriSlackHubViewState extends State<DoriSlackHubView> {
                     ],
                   )
                 : _subTab == 1
-                    ? ListView(
-                        padding: const EdgeInsets.all(12),
-                        children: [
-                          if (threads.isEmpty)
-                            Padding(
-                              padding: const EdgeInsets.all(16),
-                              child: Text('수집된 Slack · 외부 채널 스레드 세션이 없습니다.', style: TextStyle(color: p.dim, fontSize: 12.5)),
-                            ),
-                          for (var i = 0; i < threads.length; i++)
-                            Container(
-                              key: Key('dori-hub-thread-$i'),
-                              margin: const EdgeInsets.only(bottom: 9),
-                              padding: const EdgeInsets.all(11),
-                              decoration: BoxDecoration(
-                                color: p.raised,
-                                borderRadius: BorderRadius.circular(10),
-                                border: Border.all(color: controller.doriThreadKey == threads[i].key ? p.accent : p.border),
-                              ),
-                              child: Column(
-                                crossAxisAlignment: CrossAxisAlignment.start,
-                                children: [
-                                  Wrap(
-                                    spacing: 6,
-                                    runSpacing: 4,
-                                    crossAxisAlignment: WrapCrossAlignment.center,
-                                    children: [
-                                      Text(threads[i].source, style: TextStyle(color: p.accent, fontSize: 10.5, fontWeight: FontWeight.w700)),
-                                      Text(threads[i].channelName, style: TextStyle(color: p.muted, fontSize: 11, fontWeight: FontWeight.w600)),
-                                      if (threads[i].hasLinkedLane)
-                                        Text('HC · ${threads[i].linkedLaneKey}', style: TextStyle(color: p.green, fontSize: 10.5, fontWeight: FontWeight.w700)),
-                                    ],
-                                  ),
-                                  const SizedBox(height: 5),
-                                  Text(
-                                    threads[i].topic.isNotEmpty ? threads[i].topic : threads[i].channelName,
-                                    maxLines: 2,
-                                    overflow: TextOverflow.ellipsis,
-                                    style: TextStyle(color: p.fg, fontSize: 12.5, fontWeight: FontWeight.w700),
-                                  ),
-                                  if (threads[i].lastPreview.isNotEmpty) ...[
-                                    const SizedBox(height: 3),
-                                    Text(threads[i].lastPreview, maxLines: 2, overflow: TextOverflow.ellipsis, style: TextStyle(color: p.dim, fontSize: 11)),
-                                  ],
-                                  const SizedBox(height: 8),
-                                  Wrap(
-                                    spacing: 6,
-                                    runSpacing: 6,
-                                    children: [
-                                      actionPill(Key('dori-hub-th-discuss-$i'), '논의', p.accent, () => openThreadWithMode(threads[i], 'discuss')),
-                                      actionPill(Key('dori-hub-th-ext-$i'), '슬랙 회신', p.yellow, () => openThreadWithMode(threads[i], 'external')),
-                                      actionPill(Key('dori-hub-th-fork-$i'), 'HC 분기', p.green, () => openThreadWithMode(threads[i], 'fork')),
-                                      if (threads[i].linkedLaneAddress.isNotEmpty)
-                                        actionPill(Key('dori-hub-th-lane-$i'), '워커 열기', p.green, () {
-                                          controller.selectSession(threads[i].linkedLaneAddress);
-                                          widget.onCloseDrawer();
-                                        }),
-                                    ],
-                                  ),
-                                ],
-                              ),
-                            ),
-                        ],
-                      )
+                    ? DoriThreadsInbox(controller: controller)
                     : ListView(
                         padding: const EdgeInsets.all(12),
                         children: [

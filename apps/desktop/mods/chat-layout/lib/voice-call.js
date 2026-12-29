@@ -1,4 +1,9 @@
 import { stripAnsi } from './format.js';
+import {
+  buildVoiceBridgeDirective, normalizeVoiceLocale, resolveVoiceLocale,
+} from './voice-bridge-directive.js';
+
+export { buildVoiceBridgeDirective, normalizeVoiceLocale, resolveVoiceLocale };
 
 export const VOICE_CALL_KEY = 'chat-layout.voice-call';
 export const DEFAULT_MIC_SERVE_ADDR = '127.0.0.1:4713';
@@ -128,43 +133,6 @@ export const resolveVoiceCallStrategy = (target, provider, opts = {}) => {
   };
 };
 
-export const buildVoiceBridgeDirective = (target, { doriInfo = null, recentTurns = [], isSwitch = false } = {}) => {
-  const label = String(target?.name || target?.spaceName || target?.address || 'session').trim();
-  const lines = [
-    isSwitch
-      ? `[Herdr Voice Call Target Switched]`
-      : `[Herdr Voice Call Bridge Active]`,
-  ];
-  if (target?.isDori) {
-    const host = target.machine || doriInfo?.machine || 'local';
-    const inbox = doriInfo?.inbox || '~/.dori/state/gemini-mcp-inbound.jsonl';
-    const outbox = doriInfo?.outbox || '~/.dori/state/gemini-mcp-outbox.jsonl';
-    lines.push(`Target: Direct Bot (${label}) on ${host}`);
-    lines.push(`Channel: inbox=${inbox}, outbox=${outbox}`);
-    lines.push('Relay user spoken requests to this Direct Bot channel and summarize new replies concisely aloud.');
-  } else if (target?.isRoom) {
-    lines.push(`Target: Project Room (${label})`);
-    lines.push('Relay user spoken requests to the appropriate session in this room via hc send/read and summarize results concisely aloud.');
-  } else {
-    lines.push(`Target: ${label} (hc address: ${target?.address || ''}${target?.spaceName ? `, space: #${target.spaceName}` : ''})`);
-    lines.push(`Relay spoken requests to "${target?.address || ''}" via \`hc send\` / \`hc read\` and speak concise status updates aloud.`);
-  }
-  lines.push('Keep replies brief for live voice and ask confirmation before destructive or external-send actions.');
-  const snippet = (Array.isArray(recentTurns) ? recentTurns : [])
-    .slice(-2)
-    .map((tn) => {
-      const role = tn?.role === 'user' ? 'User' : (tn?.model || label);
-      const txt = String(tn?.text || '').replace(/\s+/g, ' ').trim().slice(0, 120);
-      return txt ? `- ${role}: ${txt}` : '';
-    })
-    .filter(Boolean);
-  if (snippet.length) {
-    lines.push('Recent context:');
-    lines.push(...snippet);
-  }
-  return lines.join('\n');
-};
-
 export const buildVoiceHandoffPlan = (prevRaw, target, provider, opts = {}) => {
   const prev = normalizeVoiceCallState(prevRaw);
   const mode = opts.action || 'toggle-call';
@@ -206,7 +174,12 @@ export const buildVoiceHandoffPlan = (prevRaw, target, provider, opts = {}) => {
   const keepLiveCall = Boolean(prev.active && strat.voiceOwnerAddress && prev.voiceOwnerAddress === strat.voiceOwnerAddress);
   const stopOwnerAddress = prev.active && !keepLiveCall ? prev.voiceOwnerAddress : '';
   const directive = strat.needsBridge
-    ? buildVoiceBridgeDirective(target, { doriInfo: opts.doriInfo, recentTurns: opts.recentTurns, isSwitch: keepLiveCall })
+    ? buildVoiceBridgeDirective(target, {
+      doriInfo: opts.doriInfo,
+      recentTurns: opts.recentTurns,
+      isSwitch: keepLiveCall,
+      locale: opts.locale,
+    })
     : '';
   const nextState = {
     ...prev,

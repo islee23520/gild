@@ -183,6 +183,7 @@ export const fetchDoriThread = async (info, { exec, appHome, readTextFile }) => 
 
 export const sendDoriMessage = async (info, text, files, { exec }, replyTarget = null, opts = {}) => {
   if (!info?.detected) return { ok: false, error: '채널이 감지되지 않았습니다.' };
+  if (replyTarget?.mode === 'external' && String(opts?.policy || '').trim().toLowerCase() === 'read-only') return { ok: false, restore: true, error: '읽기 전용 정책에서는 외부(Slack) 회신을 보낼 수 없습니다.' };
   const landed = [];
   for (const f of Array.isArray(files) ? files : []) {
     if (!f?.path) continue;

@@ -10,6 +10,29 @@ import 'secure_store.dart';
 import 'theme_presets.dart';
 
 const _kSecureTokensKey = 'herdr.profile_tokens.v1';
+const kSecureGeminiApiKey = 'gild.gemini.api_key';
+
+Future<String> loadSecureGeminiApiKey({
+  SecureStoreChannel store = const SecureStoreChannel(),
+}) async {
+  final raw = await store.read(kSecureGeminiApiKey);
+  return (raw ?? '').trim();
+}
+
+Future<bool> saveSecureGeminiApiKey(
+  String apiKey, {
+  SecureStoreChannel store = const SecureStoreChannel(),
+}) async {
+  final clean = apiKey.trim();
+  if (clean.isEmpty) return deleteSecureGeminiApiKey(store: store);
+  return store.write(kSecureGeminiApiKey, clean);
+}
+
+Future<bool> deleteSecureGeminiApiKey({
+  SecureStoreChannel store = const SecureStoreChannel(),
+}) async {
+  return store.delete(kSecureGeminiApiKey);
+}
 
 class SavedLocalState {
   const SavedLocalState({

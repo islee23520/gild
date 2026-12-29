@@ -102,7 +102,7 @@ export const submitArtifactReview = (
     return false;
   }
   if (decision === 'feedback' && !String(comment || '').trim()) {
-    setShared?.(insertKey, { seq: Date.now() + Math.random(), addr: sessionAddr, text: `[Feedback] ${name}\n` });
+    setShared?.(insertKey, { seq: Date.now() + Math.random(), addr: sessionAddr, text: `[Feedback] ${name}\n`, createdAt: Date.now() });
     cx?.notify?.();
     return true;
   }

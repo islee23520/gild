@@ -1,13 +1,13 @@
 import * as fs from 'fs/promises';
 import { div, image } from 'gpui-kit';
 import { Input, h_flex, v_flex } from 'gpui-base';
-import { appHome, checking, exec, notify, setShared, settings, window as appWindow } from 'herdr';
+import { appHome, checking, exec, notify, setShared, settings, shared, window as appWindow } from 'herdr';
 import {
   BROWSER_VIEWPORT_H, BROWSER_VIEWPORT_W, cleanupBrowserFrames, computeContainRect,
   filterBookmarks, formatBrowserContextForAgent, mapCanvasPointToNorm, normalizeBrowserUrl,
   resolveBrowserScope, runBrowserBridge,
 } from '../lib/browser-state.js';
-import { COMPOSER_INSERT_KEY } from '../lib/channels.js';
+import { emitComposerInsert } from '../lib/composer-insert.js';
 import { alpha, semanticTokens } from '../lib/format.js';
 import { tStr } from '../lib/settings-store.js';
 import { eventLocalPoint } from '../lib/image-zoom.js';
@@ -117,7 +117,7 @@ const sendContextToAgent = (view, insp, cx) => {
   triggerBrowserAction(view, insp, cx, { action: 'snapshot' }, (res) => {
     const st = view.browserState;
     const text = formatBrowserContextForAgent({ ...st, ...(res || {}) });
-    setShared(COMPOSER_INSERT_KEY, { seq: Date.now() + Math.random(), addr: insp?.address || '', text });
+    if (!emitComposerInsert(setShared, insp?.address, text, { sharedFn: shared })) return;
     notify?.({ title: tStr('br.ctxTitle'), body: tStr('br.ctxBody', { name: st.title || st.url || st.sessionName }), level: 'info' });
   });
 };

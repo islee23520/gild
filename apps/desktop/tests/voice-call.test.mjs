@@ -3,15 +3,19 @@ import test from 'node:test';
 import {
   VOICE_CALL_KEY,
   buildVoiceBridgeDirective,
+  buildVoiceBridgeSpawnArgs,
   buildVoiceHandoffPlan,
   callModeLabel,
   formatCallDuration,
   normalizeVoiceCallState,
+  normalizeVoiceLocale,
   parseAgyVoiceState,
   parseVoiceCommand,
   pickLocalAgyBridge,
   resolveVoiceCallStrategy,
+  resolveVoiceLocale,
 } from '../mods/chat-layout/lib/voice-call.js';
+import { shouldSendVoiceEscFallback, stopAgyVoice } from '../mods/chat-layout/lib/voice-call-bridge.js';
 import {
   endVoiceCall,
   handleVoiceSlashCommand,
@@ -165,21 +169,21 @@ test('voice-call-actions drives /voice live, F6 mute, /voice stop+esc hangup, --
   assert.deepEqual(hcCalls, [['keys', 't1', 'f6']]);
   assert.equal(normalizeVoiceCallState(store.get(VOICE_CALL_KEY)).muted, false);
 
-  // 2. Auto-follow switch to local AGY t2 stops t1 (/voice stop + esc) then starts t2 (/voice live)
+  // 2. Auto-follow switch to local AGY t2 stops t1 (/voice stop ONLY — no unconditional esc!) then starts t2 (/voice live)
   hcCalls.length = 0;
   assert.equal(syncVoiceCallOnTargetSwitch(view, LOCAL_AGY_2, 'agy', cx, deps), true);
   await cx.flush();
   assert.equal(hcCalls.some((c) => c[0] === 'send' && c.includes('t1') && c.at(-1) === '/voice stop'), true);
-  assert.equal(hcCalls.some((c) => c[0] === 'keys' && c[1] === 't1' && c[2] === 'esc'), true);
+  assert.equal(hcCalls.some((c) => c[0] === 'keys' && c[1] === 't1' && c[2] === 'esc'), false);
   assert.equal(hcCalls.some((c) => c[0] === 'send' && c.includes('t2') && c.at(-1) === '/voice live'), true);
   assert.equal(normalizeVoiceCallState(store.get(VOICE_CALL_KEY)).voiceOwnerAddress, 't2');
 
-  // 3. Auto-follow switch to Dori Direct routes through bridge with directive
+  // 3. Auto-follow switch to Dori Direct routes through bridge with structured directive
   hcCalls.length = 0;
   assert.equal(syncVoiceCallOnTargetSwitch(view, DORI_TARGET, 'generic', cx, deps), true);
   await cx.flush();
   assert.equal(hcCalls.some((c) => c[0] === 'send' && c.includes('t2') && c.at(-1) === '/voice stop'), true);
-  assert.equal(hcCalls.some((c) => c[0] === 'send' && /Direct Bot/.test(c.at(-1))), true);
+  assert.equal(hcCalls.some((c) => c[0] === 'send' && /Direct Bot/.test(c.at(-1)) && /dori-jsonl-v1/.test(c.at(-1))), true);
 
   // 4. Native F5 dictation on local AGY
   hcCalls.length = 0;
@@ -187,24 +191,24 @@ test('voice-call-actions drives /voice live, F6 mute, /voice stop+esc hangup, --
   await cx.flush();
   assert.deepEqual(hcCalls, [['keys', 't1', 'f5']]);
 
-  // 5. Hangup releases live call on current voice owner via /voice stop + esc
+  // 5. Hangup releases live call on current voice owner via /voice stop ONLY (never sends esc to avoid cancelling in-flight turns)
   hcCalls.length = 0;
   endVoiceCall(view, cx, deps);
   await cx.flush();
   assert.equal(hcCalls.some((c) => c[0] === 'send' && c.at(-1) === '/voice stop'), true);
-  assert.equal(hcCalls.some((c) => c[0] === 'keys' && c[2] === 'esc'), true);
+  assert.equal(hcCalls.some((c) => c[0] === 'keys' && c[2] === 'esc'), false);
   assert.equal(normalizeVoiceCallState(store.get(VOICE_CALL_KEY)).active, false);
   assert.equal(normalizeVoiceCallState(store.get(VOICE_CALL_KEY)).muted, false);
 
-  // 6. Screen-detected native live hangup also sends /voice stop + esc
+  // 6. Screen-detected native live hangup also sends /voice stop without unconditional esc
   hcCalls.length = 0;
   startOrToggleCallMode(view, LOCAL_AGY_1, 'agy', cx, { ...deps, screenVoice: 'live' });
   await cx.flush();
   assert.equal(hcCalls.some((c) => c[0] === 'send' && c.includes('t1') && c.at(-1) === '/voice stop'), true);
-  assert.equal(hcCalls.some((c) => c[0] === 'keys' && c[1] === 't1' && c[2] === 'esc'), true);
+  assert.equal(hcCalls.some((c) => c[0] === 'keys' && c[1] === 't1' && c[2] === 'esc'), false);
   assert.equal(normalizeVoiceCallState(store.get(VOICE_CALL_KEY)).active, false);
 
-  // 7. When existing AGY uses sharedServer ("live voice needs the in-process language server"), auto-spawns --no-server bridge
+  // 7. When existing AGY uses sharedServer ("live voice needs the in-process language server"), auto-spawns --no-server bridge with Korean lock directive
   hcCalls.length = 0;
   const fallbackDeps = {
     ...deps,
@@ -219,6 +223,7 @@ test('voice-call-actions drives /voice live, F6 mute, /voice stop+esc hangup, --
   startOrToggleCallMode(view, LOCAL_AGY_1, 'agy', cx, fallbackDeps);
   await cx.flush();
   assert.equal(hcCalls.some((c) => c[0] === 'run' && c.some((a) => /--no-server/.test(a))), true);
+  assert.equal(hcCalls.some((c) => c[0] === 'send' && c.includes('t99') && /LANGUAGE LOCK \(ko-KR\)/.test(c.at(-1))), true);
   assert.equal(normalizeVoiceCallState(store.get(VOICE_CALL_KEY)).active, true);
   assert.equal(normalizeVoiceCallState(store.get(VOICE_CALL_KEY)).mode, 'bridge-live');
   assert.equal(normalizeVoiceCallState(store.get(VOICE_CALL_KEY)).voiceOwnerAddress, 't99');
@@ -227,4 +232,116 @@ test('voice-call-actions drives /voice live, F6 mute, /voice stop+esc hangup, --
   assert.equal(callModeLabel('bridge-live'), '제미나이 브리지');
   assert.match(buildVoiceBridgeDirective(CODEX_TARGET), /hc address: t5/);
   assert.ok(notifications.length >= 2);
+});
+
+test('buildVoiceBridgeDirective enforces Korean lock by default, supports en-US/ja-JP override, and emits authoritative dori-jsonl-v1 contract', () => {
+  assert.equal(normalizeVoiceLocale('ko'), 'ko-KR');
+  assert.equal(normalizeVoiceLocale('en-GB'), 'en-US');
+  assert.equal(normalizeVoiceLocale('ja'), 'ja-JP');
+  assert.equal(normalizeVoiceLocale(''), 'ko-KR');
+  assert.equal(resolveVoiceLocale('', ''), 'ko-KR');
+  assert.equal(resolveVoiceLocale('auto', 'en-US'), 'en-US');
+  assert.equal(resolveVoiceLocale('ja', 'en-US'), 'ja-JP');
+
+  // Default Korean lock on terminal target
+  const koDir = buildVoiceBridgeDirective(CODEX_TARGET);
+  assert.match(koDir, /LANGUAGE LOCK \(ko-KR\)/);
+  assert.match(koDir, /한국어/);
+  assert.match(koDir, /hc address: t5/);
+
+  // Explicit non-Korean overrides
+  const enDir = buildVoiceBridgeDirective(CODEX_TARGET, { locale: 'en-US' });
+  assert.match(enDir, /LANGUAGE LOCK \(en-US\)/);
+  assert.doesNotMatch(enDir, /LANGUAGE LOCK \(ko-KR\)/);
+  const jaDir = buildVoiceBridgeDirective(CODEX_TARGET, { locale: 'ja-JP' });
+  assert.match(jaDir, /LANGUAGE LOCK \(ja-JP\)/);
+
+  // Authoritative dori://local MUST NOT be overridden by stale remote doriInfo.machine
+  const localDoriDir = buildVoiceBridgeDirective(
+    { address: 'dori://local', isDori: true },
+    { doriInfo: { machine: 'stale-remote', inbox: '~/.dori/state/in.jsonl', outbox: '~/.dori/state/out.jsonl' } },
+  );
+  assert.match(localDoriDir, /Direct Bot \(Direct Bot\) on local/);
+  assert.match(localDoriDir, /Contract: dori-jsonl-v1/);
+  assert.match(localDoriDir, /"source":"gemini-mcp","user":"owner"/);
+  assert.doesNotMatch(localDoriDir, /hc exec --on/);
+
+  // Remote dori://host-b uses hc exec --on host-b and neutral fallback when doriInfo is null
+  const remoteDoriDir = buildVoiceBridgeDirective(
+    { address: 'dori://host-b', isDori: true, name: 'Helper\n$(rm -rf /)' },
+    { doriInfo: null, recentTurns: [{ role: 'user', text: 'line1\nline2 `id`' }] },
+  );
+  assert.match(remoteDoriDir, /on host-b/);
+  assert.match(remoteDoriDir, /hc exec --on host-b/);
+  assert.match(remoteDoriDir, /gemini-mcp-inbound\.jsonl/);
+  assert.match(remoteDoriDir, /line1 line2 `id`/);
+  assert.doesNotMatch(remoteDoriDir, /Helper\n/);
+
+  // Windows vs POSIX bridge spawn parity
+  assert.equal(buildVoiceBridgeSpawnArgs(true).includes('cmd.exe'), true);
+  assert.equal(buildVoiceBridgeSpawnArgs(false).includes('sh'), true);
+});
+
+test('shouldSendVoiceEscFallback and stopAgyVoice never send esc when turn is cancellable or idle', async () => {
+  assert.equal(shouldSendVoiceEscFallback('● WORKING · esc to cancel'), false);
+  assert.equal(shouldSendVoiceEscFallback('● Live 00:08 · listening · f6 mute · esc hang up\nesc to cancel'), false);
+  assert.equal(shouldSendVoiceEscFallback('● READY · Gemini Neon'), false);
+  assert.equal(shouldSendVoiceEscFallback('● Live 00:08 · listening · f6 mute · esc hang up'), true);
+
+  // Default stopAgyVoice sends only /voice stop
+  const calls1 = [];
+  const res1 = await stopAgyVoice(async (args) => { calls1.push(args); return { code: 0, stdout: '' }; }, 't1');
+  assert.deepEqual(res1, { ok: true, usedEsc: false });
+  assert.equal(calls1.some((c) => c[0] === 'keys' && c[2] === 'esc'), false);
+
+  // Guarded fallback refuses esc when esc to cancel is visible
+  const calls2 = [];
+  const res2 = await stopAgyVoice(async (args) => {
+    calls2.push(args);
+    if (args[0] === 'read') return { code: 0, stdout: '● WORKING · esc to cancel' };
+    return { code: 0, stdout: '' };
+  }, 't1', { allowEscFallback: true });
+  assert.deepEqual(res2, { ok: true, usedEsc: false });
+  assert.equal(calls2.some((c) => c[0] === 'keys' && c[2] === 'esc'), false);
+
+  // Guarded fallback sends esc ONLY when voice-live hangup bar is stuck without esc to cancel
+  const calls3 = [];
+  const res3 = await stopAgyVoice(async (args) => {
+    calls3.push(args);
+    if (args[0] === 'read') return { code: 0, stdout: '● Live 00:08 · listening · f6 mute · esc hang up' };
+    return { code: 0, stdout: '' };
+  }, 't1', { allowEscFallback: true });
+  assert.deepEqual(res3, { ok: true, usedEsc: true });
+  assert.equal(calls3.some((c) => c[0] === 'keys' && c[2] === 'esc'), true);
+});
+
+test('endVoiceCall during mid-spawn bridge startup kills orphaned voice-bridge terminal and does not revive active state', async () => {
+  const store = new Map();
+  const hcCalls = [];
+  let resolveRun;
+  const runDone = new Promise((r) => { resolveRun = r; });
+  const deps = {
+    checking: () => false,
+    shared: (k) => store.get(k),
+    setShared: (k, v) => store.set(k, v),
+    terminals: () => [CODEX_TARGET],
+    notify() {},
+    hc: async (args) => {
+      hcCalls.push(args);
+      if (args[0] === 'run') return runDone;
+      if (args[0] === 'read') return { code: 0, stdout: '● READY Antigravity', stderr: '' };
+      return { code: 0, stdout: 'OK', stderr: '' };
+    },
+  };
+  const view = { transcripts: new Map(), refreshTranscript() {} };
+  const cx = makeFakeCx();
+
+  startOrToggleCallMode(view, CODEX_TARGET, 'codex', cx, deps);
+  await Promise.resolve();
+  endVoiceCall(view, cx, deps);
+  resolveRun({ code: 0, stdout: JSON.stringify({ address: 't77' }), stderr: '' });
+  await cx.flush();
+
+  assert.equal(hcCalls.some((c) => c[0] === 'kill' && c[1] === 't77'), true);
+  assert.equal(normalizeVoiceCallState(store.get(VOICE_CALL_KEY)).active, false);
 });

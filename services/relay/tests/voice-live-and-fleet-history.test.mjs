@@ -234,7 +234,7 @@ test('voice-live-ws: rejects unauthorized, runs Gemini Live duplex + barge-in + 
     assert.equal(downFrame.opcode, 0x2);
     assert.deepEqual(downFrame.payload, downChunk);
 
-    // Mute sends F6; close sends /voice stop + esc (true hangup)
+    // Mute sends F6; close sends /voice stop ONLY (never esc, so in-flight turns are never aborted)
     wsHost.sendJson({ type: 'mute', muted: true });
     await new Promise((r) => setTimeout(r, 40));
     assert.deepEqual(sentKeys[prevKeys], { addr: 'workstation-a/t9', keys: ['f6'] });
@@ -243,7 +243,158 @@ test('voice-live-ws: rejects unauthorized, runs Gemini Live duplex + barge-in + 
     await new Promise((r) => setTimeout(r, 60));
     assert.equal(lastHostProc.killed, true);
     assert.deepEqual(sentTexts[prevTexts + 1], { addr: 'workstation-a/t9', text: '/voice stop' });
-    assert.deepEqual(sentKeys[prevKeys + 1], { addr: 'workstation-a/t9', keys: ['esc'] });
+    assert.equal(sentKeys.slice(prevKeys).some((k) => k.keys?.includes('esc') || k.keys?.includes('escape')), false);
+  } finally {
+    await new Promise((r) => server.close(r));
+    await fs.rm(tmpDir, { recursive: true, force: true });
+  }
+});
+
+test('voice-live-ws: Korean lock + locale override, real-signature dori:// tools, error propagation & host_agy Korean bridge directive', async () => {
+  const tmpDir = await fs.mkdtemp(path.join(os.tmpdir(), 'gild-voice-dori-'));
+  const feedCalls = [];
+  const doriSendCalls = [];
+  const sentTexts = [];
+  const sentKeys = [];
+  const execCalls = [];
+  let doriMode = 'ok';
+  const doriInfoObj = {
+    detected: true,
+    machine: 'host-b',
+    address: 'dori://host-b',
+    label: 'Direct Bot',
+    inbox: '~/.dori/state/gemini-mcp-inbound.jsonl',
+    outbox: '~/.dori/state/gemini-mcp-outbox.jsonl',
+  };
+  const mockBridge = {
+    async listMachines() { return [{ name: 'host-b' }]; },
+    async getDori() { return doriMode === 'missing' ? null : doriInfoObj; },
+    async fetchDoriFeed(info) {
+      feedCalls.push(info);
+      if (!info?.detected) return { turns: [], threads: [], waiting: false };
+      return { turns: [{ role: 'agent', text: '최신 상태 정상입니다.' }], waiting: false };
+    },
+    async sendDori(info, text, replyTarget) {
+      doriSendCalls.push({ info, text, replyTarget });
+      if (!info?.detected) return { ok: false, error: 'Direct bot unavailable' };
+      if (doriMode === 'send_fail') return { ok: false, error: 'disk full' };
+      return { ok: true, id: 'mob-1' };
+    },
+    async readScreen(addr) {
+      if (addr === 'workstation-a/t10') return 'Stopped voice chat: live voice needs the in-process language server';
+      return '● READY Antigravity';
+    },
+    async sendText(addr, text) { sentTexts.push({ addr, text }); return { code: 0 }; },
+    async sendKeys(addr, keys) { sentKeys.push({ addr, keys }); return { code: 0 }; },
+  };
+  let lastUpstream = null;
+  let lastHostProc = null;
+
+  const router = createRouter({ bridge: mockBridge, dataDir: tmpDir, authToken: 'secret-tok' });
+  const server = http.createServer(router);
+  attachVoiceLiveUpgrade(server, {
+    dataDir: tmpDir,
+    authToken: 'secret-tok',
+    bridge: mockBridge,
+    execFn: async (bin, args) => {
+      execCalls.push([bin, ...args]);
+      if (args[0] === 'run') return { code: 0, stdout: JSON.stringify({ address: 'workstation-a/t88' }), stderr: '' };
+      return { code: 0, stdout: '● READY Antigravity', stderr: '' };
+    },
+    env: { GEMINI_API_KEY: 'test-key-123' },
+    upstreamFactory: (url) => { lastUpstream = new MockGeminiUpstream(url); return lastUpstream; },
+    spawnHostAudio: () => { lastHostProc = new MockHostAudioProc(); return lastHostProc; },
+  });
+
+  await new Promise((r) => server.listen(0, '127.0.0.1', r));
+  const { port } = server.address();
+
+  try {
+    // 1. Default Korean lock + real-signature dori:// tool calls + multiline safety
+    const ws = await connectRawWs({
+      port,
+      reqPath: '/api/voice/ws?mode=gemini&address=dori://host-b',
+      headers: { Authorization: 'Bearer secret-tok' },
+    });
+    assert.equal(ws.status, 101);
+    await ws.nextFrame();
+    const sysText = lastUpstream.sent[0].setup.systemInstruction.parts[0].text;
+    assert.match(sysText, /LANGUAGE LOCK \(ko-KR\)/);
+    assert.equal('languageCode' in (lastUpstream.sent[0].setup.generationConfig.speechConfig || {}), false);
+
+    lastUpstream.emitJson({
+      toolCall: {
+        functionCalls: [
+          { id: 'c1', name: 'read_session_status', args: {} },
+          { id: 'c2', name: 'send_to_session', args: { message: '첫 줄\n"인용" $(whoami)' } },
+          { id: 'c3', name: 'send_keys_to_session', args: { key: 'escape' } },
+        ],
+      },
+    });
+    await ws.nextFrame(); await ws.nextFrame(); await ws.nextFrame();
+    await new Promise((r) => setTimeout(r, 40));
+    assert.equal(feedCalls.length, 1);
+    assert.equal(feedCalls[0].detected, true);
+    assert.equal(doriSendCalls.length, 1);
+    assert.equal(doriSendCalls[0].info.detected, true);
+    assert.equal(doriSendCalls[0].text, '첫 줄\n"인용" $(whoami)');
+    const resp1 = lastUpstream.sent.find((m) => m.toolResponse).toolResponse.functionResponses;
+    assert.equal(resp1[0].response.ok, true);
+    assert.match(resp1[0].response.recent[0], /최신 상태 정상입니다/);
+    assert.equal(resp1[1].response.ok, true);
+    assert.equal(resp1[2].response.ok, false);
+
+    // 2. Failed sendDori propagates ok: false (never lies ok: true)
+    doriMode = 'send_fail';
+    lastUpstream.emitJson({
+      toolCall: { functionCalls: [{ id: 'c4', name: 'send_to_session', args: { message: '실패 테스트' } }] },
+    });
+    await ws.nextFrame();
+    await new Promise((r) => setTimeout(r, 40));
+    const resp2 = lastUpstream.sent.filter((m) => m.toolResponse).at(-1).toolResponse.functionResponses;
+    assert.equal(resp2[0].response.ok, false);
+    assert.match(resp2[0].response.error, /disk full/);
+    ws.close();
+
+    // 3. Explicit en-US override + host mismatch rejected
+    doriMode = 'ok';
+    const wsEn = await connectRawWs({
+      port,
+      reqPath: '/api/voice/ws?mode=gemini&address=dori://local&lang=en-US',
+      headers: { Authorization: 'Bearer secret-tok' },
+    });
+    await wsEn.nextFrame();
+    assert.match(lastUpstream.sent[0].setup.systemInstruction.parts[0].text, /LANGUAGE LOCK \(en-US\)/);
+    lastUpstream.emitJson({
+      toolCall: { functionCalls: [{ id: 'c5', name: 'read_session_status', args: {} }] },
+    });
+    await wsEn.nextFrame();
+    await new Promise((r) => setTimeout(r, 40));
+    const respMismatch = lastUpstream.sent.find((m) => m.toolResponse).toolResponse.functionResponses;
+    assert.equal(respMismatch[0].response.ok, false);
+    assert.match(respMismatch[0].response.error, /mismatch/);
+    wsEn.close();
+
+    // 4. host_agy sharedServer fallback sends Korean-locked bridge directive + no esc on close + kills spawned bridge
+    const prevT = sentTexts.length;
+    const prevK = sentKeys.length;
+    const wsHost = await connectRawWs({
+      port,
+      reqPath: '/api/voice/ws?mode=host_agy&address=workstation-a/t10&lang=ko-KR',
+      headers: { Authorization: 'Bearer secret-tok' },
+    });
+    await new Promise((r) => setTimeout(r, 25));
+    lastHostProc.stderr.write(`${JSON.stringify({ type: 'audio_ready', backend: 'pipewire-pulse' })}\n`);
+    await wsHost.nextFrame();
+    const readyEv = JSON.parse((await wsHost.nextFrame()).payload.toString('utf8'));
+    assert.equal(readyEv.type, 'ready');
+    assert.equal(readyEv.session, 'workstation-a/t88');
+    const dirSent = sentTexts.slice(prevT).find((s) => s.addr === 'workstation-a/t88' && /LANGUAGE LOCK \(ko-KR\)/.test(s.text));
+    assert.ok(dirSent);
+    wsHost.close();
+    await new Promise((r) => setTimeout(r, 60));
+    assert.equal(sentKeys.slice(prevK).some((k) => k.keys?.includes('esc')), false);
+    assert.equal(execCalls.some((c) => c.includes('kill') && c.includes('workstation-a/t88')), true);
   } finally {
     await new Promise((r) => server.close(r));
     await fs.rm(tmpDir, { recursive: true, force: true });

@@ -5,6 +5,7 @@ import { BLOCKED_SEND_ERR_RE, sendWithForceRetry } from './answer-dispatch.js';
 import { DORI_FEED_KEY, DORI_HC_SENT_KEY, TARGET_KEY, WORKSPACE_SYNC_KEY, isGuiConfigCommand } from './channels.js';
 export { BLOCKED_SEND_ERR_RE };
 import { sendDoriMessage } from './dori-client.js';
+import { DORI_POLICY_KEY } from './dori-inbox-policy.js';
 import { parseDoriAgentMentions, sendDoriAgentMessage } from './dori-room-dispatch.js';
 import { DORI_INFO_KEY, formatDoriSourceLabel } from './dori-state.js';
 import { resolveEffectiveDoriReplyTarget } from './dori-threads.js';
@@ -191,10 +192,10 @@ export const runSendMessage = (view, target, cx, extra = {}) => {
       if (directHc) res = await uploadAndSend({ address: directHc.address, status: directHc.status || '' }, text, files, entry, { force: true });
       else if (target.isDori && doriRoute?.mode === 'direct-agent') res = await sendDoriAgentMessage({ info: shared(DORI_INFO_KEY), text, route: doriRoute, turns: doriFeed?.turns || [], replyTarget: doriAgentReply, exec, appHome });
       else if (target.isDori && doriRoute?.mode === 'mixed') {
-        const dRes = await sendDoriMessage(shared(DORI_INFO_KEY), text, files, { exec, hc }, replyTarget);
+        const dRes = await sendDoriMessage(shared(DORI_INFO_KEY), text, files, { exec, hc }, replyTarget, { policy: shared(DORI_POLICY_KEY) });
         const aRes = await sendDoriAgentMessage({ info: shared(DORI_INFO_KEY), text, route: doriRoute, turns: doriFeed?.turns || [], replyTarget: doriAgentReply, exec, appHome, threadIdOverride: dRes?.id || '', noOwnerLog: true });
         res = { ok: Boolean(dRes?.ok || aRes?.ok), restore: Boolean(!dRes?.ok && !aRes?.ok), error: aRes?.error || dRes?.error || null, threadId: aRes?.threadId || dRes?.id || '', dispatched: aRes?.dispatched || [], errors: aRes?.errors || [] };
-      } else if (target.isDori) res = await sendDoriMessage(shared(DORI_INFO_KEY), text, files, { exec, hc }, replyTarget);
+      } else if (target.isDori) res = await sendDoriMessage(shared(DORI_INFO_KEY), text, files, { exec, hc }, replyTarget, { policy: shared(DORI_POLICY_KEY) });
       else res = await uploadAndSend(target, outboundText, files, entry, { force: true });
       if (directHc && res.ok) {
         setShared(DORI_HC_SENT_KEY, { address: directHc.address, text: text || `${files.length}개 파일`, at: nowHHMM(), seq: Date.now() + Math.random() });

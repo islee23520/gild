@@ -1,7 +1,7 @@
 import { div } from 'gpui-kit';
 import { Scrollbar, h_flex, v_flex } from 'gpui-base';
-import { exec, notify, setShared } from 'herdr';
-import { COMPOSER_INSERT_KEY } from '../lib/channels.js';
+import { exec, notify, setShared, shared } from 'herdr';
+import { emitComposerInsert } from '../lib/composer-insert.js';
 import { diffLineWidth } from '../lib/diff-parse.js';
 import { alpha, semanticTokens } from '../lib/format.js';
 import { buildGitActionArgv, formatGitAgo, formatGitStamp, numberUnifiedDiffRows } from '../lib/git-graph-labels.js';
@@ -167,7 +167,7 @@ export const renderGitDetailsPane = (view, insp, t, reloadFn) => {
         .child(miniBtn('gd-sha', h_flex().gap(3).items_center().child(uiIcon(copied ? 'check' : 'copy', 10, copied ? sem.done : t.muted)).when(!copied, (x) => x.child('SHA')), false, t, (_ev, ncx) => copyTextToClipboard(view, cpKey, commit.fullHash || commit.hash, ncx))))
       .when(Boolean(commit.uncommitted), (e) => e.child(miniBtn('gd-stash', 'Stash', false, t, (_ev, ncx) => runGitQuickAction(view, insp, 'stash', '', reloadFn, ncx))))
       .child(miniBtn('gd-quote', h_flex().gap(3).items_center().child(uiIcon('corner-up-right', 10, t.accent)).child('인용'), true, t, (_ev, ncx) => {
-        setShared(COMPOSER_INSERT_KEY, { seq: Date.now() + Math.random(), addr: insp?.address || '', text: commit.uncommitted ? '작업 트리 미커밋 변경사항 검토해줘' : `commit ${commit.hash} (${commit.subject})` });
+        emitComposerInsert(setShared, insp?.address, commit.uncommitted ? '작업 트리 미커밋 변경사항 검토해줘' : `commit ${commit.hash} (${commit.subject})`, { sharedFn: shared });
         ncx.notify();
       }))
       .child(miniBtn('gd-close', uiIcon('x', 11, t.muted), false, t, (_e, ncx) => { st.commitSha = ''; st.selectedCommit = null; ncx.notify(); })))

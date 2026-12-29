@@ -1,7 +1,7 @@
 import { div, image, svg } from 'gpui-kit';
 import { h_flex, v_flex } from 'gpui-base';
-import { setShared } from 'herdr';
-import { COMPOSER_INSERT_KEY } from '../lib/channels.js';
+import { setShared, shared } from 'herdr';
+import { emitComposerInsert } from '../lib/composer-insert.js';
 import { GILD_DEFAULT_AVATAR_REL } from '../lib/dori-state.js';
 import { USER_DEFAULT_AVATAR_REL, isCustomUserAvatarRel, isPresetUserAvatarRel } from '../lib/user-avatar.js';
 import { alpha, semanticTokens, statusColor } from '../lib/format.js';
@@ -149,5 +149,5 @@ export const phaseDot = (phase) =>
   (phase === 'working' ? 'working' : (phase === 'waiting' || phase === 'delegated' ? 'done' : (phase === 'stopped' ? 'blocked' : 'idle')));
 
 export const quoteToChat = (insp, text) => {
-  setShared(COMPOSER_INSERT_KEY, { seq: Date.now() + Math.random(), addr: insp?.address || '', text });
+  emitComposerInsert(setShared, insp?.address, text, { sharedFn: shared });
 };

@@ -78,7 +78,9 @@ test('render-phase modules do not synchronously mutate TextareaState/InputState 
   const feedSync = await fs.readFile(`${MOD_DIR}lib/feed-sync.js`, 'utf8');
   assert.match(feedSync, /switchViewDraftState\([^\n]*\{[^}\n]*defer/);
   assert.match(feedSync, /syncExternalDraftClear\([^\n]*\{[^}\n]*defer/);
-  assert.match(feedSync, /if \(cx\?\.timer\?\.after\) cx\.timer\.after\(0, apply\)/);
+
+  const composerInsert = await fs.readFile(`${MOD_DIR}lib/composer-insert.js`, 'utf8');
+  assert.match(composerInsert, /if \(cx\?\.timer\?\.after\) cx\.timer\.after\(0, apply\)/);
 
   const answerCard = await fs.readFile(`${MOD_DIR}ui/answer-card.js`, 'utf8');
   assert.match(answerCard, /view\._renderCx\.timer\.after\(0, applyAns\)/);
