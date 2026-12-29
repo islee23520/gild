@@ -11,9 +11,13 @@ void main() {
     SharedPreferences.setMockInitialValues(<String, Object>{});
   });
 
-  testWidgets('BrowserInspectorPanel switches Global/Workspace scope, syncs bookmarks, toggles readOnly, and sends context', (tester) async {
-    final ctrl = HerdrAppController(demoTransport: DemoHerdrTransport());
+  testWidgets('BrowserInspectorPanel switches Global/Workspace scope, loads local bookmarks without external sync, toggles readOnly, and sends context', (tester) async {
+    final demo = DemoHerdrTransport();
+    final ctrl = HerdrAppController(demoTransport: demo);
     await ctrl.init();
+
+    final rawBms = await ctrl.fetchBrowserBookmarks();
+    expect(rawBms.containsKey('synced'), isFalse);
 
     await tester.pumpWidget(MaterialApp(
       theme: buildHerdrTheme(Brightness.dark),
@@ -32,6 +36,7 @@ void main() {
     await tester.tap(find.byKey(const Key('mb-br-bm')));
     await tester.pumpAndSettle();
     expect(find.text('Gild Docs'), findsOneWidget);
+    expect(find.textContaining('Chrome'), findsNothing);
 
     await tester.tap(find.byKey(const Key('mb-br-ctx')));
     await tester.pumpAndSettle();

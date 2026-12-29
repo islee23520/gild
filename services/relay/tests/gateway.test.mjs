@@ -123,6 +123,8 @@ test('git_probe.py and dag_probe.py extract parents/dirtyCount/refItems and inva
   try {
     const g = (...args) => execFileSync('git', args, { cwd: tmp, env: { ...process.env, GIT_AUTHOR_NAME: 'Dev', GIT_AUTHOR_EMAIL: 'dev@example.com', GIT_COMMITTER_NAME: 'Dev', GIT_COMMITTER_EMAIL: 'dev@example.com' } });
     g('init', '-b', 'main');
+    fs.writeFileSync(path.join(tmp, '.git', 'empty-excludes'), '');
+    g('config', 'core.excludesFile', path.join(tmp, '.git', 'empty-excludes'));
     fs.writeFileSync(path.join(tmp, 'a.txt'), 'one\n');
     g('add', 'a.txt');
     g('commit', '-m', 'base commit');

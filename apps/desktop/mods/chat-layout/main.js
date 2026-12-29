@@ -101,11 +101,11 @@ export default class Chat extends View {
     this.ta.set_auto_grow(1, 5); this.ta.set_soft_wrap(true);
     this.ta.on('change', (_e, cx) => {
       if (this.syncingDraft) return;
-      const prev = this.draft || '', next = this.ta.value(), addr = this.lastAddr || '';
-      this.draft = next; if (addr) this.draftsByAddr?.set?.(addr, next); resetComposerDraftMentions(this);
+      const prev = this.draft || '', next = this.ta.value(), addr = this.lastAddr || own()?.address || '';
+      this.draft = next; this._draftDirty = true; if (addr) this.draftsByAddr?.set?.(addr, next); resetComposerDraftMentions(this);
       const cur = resolveCursorOffset(this.ta, next), hasTrigger = /(?:^|\s)[/@$#]/.test(next) || /(?:^|\s)[/@$#]/.test(prev) || this.slashManualOpen || this.fileManualOpen || this.personaMentionManualOpen;
       if (hasTrigger) { const tgt = own(); if (detectSlashQuery(next, false, null, cur).open) this.refreshSlash(cx, tgt, false); else if (!tgt?.isRoom && !tgt?.isDori && detectFileMention(next, false, null, cur).open) refreshFileCatalog(this, cx, tgt, activeSpace()?.folder || '', false); }
-      if (!this._draftFlushArmed && cx?.timer?.after) { this._draftFlushArmed = true; cx.timer.after(300, () => { this._draftFlushArmed = false; updateActiveDraft(this, this.lastAddr || '', this.draft, { setShared }); }); }
+      if (!this._draftFlushArmed && cx?.timer?.after) { this._draftFlushArmed = true; cx.timer.after(300, () => { this._draftFlushArmed = false; if (this._draftDirty) updateActiveDraft(this, this.lastAddr || own()?.address || '', this.draft, { setShared }); }); }
       if (hasTrigger || Boolean(prev.trim()) !== Boolean(next.trim())) cx.notify();
     });
     this.ta.on('focus', (_e, cx) => { this.inputFocused = true; this.scrollToBottom(cx, true); syncComposerShortcuts(this, cx, shared, { isMac: appWindow()?.platform === 'macos' }); cx.notify(); });

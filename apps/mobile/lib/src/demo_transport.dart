@@ -339,8 +339,7 @@ class DemoHerdrTransport implements HerdrTransport {
       case '/api/browser/bookmarks':
         return {
           'ok': true,
-          'pinned': const [{'browser': 'Gild', 'folder': 'Pinned', 'title': 'Gild Docs', 'url': 'https://gild.islee.dev'}],
-          'synced': const [{'browser': 'Chrome', 'folder': 'Dev', 'title': 'Example', 'url': 'https://example.com'}],
+          'pinned': const [{'folder': 'Pinned', 'title': 'Gild Docs', 'url': 'https://gild.islee.dev'}],
         };
       case '/api/remote-view/info':
         return {

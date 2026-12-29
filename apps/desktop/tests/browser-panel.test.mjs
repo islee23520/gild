@@ -47,7 +47,10 @@ test('formatBrowserContextForAgent includes session CLI, readOnly mode, URL, CDP
   assert.equal(filterBookmarks([{ title: 'Docs', url: 'https://a.dev' }, { title: 'App', url: 'https://b.dev' }], 'doc').length, 1);
 });
 
-test('agent_browser_bridge.py enforces isolated pins, readOnly lock for agent actor, and safe bookmarks', () => {
+test('agent_browser_bridge.py enforces isolated pins, zero external bookmark sync, and readOnly lock for agent actor', () => {
+  const bridgeSrc = fs.readFileSync(BRIDGE, 'utf8');
+  assert.doesNotMatch(bridgeSrc, /_bookmark_sources|read_synced_bookmarks|BraveSoftware|google-chrome|Application Support/);
+
   const tmpRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'gild-br-test-'));
   const env = { ...process.env, GILD_BROWSER_ROOT: tmpRoot, PYTHONDONTWRITEBYTECODE: '1' };
   const run = (payload) => JSON.parse(execFileSync('python3', ['-B', BRIDGE, JSON.stringify(payload)], { env, encoding: 'utf8' }));
@@ -56,6 +59,11 @@ test('agent_browser_bridge.py enforces isolated pins, readOnly lock for agent ac
     assert.equal(pinned.ok, true);
     assert.equal(pinned.pinned.length, 1);
     assert.equal(pinned.pinned[0].url, 'https://example.com/guide');
+
+    const bms = run({ action: 'bookmarks' });
+    assert.equal(bms.ok, true);
+    assert.equal(bms.pinned.length, 1);
+    assert.equal('synced' in bms, false);
 
     const ro = run({ action: 'set-readonly', scope: 'ws:demo', readOnly: true });
     assert.equal(ro.ok, true);

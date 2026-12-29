@@ -56,7 +56,7 @@ export const filterBookmarks = (items = [], query = '') => {
   const q = String(query || '').trim().toLowerCase();
   if (!q) return Array.isArray(items) ? items : [];
   return (Array.isArray(items) ? items : []).filter((b) =>
-    `${b?.title || ''} ${b?.url || ''} ${b?.folder || ''} ${b?.browser || ''}`.toLowerCase().includes(q)
+    `${b?.title || ''} ${b?.url || ''} ${b?.folder || ''}`.toLowerCase().includes(q)
   );
 };
 

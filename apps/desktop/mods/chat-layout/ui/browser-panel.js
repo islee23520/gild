@@ -53,7 +53,7 @@ const ensureState = (view, insp) => {
       url: '', title: '', cdpUrl: '', sessionName: '', registryPath: '',
       frameRel: '', frameFiles: [], hash: '', width: BROWSER_VIEWPORT_W, height: BROWSER_VIEWPORT_H,
       canvasW: 380, canvasH: 250, readOnly: false, busy: false, error: '',
-      snapshot: '', snapOpen: false, bmOpen: false, pinned: [], synced: [], bmLoaded: false,
+      snapshot: '', snapOpen: false, bmOpen: false, pinned: [], bmLoaded: false,
       seq: 0, lastScope: '',
     };
   }
@@ -73,7 +73,6 @@ const applyResult = (view, st, res) => {
   if (res.title) st.title = res.title;
   if (typeof res.snapshot === 'string') st.snapshot = res.snapshot;
   if (Array.isArray(res.pinned)) st.pinned = res.pinned;
-  if (Array.isArray(res.synced)) st.synced = res.synced;
   if (!res.ok) { st.error = String(res.error || '브라우저 동작 실패').slice(0, 180); return; }
   st.error = '';
   if (res.width) st.width = res.width;
@@ -153,7 +152,7 @@ export const renderBrowserPanel = (view, insp, t, query = '', cx = null) => {
       .hover((s) => s.bg(t.hover)).on_click(onClick).child(uiIcon(iconName, 11.5, t.muted));
 
   const isPinned = Boolean(st.url && st.pinned.some((b) => b.url === st.url));
-  const bmList = filterBookmarks([...st.pinned, ...st.synced], query).slice(0, 40);
+  const bmList = filterBookmarks(st.pinned, query).slice(0, 40);
 
   const scopeRow = h_flex().w_full().min_w(0).px(10).py(6).gap(4).items_center().border_b(1).border_color(alpha(t.border, 0.55))
     .child(pill('br-scope-global', tStr('br.global'), st.scopeMode === 'global', (_e, nCx) => {
@@ -198,7 +197,7 @@ export const renderBrowserPanel = (view, insp, t, query = '', cx = null) => {
         .children(bmList.map((b, i) =>
           h_flex().id(`br-bm-${i}`).h(24).px(6).gap(6).items_center().rounded(5).cursor_pointer().hover((s) => s.bg(t.hover))
             .on_click((_e, nCx) => { st.bmOpen = false; triggerBrowserAction(view, insp, nCx, { action: 'open', url: b.url }); })
-            .child(div().flex_shrink(0).text_size(9).font_semibold().text_color(b.browser === 'Gild' ? t.accent : t.dim).child(b.browser || 'Web'))
+            .child(uiIcon('star', 10, t.accent))
             .child(div().flex_1().min_w(0).truncate().text_size(10.5).text_color(t.foreground).child(b.title || b.url))
         ))
     : null;

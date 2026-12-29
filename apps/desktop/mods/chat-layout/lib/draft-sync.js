@@ -51,8 +51,11 @@ export const updateActiveDraft = (view, addr, text, { setShared } = {}) => {
   const val = String(text || '');
   view.draft = val;
   if (addr) {
+    view._draftDirty = false;
     saveSessionDraft(view.draftsByAddr, addr, val);
     publishDraftMap(view.draftsByAddr, setShared);
+  } else if (!val) {
+    view._draftDirty = false;
   }
 };
 
@@ -64,6 +67,7 @@ export const updateActiveAttachments = (view, addr) => {
 
 export const clearSessionDraft = (view, addr, { setShared } = {}) => {
   if (!view || !addr) return;
+  view._draftDirty = false;
   if (view.draftsByAddr instanceof Map) view.draftsByAddr.delete(addr);
   if (view.attachmentsByAddr instanceof Map) view.attachmentsByAddr.delete(addr);
   publishDraftMap(view.draftsByAddr, setShared);
@@ -83,7 +87,7 @@ const applyTaValue = (view, expectedDraft, defer) => {
 };
 
 export const syncExternalDraftClear = (view, addr, sharedObj, { defer = null } = {}) => {
-  if (!view || !addr || !view.draft) return false;
+  if (!view || !addr || !view.draft || view._draftDirty) return false;
   if (!sharedObj || typeof sharedObj !== 'object' || Array.isArray(sharedObj)) return false;
   if (sharedObj[addr]) return false;
   view.draft = '';
@@ -118,6 +122,7 @@ export const switchViewDraftState = (view, prevAddr, nextAddr, { setShared, shar
     view.fileSel = 0;
     view.fileTop = 0;
     view.draft = nextDraft;
+    view._draftDirty = false;
     view.attachments = nextAtts;
     applyTaValue(view, nextDraft, defer);
     publishDraftMap(view.draftsByAddr, setShared);

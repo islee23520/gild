@@ -69,6 +69,37 @@ test('removeSharedDraft and syncExternalDraftClear synchronize Terminal clears b
   assert.equal(syncExternalDraftClear(view, 't1', shared(DRAFTS_KEY)), false);
 });
 
+test('syncExternalDraftClear does not wipe locally typed debounced draft before flush', () => {
+  const bag = new Map([[DRAFTS_KEY, {}]]);
+  const shared = (k) => bag.get(k);
+  const setShared = (k, v) => bag.set(k, v);
+  let taValue = 'h';
+  const view = {
+    draft: 'h',
+    _draftDirty: true,
+    draftsByAddr: new Map([['t1', 'h']]),
+    syncingDraft: false,
+    ta: { value: () => taValue, set_value: (v) => { taValue = v; } },
+  };
+  // Before 300ms debounce publishes DRAFTS_KEY, render must NOT wipe the textarea
+  assert.equal(syncExternalDraftClear(view, 't1', shared(DRAFTS_KEY)), false);
+  assert.equal(view.draft, 'h');
+  assert.equal(taValue, 'h');
+
+  // Once debounced flush runs, DRAFTS_KEY contains the draft and _draftDirty clears
+  updateActiveDraft(view, 't1', 'hello', { setShared });
+  taValue = 'hello';
+  assert.equal(view._draftDirty, false);
+  assert.deepEqual(shared(DRAFTS_KEY), { t1: 'hello' });
+  assert.equal(syncExternalDraftClear(view, 't1', shared(DRAFTS_KEY)), false);
+
+  // External clear from Terminal bar still synchronizes cleanly afterward
+  removeSharedDraft('t1', { shared, setShared });
+  assert.equal(syncExternalDraftClear(view, 't1', shared(DRAFTS_KEY)), true);
+  assert.equal(view.draft, '');
+  assert.equal(taValue, '');
+});
+
 test('extractTerminalDraft detects active prompt text inside input rules and ignores submitted messages', () => {
   const withDraft = [
     'Previous reply line',

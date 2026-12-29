@@ -114,63 +114,6 @@ def update_registry(scope_key: str, patch: dict) -> dict:
     return cur
 
 
-def _bookmark_sources() -> list[tuple[str, Path]]:
-    home, sys_name = Path.home(), platform.system()
-    roots = []
-    if sys_name == 'Darwin':
-        base = home / 'Library' / 'Application Support'
-        roots = [
-            ('Chrome', base / 'Google' / 'Chrome'), ('Brave', base / 'BraveSoftware' / 'Brave-Browser'),
-            ('Arc', base / 'Arc' / 'User Data'), ('Edge', base / 'Microsoft Edge'),
-            ('Chromium', base / 'Chromium'), ('Vivaldi', base / 'Vivaldi'),
-        ]
-    elif sys_name == 'Windows':
-        base = Path(os.environ.get('LOCALAPPDATA', str(home / 'AppData' / 'Local')))
-        roots = [
-            ('Chrome', base / 'Google' / 'Chrome' / 'User Data'),
-            ('Edge', base / 'Microsoft' / 'Edge' / 'User Data'),
-            ('Brave', base / 'BraveSoftware' / 'Brave-Browser' / 'User Data'),
-            ('Vivaldi', base / 'Vivaldi' / 'User Data'),
-        ]
-    else:
-        base = home / '.config'
-        roots = [
-            ('Chrome', base / 'google-chrome'), ('Chromium', base / 'chromium'),
-            ('Brave', base / 'BraveSoftware' / 'Brave-Browser'), ('Edge', base / 'microsoft-edge'),
-            ('Vivaldi', base / 'vivaldi'), ('Helium', base / 'helium'),
-        ]
-    files = []
-    for label, r in roots:
-        if not r.is_dir():
-            continue
-        for sub in ('Default', 'Profile 1', 'Profile 2'):
-            f = r / sub / 'Bookmarks'
-            if f.is_file():
-                files.append((label, f))
-    return files
-
-
-def read_synced_bookmarks(limit: int = 120) -> list[dict]:
-    out, seen = [], set()
-    def walk(node, browser: str, folder: str):
-        if len(out) >= limit or not isinstance(node, dict):
-            return
-        if node.get('type') == 'url':
-            url = str(node.get('url') or '').strip()
-            if url.startswith(('http://', 'https://')) and url not in seen:
-                seen.add(url)
-                out.append({'browser': browser, 'folder': folder, 'title': str(node.get('name') or url)[:80], 'url': url})
-            return
-        next_folder = str(node.get('name') or folder) if node.get('type') == 'folder' else folder
-        for ch in node.get('children') or []:
-            walk(ch, browser, next_folder)
-    for label, path in _bookmark_sources():
-        data = load_json(path, {})
-        for root in (data.get('roots') or {}).values():
-            walk(root, label, '')
-    return out
-
-
 def fetch_meta(bin_path: str, session: str, prof: Path) -> dict:
     _, url, _ = run_ab(bin_path, session, prof, ['get', 'url'], timeout=12)
     _, title, _ = run_ab(bin_path, session, prof, ['get', 'title'], timeout=12)
@@ -206,12 +149,12 @@ def main():
 
     if action == 'bookmarks':
         pins = load_json(pinned_bookmarks_path(), [])
-        return print(json.dumps({'ok': True, 'pinned': pins if isinstance(pins, list) else [], 'synced': read_synced_bookmarks()}, ensure_ascii=False))
+        return print(json.dumps({'ok': True, 'pinned': pins if isinstance(pins, list) else []}, ensure_ascii=False))
     if action in ('pin-bookmark', 'unpin-bookmark'):
         url = normalize_url(payload.get('url') or '')
         pins = [p for p in (load_json(pinned_bookmarks_path(), []) or []) if isinstance(p, dict) and p.get('url') != url]
         if action == 'pin-bookmark' and url:
-            pins.insert(0, {'title': str(payload.get('title') or url)[:80], 'url': url, 'browser': 'Gild', 'folder': 'Pinned'})
+            pins.insert(0, {'title': str(payload.get('title') or url)[:80], 'url': url, 'folder': 'Pinned'})
         save_json(pinned_bookmarks_path(), pins[:60])
         return print(json.dumps({'ok': True, 'pinned': pins[:60]}, ensure_ascii=False))
     if action == 'set-readonly':

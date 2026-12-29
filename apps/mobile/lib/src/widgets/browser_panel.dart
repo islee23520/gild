@@ -109,8 +109,7 @@ class _BrowserInspectorPanelState extends State<BrowserInspectorPanel> {
       final res = await widget.controller.fetchBrowserBookmarks();
       if (!mounted) return;
       final pinned = (res['pinned'] as List? ?? const []).whereType<Map>().map((e) => Map<String, dynamic>.from(e)).toList();
-      final synced = (res['synced'] as List? ?? const []).whereType<Map>().map((e) => Map<String, dynamic>.from(e)).toList();
-      setState(() => _bookmarks = [...pinned, ...synced]);
+      setState(() => _bookmarks = pinned);
     } catch (e) {
       if (mounted) setState(() => _error = '$e');
     }
@@ -256,14 +255,14 @@ class _BrowserInspectorPanelState extends State<BrowserInspectorPanel> {
               shrinkWrap: true,
               children: [
                 if (_bookmarks.isEmpty)
-                  Padding(padding: const EdgeInsets.all(10), child: Text('동기화된 북마크 없음 (쿠키·비밀번호 완전 격리)', style: TextStyle(color: p.dim, fontSize: 11)))
+                  Padding(padding: const EdgeInsets.all(10), child: Text('저장된 북마크 없음 (외부 동기화 없음 · 완전 격리)', style: TextStyle(color: p.dim, fontSize: 11)))
                 else
                   for (final b in _bookmarks.take(30))
                     ListTile(
                       dense: true,
                       visualDensity: VisualDensity.compact,
                       title: Text('${b['title'] ?? b['url']}', maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(color: p.fg, fontSize: 11.5)),
-                      subtitle: Text('${b['browser'] ?? 'Web'} · ${b['url'] ?? ''}', maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(color: p.dim, fontSize: 10)),
+                      subtitle: Text('${b['url'] ?? ''}', maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(color: p.dim, fontSize: 10)),
                       onTap: () { setState(() => _bmOpen = false); _runAction({'action': 'open', 'url': '${b['url'] ?? ''}'}); },
                     ),
               ],
@@ -295,7 +294,7 @@ class _BrowserInspectorPanelState extends State<BrowserInspectorPanel> {
                                 const SizedBox(height: 6),
                                 Text('격리 브라우저 ($_sessionName)', style: TextStyle(color: p.muted, fontSize: 12, fontWeight: FontWeight.w600)),
                                 const SizedBox(height: 4),
-                                Text('URL을 열거나 북마크를 선택하세요.\n개인 쿠키·비밀번호는 완전 격리됩니다.', textAlign: TextAlign.center, style: TextStyle(color: p.dim, fontSize: 10.5)),
+                                Text('URL을 입력하거나 저장한 북마크를 선택하세요.\n외부 브라우저와 아무것도 동기화하지 않는 완전 격리 프로필입니다.', textAlign: TextAlign.center, style: TextStyle(color: p.dim, fontSize: 10.5)),
                               ],
                             ),
                           ),

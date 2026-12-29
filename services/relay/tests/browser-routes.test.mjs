@@ -5,7 +5,10 @@ import os from 'node:os';
 import path from 'node:path';
 import { handleBrowserRoute, runRelayBrowserBridge } from '../server/browser-routes.mjs';
 
-test('Relay /api/browser endpoints isolate pins, expose read-only bookmarks, and enforce 423 read_only_locked for agents', async () => {
+test('Relay /api/browser endpoints isolate pins with zero external bookmark sync and enforce 423 read_only_locked for agents', async () => {
+  const probeSrc = fs.readFileSync(path.resolve(process.cwd(), 'services/relay/probes/agent_browser_bridge.py'), 'utf8');
+  assert.doesNotMatch(probeSrc, /_bookmark_sources|read_synced_bookmarks|BraveSoftware|google-chrome|Application Support/);
+
   const tmpRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'gild-relay-br-'));
   const env = { ...process.env, GILD_BROWSER_ROOT: tmpRoot, PYTHONDONTWRITEBYTECODE: '1' };
   const callRoute = async (p, method = 'GET', body = null) => {
@@ -30,6 +33,7 @@ test('Relay /api/browser endpoints isolate pins, expose read-only bookmarks, and
     assert.equal(bms.status, 200);
     assert.equal(bms.payload.ok, true);
     assert.equal(bms.payload.pinned[0].url, 'https://example.com/app');
+    assert.equal('synced' in bms.payload, false);
 
     const lock = await callRoute('/api/browser/action', 'POST', { action: 'set-readonly', scope: 'ws:demo', readOnly: true });
     assert.equal(lock.status, 200);
