@@ -8,7 +8,7 @@ import { buildDoriHcSessionsState, formatDoriHcPillText } from '../lib/dori-hc-s
 import { isDoriAddress } from '../lib/dori-state.js';
 import { alpha } from '../lib/format.js';
 import { syncMeasuredWidth } from '../lib/sidebar-groups.js';
-import { TOOL_TARGET_KEY, collectWorkspaceToolTerminals, sendToolCommand, syncRightSidebarToolTerminal } from '../lib/workspace-tools.js';
+import { syncRightSidebarToolTerminal } from '../lib/workspace-tools.js';
 import { emitWorkspaceSync, markDagStale } from '../lib/workspace-sync.js';
 import { invalidateWorkspaceDag, probeWorkspaceDags } from '../providers/tui-probes.js';
 import { renderDoriAgentRoomPanel } from './agent-room-panel.js';
@@ -22,19 +22,18 @@ import { renderMembersPanel } from './members-panel.js';
 import { renderOverviewPanel } from './overview-panel.js';
 import { renderSubagentsPanel, renderTodoPanel } from './right-sidebar-panels.js';
 import { renderSwarmWorkerView } from './swarm-worker-view.js';
-import { renderWorkspaceToolsPanel } from './tools-panel.js';
 import { renderArtifactViewer } from './viewers.js';
 import { uiIcon, withChild } from './primitives.js';
 
 const SEARCH_PLACEHOLDERS = {
   overview: '홈 검색…', members: '멤버 검색…', artifacts: '아티팩트 검색…', todos: 'Todo 검색…',
   subagents: '서브에이전트 검색…', dag: 'DAG · 보드 검색…', git: 'Git · Diff 검색…',
-  tools: '도구 · 터미널 검색… (mo · 셸)', config: '설정 검색…', slack: 'Slack 검색…', hc: 'HC 세션 검색…', rooms: '룸 검색…',
+  config: '설정 검색…', slack: 'Slack 검색…', hc: 'HC 세션 검색…', rooms: '룸 검색…',
 };
 const TAB_TIPS = {
   overview: '세션 요약 홈', members: '프로젝트 세션 멤버', artifacts: '생성된 문서·이미지 아티팩트', todos: '진행 중인 체크리스트',
   subagents: '서브에이전트 · HC 워커', dag: 'DAG · 스웜 작업 보드', git: 'Git Diff · 그래프 · 워크트리 · PR · 이슈',
-  tools: '비에이전트 터미널 · TUI 도구 (mo, zsh 등)', config: '에이전트 설정 · 모델', hc: 'Dori HC 레인 목록', slack: 'Dori Slack 스레드', rooms: '에이전트 룸 목록',
+  config: '에이전트 설정 · 모델', hc: 'Dori HC 레인 목록', slack: 'Dori Slack 스레드', rooms: '에이전트 룸 목록',
 };
 
 const getTabSearchInput = (view, tab, deferCx = null) => {
@@ -77,11 +76,6 @@ export const initArtifactSidebar = (view, cx, { InputState, ScrollHandle, checki
     if (!sess?.live || !sess.address || !val) return;
     sendDirectHcMessage(view, sess, val, nextCx, { onDone: (ok) => { if (ok) view.doriHcReplyInput?.set_value?.(''); } });
   });
-  view.toolCmdInput = InputState.new({ placeholder: '도구 터미널에 입력 후 Enter…' });
-  view.toolCmdInput.on('submit', (_ev, nextCx) => {
-    const addr = String(view.toolSelectedAddr || '').trim(), val = String(view.toolCmdInput?.value?.() || '').trim();
-    if (addr && val) sendToolCommand(addr, val, view, nextCx, { hc, notify, onDone: (ok) => { if (ok) view.toolCmdInput?.set_value?.(''); } });
-  });
   view.artifactSearchInput = getTabSearchInput(view, DEFAULT_SIDEBAR_TAB);
   if (!checking()) {
     if (!shared(SIDEBAR_PANEL_KEY)) setShared(SIDEBAR_PANEL_KEY, DEFAULT_SIDEBAR_TAB);
@@ -96,8 +90,8 @@ export const renderRightSidebar = (ctx) => {
   const isDori = Boolean(insp.isDori || isDoriAddress(insp.address));
   const isDoriTab = rawTab === 'slack' || rawTab === 'hc' || rawTab === 'rooms';
   const activeTab = isDori
-    ? (isDoriTab || rawTab === 'artifacts' || rawTab === 'tools' ? rawTab : DEFAULT_SIDEBAR_TAB)
-    : (isDoriTab || rawTab === 'slack' || rawTab === 'discord' || rawTab === 'telegram' ? DEFAULT_SIDEBAR_TAB : (rawTab === 'swarm' ? 'dag' : (rawTab === 'diff' ? 'git' : rawTab)));
+    ? (isDoriTab || rawTab === 'artifacts' ? rawTab : DEFAULT_SIDEBAR_TAB)
+    : (isDoriTab || rawTab === 'tools' || rawTab === 'slack' || rawTab === 'discord' || rawTab === 'telegram' ? DEFAULT_SIDEBAR_TAB : (rawTab === 'swarm' ? 'dag' : (rawTab === 'diff' ? 'git' : rawTab)));
   if (!isDori && rawTab === 'diff' && view.gitSubTab !== 'diff') view.gitSubTab = 'diff';
   if (view.rsLastAddr !== insp.address) {
     view.rsLastAddr = insp.address || ''; view.swarmSelectedWorker = null; view.subSelectedWorker = null;
@@ -114,15 +108,7 @@ export const renderRightSidebar = (ctx) => {
   const dagActiveCount = view.dagState?.data?.activeCount || (insp.dags || []).filter((d) => d.running > 0).length;
   const cntTab = (label, n) => (n > 0 ? `${label} ${n}` : label);
   const liveTerms = terminals().filter((tm) => tm.state === 'live');
-  const workspaceTools = collectWorkspaceToolTerminals({
-    spaceList: spaces(), allPanes: panes(), allAgents: agents(), liveTerminals: liveTerms,
-    activeSpaceId: insp.spaceId || '', activeWorkspaceName: insp.workspace || insp.spaceName || '',
-    activeCwd: insp.cwd || insp.folder || '', activeMachine: insp.machine ?? undefined, scopeToWorkspace: !isDori,
-  });
-  const nativeToolTerm = syncRightSidebarToolTerminal({
-    activeTab, tools: workspaceTools, selectedAddr: String(shared(TOOL_TARGET_KEY) || view.toolSelectedAddr || ''),
-    isDrawerOverlay, layout, run, checking,
-  });
+  syncRightSidebarToolTerminal({ activeTab: '', tools: [], selectedAddr: '', isDrawerOverlay, layout, run, checking });
   const workSubTabs = new Set(['overview', 'todos', 'subagents', 'dag', 'members']);
   const rsCompact = (view.rightSidebarWidth || 420) < 380;
   const tabBtn = (id, label, iconName = '') => {
@@ -166,13 +152,11 @@ export const renderRightSidebar = (ctx) => {
       .child(tabBtn('slack', cntTab('스레드', doriThreadCount), 'message'))
       .child(tabBtn('hc', hcTabText, 'terminal'))
       .child(tabBtn('rooms', '룸', 'bot'))
-      .child(tabBtn('artifacts', cntTab('아티팩트', searching || artFilter !== 'all' ? artFiltered : artCount), 'file-text'))
-      .when(workspaceTools.length > 0, (x) => x.child(tabBtn('tools', cntTab('도구', workspaceTools.length), 'terminal'))))
+      .child(tabBtn('artifacts', cntTab('아티팩트', searching || artFilter !== 'all' ? artFiltered : artCount), 'file-text')))
     .when(!isDori, (e) => e
       .child(tabBtn('overview', cntTab('작업', workBadge), 'sparkles'))
       .child(tabBtn('git', 'Git', 'git-branch'))
       .child(tabBtn('artifacts', cntTab(rsCompact ? '파일' : '아티팩트', searching || artFilter !== 'all' ? artFiltered : artCount), 'file-text'))
-      .child(tabBtn('tools', cntTab('도구', workspaceTools.length), 'terminal'))
       .child(tabBtn('config', '설정', 'wrench')));
 
   const tabBar = h_flex().w_full().min_w(0).h(40).flex_shrink(0).px(8).gap(4).items_center().bg(t.background).border_b(1).border_color(alpha(t.border, 0.75))
@@ -223,9 +207,7 @@ export const renderRightSidebar = (ctx) => {
   }
 
   const scrollId = `sb-${activeTab}-scroll`;
-  const body = activeTab === 'tools'
-    ? renderWorkspaceToolsPanel(view, workspaceTools, t, q, cx, { nativeTerminalMounted: nativeToolTerm })
-    : isDori
+  const body = isDori
     ? (activeTab === 'slack' ? renderDoriSlackPanel(view, insp, t, q, cx)
       : activeTab === 'hc' ? renderDoriHcPanel(view, insp, doriHcState, t, q, cx)
       : activeTab === 'rooms' ? renderDoriAgentRoomPanel(view, insp, t, q, cx)

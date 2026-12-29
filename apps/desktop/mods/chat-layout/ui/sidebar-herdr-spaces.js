@@ -1,19 +1,17 @@
 import { div } from 'gpui-kit';
 import { h_flex, v_flex } from 'gpui-base';
-import { closeOverlay, layout, openOverlay, run, setShared, shared, spaces } from 'herdr';
+import { layout, run, setShared, shared, spaces } from 'herdr';
 import { TARGET_KEY } from '../lib/channels.js';
 import { dragDirection, finishDrag, hoverDrag, startDrag, computeSpaceMoveTarget } from '../lib/drag-reorder.js';
 import { emitFeedPulse } from '../lib/feed-sync.js';
 import { alpha, semanticTokens } from '../lib/format.js';
 import { reorderSpaceIds } from '../lib/agent-order.js';
-import { openRightPanel } from '../lib/right-drawer.js';
 import { selectProjectRoom } from '../lib/room-actions.js';
 import { setSpaceOrderAndSave } from '../lib/sidebar-archive.js';
 import { isCollapsed, toggleCollapsed } from '../lib/sidebar-groups.js';
 import { spaceMarkColor } from '../lib/sidebar-herdr-model.js';
 import { formatSpaceRoleMeta, formatSpaceRoleTooltip } from '../lib/space-role.js';
 import { switchWorkspaceLayout } from '../lib/workspace-layout.js';
-import { TOOL_TARGET_KEY } from '../lib/workspace-tools.js';
 import { describeUnassignedTerminal } from '../lib/unassigned-hc.js';
 import { openLauncherOverlay } from './launcher.js';
 import { dot, statusDot, uiIcon } from './primitives.js';
@@ -22,11 +20,7 @@ import { saveSidebarState } from './sidebar-projects.js';
 const openHerdrSpace = (view, sp, cx) => {
   if (sp.isUnassigned && sp.unassignedTerminal) {
     if (!sp.isUnassignedAgent) {
-      if (sp.unassignedAddress) {
-        setShared(TOOL_TARGET_KEY, sp.unassignedAddress);
-        openRightPanel('tools', { shared, setShared, run, openOverlay, closeOverlay, layout });
-        cx?.notify?.();
-      }
+      if (sp.unassignedAddress) run('terminal.peek', { terminal: sp.unassignedAddress });
       return;
     }
     const target = describeUnassignedTerminal(sp.unassignedTerminal);
@@ -52,9 +46,17 @@ const openHerdrSpace = (view, sp, cx) => {
   if (sp.agentCount === 0 && Array.isArray(sp.panes) && sp.panes.length > 0) {
     const p = sp.panes.find((x) => x?.terminal) || sp.panes[0];
     if (p?.terminal) {
-      setShared(TOOL_TARGET_KEY, p.terminal);
-      openRightPanel('tools', { shared, setShared, run, openOverlay, closeOverlay, layout });
-      cx?.notify?.();
+      view.selectItem({
+        address: p.terminal,
+        machine: sp.machine,
+        cwd: p.cwd || sp.cwd,
+        spaceId: sp.id,
+        tabId: p.tab || null,
+        paneId: p.pane || null,
+        name: p.name || sp.name,
+        spaceName: sp.name,
+        isAgent: false,
+      }, false, cx);
       return;
     }
   }

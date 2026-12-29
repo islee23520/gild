@@ -9,7 +9,6 @@ import 'dori_slack_hub.dart';
 import 'git_diff_config_tabs.dart';
 import 'html_artifact_viewer.dart';
 import 'media_studio_viewer.dart';
-import 'tools_inspector_tab.dart';
 
 /// Parses `mtime` (epoch seconds or ms) or ISO `updatedAt` into epoch milliseconds for sorting.
 int artifactTimestampMs(Map<String, dynamic> a) {
@@ -63,7 +62,6 @@ const List<InspectorTab> kToolsSwipeTabOrder = [
   InspectorTab.git,
   InspectorTab.todos,
   InspectorTab.subagents,
-  InspectorTab.tools,
   InspectorTab.config,
 ];
 
@@ -118,7 +116,6 @@ class _RightInspectorDrawerState extends State<RightInspectorDrawer> {
                         _tabBtn(p, InspectorTab.git, controller.diffFiles.isNotEmpty ? 'Git · ${controller.diffFiles.length}' : 'Git', Icons.account_tree_outlined),
                         _tabBtn(p, InspectorTab.todos, 'Todo ${controller.inspector?.todoDone ?? 0}/${controller.inspector?.todoTotal ?? 0}', Icons.checklist_rounded),
                         _tabBtn(p, InspectorTab.subagents, 'Sub ${controller.inspector?.subagents.length ?? 0}', Icons.memory_rounded),
-                        _tabBtn(p, InspectorTab.tools, '도구 ${workspaceToolSessionsFor(controller).length}', Icons.terminal_rounded),
                         _tabBtn(p, InspectorTab.config, '설정', Icons.tune_rounded),
                       ],
                     ),
@@ -186,6 +183,7 @@ class _RightInspectorDrawerState extends State<RightInspectorDrawer> {
     final st = controller.inspector;
     switch (controller.inspectorTab) {
       case InspectorTab.overview:
+      case InspectorTab.tools:
         final visibleQuotas = st?.visibleQuotas ?? const [];
         return ListView(
           padding: const EdgeInsets.all(12),
@@ -201,7 +199,6 @@ class _RightInspectorDrawerState extends State<RightInspectorDrawer> {
       case InspectorTab.dag: return DagInspectorTab(controller: controller, onCloseDrawer: closeIfOverlay);
       case InspectorTab.git: return GitInspectorTab(controller: controller, onCloseDrawer: closeIfOverlay);
       case InspectorTab.diff: return GitInspectorTab(controller: controller, onCloseDrawer: closeIfOverlay, initialSubTab: 'diff');
-      case InspectorTab.tools: return MobileToolsInspectorTab(controller: controller, onCloseDrawer: closeIfOverlay);
       case InspectorTab.config: return ConfigInspectorTab(controller: controller);
       case InspectorTab.todos:
         final todos = st?.todos ?? const [];
