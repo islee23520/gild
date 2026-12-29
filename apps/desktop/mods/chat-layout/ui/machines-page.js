@@ -4,6 +4,7 @@ import { agents, checking, closeOverlay, exec, machines, openOverlay, props, spa
 import { alpha, semanticTokens } from '../lib/format.js';
 import { formatBytes, mergeMachineStatus } from '../lib/machines-status.js';
 import { openLauncherOverlay } from './launcher.js';
+import { renderMachineMetricsBlock } from './machine-metrics.js';
 import { badge, dot, modalHeader, reloadBtn, uiIcon, uiSpinner } from './primitives.js';
 
 const PROBE_PATH = 'mods/chat-layout/providers/machines_probe.py';
@@ -97,6 +98,7 @@ export const renderMachinesOverlay = ({ view, t, readTextFile }) => {
       row.fingerprintShort ? `FP ${row.fingerprintShort}` : '',
     ].filter(Boolean).join(' · ');
 
+    const metricsCard = renderMachineMetricsBlock(row.metrics, t, `mc-m-${row.key}`);
     return v_flex().id(`mc-card-${row.key}`).p(10).gap(6).rounded(8).bg(t.surface)
       .border(1).border_color(row.lineInfo.dot === 'blocked' ? alpha(sem.blocked, 0.55) : (row.isSelf ? alpha(t.accent, 0.45) : t.border))
       .child(h_flex().w_full().min_w(0).gap(7).items_center()
@@ -123,6 +125,7 @@ export const renderMachinesOverlay = ({ view, t, readTextFile }) => {
       .when(row.spaces.length > 0, (e) => e.child(
         h_flex().flex_wrap().gap(4).children(row.spaces.slice(0, 8).map((sp, i) => badge(`# ${sp}`, t, false)))
       ))
+      .when(Boolean(metricsCard), (e) => e.child(metricsCard))
       .when(Boolean(row.lineReason), (e) => e.child(
         div().px(8).py(4).rounded(5).bg(alpha(sem.blocked, 0.12)).border(1).border_color(alpha(sem.blocked, 0.4))
           .text_size(10.5).text_color(sem.blocked).child(`진단: ${row.lineReason}`)

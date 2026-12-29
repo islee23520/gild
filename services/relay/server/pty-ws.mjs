@@ -1,5 +1,5 @@
 import { spawn } from 'node:child_process';
-import { extractBearer } from './auth-routes.mjs';
+import { extractBearer, stripRelayBasePath } from './auth-routes.mjs';
 import { E2EE_V2_VERSION } from './e2ee.mjs';
 import { createGithubAuth } from './github-auth.mjs';
 import { defaultExec } from './hc-bridge.mjs';
@@ -142,9 +142,7 @@ export const attachPtyUpgrade = (server, {
       socket.destroy();
     };
     const url = new URL(req.url || '/', 'http://127.0.0.1');
-    if (prefix && (url.pathname === prefix || url.pathname.startsWith(`${prefix}/`))) {
-      url.pathname = url.pathname.slice(prefix.length) || '/';
-    }
+    url.pathname = stripRelayBasePath(url.pathname, prefix);
 
     if (url.pathname === '/api/host/ws') {
       if (!relayHub) return reject(404, 'Not Found');

@@ -44,6 +44,10 @@ test('mergeMachineStatus merges hc, doriface-host mesh, relay usage, and live sp
       ],
       devices: [{ id: 'DEV1', pairedAt: '2026-12-20T00:00:00Z', name: 'Phone Browser' }],
       revoked: [{ name: 'old-device', reason: 'revoke', at: '2026-12-10T00:00:00Z' }],
+      machineMetrics: {
+        __local__: { source: 'mo', healthScore: 92, healthMsg: 'Good', cpuPct: 14.5, memPct: 51.2, diskPct: 44.0, uptime: '3d 4h', topProcs: [{ name: 'node', cpu: 4.1, mem: 1.0 }] },
+        'box-a': { source: 'native', healthScore: 84, healthMsg: 'Good', cpuPct: 22.0, memPct: 63.0, diskPct: 58.0, uptime: '1d 2h', topProcs: [] },
+      },
     },
     spaces: [
       { id: 's1', name: 'proj-local', machine: null },
@@ -60,10 +64,13 @@ test('mergeMachineStatus merges hc, doriface-host mesh, relay usage, and live sp
   assert.equal(res.rows[0].line, 'self');
   assert.deepEqual(res.rows[0].spaces, ['proj-local']);
   assert.equal(res.rows[0].agents.total, 1);
+  assert.equal(res.rows[0].metrics?.source, 'mo');
+  assert.equal(res.rows[0].metrics?.healthScore, 92);
 
   // Live hc `connected` upgrades stale mesh `connecting` per Doriterm mesh rule
   const boxA = res.rows.find((r) => r.name === 'box-a');
   assert.equal(boxA.line, 'connected');
+  assert.equal(boxA.metrics?.source, 'native');
   assert.equal(boxA.transport, 'Mesh E2EE');
   assert.equal(boxA.received, 5000000);
   assert.equal(boxA.lastSync, '5분 전');
@@ -91,6 +98,8 @@ test('machines_probe.py runs cleanly and emits valid JSON without secrets', () =
   assert.equal(data.ok, true);
   assert.equal(Array.isArray(data.hcMachines), true);
   assert.equal(Array.isArray(data.meshMembers), true);
+  assert.equal(typeof data.machineMetrics?.__local__?.healthScore, 'number');
+  assert.equal(out.includes('"bluetooth"'), false);
   assert.equal(out.includes('pair#'), false);
 });
 

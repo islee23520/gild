@@ -7,6 +7,7 @@ import '../theme.dart';
 import 'connection_sheet.dart';
 import 'dori_avatar_badge.dart';
 import 'keybar_settings_sheet.dart';
+import 'machine_metrics_card.dart';
 import 'machines_status_page.dart';
 import 'main_agent_icon_picker.dart';
 import 'oss_licenses_sheet.dart';
@@ -25,6 +26,40 @@ class MobileSettingsView extends StatefulWidget {
 
 class _MobileSettingsViewState extends State<MobileSettingsView> {
   String _themeFilter = 'all';
+  Map<String, dynamic>? _machinesStatus;
+  bool _loadingMachines = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _loadMachineStatus(force: false);
+  }
+
+  Future<void> _loadMachineStatus({required bool force}) async {
+    if (widget.controller.demoMode || _loadingMachines) return;
+    setState(() => _loadingMachines = true);
+    try {
+      final res = await widget.controller.fetchMachinesStatus(force: force);
+      if (mounted) setState(() { _machinesStatus = res; _loadingMachines = false; });
+    } catch (_) {
+      if (mounted) setState(() => _loadingMachines = false);
+    }
+  }
+
+  Map<String, dynamic>? _pickActiveMachineRow(HerdrAppController c) {
+    final rows = (_machinesStatus?['machines'] is List ? _machinesStatus!['machines'] as List : const [])
+        .whereType<Map>()
+        .map((e) => Map<String, dynamic>.from(e))
+        .toList();
+    if (rows.isEmpty) return null;
+    final activeMach = (c.activeSession?.machine ?? '').trim();
+    if (activeMach.isNotEmpty) {
+      for (final r in rows) {
+        if ('${r['name'] ?? ''}' == activeMach || '${r['key'] ?? ''}' == activeMach) return r;
+      }
+    }
+    return rows.firstWhere((r) => r['isSelf'] == true, orElse: () => rows.first);
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -78,26 +113,52 @@ class _MobileSettingsViewState extends State<MobileSettingsView> {
       children: [
         section(
           '머신 · 메시 연결 상태',
-          InkWell(
-            key: const Key('settings-machines-status-btn'),
-            onTap: () => openMachinesStatusPage(context, c),
-            borderRadius: BorderRadius.circular(10),
-            child: Row(
-              children: [
-                Icon(Icons.hub_outlined, size: 20, color: p.accent),
-                const SizedBox(width: 10),
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text('연결된 머신 ${c.machines.length}대 · 릴레이/메시 점검', style: TextStyle(color: p.fg, fontSize: 13, fontWeight: FontWeight.w700)),
-                      Text('연결된 머신 상태 · 릴레이 지연 및 페어링 기기 확인', style: TextStyle(color: p.muted, fontSize: 11.5)),
-                    ],
-                  ),
+          Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              InkWell(
+                key: const Key('settings-machines-status-btn'),
+                onTap: () => openMachinesStatusPage(context, c),
+                borderRadius: BorderRadius.circular(10),
+                child: Row(
+                  children: [
+                    Icon(Icons.hub_outlined, size: 20, color: p.accent),
+                    const SizedBox(width: 10),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text('연결된 머신 ${c.machines.length}대 · 릴레이/메시 점검', style: TextStyle(color: p.fg, fontSize: 13, fontWeight: FontWeight.w700)),
+                          Text(
+                            _pickActiveMachineRow(c) != null
+                                ? '현재 머신: ${_pickActiveMachineRow(c)!['label'] ?? 'local'} · 탭하여 전체 머신 보기'
+                                : '연결된 머신 상태 · mo 리소스 및 페어링 기기 확인',
+                            style: TextStyle(color: p.muted, fontSize: 11.5),
+                          ),
+                        ],
+                      ),
+                    ),
+                    IconButton(
+                      key: const Key('settings-machines-refresh-btn'),
+                      visualDensity: VisualDensity.compact,
+                      tooltip: 'mo 상태 새로고침',
+                      onPressed: _loadingMachines ? null : () => _loadMachineStatus(force: true),
+                      icon: _loadingMachines
+                          ? SizedBox(width: 14, height: 14, child: CircularProgressIndicator(strokeWidth: 2, color: p.accent))
+                          : Icon(Icons.refresh_rounded, size: 18, color: p.muted),
+                    ),
+                    Icon(Icons.chevron_right_rounded, color: p.dim),
+                  ],
                 ),
-                Icon(Icons.chevron_right_rounded, color: p.dim),
+              ),
+              if (_pickActiveMachineRow(c)?['metrics'] is Map) ...[
+                const SizedBox(height: 10),
+                MachineMetricsBlock(
+                  metrics: Map<String, dynamic>.from(_pickActiveMachineRow(c)!['metrics'] as Map),
+                  compact: true,
+                ),
               ],
-            ),
+            ],
           ),
         ),
         section(

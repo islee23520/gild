@@ -1,15 +1,24 @@
 import { div } from 'gpui-kit';
 import { h_flex, v_flex } from 'gpui-base';
-import { hc, notify, run, setShared, shared } from 'herdr';
+import { checking, exec, hc, notify, readTextFile, run, setShared, shared } from 'herdr';
 import { WORKSPACE_SYNC_KEY, isGuiConfigCommand } from '../lib/channels.js';
 import { emitFeedPulse, openConfigPanel } from '../lib/feed-sync.js';
 import { alpha, semanticTokens } from '../lib/format.js';
 import { isNotificationsOn, isSoundsOn, isVerboseOn, toggleNotificationsMode, toggleSoundsCAS, toggleVerboseMode } from '../lib/settings-store.js';
 import { claimSync, emitWorkspaceSync } from '../lib/workspace-sync.js';
 import { probeAgentConfig, updateAgentConfig } from '../providers/tui-probes.js';
+import { renderCurrentMachineStatusCard } from './machine-metrics.js';
+import { openMachinesOverlay } from './machines-page.js';
 import { renderOrchestrationGraphCard } from './orchestration-graph.js';
 import { renderOssNoticesCard } from './oss-notices-card.js';
 import { badge, reloadBtn, uiIcon, uiSpinner } from './primitives.js';
+
+const cfgToggleRow = (id, label, on, onClick, t) =>
+  h_flex().id(id).gap(6).items_center().cursor_pointer().py(2).on_click(onClick)
+    .child(div().flex_1().min_w(0).truncate().text_size(11).text_color(t.foreground).child(label))
+    .child(h_flex().h(24).px(8).rounded(6).items_center().justify_center().text_size(9.5).font_semibold()
+      .bg(on ? alpha(t.accent, 0.22) : t.raised).border(1).border_color(on ? t.accent : t.border)
+      .text_color(on ? t.accent : t.muted).child(on ? 'ON' : 'OFF'));
 
 export { isGuiConfigCommand, openConfigPanel };
 
@@ -144,6 +153,7 @@ export const renderConfigPanel = (view, insp, t, query = '', cx = null) => {
     : null;
   return v_flex().w_full().min_w(0).p(10).gap(8)
     .child(header)
+    .child(renderCurrentMachineStatusCard(view, insp, t, cx, { exec, checking, readTextFile, onOpenMachines: openMachinesOverlay }))
     .when(Boolean(orchCard), (e) => e.child(orchCard))
     .when(Boolean(st.saving), (e) => e.child(
       h_flex().px(8).py(5).gap(6).items_center().rounded(6).bg(alpha(t.accent, 0.14))
@@ -232,24 +242,9 @@ export const renderConfigPanel = (view, insp, t, query = '', cx = null) => {
         .child(h_flex().items_center().justify_between()
           .child(div().text_size(9.5).font_semibold().text_color(sem.subtleText).child('채팅 레이아웃 · 알림'))
           .child(div().text_size(9.5).text_color(t.dim).child('상단 알림 버튼과 동기화')))
-        .child(h_flex().id('cfg-tg-notif').gap(6).items_center().cursor_pointer().py(2)
-          .on_click((_e, nextCx) => toggleNotificationsMode(nextCx))
-          .child(div().flex_1().min_w(0).truncate().text_size(11).text_color(t.foreground).child('허더 토스트 알림 팝업'))
-          .child(h_flex().h(24).px(8).rounded(6).items_center().justify_center().text_size(9.5).font_semibold()
-            .bg(isNotificationsOn() ? alpha(t.accent, 0.22) : t.raised).border(1).border_color(isNotificationsOn() ? t.accent : t.border)
-            .text_color(isNotificationsOn() ? t.accent : t.muted).child(isNotificationsOn() ? 'ON' : 'OFF')))
-        .child(h_flex().id('cfg-tg-sounds').gap(6).items_center().cursor_pointer().py(2)
-          .on_click((_e, nextCx) => toggleSoundsCAS(nextCx))
-          .child(div().flex_1().min_w(0).truncate().text_size(11).text_color(t.foreground).child('허더 알림 소리'))
-          .child(h_flex().h(24).px(8).rounded(6).items_center().justify_center().text_size(9.5).font_semibold()
-            .bg(isSoundsOn() ? alpha(t.accent, 0.22) : t.raised).border(1).border_color(isSoundsOn() ? t.accent : t.border)
-            .text_color(isSoundsOn() ? t.accent : t.muted).child(isSoundsOn() ? 'ON' : 'OFF')))
-        .child(h_flex().id('cfg-tg-verbose').gap(6).items_center().cursor_pointer().py(2)
-          .on_click((_e, nextCx) => toggleVerboseMode(nextCx))
-          .child(div().flex_1().min_w(0).truncate().text_size(11).text_color(t.foreground).child('도구 호출 상세 (Verbose)'))
-          .child(h_flex().h(24).px(8).rounded(6).items_center().justify_center().text_size(9.5).font_semibold()
-            .bg(isVerboseOn() ? alpha(t.accent, 0.22) : t.raised).border(1).border_color(isVerboseOn() ? t.accent : t.border)
-            .text_color(isVerboseOn() ? t.accent : t.muted).child(isVerboseOn() ? 'ON' : 'OFF')))
+        .child(cfgToggleRow('cfg-tg-notif', '허더 토스트 알림 팝업', isNotificationsOn(), (_e, nextCx) => toggleNotificationsMode(nextCx), t))
+        .child(cfgToggleRow('cfg-tg-sounds', '허더 알림 소리', isSoundsOn(), (_e, nextCx) => toggleSoundsCAS(nextCx), t))
+        .child(cfgToggleRow('cfg-tg-verbose', '도구 호출 상세 (Verbose)', isVerboseOn(), (_e, nextCx) => toggleVerboseMode(nextCx), t))
     )
     .child(renderOssNoticesCard(view, t));
 };

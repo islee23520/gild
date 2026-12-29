@@ -7,6 +7,7 @@ export const buildGatewayMachineStatus = ({ probe = null, machines = [], termina
   const hcList = Array.isArray(p.hcMachines) ? p.hcMachines : [];
   const meshList = Array.isArray(p.meshMembers) ? p.meshMembers : [];
   const traffic = (p.peersTraffic && typeof p.peersTraffic === 'object') ? p.peersTraffic : {};
+  const metricsMap = (p.machineMetrics && typeof p.machineMetrics === 'object') ? p.machineMetrics : {};
   const localHost = (process.env.HERDR_HOST_LABEL || os.hostname() || '').trim().replace(/\.local$/i, '') || 'local';
 
   const byMach = new Map();
@@ -81,6 +82,7 @@ export const buildGatewayMachineStatus = ({ probe = null, machines = [], termina
     if (!row.isSelf && row.line === 'connecting' && row.hcState === 'connected') row.line = 'connected';
     const tr = !row.received && !row.sent && row.name ? traffic[row.name] : null;
     if (tr) { row.received = tr.received || 0; row.sent = tr.sent || 0; }
+    row.metrics = metricsMap[row.key] || (row.name ? metricsMap[row.name] : null) || null;
     row.transport = row.isSelf ? 'Local' : (row.viaMesh ? 'Mesh E2EE' : 'SSH');
   }
 
@@ -110,9 +112,9 @@ export const buildGatewayMachineStatus = ({ probe = null, machines = [], termina
 
 export const createMachinesStatusHelper = ({ runPy, loadProbe, cache, listMachines, listTerminals }) => ({
   probeMachinesStatus: (force = false) =>
-    cache.getOrLoad('machines-status', 10000, async () => {
+    cache.getOrLoad('machines-status', 15000, async () => {
       const [raw, machines, terminals] = await Promise.all([
-        runPy(null, await loadProbe('machines_probe'), [], 12000).catch(() => ''),
+        runPy(null, await loadProbe('machines_probe'), [], 18000).catch(() => ''),
         listMachines(force),
         listTerminals(force),
       ]);

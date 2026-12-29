@@ -7,18 +7,21 @@ class PriorityThreadGroups {
     required this.needsYou,
     required this.working,
     required this.recent,
+    this.terminals = const [],
   });
 
   final List<TerminalSession> pinned;
   final List<TerminalSession> needsYou;
   final List<TerminalSession> working;
   final List<TerminalSession> recent;
+  final List<TerminalSession> terminals;
 
-  int get total => pinned.length + needsYou.length + working.length + recent.length;
+  int get agentTotal => pinned.length + needsYou.length + working.length + recent.length;
+  int get total => agentTotal + terminals.length;
 
   /// Ordered flat list matching the visible Inbox section order:
-  /// Needs You -> Pinned -> Working -> Recent.
-  List<TerminalSession> get ordered => [...needsYou, ...pinned, ...working, ...recent];
+  /// Needs You -> Pinned -> Working -> Recent -> Non-agent Terminals.
+  List<TerminalSession> get ordered => [...needsYou, ...pinned, ...working, ...recent, ...terminals];
 }
 
 /// Returns the ordered list of switchable phone sessions (excluding Direct Bot).
@@ -118,6 +121,7 @@ PriorityThreadGroups groupPriorityThreads({
   final needsYou = <TerminalSession>[];
   final working = <TerminalSession>[];
   final recent = <TerminalSession>[];
+  final terminals = <TerminalSession>[];
 
   if (includeDirect && doriInfo != null && (machineFilter == null || machineFilter.isEmpty || machineFilter == '__local__')) {
     recent.add(doriInfo.toSession());
@@ -126,6 +130,10 @@ PriorityThreadGroups groupPriorityThreads({
   for (final s in rootSessions) {
     if (s.isSubAgent || s.isDoriInternal || !_matchesMachine(s, machineFilter)) continue;
     if (isSessionArchived(s, archivedKeys)) continue;
+    if (!s.isAgent && !s.isDori) {
+      terminals.add(s);
+      continue;
+    }
     if (s.status == 'blocked') {
       needsYou.add(s);
     } else if (s.isPinned) {
@@ -137,5 +145,11 @@ PriorityThreadGroups groupPriorityThreads({
     }
   }
 
-  return PriorityThreadGroups(pinned: pinned, needsYou: needsYou, working: working, recent: recent);
+  return PriorityThreadGroups(
+    pinned: pinned,
+    needsYou: needsYou,
+    working: working,
+    recent: recent,
+    terminals: terminals,
+  );
 }

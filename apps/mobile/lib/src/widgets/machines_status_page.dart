@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import '../app_controller.dart';
 import '../theme.dart';
 import 'launch_sheet.dart';
+import 'machine_metrics_card.dart';
 
 String formatTrafficBytes(num? raw) {
   final n = (raw ?? 0).toDouble();
@@ -218,6 +219,7 @@ class _MachinesStatusPageState extends State<MachinesStatusPage> {
     final rx = m['received'] as num?, tx = m['sent'] as num?;
     final syncRel = formatRelativeIso(m['lastSync'] as String?);
     final reason = '${m['lineReason'] ?? ''}'.trim();
+    final metrics = m['metrics'] is Map ? Map<String, dynamic>.from(m['metrics'] as Map) : null;
     final meta = [
       if ('${m['host'] ?? ''}'.isNotEmpty && '${m['host']}' != '${m['label']}') '${m['host']}',
       if ('${m['hcVersion'] ?? ''}'.isNotEmpty) 'hc ${m['hcVersion']}',
@@ -257,6 +259,10 @@ class _MachinesStatusPageState extends State<MachinesStatusPage> {
           if (meta.isNotEmpty) ...[
             const SizedBox(height: 5),
             Text(meta, maxLines: 2, overflow: TextOverflow.ellipsis, style: TextStyle(color: p.muted, fontSize: 11)),
+          ],
+          if (metrics != null) ...[
+            const SizedBox(height: 8),
+            MachineMetricsBlock(metrics: metrics),
           ],
           if (spaces.isNotEmpty || healthy) ...[
             const SizedBox(height: 7),

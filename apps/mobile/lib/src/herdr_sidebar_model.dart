@@ -39,6 +39,7 @@ class HerdrSpaceEntry {
     required this.primarySession,
     required this.hasBlocked,
     required this.hasWorking,
+    this.agentCount = 0,
   });
 
   final String key;
@@ -49,6 +50,9 @@ class HerdrSpaceEntry {
   final TerminalSession primarySession;
   final bool hasBlocked;
   final bool hasWorking;
+  final int agentCount;
+
+  bool get isShellOnly => agentCount == 0;
 }
 
 class HerdrMachineSpaces {
@@ -150,8 +154,9 @@ List<HerdrMachineSpaces> buildMobileSpacesModel({
         cwd: cwd,
         sessions: grp,
         primarySession: primary,
-        hasBlocked: grp.any((s) => s.status == 'blocked'),
-        hasWorking: grp.any((s) => s.status == 'working'),
+        hasBlocked: grp.any((s) => s.isAgent && s.status == 'blocked'),
+        hasWorking: grp.any((s) => s.isAgent && s.status == 'working'),
+        agentCount: grp.where((s) => s.isAgent).length,
       ));
     });
     final meta = machineMeta[mKey];

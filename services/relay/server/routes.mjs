@@ -4,7 +4,7 @@ import { handleAgentSummon, handleAgentSummonPoll } from './agent-summon.mjs';
 import { handleWorkspaceGuestsGet, handleWorkspaceGuestsPost } from './workspace-guests.mjs';
 import { handleChatAnswer } from './answer-dispatch.mjs';
 import { handleArtifactReview, handleDoriSummon, handleSessionClose, handleSessionPin, handleSidebarArchive } from './artifact-review.mjs';
-import { buildCorsHeaders, extractBearer, handleAuthAndSetupRoutes, readBodyJson, sendJson, sendJsonWithEtag } from './auth-routes.mjs';
+import { buildCorsHeaders, extractBearer, handleAuthAndSetupRoutes, readBodyJson, sendJson, sendJsonWithEtag, stripRelayBasePath } from './auth-routes.mjs';
 import { createDeviceControlHub } from './device-control.mjs';
 import { E2EE_V2_VERSION } from './e2ee.mjs';
 import { isE2eeControlPlanePath } from './saas-guard.mjs';
@@ -125,7 +125,7 @@ export const createRouter = ({ bridge, dataDir, authToken = '', githubAuth = nul
       return res.end();
     }
     const url = new URL(req.url || '/', 'http://127.0.0.1');
-    if (prefix && (url.pathname === prefix || url.pathname.startsWith(`${prefix}/`))) url.pathname = url.pathname.slice(prefix.length) || '/';
+    url.pathname = stripRelayBasePath(url.pathname, prefix);
     const p = url.pathname;
 
     if (p === '/api/health' && req.method === 'GET') {

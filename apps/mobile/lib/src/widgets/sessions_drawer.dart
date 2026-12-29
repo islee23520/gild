@@ -276,8 +276,9 @@ class _SessionsDrawerState extends State<SessionsDrawer> {
       activeAddress: c.activeAddress,
     );
     final totalSpaces = spaceMachines.fold<int>(0, (acc, m) => acc + m.spaces.length);
+    final visibleAgents = visibleRoots.where((s) => !s.isDori && s.isAgent).toList();
     final agentGroups = buildMobileAgentsModel(sessions: visibleRoots, stableOrder: true);
-    final blockedRoots = visibleRoots.where((s) => !s.isDori && s.status == 'blocked').toList();
+    final blockedRoots = visibleAgents.where((s) => s.status == 'blocked').toList();
     final needsCount = blockedRoots.length;
     final scrubTargets = buildPadScrubTargets(c);
 
@@ -407,7 +408,7 @@ class _SessionsDrawerState extends State<SessionsDrawer> {
                             p,
                             key: const Key('drawer-tab-agents'),
                             label: 'Agents',
-                            count: visibleRoots.length,
+                            count: visibleAgents.length,
                             alertCount: needsCount,
                             active: _drawerTab == 'agents',
                             onTap: () => setState(() => _drawerTab = 'agents'),
@@ -459,7 +460,7 @@ class _SessionsDrawerState extends State<SessionsDrawer> {
                   _sectionRow(
                     p,
                     title: '실행 중인 에이전트',
-                    count: visibleRoots.length,
+                    count: visibleAgents.length,
                     needsCount: needsCount,
                   ),
                   if (agentGroups.isEmpty)
@@ -809,13 +810,14 @@ class _SessionsDrawerState extends State<SessionsDrawer> {
 
   Widget _buildSpaceRow(HerdrPalette p, HerdrAppController c, HerdrSpaceEntry sp, VoidCallback onTap) {
     final selected = sp.sessions.any((s) => s.address == c.activeAddress);
-    final agentCount = sp.sessions.where((s) => s.isAgent).length;
     final shellCount = sp.sessions.where((s) => !s.isAgent).length;
-    final isShellOnly = agentCount == 0 && shellCount > 0;
+    final isShellOnly = sp.isShellOnly && shellCount > 0;
     final hasChildShell = sp.sessions.any((s) => !s.isAgent && ((s.parent ?? '').trim().isNotEmpty || s.isSubAgent));
-    final dotColor = sp.hasBlocked
-        ? p.yellow
-        : (sp.hasWorking || sp.sessions.any((s) => s.status == 'done') ? p.green : null);
+    final dotColor = isShellOnly
+        ? null
+        : (sp.hasBlocked
+            ? p.yellow
+            : (sp.hasWorking || sp.sessions.any((s) => s.isAgent && s.status == 'done') ? p.green : null));
 
     return LayoutBuilder(
       builder: (context, constraints) {

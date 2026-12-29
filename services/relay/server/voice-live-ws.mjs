@@ -1,4 +1,4 @@
-import { extractBearer } from './auth-routes.mjs';
+import { extractBearer, stripRelayBasePath } from './auth-routes.mjs';
 import { createGithubAuth } from './github-auth.mjs';
 import { defaultExec } from './hc-bridge.mjs';
 import { startHostAgyLiveSession } from './voice-host-audio.mjs';
@@ -315,9 +315,7 @@ export const attachVoiceLiveUpgrade = (server, {
 
   server.on('upgrade', async (req, socket) => {
     const url = new URL(req.url || '/', 'http://127.0.0.1');
-    if (prefix && (url.pathname === prefix || url.pathname.startsWith(`${prefix}/`))) {
-      url.pathname = url.pathname.slice(prefix.length) || '/';
-    }
+    url.pathname = stripRelayBasePath(url.pathname, prefix);
     if (url.pathname !== '/api/voice/ws') return undefined;
 
     const reject = (code, msg) => {

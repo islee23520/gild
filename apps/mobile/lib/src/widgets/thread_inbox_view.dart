@@ -138,7 +138,7 @@ class _ThreadInboxViewState extends State<ThreadInboxView> {
               children: [
                 Text('채팅방', style: TextStyle(color: p.fg, fontSize: 17, fontWeight: FontWeight.w700, letterSpacing: -0.2)),
                 const SizedBox(width: 7),
-                Text('${groups.total}', style: TextStyle(color: p.dim, fontSize: 12, fontWeight: FontWeight.w600)),
+                Text('${groups.agentTotal}', style: TextStyle(color: p.dim, fontSize: 12, fontWeight: FontWeight.w600)),
                 const Spacer(),
                 InkWell(
                   key: const Key('inbox-machines-status-btn'),
@@ -344,6 +344,10 @@ class _ThreadInboxViewState extends State<ThreadInboxView> {
                         _sectionHeader(p, '최근 (${groups.recent.length})', p.dim),
                         for (final s in groups.recent) _threadRow(context, p, s, localLabel),
                       ],
+                      if (groups.terminals.isNotEmpty) ...[
+                        _sectionHeader(p, '터미널 (${groups.terminals.length})', p.dim),
+                        for (final s in groups.terminals) _threadRow(context, p, s, localLabel),
+                      ],
                       if (groups.total == 0)
                         Padding(
                           padding: const EdgeInsets.all(24),
@@ -541,12 +545,19 @@ class _ThreadInboxViewState extends State<ThreadInboxView> {
     final active = focusedAddr == s.address;
     final machineLabel = formatFlatListMachine(s, localLabel: localLabel);
     final space = cleanSpaceName(s.workspace);
-    final tm = s.isDori ? null : teammateForSession(s);
-    final headline = s.isDori ? s.name : '${tm!.name} · ${space.isNotEmpty ? '#$space' : s.effectiveName}';
-    final titleBit = !s.isDori && s.effectiveTitle.isNotEmpty ? '${s.effectiveTitle} · ' : '';
+    final isTerminal = !s.isDori && !s.isAgent;
+    final tm = (s.isDori || isTerminal) ? null : teammateForSession(s);
+    final progName = s.effectiveName.trim();
+    final headline = s.isDori
+        ? s.name
+        : (isTerminal
+            ? (space.isNotEmpty ? space : (progName.isNotEmpty ? progName : '터미널'))
+            : '${tm!.name} · ${space.isNotEmpty ? '#$space' : s.effectiveName}');
+    final titleBit = !s.isDori && !isTerminal && s.effectiveTitle.isNotEmpty ? '${s.effectiveTitle} · ' : '';
+    final termProgBit = isTerminal && progName.isNotEmpty && progName.toLowerCase() != space.toLowerCase() ? '$progName · ' : '';
     final subtitle = s.isDori
         ? (c.doriInfo != null && c.doriInfo!.hcCount > 0 ? 'Direct · HC ${c.doriInfo!.hcCount} · $machineLabel' : 'Direct · $machineLabel')
-        : '$titleBit$machineLabel';
+        : (isTerminal ? '터미널 전용 · $termProgBit$machineLabel' : '$titleBit$machineLabel');
 
     return Padding(
       key: _keyFor(s.address),
@@ -569,6 +580,19 @@ class _ThreadInboxViewState extends State<ThreadInboxView> {
               children: [
                 if (s.isDori)
                   DoriAvatarBadge(controller: c, size: 36, showStatusDot: true)
+                else if (isTerminal)
+                  Container(
+                    key: ValueKey('inbox-terminal-badge-${s.address}'),
+                    width: 36,
+                    height: 36,
+                    alignment: Alignment.center,
+                    decoration: BoxDecoration(
+                      color: p.surface,
+                      borderRadius: BorderRadius.circular(10),
+                      border: Border.all(color: p.hairline),
+                    ),
+                    child: Icon(Icons.terminal_rounded, size: 18, color: p.muted),
+                  )
                 else
                   TeammateAvatarBadge(teammate: tm!, size: 36, status: s.status ?? 'idle'),
                 const SizedBox(width: 11),
@@ -598,7 +622,7 @@ class _ThreadInboxViewState extends State<ThreadInboxView> {
                     ],
                   ),
                 ),
-                if (s.status == 'blocked') ...[
+                if (!isTerminal && s.status == 'blocked') ...[
                   Container(width: 6, height: 6, decoration: BoxDecoration(color: p.yellow, shape: BoxShape.circle)),
                   const SizedBox(width: 5),
                   Text('승인', style: TextStyle(color: p.yellow, fontSize: 11, fontWeight: FontWeight.w600)),

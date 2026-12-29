@@ -96,7 +96,7 @@ void showSessionActionsSheet(BuildContext context, HerdrAppController c, Termina
               children: [
                 Expanded(
                   child: Text(
-                    s.isDori ? s.name : '${s.effectiveName} · ${s.address}',
+                    s.isDori ? s.name : '${s.isAgent ? '' : '터미널 · '}${s.effectiveName} · ${s.address}',
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
                     style: TextStyle(color: p.fg, fontSize: 13.5, fontWeight: FontWeight.w700),
@@ -115,12 +115,13 @@ void showSessionActionsSheet(BuildContext context, HerdrAppController c, Termina
               subtitle: Text('데스크톱과 모바일 세션 목록 상단에 함께 동기화', style: TextStyle(color: p.dim, fontSize: 11.5)),
               onTap: () { Navigator.of(ctx).pop(); c.togglePinSession(s); },
             ),
-            ListTile(
-              leading: Icon(Icons.history_rounded, size: 20, color: p.accent),
-              title: Text('이전 세션 이어가기 (Resume)', style: TextStyle(color: p.fg, fontSize: 13.5, fontWeight: FontWeight.w600)),
-              subtitle: Text('AGY · Codex · Claude 이전 대화 바로 이어가기', style: TextStyle(color: p.dim, fontSize: 11.5)),
-              onTap: () { Navigator.of(ctx).pop(); showLaunchSessionSheet(context, c, initialTab: 'resume'); },
-            ),
+            if (s.isAgent)
+              ListTile(
+                leading: Icon(Icons.history_rounded, size: 20, color: p.accent),
+                title: Text('이전 세션 이어가기 (Resume)', style: TextStyle(color: p.fg, fontSize: 13.5, fontWeight: FontWeight.w600)),
+                subtitle: Text('AGY · Codex · Claude 이전 대화 바로 이어가기', style: TextStyle(color: p.dim, fontSize: 11.5)),
+                onTap: () { Navigator.of(ctx).pop(); showLaunchSessionSheet(context, c, initialTab: 'resume'); },
+              ),
             ListTile(
               leading: Icon(archived ? Icons.visibility_outlined : Icons.visibility_off_outlined, size: 20, color: p.muted),
               title: Text(archived ? '아카이브에서 복원' : '목록에서 아카이브 (세션 유지)', style: TextStyle(color: p.fg, fontSize: 13.5)),

@@ -20,7 +20,7 @@ class UnifiedBottomStatusBar extends StatelessWidget {
     if (session == null || session.isDori) return const SizedBox.shrink();
 
     final st = controller.inspector;
-    if (st == null && !session.isAgent) {
+    if (!session.isAgent) {
       return Container(
         width: double.infinity,
         padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),

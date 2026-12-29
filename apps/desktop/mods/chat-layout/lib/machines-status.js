@@ -45,6 +45,7 @@ export const mergeMachineStatus = ({ probe = null, herdrMachines = [], spaces = 
   const hcList = Array.isArray(p.hcMachines) ? p.hcMachines : [];
   const meshList = Array.isArray(p.meshMembers) ? p.meshMembers : [];
   const trafficMap = (p.peersTraffic && typeof p.peersTraffic === 'object') ? p.peersTraffic : {};
+  const metricsMap = (p.machineMetrics && typeof p.machineMetrics === 'object') ? p.machineMetrics : {};
 
   const spacesByMach = new Map();
   for (const sp of Array.isArray(spaces) ? spaces : []) {
@@ -134,6 +135,7 @@ export const mergeMachineStatus = ({ probe = null, herdrMachines = [], spaces = 
     if (!row.isSelf && row.line === 'connecting' && row.hcState === 'connected') row.line = 'connected';
     const tr = !row.received && !row.sent && row.name ? trafficMap[row.name] : null;
     if (tr) { row.received = tr.received || 0; row.sent = tr.sent || 0; }
+    row.metrics = metricsMap[row.key] || (row.name ? metricsMap[row.name] : null) || null;
     row.lineInfo = describeMeshLine(row.line);
     row.transport = row.isSelf ? 'Local' : (row.viaMesh ? 'Mesh E2EE' : 'SSH');
   }

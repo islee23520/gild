@@ -73,6 +73,18 @@ export const readBodyJson = async (req, limit = 16 * 1024 * 1024) => {
 
 export const SESSION_COOKIE = 'gild_session';
 
+const BUILTIN_BASE_PREFIXES = ['/gild-relay', '/gonow-relay'];
+export const stripRelayBasePath = (pathname, basePath = '') => {
+  const p = String(pathname || '/');
+  const normBase = String(basePath || '').trim().replace(/\/+$/, '');
+  const prefix = normBase ? (normBase.startsWith('/') ? normBase : `/${normBase}`) : '';
+  const prefixes = prefix ? [prefix, ...BUILTIN_BASE_PREFIXES.filter((x) => x !== prefix)] : BUILTIN_BASE_PREFIXES;
+  for (const pre of prefixes) {
+    if (p === pre || p.startsWith(`${pre}/`)) return p.slice(pre.length) || '/';
+  }
+  return p;
+};
+
 const safeDecode = (s) => {
   try { return decodeURIComponent(s); } catch { return ''; }
 };
