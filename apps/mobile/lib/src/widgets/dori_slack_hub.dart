@@ -3,6 +3,7 @@ import 'package:flutter/services.dart';
 import '../app_controller.dart';
 import '../models.dart';
 import '../theme.dart';
+import 'browser_panel.dart';
 import 'dori_avatar_badge.dart';
 import 'main_agent_icon_picker.dart';
 
@@ -100,6 +101,8 @@ class _DoriSlackHubViewState extends State<DoriSlackHubView> {
                     tabPill(1, '스레드 (${threads.length})'),
                     const SizedBox(width: 6),
                     tabPill(2, 'HC 세션 (${hcSessions.length})'),
+                    const SizedBox(width: 6),
+                    tabPill(3, '브라우저'),
                   ],
                 ),
               ),
@@ -118,13 +121,15 @@ class _DoriSlackHubViewState extends State<DoriSlackHubView> {
               final vx = d.primaryVelocity ?? 0.0;
               if (dx.abs() < 48 && vx.abs() < 300) return;
               final step = (dx != 0 ? dx : vx) < 0 ? 1 : -1;
-              final next = (_subTab + step).clamp(0, 2);
+              final next = (_subTab + step).clamp(0, 3);
               if (next != _subTab) {
                 HapticFeedback.selectionClick();
                 setState(() => _subTab = next);
               }
             },
-            child: _subTab == 2
+            child: _subTab == 3
+                ? BrowserInspectorPanel(controller: controller, forceGlobal: true)
+                : (_subTab == 2
                 ? ListView(
                     padding: const EdgeInsets.all(12),
                     children: [
@@ -252,7 +257,7 @@ class _DoriSlackHubViewState extends State<DoriSlackHubView> {
                             ),
                           ),
                         ],
-                      ),
+                      )),
           ),
         ),
       ],

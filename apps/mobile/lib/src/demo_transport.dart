@@ -328,6 +328,20 @@ class DemoHerdrTransport implements HerdrTransport {
           'devices': [{'id': 'DEV01', 'pairedAt': '2026-12-20T00:00:00Z', 'name': 'Mobile Browser'}],
           'revoked': const [],
         };
+      case '/api/browser/state':
+        return {
+          'ok': true, 'available': true, 'scope': uri.queryParameters['scope'] ?? 'global',
+          'sessionName': (uri.queryParameters['scope'] ?? 'global') == 'global' ? 'gild-global' : 'gild-ws-demo',
+          'url': 'https://example.com/', 'title': 'Example Domain', 'readOnly': false,
+          'cdpUrl': 'ws://127.0.0.1:9222/devtools/browser/demo',
+          'snapshotExcerpt': '- link "Learn more" [ref=e1]',
+        };
+      case '/api/browser/bookmarks':
+        return {
+          'ok': true,
+          'pinned': const [{'browser': 'Gild', 'folder': 'Pinned', 'title': 'Gild Docs', 'url': 'https://gild.islee.dev'}],
+          'synced': const [{'browser': 'Chrome', 'folder': 'Dev', 'title': 'Example', 'url': 'https://example.com'}],
+        };
       case '/api/remote-view/info':
         return {
           'ok': true, 'state': 'ready', 'code': 'ready', 'platform': 'linux',
@@ -385,6 +399,21 @@ class DemoHerdrTransport implements HerdrTransport {
     } else if (path == '/api/dags/invalidate') {
       _failedCleared = true;
       return {'ok': true, 'removed': const ['optional-bench']};
+    } else if (path == '/api/browser/action') {
+      const tinyPng = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=';
+      final act = '${body['action'] ?? 'status'}';
+      final sc = '${body['scope'] ?? 'global'}';
+      final sess = sc == 'global' ? 'gild-global' : 'gild-${sc.replaceAll(':', '-')}';
+      if (act == 'set-readonly') {
+        return {'ok': true, 'scope': sc, 'sessionName': sess, 'readOnly': body['readOnly'] == true};
+      }
+      if (act == 'snapshot') {
+        return {'ok': true, 'scope': sc, 'sessionName': sess, 'url': '${body['url'] ?? 'https://example.com/'}', 'title': 'Example Domain', 'snapshot': '- link "Learn more" [ref=e1]', 'readOnly': false};
+      }
+      return {
+        'ok': true, 'scope': sc, 'sessionName': sess, 'url': '${body['url'] ?? 'https://example.com/'}',
+        'title': 'Example Domain', 'width': 1280, 'height': 800, 'readOnly': false, 'frameBase64': tinyPng,
+      };
     } else if (path == '/api/remote-view/input') {
       return {'ok': true, 'backend': 'demo', 'kind': body['kind'] ?? ''};
     } else if (path == '/api/user-avatar') {

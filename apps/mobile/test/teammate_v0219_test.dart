@@ -43,7 +43,8 @@ void main() {
     expect(resolveAdjacentToolsTab(InspectorTab.overview, 1), InspectorTab.artifacts);
     expect(resolveAdjacentToolsTab(InspectorTab.overview, -1), isNull);
     expect(resolveAdjacentToolsTab(InspectorTab.artifacts, 1), InspectorTab.dag);
-    expect(resolveAdjacentToolsTab(InspectorTab.config, 1), isNull);
+    expect(resolveAdjacentToolsTab(InspectorTab.config, 1), InspectorTab.browser);
+    expect(resolveAdjacentToolsTab(InspectorTab.browser, 1), isNull);
     expect(resolveAdjacentToolsTab(InspectorTab.diff, 1), InspectorTab.todos);
   });
 

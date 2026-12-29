@@ -15,6 +15,7 @@ import { SIDE_PANEL_TAB_ID, cancelTabDrag, dockTabToSidePanel, getSidePanelDrag,
 import { emitWorkspaceSync, markDagStale } from '../lib/workspace-sync.js';
 import { invalidateWorkspaceDag, probeWorkspaceDags } from '../providers/tui-probes.js';
 import { renderDoriAgentRoomPanel } from './agent-room-panel.js';
+import { renderBrowserPanel } from './browser-panel.js';
 import { renderConfigPanel } from './config-panel.js';
 import { renderDagPanel } from './dag-panel.js';
 import { renderDoriHcPanel } from './dori-hc-panel.js';
@@ -32,12 +33,12 @@ import { uiIcon, withChild } from './primitives.js';
 const SEARCH_PLACEHOLDERS = {
   overview: '홈 검색…', members: '멤버 검색…', artifacts: '아티팩트 검색…', todos: 'Todo 검색…',
   subagents: '서브에이전트 검색…', dag: 'DAG · 보드 검색…', git: 'Git · Diff 검색…',
-  config: '설정 검색…', slack: 'Slack 검색…', hc: 'HC 세션 검색…', rooms: '룸 검색…',
+  config: '설정 검색…', browser: '북마크 검색…', slack: 'Slack 검색…', hc: 'HC 세션 검색…', rooms: '룸 검색…',
 };
 const TAB_TIPS = {
   overview: '세션 요약 홈', members: '프로젝트 세션 멤버', artifacts: '생성된 문서·이미지 아티팩트', todos: '진행 중인 체크리스트',
   subagents: '서브에이전트 · HC 워커', dag: 'DAG · 스웜 작업 보드', git: 'Git Diff · 그래프 · 워크트리 · PR · 이슈',
-  config: '에이전트 설정 · 모델', hc: 'Dori HC 레인 목록', slack: 'Dori Slack 스레드', rooms: '에이전트 룸 목록', session: '사이드 패널 고정 탭',
+  config: '에이전트 설정 · 모델', browser: '격리 에이전트 브라우저 (글로벌 · 공용)', hc: 'Dori HC 레인 목록', slack: 'Dori Slack 스레드', rooms: '에이전트 룸 목록', session: '사이드 패널 고정 탭',
 };
 
 const getTabSearchInput = (view, tab, deferCx = null) => {
@@ -97,7 +98,7 @@ export const renderRightSidebar = (ctx) => {
   const activeTab = rawTab === SIDE_PANEL_TAB_ID && sideTab
     ? SIDE_PANEL_TAB_ID
     : (isDori
-      ? (isDoriTab || rawTab === 'artifacts' ? rawTab : DEFAULT_SIDEBAR_TAB)
+      ? (isDoriTab || rawTab === 'artifacts' || rawTab === 'browser' ? rawTab : DEFAULT_SIDEBAR_TAB)
       : (isDoriTab || rawTab === 'tools' || rawTab === 'slack' || rawTab === 'discord' || rawTab === 'telegram' || rawTab === SIDE_PANEL_TAB_ID ? DEFAULT_SIDEBAR_TAB : (rawTab === 'swarm' ? 'dag' : (rawTab === 'diff' ? 'git' : rawTab))));
   markRenderStage('artifact-sidebar', `rs:${activeTab}`);
   if (!isDori && rawTab === 'diff' && view.gitSubTab !== 'diff') view.gitSubTab = 'diff';
@@ -128,27 +129,18 @@ export const renderRightSidebar = (ctx) => {
   const tabBtn = (id, label, iconName = '') => {
     const on = activeTab === id || (id === 'overview' && !isDori && workSubTabs.has(activeTab));
     return h_flex().id(`rs-tab-${id}`).tooltip(TAB_TIPS[id] || label).h(39).px(rsCompact ? 6 : 8).gap(rsCompact ? 3 : 4).flex_shrink(0).items_center().justify_center().cursor_pointer()
-      .bg('#00000000').border_b(2).border_color(on ? t.accent : '#00000000')
-      .text_size(10.5).font_semibold().text_color(on ? t.foreground : t.muted)
+      .bg('#00000000').border_b(2).border_color(on ? t.accent : '#00000000').text_size(10.5).font_semibold().text_color(on ? t.foreground : t.muted)
       .hover((st) => st.text_color(t.foreground))
-      .on_click((_e, nextCx) => {
-        if (!searching) view.sideSearchOpen = null;
-        setShared(SIDEBAR_PANEL_KEY, id);
-        nextCx.notify();
-      })
-      .when(Boolean(iconName), (e) => e.child(uiIcon(iconName, 11, on ? t.accent : t.muted)))
-      .when(Boolean(label), (e) => e.child(label));
+      .on_click((_e, nextCx) => { if (!searching) view.sideSearchOpen = null; setShared(SIDEBAR_PANEL_KEY, id); nextCx.notify(); })
+      .when(Boolean(iconName), (e) => e.child(uiIcon(iconName, 11, on ? t.accent : t.muted))).when(Boolean(label), (e) => e.child(label));
   };
-
   const fPill = (id, label, val, iconName = '') => {
     const on = artFilter === val;
     return h_flex().id(id).h(24).px(7).gap(3).flex_shrink(0).items_center().justify_center().rounded(5).cursor_pointer()
-      .bg(on ? alpha(t.foreground, 0.1) : '#00000000')
-      .text_size(10).font_medium().text_color(on ? t.foreground : t.muted)
+      .bg(on ? alpha(t.foreground, 0.1) : '#00000000').text_size(10).font_medium().text_color(on ? t.foreground : t.muted)
       .hover((st) => st.bg(on ? alpha(t.foreground, 0.1) : t.hover).text_color(t.foreground))
       .on_click((_ev, nextCx) => { view.artifactKindFilter = val; nextCx.notify(); })
-      .when(Boolean(iconName), (e) => e.child(uiIcon(iconName, 11, on ? t.foreground : t.muted)))
-      .when(Boolean(label), (e) => e.child(label));
+      .when(Boolean(iconName), (e) => e.child(uiIcon(iconName, 11, on ? t.foreground : t.muted))).when(Boolean(label), (e) => e.child(label));
   };
 
   const doriFeed = isDori ? resolveSidebarDoriFeedMemo(view, () => shared(DORI_FEED_KEY), Date.now(), shared(DORI_FEED_REV_KEY)) : null, doriThreadCount = isDori ? countDoriThreads(doriFeed, insp?.machine || null) : 0;
@@ -167,10 +159,12 @@ export const renderRightSidebar = (ctx) => {
       .child(tabBtn('slack', cntTab('스레드', doriThreadCount), 'message'))
       .child(tabBtn('hc', hcTabText, 'terminal'))
       .child(tabBtn('rooms', '룸', 'bot'))
+      .child(tabBtn('browser', rsCompact ? '웹' : '브라우저', 'globe'))
       .child(tabBtn('artifacts', cntTab('아티팩트', searching || artFilter !== 'all' ? artFiltered : artCount), 'file-text')))
     .when(!isDori, (e) => e
       .child(tabBtn('overview', cntTab('작업', workBadge), 'sparkles'))
       .child(tabBtn('git', 'Git', 'git-branch'))
+      .child(tabBtn('browser', rsCompact ? '웹' : '브라우저', 'globe'))
       .child(tabBtn('artifacts', cntTab(rsCompact ? '파일' : '아티팩트', searching || artFilter !== 'all' ? artFiltered : artCount), 'file-text'))
       .child(tabBtn('config', '설정', 'wrench')));
 
@@ -228,23 +222,25 @@ export const renderRightSidebar = (ctx) => {
 
   markRenderStage('artifact-sidebar', `rs:body:${activeTab}`);
   const scrollId = `sb-${activeTab}-scroll`;
-  const body = isDori
-    ? (activeTab === 'slack' ? renderDoriSlackPanel(view, insp, t, q, cx)
-      : activeTab === 'hc' ? renderDoriHcPanel(view, insp, doriHcState, t, q, cx)
-      : activeTab === 'rooms' ? renderDoriAgentRoomPanel(view, insp, t, q, cx)
-      : renderDoriOverviewPanel(view, insp, artItems, t, q, cx, doriHcState))
-    : activeTab === 'overview'
-      ? (view.subSelectedWorker
-        ? renderSwarmWorkerView({ view, worker: view.subSelectedWorker, insp, t, onBack: (nextCx) => { view.subSelectedWorker = null; nextCx.notify(); } })
-        : renderOverviewPanel(view, insp, artItems, 'all', t, q, cx))
-      : activeTab === 'members' ? renderMembersPanel(view, insp, t, q, cx)
-      : activeTab === 'todos' ? renderTodoPanel(insp, t, q)
-      : activeTab === 'subagents'
+  const body = activeTab === 'browser'
+    ? renderBrowserPanel(view, insp, t, q, cx)
+    : (isDori
+      ? (activeTab === 'slack' ? renderDoriSlackPanel(view, insp, t, q, cx)
+        : activeTab === 'hc' ? renderDoriHcPanel(view, insp, doriHcState, t, q, cx)
+        : activeTab === 'rooms' ? renderDoriAgentRoomPanel(view, insp, t, q, cx)
+        : renderDoriOverviewPanel(view, insp, artItems, t, q, cx, doriHcState))
+      : activeTab === 'overview'
         ? (view.subSelectedWorker
           ? renderSwarmWorkerView({ view, worker: view.subSelectedWorker, insp, t, onBack: (nextCx) => { view.subSelectedWorker = null; nextCx.notify(); } })
-          : renderSubagentsPanel(view, insp, t, q))
-        : activeTab === 'dag' ? renderDagPanel(view, insp, t, q, cx, { probeDags: probeWorkspaceDags, invalidateDag: invalidateWorkspaceDag })
-        : renderConfigPanel(view, insp, t, q, cx);
+          : renderOverviewPanel(view, insp, artItems, 'all', t, q, cx))
+        : activeTab === 'members' ? renderMembersPanel(view, insp, t, q, cx)
+        : activeTab === 'todos' ? renderTodoPanel(insp, t, q)
+        : activeTab === 'subagents'
+          ? (view.subSelectedWorker
+            ? renderSwarmWorkerView({ view, worker: view.subSelectedWorker, insp, t, onBack: (nextCx) => { view.subSelectedWorker = null; nextCx.notify(); } })
+            : renderSubagentsPanel(view, insp, t, q))
+          : activeTab === 'dag' ? renderDagPanel(view, insp, t, q, cx, { probeDags: probeWorkspaceDags, invalidateDag: invalidateWorkspaceDag })
+          : renderConfigPanel(view, insp, t, q, cx));
 
   const isWorkSubView = !isDori && activeTab !== 'overview' && workSubTabs.has(activeTab);
   return v_flex().relative().size_full().bg(t.background).text_color(t.foreground).border_l(1).border_color(alpha(t.border, 0.75)).overflow_hidden().on_size_change(measureWidth)

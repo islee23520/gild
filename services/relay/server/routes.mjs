@@ -1,6 +1,7 @@
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { handleAgentSummon, handleAgentSummonPoll } from './agent-summon.mjs';
+import { handleBrowserRoute } from './browser-routes.mjs';
 import { handleWorkspaceGuestsGet, handleWorkspaceGuestsPost } from './workspace-guests.mjs';
 import { handleChatAnswer } from './answer-dispatch.mjs';
 import { handleArtifactReview, handleDoriSummon, handleSessionClose, handleSessionPin, handleSidebarArchive } from './artifact-review.mjs';
@@ -370,6 +371,7 @@ export const createRouter = ({ bridge, dataDir, authToken = '', githubAuth = nul
         const out = bridge.probeMachinesStatus ? await bridge.probeMachinesStatus(force) : { ok: true, machines: [], devices: [], revoked: [], summary: { total: 0, connected: 0, issues: 0, activeAgents: 0 } };
         return sendJson(res, 200, out);
       }
+      if (p.startsWith('/api/browser/') && await handleBrowserRoute({ p, method: req.method, url, readBodyJson: () => readBodyJson(req), sendJson: (st, body) => sendJson(res, st, body) })) return;
       if (p === '/api/remote-view/info' && req.method === 'GET') {
         const out = bridge.probeRemoteViewInfo
           ? await bridge.probeRemoteViewInfo({ machine: url.searchParams.get('machine') || null, force: url.searchParams.get('force') === '1' })

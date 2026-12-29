@@ -24,14 +24,14 @@ import 'theme.dart';
 import 'ui_channels.dart';
 import 'viewport_layout.dart';
 
-const String kAppVersion = '0.2.60';
+const String kAppVersion = '0.2.61';
 const String _kGildRelayEnv = String.fromEnvironment('GILD_DEFAULT_RELAY_URL', defaultValue: '');
 const String _kLegacyRelayEnv = String.fromEnvironment('GONOW_DEFAULT_RELAY_URL', defaultValue: 'http://127.0.0.1:4178');
 const String kDefaultRelayUrl = _kGildRelayEnv != '' ? _kGildRelayEnv : _kLegacyRelayEnv;
 const String _kDefaultRelayName = kDefaultRelayUrl == 'http://127.0.0.1:4178' ? 'Local / Tailscale Gateway' : 'Gild Relay';
 
 enum ChatViewMode { chat, terminal }
-enum InspectorTab { overview, dag, git, config, diff, todos, subagents, tools, artifacts }
+enum InspectorTab { overview, dag, git, config, diff, todos, subagents, tools, artifacts, browser }
 
 class _CachedFeedSnapshot {
   const _CachedFeedSnapshot({
@@ -1986,6 +1986,12 @@ class HerdrAppController extends ChangeNotifier {
 
   Future<Map<String, dynamic>> sendRemoteViewInput(Map<String, dynamic> payload) =>
       _transport.postJson(activeProfile, '/api/remote-view/input', payload);
+  Future<Map<String, dynamic>> fetchBrowserState(String scope) =>
+      _transport.getJson(activeProfile, '/api/browser/state?scope=${Uri.encodeQueryComponent(scope)}');
+  Future<Map<String, dynamic>> fetchBrowserBookmarks() =>
+      _transport.getJson(activeProfile, '/api/browser/bookmarks');
+  Future<Map<String, dynamic>> sendBrowserAction(Map<String, dynamic> payload) =>
+      _transport.postJson(activeProfile, '/api/browser/action', payload);
   Future<void> setSessionTitle(String address, String title) async { if (address.isEmpty || address.startsWith('dori://')) return; await _transport.postJson(activeProfile, '/api/session/title', {'address': address, 'title': title.trim()}); await refreshStateOnly(forceSync: true); }
 
   Future<void> _syncSidebar(DesktopSidebarState next, Map<String, dynamic> body) async {

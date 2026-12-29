@@ -4,6 +4,7 @@ import '../app_controller.dart';
 import '../models.dart';
 import '../theme.dart';
 import 'artifact_preview_sheet.dart';
+import 'browser_panel.dart';
 import 'dag_inspector_tab.dart';
 import 'dori_slack_hub.dart';
 import 'git_diff_config_tabs.dart';
@@ -63,6 +64,7 @@ const List<InspectorTab> kToolsSwipeTabOrder = [
   InspectorTab.todos,
   InspectorTab.subagents,
   InspectorTab.config,
+  InspectorTab.browser,
 ];
 
 InspectorTab? resolveAdjacentToolsTab(InspectorTab current, int delta) {
@@ -111,6 +113,7 @@ class _RightInspectorDrawerState extends State<RightInspectorDrawer> {
                     child: Row(
                       children: [
                         _tabBtn(p, InspectorTab.overview, '홈', Icons.dashboard_outlined),
+                        _tabBtn(p, InspectorTab.browser, '브라우저', Icons.public_rounded),
                         _tabBtn(p, InspectorTab.artifacts, 'Art ${controller.inspector?.artifacts.length ?? 0}', Icons.description_outlined),
                         _tabBtn(p, InspectorTab.dag, controller.dagState.activeCount > 0 ? 'DAG ${controller.dagState.activeCount}' : (controller.inspector?.swarmMembers.isNotEmpty == true ? 'DAG·Sw' : 'DAG'), Icons.auto_awesome_outlined),
                         _tabBtn(p, InspectorTab.git, controller.diffFiles.isNotEmpty ? 'Git · ${controller.diffFiles.length}' : 'Git', Icons.account_tree_outlined),
@@ -197,6 +200,7 @@ class _RightInspectorDrawerState extends State<RightInspectorDrawer> {
           ],
         );
       case InspectorTab.dag: return DagInspectorTab(controller: controller, onCloseDrawer: closeIfOverlay);
+      case InspectorTab.browser: return BrowserInspectorPanel(controller: controller);
       case InspectorTab.git: return GitInspectorTab(controller: controller, onCloseDrawer: closeIfOverlay);
       case InspectorTab.diff: return GitInspectorTab(controller: controller, onCloseDrawer: closeIfOverlay, initialSubTab: 'diff');
       case InspectorTab.config: return ConfigInspectorTab(controller: controller);
