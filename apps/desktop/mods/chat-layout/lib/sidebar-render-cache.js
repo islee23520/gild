@@ -10,7 +10,8 @@ const SIDEBAR_STATE_TTL_MS = 600;
 const SIDEBAR_DORI_FEED_TTL_MS = 1200;
 const COMPOSER_MENU_TTL_MS = 250;
 export const ROOM_WARM_INITIAL = 4;
-export const ROOM_VISIBLE_INIT = 12;
+export const ROOM_WARM_MID = 14;
+export const ROOM_VISIBLE_INIT = 28;
 
 const fastAgentSig = (list) => {
   let out = `${list.length}:`;
@@ -55,29 +56,38 @@ const buildLightweightSpaceRank = (spaceList, spaceOrder, archivedSet) => {
   return { rankMap, totalSpaces: visible.length };
 };
 
-export const resolveSidebarStateMemo = (view, readFn, normalizeFn, now = Date.now()) => {
+export const resolveSidebarStateMemo = (view, readFn, normalizeFn, now = Date.now(), rev = null) => {
   const prev = view?._sbStateMemo;
-  if (prev && (now - prev.at) < SIDEBAR_STATE_TTL_MS) return prev.val;
+  const hasRev = rev !== null && rev !== undefined && rev !== 0;
+  if (prev) {
+    if (hasRev && prev.rev === rev) return prev.val;
+    if (!hasRev && (now - prev.at) < SIDEBAR_STATE_TTL_MS) return prev.val;
+  }
   const raw = readFn();
   const arch = Array.isArray(raw?.archived) ? raw.archived : [];
   const ord = Array.isArray(raw?.spaceOrder) ? raw.spaceOrder : [];
   const sig = `${raw?.viewMode || ''}|${arch.length}|${arch[0]?.key || ''}|${arch[arch.length - 1]?.key || ''}|${ord.join(',')}`;
   if (prev && prev.sig === sig) {
     prev.at = now;
+    if (hasRev) prev.rev = rev;
     return prev.val;
   }
   const sidebarState = normalizeFn(raw);
   const archivedSet = new Set(sidebarState.archived.map((e) => e.key));
   const val = { sidebarState, archivedSet };
-  if (view) view._sbStateMemo = { sig, at: now, val };
+  if (view) view._sbStateMemo = { sig, at: now, rev: hasRev ? rev : null, val };
   return val;
 };
 
-export const resolveSidebarDoriFeedMemo = (view, readFn, now = Date.now()) => {
+export const resolveSidebarDoriFeedMemo = (view, readFn, now = Date.now(), rev = null) => {
   const prev = view?._sbDoriFeedMemo;
-  if (prev && (now - prev.at) < SIDEBAR_DORI_FEED_TTL_MS) return prev.val;
+  const hasRev = rev !== null && rev !== undefined && rev !== 0;
+  if (prev) {
+    if (hasRev && prev.rev === rev) return prev.val;
+    if (!hasRev && (now - prev.at) < SIDEBAR_DORI_FEED_TTL_MS) return prev.val;
+  }
   const val = readFn() || {};
-  if (view) view._sbDoriFeedMemo = { at: now, val };
+  if (view) view._sbDoriFeedMemo = { at: now, rev: hasRev ? rev : null, val };
   return val;
 };
 
@@ -159,18 +169,34 @@ export const resolveRoomRenderLimit = (view, roomAddr, totalItems, cx = null, in
   const key = String(roomAddr || '');
   const manual = view?.turnLimits instanceof Map ? Number(view.turnLimits.get(key) || 0) : 0;
   const full = manual > 0 ? manual : initCap;
-  if (!view || !key || totalItems <= ROOM_WARM_INITIAL || view._warmedRoomAddr === key) return full;
-  if (!cx?.timer?.after) { view._warmedRoomAddr = key; return full; }
-  if (view._warmingRoomAddr !== key) {
-    view._warmingRoomAddr = key;
-    cx.timer.after(16, (ncx) => {
-      if (view._warmingRoomAddr === key) {
+  if (!view || !key || totalItems <= ROOM_WARM_INITIAL) return full;
+  const stage = view._warmedRoomAddr === key ? (view._warmedRoomStage || 2) : 0;
+  if (stage >= 2) return full;
+  if (!cx?.timer?.after) { view._warmedRoomAddr = key; view._warmedRoomStage = 2; return full; }
+  if (stage === 0) {
+    if (view._warmingRoomKey !== `${key}:1`) {
+      view._warmingRoomKey = `${key}:1`;
+      cx.timer.after(16, (ncx) => {
+        if (view._warmingRoomKey === `${key}:1`) {
+          view._warmedRoomAddr = key;
+          view._warmedRoomStage = totalItems <= ROOM_WARM_MID ? 2 : 1;
+          ncx.notify();
+        }
+      });
+    }
+    return Math.min(full, ROOM_WARM_INITIAL);
+  }
+  if (view._warmingRoomKey !== `${key}:2`) {
+    view._warmingRoomKey = `${key}:2`;
+    cx.timer.after(48, (ncx) => {
+      if (view._warmingRoomKey === `${key}:2`) {
         view._warmedRoomAddr = key;
+        view._warmedRoomStage = 2;
         ncx.notify();
       }
     });
   }
-  return Math.min(full, ROOM_WARM_INITIAL);
+  return Math.min(full, ROOM_WARM_MID);
 };
 
 export const EMPTY_COMPOSER_MENUS = Object.freeze({

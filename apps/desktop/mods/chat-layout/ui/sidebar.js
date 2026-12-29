@@ -1,7 +1,7 @@
 import { div } from 'gpui-kit';
 import { InputState, h_flex, v_flex } from 'gpui-base';
 import { layout, machines, run, setAgentOrder, setShared, settings, shared, spaces } from 'herdr';
-import { DEFAULT_AGENT_KEY, DORI_FEED_KEY, DORI_HC_KEY, SIDEBAR_STATE_KEY } from '../lib/channels.js';
+import { DEFAULT_AGENT_KEY, DORI_FEED_KEY, DORI_HC_KEY, SIDEBAR_STATE_KEY, SIDEBAR_STATE_REV_KEY } from '../lib/channels.js';
 import { buildDoriHcSessionsState, formatDoriHcPillText } from '../lib/dori-hc-sessions.js';
 import { DORI_INFO_KEY, makeDoriTarget } from '../lib/dori-state.js';
 import { collectDoriManagedAddresses } from '../lib/dori-visibility.js';
@@ -70,8 +70,8 @@ export const renderSidebar = (ctx) => {
   const hiddenDoriAddrs = (view._sbHiddenMemo?.sig === hiddenSig && (now - view._sbHiddenMemo.at) < 800)
     ? view._sbHiddenMemo.val
     : (view._sbHiddenMemo = { sig: hiddenSig, at: now, val: collectDoriManagedAddresses({ doriInfo: dori, hcData: doriHcData, liveTerminals, machineList }) }).val;
-  const spaceList = spaces();
-  const { sidebarState, archivedSet } = resolveSidebarStateMemo(view, () => shared(SIDEBAR_STATE_KEY), normalizeSidebarState, now);
+  const spaceList = ctx.allSpaces || spaces();
+  const { sidebarState, archivedSet } = resolveSidebarStateMemo(view, () => shared(SIDEBAR_STATE_KEY), normalizeSidebarState, now, shared(SIDEBAR_STATE_REV_KEY));
   const spaceOrder = sidebarState.spaceOrder || [];
   const hasDef = Boolean(shared(DEFAULT_AGENT_KEY)?.run?.length);
   const doriTarget = dori?.detected ? makeDoriTarget(dori) : null;

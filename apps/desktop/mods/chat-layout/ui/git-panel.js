@@ -141,11 +141,13 @@ export const renderGitPanel = (view, insp, t, query = '', cx = null) => {
   const subTab = view.gitSubTab || 'diff';
   const diffCount = Array.isArray(view.diffState?.data?.files) ? view.diffState.data.files.length : 0;
   const stateFlt = view.gitStateFilter || 'open';
-  const commits = filterGitCommits(data?.commits || [], query);
+  const commits = subTab === 'graph' || query ? filterGitCommits(data?.commits || [], query) : (data?.commits || []);
   const commitCount = commits.filter((c) => !c.graphOnly).length;
-  const worktrees = filterGitWorktrees(data?.worktrees || [], query);
-  const prs = filterGitPullRequests(data?.prs || [], query, stateFlt);
-  const issues = filterGitIssues(data?.issues || [], query, stateFlt);
+  const worktrees = subTab === 'worktrees' || query ? filterGitWorktrees(data?.worktrees || [], query) : (data?.worktrees || []);
+  const prs = subTab === 'prs' ? filterGitPullRequests(data?.prs || [], query, stateFlt) : [];
+  const issues = subTab === 'issues' ? filterGitIssues(data?.issues || [], query, stateFlt) : [];
+  const wtLiveCtx = subTab === 'worktrees' && worktrees.length > 0 ? { spaces: spaces(), panes: panes(), agents: agents() } : null;
+  const wtSbState = wtLiveCtx ? shared(SIDEBAR_STATE_KEY) : null;
   const hasManygit = Boolean(data && !data.isRepo && Array.isArray(data.subRepos) && data.subRepos.length > 0);
   const effInsp = st.openedSubRepo ? { ...insp, cwd: st.openedSubRepo } : insp;
   const ab = data ? formatAheadBehind(data.ahead, data.behind) : '';
@@ -190,8 +192,8 @@ export const renderGitPanel = (view, insp, t, query = '', cx = null) => {
         .children(worktrees.map((wt, idx) => {
           const cpKey = `git-wt-${idx}`;
           const copied = view.copiedId === cpKey;
-          const live = findWorktreeLive(wt, data.worktrees, machine, { spaces: spaces(), panes: panes(), agents: agents() });
-          const archived = isWorktreeArchived(shared(SIDEBAR_STATE_KEY), wt, machine, live);
+          const live = findWorktreeLive(wt, data.worktrees, machine, wtLiveCtx);
+          const archived = isWorktreeArchived(wtSbState, wt, machine, live);
           return v_flex().id(`git-wt-row-${idx}`).w_full().min_w(0).p(8).gap(5).rounded(7)
             .bg(wt.isCurrent ? alpha(t.accent, 0.1) : t.surface).border(1).border_color(wt.isCurrent ? t.accent : t.border).when(archived, (x) => x.opacity(0.6))
             .child(h_flex().w_full().min_w(0).gap(5).items_center().flex_wrap()

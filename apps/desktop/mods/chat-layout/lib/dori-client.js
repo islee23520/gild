@@ -1,4 +1,4 @@
-import { DORI_FEED_KEY, DORI_HC_KEY } from './channels.js';
+import { DORI_FEED_KEY, DORI_FEED_REV_KEY, DORI_HC_KEY } from './channels.js';
 import { slimDoriHcForShared, slimDoriHcLiteForShared, slimDoriTurnsForShared } from './shared-slim.js';
 import { syncCustomDoriAvatar } from './dori-custom-avatar.js';
 import { uploadFileToDoriHost } from './dori-media.js';
@@ -235,7 +235,7 @@ export const refreshDoriTranscript = (view, cx, address, forceScroll, { exec, ap
       const res = await fetchDoriThread(info, { exec, appHome, readTextFile });
       view.transcripts.set(address, res);
       const nextFeed = buildDoriFeedSnapshot(address, res);
-      if (JSON.stringify(shared(DORI_FEED_KEY)) !== JSON.stringify(nextFeed)) setShared(DORI_FEED_KEY, nextFeed);
+      if (JSON.stringify(shared(DORI_FEED_KEY)) !== JSON.stringify(nextFeed)) { setShared(DORI_FEED_KEY, nextFeed); setShared(DORI_FEED_REV_KEY, Date.now()); }
       const nextHc = res.hc ? slimDoriHcLiteForShared(res.hc) : null;
       if (nextHc && JSON.stringify(shared(DORI_HC_KEY)) !== JSON.stringify(nextHc)) setShared(DORI_HC_KEY, nextHc);
       for (const tn of res.turns || []) {

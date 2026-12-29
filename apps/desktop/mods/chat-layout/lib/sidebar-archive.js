@@ -1,4 +1,4 @@
-import { SIDEBAR_STATE_KEY } from './channels.js';
+import { SIDEBAR_STATE_KEY, SIDEBAR_STATE_REV_KEY } from './channels.js';
 
 const MAX_ARCHIVED = 200;
 const KINDS = ['space', 'workspace', 'item'];
@@ -87,7 +87,7 @@ export const hydrateSidebarState = async ({ appHome, readTextFile, setShared, sh
   // An action taken while the file was loading is newer than the file.
   if (now !== before) return normalizeSidebarState(now);
   const next = parseState(raw);
-  if (raw) setShared(SIDEBAR_STATE_KEY, next);
+  if (raw) { setShared(SIDEBAR_STATE_KEY, next); setShared(SIDEBAR_STATE_REV_KEY, Date.now()); }
   return next;
 };
 
@@ -96,6 +96,7 @@ export const hydrateSidebarState = async ({ appHome, readTextFile, setShared, sh
 export const persistSidebarState = async (nextState, { appHome, readTextFile, writeTextFile, fs, setShared, shared, checking }) => {
   const first = normalizeSidebarState(nextState);
   setShared(SIDEBAR_STATE_KEY, first);
+  setShared(SIDEBAR_STATE_REV_KEY, Date.now());
   if (checking?.()) return first;
   await fs?.mkdir(stateDir(appHome), { recursive: true });
   let lastErr = null;

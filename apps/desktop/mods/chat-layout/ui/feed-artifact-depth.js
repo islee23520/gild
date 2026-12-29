@@ -6,7 +6,7 @@ import { resolveReviewSessionAddr } from '../lib/artifact-review.js';
 import { resolveAdjacentArtifact, sortArtifactsNewestFirst } from '../lib/artifact-state.js';
 import { ARTIFACT_KEY, ARTIFACT_LIST_KEY, COMPOSER_INSERT_KEY, FEED_ARTIFACT_KEY, TARGET_KEY, wantsTerminalView } from '../lib/channels.js';
 import { markRenderStage } from '../lib/error-logger.js';
-import { expandArtifactBody, sliceArtifactBody } from '../lib/feed-window.js';
+import { expandArtifactBody, resolveProgressiveArtifactSlice } from '../lib/feed-window.js';
 import { getGlobalViewMode } from '../lib/settings-store.js';
 import { alpha, baseName, fnvHash, semanticTokens } from '../lib/format.js';
 import { ensureHtmlPreview, formatArtifactBodyText, isHtmlArt, openHtmlInBrowser } from '../lib/html-preview.js';
@@ -139,7 +139,7 @@ export const renderFeedArtifactDepth = (ctx) => {
     : resolveHtmlArtContext(view, art, artMachine, cx, { appHome, exec, checking, home });
   const rect = zoomCtrl.layoutRect(), cpId = 'feed-art-copy-path', copied = view.copiedId === cpId, cpBodyId = 'feed-art-copy-body', bodyCopied = view.copiedId === cpBodyId, htmlZoom = view.viewerZoom || 1;
   const bodyText = richMedia ? '' : formatArtifactBodyText(name, view.artifactContent, htmlMode);
-  const bodySlice = sliceArtifactBody(view, loadKey, bodyText);
+  const bodySlice = resolveProgressiveArtifactSlice(view, loadKey, bodyText, cx);
   const feedW = view.feedWidth || 720, compact = feedW < 620, availW = Math.max(260, Math.round(feedW - 44)), mdId = `feed-art-md-${fnvHash(loadKey)}`;
   const backToTerm = target ? wantsTerminalView(target, getGlobalViewMode()) : getGlobalViewMode() === 'terminal';
   const htmlTools = htmlMode ? buildHtmlToolbarItems({ idPrefix: 'feed-art', view, art, artMachine, htmlContent: view.artifactContent || '', t, compact, appHome, exec, homeDir, checking }) : [];

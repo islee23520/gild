@@ -16,7 +16,7 @@ import { openPersonaEditor } from '../lib/room-actions.js';
 import { SESSION_DUTIES_KEY } from '../lib/session-duty.js';
 import { resolveTeammateForSession } from '../lib/teammate-avatars.js';
 import { SUB_VIEW_KEY, getMainSubordinatesMemo, getMergedTimelineMemo, resolveSubViewState } from '../lib/subagent-feed.js';
-import { isSentEntryReflected } from '../lib/transcript.js';
+import { prunePendingSentEntries } from '../lib/transcript.js';
 import { prepareTurnRenderModel } from '../lib/turn-render-cache.js';
 import { renderDoriInlineThreadCard } from './dori-inline-thread-card.js';
 import { renderDoriTurnHeaderMeta } from './dori-bar.js';
@@ -61,8 +61,7 @@ export const buildFeedChildren = (ctx) => {
   const userAvatarRel = resolveUserAvatarRel(shared(USER_AVATAR_KEY));
   const openUserProfile = (_e, cx) => { cx?.stop_propagation?.(); openOverlay({ mod: 'chat-layout', props: { role: 'switcher', tab: 'alerts' }, kind: 'popup', width: 340, height: 480 }); };
   const userMaxW = computeUserBubbleMaxWidth(view.feedWidth), availW = Math.max(260, (view.feedWidth || 640) - 92), userAvailW = Math.max(220, userMaxW - 28);
-  const pendingSent = (target?.address ? (view.sent.get(target.address) || []) : [])
-    .filter((m) => !isSentEntryReflected(m, turns, transcript?.raw || ''));
+  const pendingSent = prunePendingSentEntries(view.sent, target?.address, turns, transcript?.raw || '');
   const children = [];
   if (view.inlineVideo) view.inlineVideo.present = false;
   if (transcript?.loading && turns.length === 0) {

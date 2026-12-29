@@ -4,6 +4,7 @@ import {
   EMPTY_COMPOSER_MENUS,
   ROOM_VISIBLE_INIT,
   ROOM_WARM_INITIAL,
+  ROOM_WARM_MID,
   isComposerMenuIdle,
   resolveComposerMenuMemo,
   resolveRoomRenderLimit,
@@ -12,6 +13,7 @@ import {
   resolveSidebarModelsMemo,
   resolveSidebarStateMemo,
 } from '../mods/chat-layout/lib/sidebar-render-cache.js';
+import { prunePendingSentEntries } from '../mods/chat-layout/lib/transcript.js';
 
 test('resolveSidebarModelsMemo reuses cached spaces/agents models within TTL and invalidates on state change', () => {
   const view = {};
@@ -67,7 +69,7 @@ test('resolveSidebarDoriThreadsMemo caches across deserialized shared() clones v
   assert.equal(calls, 2);
 });
 
-test('resolveSidebarStateMemo and resolveSidebarDoriFeedMemo throttle shared() deserialization within TTL', () => {
+test('resolveSidebarStateMemo and resolveSidebarDoriFeedMemo invalidate immediately on rev bump (0ms lag) while skipping reads when rev unchanged', () => {
   const view = {};
   let reads = 0;
   let normalizes = 0;
@@ -75,66 +77,95 @@ test('resolveSidebarStateMemo and resolveSidebarDoriFeedMemo throttle shared() d
   const readState = () => { reads += 1; return JSON.parse(JSON.stringify(stateObj)); };
   const norm = (raw) => { normalizes += 1; return raw; };
 
-  const s1 = resolveSidebarStateMemo(view, readState, norm, 1000);
-  const s2 = resolveSidebarStateMemo(view, readState, norm, 1300);
+  const s1 = resolveSidebarStateMemo(view, readState, norm, 1000, 101);
+  const s2 = resolveSidebarStateMemo(view, readState, norm, 9999, 101);
   assert.equal(s1, s2);
   assert.equal(reads, 1);
-  assert.equal(normalizes, 1);
 
-  const s3 = resolveSidebarStateMemo(view, readState, norm, 1700);
-  assert.equal(s3, s1);
-  assert.equal(reads, 2);
-  assert.equal(normalizes, 1);
-
+  // Even 5ms later, a rev bump forces immediate refresh (zero UX lag on archive/reorder)
   stateObj = { ...stateObj, spaceOrder: ['s2', 's1'] };
-  const s4 = resolveSidebarStateMemo(view, readState, norm, 2400);
-  assert.notEqual(s4, s1);
+  const s3 = resolveSidebarStateMemo(view, readState, norm, 1005, 102);
+  assert.notEqual(s3, s1);
+  assert.deepEqual(s3.sidebarState.spaceOrder, ['s2', 's1']);
+  assert.equal(reads, 2);
   assert.equal(normalizes, 2);
 
   let feedReads = 0;
-  const f1 = resolveSidebarDoriFeedMemo(view, () => { feedReads += 1; return { updatedAt: '1' }; }, 5000);
-  const f2 = resolveSidebarDoriFeedMemo(view, () => { feedReads += 1; return { updatedAt: '2' }; }, 5500);
+  let feedVal = { updatedAt: '1' };
+  const f1 = resolveSidebarDoriFeedMemo(view, () => { feedReads += 1; return feedVal; }, 5000, 201);
+  const f2 = resolveSidebarDoriFeedMemo(view, () => { feedReads += 1; return feedVal; }, 9999, 201);
   assert.equal(f1, f2);
   assert.equal(feedReads, 1);
-  const f3 = resolveSidebarDoriFeedMemo(view, () => { feedReads += 1; return { updatedAt: '2' }; }, 6300);
+  feedVal = { updatedAt: '2' };
+  const f3 = resolveSidebarDoriFeedMemo(view, () => { feedReads += 1; return feedVal; }, 5010, 202);
   assert.equal(f3.updatedAt, '2');
   assert.equal(feedReads, 2);
 });
 
-test('resolveRoomRenderLimit progressively warms large project rooms from 4 to 12 and respects manual expansion', () => {
+test('resolveRoomRenderLimit auto-warms 4 -> 14 -> 28 across two ticks and respects manual expansion', () => {
   const view = {};
-  let scheduledFn = null;
+  const scheduled = [];
   let notified = 0;
-  const cx = { timer: { after: (_ms, fn) => { scheduledFn = fn; } }, notify: () => { notified += 1; } };
+  const cx = { timer: { after: (ms, fn) => { scheduled.push({ ms, fn }); } }, notify: () => { notified += 1; } };
   assert.equal(resolveRoomRenderLimit(view, 'room://sp-1', 40, cx), ROOM_WARM_INITIAL);
-  assert.ok(typeof scheduledFn === 'function');
-  scheduledFn(cx);
+  assert.equal(scheduled.length, 1);
+  scheduled.shift().fn(cx);
   assert.equal(notified, 1);
+  assert.equal(resolveRoomRenderLimit(view, 'room://sp-1', 40, cx), ROOM_WARM_MID);
+  assert.equal(scheduled.length, 1);
+  scheduled.shift().fn(cx);
+  assert.equal(notified, 2);
   assert.equal(resolveRoomRenderLimit(view, 'room://sp-1', 40, cx), ROOM_VISIBLE_INIT);
 
-  view.turnLimits = new Map([['room://sp-1', 28]]);
-  assert.equal(resolveRoomRenderLimit(view, 'room://sp-1', 40, cx), 28);
+  view.turnLimits = new Map([['room://sp-1', 40]]);
+  assert.equal(resolveRoomRenderLimit(view, 'room://sp-1', 40, cx), 40);
 });
 
 import {
   ARTIFACT_PREVIEW_INIT,
+  ARTIFACT_PREVIEW_WARM,
   expandArtifactBody,
+  resolveProgressiveArtifactSlice,
   sliceArtifactBody,
 } from '../mods/chat-layout/lib/feed-window.js';
 import { parseRenderedBlocks } from '../mods/chat-layout/lib/markdown-blocks.js';
 
-test('sliceArtifactBody progressively clips huge documents with balanced fences and expands cleanly', () => {
+test('resolveProgressiveArtifactSlice renders 12KB on frame 1 and auto-expands up to 36KB without manual clicks', () => {
   const view = {};
-  const huge = '```md\n' + 'line of artifact content\n'.repeat(800);
-  const s1 = sliceArtifactBody(view, 'art-1', huge);
+  const mediumDoc = '```md\n' + 'line of artifact content\n'.repeat(1000) + '```'; // ~25KB (< 36KB)
+  let timerFn = null;
+  const cx = { timer: { after: (_ms, fn) => { timerFn = fn; } }, notify: () => {} };
+  const s1 = resolveProgressiveArtifactSlice(view, 'art-med', mediumDoc, cx);
   assert.equal(s1.truncated, true);
   assert.ok(s1.shownChars <= ARTIFACT_PREVIEW_INIT + 8);
   assert.ok(s1.text.endsWith('```'));
 
-  const nextCap = expandArtifactBody(view, 'art-1', huge.length);
-  assert.ok(nextCap > ARTIFACT_PREVIEW_INIT);
-  const s2 = sliceArtifactBody(view, 'art-1', huge);
-  assert.equal(s2.truncated, false);
+  timerFn(cx);
+  const s2 = resolveProgressiveArtifactSlice(view, 'art-med', mediumDoc, cx);
+  assert.equal(s2.truncated, false, '25KB doc should auto-expand completely without requiring user click');
+
+  const hugeDoc = 'x'.repeat(50000);
+  const view2 = {};
+  const h1 = resolveProgressiveArtifactSlice(view2, 'art-huge', hugeDoc, null);
+  assert.equal(h1.truncated, true);
+  assert.equal(h1.shownChars, ARTIFACT_PREVIEW_WARM);
+  expandArtifactBody(view2, 'art-huge', hugeDoc.length);
+  assert.equal(sliceArtifactBody(view2, 'art-huge', hugeDoc, ARTIFACT_PREVIEW_WARM).truncated, false);
+});
+
+test('prunePendingSentEntries drops reflected messages from sentMap while preserving errors and active sends', () => {
+  const sentMap = new Map([[
+    't1',
+    [
+      { id: 1, status: 'sent', text: 'already reflected prompt', sentAt: 1000 },
+      { id: 2, status: 'sending', text: 'in flight', sentAt: 5000 },
+      { id: 3, status: 'error', text: 'failed send', sentAt: 1000 },
+    ],
+  ]]);
+  const turns = [{ role: 'user', text: 'already   reflected\nprompt' }];
+  const pending = prunePendingSentEntries(sentMap, 't1', turns, '', 6000);
+  assert.deepEqual(pending.map((x) => x.id), [2, 3]);
+  assert.deepEqual(sentMap.get('t1').map((x) => x.id), [2, 3]);
 });
 
 test('parseRenderedBlocks degrades overflow tables to lightweight code blocks after 6 tables once cell budget is exhausted', () => {

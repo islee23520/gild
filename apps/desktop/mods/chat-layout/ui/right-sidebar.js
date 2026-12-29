@@ -2,7 +2,8 @@ import { div } from 'gpui-kit';
 import { Input, h_flex, v_flex } from 'gpui-base';
 import { agents, checking, hc, layout, notify, panes, run, setShared, settings, shared, spaces, terminals } from 'herdr';
 import { DEFAULT_SIDEBAR_TAB, filterArtifactItems } from '../lib/artifact-state.js';
-import { ARTIFACT_LIST_KEY, DORI_FEED_KEY, INSPECTOR_DATA_KEY, SIDEBAR_PANEL_KEY, WORKSPACE_SYNC_KEY } from '../lib/channels.js';
+import { ARTIFACT_LIST_KEY, DORI_FEED_KEY, DORI_FEED_REV_KEY, INSPECTOR_DATA_KEY, SIDEBAR_PANEL_KEY, WORKSPACE_SYNC_KEY } from '../lib/channels.js';
+import { markRenderStage } from '../lib/error-logger.js';
 import { sendDirectHcMessage } from '../lib/dori-hc-actions.js';
 import { buildDoriHcSessionsState, formatDoriHcPillText } from '../lib/dori-hc-sessions.js';
 import { isDoriAddress } from '../lib/dori-state.js';
@@ -93,6 +94,7 @@ export const renderRightSidebar = (ctx) => {
   const activeTab = isDori
     ? (isDoriTab || rawTab === 'artifacts' ? rawTab : DEFAULT_SIDEBAR_TAB)
     : (isDoriTab || rawTab === 'tools' || rawTab === 'slack' || rawTab === 'discord' || rawTab === 'telegram' ? DEFAULT_SIDEBAR_TAB : (rawTab === 'swarm' ? 'dag' : (rawTab === 'diff' ? 'git' : rawTab)));
+  markRenderStage('artifact-sidebar', `rs:${activeTab}`);
   if (!isDori && rawTab === 'diff' && view.gitSubTab !== 'diff') view.gitSubTab = 'diff';
   if (view.rsLastAddr !== insp.address) {
     view.rsLastAddr = insp.address || ''; view.swarmSelectedWorker = null; view.subSelectedWorker = null;
@@ -138,7 +140,7 @@ export const renderRightSidebar = (ctx) => {
       .when(Boolean(label), (e) => e.child(label));
   };
 
-  const doriFeed = isDori ? resolveSidebarDoriFeedMemo(view, () => shared(DORI_FEED_KEY)) : null, doriThreadCount = isDori ? countDoriThreads(doriFeed, insp?.machine || null) : 0;
+  const doriFeed = isDori ? resolveSidebarDoriFeedMemo(view, () => shared(DORI_FEED_KEY), Date.now(), shared(DORI_FEED_REV_KEY)) : null, doriThreadCount = isDori ? countDoriThreads(doriFeed, insp?.machine || null) : 0;
   const doriHcState = isDori ? buildDoriHcSessionsState({ hcData: doriFeed?.hc || null, liveTerminals: liveTerms, doriMachine: insp?.machine || null, query: q, filter: view.doriHcFilter || 'active' }) : null;
   const hcTabText = doriHcState ? (searching ? cntTab('HC', doriHcState.visible.length) : (formatDoriHcPillText(doriHcState.counts) ? `HC ${formatDoriHcPillText(doriHcState.counts)}` : 'HC')) : 'HC';
   const hasArtFilter = activeTab === 'artifacts';

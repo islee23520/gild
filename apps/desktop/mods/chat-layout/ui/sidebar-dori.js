@@ -1,7 +1,7 @@
 import { div } from 'gpui-kit';
 import { h_flex, v_flex } from 'gpui-base';
 import { setShared, shared } from 'herdr';
-import { DORI_ACTION_KEY, DORI_FEED_KEY } from '../lib/channels.js';
+import { DORI_ACTION_KEY, DORI_FEED_KEY, DORI_FEED_REV_KEY } from '../lib/channels.js';
 import { openHcSessionInChat } from '../lib/dori-hc-actions.js';
 import { formatDoriHcStatusMeta } from '../lib/dori-hc-sessions.js';
 import { formatDoriSourceLabel } from '../lib/dori-state.js';
@@ -18,7 +18,7 @@ export const renderSidebarDoriSection = ({
   if (!doriTarget) return null;
   const doriHcList = doriHc?.active || [];
   const doriHcOpen = doriHcList.length > 0 && !isCollapsed(col, 'dori:hc', !doriSelected && !activeTarget?.isDoriHc);
-  const feed = resolveSidebarDoriFeedMemo(view, () => shared(DORI_FEED_KEY));
+  const feed = resolveSidebarDoriFeedMemo(view, () => shared(DORI_FEED_KEY), Date.now(), shared(DORI_FEED_REV_KEY));
   const threads = resolveSidebarDoriThreadsMemo(view, feed, doriTarget.machine || null, collectDoriThreads, attachLinkedLanesToThreads, formatDoriSourceLabel);
   const threadsOpen = threads.length > 0 && !isCollapsed(col, 'dori:threads', !doriSelected);
 

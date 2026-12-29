@@ -117,7 +117,8 @@ export const resolveLiveActivityMemo = (view, turns, rawScr, extractFn) => {
 };
 
 export const ARTIFACT_PREVIEW_INIT = 12000;
-export const ARTIFACT_PREVIEW_STEP = 16000;
+export const ARTIFACT_PREVIEW_WARM = 36000;
+export const ARTIFACT_PREVIEW_STEP = 24000;
 
 export const sliceArtifactBody = (view, key, bodyText, initCap = ARTIFACT_PREVIEW_INIT) => {
   const src = String(bodyText || '');
@@ -133,7 +134,25 @@ export const sliceArtifactBody = (view, key, bodyText, initCap = ARTIFACT_PREVIE
   return { text: preview, truncated: true, shownChars: preview.length, totalChars: src.length };
 };
 
-export const expandArtifactBody = (view, key, totalChars, step = ARTIFACT_PREVIEW_STEP, initCap = ARTIFACT_PREVIEW_INIT) => {
+export const resolveProgressiveArtifactSlice = (view, key, bodyText, cx = null, initCap = ARTIFACT_PREVIEW_INIT, warmCap = ARTIFACT_PREVIEW_WARM) => {
+  const src = String(bodyText || '');
+  const k = String(key || '');
+  if (!view || !k || src.length <= initCap) return sliceArtifactBody(view, k, src, initCap);
+  if (view._warmedArtKey === k) return sliceArtifactBody(view, k, src, warmCap);
+  if (!cx?.timer?.after) { view._warmedArtKey = k; return sliceArtifactBody(view, k, src, warmCap); }
+  if (view._warmingArtKey !== k) {
+    view._warmingArtKey = k;
+    cx.timer.after(32, (ncx) => {
+      if (view._warmingArtKey === k) {
+        view._warmedArtKey = k;
+        ncx.notify();
+      }
+    });
+  }
+  return sliceArtifactBody(view, k, src, initCap);
+};
+
+export const expandArtifactBody = (view, key, totalChars, step = ARTIFACT_PREVIEW_STEP, initCap = ARTIFACT_PREVIEW_WARM) => {
   if (!view || !key) return initCap;
   if (!(view.artBodyLimits instanceof Map)) view.artBodyLimits = new Map();
   const cur = Math.max(initCap, Number(view.artBodyLimits.get(key)) || initCap);

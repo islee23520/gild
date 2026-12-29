@@ -163,14 +163,64 @@ export const nextStickyAfterWheel = (wasSticky, deltaY, offsetY, viewportH, cont
 };
 
 const normalizeMatchText = (s) => String(s || '').replace(/\s+/g, ' ').trim();
+const RAW_MATCH_TAIL = 4096;
+
+const collectRecentUserNorms = (turns, limit = 8) => {
+  if (!Array.isArray(turns) || turns.length === 0) return [];
+  const out = [];
+  for (let i = turns.length - 1; i >= 0 && out.length < limit; i -= 1) {
+    const tn = turns[i];
+    if (tn?.role === 'user' && tn.text) out.push(normalizeMatchText(tn.text));
+  }
+  return out;
+};
+
+const normScreenTail = (rawScreen) => {
+  if (!rawScreen) return '';
+  const s = String(rawScreen);
+  return normalizeMatchText(s.length > RAW_MATCH_TAIL ? s.slice(-RAW_MATCH_TAIL) : s);
+};
 
 export const isSentEntryReflected = (entry, turns, rawScreen = '', now = Date.now()) => {
   if (!entry || entry.status === 'error') return false;
   if (entry.status === 'sending') return Boolean(entry.sentAt > 0 && (now - entry.sentAt) > 45000);
   const snippet = normalizeMatchText(entry.text || entry.attachments?.[0]?.name || '').slice(0, 40);
   if (!snippet) return false;
-  if (Array.isArray(turns) && turns.some((tn) => tn?.role === 'user' && normalizeMatchText(tn.text).includes(snippet))) {
-    return true;
+  if (Array.isArray(turns)) {
+    for (let i = turns.length - 1; i >= 0; i -= 1) {
+      if (turns[i]?.role === 'user' && normalizeMatchText(turns[i].text).includes(snippet)) return true;
+    }
   }
-  return Boolean(rawScreen && normalizeMatchText(rawScreen).includes(snippet));
+  const tail = normScreenTail(rawScreen);
+  return Boolean(tail && tail.includes(snippet));
+};
+
+export const prunePendingSentEntries = (sentMap, addr, turns, rawScreen = '', now = Date.now()) => {
+  if (!addr || !(sentMap instanceof Map)) return [];
+  const list = sentMap.get(addr);
+  if (!Array.isArray(list) || list.length === 0) return [];
+  let userNorms = null;
+  let screenNorm = null;
+  const pending = [];
+  for (let i = 0; i < list.length; i += 1) {
+    const entry = list[i];
+    if (!entry) continue;
+    if (entry.status === 'error') { pending.push(entry); continue; }
+    if (entry.status === 'sending') {
+      if (!(entry.sentAt > 0 && (now - entry.sentAt) > 45000)) pending.push(entry);
+      continue;
+    }
+    const snippet = normalizeMatchText(entry.text || entry.attachments?.[0]?.name || '').slice(0, 40);
+    if (!snippet) { pending.push(entry); continue; }
+    if (userNorms === null) userNorms = collectRecentUserNorms(turns, 12);
+    if (userNorms.some((u) => u.includes(snippet))) continue;
+    if (screenNorm === null) screenNorm = normScreenTail(rawScreen);
+    if (screenNorm && screenNorm.includes(snippet)) continue;
+    pending.push(entry);
+  }
+  if (pending.length !== list.length) {
+    if (pending.length === 0) sentMap.delete(addr);
+    else sentMap.set(addr, pending);
+  }
+  return pending;
 };

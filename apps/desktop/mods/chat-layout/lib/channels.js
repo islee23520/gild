@@ -17,8 +17,8 @@ export const SIDEBAR_PANEL_KEY = 'chat-layout:side-panel';
 export const INSPECTOR_DATA_KEY = 'chat-layout:inspector-data';
 export const REFRESH_PULSE_KEY = 'chat-layout:refresh-pulse';
 export const DEFAULT_AGENT_KEY = 'chat-layout.default-agent', VERBOSE_KEY = 'chat-layout.verbose', NOTIFICATIONS_KEY = 'chat-layout.notifications', SOUNDS_KEY = 'chat-layout.sounds';
-export const DORI_FEED_KEY = 'chat-layout.dori-feed', DORI_HC_KEY = 'chat-layout.dori-hc', DORI_ACTION_KEY = 'chat-layout.dori-action', DORI_HC_SENT_KEY = 'chat-layout.dori-hc-sent';
-export const COMPOSER_INSERT_KEY = 'chat-layout.composer-insert', SIDEBAR_STATE_KEY = 'chat-layout.sidebar-state', WORKSPACE_SYNC_KEY = 'chat-layout:workspace-sync';
+export const DORI_FEED_KEY = 'chat-layout.dori-feed', DORI_FEED_REV_KEY = 'chat-layout.dori-feed-rev', DORI_HC_KEY = 'chat-layout.dori-hc', DORI_ACTION_KEY = 'chat-layout.dori-action', DORI_HC_SENT_KEY = 'chat-layout.dori-hc-sent';
+export const COMPOSER_INSERT_KEY = 'chat-layout.composer-insert', SIDEBAR_STATE_KEY = 'chat-layout.sidebar-state', SIDEBAR_STATE_REV_KEY = 'chat-layout.sidebar-state-rev', WORKSPACE_SYNC_KEY = 'chat-layout:workspace-sync';
 
 const GUI_CONFIG_CMD_RE = /^\/(?:model|models|config|settings|approvals|permissions|effort|thinking)$/i;
 
