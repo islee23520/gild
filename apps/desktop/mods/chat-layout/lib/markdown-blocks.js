@@ -203,13 +203,15 @@ export const parseRenderedBlocks = (text) => {
   const hit = blockCache.get(src);
   if (hit) { blockCache.delete(src); blockCache.set(src, hit); return hit; }
   let remainingCells = MAX_TABLE_CELLS_PER_MSG;
+  let tableCount = 0;
   const parsed = splitMarkdownBlocks(src).map((blk) => {
     if (blk.type === 'table') {
       const rawMarkdown = formatGfmTable(blk.headers, blk.aligns, blk.rows);
-      if (remainingCells <= 0) {
+      if (tableCount >= 6 && remainingCells <= 0) {
         const lines = rawMarkdown.split('\n'), shown = lines.slice(0, MAX_CODE_LINES);
         return { type: 'code', lang: 'table', code: rawMarkdown, codeW: codeBlockWidth(shown.join('\n')), shown, omittedLines: Math.max(0, lines.length - shown.length) };
       }
+      tableCount += 1;
       const cols = Math.max(1, blk.headers.length), rowCap = Math.min(MAX_TABLE_ROWS, Math.max(2, Math.floor(remainingCells / cols)));
       const shownRows = blk.rows.slice(0, rowCap);
       remainingCells = Math.max(0, remainingCells - cols * (shownRows.length + 1));

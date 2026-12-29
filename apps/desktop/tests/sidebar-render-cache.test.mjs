@@ -137,12 +137,12 @@ test('sliceArtifactBody progressively clips huge documents with balanced fences 
   assert.equal(s2.truncated, false);
 });
 
-test('parseRenderedBlocks degrades overflow tables to lightweight code blocks once cell budget is exhausted', () => {
+test('parseRenderedBlocks degrades overflow tables to lightweight code blocks after 6 tables once cell budget is exhausted', () => {
   const makeTbl = (n) => `| A | B | C | D |\n| --- | --- | --- | --- |\n` + Array.from({ length: 12 }, (_, i) => `| r${n}-${i} | v1 | v2 | v3 |`).join('\n');
-  const md = [makeTbl(1), makeTbl(2), makeTbl(3), makeTbl(4)].join('\n\n');
+  const md = Array.from({ length: 8 }, (_, i) => makeTbl(i + 1)).join('\n\n');
   const blocks = parseRenderedBlocks(md);
-  assert.ok(blocks.some((b) => b.type === 'table'));
-  assert.ok(blocks.some((b) => b.type === 'code' && b.lang === 'table'));
+  assert.equal(blocks.filter((b) => b.type === 'table').length, 6);
+  assert.equal(blocks.filter((b) => b.type === 'code' && b.lang === 'table').length, 2);
 });
 
 test('isComposerMenuIdle fast-paths empty drafts and resolveComposerMenuMemo caches open menu results', () => {
