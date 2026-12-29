@@ -189,6 +189,7 @@ export const buildHerdrAgentsModel = ({
   pins = [],
   pinOverrides = null,
   spacesModel = null,
+  spaceRankMap = null,
   hiddenAddrs = new Set(),
   machineList = [],
   query = '',
@@ -205,9 +206,8 @@ export const buildHerdrAgentsModel = ({
     if (p?.address) pinSet.add(String(p.address));
     if (p?.key) pinSet.add(String(p.key));
   }
-  const listed = new Map(chatAgents.map((a) => [a.address, a.status || 'idle']));
-  const spaceRank = new Map();
-  if (spacesModel?.groups) {
+  const spaceRank = spaceRankMap instanceof Map ? spaceRankMap : new Map();
+  if (!(spaceRankMap instanceof Map) && spacesModel?.groups) {
     let idx = 0;
     for (const g of spacesModel.groups) {
       for (const sp of (g.spaces || [])) {

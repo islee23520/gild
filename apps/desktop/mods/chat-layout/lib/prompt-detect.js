@@ -118,26 +118,25 @@ const stripMenuMeta = (m) => {
   return pub;
 };
 
-const isActivelyWorkingScreen = (tail) => {
+const isActivelyWorkingScreen = (tail, menu = null, checks = null) => {
   if (!tail.length) return false;
   if (!tail.some((l) => ACTIVE_WORK_RE.test(l))) return false;
-  const m = parseNumberedMenu(tail);
-  const c = parseCheckboxMenu(tail);
   const liveSpinnerAfter = (lines) => (lines || []).some((l) => /Generating\.\.\.|Thinking\.\.\.|Running command\.\.\./i.test(l));
-  const hasInteractiveMenu = Boolean((m?._hasCursor && !liveSpinnerAfter(m._afterLines))
-    || (c?._hasCursor && !liveSpinnerAfter(c._afterLines)));
+  const hasInteractiveMenu = Boolean((menu?._hasCursor && !liveSpinnerAfter(menu._afterLines))
+    || (checks?._hasCursor && !liveSpinnerAfter(checks._afterLines)));
   return !hasInteractiveMenu;
 };
 
 export const detectPendingPrompt = ({ status, nativePrompt, rawScreen } = {}) => {
   const tail = cleanLines(rawScreen).slice(-28);
   const screenTail = tail.slice(-6);
-  const workingActive = status === 'working' && isActivelyWorkingScreen(tail);
+  const menu = parseNumberedMenu(tail);
+  const checks = parseCheckboxMenu(tail);
+  const workingActive = status === 'working' && isActivelyWorkingScreen(tail, menu, checks);
   if (nativePrompt?.kind === 'artifact-approval' && (nativePrompt.artifact?.path || nativePrompt.artifact?.name)) {
     if (workingActive) return null;
     const art = nativePrompt.artifact;
     const blocked = status === 'blocked';
-    const menu = blocked ? parseNumberedMenu(tail) : null;
     const hasScreenMenu = Boolean(blocked && (menu || tail.slice(-6).some((l) => CONFIRM_RE.test(l))));
     return {
       kind: 'artifact-approval',
@@ -146,7 +145,7 @@ export const detectPendingPrompt = ({ status, nativePrompt, rawScreen } = {}) =>
       screenTail,
       artifact: art,
       hasScreenMenu,
-      options: menu ? menu.options : [],
+      options: blocked && menu ? menu.options : [],
       source: 'native',
     };
   }
@@ -176,11 +175,9 @@ export const detectPendingPrompt = ({ status, nativePrompt, rawScreen } = {}) =>
   }
   const blocked = status === 'blocked';
   if (!blocked && workingActive) return null;
-  const menu = parseNumberedMenu(tail);
   if (menu && (blocked || (menu._hasCursor && menu._afterLines.some((l) => MENU_HINT_RE.test(l))))) {
     return stripMenuMeta(menu);
   }
-  const checks = parseCheckboxMenu(tail);
   if (checks && (blocked || (checks._hasCursor && checks._afterLines.some((l) => MENU_HINT_RE.test(l))))) {
     return stripMenuMeta(checks);
   }

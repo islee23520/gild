@@ -3,11 +3,13 @@ import { h_flex, v_flex } from 'gpui-base';
 import { closeOverlay, hc, layout, notify, openOverlay, run, setShared, shared } from 'herdr';
 import { submitArtifactReview } from '../lib/answer-dispatch.js';
 import { COMPOSER_INSERT_KEY, resolveTargetMachine } from '../lib/channels.js';
-import { MEGA_MSG_CHARS, expandTurnLimit, isMsgExpanded, prepareMessageDisplay, resolveTurnLimit, sliceVisibleTurns } from '../lib/feed-window.js';
+import { MEGA_MSG_CHARS, isMsgExpanded, prepareMessageDisplay, sliceVisibleTurns } from '../lib/feed-window.js';
 import { alpha, bareAddr, semanticTokens, shortTimeHHMM } from '../lib/format.js';
-import { ROOM_WINDOW_INIT, ROOM_WINDOW_STEP, buildProjectRoomFeed } from '../lib/project-room.js';
+import { ROOM_WINDOW_STEP, buildProjectRoomFeed } from '../lib/project-room.js';
 import { openPersonaEditor } from '../lib/room-actions.js';
 import { openRightPanel } from '../lib/right-drawer.js';
+import { resolveRoomRenderLimit } from '../lib/sidebar-render-cache.js';
+import { markRenderStage } from '../lib/error-logger.js';
 import { copyBtn, onRightCopy, renderArtStrip, renderFoldToggle, renderImageStrip, renderWorkBlock } from './message-parts.js';
 import { quoteBtn } from './quote-banner.js';
 import { badge, dot, uiIcon, withChild } from './primitives.js';
@@ -130,21 +132,16 @@ export const buildProjectRoomChildren = (ctx) => {
   const { view, t, target, roomSessions = [], targetMachine } = ctx;
   const personaMap = ctx.roomPersonas || ctx.personaMap || new Map(), sem = semanticTokens(t);
   const roomAddr = target?.address || 'room://', availW = Math.max(260, (view.feedWidth || 640) - 92);
-  const feed = getRoomFeedMemo(ctx);
-  const roomLimit = view?.turnLimits?.has?.(roomAddr) ? resolveTurnLimit(view, roomAddr) : ROOM_WINDOW_INIT;
-  const { visible, startIndex, hiddenCount } = sliceVisibleTurns(feed.items, roomLimit);
-  const children = [];
+  markRenderStage('feed', 'room-memo');
+  const feed = getRoomFeedMemo(ctx), roomLimit = resolveRoomRenderLimit(view, roomAddr, feed.items.length, ctx.cx);
+  const { visible, startIndex, hiddenCount } = sliceVisibleTurns(feed.items, roomLimit), children = [];
+  markRenderStage('feed', 'room-items');
 
   if (hiddenCount > 0) {
     children.push(
       h_flex().id('room-load-more').w_full().min_w(0).px(10).py(6).gap(5).justify_center().items_center().rounded(6).cursor_pointer()
         .bg(t.surface).border(1).border_color(t.border).hover((st) => st.bg(t.hover).border_color(t.accent))
-        .on_click((_e, cx) => {
-          if (!(view.turnLimits instanceof Map)) view.turnLimits = new Map();
-          view.turnLimits.set(roomAddr, Math.max(8, roomLimit + ROOM_WINDOW_STEP - 8));
-          expandTurnLimit(view, roomAddr, feed.items.length);
-          cx.notify();
-        })
+        .on_click((_e, cx) => { if (!(view.turnLimits instanceof Map)) view.turnLimits = new Map(); view.turnLimits.set(roomAddr, Math.min(feed.items.length, roomLimit + ROOM_WINDOW_STEP)); cx.notify(); })
         .child(uiIcon('arrow-up', 11, t.accent))
         .child(div().text_size(11).font_medium().text_color(t.accent).child(`이전 메시지 ${Math.min(ROOM_WINDOW_STEP, hiddenCount)}개 더 보기 (${hiddenCount}개 숨김)`))
     );

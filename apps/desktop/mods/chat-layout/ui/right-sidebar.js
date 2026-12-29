@@ -8,6 +8,7 @@ import { buildDoriHcSessionsState, formatDoriHcPillText } from '../lib/dori-hc-s
 import { isDoriAddress } from '../lib/dori-state.js';
 import { alpha } from '../lib/format.js';
 import { syncMeasuredWidth } from '../lib/sidebar-groups.js';
+import { resolveSidebarDoriFeedMemo } from '../lib/sidebar-render-cache.js';
 import { syncRightSidebarToolTerminal } from '../lib/workspace-tools.js';
 import { emitWorkspaceSync, markDagStale } from '../lib/workspace-sync.js';
 import { invalidateWorkspaceDag, probeWorkspaceDags } from '../providers/tui-probes.js';
@@ -102,12 +103,12 @@ export const renderRightSidebar = (ctx) => {
   if (activeTab === 'dag') markDagStale(view.dagState, insp, syncState);
   const artList = shared(ARTIFACT_LIST_KEY) || {}, artItems = Array.isArray(artList.items) ? artList.items : [], artCount = artItems.length;
   const q = String(view.artifactQuery || ''), searching = Boolean(q.trim()), artFilter = view.artifactKindFilter || 'all';
-  const artFiltered = filterArtifactItems(artItems, q, artFilter).length;
+  const artFiltered = (searching || artFilter !== 'all') ? filterArtifactItems(artItems, q, artFilter).length : artCount;
   const todoTotal = insp.todoTotal ?? (insp.todos?.length || 0), todoDone = insp.todoDone ?? 0;
   const subTotal = (insp.liveSubagents?.length || 0) + (insp.hcLanes?.length || 0);
   const dagActiveCount = view.dagState?.data?.activeCount || (insp.dags || []).filter((d) => d.running > 0).length;
   const cntTab = (label, n) => (n > 0 ? `${label} ${n}` : label);
-  const liveTerms = terminals().filter((tm) => tm.state === 'live');
+  const liveTerms = isDori ? terminals().filter((tm) => tm.state === 'live') : [];
   syncRightSidebarToolTerminal({ activeTab: '', tools: [], selectedAddr: '', isDrawerOverlay, layout, run, checking });
   const workSubTabs = new Set(['overview', 'todos', 'subagents', 'dag', 'members']);
   const rsCompact = (view.rightSidebarWidth || 420) < 380;
@@ -137,7 +138,7 @@ export const renderRightSidebar = (ctx) => {
       .when(Boolean(label), (e) => e.child(label));
   };
 
-  const doriFeed = isDori ? (shared(DORI_FEED_KEY) || {}) : null, doriThreadCount = isDori ? countDoriThreads(doriFeed, insp?.machine || null) : 0;
+  const doriFeed = isDori ? resolveSidebarDoriFeedMemo(view, () => shared(DORI_FEED_KEY)) : null, doriThreadCount = isDori ? countDoriThreads(doriFeed, insp?.machine || null) : 0;
   const doriHcState = isDori ? buildDoriHcSessionsState({ hcData: doriFeed?.hc || null, liveTerminals: liveTerms, doriMachine: insp?.machine || null, query: q, filter: view.doriHcFilter || 'active' }) : null;
   const hcTabText = doriHcState ? (searching ? cntTab('HC', doriHcState.visible.length) : (formatDoriHcPillText(doriHcState.counts) ? `HC ${formatDoriHcPillText(doriHcState.counts)}` : 'HC')) : 'HC';
   const hasArtFilter = activeTab === 'artifacts';

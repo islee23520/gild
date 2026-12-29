@@ -73,7 +73,7 @@ export const buildSessionMentionCandidates = ({
     if (!b.machineRaw && a.machineRaw) return 1;
     const sr = rankStatus(a.status) - rankStatus(b.status);
     if (sr !== 0) return sr;
-    return a.tag.localeCompare(b.tag);
+    return a.tag < b.tag ? -1 : (a.tag > b.tag ? 1 : 0);
   });
 };
 
@@ -104,7 +104,7 @@ export const buildSpaceMentionCandidates = ({
   return out.sort((a, b) => {
     if (!a.machineRaw && b.machineRaw) return -1;
     if (!b.machineRaw && a.machineRaw) return 1;
-    return a.tag.localeCompare(b.tag);
+    return a.tag < b.tag ? -1 : (a.tag > b.tag ? 1 : 0);
   });
 };
 
@@ -135,7 +135,7 @@ export const filterMentionCandidates = (candidates = [], query = '') => {
     else if (machL.includes(q) || foldL.includes(q) || whereL.includes(q) || agentL.includes(q)) score = 30;
     if (score > 0) scored.push({ c, score });
   }
-  return scored.sort((a, b) => b.score - a.score || a.c.tag.localeCompare(b.c.tag)).map((x) => x.c);
+  return scored.sort((a, b) => b.score - a.score || (a.c.tag < b.c.tag ? -1 : (a.c.tag > b.c.tag ? 1 : 0))).map((x) => x.c);
 };
 
 export const spliceMention = (draft, det, candidate) => {

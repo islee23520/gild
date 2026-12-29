@@ -1,6 +1,7 @@
 import { bareAddr } from './format.js';
 import { isRealAgent } from './channels.js';
 import { appendDoriSummonTurn } from './dori-summon.js';
+import { collectDoriManagedAddresses } from './dori-visibility.js';
 import { buildSessionMentionCandidates, buildSpaceMentionCandidates } from './mentions.js';
 import { parseScreenTranscript } from './transcript.js';
 import { isUnassignedAgentTerminal } from './unassigned-hc.js';
@@ -20,16 +21,19 @@ const isRealAgentSessionCand = (c, termByAddr, agentByAddr) => {
 
 export const buildCrossAgentCandidates = ({
   liveTerminals = [], allAgents = [], spaceList = [], allPanes = [],
-  currentAddress = '', doriInfo = null, doriHcData = null, hiddenAddrs = null,
+  currentAddress = '', doriInfo = null, doriHcData = null, hiddenAddrs = null, includeSpaces = true,
 } = {}) => {
+  const effHidden = hiddenAddrs || collectDoriManagedAddresses({ doriInfo, hcData: doriHcData, liveTerminals });
   const termByAddr = new Map((Array.isArray(liveTerminals) ? liveTerminals : []).map((t) => [t?.address, t]));
   const agentByAddr = new Map((Array.isArray(allAgents) ? allAgents : []).map((a) => [a?.address, a]));
   const rawSessions = buildSessionMentionCandidates({
-    liveTerminals, allAgents, spaceList, currentAddress, doriInfo, doriHcData, hiddenAddrs,
+    liveTerminals, allAgents, spaceList, currentAddress, doriInfo, doriHcData, hiddenAddrs: effHidden,
   }).filter((c) => isRealAgentSessionCand(c, termByAddr, agentByAddr));
-  const rawSpaces = buildSpaceMentionCandidates({
-    spaceList, allPanes, allAgents, liveTerminals, doriInfo, doriHcData, hiddenAddrs,
-  }).filter((sp) => sp.primaryAddr && isRealAgentSessionCand(sp, termByAddr, agentByAddr));
+  const rawSpaces = includeSpaces
+    ? buildSpaceMentionCandidates({
+        spaceList, allPanes, allAgents, liveTerminals, doriInfo, doriHcData, hiddenAddrs: effHidden,
+      }).filter((sp) => sp.primaryAddr && isRealAgentSessionCand(sp, termByAddr, agentByAddr))
+    : [];
   return { spaces: rawSpaces, sessions: rawSessions, termByAddr, agentByAddr };
 };
 

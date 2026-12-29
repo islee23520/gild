@@ -12,7 +12,7 @@ import { PINNED_KEY } from '../lib/pins.js';
 import { SIDEBAR_WIDTH_KEY } from '../lib/right-drawer.js';
 import { hydrateSidebarState, normalizeSidebarState } from '../lib/sidebar-archive.js';
 import { effectiveSidebarWidth } from '../lib/sidebar-groups.js';
-import { resolveSidebarModelsMemo } from '../lib/sidebar-render-cache.js';
+import { resolveSidebarModelsMemo, resolveSidebarStateMemo } from '../lib/sidebar-render-cache.js';
 import { SIDEBAR_DEFAULT_PX, buildScrubTargets, endFocusScrub, shouldAutoHideSidebar } from '../lib/sidebar-scrub.js';
 import { openLauncherOverlay, quickLaunchDefault } from './launcher.js';
 import { openMachinesOverlay } from './machines-page.js';
@@ -71,7 +71,7 @@ export const renderSidebar = (ctx) => {
     ? view._sbHiddenMemo.val
     : (view._sbHiddenMemo = { sig: hiddenSig, at: now, val: collectDoriManagedAddresses({ doriInfo: dori, hcData: doriHcData, liveTerminals, machineList }) }).val;
   const spaceList = spaces();
-  const sidebarState = normalizeSidebarState(shared(SIDEBAR_STATE_KEY));
+  const { sidebarState, archivedSet } = resolveSidebarStateMemo(view, () => shared(SIDEBAR_STATE_KEY), normalizeSidebarState, now);
   const spaceOrder = sidebarState.spaceOrder || [];
   const hasDef = Boolean(shared(DEFAULT_AGENT_KEY)?.run?.length);
   const doriTarget = dori?.detected ? makeDoriTarget(dori) : null;
@@ -90,7 +90,6 @@ export const renderSidebar = (ctx) => {
 
   const query = view.sidebarQuery || '';
   const searchOpen = Boolean(view.sidebarSearchInput && (view.sidebarSearchOpen || query));
-  const archivedSet = new Set(sidebarState.archived.map((e) => e.key));
   const rawTab = shared('chat-layout.sidebar-tab');
   const activeTab = rawTab === 'agents' ? 'agents' : (rawTab === 'sessions' ? 'sessions' : 'spaces');
   const changedMap = trackAgentChanges(view, allAgents);

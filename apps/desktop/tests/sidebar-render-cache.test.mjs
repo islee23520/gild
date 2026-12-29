@@ -2,10 +2,15 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import {
   EMPTY_COMPOSER_MENUS,
+  ROOM_VISIBLE_INIT,
+  ROOM_WARM_INITIAL,
   isComposerMenuIdle,
   resolveComposerMenuMemo,
+  resolveRoomRenderLimit,
+  resolveSidebarDoriFeedMemo,
   resolveSidebarDoriThreadsMemo,
   resolveSidebarModelsMemo,
+  resolveSidebarStateMemo,
 } from '../mods/chat-layout/lib/sidebar-render-cache.js';
 
 test('resolveSidebarModelsMemo reuses cached spaces/agents models within TTL and invalidates on state change', () => {
@@ -41,17 +46,74 @@ test('resolveSidebarModelsMemo reuses cached spaces/agents models within TTL and
   assert.equal(r3.chatAgents[0].status, 'working');
 });
 
-test('resolveSidebarDoriThreadsMemo caches Dori thread extraction by array reference', () => {
+test('resolveSidebarDoriThreadsMemo caches across deserialized shared() clones via value signature', () => {
   const view = {};
-  const turns = [{ role: 'user', source: 'slack', channel: 'C1', thread: '1.1', external: true, text: 'hi' }];
-  const lanes = [];
+  const base = {
+    updatedAt: '14:55',
+    turns: [{ role: 'user', at: '2026-12-29T05:55:00Z', source: 'slack', channel: 'C1', thread: '1.1', external: true, text: 'hi' }],
+    hc: { lanes: [{ key: 'lane-1', status: 'open', thread: 'slack:C1/1.1', updatedAt: '2026-12-29T05:55:00Z' }] },
+  };
   let calls = 0;
   const collect = () => { calls += 1; return [{ key: 'slack|C1|1.1' }]; };
   const attach = (ths) => ths;
-  const a = resolveSidebarDoriThreadsMemo(view, { turns, hc: { lanes } }, 'host-a', collect, attach, (x) => x);
-  const b = resolveSidebarDoriThreadsMemo(view, { turns, hc: { lanes } }, 'host-a', collect, attach, (x) => x);
+  const a = resolveSidebarDoriThreadsMemo(view, JSON.parse(JSON.stringify(base)), 'host-a', collect, attach, (x) => x);
+  const b = resolveSidebarDoriThreadsMemo(view, JSON.parse(JSON.stringify(base)), 'host-a', collect, attach, (x) => x);
   assert.equal(a, b);
   assert.equal(calls, 1);
+
+  const updated = { ...base, updatedAt: '14:56', turns: [...base.turns, { role: 'agent', at: '2026-12-29T05:56:00Z', text: 'done' }] };
+  const c = resolveSidebarDoriThreadsMemo(view, updated, 'host-a', collect, attach, (x) => x);
+  assert.notEqual(c, b);
+  assert.equal(calls, 2);
+});
+
+test('resolveSidebarStateMemo and resolveSidebarDoriFeedMemo throttle shared() deserialization within TTL', () => {
+  const view = {};
+  let reads = 0;
+  let normalizes = 0;
+  let stateObj = { viewMode: 'projects', archived: [{ key: 'k1', kind: 'item', id: '1' }], spaceOrder: ['s1'] };
+  const readState = () => { reads += 1; return JSON.parse(JSON.stringify(stateObj)); };
+  const norm = (raw) => { normalizes += 1; return raw; };
+
+  const s1 = resolveSidebarStateMemo(view, readState, norm, 1000);
+  const s2 = resolveSidebarStateMemo(view, readState, norm, 1300);
+  assert.equal(s1, s2);
+  assert.equal(reads, 1);
+  assert.equal(normalizes, 1);
+
+  const s3 = resolveSidebarStateMemo(view, readState, norm, 1700);
+  assert.equal(s3, s1);
+  assert.equal(reads, 2);
+  assert.equal(normalizes, 1);
+
+  stateObj = { ...stateObj, spaceOrder: ['s2', 's1'] };
+  const s4 = resolveSidebarStateMemo(view, readState, norm, 2400);
+  assert.notEqual(s4, s1);
+  assert.equal(normalizes, 2);
+
+  let feedReads = 0;
+  const f1 = resolveSidebarDoriFeedMemo(view, () => { feedReads += 1; return { updatedAt: '1' }; }, 5000);
+  const f2 = resolveSidebarDoriFeedMemo(view, () => { feedReads += 1; return { updatedAt: '2' }; }, 5500);
+  assert.equal(f1, f2);
+  assert.equal(feedReads, 1);
+  const f3 = resolveSidebarDoriFeedMemo(view, () => { feedReads += 1; return { updatedAt: '2' }; }, 6300);
+  assert.equal(f3.updatedAt, '2');
+  assert.equal(feedReads, 2);
+});
+
+test('resolveRoomRenderLimit progressively warms large project rooms from 4 to 12 and respects manual expansion', () => {
+  const view = {};
+  let scheduledFn = null;
+  let notified = 0;
+  const cx = { timer: { after: (_ms, fn) => { scheduledFn = fn; } }, notify: () => { notified += 1; } };
+  assert.equal(resolveRoomRenderLimit(view, 'room://sp-1', 40, cx), ROOM_WARM_INITIAL);
+  assert.ok(typeof scheduledFn === 'function');
+  scheduledFn(cx);
+  assert.equal(notified, 1);
+  assert.equal(resolveRoomRenderLimit(view, 'room://sp-1', 40, cx), ROOM_VISIBLE_INIT);
+
+  view.turnLimits = new Map([['room://sp-1', 28]]);
+  assert.equal(resolveRoomRenderLimit(view, 'room://sp-1', 40, cx), 28);
 });
 
 test('isComposerMenuIdle fast-paths empty drafts and resolveComposerMenuMemo caches open menu results', () => {

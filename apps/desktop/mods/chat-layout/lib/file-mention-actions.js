@@ -207,8 +207,17 @@ export const buildComposerMenuState = ({
     (!doriQ || doriHandle.toLowerCase().includes(doriQ) || 'dori'.includes(doriQ) || '도리'.includes(doriQ) || 'direct'.includes(doriQ))
   );
   const crossAtAgents = fileOpen
-    ? buildCrossAgentCandidates({ spaceList, allPanes, allAgents, liveTerminals, currentAddress: activeTarget?.address || '', doriInfo })
-        .sessions
+    ? (() => {
+      const now = Date.now();
+      const cSig = `${activeTarget?.address || ''}|${allAgents?.length || 0}|${liveTerminals?.length || 0}|${spaceList?.length || 0}|${doriInfo?.rolesMtimeMs || 0}`;
+      const sessions = (view._crossAtMemo?.sig === cSig && (now - view._crossAtMemo.at) < 800)
+        ? view._crossAtMemo.val
+        : (view._crossAtMemo = {
+            sig: cSig,
+            at: now,
+            val: buildCrossAgentCandidates({ spaceList, allPanes, allAgents, liveTerminals, currentAddress: activeTarget?.address || '', doriInfo, includeSpaces: false }).sessions,
+          }).val;
+      return sessions
         .filter((s) => !s.isCurrent && (!doriQ || `${s.name} ${s.where} ${s.primaryAddr} ${s.machine} ${s.agent}`.toLowerCase().includes(doriQ)))
         .slice(0, 6)
         .map((s) => ({
@@ -218,7 +227,8 @@ export const buildComposerMenuState = ({
           machine: s.machine,
           agent: s.agent,
           status: s.status,
-        }))
+        }));
+    })()
     : [];
   const fileItems = [
     ...(showDoriSummon ? [{ kind: 'dori-summon', handle: doriHandle, label: doriName, avatarRel: isCustomDoriAvatarRel(doriInfo?.customAvatarRel) ? doriInfo.customAvatarRel : GILD_DEFAULT_AVATAR_REL }] : []),

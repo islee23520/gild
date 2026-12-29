@@ -64,11 +64,12 @@ export class FileCatalog {
   }
 
   getFiltered(key, query = '') {
-    const files = this.getAny(key);
+    const entry = this.cache.get(key);
+    const files = entry?.files || [];
     const q = String(query || '');
     const prev = this.lastFilter;
     if (prev && prev.key === key && prev.query === q && prev.files === files) return prev.result;
-    const result = filterFileCandidates(files, q);
+    const result = entry?.index ? filterIndexedFiles(entry.index, q) : filterFileCandidates(files, q);
     this.lastFilter = { key, query: q, files, result };
     return result;
   }
@@ -87,7 +88,7 @@ export class FileCatalog {
       .then(loader)
       .then((list) => {
         const files = Array.isArray(list) ? list : [];
-        this.cache.set(key, { at: Date.now(), files });
+        this.cache.set(key, { at: Date.now(), files, index: buildFileIndex(files) });
         return files;
       })
       .catch(() => this.getAny(key))
@@ -110,39 +111,63 @@ const baseNameOf = (p) => {
   return i >= 0 ? p.slice(i + 1) : p;
 };
 
-export const filterFileCandidates = (files = [], query = '') => {
+const pathDepth = (s) => {
+  let n = 0;
+  for (let i = 0; i < s.length; i += 1) if (s.charCodeAt(i) === 47) n += 1;
+  return n;
+};
+
+const cmpAscii = (a, b) => (a < b ? -1 : (a > b ? 1 : 0));
+
+const buildFileIndex = (files = []) => {
   const list = Array.isArray(files) ? files : [];
-  const q = String(query || '').trim().toLowerCase().replace(/\\/g, '/');
-  if (!q) {
-    const depth = (s) => {
-      let n = 0;
-      for (let i = 0; i < s.length; i += 1) if (s.charCodeAt(i) === 47) n += 1;
-      return n;
-    };
-    return list.map((p) => ({ p, d: depth(p) }))
-      .sort((a, b) => (a.d - b.d) || (a.p < b.p ? -1 : (a.p > b.p ? 1 : 0)))
-      .slice(0, MAX_RESULTS)
-      .map((x) => x.p);
-  }
-  const scored = [];
-  for (const fp of list) {
-    const p = String(fp || '').replace(/\\/g, '/');
+  const entries = new Array(list.length);
+  for (let i = 0; i < list.length; i += 1) {
+    const p = String(list[i] || '').replace(/\\/g, '/');
     const pl = p.toLowerCase();
-    const bl = baseNameOf(pl);
-    let score = 0;
-    if (bl === q) score = 100;
-    else if (bl.startsWith(q)) score = 85;
-    else if (pl.startsWith(q)) score = 75;
-    else if (bl.includes(q)) score = 60;
-    else if (pl.includes(q)) score = 45;
-    else if (isSubseq(q, pl)) score = 25;
-    if (score > 0) scored.push({ p, score });
+    entries[i] = { p, pl, bl: baseNameOf(pl), d: pathDepth(p) };
   }
-  return scored
-    .sort((a, b) => (b.score - a.score) || (a.p.length - b.p.length) || a.p.localeCompare(b.p))
+  const defaultTop = entries.slice()
+    .sort((a, b) => (a.d - b.d) || cmpAscii(a.p, b.p))
+    .slice(0, MAX_RESULTS)
+    .map((x) => x.p);
+  return { entries, defaultTop };
+};
+
+const filterIndexedFiles = (index, query = '') => {
+  const q = String(query || '').trim().toLowerCase().replace(/\\/g, '/');
+  if (!q) return index.defaultTop;
+  const entries = index.entries;
+  const direct = [];
+  for (let i = 0; i < entries.length; i += 1) {
+    const e = entries[i];
+    let score = 0;
+    if (e.bl === q) score = 100;
+    else if (e.bl.startsWith(q)) score = 85;
+    else if (e.pl.startsWith(q)) score = 75;
+    else if (e.bl.includes(q)) score = 60;
+    else if (e.pl.includes(q)) score = 45;
+    if (score > 0) direct.push({ p: e.p, score });
+  }
+  if (direct.length < MAX_RESULTS) {
+    const needFuzzy = MAX_RESULTS * 2 - direct.length;
+    let fuzzyCount = 0;
+    for (let i = 0; i < entries.length && fuzzyCount < needFuzzy; i += 1) {
+      const e = entries[i];
+      if (!e.pl.includes(q) && isSubseq(q, e.pl)) {
+        direct.push({ p: e.p, score: 25 });
+        fuzzyCount += 1;
+      }
+    }
+  }
+  return direct
+    .sort((a, b) => (b.score - a.score) || (a.p.length - b.p.length) || cmpAscii(a.p, b.p))
     .slice(0, MAX_RESULTS)
     .map((x) => x.p);
 };
+
+export const filterFileCandidates = (files = [], query = '') =>
+  filterIndexedFiles(buildFileIndex(files), query);
 
 export const spliceFileMention = (draft, det, filePath) => {
   const s = String(draft || '');

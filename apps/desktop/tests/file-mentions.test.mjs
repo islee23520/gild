@@ -12,6 +12,7 @@ import {
   filterFileCandidates,
   resolveFileProbeCwd,
 } from '../mods/chat-layout/lib/file-mentions.js';
+import { buildCrossAgentCandidates } from '../mods/chat-layout/lib/agent-summon.js';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const PROBE = path.join(ROOT, 'mods', 'chat-layout', 'providers', 'file_probe.py');
@@ -103,4 +104,35 @@ test('file_probe.py returns UTF-8 non-ASCII names unquoted via git', () => {
   } finally {
     fs.rmSync(tmp, { recursive: true, force: true });
   }
+});
+
+test('FileCatalog pre-indexes large repos for fast filtering and buildCrossAgentCandidates skips spaces when requested', async () => {
+  const big = Array.from({ length: 2500 }, (_, i) => `Content/Assets/Group${i % 40}/Sub${i % 10}/Mesh_${i}.uasset`);
+  big.push('README.md', 'Source/Target/AvatarAsset.cpp');
+  const cat = new FileCatalog();
+  await cat.load('win|E:\\git\\repo', async () => big);
+
+  const t0 = performance.now();
+  const top = cat.getFiltered('win|E:\\git\\repo', '');
+  const exact = cat.getFiltered('win|E:\\git\\repo', 'AvatarAsset');
+  const sub = cat.getFiltered('win|E:\\git\\repo', 'Mesh_249');
+  const elapsed = performance.now() - t0;
+
+  assert.equal(top[0], 'README.md');
+  assert.equal(top.length, 40);
+  assert.equal(exact[0], 'Source/Target/AvatarAsset.cpp');
+  assert.ok(sub.includes('Content/Assets/Group9/Sub9/Mesh_249.uasset'));
+  assert.ok(elapsed < 50, `expected indexed filtering < 50ms, got ${elapsed.toFixed(2)}ms`);
+
+  const cross = buildCrossAgentCandidates({
+    liveTerminals: [{ address: 'win/t2', state: 'live', status: 'idle', agent: 'antigravity', program: { name: 'agy', agent: true } }],
+    allAgents: [{ address: 'win/t2', status: 'idle', program: { name: 'agy', agent: true } }],
+    spaceList: [{ id: 'sp-1', name: 'repo', tabs: [{ id: 'tb-1' }] }],
+    allPanes: [{ pane: 'p1', tab: 'tb-1', terminal: 'win/t2' }],
+    currentAddress: 'win/t1',
+    includeSpaces: false,
+  });
+  assert.equal(cross.spaces.length, 0);
+  assert.equal(cross.sessions.length, 1);
+  assert.equal(cross.sessions[0].primaryAddr, 'win/t2');
 });

@@ -1,11 +1,16 @@
 import { orderAgentsBySpaceOrder } from './agent-order.js';
 import { isRealAgent } from './channels.js';
+import { normalizeMachine } from './launcher.js';
 import { collectVisibleWorkspaceOrder } from './nav-order.js';
 import { buildHerdrAgentsModel, buildHerdrSpacesModel } from './sidebar-herdr-model.js';
 import { collectVisibleSidebarAgentOrder } from './sidebar-scrub.js';
 
-const SIDEBAR_MODEL_TTL_MS = 350;
+const SIDEBAR_MODEL_TTL_MS = 500;
+const SIDEBAR_STATE_TTL_MS = 600;
+const SIDEBAR_DORI_FEED_TTL_MS = 1200;
 const COMPOSER_MENU_TTL_MS = 250;
+export const ROOM_WARM_INITIAL = 4;
+export const ROOM_VISIBLE_INIT = 12;
 
 const fastAgentSig = (list) => {
   let out = `${list.length}:`;
@@ -32,6 +37,48 @@ const fastTermSig = (list) => {
     out += `${tm?.address || ''},${tm?.status || ''},${tm?.parent || ''};`;
   }
   return out;
+};
+
+const buildLightweightSpaceRank = (spaceList, spaceOrder, archivedSet) => {
+  const orderIdx = new Map((Array.isArray(spaceOrder) ? spaceOrder : []).map((id, i) => [id, i]));
+  const visible = [];
+  for (let i = 0; i < spaceList.length; i += 1) {
+    const s = spaceList[i];
+    if (!s?.id) continue;
+    const mach = normalizeMachine(s.machine);
+    if (archivedSet?.has?.(`${mach || 'local'}::space::${s.id}`)) continue;
+    visible.push({ id: s.id, ord: orderIdx.has(s.id) ? orderIdx.get(s.id) : 99999, idx: i });
+  }
+  visible.sort((a, b) => (a.ord - b.ord) || (a.idx - b.idx));
+  const rankMap = new Map();
+  for (let i = 0; i < visible.length; i += 1) rankMap.set(visible[i].id, i);
+  return { rankMap, totalSpaces: visible.length };
+};
+
+export const resolveSidebarStateMemo = (view, readFn, normalizeFn, now = Date.now()) => {
+  const prev = view?._sbStateMemo;
+  if (prev && (now - prev.at) < SIDEBAR_STATE_TTL_MS) return prev.val;
+  const raw = readFn();
+  const arch = Array.isArray(raw?.archived) ? raw.archived : [];
+  const ord = Array.isArray(raw?.spaceOrder) ? raw.spaceOrder : [];
+  const sig = `${raw?.viewMode || ''}|${arch.length}|${arch[0]?.key || ''}|${arch[arch.length - 1]?.key || ''}|${ord.join(',')}`;
+  if (prev && prev.sig === sig) {
+    prev.at = now;
+    return prev.val;
+  }
+  const sidebarState = normalizeFn(raw);
+  const archivedSet = new Set(sidebarState.archived.map((e) => e.key));
+  const val = { sidebarState, archivedSet };
+  if (view) view._sbStateMemo = { sig, at: now, val };
+  return val;
+};
+
+export const resolveSidebarDoriFeedMemo = (view, readFn, now = Date.now()) => {
+  const prev = view?._sbDoriFeedMemo;
+  if (prev && (now - prev.at) < SIDEBAR_DORI_FEED_TTL_MS) return prev.val;
+  const val = readFn() || {};
+  if (view) view._sbDoriFeedMemo = { at: now, val };
+  return val;
 };
 
 export const resolveSidebarModelsMemo = (view, params) => {
@@ -61,15 +108,23 @@ export const resolveSidebarModelsMemo = (view, params) => {
     allAgents.filter((a) => isRealAgent(a) && !hiddenAddrs.has(a.address)),
     spaceList, allPanes, spaceOrder,
   );
-  const spacesModel = activeTab !== 'sessions'
-    ? buildHerdrSpacesModel({ machineList, spaceList, allPanes, liveTerminals, allAgents, hiddenAddrs, spaceOrder, archivedSet, query })
-    : (view?._lastSpacesModel || { groups: [], totalSpaces: spaceList.length });
+  let spacesModel;
+  let spaceRankMap = null;
+  if (activeTab === 'spaces') {
+    spacesModel = buildHerdrSpacesModel({ machineList, spaceList, allPanes, liveTerminals, allAgents, hiddenAddrs, spaceOrder, archivedSet, query });
+  } else {
+    const lite = buildLightweightSpaceRank(spaceList, spaceOrder, archivedSet);
+    spaceRankMap = lite.rankMap;
+    spacesModel = view?._lastSpacesModel
+      ? { ...view._lastSpacesModel, totalSpaces: lite.totalSpaces }
+      : { groups: [], totalSpaces: lite.totalSpaces };
+  }
   const agentsModel = activeTab !== 'sessions'
-    ? buildHerdrAgentsModel({ chatAgents, liveTerminals, paneMap, pins, pinOverrides, spacesModel, hiddenAddrs, machineList, query, changedMap, now })
+    ? buildHerdrAgentsModel({ chatAgents, liveTerminals, paneMap, pins, pinOverrides, spacesModel, spaceRankMap, hiddenAddrs, machineList, query, changedMap, now })
     : (view?._lastAgentsModel || { groups: [], totalAgents: chatAgents.length, needsCount: chatAgents.filter((a) => a.status === 'blocked').length });
-  if (view && activeTab !== 'sessions') {
-    view._lastSpacesModel = spacesModel;
-    view._lastAgentsModel = agentsModel;
+  if (view) {
+    if (activeTab === 'spaces') view._lastSpacesModel = spacesModel;
+    if (activeTab !== 'sessions') view._lastAgentsModel = agentsModel;
   }
   const visibleOrder = collectVisibleSidebarAgentOrder({ activeTab, spacesModel, agentsModel });
   const visibleWorkspaceOrder = collectVisibleWorkspaceOrder({ activeTab, spacesModel, agentsModel });
@@ -78,14 +133,44 @@ export const resolveSidebarModelsMemo = (view, params) => {
   return val;
 };
 
+const doriThreadsSig = (feed, turns, lanes, doriMachine) => {
+  const t0 = turns[0], tN = turns[turns.length - 1];
+  let lSig = `${lanes.length}`;
+  for (let i = 0; i < lanes.length; i += 1) {
+    const ln = lanes[i];
+    lSig += `,${ln?.key || ''}:${ln?.status || ''}:${ln?.thread || ''}:${ln?.updatedAt || ''}`;
+  }
+  return `${doriMachine || ''}|${feed?.updatedAt || ''}|${turns.length}:${t0?.at || ''}:${tN?.at || ''}:${tN?.text?.length || 0}|${lSig}`;
+};
+
 export const resolveSidebarDoriThreadsMemo = (view, feed, doriMachine, collectFn, attachFn, labelFn) => {
   const turns = feed?.turns || [];
   const lanes = feed?.hc?.lanes || [];
   const prev = view?._sbDoriThreadsMemo;
   if (prev && prev.turns === turns && prev.lanes === lanes && prev.machine === doriMachine) return prev.val;
+  const sig = doriThreadsSig(feed, turns, lanes, doriMachine);
+  if (prev && prev.sig === sig) return prev.val;
   const val = attachFn(collectFn(turns, labelFn), lanes, doriMachine, labelFn);
-  if (view) view._sbDoriThreadsMemo = { turns, lanes, machine: doriMachine, val };
+  if (view) view._sbDoriThreadsMemo = { sig, turns, lanes, machine: doriMachine, val };
   return val;
+};
+
+export const resolveRoomRenderLimit = (view, roomAddr, totalItems, cx = null, initCap = ROOM_VISIBLE_INIT) => {
+  const key = String(roomAddr || '');
+  const manual = view?.turnLimits instanceof Map ? Number(view.turnLimits.get(key) || 0) : 0;
+  const full = manual > 0 ? manual : initCap;
+  if (!view || !key || totalItems <= ROOM_WARM_INITIAL || view._warmedRoomAddr === key) return full;
+  if (!cx?.timer?.after) { view._warmedRoomAddr = key; return full; }
+  if (view._warmingRoomAddr !== key) {
+    view._warmingRoomAddr = key;
+    cx.timer.after(16, (ncx) => {
+      if (view._warmingRoomAddr === key) {
+        view._warmedRoomAddr = key;
+        ncx.notify();
+      }
+    });
+  }
+  return Math.min(full, ROOM_WARM_INITIAL);
 };
 
 export const EMPTY_COMPOSER_MENUS = Object.freeze({
