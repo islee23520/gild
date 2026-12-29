@@ -134,5 +134,21 @@ export const createRemoteViewHelper = ({ runPy, loadProbe, cache }) => {
     return { ...parsed, status: parsed.ok ? 200 : 502, machine: target };
   };
 
-  return { probeRemoteViewInfo, captureRemoteViewFrame, sendRemoteViewInput, pauseRemoteView };
+  const setupRemoteView = async (body) => {
+    const target = normalizeMachineTarget(body?.machine);
+    const payload = {
+      action: String(body?.action || 'enable-share').trim().toLowerCase().slice(0, 32),
+      scope: String(body?.scope || 'all').trim().toLowerCase().slice(0, 32),
+      enableControl: Boolean(body?.enableControl),
+      triggerOs: Boolean(body?.triggerOs),
+    };
+    const src = await loadProbe('remote_view_probe');
+    const out = await runPy(target, src, ['setup', JSON.stringify(payload)], 12000);
+    const parsed = parseJson(out, null);
+    if (!parsed) return { ok: false, status: 502, error: '원격 권한 설정 요청 실패' };
+    cache.invalidatePrefix?.(`rv:info:${target || '__local__'}`);
+    return { ...parsed, status: parsed.ok ? 200 : 400, machine: target };
+  };
+
+  return { probeRemoteViewInfo, captureRemoteViewFrame, sendRemoteViewInput, pauseRemoteView, setupRemoteView };
 };

@@ -173,12 +173,69 @@ def maybe_notify_connect(consent, env, custom_msg=''):
         pass
 
 
+def check_os_permissions():
+    if PLAT == 'darwin':
+        sr, ax = None, None
+        try:
+            cg = ctypes.CDLL('/System/Library/Frameworks/CoreGraphics.framework/CoreGraphics')
+            cg.CGPreflightScreenCaptureAccess.restype = ctypes.c_bool
+            sr = bool(cg.CGPreflightScreenCaptureAccess())
+        except Exception:
+            pass
+        try:
+            asvc = ctypes.CDLL('/System/Library/Frameworks/ApplicationServices.framework/ApplicationServices')
+            asvc.AXIsProcessTrusted.restype = ctypes.c_bool
+            ax = bool(asvc.AXIsProcessTrusted())
+        except Exception:
+            pass
+        return {'screenRecording': sr, 'accessibility': ax}
+    return {'screenRecording': True, 'accessibility': True}
+
+
+def trigger_os_permission_setup(scope='all', env=None):
+    opened, msg = [], ''
+    sc = str(scope or 'all').strip().lower()
+    if PLAT == 'darwin':
+        if sc in ('all', 'screen', 'screen-recording'):
+            try:
+                cg = ctypes.CDLL('/System/Library/Frameworks/CoreGraphics.framework/CoreGraphics')
+                cg.CGRequestScreenCaptureAccess.restype = ctypes.c_bool
+                cg.CGRequestScreenCaptureAccess()
+            except Exception:
+                pass
+            subprocess.Popen(['open', 'x-apple.systempreferences:com.apple.preference.security?Privacy_ScreenCapture'])
+            opened.append('Privacy_ScreenCapture')
+        if sc in ('all', 'accessibility', 'input'):
+            subprocess.Popen(['open', 'x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility'])
+            opened.append('Privacy_Accessibility')
+        if sc in ('sharing', 'vnc'):
+            subprocess.Popen(['open', 'x-apple.systempreferences:com.apple.Sharing-Settings.extension'])
+            opened.append('Sharing')
+        msg = '대상 Mac에서 시스템 설정 권한 창을 열었습니다. 스위치를 켠 뒤 다시 확인을 누르세요.'
+    elif PLAT == 'win32':
+        if sc in ('rdp', 'sharing'):
+            subprocess.Popen(['cmd', '/c', 'start', '', 'ms-settings:remotedesktop'])
+            opened.append('ms-settings:remotedesktop')
+            msg = '대상 Windows PC에서 원격 데스크톱 설정을 열었습니다.'
+        else:
+            msg = 'Windows 화면 공유 동의가 활성화되었습니다.'
+    else:
+        if shutil.which('systemctl'):
+            subprocess.run(['systemctl', '--user', 'start', 'ydotool'], capture_output=True, timeout=3, env=env)
+        if shutil.which('notify-send'):
+            subprocess.Popen(['notify-send', 'Gild Remote View', '원격 화면 권한/설정이 요청되었습니다.'], env=env)
+        opened.append('linux-session')
+        msg = '대상 Linux 세션에서 원격 입력 서비스(ydotool) 시작 및 알림을 전송했습니다.'
+    return {'ok': True, 'opened': opened, 'message': msg, 'permissions': check_os_permissions()}
+
+
 def consent_meta(consent):
     now_ms = int(time.time() * 1000)
     paused = int(consent.get('pausedUntilMs') or 0) > now_ms
     state = 'consent_required' if not consent.get('screenShareEnabled') else ('user_intervened' if paused else 'ready')
     return {
         'state': state, 'code': state, 'consent': consent, 'takeoverPaused': paused,
+        'permissions': check_os_permissions(),
         'transport': TRANSPORT_V1, 'supportedTransports': [TRANSPORT_V1], 'signalingReady': False,
         'setupHint': platform_setup_hint(),
         'setupCmd': 'gild-remote-ctl enable' if PLAT == 'linux' else 'gildd remote-view enable',

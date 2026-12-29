@@ -8,7 +8,7 @@ import {
   captureRemoteFrameToDisk, cleanupRemoteFiles, computeContainRect, mapCanvasPointToNorm, sendRemoteInput,
 } from '../lib/remote-view.js';
 import { badge, dot, modalHeader, reloadBtn, uiIcon, uiSpinner } from './primitives.js';
-import { renderRemoteViewGateCard } from './remote-view-gate.js';
+import { renderRemoteViewGateCard, runRemoteSetupAction } from './remote-view-gate.js';
 
 const uiScale = () => {
   const z = Number(settings()?.zoom);
@@ -59,6 +59,7 @@ export const captureNextRemoteFrame = (view, cx, { force = false } = {}) => {
       if (res.inputBackend) view.rvInpBackend = res.inputBackend;
       if (typeof res.inputAvailable === 'boolean') view.rvInputAvail = res.inputAvailable;
       if (res.consent) view.rvConsent = res.consent;
+      if (res.permissions) view.rvPerms = res.permissions;
       if (res.setupHint) view.rvSetupHint = res.setupHint;
       if (res.setupCmd) view.rvSetupCmd = res.setupCmd;
       if (res.transport) view.rvTransport = res.transport;
@@ -194,10 +195,9 @@ export const renderRemoteView = ({ view, t }) => {
       view.rvMaxWidth = view.rvMaxWidth >= 1200 ? 900 : 1280; view.rvQuality = view.rvMaxWidth >= 1200 ? 72 : 58;
       view.rvHash = ''; captureNextRemoteFrame(view, cx, { force: true }); cx.notify();
     }),
-    pillBtn('rv-ctrl', view.rvControlOn ? '제어 활성' : (view.rvConsent?.remoteControlEnabled === false ? '보기 전용 (호스트 잠금)' : '보기 전용'), view.rvControlOn, t, (_e, cx) => {
+    pillBtn('rv-ctrl', view.rvControlOn ? '제어 활성' : (view.rvConsent?.remoteControlEnabled === false ? '보기 전용 (클릭해 제어 허용)' : '보기 전용'), view.rvControlOn, t, (_e, cx) => {
       if (!view.rvControlOn && view.rvConsent?.remoteControlEnabled === false) {
-        view.rvInputStatus = '호스트 머신에서 원격 제어를 먼저 허용해 주세요 (예: gildd remote-view control on).';
-        cx.notify();
+        runRemoteSetupAction(view, cx, { action: 'enable-control' });
         return;
       }
       view.rvControlOn = !view.rvControlOn; view.rvInputStatus = ''; cx.notify();

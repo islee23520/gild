@@ -404,6 +404,13 @@ export const createRouter = ({ bridge, dataDir, authToken = '', githubAuth = nul
           : { ok: false, status: 501, error: 'remote view pause not supported' };
         return sendJson(res, out?.status || (out?.ok ? 200 : 502), out);
       }
+      if (p === '/api/remote-view/setup' && req.method === 'POST') {
+        const b = await readBodyJson(req);
+        const out = bridge.setupRemoteView
+          ? await bridge.setupRemoteView(b)
+          : { ok: false, status: 501, error: 'remote view setup not supported' };
+        return sendJson(res, out?.status || (out?.ok ? 200 : 502), out);
+      }
       if (p === '/api/remote-view/signal' && req.method === 'POST') {
         return sendJson(res, 501, {
           ok: false,

@@ -70,6 +70,10 @@ test('Relay HTTP endpoints /api/remote-view/{info,frame,input} route to bridge',
       if (body.kind === 'bad') return { ok: false, status: 400, error: 'invalid' };
       return { ok: true, status: 200, backend: 'wtype' };
     },
+    setupRemoteView: async (body) => {
+      calls.push(['setup', body]);
+      return { ok: true, status: 200, action: body.action, consent: { screenShareEnabled: true, remoteControlEnabled: body.action === 'enable-control' } };
+    },
   };
 
   const dataDir = await fs.mkdtemp(path.join(os.tmpdir(), 'gild-rv-relay-'));
@@ -109,6 +113,14 @@ test('Relay HTTP endpoints /api/remote-view/{info,frame,input} route to bridge',
     });
     assert.equal(rBad.status, 400);
 
+    const rSetup = await fetch(`${base}/api/remote-view/setup`, {
+      method: 'POST',
+      headers,
+      body: JSON.stringify({ machine: 'workstation-a', action: 'enable-share' }),
+    });
+    assert.equal(rSetup.status, 200);
+    assert.equal((await rSetup.json()).consent.screenShareEnabled, true);
+
     const rSig = await fetch(`${base}/api/remote-view/signal`, {
       method: 'POST',
       headers,
@@ -118,7 +130,7 @@ test('Relay HTTP endpoints /api/remote-view/{info,frame,input} route to bridge',
     const jSig = await rSig.json();
     assert.equal(jSig.code, 'webrtc_not_enabled');
     assert.deepEqual(jSig.supportedTransports, ['e2ee-frame-v1']);
-    assert.equal(calls.length, 5);
+    assert.equal(calls.length, 6);
   } finally {
     await new Promise((r) => server.close(r));
     await fs.rm(dataDir, { recursive: true, force: true });
@@ -161,6 +173,16 @@ test('createHcBridge enforces fail-closed consent, control_disabled, and Human T
     const resumed = await bridge.pauseRemoteView({ machine: null, resume: true });
     assert.equal(resumed.ok, true);
     assert.equal(resumed.takeoverPaused, false);
+
+    const enabled = await bridge.setupRemoteView({ machine: null, action: 'enable-control' });
+    assert.equal(enabled.ok, true);
+    assert.equal(enabled.consent.screenShareEnabled, true);
+    assert.equal(enabled.consent.remoteControlEnabled, true);
+    assert.equal(typeof enabled.permissions, 'object');
+
+    const disabled = await bridge.setupRemoteView({ machine: null, action: 'disable' });
+    assert.equal(disabled.ok, true);
+    assert.equal(disabled.consent.screenShareEnabled, false);
   } finally {
     if (prev === undefined) delete process.env.GILD_REMOTE_CONSENT_FILE;
     else process.env.GILD_REMOTE_CONSENT_FILE = prev;

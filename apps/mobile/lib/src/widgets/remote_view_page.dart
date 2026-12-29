@@ -83,7 +83,12 @@ class _RemoteViewPageState extends State<RemoteViewPage> {
   String? _errorCode;
   String? _setupHint;
   String? _setupCmd;
+  String? _setupMsg;
+  bool _setupBusy = false;
+  bool _hostShareAllowed = false;
   bool _hostControlAllowed = true;
+  bool? _permScreenRec;
+  bool? _permAccessibility;
   String? _inputNotice;
   Offset? _tapMarkNorm;
   DateTime? _lastDoneAt;
@@ -127,7 +132,54 @@ class _RemoteViewPageState extends State<RemoteViewPage> {
     if (res['setupCmd'] is String && (res['setupCmd'] as String).isNotEmpty) _setupCmd = res['setupCmd'] as String;
     if (res['consent'] is Map) {
       final c = Map<String, dynamic>.from(res['consent'] as Map);
+      if (c['screenShareEnabled'] is bool) _hostShareAllowed = c['screenShareEnabled'] as bool;
       if (c['remoteControlEnabled'] is bool) _hostControlAllowed = c['remoteControlEnabled'] as bool;
+    }
+    if (res['permissions'] is Map) {
+      final pm = Map<String, dynamic>.from(res['permissions'] as Map);
+      if (pm['screenRecording'] is bool) _permScreenRec = pm['screenRecording'] as bool;
+      if (pm['accessibility'] is bool) _permAccessibility = pm['accessibility'] as bool;
+    }
+  }
+
+  Future<void> _triggerSetup({
+    required String action,
+    String scope = 'all',
+    bool triggerOs = false,
+    bool retryAfter = true,
+  }) async {
+    if (_setupBusy || !mounted) return;
+    setState(() {
+      _setupBusy = true;
+      _setupMsg = null;
+    });
+    try {
+      final res = await widget.controller.setupRemoteView({
+        if (widget.machine != null && widget.machine!.trim().isNotEmpty) 'machine': widget.machine!.trim(),
+        'action': action,
+        'scope': scope,
+        'triggerOs': triggerOs,
+        'enableControl': action == 'enable-control',
+      });
+      if (!mounted) return;
+      _applyRemoteMeta(res);
+      final msg = '${res['message'] ?? (res['ok'] == true ? '설정이 적용되었습니다.' : (res['error'] ?? '권한 설정 실패'))}';
+      setState(() {
+        _setupMsg = msg;
+        if (res['ok'] == true && action == 'enable-control') {
+          _hostControlAllowed = true;
+          _controlOn = true;
+          _inputNotice = null;
+        }
+      });
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(msg), duration: const Duration(seconds: 3)));
+      if (retryAfter && res['ok'] == true) {
+        await _capture(force: true);
+      }
+    } catch (err) {
+      if (mounted) setState(() => _setupMsg = '$err');
+    } finally {
+      if (mounted) setState(() => _setupBusy = false);
     }
   }
 
@@ -301,7 +353,7 @@ class _RemoteViewPageState extends State<RemoteViewPage> {
             ),
             onPressed: () {
               if (!_controlOn && !_hostControlAllowed) {
-                setState(() => _inputNotice = '호스트 머신에서 원격 제어를 먼저 허용해 주세요 (gildd remote-view control on).');
+                _triggerSetup(action: 'enable-control', retryAfter: false);
                 return;
               }
               setState(() {
@@ -310,7 +362,7 @@ class _RemoteViewPageState extends State<RemoteViewPage> {
               });
             },
             icon: Icon(_controlOn ? Icons.touch_app_rounded : Icons.lock_outline_rounded, size: 14, color: _controlOn ? p.red : p.muted),
-            label: Text(_controlOn ? '제어 활성' : (_hostControlAllowed ? '보기 전용' : '보기 전용 (잠김)'), style: TextStyle(color: _controlOn ? p.red : p.muted, fontSize: 11, fontWeight: FontWeight.w700)),
+            label: Text(_controlOn ? '제어 활성' : (_hostControlAllowed ? '보기 전용' : '제어 허용'), style: TextStyle(color: _controlOn ? p.red : p.muted, fontSize: 11, fontWeight: FontWeight.w700)),
           ),
           IconButton(
             key: const Key('remote-view-live-toggle'),
@@ -442,18 +494,33 @@ class _RemoteViewPageState extends State<RemoteViewPage> {
     );
   }
 
+  Widget _permChip(HerdrPalette p, String label, bool ok) {
+    final tone = ok ? p.green : p.yellow;
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 3),
+      decoration: BoxDecoration(
+        color: tone.withValues(alpha: 0.14),
+        borderRadius: BorderRadius.circular(999),
+        border: Border.all(color: tone.withValues(alpha: 0.45)),
+      ),
+      child: Text('$label: ${ok ? '허용됨' : '필요'}', style: TextStyle(color: tone, fontSize: 10, fontWeight: FontWeight.w700)),
+    );
+  }
+
   Widget _buildConsentGateCard(HerdrPalette p) {
     final isTakeover = _errorCode == 'user_intervened';
     final isPerm = _errorCode == 'permission_missing';
+    final isMac = _platform == 'darwin';
+    final isWin = _platform == 'win32';
     final title = isTakeover
         ? '호스트 사용자 직접 조작 중 (Human Takeover)'
-        : (isPerm ? 'OS 화면 기록 권한 또는 활성 세션 필요' : '호스트 머신 화면 공유 허락 필요');
+        : (isPerm ? '대상 머신 OS 화면 기록 권한 필요' : '호스트 머신 화면 공유 허락 필요');
     final cmd = _setupCmd ?? 'gildd remote-view enable';
     return Container(
       key: const Key('remote-view-consent-card'),
       margin: const EdgeInsets.all(20),
       padding: const EdgeInsets.all(16),
-      constraints: const BoxConstraints(maxWidth: 420),
+      constraints: const BoxConstraints(maxWidth: 460),
       decoration: BoxDecoration(
         color: p.raised,
         borderRadius: BorderRadius.circular(14),
@@ -471,16 +538,80 @@ class _RemoteViewPageState extends State<RemoteViewPage> {
             ],
           ),
           const SizedBox(height: 8),
-          Text(_setupHint ?? _error ?? '호스트 머신의 Gild Host 앱/트레이에서 화면 공유를 허용하세요.', style: TextStyle(color: p.muted, fontSize: 12)),
+          Wrap(
+            spacing: 6,
+            runSpacing: 6,
+            children: [
+              _permChip(p, '화면 공유 동의', _hostShareAllowed),
+              _permChip(p, '원격 제어 동의', _hostControlAllowed),
+              if (isMac && _permScreenRec != null) _permChip(p, 'macOS 화면 기록', _permScreenRec!),
+              if (isMac && _permAccessibility != null) _permChip(p, 'macOS 손쉬운 사용', _permAccessibility!),
+            ],
+          ),
+          const SizedBox(height: 8),
+          Text(_setupMsg ?? _setupHint ?? _error ?? '아래 버튼으로 대상 머신의 화면 공유 허용 및 OS 권한 창을 바로 열 수 있습니다.', style: TextStyle(color: p.muted, fontSize: 12)),
           if (!isTakeover) ...[
             const SizedBox(height: 10),
+            Wrap(
+              spacing: 6,
+              runSpacing: 6,
+              children: [
+                if (!_hostShareAllowed) ...[
+                  FilledButton.icon(
+                    key: const Key('remote-view-enable-share'),
+                    style: FilledButton.styleFrom(backgroundColor: p.green, visualDensity: VisualDensity.compact),
+                    onPressed: _setupBusy ? null : () => _triggerSetup(action: 'enable-share', triggerOs: isMac),
+                    icon: const Icon(Icons.check_circle_outline_rounded, size: 14),
+                    label: const Text('화면 공유 바로 허용', style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.w700)),
+                  ),
+                  OutlinedButton.icon(
+                    key: const Key('remote-view-enable-control'),
+                    style: OutlinedButton.styleFrom(visualDensity: VisualDensity.compact, side: BorderSide(color: p.accent)),
+                    onPressed: _setupBusy ? null : () => _triggerSetup(action: 'enable-control', triggerOs: isMac),
+                    icon: Icon(Icons.touch_app_rounded, size: 14, color: p.accent),
+                    label: Text('공유 + 제어 허용', style: TextStyle(color: p.accent, fontSize: 11.5, fontWeight: FontWeight.w700)),
+                  ),
+                ],
+                if (isMac) ...[
+                  OutlinedButton.icon(
+                    key: const Key('remote-view-os-screen-perm'),
+                    style: OutlinedButton.styleFrom(visualDensity: VisualDensity.compact, side: BorderSide(color: p.accent)),
+                    onPressed: _setupBusy ? null : () => _triggerSetup(action: 'trigger-os-permissions', scope: 'screen', retryAfter: false),
+                    icon: Icon(Icons.settings_rounded, size: 14, color: p.accent),
+                    label: Text('화면 기록 권한 열기', style: TextStyle(color: p.accent, fontSize: 11.5, fontWeight: FontWeight.w700)),
+                  ),
+                  OutlinedButton.icon(
+                    key: const Key('remote-view-os-ax-perm'),
+                    style: OutlinedButton.styleFrom(visualDensity: VisualDensity.compact, side: BorderSide(color: p.border)),
+                    onPressed: _setupBusy ? null : () => _triggerSetup(action: 'trigger-os-permissions', scope: 'accessibility', retryAfter: false),
+                    icon: Icon(Icons.accessibility_new_rounded, size: 14, color: p.muted),
+                    label: Text('손쉬운 사용 열기', style: TextStyle(color: p.fg, fontSize: 11.5, fontWeight: FontWeight.w600)),
+                  ),
+                ] else if (isWin) ...[
+                  OutlinedButton.icon(
+                    style: OutlinedButton.styleFrom(visualDensity: VisualDensity.compact, side: BorderSide(color: p.accent)),
+                    onPressed: _setupBusy ? null : () => _triggerSetup(action: 'open-screen-sharing', scope: 'rdp', retryAfter: false),
+                    icon: Icon(Icons.settings_rounded, size: 14, color: p.accent),
+                    label: Text('Windows RDP 설정 열기', style: TextStyle(color: p.accent, fontSize: 11.5, fontWeight: FontWeight.w700)),
+                  ),
+                ] else ...[
+                  OutlinedButton.icon(
+                    style: OutlinedButton.styleFrom(visualDensity: VisualDensity.compact, side: BorderSide(color: p.accent)),
+                    onPressed: _setupBusy ? null : () => _triggerSetup(action: 'trigger-os-permissions', scope: 'all'),
+                    icon: Icon(Icons.play_arrow_rounded, size: 14, color: p.accent),
+                    label: Text('원격 입력 서비스 시작', style: TextStyle(color: p.accent, fontSize: 11.5, fontWeight: FontWeight.w700)),
+                  ),
+                ],
+              ],
+            ),
+            const SizedBox(height: 8),
             Container(
               width: double.infinity,
-              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
               decoration: BoxDecoration(color: p.bg, borderRadius: BorderRadius.circular(8), border: Border.all(color: p.border)),
               child: Row(
                 children: [
-                  Expanded(child: Text(cmd, style: TextStyle(color: p.accent, fontSize: 11.5, fontFamily: 'monospace'))),
+                  Expanded(child: Text(cmd, style: TextStyle(color: p.dim, fontSize: 11, fontFamily: 'monospace'))),
                   IconButton(
                     visualDensity: VisualDensity.compact,
                     tooltip: '명령어 복사',
@@ -492,15 +623,28 @@ class _RemoteViewPageState extends State<RemoteViewPage> {
             ),
           ],
           const SizedBox(height: 12),
-          Align(
-            alignment: Alignment.centerRight,
-            child: FilledButton.icon(
-              key: const Key('remote-view-consent-retry'),
-              style: FilledButton.styleFrom(backgroundColor: p.accent, visualDensity: VisualDensity.compact),
-              onPressed: () => _capture(force: true),
-              icon: const Icon(Icons.refresh_rounded, size: 15),
-              label: const Text('다시 확인', style: TextStyle(fontSize: 12, fontWeight: FontWeight.w700)),
-            ),
+          Row(
+            mainAxisAlignment: MainAxisAlignment.end,
+            children: [
+              if (_setupBusy)
+                Padding(padding: const EdgeInsets.only(right: 10), child: SizedBox(width: 14, height: 14, child: CircularProgressIndicator(strokeWidth: 2, color: p.accent))),
+              if (isTakeover) ...[
+                FilledButton.icon(
+                  style: FilledButton.styleFrom(backgroundColor: p.green, visualDensity: VisualDensity.compact),
+                  onPressed: _setupBusy ? null : () => _triggerSetup(action: 'resume-takeover'),
+                  icon: const Icon(Icons.play_arrow_rounded, size: 15),
+                  label: const Text('지금 바로 재개', style: TextStyle(fontSize: 12, fontWeight: FontWeight.w700)),
+                ),
+                const SizedBox(width: 8),
+              ],
+              FilledButton.icon(
+                key: const Key('remote-view-consent-retry'),
+                style: FilledButton.styleFrom(backgroundColor: p.accent, visualDensity: VisualDensity.compact),
+                onPressed: _setupBusy ? null : () => _capture(force: true),
+                icon: const Icon(Icons.refresh_rounded, size: 15),
+                label: const Text('다시 확인', style: TextStyle(fontSize: 12, fontWeight: FontWeight.w700)),
+              ),
+            ],
           ),
         ],
       ),

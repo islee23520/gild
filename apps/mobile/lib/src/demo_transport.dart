@@ -415,6 +415,17 @@ class DemoHerdrTransport implements HerdrTransport {
       };
     } else if (path == '/api/remote-view/input') {
       return {'ok': true, 'backend': 'demo', 'kind': body['kind'] ?? ''};
+    } else if (path == '/api/remote-view/setup') {
+      final act = '${body['action'] ?? 'enable-share'}';
+      final ctrl = act == 'enable-control' || body['enableControl'] == true;
+      return {
+        'ok': true,
+        'action': act,
+        'platform': 'darwin',
+        'message': act == 'trigger-os-permissions' ? '대상 Mac에서 시스템 설정 권한 창을 열었습니다.' : '원격 화면 공유가 허용되었습니다.',
+        'consent': {'screenShareEnabled': act != 'disable', 'remoteControlEnabled': ctrl, 'hostAppInstalled': true},
+        'permissions': {'screenRecording': true, 'accessibility': true},
+      };
     } else if (path == '/api/user-avatar') {
       if (body['action'] == 'reset') {
         _userAvatarVersion = 0;

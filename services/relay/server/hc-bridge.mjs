@@ -361,6 +361,7 @@ export const createHcBridge = (execFn = defaultExec) => {
     captureRemoteViewFrame: remoteView.captureRemoteViewFrame,
     sendRemoteViewInput: remoteView.sendRemoteViewInput,
     pauseRemoteView: remoteView.pauseRemoteView,
+    setupRemoteView: remoteView.setupRemoteView,
     probeSessionHistory: sessionHistory.probeHistory,
     resumeSession: sessionHistory.resumeSession,
     enrichTerminal, collectNativeTitles,

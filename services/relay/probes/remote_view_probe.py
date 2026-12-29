@@ -9,7 +9,7 @@ import tempfile
 import time
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from remote_view_consent import check_human_takeover, consent_meta, load_consent, maybe_notify_connect, record_remote_cursor, save_consent
+from remote_view_consent import check_human_takeover, consent_meta, load_consent, maybe_notify_connect, record_remote_cursor, save_consent, trigger_os_permission_setup
 from remote_view_displays import PLAT, _detect_backends, _linux_env, _list_displays, _pick_display, _run
 from remote_view_input import apply_remote_input
 
@@ -165,6 +165,34 @@ def main():
                     ax = int(round((disp.get('x') or 0) + max(0.0, min(1.0, float(payload.get('x', 0.5)))) * max(1, disp.get('width') or 1920)))
                     ay = int(round((disp.get('y') or 0) + max(0.0, min(1.0, float(payload.get('y', 0.5)))) * max(1, disp.get('height') or 1080)))
                     record_remote_cursor(ax, ay)
+    elif cmd == 'setup':
+        payload = json.loads(sys.argv[2]) if len(sys.argv) > 2 else {}
+        act = str(payload.get('action') or 'enable-share').strip().lower()
+        consent = load_consent()
+        if act in ('enable-share', 'enable-control'):
+            consent['screenShareEnabled'] = True
+            if act == 'enable-control' or payload.get('enableControl'):
+                consent['remoteControlEnabled'] = True
+            consent['pausedUntilMs'] = 0
+            consent['pauseReason'] = ''
+            saved = save_consent(consent)
+            maybe_notify_connect(saved, env, '원격 화면 공유가 허용되었습니다.' if not saved['remoteControlEnabled'] else '원격 화면 공유 및 제어가 허용되었습니다.')
+            extra = trigger_os_permission_setup(payload.get('scope') or 'screen', env) if payload.get('triggerOs') else {}
+            out = {'ok': True, 'action': act, 'platform': PLAT, **consent_meta(saved), **{k: v for k, v in extra.items() if k in ('opened', 'message')}}
+        elif act == 'disable':
+            consent['screenShareEnabled'] = False
+            consent['remoteControlEnabled'] = False
+            out = {'ok': True, 'action': act, 'platform': PLAT, **consent_meta(save_consent(consent))}
+        elif act == 'resume-takeover':
+            consent['pausedUntilMs'] = 0
+            consent['pauseReason'] = ''
+            out = {'ok': True, 'action': act, 'platform': PLAT, **consent_meta(save_consent(consent))}
+        elif act in ('trigger-os-permissions', 'open-screen-sharing'):
+            sc = 'sharing' if act == 'open-screen-sharing' else str(payload.get('scope') or 'all')
+            res = trigger_os_permission_setup(sc, env)
+            out = {**consent_meta(consent), **res, 'action': act, 'platform': PLAT}
+        else:
+            out = {'ok': False, 'error': f'unsupported setup action: {act}'}
     elif cmd == 'pause':
         payload = json.loads(sys.argv[2]) if len(sys.argv) > 2 else {}
         consent = load_consent()

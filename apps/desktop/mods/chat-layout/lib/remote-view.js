@@ -132,3 +132,17 @@ export const sendRemoteInput = async ({ exec, readTextFile, appHomePath, machine
   });
   return parseProbeJson(res?.stdout) || { ok: false, error: '원격 입력 응답 없음' };
 };
+
+export const triggerRemoteViewSetup = async ({ exec, readTextFile, appHomePath, machine = null, action = 'enable-share', scope = 'all', enableControl = false, triggerOs = false }) => {
+  const bundle = await loadRemoteViewBundle(readTextFile);
+  if (!bundle) return { ok: false, error: 'remote_view_probe 로드 실패' };
+  const res = await execPythonProbe({
+    exec,
+    source: bundle,
+    args: ['setup', JSON.stringify({ action, scope, enableControl, triggerOs })],
+    machine: machine || null,
+    timeout: 12000,
+    appHomePath: String(appHomePath || ''),
+  });
+  return parseProbeJson(res?.stdout) || { ok: false, error: '원격 권한 설정 응답 없음' };
+};

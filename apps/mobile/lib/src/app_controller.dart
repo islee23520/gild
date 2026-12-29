@@ -1989,6 +1989,8 @@ class HerdrAppController extends ChangeNotifier {
 
   Future<Map<String, dynamic>> sendRemoteViewInput(Map<String, dynamic> payload) =>
       _transport.postJson(activeProfile, '/api/remote-view/input', payload);
+  Future<Map<String, dynamic>> setupRemoteView(Map<String, dynamic> payload) =>
+      _transport.postJson(activeProfile, '/api/remote-view/setup', payload);
   Future<Map<String, dynamic>> fetchBrowserState(String scope) =>
       _transport.getJson(activeProfile, '/api/browser/state?scope=${Uri.encodeQueryComponent(scope)}');
   Future<Map<String, dynamic>> fetchBrowserBookmarks() =>
