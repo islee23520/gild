@@ -51,12 +51,20 @@ export const renderOverviewPanel = (view, insp, artItems, artFilter, t, query = 
   if (cx && (insp?.cwd || insp?.folder || insp?.convId)) {
     ensureWorkspaceDagsLoaded(view, insp, probeWorkspaceDags, cx, false);
   }
-  const summary = buildOverviewSummary({
-    artItems, insp, query, artFilter,
-    configFields: view.configState?.data?.fields || [],
-    gitData: view.gitState?.data || null,
-    dagData: view.dagState?.data || null,
-  });
+  const now = Date.now();
+  const ovSig = `${insp?.address || ''}|${artItems?.length || 0}|${artFilter}|${query}|${insp?.todoDone || 0}/${insp?.todoTotal || 0}|${insp?.liveSubagents?.length || 0}|${view.gitState?.at || 0}|${view.dagState?.at || 0}|${view.configState?.at || 0}`;
+  const summary = (view._ovSumMemo?.sig === ovSig && (now - view._ovSumMemo.at) < 500)
+    ? view._ovSumMemo.val
+    : (view._ovSumMemo = {
+        sig: ovSig,
+        at: now,
+        val: buildOverviewSummary({
+          artItems, insp, query, artFilter,
+          configFields: view.configState?.data?.fields || [],
+          gitData: view.gitState?.data || null,
+          dagData: view.dagState?.data || null,
+        }),
+      }).val;
   const openWorkerInOverview = (w, nextCx) => {
     if (!w?.conversationId) return;
     view.subSelectedWorker = { ...w, _from: 'overview' };

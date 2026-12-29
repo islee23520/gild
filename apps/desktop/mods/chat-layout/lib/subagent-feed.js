@@ -226,7 +226,7 @@ export const getMainSubordinatesMemo = (ctx, { personaStore = null, dutyMap = nu
   const hit = cache?.get(target.address);
   const hcChildren = (subItems || []).filter((s) => s?.parentAddress === target.address);
   const hcSig = hcChildren.map((c) => `${c.address}:${c.status || ''}:${lastTurnSig(view?.nativeData?.get?.(c.address)?.turns)}:${lastTurnSig(view?.transcripts?.get?.(c.address)?.turns)}`).join(',');
-  if (hit && hit.nativeState === nativeState && hit.subItems === subItems && hit.personaStore === personaStore && hit.dutyMap === dutyMap && hit.activePersona === activePersona && hit.hcSig === hcSig) return hit.val;
+  if (hit && hit.nativeState === nativeState && hit.hcSig === hcSig && hit.personaStore === personaStore && hit.dutyMap === dutyMap && hit.activePersona === activePersona) return hit.val;
   const subSig = (nativeState?.recentSubagents || []).map((s) => `${s?.conversationId || s?.name || ''}:${s?.status || ''}`).join(',');
   const swMemSig = (nativeState?.swarm?.members || []).map((m) => `${m?.name || ''}:${m?.phase || ''}:${String(m?.task || '').length}`).join(',');
   const swBoard = nativeState?.swarm?.recentBoard || [];

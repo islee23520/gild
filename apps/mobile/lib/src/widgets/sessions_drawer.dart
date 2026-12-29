@@ -241,15 +241,14 @@ class _SessionsDrawerState extends State<SessionsDrawer> {
       localLabel: localLabel,
       activeAddress: c.activeAddress,
     );
-    final totalSpaces = spaceMachines.fold<int>(0, (acc, m) => acc + m.spaces.length);
+    final unifiedWorkspaces = buildUnifiedMobileWorkspaces(
+      spaceMachines: spaceMachines,
+      activeAddress: c.activeAddress,
+    );
+    final totalSpaces = unifiedWorkspaces.length;
     final visibleAgents = visibleRoots.where((s) => !s.isDori && s.isAgent).toList();
-    final allFlatSpaces = spaceMachines.expand((m) => m.spaces).toList();
-    final spaceNameCounts = <String, int>{};
-    for (final sp in allFlatSpaces) {
-      spaceNameCounts[sp.name] = (spaceNameCounts[sp.name] ?? 0) + 1;
-    }
-    final priorityAgents = visibleAgents.where((s) => s.status == 'blocked' || s.status == 'working').toList();
-    final idleAgents = visibleAgents.where((s) => s.status != 'blocked' && s.status != 'working').toList();
+    final priorityAgents = visibleAgents.where((s) => s.status == 'blocked' || s.status == 'working' || s.status == 'done').toList();
+    final idleAgents = visibleAgents.where((s) => s.status != 'blocked' && s.status != 'working' && s.status != 'done').toList();
     final visibleOrder = <String>[];
     final seenOrder = <String>{};
     void pushOrder(String addr) {
@@ -434,18 +433,11 @@ class _SessionsDrawerState extends State<SessionsDrawer> {
                           )
                         : null,
                   ),
-                  if (allFlatSpaces.isEmpty)
+                  if (unifiedWorkspaces.isEmpty)
                     Padding(padding: const EdgeInsets.only(left: 8, bottom: 8), child: Text('열린 스페이스 없음', style: TextStyle(color: p.dim, fontSize: 11.5)))
                   else
-                    for (final sp in allFlatSpaces)
-                      _buildSpaceRow(
-                        p,
-                        c,
-                        sp,
-                        () => pick(sp.primarySession.address),
-                        pick,
-                        showMachineTag: (sp.machine != null && sp.machine!.isNotEmpty) || (spaceNameCounts[sp.name] ?? 0) > 1,
-                      ),
+                    for (final ws in unifiedWorkspaces)
+                      _buildSpaceRow(p, c, ws, () => pick(ws.primarySession.address), pick),
                 ] else if (_drawerTab == 'priority') ...[
                   _sectionRow(
                     p,
@@ -786,25 +778,25 @@ class _SessionsDrawerState extends State<SessionsDrawer> {
   Widget _buildSpaceRow(
     HerdrPalette p,
     HerdrAppController c,
-    HerdrSpaceEntry sp,
+    UnifiedMobileWorkspace sp,
     VoidCallback onTap,
-    void Function(String addr) onPick, {
-    bool showMachineTag = false,
-  }) {
-    final selected = sp.sessions.any((s) => s.address == c.activeAddress);
-    final shellCount = sp.sessions.where((s) => !s.isAgent).length;
-    final isShellOnly = sp.isShellOnly && shellCount > 0;
-    final hasChildShell = sp.sessions.any((s) => !s.isAgent && ((s.parent ?? '').trim().isNotEmpty || s.isSubAgent));
-    final hasTreeChildren = sp.sessions.length >= 2 || (sp.sessions.length == 1 && !isShellOnly);
+    void Function(String addr) onPick,
+  ) {
+    final selected = sp.allSessions.any((s) => s.address == c.activeAddress);
+    final shellCount = sp.auxShells.length;
+    final isShellOnly = sp.isShellOnly;
+    final hasTreeChildren = sp.agentSessions.isNotEmpty || sp.auxShells.length >= 2;
     final treeKey = 'sp:${sp.key}';
-    final defaultExpanded = selected || sp.sessions.length >= 2;
+    final defaultExpanded = selected || sp.agentSessions.length >= 2;
     final toggled = _folded.contains(treeKey);
     final treeExpanded = hasTreeChildren && (defaultExpanded ? !toggled : toggled);
+    final auxKey = 'sp-aux:${sp.key}';
+    final auxOpen = _folded.contains(auxKey);
     final dotColor = (isShellOnly || treeExpanded)
         ? null
         : (sp.hasBlocked
             ? p.yellow
-            : (sp.hasWorking || sp.sessions.any((s) => s.isAgent && s.status == 'done') ? p.green : null));
+            : (sp.hasWorking || sp.agentSessions.any((s) => s.status == 'done') ? p.green : null));
 
     return LayoutBuilder(
       builder: (context, constraints) {
@@ -812,10 +804,8 @@ class _SessionsDrawerState extends State<SessionsDrawer> {
         final auxLabel = treeExpanded
             ? ''
             : (compact
-                ? (shellCount > 0 ? '$shellCount' : (sp.sessions.length > 1 ? '${sp.sessions.length}' : ''))
-                : (isShellOnly
-                    ? (hasChildShell ? '보조 셸 $shellCount' : '셸 $shellCount')
-                    : (shellCount > 0 ? '보조 셸 $shellCount' : (sp.sessions.length > 1 ? '${sp.sessions.length}' : ''))));
+                ? (shellCount > 0 ? '$shellCount' : (sp.agentSessions.length > 1 ? '${sp.agentSessions.length}' : ''))
+                : (isShellOnly ? '셸 $shellCount' : (sp.groupMachine.isEmpty && sp.agentSessions.length > 1 ? '${sp.agentSessions.length}' : '')));
         return Column(
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -872,16 +862,12 @@ class _SessionsDrawerState extends State<SessionsDrawer> {
                         ),
                       ),
                     ),
-                    if (showMachineTag && !compact) ...[
+                    if (sp.groupMachine.isNotEmpty && !compact) ...[
                       const SizedBox(width: 5),
                       ConstrainedBox(
                         constraints: const BoxConstraints(maxWidth: 68),
                         child: Text(
-                          (() {
-                            final raw = (sp.machine ?? 'local').replaceAll(RegExp(r'\.local$', caseSensitive: false), '');
-                            final parts = raw.split('-').where((e) => e.isNotEmpty).toList();
-                            return raw.length > 10 && parts.length >= 2 ? parts.sublist(parts.length - 2).join('-') : raw;
-                          })(),
+                          sp.groupMachine,
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
                           style: TextStyle(color: p.dim, fontSize: 9.5, fontWeight: FontWeight.w500),
@@ -890,11 +876,7 @@ class _SessionsDrawerState extends State<SessionsDrawer> {
                     ],
                     if (auxLabel.isNotEmpty) ...[
                       SizedBox(width: compact ? 4 : 6),
-                      Text(
-                        auxLabel,
-                        maxLines: 1,
-                        style: TextStyle(color: p.dim, fontSize: 10.5, fontWeight: FontWeight.w500),
-                      ),
+                      Text(auxLabel, maxLines: 1, style: TextStyle(color: p.dim, fontSize: 10.5, fontWeight: FontWeight.w500)),
                     ],
                     if (dotColor != null) ...[
                       SizedBox(width: compact ? 4 : 6),
@@ -904,7 +886,7 @@ class _SessionsDrawerState extends State<SessionsDrawer> {
                     Tooltip(
                       message: '${sp.name}에서 새 세션 열기',
                       child: InkWell(
-                        onTap: () => showLaunchSessionSheet(context, c, initialMachine: sp.machine, hasInitialMachine: true, initialCwd: sp.cwd, initialWorkspace: sp.name),
+                        onTap: () => showLaunchSessionSheet(context, c, initialMachine: sp.primaryMachine, hasInitialMachine: true, initialCwd: sp.cwd, initialWorkspace: sp.name),
                         borderRadius: BorderRadius.circular(4),
                         child: Padding(padding: const EdgeInsets.all(2), child: Icon(Icons.add_rounded, size: 14, color: p.dim)),
                       ),
@@ -933,7 +915,42 @@ class _SessionsDrawerState extends State<SessionsDrawer> {
                 child: Column(
                   mainAxisSize: MainAxisSize.min,
                   children: [
-                    for (final s in sp.sessions) _buildSpaceSessionRow(p, c, s, compact, () => onPick(s.address)),
+                    for (final s in sp.agentSessions)
+                      _buildSpaceSessionRow(p, c, s, compact, () => onPick(s.address), showMachine: sp.perRowMachine),
+                    if (sp.auxShells.isNotEmpty && sp.agentSessions.isEmpty)
+                      for (final s in sp.auxShells)
+                        _buildSpaceSessionRow(p, c, s, compact, () => onPick(s.address), showMachine: sp.perRowMachine),
+                    if (sp.auxShells.isNotEmpty && sp.agentSessions.isNotEmpty) ...[
+                      InkWell(
+                        key: Key('drawer-space-aux-${sp.name}'),
+                        onTap: () => setState(() {
+                          if (!_folded.remove(auxKey)) _folded.add(auxKey);
+                        }),
+                        borderRadius: BorderRadius.circular(6),
+                        child: Padding(
+                          padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 4),
+                          child: Row(
+                            children: [
+                              Icon(auxOpen ? Icons.expand_more : Icons.chevron_right, size: 12, color: p.dim),
+                              const SizedBox(width: 4),
+                              Text('>_', style: TextStyle(color: p.dim, fontSize: 9.5, fontFamily: 'monospace')),
+                              const SizedBox(width: 5),
+                              Expanded(
+                                child: Text(
+                                  '보조 셸 ${sp.auxShells.length}${sp.auxMachineHint.isNotEmpty ? ' · ${sp.auxMachineHint}' : ''}',
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: TextStyle(color: p.dim, fontSize: 10.5),
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ),
+                      if (auxOpen)
+                        for (final s in sp.auxShells)
+                          _buildSpaceSessionRow(p, c, s, compact, () => onPick(s.address), showMachine: true),
+                    ],
                   ],
                 ),
               ),
@@ -948,12 +965,14 @@ class _SessionsDrawerState extends State<SessionsDrawer> {
     HerdrAppController c,
     TerminalSession s,
     bool compact,
-    VoidCallback onTap,
-  ) {
+    VoidCallback onTap, {
+    bool showMachine = false,
+  }) {
     final active = c.activeAddress == s.address;
     final isShell = !s.isAgent;
     final label = isShell ? (s.effectiveName.isNotEmpty ? s.effectiveName : bareAddress(s.address)) : resolveMobileAgentDetail(s);
     final shortId = bareAddress(s.address);
+    final machLabel = showMachine ? shortMobileMachineLabel(s.machine) : '';
     return InkWell(
       key: Key('drawer-space-sess-${s.address}'),
       onTap: onTap,
@@ -985,6 +1004,10 @@ class _SessionsDrawerState extends State<SessionsDrawer> {
                 ),
               ),
             ),
+            if (!compact && machLabel.isNotEmpty) ...[
+              const SizedBox(width: 4),
+              Text(machLabel, style: TextStyle(color: p.dim, fontSize: 9.5)),
+            ],
             if (!compact && shortId.isNotEmpty) ...[
               const SizedBox(width: 4),
               Text(shortId, style: TextStyle(color: p.dim, fontSize: 9.5, fontFamily: 'monospace')),

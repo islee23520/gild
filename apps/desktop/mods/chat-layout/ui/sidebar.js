@@ -14,7 +14,7 @@ import { PINNED_KEY } from '../lib/pins.js';
 import { SIDEBAR_WIDTH_KEY } from '../lib/right-drawer.js';
 import { hydrateSidebarState, normalizeSidebarState } from '../lib/sidebar-archive.js';
 import { effectiveSidebarWidth } from '../lib/sidebar-groups.js';
-import { resolveSidebarMachinesMemo, resolveSidebarModelsMemo, resolveSidebarStateMemo } from '../lib/sidebar-render-cache.js';
+import { resolveSharedRevMemo, resolveSidebarMachinesMemo, resolveSidebarModelsMemo, resolveSidebarStateMemo } from '../lib/sidebar-render-cache.js';
 import { SIDEBAR_DEFAULT_PX, buildScrubTargets, shouldAutoHideSidebar } from '../lib/sidebar-scrub.js';
 import { openLauncherOverlay, quickLaunchDefault } from './launcher.js';
 import { openMachinesOverlay } from './machines-page.js';
@@ -65,7 +65,7 @@ export const renderSidebar = (ctx) => {
   initSidebarControls(view, null);
   const sem = semanticTokens(t);
   const dori = ctx.doriInfo !== undefined ? ctx.doriInfo : shared(DORI_INFO_KEY);
-  const doriHcData = ctx.doriHcData !== undefined ? ctx.doriHcData : (shared(DORI_HC_KEY) || shared(DORI_FEED_KEY)?.hc || null);
+  const doriHcData = ctx.doriHcData !== undefined ? ctx.doriHcData : (shared(DORI_HC_KEY) || null);
   const now = Date.now();
   const machineList = resolveSidebarMachinesMemo(view, machines, now);
   const hiddenSig = `${liveTerminals.length}|${machineList.length}|${dori?.rolesMtimeMs || 0}|${doriHcData?.lanes?.length || 0}`;
@@ -75,7 +75,7 @@ export const renderSidebar = (ctx) => {
   const spaceList = ctx.allSpaces || spaces();
   const { sidebarState, archivedSet } = resolveSidebarStateMemo(view, () => shared(SIDEBAR_STATE_KEY), normalizeSidebarState, now, shared(SIDEBAR_STATE_REV_KEY));
   const spaceOrder = sidebarState.spaceOrder || [];
-  const hasDef = Boolean(shared(DEFAULT_AGENT_KEY)?.run?.length);
+  const hasDef = Boolean(resolveSharedRevMemo(view, 'def-agent', () => shared(DEFAULT_AGENT_KEY), null, 2500, now)?.run?.length);
   const doriTarget = dori?.detected ? makeDoriTarget(dori) : null;
   const doriSelected = Boolean(activeTarget?.isDori);
   const doriHcSig = `${doriTarget?.machine || ''}|${liveTerminals.length}|${doriHcData?.lanes?.length || 0}|${doriHcData?.rolesMtimeMs || 0}`;
@@ -86,7 +86,8 @@ export const renderSidebar = (ctx) => {
     : null;
   const doriHcText = doriHc ? formatDoriHcPillText(doriHc.counts) : '';
   const doriHcColor = doriHc?.counts?.blockedCount > 0 ? sem.blocked : (doriHc?.counts?.workingCount > 0 ? sem.working : t.accent);
-  const pins = shared(PINNED_KEY) || [];
+  const pins = resolveSharedRevMemo(view, 'pins', () => shared(PINNED_KEY), null, 1500, now) || [];
+  const spaceColors = resolveSharedRevMemo(view, 'space-colors', () => shared('space.colors'), null, 2000, now);
   const col = view.collapsed || (view.collapsed = new Map());
   const machineCount = Math.max(1, new Set(['local', ...machineList.map((m) => m?.name || m?.id).filter(Boolean)]).size);
 
@@ -198,7 +199,7 @@ export const renderSidebar = (ctx) => {
             .on_click((_e, cx) => { cx.stop_propagation(); openLauncherOverlay(channel); })
             .child(uiIcon('plus', 11.5, t.dim)))),
         renderHerdrSpacesSection({
-          view, t, col, model: spacesModel, activeTarget, doriSelected, spaceColors: shared('space.colors'),
+          view, t, col, model: spacesModel, activeTarget, doriSelected, spaceColors,
           allPanes, allAgents, liveTerminals, paneCountByTab,
         }),
       ))

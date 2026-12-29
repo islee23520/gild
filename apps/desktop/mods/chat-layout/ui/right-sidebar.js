@@ -117,7 +117,7 @@ export const renderRightSidebar = (ctx) => {
   const cntTab = (label, n) => (n > 0 ? `${label} ${n}` : label);
   const liveTerms = (isDori || sideTab) ? terminals().filter((tm) => tm.state === 'live') : [];
   const allPanes = sideTab ? panes() : [], allAgents = sideTab ? agents() : [];
-  const sideSync = reconcileSidePanelLayout({ activeTab, sideTab, liveTerminals: liveTerms, allPanes, allAgents, isDrawerOverlay, layout, run, checking });
+  const sideSync = reconcileSidePanelLayout({ view, activeTab, sideTab, liveTerminals: liveTerms, allPanes, allAgents, isDrawerOverlay, layout, run, checking });
   const sideDropOverlay = sideDrag ? renderRightSidebarDropOverlay({
     drag: sideDrag, t,
     onDock: (drag, nextCx) => dockTabToSidePanel(drag, { view, layout, run, shared, setShared, openOverlay, closeOverlay, currentMainAddr: insp.address || '', cx: nextCx }),

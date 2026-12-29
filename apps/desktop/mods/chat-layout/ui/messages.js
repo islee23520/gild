@@ -58,7 +58,8 @@ export const buildFeedChildren = (ctx) => {
     : null;
   const accent = persona ? personaAccentColor(persona.colorIdx, t) : t.foreground;
   const openEdit = persona ? (_e, cx) => { cx?.stop_propagation?.(); openPersonaEditor(target, persona, { openOverlay }); } : null;
-  const userAvatarRel = resolveUserAvatarRel(shared(USER_AVATAR_KEY));
+  const nowMs = Date.now();
+  const userAvatarRel = (view._uaMemo && (nowMs - view._uaMemo.at) < 2000) ? view._uaMemo.val : (view._uaMemo = { at: nowMs, val: resolveUserAvatarRel(shared(USER_AVATAR_KEY)) }).val;
   const openUserProfile = (_e, cx) => { cx?.stop_propagation?.(); openOverlay({ mod: 'chat-layout', props: { role: 'switcher', tab: 'alerts' }, kind: 'popup', width: 340, height: 480 }); };
   const userMaxW = computeUserBubbleMaxWidth(view.feedWidth), availW = Math.max(260, (view.feedWidth || 640) - 92), userAvailW = Math.max(220, userMaxW - 28);
   const pendingSent = prunePendingSentEntries(view.sent, target?.address, turns, transcript?.raw || '');
@@ -80,7 +81,8 @@ export const buildFeedChildren = (ctx) => {
     ? getMainSubordinatesMemo({ ...ctx, activePersona: persona }, { personaStore: ctx.personaStore || shared(PERSONAS_KEY), dutyMap: ctx.dutyMap || shared(SESSION_DUTIES_KEY) })
     : null;
   const baseTurns = target?.isDori ? resolveDoriDirectTimeline(view, turns, ctx.doriHcData?.lanes || [], target?.machine || null, filterDoriChannelView) : turns;
-  const subView = resolveSubViewState(shared(SUB_VIEW_KEY), target?.address || '');
+  const subViewRaw = (view._svMemo && (nowMs - view._svMemo.at) < 500) ? view._svMemo.val : (view._svMemo = { at: nowMs, val: shared(SUB_VIEW_KEY) }).val;
+  const subView = resolveSubViewState(subViewRaw, target?.address || '');
   const merged = subordinates
     ? getMergedTimelineMemo(view, { turns: baseTurns, subordinates, showReports: subView.showReports, filterSubId: subView.filterSubId, addr })
     : { items: baseTurns, totalSubReports: 0 };

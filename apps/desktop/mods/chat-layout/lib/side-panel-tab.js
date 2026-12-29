@@ -218,14 +218,17 @@ export const switchSidePanelMode = (mode, { layout, run, shared, setShared, cx }
   return true;
 };
 
-export const reconcileSidePanelLayout = ({ activeTab, sideTab, liveTerminals = [], allPanes = [], allAgents = [], isDrawerOverlay = false, layout, run, checking } = {}) => {
+export const reconcileSidePanelLayout = ({ view = null, activeTab, sideTab, liveTerminals = [], allPanes = [], allAgents = [], isDrawerOverlay = false, layout, run, checking } = {}) => {
   const live = isSidePanelSessionLive(sideTab, { liveTerminals, allPanes, allAgents });
   const wanted = !isDrawerOverlay && activeTab === SIDE_PANEL_TAB_ID && sideTab?.address && live
     ? { mode: sideTab.isAgent === false ? 'terminal' : sideTab.mode, address: sideTab.address }
     : null;
+  const sig = wanted ? `${wanted.mode}:${wanted.address}` : 'none';
+  if (view && view._rsSideLayoutSig === sig) return { mounted: Boolean(wanted), live };
   if (!checking?.() && typeof layout === 'function' && typeof run === 'function') {
     const next = setRightSidebarSidePanel(layout(), wanted);
     if (next) run('layout.set', { layout: next });
+    if (view) view._rsSideLayoutSig = sig;
   }
   return { mounted: Boolean(wanted), live };
 };

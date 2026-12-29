@@ -40,7 +40,10 @@ export const renderGuestSpeakerBar = (ctx) => {
   }
   const addr = target.address;
   const sem = semanticTokens(t);
-  const store = shared(WORKSPACE_GUESTS_KEY) || {};
+  const now = Date.now();
+  const store = (view._guestStoreMemo && (now - view._guestStoreMemo.at) < 800 && !view.guestPickerAddr)
+    ? view._guestStoreMemo.val
+    : (view._guestStoreMemo = { at: now, val: shared(WORKSPACE_GUESTS_KEY) || {} }).val;
   const guests = getSessionGuests(store, addr);
   const pickerOpen = Boolean(view.guestPickerAddr === addr);
   if (guests.length === 0 && !pickerOpen) return null;

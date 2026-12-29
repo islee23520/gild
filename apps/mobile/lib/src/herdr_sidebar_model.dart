@@ -171,6 +171,113 @@ List<HerdrMachineSpaces> buildMobileSpacesModel({
   return out;
 }
 
+String shortMobileMachineLabel(String? raw) {
+  final clean = (raw ?? '').trim().replaceAll(RegExp(r'\.local$', caseSensitive: false), '');
+  if (clean.isEmpty) return '';
+  final parts = clean.split('-').where((e) => e.isNotEmpty).toList();
+  return clean.length > 10 && parts.length >= 2 ? parts.sublist(parts.length - 2).join('-') : clean;
+}
+
+class UnifiedMobileWorkspace {
+  const UnifiedMobileWorkspace({
+    required this.key,
+    required this.name,
+    required this.cwd,
+    required this.primarySession,
+    required this.primaryMachine,
+    required this.agentSessions,
+    required this.auxShells,
+    required this.groupMachine,
+    required this.perRowMachine,
+    required this.auxMachineHint,
+    required this.hasBlocked,
+    required this.hasWorking,
+  });
+
+  final String key;
+  final String name;
+  final String cwd;
+  final TerminalSession primarySession;
+  final String? primaryMachine;
+  final List<TerminalSession> agentSessions;
+  final List<TerminalSession> auxShells;
+  final String groupMachine;
+  final bool perRowMachine;
+  final String auxMachineHint;
+  final bool hasBlocked;
+  final bool hasWorking;
+
+  List<TerminalSession> get allSessions => [...agentSessions, ...auxShells];
+  bool get isShellOnly => agentSessions.isEmpty && auxShells.isNotEmpty;
+}
+
+List<UnifiedMobileWorkspace> buildUnifiedMobileWorkspaces({
+  required List<HerdrMachineSpaces> spaceMachines,
+  String? activeAddress,
+}) {
+  final byKey = <String, List<HerdrSpaceEntry>>{};
+  final order = <String>[];
+  for (final mg in spaceMachines) {
+    for (final sp in mg.spaces) {
+      final k = sp.name.trim().toLowerCase();
+      if (!byKey.containsKey(k)) order.add(k);
+      byKey.putIfAbsent(k, () => <HerdrSpaceEntry>[]).add(sp);
+    }
+  }
+  final out = <UnifiedMobileWorkspace>[];
+  for (final k in order) {
+    final entries = List<HerdrSpaceEntry>.from(byKey[k]!);
+    entries.sort((a, b) {
+      final byAgent = b.agentCount.compareTo(a.agentCount);
+      if (byAgent != 0) return byAgent;
+      final aLocal = (a.machine ?? '').isEmpty ? 1 : 0;
+      final bLocal = (b.machine ?? '').isEmpty ? 1 : 0;
+      return bLocal.compareTo(aLocal);
+    });
+    final agents = <TerminalSession>[];
+    final shells = <TerminalSession>[];
+    final seen = <String>{};
+    for (final sp in entries) {
+      for (final s in sp.sessions) {
+        if (!seen.add(s.address)) continue;
+        if (s.isAgent) {
+          agents.add(s);
+        } else {
+          shells.add(s);
+        }
+      }
+    }
+    final all = [...agents, ...shells];
+    final primary = all.where((s) => s.address == activeAddress).firstOrNull ??
+        agents.where((s) => s.status == 'blocked').firstOrNull ??
+        agents.where((s) => s.status == 'working').firstOrNull ??
+        agents.firstOrNull ??
+        entries.first.primarySession;
+    final src = agents.isNotEmpty ? agents : shells;
+    final machSet = src.map((s) => (s.machine ?? '').trim()).toSet();
+    final nonEmpty = machSet.where((m) => m.isNotEmpty).toList();
+    final groupMach = machSet.length == 1 && nonEmpty.length == 1 ? shortMobileMachineLabel(nonEmpty.first) : '';
+    final auxMach = shells.map((s) => shortMobileMachineLabel(s.machine)).where((m) => m.isNotEmpty).toSet().toList();
+    final auxHint = auxMach.length == 1 && auxMach.first != groupMach ? auxMach.first : '';
+    final primaryCwd = entries.map((e) => e.cwd.trim()).firstWhere((p) => p.isNotEmpty, orElse: () => '');
+    out.add(UnifiedMobileWorkspace(
+      key: 'ws:$k',
+      name: entries.first.name,
+      cwd: primaryCwd,
+      primarySession: primary,
+      primaryMachine: entries.first.machine,
+      agentSessions: agents,
+      auxShells: shells,
+      groupMachine: groupMach,
+      perRowMachine: machSet.length > 1,
+      auxMachineHint: auxHint,
+      hasBlocked: agents.any((s) => s.status == 'blocked'),
+      hasWorking: agents.any((s) => s.status == 'working'),
+    ));
+  }
+  return out;
+}
+
 List<HerdrAgentGroup> buildMobileAgentsModel({
   required List<TerminalSession> sessions,
   bool groupedBySpace = false,
