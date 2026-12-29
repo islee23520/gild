@@ -1,7 +1,7 @@
 import * as fs from 'fs/promises';
 import { div, image } from 'gpui-kit';
-import { Input, InputState, h_flex, v_flex } from 'gpui-base';
-import { appHome, checking, exec, notify, setShared, settings } from 'herdr';
+import { Input, h_flex, v_flex } from 'gpui-base';
+import { appHome, checking, exec, notify, setShared, settings, window as appWindow } from 'herdr';
 import {
   BROWSER_VIEWPORT_H, BROWSER_VIEWPORT_W, cleanupBrowserFrames, computeContainRect,
   filterBookmarks, formatBrowserContextForAgent, mapCanvasPointToNorm, normalizeBrowserUrl,
@@ -12,22 +12,19 @@ import { alpha, semanticTokens } from '../lib/format.js';
 import { eventLocalPoint } from '../lib/image-zoom.js';
 import { uiIcon, uiSpinner } from './primitives.js';
 
+let _brZoom = 1, _brZoomAt = 0;
 const uiScale = () => {
-  const z = Number(settings()?.zoom);
-  return z > 0 && Number.isFinite(z) ? z : 1;
+  const now = Date.now();
+  if (now - _brZoomAt >= 3000) {
+    const z = Number(settings()?.zoom);
+    _brZoom = z > 0 && Number.isFinite(z) ? z : 1;
+    _brZoomAt = now;
+  }
+  return _brZoom;
 };
 
-const ensureState = (view, insp) => {
-  if (!view.browserState) {
-    view.browserState = {
-      scopeMode: insp?.isDori ? 'global' : 'workspace',
-      url: '', title: '', cdpUrl: '', sessionName: '', registryPath: '',
-      frameRel: '', frameFiles: [], hash: '', width: BROWSER_VIEWPORT_W, height: BROWSER_VIEWPORT_H,
-      canvasW: 380, canvasH: 250, readOnly: false, busy: false, error: '',
-      snapshot: '', snapOpen: false, bmOpen: false, pinned: [], synced: [], bmLoaded: false,
-      seq: 0, lastScope: '',
-    };
-  }
+export const initBrowserInputs = (view, InputState) => {
+  if (!view || !InputState) return;
   if (!view.browserUrlInput) {
     const inp = InputState.new({ placeholder: 'URL 입력 후 Enter (예: https://localhost:3000)' });
     inp.on('submit', (_e, cx) => {
@@ -45,6 +42,19 @@ const ensureState = (view, insp) => {
       triggerBrowserAction(view, view._brLastInsp, cx, { action: 'type', text: txt });
     });
     view.browserTypeInput = tInp;
+  }
+};
+
+const ensureState = (view, insp) => {
+  if (!view.browserState) {
+    view.browserState = {
+      scopeMode: insp?.isDori ? 'global' : 'workspace',
+      url: '', title: '', cdpUrl: '', sessionName: '', registryPath: '',
+      frameRel: '', frameFiles: [], hash: '', width: BROWSER_VIEWPORT_W, height: BROWSER_VIEWPORT_H,
+      canvasW: 380, canvasH: 250, readOnly: false, busy: false, error: '',
+      snapshot: '', snapOpen: false, bmOpen: false, pinned: [], synced: [], bmLoaded: false,
+      seq: 0, lastScope: '',
+    };
   }
   return view.browserState;
 };
@@ -88,6 +98,7 @@ export const triggerBrowserAction = (view, insp, cx, payload = {}, onDone = null
     try {
       const res = await runBrowserBridge({
         exec, fs, appHomePath: appHome(), seq,
+        isWin: appWindow()?.platform === 'windows',
         payload: { scope: sc.scope, actor: 'human', ...payload },
       });
       applyResult(view, st, res);
@@ -166,7 +177,7 @@ export const renderBrowserPanel = (view, insp, t, query = '', cx = null) => {
     .child(iconBtn('br-fwd', '앞으로', 'arrow-right', (_e, nCx) => triggerBrowserAction(view, insp, nCx, { action: 'forward' })))
     .child(iconBtn('br-reload', '새로고침', 'rotate', (_e, nCx) => triggerBrowserAction(view, insp, nCx, { action: st.url ? 'reload' : 'frame' })))
     .child(h_flex().flex_1().min_w(0).h(26).px(7).items_center().rounded(6).bg(t.surface).border(1).border_color(alpha(t.border, 0.7))
-      .child(Input.new(view.browserUrlInput).flex_1().min_w(0).text_size(10.5).text_color(t.foreground).bg('#00000000')))
+      .when(Boolean(view.browserUrlInput), (e) => e.child(Input.new(view.browserUrlInput).flex_1().min_w(0).text_size(10.5).text_color(t.foreground).bg('#00000000'))))
     .child(iconBtn('br-go', '이동', 'corner-up-right', (_e, nCx) => {
       const targetUrl = normalizeBrowserUrl(view.browserUrlInput?.value?.());
       if (targetUrl) triggerBrowserAction(view, insp, nCx, { action: 'open', url: targetUrl });
@@ -222,7 +233,7 @@ export const renderBrowserPanel = (view, insp, t, query = '', cx = null) => {
 
   const keyBar = h_flex().w_full().min_w(0).px(10).py(6).gap(4).items_center().border_b(1).border_color(alpha(t.border, 0.55))
     .child(h_flex().flex_1().min_w(0).h(24).px(6).items_center().rounded(5).bg(t.surface).border(1).border_color(alpha(t.border, 0.65))
-      .child(Input.new(view.browserTypeInput).flex_1().min_w(0).text_size(10).text_color(t.foreground).bg('#00000000')))
+      .when(Boolean(view.browserTypeInput), (e) => e.child(Input.new(view.browserTypeInput).flex_1().min_w(0).text_size(10).text_color(t.foreground).bg('#00000000'))))
     .child(pill('br-k-enter', 'Enter', false, (_e, nCx) => triggerBrowserAction(view, insp, nCx, { action: 'press', key: 'Enter' })))
     .child(pill('br-k-tab', 'Tab', false, (_e, nCx) => triggerBrowserAction(view, insp, nCx, { action: 'press', key: 'Tab' })))
     .child(pill('br-k-esc', 'Esc', false, (_e, nCx) => triggerBrowserAction(view, insp, nCx, { action: 'press', key: 'Escape' })));

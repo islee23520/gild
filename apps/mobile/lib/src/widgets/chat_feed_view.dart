@@ -517,6 +517,14 @@ class _ChatFeedViewState extends State<ChatFeedView> {
                     : (isDoriSession
                         ? (c.activeSession?.effectiveName.isNotEmpty == true ? c.activeSession!.effectiveName : doriName)
                         : (teammate?.name ?? c.activeSession?.effectiveName ?? 'Agent')))));
+    final provRaw = (c.activeSession?.provider ?? '').trim().toLowerCase();
+    final provBadge = switch (provRaw) {
+      'agy' || 'antigravity' => 'AGY',
+      'codex' => 'Codex',
+      'claude' => 'Claude',
+      'omo' || 'omp' || 'senpi' => 'OmO',
+      _ => provRaw.isNotEmpty && provRaw != 'generic' ? provRaw.toUpperCase() : '',
+    };
     final badgeText = isAgentResult
         ? '결과'
         : (isDelegation
@@ -525,7 +533,7 @@ class _ChatFeedViewState extends State<ChatFeedView> {
                 ? (turn.provisional ? '호출 전달됨' : '답변')
                 : (turn.external
                     ? '외부'
-                    : (isSub ? 'Sub · ${teammate?.role ?? 'Agent'}' : (teammate?.role ?? '')))));
+                    : (isSub ? 'Sub' : provBadge))));
     return Center(
       child: ConstrainedBox(
         constraints: const BoxConstraints(maxWidth: 800),

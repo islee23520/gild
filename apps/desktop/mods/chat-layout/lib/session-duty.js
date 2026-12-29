@@ -21,22 +21,7 @@ const TRAIL_CMD_RE = /(?:\s+(?:\/(?:boost|goal|plan)|ulwcheat|ulw-cheat|mass\s+u
 const TRAIL_FILLER_RE = /\s*(?:해\s*줄\s*수\s*있어\??|해\s*주었으면\s*해|만들어\s*주었으면\s*해|만들어\s*줘|해\s*줘|해줘|진행해\s*줘|진행해줘|부탁해|알려줘|확인해줘|완성시켜봐|해봐|싶어)[.!?~\s]*$/;
 const DEFAULT_BRANCH_RE = /^(?:main|master|head|detached)$/i;
 
-const JOB_TITLE_RULES = [
-  { title: 'UI Design', re: /(?:ui\b|ux\b|design|css|figma|layout|theme|avatar|persona|visual|frontend|react|vue|svelte|qml|widget|tailwind|sidebar|chat[- ]?layout|디자인|레이아웃|페르소나|인격|프로필|화면|사이드바|테마|아바타|챗\s*레이아웃|챗레이아웃)/gi },
-  { title: 'Terminal Sync', re: /(?:tui\b|pty\b|xterm|terminal[- ]?sync|screen[- ]?sync|stream|stdout|ansi|터미널|싱크|동기화)/gi },
-  { title: 'Mobile UI', re: /(?:mobile|flutter|ios\b|android|iphone|ipad|swift|kotlin|react[- ]?native|모바일|아이폰|안드로이드)/gi },
-  { title: 'Bot · Relay', re: /(?:slack|discord|telegram|bot\b|relay|webhook|messenger|chat[- ]?hub|봇|슬랙|디스코드|메신저|다이렉트|연결해서\s*대화)/gi },
-  { title: 'QA · Review', re: /(?:qa\b|review|audit|gate\b|verdict|verify|regression|e2e\b|playwright|visual[- ]?qa|검증|리뷰|감사|검수|테스트)/gi },
-  { title: 'Auth · Security', re: /(?:auth|oauth|login|jwt\b|token|sso\b|security|permission|rbac|passkey|로그인|인증|보안|권한)/gi },
-  { title: 'Deploy · Ops', re: /(?:deploy|fleet|release|docker|k8s|ci\/cd|github[- ]?actions|infra|build|install|package|배포|플릿|빌드|설치|인프라)/gi },
-  { title: 'Backend API', re: /(?:api\b|backend|server|database|sql|postgres|supabase|graphql|rest\b|endpoint|schema|migration|rpc\b|서버|백엔드|데이터베이스|스키마)/gi },
-  { title: 'Architecture', re: /(?:architect|spec\b|rfc\b|refactor|roadmap|system[- ]?design|아키텍처|설계|기획|리팩터|계획)/gi },
-  { title: 'Debug · Fix', re: /(?:bug\b|fix\b|debug|crash|segfault|error|incident|triage|hotfix|root[- ]?cause|버그|오류|수정|장애|크래시|디버그)/gi },
-  { title: 'Game · 3D', re: /(?:game|three\.?js|webgl|shader|blender|3d\b|mesh|unity|unreal|canvas|게임|렌더|캐릭터)/gi },
-  { title: 'Data · ML', re: /(?:duckdb|polars|analytics|pipeline|etl\b|benchmark|데이터|분석|벤치마크)/gi },
-  { title: 'Tooling · CLI', re: /(?:cli\b|plugin|skill|mcp\b|hook|sdk\b|lsp\b|ast\b|automation|플러그인|스킬|도구|자동화)/gi },
-  { title: 'Orchestrator', re: /(?:swarm|dag\b|workflow|orchestrat|coordinator|multi[- ]?agent|sub[- ]?agent|스웜|오케스트|서브\s*에이전트)/gi },
-];
+export const inferJobTitle = () => '';
 
 const clipAtBoundary = (text, maxChars) => {
   const s = String(text || '').replace(/\s+/g, ' ').trim();
@@ -82,19 +67,6 @@ export const extractPromptIntent = (raw, { allowHc = false } = {}) => {
   const cleaned = firstClause.replace(TRAIL_FILLER_RE, '').replace(/^[-*•#>\s]+/, '').replace(LEAD_FILLER_RE, '').trim();
   if (!cleaned || TRIVIAL_PROMPT_RE.test(cleaned)) return '';
   return cleaned;
-};
-
-export const inferJobTitle = (signals = []) => {
-  const hay = (Array.isArray(signals) ? signals : [signals]).filter(Boolean).join(' ');
-  if (!hay.trim()) return '';
-  let bestTitle = '', bestScore = 0;
-  for (const rule of JOB_TITLE_RULES) {
-    const hits = hay.match(rule.re);
-    if (!hits?.length) continue;
-    const score = hits.length;
-    if (score > bestScore) { bestScore = score; bestTitle = rule.title; }
-  }
-  return bestTitle;
 };
 
 const extractHeadingFromAgent = (turns = []) => {
@@ -163,25 +135,20 @@ export const inferSessionDuty = ({ session = null, nativeState = null, transcrip
     branchClean,
   ].filter(Boolean);
 
-  const recentIntents = collectUserIntents(turns, { allowHc: false, max: 5 });
   const primary = candidates[0] || '';
   const secondary = nativeTitle
     ? nativeTitle
     : ((primary.length < 24 && candidates.find((c) => c !== primary && c.length > primary.length)) || primary);
-  const jobTitle = inferJobTitle([primary, secondary, ...recentIntents, branchClean, pickActiveTodo(nativeState)]);
-  if (!primary && !jobTitle) {
+  if (!primary) {
     const folder = shortPath(session?.cwd || '');
     const sp = String(session?.spaceName || '').trim();
     if (folder && folder !== '~' && folder.toLowerCase() !== sp.toLowerCase()) {
-      const role = formatCompactRole(folder, 16);
-      return { role, jobTitle: role, sessionTitle: folder, duty: folder };
+      return { role: '', jobTitle: '', sessionTitle: folder, duty: folder };
     }
     return { role: '', jobTitle: '', sessionTitle: '', duty: '' };
   }
   const sessionTitle = clipAtBoundary(secondary || primary, 68);
-  const shortTitle = primary && primary.length <= 18 && !/\s.*\s.*\s/.test(primary) ? formatCompactRole(primary, 16) : '';
-  const role = jobTitle || shortTitle;
-  return { role, jobTitle: role, sessionTitle, duty: sessionTitle };
+  return { role: '', jobTitle: '', sessionTitle, duty: sessionTitle };
 };
 
 export const mergeDutyIntoMap = (curMap, address, nextDuty) => {

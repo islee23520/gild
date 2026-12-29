@@ -235,7 +235,6 @@ export const renderFeedTitleBar = (ctx) => {
   return h_flex().id(`feed-title-${pid}`).w_full().min_w(0).overflow_hidden().h(24).flex_shrink(0).px(14).gap(6).items_center().bg(t.background).border_b(1).border_color(alpha(t.border, 0.35))
     .child(dot(target.status, t, 5)).child(div().flex_1().min_w(0).truncate().tooltip(title).text_size(11).font_medium().text_color(t.muted).child(title))
     .when(Boolean(target.address && target.isAgent !== false), (e) => e.child(qBtn('invite', 'plus', '초대', 'Direct Bot 또는 다른 에이전트를 이 대화 화자로 초대 (/invite)', (_ev, cx) => { cx.stop_propagation(); view.guestPickerAddr = view.guestPickerAddr === target.address ? '' : target.address; cx.notify(); })))
-    .when(Boolean(target.address), (e) => e.child(qBtn('edit', 'pencil', '', '세션 이름 · 역할 편집', (_ev, cx) => { cx.stop_propagation(); openPersonaEditor(target, activePersona, { openOverlay }); })))
     .when(Boolean(target.address), (e) => e.child(pinBtn(`ft-pin-${pid}`, makeItemPin(target), isPinned(shared(PINNED_KEY), pinKeyForItem(target)), t)))
     .when(canMove, (e) => e.child(qBtn('move', 'arrow-left-right', '', '다른 워크스페이스/머신으로 이동 (Alt+M)', (_ev, cx) => { cx.stop_propagation(); view.openMoveTo(cx, target); })))
     .when(Boolean((target.isDoriHc || target.isUnassigned) && !target.paneId && target.address), (e) => e.child(miniBtn(`ft-keep-${pid}`, '탭으로 승격', false, t, (_ev, cx) => { cx.stop_propagation(); run('terminal.keep', { terminal: target.address }); }, 'HC 세션을 고정 탭으로 승격')));

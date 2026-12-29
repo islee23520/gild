@@ -98,7 +98,7 @@ describe('sendRoomMessage', () => {
     await Promise.all(tasks);
     assert.equal(calls.length, 1);
     assert.equal(calls[0].addr, 'm/t1');
-    assert.equal(calls[0].txt, '[To: Nova (AGY) — Architect]\nreview the diff');
+    assert.equal(calls[0].txt, 'review the diff');
     const entry = view.roomSentBySpace.get('sp-1')[0];
     assert.equal(entry.deliveryStatus, 'sent');
     assert.deepEqual(entry.recipients, ['m/t1']);
@@ -115,7 +115,7 @@ describe('sendRoomMessage', () => {
     });
     await Promise.all(tasks);
     assert.deepEqual(calls.map((c) => c.addr), ['m/t1', 'm/t2']);
-    assert.equal(calls[0].txt, '[To: Nova (AGY) — Architect]\nsync up');
+    assert.equal(calls[0].txt, 'sync up');
     assert.equal(calls[1].txt, 'sync up');
 
     const bcastView = makeView('@all status check');

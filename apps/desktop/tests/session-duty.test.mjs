@@ -60,21 +60,22 @@ test('inferSessionDuty prefers primary direct user mission over later hc relay o
       ],
     },
   });
-  assert.equal(fromPrimary.role, 'UI Design');
+  assert.equal(fromPrimary.role, '');
   assert.equal(fromPrimary.sessionTitle.includes('역할 프로필'), true);
   assert.equal(fromPrimary.duty.includes('피드백 전달'), false);
 });
 
-test('inferJobTitle classifies crisp job titles and inferSessionDuty pairs jobTitle with real sessionTitle', () => {
-  assert.equal(inferJobTitle(['인격 프로필 및 사이드바 레이아웃 UI 디자인']), 'UI Design');
-  assert.equal(inferJobTitle(['터미널 대화 내용을 실시간 싱크 동기화']), 'Terminal Sync');
-  assert.equal(inferJobTitle(['Flutter 모바일 앱 화면 구현']), 'Mobile UI');
-  assert.equal(inferJobTitle(['OAuth 로그인 인증 보안 검증']), 'Auth · Security');
-  assert.equal(inferJobTitle(['REST API 서버 데이터베이스 스키마 마이그레이션']), 'Backend API');
+test('inferJobTitle never invents fake roles and inferSessionDuty extracts real sessionTitle only', () => {
+  assert.equal(inferJobTitle(['인격 프로필 및 사이드바 레이아웃 UI 디자인']), '');
+  assert.equal(inferJobTitle(['터미널 대화 내용을 실시간 싱크 동기화']), '');
+  assert.equal(inferJobTitle(['Flutter 모바일 앱 화면 구현']), '');
+  assert.equal(inferJobTitle(['OAuth 로그인 인증 보안 검증']), '');
+  assert.equal(inferJobTitle(['REST API 서버 데이터베이스 스키마 마이그레이션']), '');
 
   const fromTitle = inferSessionDuty({
     session: { address: 't1', name: 'Antigravity', title: 'Antigravity CLI · 세션 상태 요약 카드 구현' },
   });
+  assert.equal(fromTitle.role, '');
   assert.equal(fromTitle.sessionTitle, '세션 상태 요약 카드 구현');
   assert.equal(fromTitle.duty, '세션 상태 요약 카드 구현');
 
@@ -82,7 +83,7 @@ test('inferJobTitle classifies crisp job titles and inferSessionDuty pairs jobTi
     session: { address: 't2', name: 'Antigravity', title: 'Antigravity CLI · Resume conversation 00000000-0000-4000-8000' },
     nativeState: { activeTodoPreview: '모바일 로그인 화면 및 클라이언트 연동 구현', turns: [] },
   });
-  assert.equal(['Mobile UI', 'Auth · Security', 'UI Design'].includes(fromTodo.role), true);
+  assert.equal(fromTodo.role, '');
   assert.equal(fromTodo.sessionTitle.includes('클라이언트 연동'), true);
 
   const fromPrompt = inferSessionDuty({
@@ -94,13 +95,13 @@ test('inferJobTitle classifies crisp job titles and inferSessionDuty pairs jobTi
       ],
     },
   });
-  assert.equal(fromPrompt.role, 'Terminal Sync');
+  assert.equal(fromPrompt.role, '');
   assert.equal(fromPrompt.sessionTitle.includes('실시간 동기화'), true);
 
   const fromName = inferSessionDuty({
     session: { address: 'host-a/t1', name: 'api-v3-worker', title: '' },
   });
-  assert.equal(fromName.role, 'Backend API');
+  assert.equal(fromName.role, '');
   assert.equal(fromName.sessionTitle, 'api-v3-worker');
 
   const fromShellPath = inferSessionDuty({
@@ -127,7 +128,7 @@ test('inferJobTitle classifies crisp job titles and inferSessionDuty pairs jobTi
       ],
     },
   });
-  assert.equal(shiftedMission.role, 'UI Design');
+  assert.equal(shiftedMission.role, '');
   assert.equal(shiftedMission.sessionTitle.includes('챗 레이아웃'), true);
 });
 

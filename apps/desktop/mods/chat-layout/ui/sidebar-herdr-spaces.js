@@ -91,7 +91,7 @@ export const renderHerdrSpacesSection = ({
   const sideDrag = getSidePanelDrag({ shared });
   const isTermMode = getGlobalViewMode() === 'terminal';
   const wsSig = `${allPanes.length}|${allAgents.length}|${liveTerminals.length}|${model.totalSpaces}`;
-  const { workspaces, unmatchedUnassigned } = (view._sbWsMemo?.model === model && view._sbWsMemo?.sig === wsSig && (now - view._sbWsMemo.at) < 500)
+  const { workspaces, unmatchedUnassigned } = (view._sbWsMemo?.model === model && view._sbWsMemo?.sig === wsSig && (now - view._sbWsMemo.at) < 2500)
     ? view._sbWsMemo.val
     : (view._sbWsMemo = { model, sig: wsSig, at: now, val: mergeSpacesByWorkspace({ flatSpaces: model.groups.flatMap((g) => g.spaces), allPanes, allAgents, liveTerminals }) }).val;
   const rows = [];
@@ -124,8 +124,8 @@ export const renderHerdrSpacesSection = ({
       || (!activeTarget?.spaceId && ws.spaces.some((x) => x.active))
     ));
     const hasTreeChildren = ws.agentSessions.length >= 1 || ws.auxShells.length >= 2;
-    const treeKey = `hsp-tree:${sp.id}`;
-    const defaultFolded = !(isSelected || ws.agentSessions.length >= 2);
+    const treeKey = `hsp-tree:${ws.key || sp.id}`;
+    const defaultFolded = false;
     const treeExpanded = hasTreeChildren && !isCollapsed(col, treeKey, defaultFolded);
     const showRole = Boolean(!treeExpanded && roleMeta && (isShellOnly || roleMeta.tone === 'working' || roleMeta.tone === 'blocked' || ws.agentSessions.length >= 1));
     const roleColor = roleMeta?.tone === 'blocked' ? sem.blocked : (roleMeta?.tone === 'working' ? sem.working : t.dim);

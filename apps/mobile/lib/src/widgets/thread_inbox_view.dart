@@ -604,12 +604,12 @@ class _ThreadInboxViewState extends State<ThreadInboxView> {
                       const SizedBox(height: 2),
                       Row(
                         children: [
-                          if (tm != null && !widget.isPad) ...[
+                          if (tm != null && !widget.isPad && s.provider.isNotEmpty && s.provider != 'generic') ...[
                             Flexible(
                               flex: 0,
                               child: ConstrainedBox(
-                                constraints: const BoxConstraints(maxWidth: 96),
-                                child: Text(tm.role, maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(color: p.dim, fontSize: 11, fontWeight: FontWeight.w500)),
+                                constraints: const BoxConstraints(maxWidth: 72),
+                                child: Text(s.provider.toUpperCase(), maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(color: p.dim, fontSize: 11, fontWeight: FontWeight.w500)),
                               ),
                             ),
                             Text('  ·  ', style: TextStyle(color: p.dim.withValues(alpha: 0.6), fontSize: 11)),

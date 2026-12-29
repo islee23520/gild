@@ -15,7 +15,7 @@ import { SIDE_PANEL_TAB_ID, cancelTabDrag, dockTabToSidePanel, getSidePanelDrag,
 import { emitWorkspaceSync, markDagStale } from '../lib/workspace-sync.js';
 import { invalidateWorkspaceDag, probeWorkspaceDags } from '../providers/tui-probes.js';
 import { renderDoriAgentRoomPanel } from './agent-room-panel.js';
-import { renderBrowserPanel } from './browser-panel.js';
+import { initBrowserInputs, renderBrowserPanel } from './browser-panel.js';
 import { renderConfigPanel } from './config-panel.js';
 import { renderDagPanel } from './dag-panel.js';
 import { renderDoriHcPanel } from './dori-hc-panel.js';
@@ -81,6 +81,7 @@ export const initArtifactSidebar = (view, cx, { InputState, ScrollHandle, checki
     if (!sess?.live || !sess.address || !val) return;
     sendDirectHcMessage(view, sess, val, nextCx, { onDone: (ok) => { if (ok) view.doriHcReplyInput?.set_value?.(''); } });
   });
+  initBrowserInputs(view, InputState);
   view.artifactSearchInput = getTabSearchInput(view, DEFAULT_SIDEBAR_TAB);
   if (!checking()) {
     if (!shared(SIDEBAR_PANEL_KEY)) setShared(SIDEBAR_PANEL_KEY, DEFAULT_SIDEBAR_TAB);

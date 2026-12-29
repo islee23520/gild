@@ -9,7 +9,7 @@ import { PERSONAS_KEY, resolveProjectPersonas } from '../lib/personas.js';
 import { collectProjectSessions, isRoomAddress, makeRoomAddress } from '../lib/project-room.js';
 import { openPersonaEditor } from '../lib/room-actions.js';
 import { SESSION_DUTIES_KEY } from '../lib/session-duty.js';
-import { personaAccentColor, personaAvatar, personaRolePill } from './persona-avatar.js';
+import { personaAccentColor, personaAvatar } from './persona-avatar.js';
 import { badge, quoteToChat, statusPill, uiIcon, withChild } from './primitives.js';
 import { renderSidebarSubordinatesSection } from './subagent-feed-cards.js';
 
@@ -80,18 +80,15 @@ const renderMemberCard = (s, persona, { view, insp, space, roomActive, activeTar
       .child(v_flex().flex_1().min_w(0).overflow_hidden().gap(2)
         .child(h_flex().w_full().min_w(0).overflow_hidden().gap(4).items_center()
           .child(div().min_w(0).overflow_hidden().truncate().text_size(11.5).font_semibold().text_color(accent).child(persona.displayName))
-          .when(Boolean(persona.role), (e) => withChild(e, personaRolePill(persona.role, accent, t)))
           .when(isSub && Boolean(parentP), (e) => e.child(badge(`@${parentP.handle} 소속`, t, false)))
           .when(!isSub && Boolean(s.subCount > 0), (e) => e.child(badge(`서브 ${s.subCount}`, t, true)))
-          .when(showRuntime, (e) => e.child(badge(persona.runtime, t, false)))
-          .when(!isSub, (e) => e.child(div().min_w(0).overflow_hidden().truncate().text_size(10).text_color(t.dim).child(`@${persona.handle}`)))
+          .when(Boolean(persona.runtime), (e) => e.child(badge(persona.runtime, t, false)))
           .child(badge(persona.shortAddr, t, false)))
         .child(div().w_full().min_w(0).overflow_hidden().truncate().text_size(10.5).text_color(t.muted).child(subText))))
     .child(h_flex().w_full().min_w(0).overflow_hidden().gap(4).items_center().flex_wrap()
       .when(!isSub, (e) => e
         .child(actionBtn(`mem-dm-${addr}`, '1:1 대화', 'message', isSel, t, openDirect(addr, s.spaceId, s.tabId)))
-        .child(actionBtn(`mem-mention-${addr}`, '@멘션', '', false, t, openMention))
-        .child(actionBtn(`mem-edit-${addr}`, '프로필', 'pencil', false, t, openEditor)))
+        .child(actionBtn(`mem-mention-${addr}`, '@멘션', '', false, t, openMention)))
       .when(isSub && Boolean(s.parentAddress), (e) => e
         .child(actionBtn(`mem-parent-${addr}`, '메인 대화 보기', 'corner-up-right', false, t, openDirect(s.parentAddress, s.spaceId, s.tabId))))
       .child(actionBtn(`mem-peek-${addr}`, 'Peek', 'terminal', false, t, () => run('terminal.peek', { terminal: addr }))));

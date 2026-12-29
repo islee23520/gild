@@ -5,7 +5,7 @@ import { collectVisibleWorkspaceOrder } from './nav-order.js';
 import { buildHerdrAgentsModel, buildHerdrSpacesModel } from './sidebar-herdr-model.js';
 import { collectVisibleSidebarAgentOrder } from './sidebar-scrub.js';
 
-const SIDEBAR_MODEL_TTL_MS = 1000;
+const SIDEBAR_MODEL_TTL_MS = 2500;
 const SIDEBAR_STATE_TTL_MS = 600;
 const SIDEBAR_DORI_FEED_TTL_MS = 1200;
 const COMPOSER_MENU_TTL_MS = 250;
@@ -218,7 +218,7 @@ export const isComposerMenuIdle = (view) => Boolean(
   && !view?.personaMentionManualOpen
 );
 
-export const resolveSidebarMachinesMemo = (view, readFn, now = Date.now(), ttlMs = 1500) => {
+export const resolveSidebarMachinesMemo = (view, readFn, now = Date.now(), ttlMs = 4000) => {
   const prev = view?._sbMachinesMemo;
   if (prev && (now - prev.at) < ttlMs) return prev.val;
   const val = readFn() || [];
@@ -239,11 +239,13 @@ export const resolveSharedRevMemo = (view, slot, readFn, rev = null, ttlMs = 120
 export const resolveAgentPersonaMemo = (view, item, personaStore, dutyMap, resolveFn) => {
   const cache = view ? (view._sbPersonaMemo || (view._sbPersonaMemo = new Map())) : null;
   const prog = item?.agent?.program;
-  const sig = `${item?.address || ''}|${item?.spaceName || ''}|${item?.detail || ''}|${prog?.key || prog?.name || ''}`;
+  const tabLabel = item?.tabLabel || item?.agent?.tabLabel || '';
+  const title = item?.title || item?.agent?.title || '';
+  const sig = `${item?.address || ''}|${item?.spaceName || ''}|${item?.detail || ''}|${tabLabel}|${title}|${prog?.key || prog?.name || ''}`;
   const hit = cache?.get(item?.address || '');
   if (hit && hit.sig === sig && hit.store === personaStore && hit.duty === dutyMap) return hit.val;
   const val = resolveFn(
-    { address: item.address, spaceName: item.spaceName, name: item.detail, program: prog },
+    { address: item.address, spaceName: item.spaceName, name: item.detail, tabLabel, title, program: prog },
     personaStore, null, null, dutyMap,
   );
   if (cache) { if (cache.size > 96) cache.clear(); cache.set(item?.address || '', { sig, store: personaStore, duty: dutyMap, val }); }

@@ -69,7 +69,7 @@ export const renderSidebar = (ctx) => {
   const now = Date.now();
   const machineList = resolveSidebarMachinesMemo(view, machines, now);
   const hiddenSig = `${liveTerminals.length}|${machineList.length}|${dori?.rolesMtimeMs || 0}|${doriHcData?.lanes?.length || 0}`;
-  const hiddenDoriAddrs = (view._sbHiddenMemo?.sig === hiddenSig && (now - view._sbHiddenMemo.at) < 2000)
+  const hiddenDoriAddrs = (view._sbHiddenMemo?.sig === hiddenSig && (now - view._sbHiddenMemo.at) < 4000)
     ? view._sbHiddenMemo.val
     : (view._sbHiddenMemo = { sig: hiddenSig, at: now, val: collectDoriManagedAddresses({ doriInfo: dori, hcData: doriHcData, liveTerminals, machineList }) }).val;
   const spaceList = ctx.allSpaces || spaces();
@@ -80,7 +80,7 @@ export const renderSidebar = (ctx) => {
   const doriSelected = Boolean(activeTarget?.isDori);
   const doriHcSig = `${doriTarget?.machine || ''}|${liveTerminals.length}|${doriHcData?.lanes?.length || 0}|${doriHcData?.rolesMtimeMs || 0}`;
   const doriHc = doriTarget
-    ? ((view._sbDoriHcMemo?.sig === doriHcSig && (now - view._sbDoriHcMemo.at) < 2000)
+    ? ((view._sbDoriHcMemo?.sig === doriHcSig && (now - view._sbDoriHcMemo.at) < 4000)
         ? view._sbDoriHcMemo.val
         : (view._sbDoriHcMemo = { sig: doriHcSig, at: now, val: buildDoriHcSessionsState({ hcData: doriHcData, liveTerminals, doriMachine: doriTarget.machine || null }) }).val)
     : null;
@@ -116,7 +116,10 @@ export const renderSidebar = (ctx) => {
     view._lastVisibleWorkspaceOrderKey = visibleWsKey;
     setShared(VISIBLE_WORKSPACE_ORDER_KEY, visibleWorkspaceOrder);
   }
-  const scrubEntries = buildScrubTargets({ visibleOrder, doriTarget, chatAgents, paneMap });
+  const scrubSig = `${visibleOrderKey}|${doriTarget?.address || ''}|${chatAgents.length}`;
+  const scrubEntries = (view._sbScrubMemo?.sig === scrubSig && (now - view._sbScrubMemo.at) < 3000)
+    ? view._sbScrubMemo.val
+    : (view._sbScrubMemo = { sig: scrubSig, at: now, val: buildScrubTargets({ visibleOrder, doriTarget, chatAgents, paneMap }) }).val;
   const scrubActiveAddr = doriSelected ? (doriTarget?.address || '') : (activeTarget?.address || '');
   const aggStatus = blockedAgents.length > 0 ? 'blocked' : (workingCount > 0 ? 'working' : 'done');
   const tightSb = (view.sidebarWidth || 220) < 215;

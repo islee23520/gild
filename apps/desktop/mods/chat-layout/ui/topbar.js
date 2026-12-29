@@ -8,7 +8,6 @@ import { buildDoriHcSessionsState } from '../lib/dori-hc-sessions.js';
 import { alpha, semanticTokens } from '../lib/format.js';
 import { computeTopBarChrome } from '../lib/overview-state.js';
 import { SIDEBAR_WIDTH_KEY, WINDOW_WIDTH_KEY, isRightPanelOpen, syncRawWindowWidth, toggleRightPanel } from '../lib/right-drawer.js';
-import { PERSONAS_KEY } from '../lib/personas.js';
 import { deriveSessionTitle, getSessionTitle } from '../lib/session-title.js';
 import { SHORTCUTS_KEY, formatKeystroke } from '../lib/shortcuts.js';
 import { GLASS_PRESETS } from '../lib/glass-mode.js';
@@ -45,8 +44,7 @@ export const renderTopBar = (ctx) => {
       .on_click(() => run(cmd))
       .child(uiIcon(iconName, 11, t.muted)));
   const quickStrip = sidebarHidden ? renderTopQuickStrip({ view, t, stopDrag }) : null;
-  const customTitle = String(shared(PERSONAS_KEY)?.byAddress?.[insp?.address]?.bio || '').trim();
-  const sessionTitle = customTitle || getSessionTitle(insp?.address, { shared }) || deriveSessionTitle({ target: insp }) || insp?.name || '';
+  const sessionTitle = getSessionTitle(insp?.address, { shared }) || deriveSessionTitle({ target: insp }) || insp?.name || '';
   const topW = view.topWidth || 900, compactTop = topW < 920;
   const sessionMeta = !compactTop ? [insp?.spaceName ? `#${insp.spaceName}` : '', insp?.branch || ''].filter(Boolean).join(' · ') : '';
   const panelOpen = isRightPanelOpen({ shared, layout });

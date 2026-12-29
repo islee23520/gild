@@ -165,19 +165,15 @@ export const buildFeedChildren = (ctx) => {
       .child(renderMarkdownBlocks(msgKey, disp.text, t, agentSelCtx))
       .when(showFold, (el) => el.child(renderFoldToggle(view, msgKey, disp, expanded, t))) : null;
     const tm = persona ? resolveTeammateForSession(persona) : null;
-    const senderLabel = persona?.isCustom ? (persona.displayName || target?.name || 'Agent') : (tm?.name || persona?.displayName || target?.name || 'Agent');
-    const roleLabel = persona?.role && persona.role !== senderLabel ? persona.role : (tm?.role || '');
+    const senderLabel = tm?.name || persona?.displayName || target?.name || 'Agent';
+    const roleLabel = persona?.runtime && persona.runtime !== senderLabel && persona.runtime !== 'Session' ? persona.runtime : '';
     const footerModel = compactModelFooterLabel(turn.model);
     children.push(
       h_flex().w_full().min_w(0).max_w(800).pt(2).gap(12).items_start()
         .child(target?.avatarRel ? botAvatar(target.avatarRel, 30, null, t) : (persona ? personaAvatar(persona, target?.status, t, { size: 30, onClick: openEdit }) : icon(target?.program, t, 30)))
         .child(v_flex().flex_1().min_w(0).overflow_hidden().gap(8)
           .child(h_flex().w_full().min_w(0).gap(6).items_center().flex_wrap()
-            .child(persona
-              ? div().cursor_pointer().rounded(4).text_size(13).font_semibold().text_color(t.foreground)
-                  .hover((st) => st.text_color(accent)).on_click(openEdit)
-                  .child(senderLabel)
-              : div().text_size(13).font_semibold().text_color(t.foreground).child(senderLabel))
+            .child(div().text_size(13).font_semibold().text_color(t.foreground).child(senderLabel))
             .when(Boolean(roleLabel), (e) => e.child(div().px(6).py(1).rounded(99).bg(alpha(accent, 0.12)).text_size(9.5).font_semibold().text_color(accent).child(roleLabel)))
             .when(Boolean(turnTime), (e) => e.child(div().text_size(10.5).text_color(t.dim).child(turnTime)))
             .when(Boolean(extMeta), (e) => e.child(extMeta))

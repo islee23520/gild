@@ -106,7 +106,7 @@ export const renderSpaceChildRows = ({
 
   const renderRow = (s) => {
     const isShell = s.isAgent === false;
-    const persona = isShell ? null : resolveAgentPersonaMemo(view, { address: s.address, spaceName: s.spaceName || sp.name, detail: s.name || s.tabName || '', agent: s }, personaStore, dutyMap, resolveSessionPersona);
+    const persona = isShell ? null : resolveAgentPersonaMemo(view, { address: s.address, spaceName: s.spaceName || sp.name, detail: s.name || s.tabName || '', tabLabel: s.tabLabel || s.tabName || '', title: s.title || '', agent: s }, personaStore, dutyMap, resolveSessionPersona);
     const active = !doriSelected && !activeTarget?.isRoom && Boolean(
       activeTarget?.address && (activeTarget.address === s.address || activeTarget.parentAddress === s.address)
     );

@@ -9,17 +9,21 @@ test('summarizeMultiPaneMeta summarizes 2 and 3+ agent panes with status priorit
 
   const store = {
     byAddress: {
-      t1: { displayName: 'Alpha', role: 'Lead', isCustom: true },
-      t2: { displayName: 'Beta', role: 'Builder', isCustom: true },
-      t3: { displayName: 'Gamma', role: 'Reviewer', isCustom: true },
+      t1: { teammateId: 'sora', displayName: 'Alpha', role: 'Lead', isCustom: true },
+      t2: { teammateId: 'mina', displayName: 'Beta', role: 'Builder', isCustom: true },
+      t3: { teammateId: 'leo', displayName: 'Gamma', role: 'Reviewer', isCustom: true },
     },
   };
 
-  assert.equal(resolvePaneLabel(s1, store).name, 'Alpha');
-  assert.equal(summarizeMultiPaneMeta([s1, s2], store), 'Alpha, Beta · 작업 1');
-  assert.equal(summarizeMultiPaneMeta([s1, s2, s3], store), 'Alpha, Beta 외 1명 · 대기 1');
+  const l1 = resolvePaneLabel(s1, store);
+  const l2 = resolvePaneLabel(s2, store);
+  assert.equal(l1.name, 'Sora');
+  assert.equal(l2.name, 'Mina');
+  assert.equal(l1.role, 'AGY');
+  assert.equal(summarizeMultiPaneMeta([s1, s2], store), 'Sora, Mina · 작업 1');
+  assert.equal(summarizeMultiPaneMeta([s1, s2, s3], store), 'Sora, Mina 외 1명 · 대기 1');
   assert.equal(
     summarizeMultiPaneMeta([{ ...s1, status: 'done' }, { ...s2, status: 'idle' }], store),
-    'Alpha, Beta · 2 페인',
+    'Sora, Mina · 2 페인',
   );
 });

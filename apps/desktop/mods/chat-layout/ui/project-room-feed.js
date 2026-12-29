@@ -17,7 +17,7 @@ import { copyBtn, onRightCopy, renderArtStrip, renderFoldToggle, renderImageStri
 import { quoteBtn } from './quote-banner.js';
 import { badge, dot, uiIcon, withChild } from './primitives.js';
 import { renderMarkdownBlocks, renderSelectableText } from './table-view.js';
-import { personaAccentColor, personaAvatar, personaRolePill, renderEmbedFrame } from './persona-avatar.js';
+import { personaAccentColor, personaAvatar, renderEmbedFrame } from './persona-avatar.js';
 import { renderRoomSubCard } from './subagent-feed-cards.js';
 
 export const getRoomFeedMemo = (ctx) => {
@@ -95,14 +95,12 @@ export const renderRoomFilterBar = (ctx) => {
       .children(roomSessions.map((s) => {
         const p = personaMap.get(s.address), acc = personaAccentColor(p?.colorIdx, t), active = view?.roomFilterPersonaAddr === s.address;
         const label = p?.displayName || s.name || bareAddr(s.address);
-        const roleSub = p?.role && p.role !== p?.runtime ? p.role : '';
         return h_flex().id(`room-pchip-${s.address}`).h(24).pl(3).pr(6).gap(4).flex_shrink(0).items_center().rounded(99).cursor_pointer()
           .bg(active ? alpha(acc, 0.2) : t.raised).border(1).border_color(active ? acc : alpha(t.border, 0.75))
           .hover((st) => st.bg(t.hover).border_color(acc))
           .on_click((_e, cx) => { cx.stop_propagation(); view.roomFilterPersonaAddr = active ? '' : s.address; cx.notify(); })
           .child(personaAvatar(p, s.status, t, { size: 18, showPresence: true, bgCutout: t.chrome }))
-          .child(div().max_w(60).truncate().text_size(10.5).font_semibold().text_color(active ? acc : t.foreground).child(label))
-          .when(Boolean(roleSub), (r) => r.child(div().max_w(54).truncate().text_size(9.5).text_color(t.muted).child(roleSub)));
+          .child(div().max_w(72).truncate().text_size(10.5).font_semibold().text_color(active ? acc : t.foreground).child(label));
       })))
     .child(h_flex().id('room-members-btn').h(24).px(8).gap(4).rounded(6).cursor_pointer().flex_shrink(0).items_center().bg(t.raised).border(1).border_color(alpha(t.border, 0.75)).text_size(10).font_semibold().text_color(t.muted).hover((st) => st.bg(t.hover).border_color(t.accent).text_color(t.foreground))
       .on_click((_e, cx) => { cx.stop_propagation(); openRightPanel('members', { shared, setShared, run, openOverlay, closeOverlay, layout }); cx.notify(); })
@@ -155,7 +153,7 @@ export const buildProjectRoomChildren = (ctx) => {
           return h_flex().min_w(0).px(6).py(3).gap(5).items_center().rounded(6).bg(t.raised).border(1).border_color(t.border)
             .child(personaAvatar(p, s.status, t, { size: 18, showPresence: true, bgCutout: t.raised }))
             .child(div().min_w(0).truncate().text_size(10.5).font_semibold().text_color(acc).child(p?.displayName || s.name || bareAddr(s.address)))
-            .when(Boolean(p?.role), (r) => withChild(r, personaRolePill(p.role, acc, t)));
+            .when(Boolean(p?.runtime), (r) => r.child(badge(p.runtime, t, false)));
         }))))
         .when(filtered, (e) => e.child(tinyAct('room-clear-filter', '필터 초기화', 'x', t.accent, t, (_e, cx) => { view.roomFilter = 'all'; view.roomFilterPersonaAddr = ''; cx.notify(); })))
     );
@@ -221,8 +219,7 @@ export const buildProjectRoomChildren = (ctx) => {
         .child(tinyAct(`room-art-rev-${idx}`, '리뷰', 'pencil', t.accent, t, onRoomArt('review')))
         .child(tinyAct(`room-art-no-${idx}`, '거절', 'x', sem.blocked, t, onRoomArt('reject'))))
       .child(tinyAct(`room-emb-rep-${idx}`, isSub ? `@${replyP.handle}에게 피드백` : `@${persona.handle} 답장`, 'corner-up-right', t.accent, t, replyTo))
-      .when(Boolean(item.address), (e) => e.child(tinyAct(`room-emb-pk-${idx}`, 'Peek', 'terminal', t.muted, t, (_e, cx) => { cx.stop_propagation(); run('terminal.peek', { terminal: item.address }); })))
-      .when(!isSub, (e) => e.child(tinyAct(`room-emb-ed-${idx}`, '프로필', 'pencil', t.muted, t, openEditor))) : null;
+      .when(Boolean(item.address), (e) => e.child(tinyAct(`room-emb-pk-${idx}`, 'Peek', 'terminal', t.muted, t, (_e, cx) => { cx.stop_propagation(); run('terminal.peek', { terminal: item.address }); }))) : null;
 
     const selectAgentTab = item.session
       ? (_e, cx) => { cx?.stop_propagation?.(); view.selectItem(item.session, false, cx); }
@@ -234,9 +231,8 @@ export const buildProjectRoomChildren = (ctx) => {
         .child(v_flex().flex_1().min_w(0).overflow_hidden().gap(4)
           .child(h_flex().w_full().min_w(0).gap(6).items_center().flex_wrap()
             .child(div().cursor_pointer().px(3).rounded(4).text_size(12.5).font_bold().text_color(accent).hover((st) => st.bg(alpha(accent, 0.14))).on_click(selectAgentTab).child(persona.displayName))
-            .when(Boolean(persona.role && persona.role !== persona.displayName), (e) => withChild(e, personaRolePill(persona.role, accent, t)))
-            .when(Boolean(persona.runtime && persona.runtime !== persona.role), (e) => e.child(badge(persona.runtime, t, false)))
-            .child(div().min_w(0).truncate().text_size(10).text_color(t.dim).child(`@${persona.handle} · ${persona.shortAddr || bareAddr(item.address)}`))
+            .when(Boolean(persona.runtime), (e) => e.child(badge(persona.runtime, t, false)))
+            .child(div().min_w(0).truncate().text_size(10).text_color(t.dim).child(persona.shortAddr || bareAddr(item.address)))
             .when(Boolean(item.model), (e) => e.child(badge(item.model, t, false)))
             .when(Boolean(timeStr), (e) => e.child(div().text_size(9.5).text_color(t.dim).child(timeStr)))
             .child(tinyAct(`room-rep-${idx}`, '답장', 'corner-up-right', t.accent, t, replyTo))

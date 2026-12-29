@@ -68,15 +68,15 @@ test('resolveSessionPersona uses role-based short name (never workspace name) an
   assert.ok(p1.colorIdx >= 0 && p1.colorIdx < PERSONA_COLOR_COUNT);
 
   const uiAgent = resolveSessionPersona({ address: 'host-a/pane-ui', name: 'antigravity', spaceName: 'herdr-chat-layout', title: 'Redesign sidebar layout UI', program: { key: 'agy', name: 'antigravity' } });
-  assert.equal(uiAgent.displayName, 'UI Design');
-  assert.equal(uiAgent.monogram, 'UD');
+  assert.equal(uiAgent.displayName, 'Redesign sidebar layout');
+  assert.equal(uiAgent.role, '');
 
   const sameProj = resolveProjectPersonas([
-    { address: 'host-a/pane-a', name: 'antigravity', spaceName: 'herdr-chat-layout', title: 'Polish chat layout theme', program: { key: 'agy', name: 'antigravity' } },
-    { address: 'host-a/pane-b', name: 'codex', spaceName: 'herdr-chat-layout', title: 'Build mobile flutter APK', program: { key: 'codex', name: 'codex' } },
+    { address: 'host-a/pane-a', name: 'antigravity', spaceName: 'herdr-chat-layout', tabLabel: 'Chat theme', program: { key: 'agy', name: 'antigravity' } },
+    { address: 'host-a/pane-b', name: 'codex', spaceName: 'herdr-chat-layout', tabLabel: 'Mobile APK', program: { key: 'codex', name: 'codex' } },
   ]);
-  assert.equal(sameProj.get('host-a/pane-a').displayName, 'UI Design');
-  assert.equal(sameProj.get('host-a/pane-b').displayName, 'Mobile UI');
+  assert.equal(sameProj.get('host-a/pane-a').displayName, 'Chat theme');
+  assert.equal(sameProj.get('host-a/pane-b').displayName, 'Mobile APK');
 
   const sessions = Array.from({ length: 30 }, (_, i) => ({
     address: `host-a/pane-${String(i).padStart(2, '0')}`,
@@ -104,28 +104,25 @@ test('upsertPersonaOverride, rerollPersona, and resetPersona manage persona life
     role: 'Architect',
     bio: 'Leads UI system design',
     colorIdx: 3,
+    teammateId: 'sora',
     avatarIcon: PERSONA_ICONS[1],
     includeContext: true,
   });
   const custom = resolveSessionPersona(session, store);
   assert.equal(custom.isCustom, true);
-  assert.equal(custom.displayName, '하늘별');
-  assert.equal(custom.handle, 'sky_star');
-  assert.equal(custom.monogram, '하늘');
-  assert.equal(custom.role, 'Architect');
-  assert.equal(custom.bio, 'Leads UI system design');
+  assert.equal(custom.displayName, 'runner');
+  assert.equal(custom.role, '');
+  assert.equal(custom.bio, '');
+  assert.equal(custom.teammateId, 'sora');
   assert.equal(custom.colorIdx, 3);
   assert.equal(custom.avatarIcon, 'sparkles');
-  assert.equal(custom.includeContext, true);
+  assert.equal(custom.includeContext, false);
 
   store = rerollPersona(store, session, new Set([base.displayName.toLowerCase()]));
   const rerolled = resolveSessionPersona(session, store);
-  assert.notEqual(rerolled.displayName, custom.displayName);
-  assert.notEqual(rerolled.displayName, base.displayName);
-  assert.equal(rerolled.handle, slugifyHandle(rerolled.displayName));
-  assert.equal(rerolled.role, 'Architect');
-  assert.equal(rerolled.bio, 'Leads UI system design');
-  assert.equal(rerolled.includeContext, true);
+  assert.equal(rerolled.role, '');
+  assert.equal(rerolled.bio, '');
+  assert.equal(rerolled.includeContext, false);
   assert.equal(rerolled.colorIdx, 4);
 
   store = resetPersona(store, session.address);
@@ -156,12 +153,9 @@ test('normalizePersonaStore enforces 200-entry cap and handles malformed input',
   assert.equal('host-a/p-214' in normalized.byAddress, true);
 });
 
-test('formatPersonaOutboundText prepends context header only when enabled and non-empty', () => {
+test('formatPersonaOutboundText sends user message cleanly without fake persona context framing', () => {
   const persona = { displayName: 'Nova', role: 'Reviewer', bio: 'Checks edge cases', includeContext: true };
-  assert.equal(
-    formatPersonaOutboundText('Please inspect diff', persona),
-    '[To: Nova (Reviewer) — Checks edge cases]\nPlease inspect diff',
-  );
+  assert.equal(formatPersonaOutboundText('Please inspect diff', persona), 'Please inspect diff');
   assert.equal(formatPersonaOutboundText('', persona), '');
   assert.equal(formatPersonaOutboundText('Hello', { ...persona, includeContext: false }), 'Hello');
 });
@@ -192,58 +186,28 @@ test('hydratePersonas and savePersonas round-trip persisted persona store', asyn
   }
 });
 
-test('buildPersonaEditorSavePatch preserves dynamic auto-duty when role is untouched and persists explicit edits', () => {
+test('resolveSessionPersona keeps portrait/color customization while leaving fake roles empty', () => {
   const session = { address: 'host-a/t1', name: 'Antigravity', program: { key: 'agy', name: 'antigravity' } };
-  const dutyMapV1 = { 'host-a/t1': { role: '초기 미션 담당…', duty: '초기 미션 담당 업무 설명' } };
-  const dutyMapV2 = { 'host-a/t1': { role: '새 작업 담당…', duty: '새 작업 담당 업무 설명' } };
+  const dutyMapV1 = { 'host-a/t1': { role: '', sessionTitle: '초기 미션 담당 업무 설명', duty: '초기 미션 담당 업무 설명' } };
+  const dutyMapV2 = { 'host-a/t1': { role: '', sessionTitle: '새 작업 담당 업무 설명', duty: '새 작업 담당 업무 설명' } };
 
-  const untouchedPatch = buildPersonaEditorSavePatch({
+  const patch = buildPersonaEditorSavePatch({
     existingOverride: null,
-    name: 'Zara',
-    handle: 'zara',
-    role: '',
     colorIdx: 5,
-    avatarIcon: 'sparkles',
-    includeContext: true,
-    roleTouched: false,
+    teammateId: 'mina',
+    avatarIcon: 'monogram',
+    colorTouched: true,
   });
-  assert.equal(untouchedPatch.role, '');
-  let store = upsertPersonaOverride(null, session.address, untouchedPatch);
-  assert.equal(resolveSessionPersona(session, store, null, null, dutyMapV1).role, '초기 미션 담당…');
-  assert.equal(resolveSessionPersona(session, store, null, null, dutyMapV2).role, '새 작업 담당…');
+  let store = upsertPersonaOverride(null, session.address, patch);
+  const p1 = resolveSessionPersona(session, store, null, null, dutyMapV1);
+  assert.equal(p1.role, '');
+  assert.equal(p1.sessionTitle, '초기 미션 담당 업무 설명');
+  assert.equal(p1.teammateId, 'mina');
+  assert.equal(p1.colorIdx, 5);
 
-  const customPatch = buildPersonaEditorSavePatch({
-    existingOverride: store.byAddress[session.address],
-    name: 'Zara',
-    handle: 'zara',
-    role: 'UI 아키텍트',
-    colorIdx: 5,
-    roleTouched: true,
-  });
-  store = upsertPersonaOverride(store, session.address, customPatch);
-  assert.equal(resolveSessionPersona(session, store, null, null, dutyMapV2).role, 'UI 아키텍트');
-
-  const keepCustomPatch = buildPersonaEditorSavePatch({
-    existingOverride: store.byAddress[session.address],
-    name: 'Zara',
-    handle: 'zara',
-    role: 'UI 아키텍트',
-    colorIdx: 2,
-    roleTouched: false,
-  });
-  assert.equal(keepCustomPatch.role, 'UI 아키텍트');
-
-  const clearCustomPatch = buildPersonaEditorSavePatch({
-    existingOverride: store.byAddress[session.address],
-    name: 'Zara',
-    handle: 'zara',
-    role: '',
-    colorIdx: 2,
-    roleTouched: true,
-  });
-  store = upsertPersonaOverride(store, session.address, clearCustomPatch);
-  const restored = resolveSessionPersona(session, store, null, null, dutyMapV2);
-  assert.equal(restored.role, '새 작업 담당…');
-  assert.equal(restored.provider, 'agy');
-  assert.equal(restored.program?.key, 'agy');
+  const p2 = resolveSessionPersona(session, store, null, null, dutyMapV2);
+  assert.equal(p2.role, '');
+  assert.equal(p2.sessionTitle, '새 작업 담당 업무 설명');
+  assert.equal(p2.provider, 'agy');
+  assert.equal(p2.program?.key, 'agy');
 });

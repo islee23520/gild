@@ -1,5 +1,5 @@
 import { bareAddr } from './format.js';
-import { inferSessionDuty, isGenericLabel } from './session-duty.js';
+import { cleanTitleCandidate, inferSessionDuty, isGenericLabel } from './session-duty.js';
 
 export const PERSONAS_KEY = 'chat-layout.personas';
 export const PERSONAS_REV_KEY = 'chat-layout.personas-rev';
@@ -114,9 +114,9 @@ const isSameAsWorkspace = (val, session) => {
 
 const extractRoleBase = (session, jobTitle, runtime, shortAddr) => {
   const clean = (v) => String(v || '').trim().replace(/^#+\s*/, '').trim();
-  const pick = (v) => { const s = clean(v); return (!s || s === '~' || s === '/' || AUTO_TAB_RE.test(s) || SUB_TAB_RE.test(s) || isGenericLabel(s, shortAddr) || isSameAsWorkspace(s, session)) ? '' : s; };
+  const pick = (v) => { const s = cleanTitleCandidate(clean(v), shortAddr) || clean(v); return (!s || s === '~' || s === '/' || AUTO_TAB_RE.test(s) || SUB_TAB_RE.test(s) || isGenericLabel(s, shortAddr) || isSameAsWorkspace(s, session)) ? '' : s; };
   const roleCand = jobTitle && jobTitle.toLowerCase() !== String(runtime || '').toLowerCase() && !isGenericLabel(jobTitle, shortAddr) ? clean(jobTitle) : '';
-  return (roleCand || pick(session?.hcLaneTitle) || pick(session?.tabLabel) || pick(session?.name) || String(runtime || 'Session').trim()).slice(0, 24);
+  return (roleCand || pick(session?.hcLaneTitle) || pick(session?.tabLabel) || pick(session?.name) || pick(cleanTitleCandidate(session?.title, shortAddr)) || String(runtime || 'Session').trim()).slice(0, 24).trim();
 };
 
 const pickUniqueRoleName = (session, jobTitle, runtime, shortAddr, offset, usedNames) => {
@@ -140,25 +140,22 @@ export const resolveSessionPersona = (session, store = null, usedNames = null, u
   const runtime = inferSessionRole(session);
   const provider = inferProviderKey(session, runtime);
   const cachedDuty = address && dutyMap ? (typeof dutyMap.get === 'function' ? dutyMap.get(address) : dutyMap[address]) : null;
-  const cachedClean = cachedDuty && (!isGenericLabel(cachedDuty.jobTitle || cachedDuty.role, address) || !isGenericLabel(cachedDuty.sessionTitle || cachedDuty.duty, address)) ? cachedDuty : null;
+  const cachedClean = cachedDuty && !isGenericLabel(cachedDuty.sessionTitle || cachedDuty.duty, address) ? cachedDuty : null;
   const autoDuty = cachedClean || inferSessionDuty({ session });
-  const rawJob = ov?.role || (cachedClean && !isGenericLabel(cachedClean.jobTitle || cachedClean.role, address) ? (cachedClean.jobTitle || cachedClean.role) : '') || autoDuty?.jobTitle || autoDuty?.role || runtime;
-  const rawTitle = (cachedClean && !isGenericLabel(cachedClean.sessionTitle || cachedClean.duty, address) ? (cachedClean.sessionTitle || cachedClean.duty) : '') || autoDuty?.sessionTitle || autoDuty?.duty || '';
-  const jobTitle = isGenericLabel(rawJob, address) ? runtime : rawJob;
+  const rawTitle = (cachedClean ? (cachedClean.sessionTitle || cachedClean.duty) : '') || autoDuty?.sessionTitle || autoDuty?.duty || '';
   const sessionTitle = isGenericLabel(rawTitle, address) ? '' : rawTitle;
-  const displayName = ov?.displayName || pickUniqueRoleName(session, jobTitle, runtime, shortAddr, seedOffset, usedNames);
+  const displayName = pickUniqueRoleName(session, '', runtime, shortAddr, seedOffset, usedNames);
   if (usedNames instanceof Set) usedNames.add(displayName.toLowerCase());
-  const handle = pickUniqueHandle(slugifyHandle(ov?.handle || displayName, 'agent'), usedHandles);
+  const handle = pickUniqueHandle(slugifyHandle(displayName, 'agent'), usedHandles);
   if (usedHandles instanceof Set) usedHandles.add(handle);
   const isCustomColor = ov?.colorIdx !== null && ov?.colorIdx !== undefined;
   const colorIdx = isCustomColor ? ov.colorIdx : (seed + seedOffset) % PERSONA_COLOR_COUNT;
-  const includeContext = Boolean(ov?.includeContext);
-  const isCustom = Boolean(ov && (ov.displayName || ov.handle || ov.role || ov.bio || isCustomColor || ov.avatarIcon || ov.teammateId || includeContext || seedOffset > 0));
+  const isCustom = Boolean(ov && (isCustomColor || (ov.avatarIcon && ov.avatarIcon !== 'monogram') || ov.teammateId || seedOffset > 0));
   const monogram = displayName === runtime ? (RT_MONO[runtime] || makeMonogram(runtime)) : makeMonogram(displayName);
   return {
-    address, shortAddr, displayName, handle, role: jobTitle, jobTitle, sessionTitle, duty: ov?.bio || sessionTitle,
-    runtime, provider, program: session?.program || null, bio: ov?.bio || '', colorIdx, isCustomColor,
-    teammateId: ov?.teammateId || '', avatarIcon: ov?.avatarIcon || 'monogram', monogram, includeContext, isCustom, seedOffset, rawName,
+    address, shortAddr, displayName, handle, role: '', jobTitle: '', sessionTitle, duty: sessionTitle,
+    runtime, provider, program: session?.program || null, bio: '', colorIdx, isCustomColor,
+    teammateId: ov?.teammateId || '', avatarIcon: ov?.avatarIcon || 'monogram', monogram, includeContext: false, isCustom, seedOffset, rawName,
   };
 };
 
@@ -238,13 +235,7 @@ export const resetPersona = (store, address, canonicalKey = '') => {
   return normalizePersonaStore({ ...base, byAddress: nextByAddress, byCanonical: nextByCan });
 };
 
-export const formatPersonaOutboundText = (text, persona) => {
-  const body = String(text ?? '');
-  if (!persona?.includeContext || !body.trim()) return body;
-  const rolePart = persona.role ? ` (${persona.role})` : '';
-  const bioPart = persona.bio ? ` — ${persona.bio}` : '';
-  return `[To: ${persona.displayName}${rolePart}${bioPart}]\n${body}`;
-};
+export const formatPersonaOutboundText = (text) => String(text ?? '');
 
 const personasFile = (appHome) => `${appHome().replace(/[\\/]+$/, '')}/data/chat-layout/personas.json`;
 

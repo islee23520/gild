@@ -5,10 +5,8 @@ import { resolveTeammateForSession } from './teammate-avatars.js';
 export const resolvePaneLabel = (session, personaStore = null, dutyMap = null) => {
   const persona = resolveSessionPersona(session, personaStore, null, null, dutyMap);
   const tm = resolveTeammateForSession(persona);
-  const name = persona?.isCustom
-    ? (persona.displayName || session?.name || bareAddr(session?.address) || 'Agent')
-    : (tm?.name || persona?.displayName || session?.name || bareAddr(session?.address) || 'Agent');
-  const role = persona?.role && persona.role !== name ? persona.role : (tm?.role || persona?.runtime || '');
+  const name = tm?.name || persona?.displayName || session?.name || bareAddr(session?.address) || 'Agent';
+  const role = persona?.runtime && persona.runtime !== name && persona.runtime !== 'Session' ? persona.runtime : '';
   return { persona, tm, name, role };
 };
 
