@@ -2,13 +2,17 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import test from 'node:test';
 import {
+  buildRenderedWorkspaceOrder,
   collectVisibleWorkspaceOrder,
   orderItemsByVisibleAgentOrder,
   pickNextWorkspaceTarget,
+  pickWorkspaceTargetByIndex,
   resolveOrderedWorkspaceTargets,
   resolveVisibleTopTabTargets,
+  serializeVisibleWorkspaceOrderKey,
 } from '../mods/chat-layout/lib/nav-order.js';
-import { buildComposerBindings, defaultShortcutMap } from '../mods/chat-layout/lib/shortcuts.js';
+import { buildComposerBindings, defaultShortcutMap, extractChatShortcuts } from '../mods/chat-layout/lib/shortcuts.js';
+import { buildScrubTargets, collectVisibleSidebarAgentOrder } from '../mods/chat-layout/lib/sidebar-scrub.js';
 
 test('collectVisibleWorkspaceOrder follows Agents tab visible agent order and Spaces tab machine order including unassigned HC sessions', () => {
   const spacesModel = {
@@ -178,15 +182,20 @@ test('resolveVisibleTopTabTargets prioritizes multi-agent header tabs, then top-
   );
 });
 
-test('keys.chat.json and buildComposerBindings map both Ctrl+1..9 and Alt+1..9 to top-tab actions', () => {
+test('keys.chat.json and buildComposerBindings map Ctrl+Shift+Up/Down & Ctrl+1..9 to visible space navigation and Alt+1..9 to tabs', () => {
   const keysDoc = JSON.parse(fs.readFileSync(new URL('../keys.chat.json', import.meta.url), 'utf8'));
   const chatKeys = keysDoc['layout:chat'];
   const composerBindings = buildComposerBindings(defaultShortcutMap(), { isMac: false, gen: 1 });
+  assert.equal(chatKeys['ctrl-shift-up'], 'chat-layout.space-prev');
+  assert.equal(chatKeys['ctrl-shift-down'], 'chat-layout.space-next');
+  assert.ok(composerBindings.some((b) => b.keystroke === 'ctrl-shift-up' && b.action === 'chat_layout_space_prev'));
+  assert.ok(composerBindings.some((b) => b.keystroke === 'ctrl-shift-down' && b.action === 'chat_layout_space_next'));
+  assert.equal(composerBindings.some((b) => b.keystroke === 'ctrl-shift-down' && b.action === 'chat_layout_latest'), false);
   for (let n = 1; n <= 9; n += 1) {
-    assert.equal(chatKeys[`ctrl-${n}`], `chat-layout.tab-${n}`);
+    assert.equal(chatKeys[`ctrl-${n}`], `chat-layout.space-${n}`);
     assert.equal(chatKeys[`alt-${n}`], `chat-layout.tab-${n}`);
     assert.ok(
-      composerBindings.some((b) => b.keystroke === `ctrl-${n}` && b.action === `chat_layout_tab_${n}`),
+      composerBindings.some((b) => b.keystroke === `ctrl-${n}` && b.action === `chat_layout_space_${n}`),
       `missing composer binding for ctrl-${n}`,
     );
     assert.ok(
@@ -194,4 +203,78 @@ test('keys.chat.json and buildComposerBindings map both Ctrl+1..9 and Alt+1..9 t
       `missing composer binding for alt-${n}`,
     );
   }
+
+  // Visible merged workspace order: Ctrl+1..9 & Ctrl+Shift+Up/Down follow exact rendered sidebar order
+  const rendered = buildRenderedWorkspaceOrder(
+    [
+      { primary: { id: 'sp-loc-gild', cwd: '/work/gild', primaryAgent: { address: 't1' } }, spaces: [{ id: 'sp-loc-gild' }, { id: 'sp-rem-gild' }] },
+      { primary: { id: 'sp-alpha', cwd: '/work/alpha', primaryAgent: { address: 't2' } }, spaces: [{ id: 'sp-alpha' }] },
+    ],
+    [{ id: 'hc:t9', unassignedAddress: 't9', isUnassignedAgent: true }],
+  );
+  const resolved = resolveOrderedWorkspaceTargets({
+    visibleWorkspaceOrder: rendered,
+    spaceList: [{ id: 'sp-loc-gild' }, { id: 'sp-rem-gild' }, { id: 'sp-alpha' }],
+    liveTerminals: [{ address: 't9', state: 'live', agent: 'codex' }],
+  });
+  assert.deepEqual(resolved.map((t) => t.id), ['sp-loc-gild', 'sp-alpha', 'hc:t9']);
+  assert.equal(pickWorkspaceTargetByIndex(resolved, 1)?.spaceId, 'sp-loc-gild');
+  assert.equal(pickWorkspaceTargetByIndex(resolved, 2)?.spaceId, 'sp-alpha');
+  assert.equal(pickWorkspaceTargetByIndex(resolved, 3)?.address, 't9');
+  assert.equal(pickWorkspaceTargetByIndex(resolved, 4), null);
+  // Stepping from secondary machine space of merged workspace #1 advances to #2 (never stalls on #1)
+  assert.equal(pickNextWorkspaceTarget(resolved, { currentTarget: { spaceId: 'sp-rem-gild' }, activeSpaceId: 'sp-rem-gild' }, 1)?.spaceId, 'sp-alpha');
+
+  // Envelope handling: newly created unfiltered space appends, intentionally empty filtered search stays empty, and CWD changes bust serialized key
+  const envAdded = resolveOrderedWorkspaceTargets({
+    visibleWorkspaceOrder: { items: [{ kind: 'space', spaceId: 'sp-a' }], filtered: false, knownSpaceIds: ['sp-a'] },
+    spaceList: [{ id: 'sp-a' }, { id: 'sp-b' }],
+  });
+  assert.deepEqual(envAdded.map((t) => t.spaceId), ['sp-a', 'sp-b'], 'newly created space must be appended before sidebar re-renders');
+  const envEmptyFiltered = resolveOrderedWorkspaceTargets({
+    visibleWorkspaceOrder: { items: [], filtered: true, knownSpaceIds: ['sp-a'] },
+    spaceList: [{ id: 'sp-a' }],
+  });
+  assert.deepEqual(envEmptyFiltered, [], 'intentionally empty filtered search must NOT fall back to all spaces');
+  assert.notEqual(
+    serializeVisibleWorkspaceOrderKey([{ kind: 'space', spaceId: 'sp-a', cwd: '/work/one' }]),
+    serializeVisibleWorkspaceOrderKey([{ kind: 'space', spaceId: 'sp-a', cwd: '/work/two' }]),
+    'serializeVisibleWorkspaceOrderKey must include cwd',
+  );
+
+  // Priority tab navigation/scrub order matches blocked -> working -> done -> idle (excluding default-folded pri-idle)
+  const priModel = {
+    groups: [{ id: 'all', items: [{ address: 't-idle', spaceId: 'sp-idle', status: 'idle' }, { address: 't-blk', spaceId: 'sp-blk', status: 'blocked' }] }],
+  };
+  assert.deepEqual(collectVisibleSidebarAgentOrder({ activeTab: 'priority', agentsModel: priModel }), ['t-blk']);
+  assert.deepEqual(collectVisibleWorkspaceOrder({ activeTab: 'priority', agentsModel: priModel }).map((e) => e.spaceId), ['sp-blk']);
+  assert.deepEqual(collectVisibleSidebarAgentOrder({ activeTab: 'priority', agentsModel: priModel, collapsedMap: new Map([['herdr-ag:pri-idle', false]]) }), ['t-blk', 't-idle']);
+
+  // Legacy composer-keys.json chat-layout.latest=['ctrl-shift-down'] auto-migrates so space-next owns ctrl-shift-down without collision
+  const migrated = extractChatShortcuts(keysDoc, { 'chat-layout.latest': ['ctrl-shift-down'] });
+  assert.deepEqual(migrated['chat-layout.latest'], ['ctrl-alt-down']);
+  const migrBindings = buildComposerBindings(migrated, { isMac: false, gen: 1 });
+  assert.equal(migrBindings.filter((b) => b.keystroke === 'ctrl-shift-down' && b.context === 'ChatLayoutComposer_1').length, 1);
+  assert.equal(migrBindings.find((b) => b.keystroke === 'ctrl-shift-down')?.action, 'chat_layout_space_next');
+
+  // Round 12 regressions: strict Priority order excludes collapsed items; buildScrubTargets resolves merged unassigned HC agents; hidden-only newly created space excluded; fixed vs custom chord uniqueness
+  assert.deepEqual(orderItemsByVisibleAgentOrder([{ address: 'a' }, { address: 'b' }], { items: ['b'], strict: true }).map((x) => x.address), ['b']);
+  assert.deepEqual(orderItemsByVisibleAgentOrder([{ address: 'a' }], { items: [], strict: true }), []);
+  const scrub = buildScrubTargets({
+    visibleOrder: ['t-unass'],
+    chatAgents: [],
+    agentsModel: { groups: [{ id: 'all', items: [{ address: 't-unass', agent: { address: 't-unass', space_name: 'HC', status: 'working' } }] }] },
+  });
+  assert.deepEqual(scrub.map((e) => e.address), ['t-unass']);
+  const envHidNew = resolveOrderedWorkspaceTargets({
+    visibleWorkspaceOrder: { items: [{ kind: 'space', spaceId: 'sp-a' }], filtered: false, knownSpaceIds: ['sp-a'] },
+    spaceList: [{ id: 'sp-a', name: 'a' }, { id: 'sp-hid', name: 'wrap' }, { id: 'sp-empty', name: 'fresh' }],
+    allPanes: [{ pane: 'p-h', space: 'sp-hid', terminal: 't-hid' }],
+    liveTerminals: [{ address: 't-hid', state: 'live', name: 'codex-revie-123456' }],
+    hiddenAddrs: new Set(['t-hid']),
+  });
+  assert.deepEqual(envHidNew.map((t) => t.spaceId), ['sp-a', 'sp-empty'], 'hidden-only new space excluded while genuinely empty space kept');
+  const clashBindings = buildComposerBindings({ ...defaultShortcutMap(), 'chat-layout.resume': ['ctrl-1'] }, { isMac: false, gen: 1 });
+  assert.equal(clashBindings.filter((b) => b.keystroke === 'ctrl-1' && b.context === 'ChatLayoutComposer_1').length, 1);
+  assert.equal(clashBindings.find((b) => b.keystroke === 'ctrl-1')?.action, 'chat_layout_space_1');
 });

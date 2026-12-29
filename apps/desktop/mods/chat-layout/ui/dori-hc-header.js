@@ -8,7 +8,7 @@ import { DORI_INFO_KEY, makeDoriTarget } from '../lib/dori-state.js';
 import { alpha, bareAddr, semanticTokens } from '../lib/format.js';
 import { badge, botAvatar, dot, headerDivider, uiIcon, viewModeToggle } from './primitives.js';
 
-export const renderDoriHcFeedHeader = (ctx, { livePill, scrollBottomBtn, sem }) => {
+export const renderDoriHcFeedHeader = (ctx, { livePill, scrollBottomBtn, sem, fallbackBtns = [] }) => {
   const { view, t, target, liveTerminals = [] } = ctx;
   const doriInfo = shared(DORI_INFO_KEY);
   const doriTarget = doriInfo?.detected ? makeDoriTarget(doriInfo) : null;
@@ -36,7 +36,7 @@ export const renderDoriHcFeedHeader = (ctx, { livePill, scrollBottomBtn, sem }) 
           view.selectItem(doriTarget, false, cx);
         })
         .child(botAvatar(doriTarget.avatarRel, 16, '', t))
-        .child(div().text_size(11).font_semibold().text_color(t.foreground).child(doriTarget.name || 'Dori')))
+        .child(div().text_size(11).font_semibold().text_color(t.foreground).child(doriTarget.name || 'Direct')))
       .child(headerDivider(t)))
     .child(h_flex().id('dori-hc-tabs-scroll').flex_1().min_w(0).h(36).gap(4).items_center().overflow_x_scroll()
       .children(list.map((s) => {
@@ -67,6 +67,7 @@ export const renderDoriHcFeedHeader = (ctx, { livePill, scrollBottomBtn, sem }) 
       })))
     .when(Boolean(livePill), (e) => e.child(livePill))
     .child(scrollBottomBtn)
+    .when(fallbackBtns.length > 0, (e) => e.children(fallbackBtns))
     .child(h_flex().id('hdr-more-btn').size(26).items_center().justify_center().rounded(6).cursor_pointer().flex_shrink(0)
       .bg(view.hdrActionsOpen ? t.selected : t.raised).border(1).border_color(view.hdrActionsOpen ? t.accent : alpha(t.border, 0.8))
       .hover((s) => s.bg(t.hover).border_color(t.accent))

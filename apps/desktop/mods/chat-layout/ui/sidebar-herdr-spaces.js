@@ -6,6 +6,7 @@ import { dragDirection, finishDrag, hoverDrag, startDrag, computeSpaceMoveTarget
 import { emitFeedPulse } from '../lib/feed-sync.js';
 import { alpha, semanticTokens } from '../lib/format.js';
 import { reorderSpaceIds } from '../lib/agent-order.js';
+import { VISIBLE_WORKSPACE_ORDER_KEY, buildRenderedWorkspaceOrder, serializeVisibleWorkspaceOrderKey } from '../lib/nav-order.js';
 import { PERSONAS_KEY, PERSONAS_REV_KEY } from '../lib/personas.js';
 import { selectProjectRoom } from '../lib/room-actions.js';
 import { SESSION_DUTIES_KEY, SESSION_DUTIES_REV_KEY } from '../lib/session-duty.js';
@@ -77,7 +78,7 @@ const openHerdrSpace = (view, sp, cx) => {
 };
 
 export const renderHerdrSpacesSection = ({
-  view, t, col, model, activeTarget, doriSelected, spaceColors, allPanes = [], allAgents = [], liveTerminals = [], paneCountByTab = null,
+  view, t, col, model, activeTarget, doriSelected, spaceColors, allPanes = [], allAgents = [], liveTerminals = [], machineList = [], hiddenAddrs = null, pinnedAddrs = null, paneCountByTab = null, spaceList = [], query = '',
 }) => {
   const sem = semanticTokens(t);
   const sbW = view.sidebarWidth || 240;
@@ -90,10 +91,19 @@ export const renderHerdrSpacesSection = ({
   const dutyMap = resolveSharedRevMemo(view, 'duties', () => shared(SESSION_DUTIES_KEY), shared(SESSION_DUTIES_REV_KEY), 1500, now);
   const sideDrag = getSidePanelDrag({ shared });
   const isTermMode = getGlobalViewMode() === 'terminal';
-  const wsSig = `${allPanes.length}|${allAgents.length}|${liveTerminals.length}|${model.totalSpaces}`;
+  const hiddenKey = hiddenAddrs?.size ? [...hiddenAddrs].sort().join(',') : '';
+  const pinnedKey = pinnedAddrs?.size ? [...pinnedAddrs].sort().join(',') : '';
+  const wsSig = `${allPanes.length}|${allAgents.length}|${liveTerminals.length}|${machineList.length}|${model.totalSpaces}|${hiddenKey}|${pinnedKey}`;
   const { workspaces, unmatchedUnassigned } = (view._sbWsMemo?.model === model && view._sbWsMemo?.sig === wsSig && (now - view._sbWsMemo.at) < 2500)
     ? view._sbWsMemo.val
-    : (view._sbWsMemo = { model, sig: wsSig, at: now, val: mergeSpacesByWorkspace({ flatSpaces: model.groups.flatMap((g) => g.spaces), allPanes, allAgents, liveTerminals }) }).val;
+    : (view._sbWsMemo = { model, sig: wsSig, at: now, val: mergeSpacesByWorkspace({ flatSpaces: model.groups.flatMap((g) => g.spaces), allPanes, allAgents, liveTerminals, machineList, hiddenAddrs, pinnedAddrs }) }).val;
+  const renderedWsOrder = buildRenderedWorkspaceOrder(workspaces, unmatchedUnassigned);
+  const knownSpaceIds = (Array.isArray(spaceList) ? spaceList : []).map((s) => s?.id).filter(Boolean);
+  const renderedWsKey = `${query ? 'f:' : 'u:'}${knownSpaceIds.join(',')}|${serializeVisibleWorkspaceOrderKey(renderedWsOrder)}`;
+  if (view._lastVisibleWorkspaceOrderKey !== renderedWsKey) {
+    view._lastVisibleWorkspaceOrderKey = renderedWsKey;
+    setShared(VISIBLE_WORKSPACE_ORDER_KEY, { items: renderedWsOrder, filtered: Boolean(query), knownSpaceIds });
+  }
   const rows = [];
 
   if (workspaces.length === 0 && unmatchedUnassigned.length === 0) {

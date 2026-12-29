@@ -2,6 +2,7 @@ import { execFile } from 'node:child_process';
 import crypto from 'node:crypto';
 import fs from 'node:fs/promises';
 import path from 'node:path';
+import { isDeviceExpired } from './saas-store.mjs';
 
 const DEVICE_GRANT = 'urn:ietf:params:oauth:grant-type:device_code';
 const CLIENT_ID_RE = /^(?:Iv|Ov)[A-Za-z0-9._-]{8,64}$/;
@@ -18,6 +19,48 @@ const writeJsonSecure = async (filePath, obj) => {
 const readJsonSafe = async (filePath, fallback) => {
   try { const parsed = JSON.parse(await fs.readFile(filePath, 'utf8')); return parsed && typeof parsed === 'object' ? parsed : fallback; }
   catch (err) { if (err && (err.code === 'ENOENT' || err instanceof SyntaxError)) return fallback; throw err; }
+};
+
+const HOST_DEVICE_NAME_RE = /\b(?:gild-host|gildd|gonowd|herdr-host|hc-host|host|daemon|cli|agent)\b/i;
+const MOBILE_APP_NAME_RE = /\b(?:gild\s+(?:ios|ipados|android|mobile)|herdr\s+(?:ios|android|mobile)|iphone|ipad|android\s+app|ios\s+app)\b/i;
+const DESKTOP_APP_NAME_RE = /\b(?:gild\s+desktop|herdr[- ]app|herdr\s+desktop|desktop\s+app|electron)\b/i;
+const AMBIGUOUS_EMBEDDED_NAME_RE = /\b(?:mobile\s+device|my\s+laptop|device|laptop|workstation|native\s+app|desktop|personal\s+pc)\b/i;
+const BROWSER_QUAL = '(?:macos|os\\s+x|windows(?:\\s+\\d+)?|linux|ubuntu|fedora|arch|chrome\\s*os|ios|ipados|android|web|chrome|google\\s+chrome|safari|mobile\\s+safari|firefox|mozilla\\s+firefox|edge|microsoft\\s+edge|brave|arc|opera|vivaldi|chromium|samsung\\s+internet|whale)';
+const STRICT_BROWSER_NAME_RES = [
+  new RegExp(`^gild\\s+web\\s+console(?:\\s*\\(${BROWSER_QUAL}(?:\\s*\\/\\s*${BROWSER_QUAL})?\\))?$`, 'i'),
+  new RegExp(`^web\\s+console(?:\\s*\\(${BROWSER_QUAL}(?:\\s*\\/\\s*${BROWSER_QUAL})?\\))?$`, 'i'),
+  new RegExp(`^(?:chrome|google\\s+chrome|safari|mobile\\s+safari|firefox|mozilla\\s+firefox|edge|microsoft\\s+edge|brave|arc|opera|vivaldi|chromium|samsung\\s+internet|whale)(?:\\s+(?:browser|web))?(?:\\s+on\\s+${BROWSER_QUAL}|\\s*\\(${BROWSER_QUAL}\\))?$`, 'i'),
+];
+
+export const classifyDeviceClient = (device) => {
+  const kind = String(device?.kind ?? '').trim().toLowerCase();
+  if (kind === 'host') return { clientType: 'host', isBrowser: false };
+  if (kind !== 'client') return { clientType: 'unknown', isBrowser: false };
+  const declaredType = String(device?.clientType ?? '').trim().toLowerCase();
+  if (declaredType && declaredType !== 'browser') {
+    const mapped = ['mobile', 'desktop', 'host'].includes(declaredType) ? declaredType : 'unknown';
+    return { clientType: mapped, isBrowser: false };
+  }
+  if (device?.isBrowser === true) return { clientType: 'browser', isBrowser: true };
+  if (device?.isBrowser !== undefined && device?.isBrowser !== null) return { clientType: 'unknown', isBrowser: false };
+  const name = String(device?.deviceName || '').trim();
+  if (!name) return { clientType: 'unknown', isBrowser: false };
+  if (HOST_DEVICE_NAME_RE.test(name)) return { clientType: 'host', isBrowser: false };
+  if (MOBILE_APP_NAME_RE.test(name)) return { clientType: 'mobile', isBrowser: false };
+  if (DESKTOP_APP_NAME_RE.test(name)) return { clientType: 'desktop', isBrowser: false };
+  if (AMBIGUOUS_EMBEDDED_NAME_RE.test(name)) return { clientType: 'unknown', isBrowser: false };
+  if (STRICT_BROWSER_NAME_RES.some((re) => re.test(name))) return { clientType: 'browser', isBrowser: true };
+  return { clientType: 'unknown', isBrowser: false };
+};
+
+export const isStrictBrowserDevice = (device, ownerLogin = '') => {
+  if (!device || typeof device !== 'object') return false;
+  if (device.isBrowser === false) return false;
+  const wantOwner = String(ownerLogin || '').trim().toLowerCase();
+  if (!wantOwner || wantOwner === '__local__') return false;
+  const devLogin = String(device.login || '').trim().toLowerCase();
+  if (!devLogin || devLogin !== wantOwner) return false;
+  return classifyDeviceClient(device).isBrowser;
 };
 
 const defaultDetectOwner = () => new Promise((resolve) => {
@@ -55,16 +98,47 @@ export const createGithubAuth = ({
   const parseAllowed = (raw) => (Array.isArray(raw) ? raw : String(raw || '').split(','))
     .map((s) => String(s || '').trim().toLowerCase()).filter(Boolean);
 
+  const readLegacyDevicesFile = async () => {
+    try {
+      const raw = await fs.readFile(devPath, 'utf8');
+      const parsed = JSON.parse(raw);
+      if (!parsed || typeof parsed !== 'object' || !Array.isArray(parsed.devices)) {
+        return { valid: false, missing: false, devices: [] };
+      }
+      return { valid: true, missing: false, devices: parsed.devices };
+    } catch (err) {
+      if (err && err.code === 'ENOENT') return { valid: true, missing: true, devices: [] };
+      return { valid: false, missing: false, devices: [] };
+    }
+  };
+
   const ensureLoaded = async () => {
     if (loaded) return;
     diskCfg = await readJsonSafe(cfgPath, { clientId: '', appUrl: '', allowedUsers: [] });
-    const devDoc = await readJsonSafe(devPath, { devices: [] });
-    devices = Array.isArray(devDoc.devices) ? devDoc.devices : [];
+    const legacyDev = await readLegacyDevicesFile();
+    devices = legacyDev.devices;
     const accDoc = await readJsonSafe(accessPath, { users: {} });
     accessMap = accDoc && typeof accDoc.users === 'object' ? accDoc.users : {};
-    if (saasStore && devices.length > 0 && saasStore.listDevices('').length === 0) {
-      for (const d of devices) {
-        if (d?.id && d?.tokenHash) saasStore.upsertDevice(d);
+    if (saasStore && legacyDev.valid) {
+      if (typeof saasStore.migrateLegacyDevices === 'function') {
+        const res = saasStore.migrateLegacyDevices(devices);
+        if (res?.migrated && !legacyDev.missing && devices.length > 0) {
+          await fs.rename(devPath, `${devPath}.migrated`).catch(() => {});
+        }
+      } else {
+        const migrated = typeof saasStore.getMeta === 'function' && saasStore.getMeta('legacy_devices_migrated') === '1';
+        if (!migrated) {
+          const existingDevCount = typeof saasStore.countAllDevices === 'function' ? saasStore.countAllDevices() : saasStore.listDevices('').length;
+          if (devices.length > 0 && existingDevCount === 0) {
+            for (const d of devices) {
+              if (d?.id && d?.tokenHash) saasStore.upsertDevice(d);
+            }
+          }
+          if (typeof saasStore.setMeta === 'function') saasStore.setMeta('legacy_devices_migrated', '1');
+          if (!legacyDev.missing && devices.length > 0) {
+            await fs.rename(devPath, `${devPath}.migrated`).catch(() => {});
+          }
+        }
       }
     }
     loaded = true;
@@ -232,7 +306,7 @@ export const createGithubAuth = ({
       saasStore.touchDevice(hit.id);
       return { id: hit.id, login: hit.login, deviceName: hit.deviceName, kind: hit.kind || 'client' };
     }
-    const hit = devices.find((d) => !d.revoked && safeEqual(d.tokenHash, hash));
+    const hit = devices.find((d) => !d.revoked && !isDeviceExpired(d.expiresAt) && safeEqual(d.tokenHash, hash));
     if (!hit) return null;
     if (accessMap[hit.login]?.status === 'revoked') return null;
     hit.lastUsedAt = new Date().toISOString();
@@ -295,7 +369,7 @@ export const createGithubAuth = ({
     };
   };
 
-  const pollDeviceFlow = async ({ flowId, verifier, deviceName, note } = {}) => {
+  const pollDeviceFlow = async ({ flowId, verifier, deviceName, note, issuanceChannel = '' } = {}) => {
     const flow = pending.get(String(flowId || ''));
     if (!flow || flow.expiresAt <= Date.now()) {
       pending.delete(String(flowId || ''));
@@ -352,7 +426,7 @@ export const createGithubAuth = ({
     }
     await ensureLoaded();
     const token = `hcm_${crypto.randomBytes(32).toString('hex')}`;
-    const dev = {
+    const devBase = {
       id: `dev_${crypto.randomBytes(6).toString('hex')}`,
       tokenHash: sha256Hex(token),
       login,
@@ -363,6 +437,24 @@ export const createGithubAuth = ({
       expiresAt: new Date(Date.now() + 90 * 24 * 60 * 60 * 1000).toISOString(),
       revoked: false,
     };
+    let clientType;
+    let isBrowser;
+    if (devBase.kind === 'host') {
+      clientType = 'host';
+      isBrowser = false;
+    } else if (issuanceChannel === 'web_cookie') {
+      clientType = 'browser';
+      isBrowser = true;
+    } else if (issuanceChannel === 'bearer_client') {
+      const inferred = classifyDeviceClient(devBase);
+      clientType = inferred.isBrowser ? 'unknown' : inferred.clientType;
+      isBrowser = false;
+    } else {
+      const inferred = classifyDeviceClient(devBase);
+      clientType = inferred.clientType;
+      isBrowser = inferred.isBrowser;
+    }
+    const dev = { ...devBase, clientType, isBrowser };
     if (saasStore) {
       saasStore.upsertDevice(dev);
       saasStore.recordAudit(login, 'device_authorized', dev.id, { kind: dev.kind, deviceName: dev.deviceName });
@@ -377,25 +469,62 @@ export const createGithubAuth = ({
     await ensureLoaded();
     const curHash = currentToken ? sha256Hex(currentToken.trim()) : '';
     const wantLogin = String(filterLogin || '').trim().toLowerCase();
-    const rows = saasStore ? saasStore.listDevices(wantLogin) : devices.filter((d) => !d.revoked && (!wantLogin || d.login === wantLogin));
-    return rows.map((d) => ({
-      id: d.id, login: d.login, kind: d.kind || 'client', deviceName: d.deviceName,
-      createdAt: d.createdAt, lastUsedAt: d.lastUsedAt,
-      current: Boolean(curHash && safeEqual(d.tokenHash, curHash)),
-    }));
+    const rows = (saasStore ? saasStore.listDevices(wantLogin) : devices.filter((d) => !d.revoked && (!wantLogin || d.login === wantLogin)))
+      .filter((d) => !isDeviceExpired(d.expiresAt));
+    return rows.map((d) => {
+      const { clientType, isBrowser } = classifyDeviceClient(d);
+      const effIsBrowser = d.isBrowser === false ? false : isBrowser;
+      return {
+        id: d.id, login: d.login, kind: d.kind ?? '', deviceName: d.deviceName,
+        clientType, isBrowser: effIsBrowser,
+        createdAt: d.createdAt, lastUsedAt: d.lastUsedAt,
+        current: Boolean(curHash && safeEqual(d.tokenHash, curHash)),
+      };
+    });
   };
 
-  const revokeDevice = async (id, ownerLogin = '') => {
+  const resolveTokenDevice = async (rawToken) => {
+    await ensureLoaded();
+    if (!rawToken || typeof rawToken !== 'string') return null;
+    const hash = sha256Hex(rawToken.trim());
+    const hit = saasStore
+      ? saasStore.findActiveDeviceByHash(hash)
+      : devices.find((d) => !d.revoked && !isDeviceExpired(d.expiresAt) && safeEqual(d.tokenHash, hash));
+    if (!hit) return null;
+    const { clientType, isBrowser } = classifyDeviceClient(hit);
+    return { ...hit, clientType, isBrowser: hit.isBrowser === false ? false : isBrowser };
+  };
+
+  const resolveTokenDeviceId = async (rawToken) => (await resolveTokenDevice(rawToken))?.id || '';
+
+  const revokeDevice = async (id, ownerLogin = '', { scope = '' } = {}) => {
     await ensureLoaded();
     const wantLogin = String(ownerLogin || '').trim().toLowerCase();
+    const cleanScope = String(scope || '').trim().toLowerCase();
+    if (!wantLogin || wantLogin === '__local__') {
+      return { ok: false, code: 'owner_required', httpStatus: 403, error: '검증된 본인 계정으로만 기기를 해제할 수 있습니다.' };
+    }
+    if (cleanScope && cleanScope !== 'browser' && cleanScope !== 'device') {
+      return { ok: false, httpStatus: 400, error: 'invalid revoke scope' };
+    }
     if (saasStore) {
+      const stored = typeof saasStore.findActiveDeviceById === 'function'
+        ? saasStore.findActiveDeviceById(id)
+        : saasStore.listDevices(wantLogin).find((d) => d.id === id);
+      if (!stored || stored.login !== wantLogin) return { ok: false, httpStatus: 404, error: 'device not found' };
+      if (cleanScope === 'browser' && !isStrictBrowserDevice(stored, wantLogin)) {
+        return { ok: false, code: 'not_browser_device', httpStatus: 403, error: '브라우저(Web Console) 연결이 아닌 기기는 브라우저 해제로 삭제할 수 없습니다.' };
+      }
       const ok = saasStore.revokeDevice(id, wantLogin);
-      if (!ok) return { ok: false, error: 'device not found' };
-      saasStore.recordAudit(wantLogin || 'admin', 'device_revoked', id, {});
+      if (!ok) return { ok: false, httpStatus: 404, error: 'device not found' };
+      saasStore.recordAudit(wantLogin, cleanScope === 'browser' ? 'browser_device_revoked' : 'device_revoked', id, {});
       return { ok: true, id };
     }
-    const hit = devices.find((d) => d.id === id && !d.revoked && (!wantLogin || d.login === wantLogin));
-    if (!hit) return { ok: false, error: 'device not found' };
+    const hit = devices.find((d) => d.id === id && !d.revoked && d.login === wantLogin);
+    if (!hit) return { ok: false, httpStatus: 404, error: 'device not found' };
+    if (cleanScope === 'browser' && !isStrictBrowserDevice(hit, wantLogin)) {
+      return { ok: false, code: 'not_browser_device', httpStatus: 403, error: '브라우저(Web Console) 연결이 아닌 기기는 브라우저 해제로 삭제할 수 없습니다.' };
+    }
     hit.revoked = true;
     await writeJsonSecure(devPath, { devices });
     return { ok: true, id };
@@ -404,7 +533,7 @@ export const createGithubAuth = ({
     await ensureLoaded();
     const hash = sha256Hex(String(rawToken || '').trim());
     if (saasStore) return { ok: saasStore.revokeByHash(hash) };
-    const hit = devices.find((d) => !d.revoked && safeEqual(d.tokenHash, hash));
+    const hit = devices.find((d) => !d.revoked && !isDeviceExpired(d.expiresAt) && safeEqual(d.tokenHash, hash));
     if (!hit) return { ok: false };
     hit.revoked = true;
     await writeJsonSecure(devPath, { devices });
@@ -428,7 +557,7 @@ export const createGithubAuth = ({
   };
 
   return {
-    isConfigured, isMultiTenant, isLocalOwner, isAdmin, getLocalOwners, getInfo, verifyDeviceToken, startDeviceFlow, pollDeviceFlow,
+    isConfigured, isMultiTenant, isLocalOwner, isAdmin, getLocalOwners, getInfo, verifyDeviceToken, resolveTokenDevice, resolveTokenDeviceId, startDeviceFlow, pollDeviceFlow,
     listDevices, revokeDevice, revokeToken, saveClientId, exchangeManifestCode,
     requestAccess, approveAccess, revokeAccess, listAccessUsers, listAudit,
   };

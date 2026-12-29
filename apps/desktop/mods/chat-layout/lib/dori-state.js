@@ -11,7 +11,7 @@ export const isDoriAddress = (addr) => typeof addr === 'string' && addr.startsWi
 
 export const makeDoriTarget = (info) => {
   const machine = info?.machine ? String(info.machine).trim() : null;
-  const label = info?.label || 'Dori';
+  const label = info?.label || 'Direct';
   const customRel = isCustomDoriAvatarRel(info?.customAvatarRel) ? info.customAvatarRel : '';
   return {
     address: machine ? `${DORI_PREFIX}${machine}` : `${DORI_PREFIX}local`,
@@ -184,7 +184,7 @@ const normalizeExternalTurn = (tn, botLabel) => {
   };
 };
 
-export const mergeDoriMessages = (inboundLines, outboxLines, botLabel = 'Dori', externalTurns = [], agentRoom = null) => {
+export const mergeDoriMessages = (inboundLines, outboxLines, botLabel = 'Direct', externalTurns = [], agentRoom = null) => {
   const inbound = parseJsonLines(inboundLines).filter((x) => x.id && x.text && !isSyntheticRoomInbound(x));
   const outbox = parseJsonLines(outboxLines).filter((x) => x.text && !isSyntheticRoomOutbox(x));
   const repliesById = new Map();

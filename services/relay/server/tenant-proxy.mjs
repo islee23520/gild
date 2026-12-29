@@ -335,8 +335,34 @@ export const maybeRouteViaTenantHub = async ({
   }
   if (pathName === '/api/events' && req.method === 'GET') {
     res.writeHead(200, { ...buildCorsHeaders(req), 'content-type': 'text/event-stream', 'cache-control': 'no-cache', connection: 'keep-alive' });
+    if (typeof res.flushHeaders === 'function') res.flushHeaders();
     res.write(': waiting-host\n\n');
-    req.on('close', () => res.end());
+    let ended = false;
+    let unregister = () => {};
+    const finish = (reason = '') => {
+      if (ended) return;
+      ended = true;
+      unregister();
+      if ((reason === 'device_revoked' || reason === 'account_revoked') && !res.writableEnded && !res.destroyed) {
+        try {
+          res.write(`event: revoked\ndata: ${JSON.stringify({ type: 'revoked', reason, ts: Date.now() })}\n\n`);
+        } catch {}
+      }
+      if (!res.writableEnded && !res.destroyed) {
+        try { res.end(); } catch {}
+      }
+    };
+    if (relayHub?.registerClientSocket && login && effDeviceId) {
+      unregister = relayHub.registerClientSocket(login, {
+        deviceId: effDeviceId,
+        hostId: 'waiting',
+        kind: 'sse',
+        close: (reason) => finish(reason),
+      });
+    }
+    req.on('close', () => finish('client_closed'));
+    res.on('close', () => finish('client_closed'));
+    res.on('error', () => finish('client_error'));
     return true;
   }
   sendJson(res, 503, { error: '연결된 내 PC/맥 호스트가 없습니다. PC에서 gild-host login 후 실행하세요.', code: 'host_offline', accountLogin: login }, req);

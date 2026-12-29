@@ -5,7 +5,7 @@ import { DORI_FEED_KEY, DORI_FEED_REV_KEY, DORI_HC_KEY, SIDEBAR_STATE_REV_KEY } 
 import { slimDoriAgentRoomForShared, slimDoriHcForShared, slimDoriHcLiteForShared, slimDoriTurnsForShared } from './shared-slim.js';
 
 export const ERRORS_SHARED_KEY = 'chat-layout:errors';
-export const ERROR_LOGGER_VERSION = '0.1.91';
+export const ERROR_LOGGER_VERSION = '0.1.92';
 const MAX_SHARED_ENTRIES = 40;
 const MAX_FILE_LINES = 200;
 const DEDUP_WINDOW_MS = 2000;

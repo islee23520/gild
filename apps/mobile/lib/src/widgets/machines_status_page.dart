@@ -3,6 +3,7 @@ import 'package:flutter/services.dart';
 import '../app_controller.dart';
 import '../github_auth_client.dart';
 import '../theme.dart';
+import 'auth_devices_sheet.dart';
 import 'launch_sheet.dart';
 import 'machine_metrics_card.dart';
 import 'remote_view_page.dart';
@@ -163,11 +164,27 @@ class _MachinesStatusPageState extends State<MachinesStatusPage> {
               ),
             ),
             for (final m in machines) _machineCard(context, p, m),
-            if (devices.isNotEmpty) ...[
-              Padding(
-                padding: const EdgeInsets.fromLTRB(2, 14, 2, 6),
-                child: Text('페어링된 기기 (${devices.length})', style: TextStyle(color: p.muted, fontSize: 12, fontWeight: FontWeight.w700)),
+            Padding(
+              padding: const EdgeInsets.fromLTRB(2, 14, 2, 6),
+              child: Row(
+                children: [
+                  Text('페어링된 기기 (${devices.length})', style: TextStyle(color: p.muted, fontSize: 12, fontWeight: FontWeight.w700)),
+                  const Spacer(),
+                  TextButton.icon(
+                    key: const Key('paired_devices_manage_browsers_btn'),
+                    style: TextButton.styleFrom(
+                      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+                      minimumSize: Size.zero,
+                      tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                    ),
+                    onPressed: () => showAuthDevicesSheet(context, widget.controller, browserOnly: true),
+                    icon: Icon(Icons.public_rounded, size: 14, color: p.accent),
+                    label: Text('브라우저 연결 관리', style: TextStyle(color: p.accent, fontSize: 11.5, fontWeight: FontWeight.w600)),
+                  ),
+                ],
               ),
+            ),
+            if (devices.isNotEmpty) ...[
               for (final dev in devices)
                 Container(
                   margin: const EdgeInsets.only(bottom: 6),

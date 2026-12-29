@@ -164,7 +164,7 @@ const readBodyMixed = async (req, limit = 64 * 1024) => {
   return JSON.parse(raw);
 };
 
-export const handleAuthAndSetupRoutes = async ({ req, res, url, githubAuth, isAuthorized, resolveAuthUser, sendJson, readBodyJson, ticketStore = null, saasGuard = null, relayHub = null, saasStore = null, hostTrustStore = null }) => {
+export const handleAuthAndSetupRoutes = async ({ req, res, url, githubAuth, isAuthorized, resolveAuthUser, sendJson, readBodyJson, ticketStore = null, saasGuard = null, relayHub = null, saasStore = null, hostTrustStore = null, localSseRegistry = null }) => {
   const p = url.pathname;
   const rejectRateLimit = (rl) => {
     res.writeHead(429, { ...buildCorsHeaders(req), 'content-type': 'application/json; charset=utf-8', 'retry-after': String(rl.retryAfterSec || 60) });
@@ -241,7 +241,13 @@ export const handleAuthAndSetupRoutes = async ({ req, res, url, githubAuth, isAu
       if (!rl.ok) return rejectRateLimit(rl);
     }
     const body = await readBodyJson(req);
-    const out = await githubAuth.pollDeviceFlow({ flowId: body.flowId, verifier: body.verifier, deviceName: body.deviceName, note: body.note });
+    const out = await githubAuth.pollDeviceFlow({
+      flowId: body.flowId,
+      verifier: body.verifier,
+      deviceName: body.deviceName,
+      note: body.note,
+      issuanceChannel: body.setCookie ? 'web_cookie' : 'bearer_client',
+    });
     if (out.ok && out.status === 'authorized' && out.token) {
       const isAdmin = githubAuth.isAdmin ? await githubAuth.isAdmin(out.login) : true;
       const extraHeaders = body.setCookie ? { 'set-cookie': buildSessionCookieHeader(req, out.token) } : null;
@@ -312,20 +318,53 @@ export const handleAuthAndSetupRoutes = async ({ req, res, url, githubAuth, isAu
     const user = resolveAuthUser ? await resolveAuthUser(req, url) : (await isAuthorized(req, url) ? { login: '' } : null);
     if (!user) { sendJson(res, 401, { error: 'Unauthorized' }); return true; }
     const filterLogin = user.login && user.login !== '__local__' ? user.login : '';
-    sendJson(res, 200, { devices: await githubAuth.listDevices(extractBearer(req, url), filterLogin), accountLogin: filterLogin });
+    const currentTok = extractBearer(req, url, { allowCookie: true });
+    sendJson(res, 200, { devices: await githubAuth.listDevices(currentTok, filterLogin), accountLogin: filterLogin });
     return true;
   }
 
   if (p === '/api/auth/devices/revoke' && req.method === 'POST') {
     const user = resolveAuthUser ? await resolveAuthUser(req, url) : (await isAuthorized(req, url) ? { login: '' } : null);
     if (!user) { sendJson(res, 401, { error: 'Unauthorized' }); return true; }
+    if (user.kind === 'host') { sendJson(res, 403, { ok: false, error: '호스트 토큰으로는 기기를 해제할 수 없습니다.' }); return true; }
     const body = await readBodyJson(req);
     const targetId = String(body.id || '').trim();
-    const ownerLogin = user.login && user.login !== '__local__' ? user.login : '';
-    const out = await githubAuth.revokeDevice(targetId, ownerLogin);
-    if (!out.ok) { sendJson(res, 404, out); return true; }
-    const revoked = relayHub?.revokeDevice ? relayHub.revokeDevice(ownerLogin || user.login, targetId) : { disconnectedClients: 0, disconnectedHosts: 0, notifiedHosts: 0 };
-    sendJson(res, 200, { ...out, ...revoked });
+    if (!targetId) { sendJson(res, 400, { ok: false, error: 'device id required' }); return true; }
+    const scope = String(body.scope || '').trim().toLowerCase();
+    if (scope && scope !== 'browser' && scope !== 'device') { sendJson(res, 400, { ok: false, error: 'invalid revoke scope' }); return true; }
+    const ownerLogin = user.login && user.login !== '__local__' ? String(user.login).trim().toLowerCase() : '';
+    if (!ownerLogin) {
+      sendJson(res, 403, { ok: false, code: 'owner_required', error: '검증된 본인 계정으로만 기기를 해제할 수 있습니다.' });
+      return true;
+    }
+    const callerTok = extractBearer(req, url, { allowCookie: true });
+    const callerDev = callerTok && githubAuth.resolveTokenDevice ? await githubAuth.resolveTokenDevice(callerTok) : null;
+    const callerIsBrowser = Boolean(callerDev?.isBrowser || (!extractBearer(req, url, { allowCookie: false }) && extractCookieToken(req)));
+    if (callerIsBrowser && scope === 'device') {
+      sendJson(res, 403, { ok: false, code: 'browser_scope_only', error: '브라우저 세션에서는 브라우저(Web Console) 연결만 해제할 수 있습니다.' });
+      return true;
+    }
+    const effectiveScope = callerIsBrowser ? 'browser' : scope;
+    const cookieTok = extractCookieToken(req);
+    const cookieDevId = cookieTok && githubAuth.resolveTokenDeviceId
+      ? await githubAuth.resolveTokenDeviceId(cookieTok)
+      : '';
+    const shouldClearCookie = Boolean(cookieDevId && cookieDevId === targetId);
+    const out = await githubAuth.revokeDevice(targetId, ownerLogin, { scope: effectiveScope });
+    if (!out.ok) { sendJson(res, out.httpStatus || 404, out); return true; }
+    const effectiveLogin = ownerLogin || user.login || '';
+    const revoked = relayHub?.revokeDevice ? relayHub.revokeDevice(effectiveLogin, targetId) : { disconnectedClients: 0, disconnectedHosts: 0, notifiedHosts: 0 };
+    const disconnectedLocalSse = localSseRegistry?.disconnectByDevice ? localSseRegistry.disconnectByDevice(effectiveLogin, targetId) : 0;
+    const invalidatedTickets = ticketStore?.revokeByDevice ? ticketStore.revokeByDevice(effectiveLogin, targetId) : 0;
+    const extraHeaders = shouldClearCookie
+      ? { 'set-cookie': buildSessionCookieHeader(req, '', { maxAgeSec: 0 }) }
+      : null;
+    sendJson(res, 200, {
+      ...out,
+      ...revoked,
+      disconnectedClients: (revoked.disconnectedClients || 0) + disconnectedLocalSse,
+      invalidatedTickets,
+    }, req, extraHeaders);
     return true;
   }
 

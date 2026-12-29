@@ -59,4 +59,36 @@ void main() {
     expect(grouped.length, 2);
     expect(grouped.firstWhere((g) => g.label == 'hcl').items.length, 2);
   });
+
+  test('buildMobileSpacesModel and buildMobileAgentsModel exclude subagents and internal bridge sessions', () {
+    final sessions = [
+      _mk('t1', workspace: 'gild', title: 'Main AGY', status: 'working'),
+      const TerminalSession(
+        address: 't1m3',
+        name: 'codex-revie-eb26e3',
+        workspace: 'gild',
+        provider: 'codex',
+        status: 'working',
+        isAgent: true,
+        isSubAgent: true,
+      ),
+      const TerminalSession(
+        address: 'linuxbox/t9f',
+        name: 'voice-bridge',
+        workspace: 'voice-bridge',
+        provider: 'agy',
+        status: 'idle',
+        isAgent: true,
+        isDoriInternal: true,
+      ),
+    ];
+
+    final spaces = buildMobileSpacesModel(machines: const [], sessions: sessions, localLabel: 'This Mac');
+    final allSpaceAddrs = spaces.expand((m) => m.spaces).expand((sp) => sp.sessions).map((s) => s.address).toList();
+    expect(allSpaceAddrs, ['t1']);
+
+    final agents = buildMobileAgentsModel(sessions: sessions, groupedBySpace: false);
+    final allAgentAddrs = agents.expand((g) => g.items).map((s) => s.address).toList();
+    expect(allAgentAddrs, ['t1']);
+  });
 }

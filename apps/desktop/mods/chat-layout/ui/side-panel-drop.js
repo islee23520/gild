@@ -99,15 +99,8 @@ export const renderSidePanelSessionBar = ({ sideTab, status = 'idle', live = tru
   const shortId = bareAddr(sideTab.address);
   const label = sideTab.label || shortId || 'Session';
   const mode = sideTab.isAgent === false ? 'terminal' : (sideTab.mode === 'terminal' ? 'terminal' : 'chat');
-  const modeBtn = (m, text) => {
-    const on = mode === m;
-    return h_flex().id(`rs-sp-mode-${m}`).h(20).px(6).rounded(4).items_center().justify_center().cursor_pointer()
-      .bg(on ? alpha(t.foreground, 0.12) : '#00000000')
-      .text_size(9.5).font_semibold().text_color(on ? t.foreground : t.muted)
-      .hover((st) => st.bg(on ? alpha(t.foreground, 0.12) : t.hover).text_color(t.foreground))
-      .on_click((_e, cx) => { cx.stop_propagation(); onModeChange?.(m, cx); })
-      .child(text);
-  };
+  const isTerm = mode === 'terminal';
+  const nextMode = isTerm ? 'chat' : 'terminal';
   return h_flex().id('rs-side-session-bar').w_full().min_w(0).h(34).flex_shrink(0).px(10).gap(6).items_center()
     .bg(t.surface).border_b(1).border_color(alpha(t.border, 0.65))
     .child(dot(live ? status : 'idle', t, 6))
@@ -118,9 +111,14 @@ export const renderSidePanelSessionBar = ({ sideTab, status = 'idle', live = tru
         .text_size(9).text_color(t.muted).child(`#${sideTab.spaceName}`)
     ))
     .when(live && sideTab.isAgent !== false, (e) => e.child(
-      h_flex().p(1).gap(1).rounded(5).bg(t.background).border(1).border_color(alpha(t.border, 0.7)).flex_shrink(0)
-        .child(modeBtn('chat', 'Chat'))
-        .child(modeBtn('terminal', 'Term'))
+      h_flex().id('rs-sp-mode-toggle').tooltip(isTerm ? '채팅 모드로 전환' : '터미널 모드로 전환')
+        .h(22).px(7).gap(3).rounded(5).flex_shrink(0).items_center().justify_center().cursor_pointer()
+        .bg(t.background).border(1).border_color(alpha(t.border, 0.7))
+        .text_size(9.5).font_semibold().text_color(t.foreground)
+        .hover((st) => st.bg(t.hover).border_color(t.accent))
+        .on_click((_e, cx) => { cx.stop_propagation(); onModeChange?.(nextMode, cx); })
+        .child(uiIcon(isTerm ? 'message' : 'terminal', 10, t.muted))
+        .child(isTerm ? 'Chat' : 'Term')
     ))
     .when(live && sideTab.isAgent === false, (e) => e.child(
       div().px(5).py(1).rounded(4).bg(t.raised).text_size(9).font_medium().text_color(t.muted).child('터미널')

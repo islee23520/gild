@@ -94,26 +94,21 @@ export const headerDivider = (t) =>
 
 export const viewModeToggle = (idPrefix, modeOrIsTerminal, onSetMode, t) => {
   const cur = typeof modeOrIsTerminal === 'string' ? modeOrIsTerminal : (modeOrIsTerminal ? 'terminal' : 'chat');
-  const thumbBg = t.raised && t.raised !== t.surface ? t.raised : alpha(t.foreground, 0.09);
-  const seg = (id, label, iconName, mode, tip) => {
-    const active = cur === mode || (mode === 'chat' && cur === 'split');
-    return h_flex().id(`${idPrefix}-${id}`).tooltip(tip).flex_1().h_full().gap(3).items_center().justify_center().rounded(5).cursor_pointer()
-      .bg(active ? thumbBg : '#00000000')
-      .text_size(10.5).font_medium()
-      .text_color(active ? t.foreground : t.muted)
-      .when(!active, (e) => e.hover((st) => st.bg(alpha(t.foreground, 0.05)).text_color(t.foreground)))
-      .on_click((_e, cx) => {
-        cx.stop_propagation();
-        onSetMode(mode, cx);
-      })
-      .child(uiIcon(iconName, 11, active ? t.foreground : t.muted))
-      .child(label);
-  };
-
-  return h_flex().id(`${idPrefix}-mode-seg`).w(118).h(26).flex_shrink(0).p(2).gap(2).items_center()
-    .rounded(7).bg(t.surface).border(1).border_color(alpha(t.border, 0.75))
-    .child(seg('chat', 'Chat', 'message', 'chat', '채팅 모드로 보기'))
-    .child(seg('term', 'Term', 'terminal', 'terminal', '터미널 모드로 보기'));
+  const isTerm = cur === 'terminal';
+  const nextMode = isTerm ? 'chat' : 'terminal';
+  const iconName = isTerm ? 'message' : 'terminal';
+  const label = isTerm ? 'Chat' : 'Term';
+  const tip = isTerm ? '채팅 모드로 전환' : '터미널 모드로 전환';
+  return h_flex().id(`${idPrefix}-mode-toggle`).tooltip(tip).h(26).px(8).gap(4).flex_shrink(0).items_center().justify_center()
+    .rounded(6).cursor_pointer().bg(t.surface).border(1).border_color(alpha(t.border, 0.75))
+    .text_size(10.5).font_medium().text_color(t.foreground)
+    .hover((st) => st.bg(t.hover).border_color(t.accent))
+    .on_click((_e, cx) => {
+      cx.stop_propagation();
+      onSetMode(nextMode, cx);
+    })
+    .child(uiIcon(iconName, 11.5, t.muted))
+    .child(label);
 };
 
 export const chipBtn = (id, label, active, t, onClick) =>

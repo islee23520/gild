@@ -1,3 +1,7 @@
+import { isSelfParent } from './dori-visibility.js';
+import { buildPriorityAgentGroups } from './sidebar-herdr-model.js';
+import { hasExplicitPrimaryRole, isDetachedSubagentTerminal, isInternalHiddenTerminal } from './unassigned-hc.js';
+
 export const SIDEBAR_AUTO_HIDE_PX = 150;
 export const SIDEBAR_DEFAULT_PX = 264;
 
@@ -15,16 +19,15 @@ export const shouldAutoHideSidebar = (width, view, now = Date.now()) => {
   return true;
 };
 
-export const collectVisibleSidebarAgentOrder = ({ activeTab = 'spaces', spacesModel = null, agentsModel = null } = {}) => {
-  const seen = new Set();
-  const out = [];
-  const push = (addr) => {
-    if (addr && !seen.has(addr)) { seen.add(addr); out.push(addr); }
-  };
+export const collectVisibleSidebarAgentOrder = ({ activeTab = 'spaces', spacesModel = null, agentsModel = null, collapsedMap = null } = {}) => {
+  const seen = new Set(), out = [];
+  const push = (addr) => { if (addr && !seen.has(addr)) { seen.add(addr); out.push(addr); } };
+  if (activeTab === 'priority' && agentsModel?.groups) {
+    for (const grp of buildPriorityAgentGroups(agentsModel, collapsedMap)) if (!grp.folded) for (const item of grp.items) push(item?.address);
+    return out;
+  }
   if (activeTab === 'agents' && agentsModel?.groups) {
-    for (const grp of agentsModel.groups) {
-      for (const item of (grp.items || [])) push(item?.address);
-    }
+    for (const grp of agentsModel.groups) for (const item of (grp.items || [])) push(item?.address);
     return out;
   }
   if (spacesModel?.groups) {
@@ -43,8 +46,14 @@ export const collectVisibleSidebarAgentOrder = ({ activeTab = 'spaces', spacesMo
   return out;
 };
 
-export const buildScrubTargets = ({ visibleOrder = [], doriTarget = null, chatAgents = [], paneMap = new Map() } = {}) => {
+export const buildScrubTargets = ({ visibleOrder = [], doriTarget = null, chatAgents = [], agentsModel = null, paneMap = new Map() } = {}) => {
   const agentByAddr = new Map((Array.isArray(chatAgents) ? chatAgents : []).map((a) => [a?.address, a]));
+  for (const grp of (agentsModel?.groups || [])) {
+    for (const item of (grp.items || [])) {
+      const a = item?.agent || item;
+      if (a?.address && !agentByAddr.has(a.address)) agentByAddr.set(a.address, a);
+    }
+  }
   const out = [];
   if (doriTarget?.address) {
     out.push({
@@ -171,18 +180,34 @@ export const buildAgentSubTrees = ({
   chatAgents = [],
   liveTerminals = [],
   termByAddr = new Map(),
+  paneMap = new Map(),
   hiddenAddrs = new Set(),
+  pinnedAddrs = new Set(),
   parentIdx = null,
   resolveParentAddress = null,
+  uniqueCwdRoots = null,
 } = {}) => {
   const listed = new Map(chatAgents.map((a) => [a.address, a.status || 'idle']));
   const childrenByParent = new Map();
+  const normCk = (v) => { const s = String(v || '').trim().replace(/\\/g, '/').replace(/\/+$/, ''); return s ? (/^[A-Za-z]:/.test(s) ? s.toLowerCase() : s) : ''; };
+  const machOf = (a) => (String(a || '').includes('/') ? String(a).split('/')[0] : '');
   for (const k of liveTerminals) {
-    if (!k?.address || k.state !== 'live' || !k.parent || hiddenAddrs.has(k.address)) continue;
+    if (!k?.address || k.state !== 'live' || !k.parent || hiddenAddrs.has(k.address) || isInternalHiddenTerminal(k) || hasExplicitPrimaryRole(k) || isSelfParent(k.parent, k.address, parentIdx)) continue;
     const pAddr = (resolveParentAddress && parentIdx ? resolveParentAddress(k.parent, k.address, parentIdx) : '') || String(k.parent).trim();
     if (!pAddr || pAddr === k.address) continue;
     if (!childrenByParent.has(pAddr)) childrenByParent.set(pAddr, []);
     childrenByParent.get(pAddr).push(k);
+  }
+  if (uniqueCwdRoots instanceof Map) {
+    for (const k of liveTerminals) {
+      if (!k?.address || k.state !== 'live' || hiddenAddrs.has(k.address) || !isDetachedSubagentTerminal(k)) continue;
+      if (k.parent && !isSelfParent(k.parent, k.address, parentIdx) && resolveParentAddress && parentIdx && resolveParentAddress(k.parent, k.address, parentIdx)) continue;
+      const ck = normCk(k.foreground?.cwd || k.cwd);
+      const owner = ck ? uniqueCwdRoots.get(`${machOf(k.address)}::${ck}`) : null;
+      if (!owner || owner === k.address) continue;
+      const list = childrenByParent.get(owner) || (childrenByParent.set(owner, []), childrenByParent.get(owner));
+      if (!list.some((x) => x.address === k.address)) list.push(k);
+    }
   }
   const buildTree = (parentAddr, depth = 0, seen = new Set([parentAddr])) => {
     if (depth > 3) return [];
@@ -199,7 +224,8 @@ export const buildAgentSubTrees = ({
   };
   const rootBySpace = new Map();
   for (const a of chatAgents) {
-    if (a?.space && !termByAddr.get(a.address)?.parent && !rootBySpace.has(a.space)) rootBySpace.set(a.space, a.address);
+    const tm = termByAddr.get(a.address);
+    if (a?.space && (!tm?.parent || hasExplicitPrimaryRole(tm) || isSelfParent(tm.parent, a.address, parentIdx)) && !rootBySpace.has(a.space)) rootBySpace.set(a.space, a.address);
   }
   const nestedAddrs = new Set();
   const subsByParent = new Map();
@@ -210,14 +236,20 @@ export const buildAgentSubTrees = ({
   }
   for (const a of chatAgents) {
     const tm = termByAddr.get(a.address);
-    if (!tm?.parent || nestedAddrs.has(a.address)) continue;
-    nestedAddrs.add(a.address);
+    if (!tm?.parent || nestedAddrs.has(a.address) || hasExplicitPrimaryRole(tm) || isSelfParent(tm.parent, a.address, parentIdx)) continue;
     const pRes = resolveParentAddress && parentIdx ? resolveParentAddress(tm.parent, a.address, parentIdx) : '';
-    const fallbackRoot = (!pRes || !hiddenAddrs.has(pRes)) && a.space ? rootBySpace.get(a.space) : null;
+    const hasLiveParent = Boolean(pRes && termByAddr.has(pRes));
+    if (!hasLiveParent && pinnedAddrs?.has?.(a.address)) continue;
+    nestedAddrs.add(a.address);
+    const parentHidden = Boolean((pRes && hiddenAddrs.has(pRes)) || hiddenAddrs.has(String(tm.parent).trim()));
+    const fallbackRoot = !parentHidden && a.space ? rootBySpace.get(a.space) : null;
     if (fallbackRoot && fallbackRoot !== a.address && !hiddenAddrs.has(a.address)) {
       const list = subsByParent.get(fallbackRoot) || [];
       if (!list.some((s) => s.address === a.address)) {
         list.push({ terminal: tm, address: a.address, name: tm.name || a.title || a.program?.name || a.address, status: a.status || 'idle', isLast: true, depth: 0, hasPane: true });
+        for (const desc of buildTree(a.address, 1, new Set([fallbackRoot, a.address]))) {
+          if (!list.some((s) => s.address === desc.address)) { list.push(desc); nestedAddrs.add(desc.address); }
+        }
         subsByParent.set(fallbackRoot, list);
       }
     }

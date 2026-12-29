@@ -91,7 +91,7 @@ class TopbarGithubPill extends StatelessWidget {
   }
 }
 
-/// Top AppBar segmented `[채팅 | 터미널]` switch matching Desktop `[Chat | Term]`.
+/// Single-button AppBar `[채팅 ↔ 터미널]` toggle matching Desktop's single-button view toggle.
 class TopChatTerminalToggle extends StatelessWidget {
   const TopChatTerminalToggle({super.key, required this.mode, required this.onChanged, this.compact = false});
   final ChatViewMode mode;
@@ -101,53 +101,47 @@ class TopChatTerminalToggle extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final p = HerdrPalette.of(context);
-    Widget seg(Key key, String label, IconData icon, ChatViewMode target) {
-      final active = mode == target;
-      return InkWell(
-        key: key,
-        onTap: () => onChanged(target),
-        borderRadius: BorderRadius.circular(7),
-        child: AnimatedContainer(
-          duration: const Duration(milliseconds: 140),
-          padding: EdgeInsets.symmetric(horizontal: compact ? 7 : 9, vertical: compact ? 3 : 4),
-          decoration: BoxDecoration(
-            color: active ? p.segActive : Colors.transparent,
-            borderRadius: BorderRadius.circular(7),
-          ),
-          child: Row(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              if (compact)
-                Icon(icon, size: 14, color: active ? p.fg : p.dim)
-              else
-                Text(
-                  label,
-                  style: TextStyle(
-                    color: active ? p.fg : p.dim,
-                    fontSize: 11.5,
-                    fontWeight: active ? FontWeight.w600 : FontWeight.w500,
+    final isTerm = mode == ChatViewMode.terminal;
+    final nextMode = isTerm ? ChatViewMode.chat : ChatViewMode.terminal;
+    final nextKey = isTerm ? const Key('topbar-mode-chat') : const Key('topbar-mode-term');
+    final nextIcon = isTerm ? Icons.chat_bubble_outline_rounded : Icons.terminal_rounded;
+    final nextLabel = isTerm ? '채팅' : '터미널';
+    final tip = isTerm ? '채팅 모드로 전환' : '터미널 모드로 전환';
+
+    return Tooltip(
+      message: tip,
+      child: Container(
+        key: const Key('topbar-chat-term-toggle'),
+        decoration: BoxDecoration(
+          color: p.surface,
+          borderRadius: BorderRadius.circular(8),
+          border: Border.all(color: p.hairline),
+        ),
+        child: InkWell(
+          key: nextKey,
+          onTap: () => onChanged(nextMode),
+          borderRadius: BorderRadius.circular(8),
+          child: Padding(
+            padding: EdgeInsets.symmetric(horizontal: compact ? 8 : 9, vertical: compact ? 5 : 5),
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Icon(nextIcon, size: 14, color: p.fg),
+                if (!compact) ...[
+                  const SizedBox(width: 5),
+                  Text(
+                    nextLabel,
+                    style: TextStyle(
+                      color: p.fg,
+                      fontSize: 11.5,
+                      fontWeight: FontWeight.w600,
+                    ),
                   ),
-                ),
-            ],
+                ],
+              ],
+            ),
           ),
         ),
-      );
-    }
-
-    return Container(
-      key: const Key('topbar-chat-term-toggle'),
-      padding: const EdgeInsets.all(2),
-      decoration: BoxDecoration(
-        color: p.surface,
-        borderRadius: BorderRadius.circular(9),
-        border: Border.all(color: p.hairline),
-      ),
-      child: Row(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          seg(const Key('topbar-mode-chat'), '채팅', Icons.chat_bubble_outline_rounded, ChatViewMode.chat),
-          seg(const Key('topbar-mode-term'), '터미널', Icons.terminal_rounded, ChatViewMode.terminal),
-        ],
       ),
     );
   }

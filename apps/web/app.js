@@ -237,7 +237,10 @@
   };
 
   const stopDevicePoll = () => {
+    loginStartGen += 1;
     if (activePollTimer) { clearTimeout(activePollTimer); activePollTimer = null; }
+    if (startAbort) { try { startAbort.abort(); } catch {} startAbort = null; }
+    if (pollAbort) { try { pollAbort.abort(); } catch {} pollAbort = null; }
     activeFlow = null;
     adminDeviceBox?.classList.add('is-hidden');
   };
@@ -347,15 +350,75 @@
     }
   };
 
-  const loadAdminUsers = async () => {
+  let sessionEpoch = 0;
+  let loginStartGen = 0;
+  let adminLoadAbort = null;
+  let healthAbort = null;
+  let pollAbort = null;
+  let startAbort = null;
+  const mutateAborts = new Set();
+  let loggingOut = false;
+  const bumpSessionEpoch = () => {
+    sessionEpoch += 1;
+    loginStartGen += 1;
+    for (const ref of [adminLoadAbort, healthAbort, pollAbort, startAbort, ...mutateAborts]) {
+      if (ref) { try { ref.abort(); } catch {} }
+    }
+    adminLoadAbort = null;
+    healthAbort = null;
+    pollAbort = null;
+    startAbort = null;
+    mutateAborts.clear();
+    return sessionEpoch;
+  };
+
+  const clearAdminViewData = () => {
+    lastUsers = null;
+    lastPendingCount = null;
+    if (adminList) {
+      adminList.textContent = '';
+      if (Array.isArray(adminList.children)) adminList.children.length = 0;
+    }
+    for (const id of ['cnt-pending', 'cnt-approved', 'cnt-revoked', 'cnt-total']) {
+      const el = document.getElementById(id);
+      if (el) el.textContent = '0';
+    }
+  };
+
+  const handleSessionExpired = (statusMsg = '') => {
+    stopDevicePoll();
+    bumpSessionEpoch();
+    const wasAuthed = Boolean(session.authorized);
+    session = { authorized: false, isAdmin: false, login: '' };
+    clearAdminViewData();
+    updateSessionChrome(null);
+    if (wasAuthed || statusMsg) {
+      setFeedback(adminFeedback, statusMsg || t('adm.loggedOut'), 'err');
+    }
+  };
+
+  const loadAdminUsers = async ({ preserveFeedback = false } = {}) => {
     if (!session.authorized || !session.isAdmin) return;
-    setFeedback(adminFeedback, t('adm.loadingUsers'));
+    const myEpoch = sessionEpoch;
+    if (adminLoadAbort) { try { adminLoadAbort.abort(); } catch {} }
+    const ctrl = typeof AbortController === 'function' ? new AbortController() : null;
+    adminLoadAbort = ctrl;
+    if (!preserveFeedback) setFeedback(adminFeedback, t('adm.loadingUsers'));
     try {
       const qs = activeFilter ? `?status=${encodeURIComponent(activeFilter)}` : '';
-      const res = await fetch(`/api/admin/users${qs}`, { credentials: 'same-origin' });
+      const res = await fetch(`/api/admin/users${qs}`, {
+        credentials: 'same-origin',
+        ...(ctrl ? { signal: ctrl.signal } : {}),
+      });
+      if (myEpoch !== sessionEpoch) return;
+      if (res.status === 401) {
+        handleSessionExpired(t('adm.authCheckFailed', { status: 401 }));
+        return;
+      }
       const data = await res.json();
+      if (myEpoch !== sessionEpoch || !session.authorized || !session.isAdmin) return;
       if (!res.ok || !data.ok) {
-        setFeedback(adminFeedback, data.error || t('adm.authCheckFailed', { status: res.status }), 'err');
+        if (!preserveFeedback) setFeedback(adminFeedback, data.error || t('adm.authCheckFailed', { status: res.status }), 'err');
         return;
       }
       const c = data.counts || { pending: 0, approved: 0, revoked: 0, total: data.users.length };
@@ -365,35 +428,55 @@
       setTxt('cnt-revoked', c.revoked ?? 0);
       setTxt('cnt-total', c.total ?? data.users.length);
       updateSessionChrome(c.pending ?? 0);
-      setFeedback(adminFeedback, '');
+      if (!preserveFeedback) setFeedback(adminFeedback, '');
       renderUsers(data.users || []);
-    } catch {
-      setFeedback(adminFeedback, t('adm.apiUnreachable'), 'err');
+    } catch (err) {
+      if (myEpoch !== sessionEpoch || err?.name === 'AbortError') return;
+      if (!preserveFeedback) setFeedback(adminFeedback, t('adm.apiUnreachable'), 'err');
     }
   };
 
   const mutateUser = async (action, login) => {
+    if (loggingOut || !session.authorized || !session.isAdmin) return;
+    const myEpoch = sessionEpoch;
+    const ctrl = typeof AbortController === 'function' ? new AbortController() : null;
+    if (ctrl) mutateAborts.add(ctrl);
     try {
       const res = await fetch(`/api/admin/users/${action}`, {
         method: 'POST',
         credentials: 'same-origin',
         headers: WEB_HDRS,
+        ...(ctrl ? { signal: ctrl.signal } : {}),
         body: JSON.stringify({ login }),
       });
+      if (loggingOut || myEpoch !== sessionEpoch) return;
+      if (res.status === 401) {
+        handleSessionExpired(t('adm.authCheckFailed', { status: 401 }));
+        return;
+      }
       const data = await res.json();
+      if (loggingOut || myEpoch !== sessionEpoch || !session.authorized || !session.isAdmin) return;
       if (data.ok) {
         setFeedback(adminFeedback, action === 'approve' ? t('adm.userApproved', { login }) : t('adm.userRevoked', { login }), 'ok');
         await loadAdminUsers();
       } else {
         setFeedback(adminFeedback, data.error || t('adm.actionFailed'), 'err');
       }
-    } catch {
+    } catch (err) {
+      if (loggingOut || myEpoch !== sessionEpoch || err?.name === 'AbortError') return;
       setFeedback(adminFeedback, t('adm.networkError'), 'err');
+    } finally {
+      if (ctrl) mutateAborts.delete(ctrl);
     }
   };
 
   const startGithubLogin = async ({ note = '', feedbackEl = adminFeedback } = {}) => {
+    if (loggingOut) return;
     stopDevicePoll();
+    const myEpoch = sessionEpoch;
+    const myGen = ++loginStartGen;
+    const ctrl = typeof AbortController === 'function' ? new AbortController() : null;
+    startAbort = ctrl;
     const targetFb = feedbackEl || adminFeedback;
     setFeedback(targetFb, t('adm.startingDevice'));
     document.getElementById('admin-console')?.scrollIntoView({ behavior: 'smooth', block: 'center' });
@@ -402,9 +485,12 @@
         method: 'POST',
         credentials: 'same-origin',
         headers: WEB_HDRS,
+        ...(ctrl ? { signal: ctrl.signal } : {}),
         body: JSON.stringify({ deviceName: 'Gild Web Console', kind: 'client' }),
       });
+      if (loggingOut || myEpoch !== sessionEpoch || myGen !== loginStartGen) return;
       const data = await res.json();
+      if (loggingOut || myEpoch !== sessionEpoch || myGen !== loginStartGen) return;
       if (!data.ok || !data.userCode) {
         setFeedback(targetFb, data.error || t('adm.startFailed'), 'err');
         return;
@@ -420,12 +506,18 @@
       setFeedback(targetFb, '');
 
       const poll = async () => {
-        if (!activeFlow) return;
+        if (loggingOut || !activeFlow) return;
+        const myEpoch = sessionEpoch;
+        const myFlowId = activeFlow.flowId;
+        if (pollAbort) { try { pollAbort.abort(); } catch {} }
+        const ctrl = typeof AbortController === 'function' ? new AbortController() : null;
+        pollAbort = ctrl;
         try {
           const pr = await fetch('/api/auth/github/poll', {
             method: 'POST',
             credentials: 'same-origin',
             headers: WEB_HDRS,
+            ...(ctrl ? { signal: ctrl.signal } : {}),
             body: JSON.stringify({
               flowId: activeFlow.flowId,
               verifier: activeFlow.verifier,
@@ -434,9 +526,13 @@
               setCookie: true,
             }),
           });
+          if (loggingOut || myEpoch !== sessionEpoch || activeFlow?.flowId !== myFlowId) return;
           const pdata = await pr.json();
+          if (loggingOut || myEpoch !== sessionEpoch || activeFlow?.flowId !== myFlowId) return;
           if (pdata.ok && pdata.status === 'authorized') {
             stopDevicePoll();
+            bumpSessionEpoch();
+            clearAdminViewData();
             session = { authorized: true, isAdmin: Boolean(pdata.isAdmin), login: String(pdata.login || '') };
             updateSessionChrome();
             if (session.isAdmin) {
@@ -458,25 +554,48 @@
           const msg = pdata.error || t('adm.pendingOrCanceled');
           setFeedback(adminFeedback, msg, isPending ? 'ok' : 'err');
           if (inviteResult) setFeedback(inviteResult, msg, isPending ? 'ok' : 'err');
-        } catch {
+        } catch (err) {
+          if (loggingOut || myEpoch !== sessionEpoch || activeFlow?.flowId !== myFlowId || err?.name === 'AbortError') return;
           activePollTimer = setTimeout(poll, activeFlow?.intervalMs || 5000);
         }
       };
       activePollTimer = setTimeout(poll, activeFlow.intervalMs);
-    } catch {
+    } catch (err) {
+      if (loggingOut || myEpoch !== sessionEpoch || myGen !== loginStartGen || err?.name === 'AbortError') return;
       setFeedback(targetFb, t('adm.relayUnreachable'), 'err');
     }
   };
 
   const logout = async () => {
+    if (loggingOut) return;
     stopDevicePoll();
+    loggingOut = true;
+    if (adminGhLoginBtn) adminGhLoginBtn.disabled = true;
+    if (adminLogoutBtn) adminLogoutBtn.disabled = true;
+    bumpSessionEpoch();
+    let logoutOk = false;
+    let errMsg = '';
     try {
-      await fetch('/api/auth/logout', { method: 'POST', credentials: 'same-origin', headers: WEB_HDRS, body: '{}' });
-    } catch {}
-    session = { authorized: false, isAdmin: false, login: '' };
-    lastUsers = null;
-    updateSessionChrome(null);
-    setFeedback(adminFeedback, t('adm.loggedOut'));
+      const res = await fetch('/api/auth/logout', { method: 'POST', credentials: 'same-origin', headers: WEB_HDRS, body: '{}' });
+      logoutOk = Boolean(res && res.ok);
+      if (!logoutOk) errMsg = t('adm.authCheckFailed', { status: res?.status || 500 });
+    } catch {
+      errMsg = t('adm.networkError');
+    } finally {
+      loggingOut = false;
+      if (adminGhLoginBtn) adminGhLoginBtn.disabled = false;
+      if (adminLogoutBtn) adminLogoutBtn.disabled = false;
+    }
+    if (logoutOk) {
+      session = { authorized: false, isAdmin: false, login: '' };
+      clearAdminViewData();
+      bumpSessionEpoch();
+      updateSessionChrome(null);
+      setFeedback(adminFeedback, t('adm.loggedOut'));
+    } else {
+      setFeedback(adminFeedback, errMsg || t('adm.actionFailed'), 'err');
+      await hydrateHealth({ preserveFeedback: true });
+    }
   };
 
   const applyHealthUi = (h) => {
@@ -517,24 +636,66 @@
     }
   };
 
-  const hydrateHealth = async () => {
+  let lastRevalidateAt = 0;
+  const hydrateHealth = async ({ preserveFeedback = false } = {}) => {
     if (!isHttp) {
       setIosUnavailable(t('install.iosOffline'));
       return;
     }
+    if (loggingOut) return;
+    const myEpoch = sessionEpoch;
+    if (healthAbort) { try { healthAbort.abort(); } catch {} }
+    const ctrl = typeof AbortController === 'function' ? new AbortController() : null;
+    healthAbort = ctrl;
     try {
-      const res = await fetch('/api/health', { credentials: 'same-origin' });
+      const res = await fetch('/api/health', {
+        credentials: 'same-origin',
+        ...(ctrl ? { signal: ctrl.signal } : {}),
+      });
+      if (loggingOut || myEpoch !== sessionEpoch) return;
+      if (res.status === 401) {
+        handleSessionExpired(t('adm.authCheckFailed', { status: 401 }));
+        return;
+      }
       const h = await res.json();
+      if (loggingOut || myEpoch !== sessionEpoch) return;
       lastHealth = h;
       applyHealthUi(h);
       if (!h || !h.ok) return;
-      session = { authorized: Boolean(h.authorized), isAdmin: Boolean(h.isAdmin), login: String(h.accountLogin || '') };
+      const prevAuth = Boolean(session.authorized);
+      const prevAdmin = Boolean(session.isAdmin);
+      const prevLogin = String(session.login || '');
+      const nextAuth = Boolean(h.authorized);
+      const nextAdmin = Boolean(h.isAdmin);
+      const nextLogin = String(h.accountLogin || h.login || '');
+      if (prevAuth && !nextAuth) {
+        handleSessionExpired(t('adm.loggedOut'));
+        return;
+      }
+      const identityChanged = prevAuth !== nextAuth || prevAdmin !== nextAdmin || prevLogin !== nextLogin;
+      if (identityChanged) {
+        bumpSessionEpoch();
+        clearAdminViewData();
+      }
+      session = { authorized: nextAuth, isAdmin: nextAdmin, login: nextLogin };
       updateSessionChrome();
-      if (session.authorized && session.isAdmin) await loadAdminUsers();
-    } catch {
+      if (session.authorized && session.isAdmin) await loadAdminUsers({ preserveFeedback: preserveFeedback && !identityChanged });
+    } catch (err) {
+      if (loggingOut || myEpoch !== sessionEpoch || err?.name === 'AbortError') return;
       setIosUnavailable();
     }
   };
+  const revalidateActiveSession = () => {
+    if (loggingOut || !session.authorized) return;
+    const now = Date.now();
+    if (now - lastRevalidateAt < 5000) return;
+    lastRevalidateAt = now;
+    hydrateHealth();
+  };
+  window.addEventListener('focus', revalidateActiveSession);
+  document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState === 'visible') revalidateActiveSession();
+  });
 
   navAuthBtn?.addEventListener('click', () => {
     if (session.authorized) {

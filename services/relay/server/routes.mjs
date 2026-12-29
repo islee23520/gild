@@ -14,7 +14,7 @@ import { cleanNativeSessionTitle, mergeDesktopSnapshots } from './desktop-sync.m
 import { createGithubAuth } from './github-auth.mjs';
 import { detectPendingPrompt } from './prompt-detect.mjs';
 import { APP_VERSION, handleSiteRequest, resolveApkInfo } from './site-routes.mjs';
-import { handleSseEvents } from './sse-events.mjs';
+import { createLocalSseRegistry, handleSseEvents } from './sse-events.mjs';
 import { handleMediaAndStudioRoutes, handlePublicStudioAssets } from './studio-routes.mjs';
 import { maybeRouteViaTenantHub } from './tenant-proxy.mjs';
 import { foldTerminalsAndWorkspaces } from './terminal-rules.mjs';
@@ -66,6 +66,7 @@ export const createRouter = ({ bridge, dataDir, authToken = '', githubAuth = nul
   const ghAuth = githubAuth || createGithubAuth({ dataDir, saasStore, saasRelayOnly: Boolean(saasGuard?.saasRelayOnly) });
   const dcHub = deviceControl || createDeviceControlHub();
   const tickets = ticketStore || createTicketStore(60_000);
+  const localSseRegistry = createLocalSseRegistry();
   const localSec = createLocalSecretManager(dataDir);
   localSec.ensure().catch(() => {});
   const userAvatars = createUserAvatarStore(dataDir);
@@ -158,7 +159,7 @@ export const createRouter = ({ bridge, dataDir, authToken = '', githubAuth = nul
     }
 
     try {
-      if (await handleAuthAndSetupRoutes({ req, res, url, githubAuth: ghAuth, isAuthorized: checkAuth, resolveAuthUser, sendJson, readBodyJson, ticketStore: tickets, saasGuard, relayHub, saasStore, hostTrustStore: trustStore })) {
+      if (await handleAuthAndSetupRoutes({ req, res, url, githubAuth: ghAuth, isAuthorized: checkAuth, resolveAuthUser, sendJson, readBodyJson, ticketStore: tickets, saasGuard, relayHub, saasStore, hostTrustStore: trustStore, localSseRegistry })) {
         return undefined;
       }
     } catch (err) {
@@ -201,7 +202,8 @@ export const createRouter = ({ bridge, dataDir, authToken = '', githubAuth = nul
       }
       if (p === '/api/state' && req.method === 'GET') {
         const forceSync = url.searchParams.get('forceSync') === '1';
-        const [machines, rawTerminals, localPrefs] = await Promise.all([bridge.listMachines(forceSync), bridge.listTerminals(forceSync), loadPrefs()]);
+        const machines = await bridge.listMachines(forceSync);
+        const [rawTerminals, localPrefs] = await Promise.all([bridge.listTerminals(forceSync, { machines }), loadPrefs()]);
         const [dori, desktopSnaps, probedTitles] = await Promise.all([
           bridge.getDori(machines, forceSync),
           bridge.collectDesktopSnapshots ? bridge.collectDesktopSnapshots(machines, forceSync) : Promise.resolve([]),
@@ -217,7 +219,7 @@ export const createRouter = ({ bridge, dataDir, authToken = '', githubAuth = nul
         const nativeTitles = { ...cachedTitles, ...(probedTitles || {}) };
         const syncedSettings = mergeDesktopSnapshots(desktopSnaps, localPrefs);
         lastSyncedPersonas = syncedSettings.personas || {};
-        const allFolded = foldTerminalsAndWorkspaces(rawTerminals, { doriInfo: dori, personas: syncedSettings.personas, pins: syncedSettings.pins, nativeTitles });
+        const allFolded = foldTerminalsAndWorkspaces(rawTerminals, { doriInfo: dori, personas: syncedSettings.personas, pins: syncedSettings.pins, nativeTitles, machines });
         const doriHcSessions = allFolded.filter((t) => t.isDoriInternal);
         const terminals = allFolded.filter((t) => !t.isDoriInternal);
         const agents = terminals.filter((t) => t.isAgent);
@@ -576,7 +578,11 @@ export const createRouter = ({ bridge, dataDir, authToken = '', githubAuth = nul
         }
         return sendJson(res, 200, { ok: true, ...out });
       }
-      if (p === '/api/events' && req.method === 'GET') return handleSseEvents(req, res, bridge, { deviceControl: dcHub, authUser, deviceId: String(url.searchParams.get('deviceId') || req.headers['x-gild-device-id'] || req.headers['x-gonow-device-id'] || '') });
+      if (p === '/api/events' && req.method === 'GET') {
+        const controlDeviceId = String(url.searchParams.get('deviceId') || req.headers['x-gild-device-id'] || req.headers['x-gonow-device-id'] || '').trim();
+        const authDeviceId = String(authUser.id || '').trim();
+        return handleSseEvents(req, res, bridge, { deviceControl: dcHub, authUser, deviceId: controlDeviceId, authDeviceId, relayHub, localSseRegistry });
+      }
 
       return sendJson(res, 404, { error: 'Not found' });
     } catch (err) {

@@ -115,13 +115,23 @@ class GithubAuthClient {
     }
   }
 
-  Future<List<Map<String, dynamic>>> listDevices(GatewayProfile profile) async {
+  Future<AuthDevicesSnapshot> listDevicesSnapshot(GatewayProfile profile) async {
     final res = await transport.getJson(profile, '/api/auth/devices');
-    return asListVal(res['devices']);
+    return AuthDevicesSnapshot(
+      devices: asListVal(res['devices']),
+      accountLogin: '${res['accountLogin'] ?? ''}'.trim().toLowerCase(),
+    );
   }
 
-  Future<bool> revokeDevice(GatewayProfile profile, String id) async {
-    final res = await transport.postJson(profile, '/api/auth/devices/revoke', <String, dynamic>{'id': id});
+  Future<List<Map<String, dynamic>>> listDevices(GatewayProfile profile) async {
+    final snap = await listDevicesSnapshot(profile);
+    return snap.devices;
+  }
+
+  Future<bool> revokeDevice(GatewayProfile profile, String id, {String? scope}) async {
+    final body = <String, dynamic>{'id': id};
+    if (scope != null && scope.trim().isNotEmpty) body['scope'] = scope.trim();
+    final res = await transport.postJson(profile, '/api/auth/devices/revoke', body);
     return res['ok'] == true;
   }
 
@@ -129,4 +139,14 @@ class GithubAuthClient {
     final res = await transport.postJson(profile, '/api/auth/logout', const <String, dynamic>{});
     return res['ok'] == true;
   }
+}
+
+class AuthDevicesSnapshot {
+  const AuthDevicesSnapshot({
+    required this.devices,
+    required this.accountLogin,
+  });
+
+  final List<Map<String, dynamic>> devices;
+  final String accountLogin;
 }

@@ -32,23 +32,46 @@ export const buildParentIndex = (liveTerminals = [], machineList = []) => {
   return { knownAddrs, bareIndex, knownMachines, machineIdToName };
 };
 
+export const isSelfParent = (rawParent, termAddr, index = null) => {
+  const p = String(rawParent || '').trim(), a = String(termAddr || '').trim();
+  if (!p || !a) return false;
+  if (p === a) return true;
+  const ps = p.indexOf('/'), pref = ps > 0 ? p.slice(0, ps) : '', pBare = ps > 0 ? p.slice(ps + 1) : p;
+  const aMach = normMach(a), aBare = bareAddr(a);
+  if (!pBare || pBare !== aBare) return false;
+  if (!pref) return true;
+  if (index?.machineIdToName?.has(pref)) return (index.machineIdToName.get(pref) || '') === aMach;
+  return pref === aMach || (!aMach && !index?.knownMachines?.has(pref));
+};
+
 export const resolveParentAddress = (rawParent, termAddr, index, doriMach = null) => {
   const pDirect = String(rawParent || '').trim();
-  if (!pDirect || !index) return '';
+  if (!pDirect || !index || isSelfParent(pDirect, termAddr, index)) return '';
   const { knownAddrs, bareIndex, knownMachines, machineIdToName } = index;
-  if (knownAddrs.has(pDirect)) return pDirect;
-  const pQual = qualifyAddr(pDirect, normMach(termAddr) || doriMach);
-  if (pQual && knownAddrs.has(pQual)) return pQual;
+  const selfMach = normMach(termAddr);
+  if (pDirect.includes('/')) {
+    if (pDirect !== termAddr && knownAddrs.has(pDirect)) return pDirect;
+  } else {
+    const pSelf = selfMach ? qualifyAddr(pDirect, selfMach) : pDirect;
+    if (pSelf && pSelf !== termAddr && knownAddrs.has(pSelf)) return pSelf;
+    if (!selfMach && doriMach) {
+      const pDori = qualifyAddr(pDirect, doriMach);
+      if (pDori && pDori !== termAddr && knownAddrs.has(pDori)) return pDori;
+    }
+    if (pDirect !== termAddr && knownAddrs.has(pDirect)) return pDirect;
+  }
   const slash = pDirect.indexOf('/');
   const prefix = slash > 0 ? pDirect.slice(0, slash) : '';
   const bare = bareAddr(pDirect);
   if (prefix && bare && machineIdToName.has(prefix)) {
     const mappedMach = machineIdToName.get(prefix);
     const mapped = mappedMach ? `${mappedMach}/${bare}` : bare;
-    if (knownAddrs.has(mapped)) return mapped;
-    if (knownAddrs.has(bare)) return bare;
+    if (mapped !== termAddr && knownAddrs.has(mapped)) return mapped;
+    if (!mappedMach && bare !== termAddr && knownAddrs.has(bare)) return bare;
+    return '';
   }
-  const matches = bare ? (bareIndex.get(bare) || []) : [];
+  if (prefix && knownMachines.has(prefix)) return '';
+  const matches = bare ? (bareIndex.get(bare) || []).filter((a) => a !== termAddr) : [];
   if (matches.length === 1) {
     const only = matches[0];
     if (!prefix || HEX_ID_RE.test(prefix) || !knownMachines.has(prefix) || normMach(only) === prefix) {
@@ -76,6 +99,20 @@ const toEpochMs = (val) => {
   }
   const ms = Date.parse(s);
   return Number.isFinite(ms) && ms > 0 ? ms : 0;
+};
+
+const PRIMARY_ROLES = new Set(['primary', 'root', 'user']);
+const INFRA_ROLES = new Set(['host', 'bridge', 'daemon', 'infra']);
+const hasExplicitPrimaryMetadata = (tm) => {
+  if (!tm || typeof tm !== 'object') return false;
+  const lb = tm.labels && typeof tm.labels === 'object' ? tm.labels : null;
+  const isTrue = (v) => v === true || String(v || '').trim().toLowerCase() === 'true';
+  if (lb) {
+    const roles = [lb['herdr-chat.role'], lb['gild.role'], lb['hc.role'], lb['omo.role']].map((r) => String(r || '').trim().toLowerCase()).filter(Boolean);
+    if (roles.some((r) => INFRA_ROLES.has(r)) || isTrue(lb['herdr-chat.hidden']) || isTrue(lb['dori.hidden']) || isTrue(lb['herdr.hidden']) || isTrue(lb['gild.hidden']) || isTrue(lb['gild.internal'])) return false;
+    if (roles.some((r) => PRIMARY_ROLES.has(r))) return true;
+  }
+  return tm.isPrimaryAgent === true;
 };
 
 export const hasExplicitDoriManagedMetadata = (tm) => {
@@ -181,11 +218,15 @@ export const collectDoriManagedAddresses = ({ doriInfo = null, hcData = null, li
     while (changed) {
       changed = false;
       for (const tm of liveList) {
-        if (hidden.has(tm.address) || !tm.parent) continue;
+        if (hidden.has(tm.address) || !tm.parent || hasExplicitPrimaryMetadata(tm)) continue;
         const pDirect = String(tm.parent).trim();
+        if (isSelfParent(pDirect, tm.address, idx)) continue;
         const pQual = qualifyAddr(pDirect, normMach(tm.address) || doriMach);
         const pRes = resolveParentAddress(pDirect, tm.address, idx, doriMach);
-        if (hidden.has(pDirect) || (pQual && hidden.has(pQual)) || (pRes && hidden.has(pRes))) {
+        const parentHidden = pRes
+          ? hidden.has(pRes)
+          : (Boolean(pQual && hidden.has(pQual)) || (!normMach(tm.address) && hidden.has(pDirect)));
+        if (parentHidden) {
           hidden.add(tm.address);
           changed = true;
         }

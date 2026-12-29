@@ -144,7 +144,7 @@ test('sidebar uses flat # workspace rows with no Machines tab or Chat-mode split
   const tb = fs.readFileSync(new URL('../mods/chat-layout/ui/workspace-tabbar.js', import.meta.url), 'utf8');
   const fb = fs.readFileSync(new URL('../mods/chat-layout/ui/feedbar.js', import.meta.url), 'utf8');
   assert.equal(sb.includes('renderViewModeSwitch'), false);
-  assert.equal(sb.includes('sidebar-machines-btn'), true);
+  assert.equal(sb.includes('sidebar-machines-btn'), false);
   assert.equal(sb.includes('sidebar-machines-footer'), true);
   assert.equal(sp.includes("child('#')"), true);
   assert.equal(sp.includes('pj-split-'), false);

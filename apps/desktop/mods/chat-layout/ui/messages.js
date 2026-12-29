@@ -15,6 +15,7 @@ import { classifyRoomMessage } from '../lib/project-room.js';
 import { openPersonaEditor } from '../lib/room-actions.js';
 import { SESSION_DUTIES_KEY } from '../lib/session-duty.js';
 import { resolveTeammateForSession } from '../lib/teammate-avatars.js';
+import { resolveSharedRevMemo } from '../lib/sidebar-render-cache.js';
 import { SUB_VIEW_KEY, getMainSubordinatesMemo, getMergedTimelineMemo, resolveSubViewState } from '../lib/subagent-feed.js';
 import { prunePendingSentEntries } from '../lib/transcript.js';
 import { prepareTurnRenderModel } from '../lib/turn-render-cache.js';
@@ -53,12 +54,13 @@ export const buildFeedChildren = (ctx) => {
   if (ctx.target?.isRoom) return buildProjectRoomChildren(ctx);
   if (ctx.target?.isDori && ctx.view?.doriSourceFilter === 'threads' && !ctx.view?.doriThreadKey) return buildDoriThreadsInboxChildren(ctx);
   const { view, t, target, transcript, turns, targetMachine } = ctx, sem = semanticTokens(t), addr = target?.address || 'x';
+  const nowMs = Date.now(), pStore = ctx.personaStore || resolveSharedRevMemo(view, 'feed-personas', () => shared(PERSONAS_KEY), null, 2000, nowMs), dMap = ctx.dutyMap || resolveSharedRevMemo(view, 'feed-duties', () => shared(SESSION_DUTIES_KEY), null, 2000, nowMs);
   const persona = (!target?.isDori && !target?.isRoom)
-    ? (ctx.activePersona || (target?.address ? resolveSessionPersona(target, ctx.personaStore || shared(PERSONAS_KEY), null, null, ctx.dutyMap || shared(SESSION_DUTIES_KEY)) : null))
+    ? (ctx.activePersona || (target?.address ? resolveSessionPersona(target, pStore, null, null, dMap) : null))
     : null;
   const accent = persona ? personaAccentColor(persona.colorIdx, t) : t.foreground;
   const openEdit = persona ? (_e, cx) => { cx?.stop_propagation?.(); openPersonaEditor(target, persona, { openOverlay }); } : null;
-  const nowMs = Date.now(), userAvatarRel = (view._uaMemo && (nowMs - view._uaMemo.at) < 2000) ? view._uaMemo.val : (view._uaMemo = { at: nowMs, val: resolveUserAvatarRel(shared(USER_AVATAR_KEY)) }).val;
+  const userAvatarRel = (view._uaMemo && (nowMs - view._uaMemo.at) < 2000) ? view._uaMemo.val : (view._uaMemo = { at: nowMs, val: resolveUserAvatarRel(shared(USER_AVATAR_KEY)) }).val;
   const openUserProfile = (_e, cx) => { cx?.stop_propagation?.(); openOverlay({ mod: 'chat-layout', props: { role: 'switcher', tab: 'alerts' }, kind: 'popup', width: 340, height: 480 }); };
   const userMaxW = computeUserBubbleMaxWidth(view.feedWidth), availW = Math.max(260, (view.feedWidth || 640) - 92), userAvailW = Math.max(220, userMaxW - 28);
   const pendingSent = prunePendingSentEntries(view.sent, target?.address, turns, transcript?.raw || '');
@@ -77,7 +79,7 @@ export const buildFeedChildren = (ctx) => {
   }
   markRenderStage('feed', 'bf-sub');
   const subordinates = (!target?.isDori && !target?.isRoom)
-    ? getMainSubordinatesMemo({ ...ctx, activePersona: persona }, { personaStore: ctx.personaStore || shared(PERSONAS_KEY), dutyMap: ctx.dutyMap || shared(SESSION_DUTIES_KEY) })
+    ? getMainSubordinatesMemo({ ...ctx, activePersona: persona }, { personaStore: pStore, dutyMap: dMap })
     : null;
   const baseTurns = target?.isDori ? resolveDoriDirectTimeline(view, turns, ctx.doriHcData?.lanes || [], target?.machine || null, filterDoriChannelView) : turns;
   const subViewRaw = (view._svMemo && (nowMs - view._svMemo.at) < 500) ? view._svMemo.val : (view._svMemo = { at: nowMs, val: shared(SUB_VIEW_KEY) }).val;
@@ -193,7 +195,8 @@ export const buildFeedChildren = (ctx) => {
     if (canPreview()) addVideoRows(children, previews, msgKey, view);
   });
   markRenderStage('feed', 'bf-tail');
-  const summonTurns = !target?.isDori ? ((view._doriSumMemo?.addr === addr && (nowMs - view._doriSumMemo.at) < 800) ? view._doriSumMemo.val : (view._doriSumMemo = { addr, at: nowMs, val: getDoriSummonTurns(view, addr, { shared }) }).val) : [];
+  const localSumLen = view.doriSummonTurns instanceof Map ? (view.doriSummonTurns.get(addr)?.length || 0) : 0;
+  const summonTurns = !target?.isDori ? ((view._doriSumMemo?.addr === addr && view._doriSumMemo?.len === localSumLen && (nowMs - view._doriSumMemo.at) < 2000) ? view._doriSumMemo.val : (view._doriSumMemo = { addr, len: localSumLen, at: nowMs, val: getDoriSummonTurns(view, addr, { shared }) }).val) : [];
   for (let si = 0; si < summonTurns.length; si += 1) {
     children.push(renderDoriSummonTurn(summonTurns[si], si, { view, t, target, targetMachine, availW, userMaxW, userAvailW }));
   }

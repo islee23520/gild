@@ -25,6 +25,7 @@ export const refreshFileCatalog = (view, cx, target, fallbackCwd = '', force = f
   if (!force && view.fileCatalog.getFresh(key)) return;
   cx.spawn(async (cx) => {
     await view.fileCatalog.load(key, () => probeWorkspaceFiles(target, fallbackCwd, effNative), force);
+    view._composerMenuMemo = null;
     cx.notify();
   });
 };
@@ -131,6 +132,7 @@ export const handleComposerMenuKey = (action, ctx, cx) => {
     return;
   }
   if (action === 'esc') {
+    view._composerMenuMemo = null;
     if (doriMentionOpen) { view.doriMentionManualOpen = false; view.doriRecipientPickerOpen = false; view.doriMentionDismissedAt = view.draft; cx.notify(); }
     else if (personaMentionOpen) { view.personaMentionManualOpen = false; view.personaMentionDismissedAt = view.draft; cx.notify(); }
     else if (fileOpen) { view.fileManualOpen = false; view.fileDismissedAt = view.draft; cx.notify(); }
@@ -146,7 +148,8 @@ export const buildComposerMenuState = ({
   if (isComposerMenuIdle(view)) return EMPTY_COMPOSER_MENUS;
   const nativeCwd = nativeState?.resolvedCwd || '', cursor = resolveCursorOffset(view.ta, view.draft);
   const slashKey = slashCacheKey(activeTarget, provider, nativeCwd), fileKey = fileCacheKey(activeTarget, channel?.folder || '', nativeCwd);
-  const menuSig = `${view.draft || ''}|${cursor}|${activeTarget?.address || ''}|${provider || ''}|${nativeCwd}|${view.slashManualOpen ? 1 : 0}${view.mentionManualOpen ? 1 : 0}${view.fileManualOpen ? 1 : 0}${view.doriMentionManualOpen ? 1 : 0}${view.doriRecipientPickerOpen ? 1 : 0}${view.personaMentionManualOpen ? 1 : 0}|${view.slashDismissedAt || ''}|${view.mentionDismissedAt || ''}|${view.fileDismissedAt || ''}|${allAgents?.length || 0}|${liveTerminals?.length || 0}|${spaceList?.length || 0}|${view.fileCatalog?.isLoading?.(fileKey) ? 1 : 0}${view.slashCatalog?.isLoading?.(slashKey) ? 1 : 0}`;
+  const fileFresh = view.fileCatalog?.getFresh?.(fileKey), slashFresh = view.slashCatalog?.getFresh?.(slashKey);
+  const menuSig = `${view.draft || ''}|${cursor}|${activeTarget?.address || ''}|${provider || ''}|${nativeCwd}|${view.slashManualOpen ? 1 : 0}${view.mentionManualOpen ? 1 : 0}${view.fileManualOpen ? 1 : 0}${view.doriMentionManualOpen ? 1 : 0}${view.doriRecipientPickerOpen ? 1 : 0}${view.personaMentionManualOpen ? 1 : 0}|${view.slashDismissedAt || ''}|${view.mentionDismissedAt || ''}|${view.fileDismissedAt || ''}|${view.personaMentionDismissedAt || ''}|${view.doriMentionDismissedAt || ''}|${allAgents?.length || 0}|${liveTerminals?.length || 0}|${spaceList?.length || 0}|${view.fileCatalog?.isLoading?.(fileKey) ? 1 : 0}${view.slashCatalog?.isLoading?.(slashKey) ? 1 : 0}|${Array.isArray(fileFresh) ? fileFresh.length : -1}:${Array.isArray(slashFresh) ? slashFresh.length : -1}`;
   return resolveComposerMenuMemo(view, menuSig, () => {
   const slashDet = detectSlashQuery(view.draft, view.slashManualOpen, view.slashDismissedAt, cursor);
   const slashOpen = Boolean(provider !== 'generic' && slashDet.open);

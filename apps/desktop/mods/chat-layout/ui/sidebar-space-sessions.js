@@ -1,7 +1,8 @@
 import { div } from 'gpui-kit';
 import { h_flex, v_flex } from 'gpui-base';
 import { layout, run, setShared, shared } from 'herdr';
-import { buildChannelItems } from '../lib/channels.js';
+import { buildChannelItems, isRealAgent } from '../lib/channels.js';
+import { buildParentIndex } from '../lib/dori-visibility.js';
 import { closeTabItem } from '../lib/composer-actions.js';
 import { computeTabMoveTarget } from '../lib/drag-reorder.js';
 import { emitFeedPulse } from '../lib/feed-sync.js';
@@ -12,7 +13,7 @@ import { getGlobalViewMode } from '../lib/settings-store.js';
 import { isCollapsed, toggleCollapsed } from '../lib/sidebar-groups.js';
 import { resolveAgentPersonaMemo } from '../lib/sidebar-render-cache.js';
 import { beginTabDragPending, cancelTabDrag, getSidePanelDrag, updateTabDragMove } from '../lib/side-panel-tab.js';
-import { describeUnassignedTerminal } from '../lib/unassigned-hc.js';
+import { describeUnassignedTerminal, isDetachedSubagentTerminal, isInternalHiddenTerminal } from '../lib/unassigned-hc.js';
 import { personaAvatar } from './persona-avatar.js';
 import { dot, uiIcon } from './primitives.js';
 
@@ -26,15 +27,28 @@ export const shortMachineLabel = (raw) => {
 const normWsKey = (name) => String(name || '').trim().toLowerCase();
 const cwdBase = (cwd) => String(cwd || '').trim().replace(/[\\/]+$/, '').split(/[\\/]/).pop()?.toLowerCase() || '';
 
-export const collectSpaceChildSessions = (sp, allPanes, allAgents, liveTerminals) => {
+export const collectSpaceChildSessions = (sp, allPanes, allAgents, liveTerminals, opts = null) => {
   if (!sp || sp.isUnassigned || !sp.space) return [];
-  const { tabItems } = buildChannelItems(sp.space, allPanes, allAgents, liveTerminals);
-  return (Array.isArray(tabItems) ? tabItems : []).filter((s) => s && !s.isSubAgent);
+  const hidden = opts?.hiddenAddrs || null;
+  const { tabItems } = buildChannelItems(sp.space, allPanes, allAgents, liveTerminals, { ...(opts || {}), tabsOnly: true });
+  return (Array.isArray(tabItems) ? tabItems : []).filter((s) => s && !s.isSubAgent && !hidden?.has?.(s.address));
 };
 
-export const mergeSpacesByWorkspace = ({ flatSpaces = [], allPanes = [], allAgents = [], liveTerminals = [] }) => {
+export const mergeSpacesByWorkspace = ({ flatSpaces = [], allPanes = [], allAgents = [], liveTerminals = [], machineList = [], hiddenAddrs = null, pinnedAddrs = null }) => {
   const regular = flatSpaces.filter((s) => s && !s.isUnassigned);
   const unassigned = flatSpaces.filter((s) => s && s.isUnassigned);
+  const panesByTab = new Map();
+  for (const p of allPanes) {
+    if (p?.tab && p.terminal) (panesByTab.get(p.tab) || panesByTab.set(p.tab, []).get(p.tab)).push(p);
+  }
+  const sharedMaps = {
+    agentByTerm: new Map(allAgents.map((a) => [a.address, a])),
+    termByAddr: new Map(liveTerminals.map((tm) => [tm.address, tm])),
+    paneTermSet: new Set(allPanes.map((p) => p?.terminal).filter(Boolean)),
+    agentAddrSet: new Set(allAgents.filter(isRealAgent).map((a) => a?.address).filter(Boolean)),
+    panesByTab,
+    parentIdx: buildParentIndex(liveTerminals, machineList),
+  };
   const byKey = new Map();
   const order = [];
   for (const sp of regular) {
@@ -52,9 +66,9 @@ export const mergeSpacesByWorkspace = ({ flatSpaces = [], allPanes = [], allAgen
     const primary = ranked[0];
     const agentSessions = [], auxShells = [], seen = new Set();
     for (const sp of ranked) {
-      for (const s of collectSpaceChildSessions(sp, allPanes, allAgents, liveTerminals)) {
+      for (const s of collectSpaceChildSessions(sp, allPanes, allAgents, liveTerminals, { sharedMaps, hiddenAddrs, pinnedAddrs })) {
         const addr = s?.address || '';
-        if (!addr || seen.has(addr)) continue;
+        if (!addr || seen.has(addr) || hiddenAddrs?.has?.(addr)) continue;
         seen.add(addr);
         const item = { ...s, spaceId: sp.id, spaceName: sp.name, machine: s.machine ?? sp.machine ?? null };
         if (item.isAgent === false) auxShells.push(item);
@@ -66,6 +80,7 @@ export const mergeSpacesByWorkspace = ({ flatSpaces = [], allPanes = [], allAgen
   const wsByKey = new Map(workspaces.map((w) => [w.key, w]));
   const unmatchedUnassigned = [];
   for (const u of unassigned) {
+    if (hiddenAddrs?.has?.(u.unassignedAddress) || (u.unassignedTerminal && (isInternalHiddenTerminal(u.unassignedTerminal) || isDetachedSubagentTerminal(u.unassignedTerminal)))) continue;
     const hintKey = normWsKey(u.workspaceHint) || cwdBase(u.cwd || u.unassignedTerminal?.foreground?.cwd || u.unassignedTerminal?.cwd);
     const targetWs = hintKey ? wsByKey.get(hintKey) : null;
     if (targetWs && u.unassignedTerminal) {

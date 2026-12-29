@@ -6,7 +6,6 @@ import '../ui_regions.dart';
 import 'dori_avatar_badge.dart';
 import 'guest_speaker_bar.dart';
 import 'main_agent_icon_picker.dart';
-import 'session_actions_sheet.dart';
 
 class SessionFeedBar extends StatelessWidget {
   const SessionFeedBar({super.key, required this.controller});
@@ -111,40 +110,6 @@ class SessionFeedBar extends StatelessWidget {
           ],
           if (!isDori && session.isAgent) ...[
             const SizedBox(width: 4),
-            Container(
-              key: const Key('chat-term-segmented-toggle'),
-              padding: const EdgeInsets.all(2),
-              decoration: BoxDecoration(
-                color: p.chrome,
-                borderRadius: BorderRadius.circular(8),
-                border: Border.all(color: p.hairline),
-              ),
-              child: Row(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  for (final (mode, label) in const [(ChatViewMode.chat, 'Chat'), (ChatViewMode.terminal, 'Term')])
-                    InkWell(
-                      borderRadius: BorderRadius.circular(6),
-                      onTap: () => controller.setViewMode(mode),
-                      child: Container(
-                        padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 4),
-                        decoration: BoxDecoration(
-                          color: controller.activeViewMode == mode ? p.segActive : Colors.transparent,
-                          borderRadius: BorderRadius.circular(6),
-                        ),
-                        child: Text(
-                          label,
-                          style: TextStyle(
-                            color: controller.activeViewMode == mode ? p.fg : p.dim,
-                            fontSize: 11,
-                            fontWeight: controller.activeViewMode == mode ? FontWeight.w600 : FontWeight.w500,
-                          ),
-                        ),
-                      ),
-                    ),
-                ],
-              ),
-            ),
             IconButton(
               key: const Key('session-invite-guest-btn'),
               tooltip: '화자 초대 (/invite)',
@@ -153,15 +118,6 @@ class SessionFeedBar extends StatelessWidget {
               padding: EdgeInsets.zero,
               onPressed: () => showGuestInviteSheet(context, controller),
               icon: Icon(Icons.person_add_alt_1_outlined, size: 17, color: controller.guestsFor(session.address).isNotEmpty ? p.accent : p.muted),
-            ),
-            IconButton(
-              key: const Key('session-actions-more-btn'),
-              tooltip: '세션 작업 (아카이브 · 종료 · 탭 닫기)',
-              visualDensity: VisualDensity.compact,
-              constraints: const BoxConstraints(minWidth: 28, minHeight: 28),
-              padding: EdgeInsets.zero,
-              onPressed: () => showSessionActionsSheet(context, controller, session),
-              icon: Icon(Icons.more_horiz_rounded, size: 18, color: p.muted),
             ),
           ] else if (!isDori && !session.isAgent) ...[
             const SizedBox(width: 4),
@@ -174,15 +130,6 @@ class SessionFeedBar extends StatelessWidget {
                 border: Border.all(color: p.hairline),
               ),
               child: Text('터미널 전용', style: TextStyle(color: p.muted, fontSize: 10.5, fontWeight: FontWeight.w600)),
-            ),
-            IconButton(
-              key: const Key('session-actions-more-btn'),
-              tooltip: '세션 작업 (아카이브 · 종료 · 탭 닫기)',
-              visualDensity: VisualDensity.compact,
-              constraints: const BoxConstraints(minWidth: 28, minHeight: 28),
-              padding: EdgeInsets.zero,
-              onPressed: () => showSessionActionsSheet(context, controller, session),
-              icon: Icon(Icons.more_horiz_rounded, size: 18, color: p.muted),
             ),
           ],
         ],

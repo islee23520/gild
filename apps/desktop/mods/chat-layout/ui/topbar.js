@@ -18,7 +18,6 @@ import { SIDEBAR_AUTO_HIDE_PX, SIDEBAR_DEFAULT_PX } from '../lib/sidebar-scrub.j
 import { renderAlertsSettings, renderTopAlertsBtn } from './alerts-settings.js';
 import { renderKeysSettings } from './keys-settings.js';
 import { badge, dot, uiIcon } from './primitives.js';
-import { openLauncherOverlay } from './launcher.js';
 import { renderTopQuickStrip } from './topbar-strip.js';
 
 export const renderTopBar = (ctx) => {
@@ -191,7 +190,6 @@ export const renderSwitcher = (ctx) => {
       .hover((st) => st.bg(on ? t.selected : t.hover)).on_click((_e, cx) => setLocalePref(code, cx)).child(LOCALE_LABELS[code] || code);
   };
 
-  const toggleKey = formatKeystroke(shared(SHORTCUTS_KEY)?.map?.['chat-layout.toggle-thread']?.[0] || 'ctrl-shift-\\');
   const moveKey = formatKeystroke(shared(SHORTCUTS_KEY)?.map?.['chat-layout.move-to']?.[0] || 'alt-m');
   const body = view.switcherTab === 'keys'
     ? renderKeysSettings({ view, t })
@@ -230,10 +228,7 @@ export const renderSwitcher = (ctx) => {
             .when(selected, (e) => e.child(badge('활성', t, true)));
         }))
         .child(div().px(6).pt(10).pb(2).text_size(10.5).font_semibold().text_color(t.muted).child('QUICK MODS & TOOLS'))
-        .child(actionRow('sw-launch', 'Launch agent (멀티 머신)', '+', () => openLauncherOverlay(null)))
-        .child(actionRow('sw-toggle-view', feedHidden ? '채팅 화면으로 전환' : '터미널 화면으로 전환', toggleKey, () => view.toggleChatTerminal()))
         .child(actionRow('sw-move-to', 'Move tab / pane (이동)', moveKey, () => run('chat-layout.move-to')))
-        .child(actionRow('sw-new-chat', 'New Chat (herdr-chat)', 'mod', () => run('mod.open', { name: 'new-chat' })))
         .child(actionRow('sw-settings', 'Herdr Settings (Look)', 'Ctrl+,', () => run('app.settings', { section: 'look' })))
         .child(actionRow('sw-palette', 'Command Palette', 'Ctrl+Shift+P', () => run('app.palette')));
 

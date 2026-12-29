@@ -226,24 +226,26 @@ export const getMainSubordinatesMemo = (ctx, { personaStore = null, dutyMap = nu
   const hit = cache?.get(target.address);
   const hcChildren = (subItems || []).filter((s) => s?.parentAddress === target.address);
   const hcSig = hcChildren.map((c) => `${c.address}:${c.status || ''}:${lastTurnSig(view?.nativeData?.get?.(c.address)?.turns)}:${lastTurnSig(view?.transcripts?.get?.(c.address)?.turns)}`).join(',');
-  if (hit && hit.nativeState === nativeState && hit.hcSig === hcSig && hit.personaStore === personaStore && hit.dutyMap === dutyMap && hit.activePersona === activePersona) return hit.val;
+  const apName = activePersona?.displayName || '';
+  const pOv = (a) => { const o = personaStore?.byAddress?.[a]; return o ? JSON.stringify(o) : ''; };
+  const storeRev = `${Object.keys(personaStore?.byAddress || {}).length}:${Object.keys(personaStore?.byCanonical || {}).length}:${pOv(target.address)}:${hcChildren.map((c) => pOv(c.address)).join(',')}`;
+  const dutyRev = hcChildren.reduce((a, c) => a + (dutyMap?.[c.address]?.updatedAt || 0), 0);
+  if (hit && hit.nativeState === nativeState && hit.hcSig === hcSig && hit.storeRev === storeRev && hit.dutyRev === dutyRev && hit.apName === apName) return hit.val;
   const subSig = (nativeState?.recentSubagents || []).map((s) => `${s?.conversationId || s?.name || ''}:${s?.status || ''}`).join(',');
   const swMemSig = (nativeState?.swarm?.members || []).map((m) => `${m?.name || ''}:${m?.phase || ''}:${String(m?.task || '').length}`).join(',');
   const swBoard = nativeState?.swarm?.recentBoard || [];
   const swBoardSig = swBoard.length ? `${swBoard.length}:${swBoard[swBoard.length - 1]?.seq || ''}:${String(swBoard[swBoard.length - 1]?.text || '').length}` : '0';
   const dagSig = (nativeState?.dagReports || []).map((d) => `${d?.id || ''}:${d?.status || ''}:${d?.at || ''}:${String(d?.preview || '').length}:${String(d?.error || '').length}`).join(',');
-  const storeRev = Object.keys(personaStore?.byAddress || {}).length;
-  const dutyRev = hcChildren.reduce((a, c) => a + (dutyMap?.[c.address]?.updatedAt || 0), 0);
-  const sig = [target.address, activePersona?.displayName || '', subSig, subTurnSig(nativeState?.turns), swMemSig, swBoardSig, dagSig, hcSig, storeRev, dutyRev].join('|');
+  const sig = [target.address, apName, subSig, subTurnSig(nativeState?.turns), swMemSig, swBoardSig, dagSig, hcSig, storeRev, dutyRev].join('|');
   if (hit && hit.sig === sig) {
-    hit.nativeState = nativeState; hit.subItems = subItems; hit.personaStore = personaStore; hit.dutyMap = dutyMap; hit.activePersona = activePersona; hit.hcSig = hcSig;
+    hit.nativeState = nativeState; hit.subItems = subItems; hit.storeRev = storeRev; hit.dutyRev = dutyRev; hit.apName = apName; hit.hcSig = hcSig;
     return hit.val;
   }
   const val = collectMainSubordinates({
     target, mainPersona: activePersona, nativeState, hcChildren,
     transcriptsMap: view?.transcripts, nativeDataMap: view?.nativeData, personaStore, dutyMap,
   });
-  if (cache) { if (!cache.has(target.address) && cache.size >= 16) cache.delete(cache.keys().next().value); cache.set(target.address, { sig, val, nativeState, subItems, personaStore, dutyMap, activePersona, hcSig }); }
+  if (cache) { if (!cache.has(target.address) && cache.size >= 16) cache.delete(cache.keys().next().value); cache.set(target.address, { sig, val, nativeState, subItems, storeRev, dutyRev, apName, hcSig }); }
   return val;
 };
 

@@ -68,11 +68,10 @@ export const renderSidebar = (ctx) => {
   const dori = ctx.doriInfo !== undefined ? ctx.doriInfo : shared(DORI_INFO_KEY);
   const doriHcData = ctx.doriHcData !== undefined ? ctx.doriHcData : (shared(DORI_HC_KEY) || null);
   const now = Date.now();
-  const machineList = resolveSidebarMachinesMemo(view, machines, now);
-  const hiddenSig = `${liveTerminals.length}|${machineList.length}|${dori?.rolesMtimeMs || 0}|${doriHcData?.lanes?.length || 0}`;
-  const hiddenDoriAddrs = (view._sbHiddenMemo?.sig === hiddenSig && (now - view._sbHiddenMemo.at) < 4000)
-    ? view._sbHiddenMemo.val
-    : (view._sbHiddenMemo = { sig: hiddenSig, at: now, val: collectDoriManagedAddresses({ doriInfo: dori, hcData: doriHcData, liveTerminals, machineList }) }).val;
+  const machineList = Array.isArray(ctx.machineList) ? ctx.machineList : resolveSidebarMachinesMemo(view, machines, now);
+  const hiddenDoriAddrs = ctx.hiddenAddrs instanceof Set
+    ? ctx.hiddenAddrs
+    : collectDoriManagedAddresses({ doriInfo: dori, hcData: doriHcData, liveTerminals, machineList });
   const spaceList = ctx.allSpaces || spaces();
   const { sidebarState, archivedSet } = resolveSidebarStateMemo(view, () => shared(SIDEBAR_STATE_KEY), normalizeSidebarState, now, shared(SIDEBAR_STATE_REV_KEY));
   const spaceOrder = sidebarState.spaceOrder || [];
@@ -94,33 +93,38 @@ export const renderSidebar = (ctx) => {
 
   const query = view.sidebarQuery || '';
   const searchOpen = Boolean(view.sidebarSearchInput && (view.sidebarSearchOpen || query));
-  const rawTab = shared('chat-layout.sidebar-tab');
+  const rawTab = resolveSharedRevMemo(view, 'sb-tab', () => shared('chat-layout.sidebar-tab'), null, 600, now);
   const activeTab = rawTab === 'sessions' ? 'sessions' : ((rawTab === 'priority' || rawTab === 'agents') ? 'priority' : 'spaces');
   const changedMap = trackAgentChanges(view, allAgents);
   markRenderStage('sidebar', 'sb:models');
-  const { chatAgents, spacesModel, agentsModel, visibleOrder, visibleWorkspaceOrder } = resolveSidebarModelsMemo(view, {
+  const sbModels = resolveSidebarModelsMemo(view, {
     activeTab, machineList, spaceList, allPanes, liveTerminals, allAgents, paneMap,
-    hiddenAddrs: hiddenDoriAddrs, spaceOrder, archivedSet, pins, pinOverrides: view.pinOverrides, query, changedMap, now,
+    hiddenAddrs: hiddenDoriAddrs, spaceOrder, archivedSet, pins, pinOverrides: view.pinOverrides, query, changedMap, collapsedMap: col, now,
   });
+  const { chatAgents, spacesModel, agentsModel, visibleOrder, visibleWorkspaceOrder, pinnedAddrs } = sbModels;
   markRenderStage('sidebar', 'sb:body');
   const blockedAgents = chatAgents.filter((a) => a.status === 'blocked');
   const workingCount = chatAgents.filter((a) => a.status === 'working').length;
   const priorityCount = blockedAgents.length + workingCount;
-  const visibleOrderKey = visibleOrder.join('\n');
+  const visibleOrderStrict = activeTab === 'priority' || Boolean(query);
+  const visibleOrderKey = `${visibleOrderStrict ? 's:' : 'n:'}${visibleOrder.join('\n')}`;
   if (view._lastVisibleOrderKey !== visibleOrderKey) {
     view._lastVisibleOrderKey = visibleOrderKey;
     setAgentOrder(visibleOrder);
-    setShared(VISIBLE_AGENT_ORDER_KEY, visibleOrder);
+    setShared(VISIBLE_AGENT_ORDER_KEY, { items: visibleOrder, strict: visibleOrderStrict });
   }
-  const visibleWsKey = serializeVisibleWorkspaceOrderKey(visibleWorkspaceOrder);
-  if (view._lastVisibleWorkspaceOrderKey !== visibleWsKey) {
-    view._lastVisibleWorkspaceOrderKey = visibleWsKey;
-    setShared(VISIBLE_WORKSPACE_ORDER_KEY, visibleWorkspaceOrder);
+  if (activeTab === 'priority') {
+    const knownSpaceIds = spaceList.map((s) => s?.id).filter(Boolean);
+    const visibleWsKey = `${query ? 'f:' : 'u:'}${knownSpaceIds.join(',')}|${serializeVisibleWorkspaceOrderKey(visibleWorkspaceOrder)}`;
+    if (view._lastVisibleWorkspaceOrderKey !== visibleWsKey) {
+      view._lastVisibleWorkspaceOrderKey = visibleWsKey;
+      setShared(VISIBLE_WORKSPACE_ORDER_KEY, { items: visibleWorkspaceOrder, filtered: Boolean(query), knownSpaceIds });
+    }
   }
-  const scrubSig = `${visibleOrderKey}|${doriTarget?.address || ''}|${chatAgents.length}`;
-  const scrubEntries = (view._sbScrubMemo?.sig === scrubSig && (now - view._sbScrubMemo.at) < 3000)
+  const scrubDoriKey = `${doriTarget?.address || ''}|${doriTarget?.name || ''}|${doriTarget?.status || ''}`;
+  const scrubEntries = (view._sbScrubMemo?.models === sbModels && view._sbScrubMemo?.doriKey === scrubDoriKey)
     ? view._sbScrubMemo.val
-    : (view._sbScrubMemo = { sig: scrubSig, at: now, val: buildScrubTargets({ visibleOrder, doriTarget, chatAgents, paneMap }) }).val;
+    : (view._sbScrubMemo = { models: sbModels, doriKey: scrubDoriKey, val: buildScrubTargets({ visibleOrder, doriTarget, chatAgents, agentsModel, paneMap }) }).val;
   const scrubActiveAddr = doriSelected ? (doriTarget?.address || '') : (activeTarget?.address || '');
   const aggStatus = blockedAgents.length > 0 ? 'blocked' : (workingCount > 0 ? 'working' : 'done');
   const tightSb = (view.sidebarWidth || 220) < 215;
@@ -166,8 +170,7 @@ export const renderSidebar = (ctx) => {
     .child(h_flex().h(39).flex_shrink(0).pl(sbChrome.padLeft).pr(10).items_center().gap(2).min_w(0).overflow_hidden().border_b(1).border_color(alpha(t.border, 0.7))
       .child(h_flex().flex_1().min_w(0).gap(5).items_center().overflow_hidden()
         .child(div().min_w(0).truncate().text_size(13).font_semibold().text_color(t.foreground).child('Gild')))
-      .when(!tightSb, (e) => e.child(hdrBtn('sidebar-machines-btn', tStr('sb.machines'), 'globe', () => openMachinesOverlay())))
-      .when(!tightSb, (e) => e.child(hdrBtn('sidebar-history', tStr('sb.resume'), 'clock', () => openLauncherOverlay(channel, { mode: 'resume' }))))
+      .child(hdrBtn('sidebar-history', tStr('sb.resume'), 'clock', () => openLauncherOverlay(channel, { mode: 'resume' })))
       .child(hdrBtn('sidebar-search-btn', tStr('sb.search'), 'search', (_e, cx) => toggleSearch(view, cx), { active: searchOpen }))
       .when(hasDef && !tightSb, (e) => e.child(hdrBtn('sidebar-quick-agent', tStr('sb.quickAgent'), 'sparkles', () => quickLaunchDefault(channel))))
       .child(hdrBtn('sidebar-new-tab', tStr('sb.newAgent'), 'pencil', () => openLauncherOverlay(channel), { size: 28, iconSize: 12.5, color: t.foreground }))
@@ -175,9 +178,9 @@ export const renderSidebar = (ctx) => {
     .when(searchOpen, (e) => withChild(e, renderSearchBar(view.sidebarSearchInput, t, (cx) => toggleSearch(view, cx))))
     .child(h_flex().id('sb-mode-tabs').tooltip('스크롤(휠)로 세션 포커스 이동').flex_shrink(0).mx(8).mt(6).mb(2).p(2).gap(2).rounded(7).bg(t.surface).border(1).border_color(alpha(t.border, 0.6))
       .on_scroll_wheel((ev, cx) => handleSidebarWheelFocus(view, ev, cx, scrubEntries, scrubActiveAddr))
-      .child(segTab('sb-tab-spaces', tStr('sb.spaces'), spacesModel.totalSpaces, activeTab === 'spaces', (_e, cx) => { setShared('chat-layout.sidebar-tab', 'spaces'); cx.notify(); }))
-      .child(segTab('sb-tab-priority', tStr('sb.priority'), priorityCount > 0 ? priorityCount : null, activeTab === 'priority', (_e, cx) => { setShared('chat-layout.sidebar-tab', 'priority'); cx.notify(); }, blockedAgents.length))
-      .child(segTab('sb-tab-sessions', tStr('sb.sessions'), null, activeTab === 'sessions', (_e, cx) => { setShared('chat-layout.sidebar-tab', 'sessions'); cx.notify(); })))
+      .child(segTab('sb-tab-spaces', tStr('sb.spaces'), spacesModel.totalSpaces, activeTab === 'spaces', (_e, cx) => { setShared('chat-layout.sidebar-tab', 'spaces'); if (view._sharedRevMemo) delete view._sharedRevMemo['sb-tab']; cx.notify(); }))
+      .child(segTab('sb-tab-priority', tStr('sb.priority'), priorityCount > 0 ? priorityCount : null, activeTab === 'priority', (_e, cx) => { setShared('chat-layout.sidebar-tab', 'priority'); if (view._sharedRevMemo) delete view._sharedRevMemo['sb-tab']; cx.notify(); }, blockedAgents.length))
+      .child(segTab('sb-tab-sessions', tStr('sb.sessions'), null, activeTab === 'sessions', (_e, cx) => { setShared('chat-layout.sidebar-tab', 'sessions'); if (view._sharedRevMemo) delete view._sharedRevMemo['sb-tab']; cx.notify(); })))
     .child(v_flex().id('sidebar-scroll').track_scroll(view.sidebarScroll).flex_1().min_h(0).w_full().min_w(0).overflow_hidden().overflow_y_scrollbar().pb(8)
       .when(Boolean(doriTarget), (el) => withChild(el, renderSidebarDoriSection({
         view, t, sem, col, doriTarget, doriSelected, doriHc, doriHcText, doriHcColor, activeTarget, tightSb,
@@ -189,14 +192,10 @@ export const renderSidebar = (ctx) => {
       .when(activeTab === 'spaces', (x) => withChild(
         x.child(h_flex().id('sec-spaces-hdr').h(24).mt(4).px(12).gap(5).items_center()
           .child(div().text_size(10.5).font_semibold().text_color(t.dim).child(tStr('sb.spacesHdr')))
-          .child(div().flex_1())
-          .child(h_flex().id('sec-spaces-add').tooltip(tStr('sb.newSpace')).size(20).rounded(5).items_center().justify_center().cursor_pointer()
-            .hover((s) => s.bg(alpha(t.foreground, 0.08)).text_color(t.foreground))
-            .on_click((_e, cx) => { cx.stop_propagation(); openLauncherOverlay(channel); })
-            .child(uiIcon('plus', 11.5, t.dim)))),
+          .child(div().flex_1())),
         renderHerdrSpacesSection({
           view, t, col, model: spacesModel, activeTarget, doriSelected, spaceColors,
-          allPanes, allAgents, liveTerminals, paneCountByTab,
+          allPanes, allAgents, liveTerminals, machineList, hiddenAddrs: hiddenDoriAddrs, pinnedAddrs, paneCountByTab, spaceList, query,
         }),
       ))
       .when(activeTab === 'priority', (x) => withChild(

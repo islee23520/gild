@@ -1,14 +1,16 @@
 import { orderAgentsBySpaceOrder } from './agent-order.js';
-import { isRealAgent } from './channels.js';
+import { filterNavigableAgents } from './channels.js';
 import { normalizeMachine } from './launcher.js';
 import { collectVisibleWorkspaceOrder } from './nav-order.js';
+import { collectPinnedAddrs } from './pins.js';
 import { buildHerdrAgentsModel, buildHerdrSpacesModel } from './sidebar-herdr-model.js';
 import { collectVisibleSidebarAgentOrder } from './sidebar-scrub.js';
+import { isNonAgentProgram } from './unassigned-hc.js';
 
 const SIDEBAR_MODEL_TTL_MS = 2500;
 const SIDEBAR_STATE_TTL_MS = 600;
 const SIDEBAR_DORI_FEED_TTL_MS = 1200;
-const COMPOSER_MENU_TTL_MS = 250;
+const COMPOSER_MENU_TTL_MS = 2500;
 export const ROOM_WARM_INITIAL = 3;
 export const ROOM_WARM_MID = 6;
 export const ROOM_VISIBLE_INIT = 10;
@@ -17,7 +19,7 @@ const fastAgentSig = (list) => {
   let out = `${list.length}:`;
   for (let i = 0; i < list.length; i += 1) {
     const a = list[i];
-    out += `${a?.address || ''},${a?.status || ''},${a?.space || ''},${a?.pinned ? 1 : 0};`;
+    out += `${a?.address || ''},${a?.status || ''},${a?.space || ''},${a?.space_name || ''},${a?.pane || ''},${a?.tab || ''},${a?.branch || ''},${a?.cwd || ''},${a?.title || ''},${a?.pinned ? 1 : 0},${a?.program?.agent ? 1 : 0},${a?.program?.key || ''},${a?.program?.name || ''},${a?.app || ''},${a?.pane_name || ''},${a?.name || ''},${isNonAgentProgram(a) ? 1 : 0};`;
   }
   return out;
 };
@@ -34,8 +36,9 @@ const fastSpaceSig = (list) => {
 const fastTermSig = (list) => {
   let out = `${list.length}:`;
   for (let i = 0; i < list.length; i += 1) {
-    const tm = list[i];
-    out += `${tm?.address || ''},${tm?.status || ''},${tm?.parent || ''};`;
+    const tm = list[i], lb = tm?.labels;
+    const lbSig = lb ? `${lb['hc.role'] || ''}/${lb['gild.role'] || ''}/${lb['herdr-chat.role'] || ''}/${lb['omo.subagent'] || ''}/${lb['omo.role'] || ''}/${lb['omo.category'] || ''}/${lb['gild.hidden'] || ''}/${lb['gild.internal'] || ''}/${lb['herdr.hidden'] || ''}/${lb['herdr-chat.hidden'] || ''}/${lb['dori.hidden'] || ''}` : '';
+    out += `${tm?.address || ''},${tm?.state || ''},${tm?.status || ''},${tm?.parent || ''},${tm?.name || ''},${tm?.title || ''},${tm?.where || ''},${tm?.paneId || ''},${tm?.pane || ''},${tm?.foreground?.cwd || tm?.cwd || ''},${tm?.agent || ''},${tm?.program?.agent ? 1 : 0},${tm?.program?.key || ''},${tm?.program?.name || ''},${tm?.app || ''},${isNonAgentProgram(tm) ? 1 : 0},${tm?.isPrimaryAgent ? 1 : 0},${tm?.template || ''},${tm?.foreground?.name || ''},${lbSig};`;
   }
   return out;
 };
@@ -94,53 +97,57 @@ export const resolveSidebarDoriFeedMemo = (view, readFn, now = Date.now(), rev =
 export const resolveSidebarModelsMemo = (view, params) => {
   const {
     activeTab, machineList, spaceList, allPanes, liveTerminals, allAgents,
-    paneMap, hiddenAddrs, spaceOrder, archivedSet, pins, pinOverrides, query, changedMap, now = Date.now(),
+    paneMap, hiddenAddrs, spaceOrder, archivedSet, pins, pinOverrides, query, changedMap, collapsedMap = null, now = Date.now(),
   } = params;
-  const pinOvSig = pinOverrides ? Object.keys(pinOverrides).map((k) => `${k}:${pinOverrides[k]?.pinned ? 1 : 0}`).join(',') : '';
+  const colMap = collapsedMap || view?.collapsed || null;
+  let pinOvNextExp = Infinity;
+  const pinOvParts = [];
+  if (pinOverrides && typeof pinOverrides === 'object') {
+    for (const k of Object.keys(pinOverrides).sort()) {
+      const ov = pinOverrides[k];
+      if (!ov) continue;
+      const exp = (Number(ov.at) || 0) + 4000;
+      if (now < exp) { pinOvParts.push(`${k}:${ov.pinned ? 1 : 0}`); if (exp < pinOvNextExp) pinOvNextExp = exp; }
+    }
+  }
+  const pinOvSig = pinOvParts.join(',');
+  const priFoldSig = activeTab === 'priority' && colMap instanceof Map
+    ? ['pri-blocked', 'pri-working', 'pri-done', 'pri-idle'].map((id) => (colMap.has(`herdr-ag:${id}`) ? (colMap.get(`herdr-ag:${id}`) ? '1' : '0') : 'd')).join('')
+    : '';
+  const paneSig = allPanes.map((p) => `${p?.pane || ''}:${p?.tab || ''}:${p?.terminal || ''}:${p?.space || ''}:${p?.branch || ''}:${p?.cwd || ''}:${p?.title || ''}:${p?.program?.agent ? 1 : 0}:${p?.program?.key || ''}:${p?.program?.name || ''}:${p?.name || ''}:${isNonAgentProgram(p) ? 1 : 0}`).join(',');
+  const machSig = machineList.map((m) => `${m?.id || m?.machine_id || ''}:${m?.name || ''}`).join(',');
+  const hiddenSig = hiddenAddrs?.size ? [...hiddenAddrs].sort().join(',') : '';
+  const pinsSig = (pins || []).map((p) => p?.id || p?.address || p?.key || '').join(',');
   const sig = [
-    activeTab,
-    fastSpaceSig(spaceList),
-    fastAgentSig(allAgents),
-    fastTermSig(liveTerminals),
-    allPanes.length,
-    machineList.length,
-    hiddenAddrs?.size || 0,
-    archivedSet?.size || 0,
-    (spaceOrder || []).join(','),
-    (pins || []).length,
-    pinOvSig,
-    query || '',
+    activeTab, priFoldSig, fastSpaceSig(spaceList), fastAgentSig(allAgents), fastTermSig(liveTerminals),
+    paneSig, machSig, hiddenSig, archivedSet?.size ? [...archivedSet].sort().join(',') : '',
+    (spaceOrder || []).join(','), pinsSig, pinOvSig, query || '',
   ].join('|');
   const prev = view?._sbModelsMemo;
-  if (prev && prev.sig === sig && (now - prev.at) < SIDEBAR_MODEL_TTL_MS) return prev.val;
+  if (prev && prev.sig === sig && (now - prev.at) < SIDEBAR_MODEL_TTL_MS && now < (prev.pinOvNextExp || Infinity)) return prev.val;
 
+  const pinnedAddrs = collectPinnedAddrs({ pins, pinOverrides, allAgents, now });
   const chatAgents = orderAgentsBySpaceOrder(
-    allAgents.filter((a) => isRealAgent(a) && !hiddenAddrs.has(a.address)),
+    filterNavigableAgents(allAgents, allPanes, liveTerminals, machineList).filter((a) => !hiddenAddrs.has(a.address)),
     spaceList, allPanes, spaceOrder,
   );
   let spacesModel;
   let spaceRankMap = null;
   if (activeTab === 'spaces') {
-    spacesModel = buildHerdrSpacesModel({ machineList, spaceList, allPanes, liveTerminals, allAgents, hiddenAddrs, spaceOrder, archivedSet, query });
+    spacesModel = buildHerdrSpacesModel({ machineList, spaceList, allPanes, liveTerminals, allAgents, hiddenAddrs, pinnedAddrs, spaceOrder, archivedSet, query });
   } else {
     const lite = buildLightweightSpaceRank(spaceList, spaceOrder, archivedSet);
     spaceRankMap = lite.rankMap;
-    spacesModel = view?._lastSpacesModel
-      ? { ...view._lastSpacesModel, totalSpaces: lite.totalSpaces }
-      : { groups: [], totalSpaces: lite.totalSpaces };
+    spacesModel = { groups: [], totalSpaces: lite.totalSpaces };
   }
   const needAgentsModel = activeTab === 'priority' || activeTab === 'agents';
   const agentsModel = needAgentsModel
-    ? buildHerdrAgentsModel({ chatAgents, liveTerminals, paneMap, pins, pinOverrides, spacesModel, spaceRankMap, hiddenAddrs, machineList, query, changedMap, now })
-    : (view?._lastAgentsModel || { groups: [], totalAgents: chatAgents.length, needsCount: chatAgents.filter((a) => a.status === 'blocked').length });
-  if (view) {
-    if (activeTab === 'spaces') view._lastSpacesModel = spacesModel;
-    if (needAgentsModel) view._lastAgentsModel = agentsModel;
-  }
-  const visibleOrder = collectVisibleSidebarAgentOrder({ activeTab, spacesModel, agentsModel });
-  const visibleWorkspaceOrder = collectVisibleWorkspaceOrder({ activeTab, spacesModel, agentsModel });
-  const val = { chatAgents, spacesModel, agentsModel, visibleOrder, visibleWorkspaceOrder };
-  if (view) view._sbModelsMemo = { sig, at: now, val };
+    ? buildHerdrAgentsModel({ chatAgents, allAgents, liveTerminals, paneMap, pins, pinOverrides, spacesModel, spaceRankMap, hiddenAddrs, machineList, query, changedMap, now })
+    : { groups: [], totalAgents: chatAgents.length, needsCount: chatAgents.filter((a) => a.status === 'blocked').length };
+  const visibleOrder = collectVisibleSidebarAgentOrder({ activeTab, spacesModel, agentsModel, collapsedMap: colMap });
+  const visibleWorkspaceOrder = collectVisibleWorkspaceOrder({ activeTab, spacesModel, agentsModel, collapsedMap: colMap });
+  const val = { chatAgents, spacesModel, agentsModel, visibleOrder, visibleWorkspaceOrder, pinnedAddrs };
+  if (view) view._sbModelsMemo = { sig, at: now, pinOvNextExp, val };
   return val;
 };
 
@@ -209,7 +216,7 @@ export const EMPTY_COMPOSER_MENUS = Object.freeze({
 });
 
 export const isComposerMenuIdle = (view) => Boolean(
-  !String(view?.draft || '')
+  (!String(view?.draft || '') || !/[/@$#]/.test(String(view?.draft || '')))
   && !view?.slashManualOpen
   && !view?.mentionManualOpen
   && !view?.fileManualOpen

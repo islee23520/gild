@@ -164,10 +164,11 @@ All shortcuts can also be customized live from the top-bar **`Keys`** button.
 | `Tab` | Insert highlighted `/` command or `@` file path |
 | `↑` / `↓` | Move selection inside `/` or `@` autocomplete menu |
 | `Esc` | Close open `/` or `@` menu, or blur composer |
+| `Ctrl+1` .. `Ctrl+9` | Switch directly to space `1..9` in visible sidebar order |
+| `Ctrl+Shift+↑` / `Ctrl+Shift+↓` (or `Ctrl+Shift+PgUp` / `PgDn`) | Previous / next space in visible sidebar order |
 | `Alt+1` .. `Alt+9` | Switch directly to tab `1..9` in the active space |
 | `Alt+Shift+↑` / `Alt+Shift+↓` | Previous / next root agent (includes direct bot; skips folded child sub-lanes) |
 | `Alt+[` / `Alt+]` or `Ctrl+Shift+Tab` / `Ctrl+Tab` | Previous / next tab or sub-agent in active channel |
-| `Ctrl+Shift+PgUp` / `Ctrl+Shift+PgDn` | Previous / next space (channel) |
 | `Ctrl+Shift+I` | Focus chat composer |
 | `Ctrl+Shift+M` | Open `Move to` dialog for the active tab/pane (when `move-to` mod is installed) |
 | `Ctrl+Shift+\` | Flip exclusively between full-width Chat and full-width Terminal |

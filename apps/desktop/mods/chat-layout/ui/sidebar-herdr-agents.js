@@ -10,6 +10,7 @@ import { PINNED_KEY, makeItemPin, savePins } from '../lib/pins.js';
 import { SESSION_DUTIES_KEY, SESSION_DUTIES_REV_KEY } from '../lib/session-duty.js';
 import { isCollapsed, toggleCollapsed } from '../lib/sidebar-groups.js';
 import { formatElapsedShort } from '../lib/sidebar-herdr-model.js';
+import { buildPriorityAgentGroups } from '../lib/sidebar-herdr-model.js';
 import { resolveAgentPersonaMemo, resolveSharedRevMemo } from '../lib/sidebar-render-cache.js';
 import { personaAvatar } from './persona-avatar.js';
 import { dot, statusDot, uiIcon } from './primitives.js';
@@ -93,22 +94,11 @@ export const renderHerdrAgentsSection = ({
   let renderGroups = model.groups;
   let idleIds = new Set();
   if (priorityOnly) {
-    const allItems = model.groups.flatMap((g) => g.items || []);
-    const blocked = allItems.filter((i) => i.status === 'blocked');
-    const working = allItems.filter((i) => i.status === 'working');
-    const done = allItems.filter((i) => i.status === 'done');
-    const idle = allItems.filter((i) => i.status !== 'blocked' && i.status !== 'working' && i.status !== 'done');
-    renderGroups = [];
-    if (blocked.length) renderGroups.push({ id: 'pri-blocked', label: '승인 대기', status: 'blocked', items: blocked });
-    if (working.length) renderGroups.push({ id: 'pri-working', label: '작업 중', status: 'working', items: working });
-    if (done.length) renderGroups.push({ id: 'pri-done', label: '완료', status: 'done', items: done });
-    if (renderGroups.length === 0) {
+    renderGroups = buildPriorityAgentGroups(model, col);
+    if (renderGroups.every((g) => g.id === 'pri-idle')) {
       rows.push(div().px(14).py(6).text_size(11).text_color(t.dim).child('지금 확인이 필요한 우선순위 에이전트가 없습니다.'));
     }
-    if (idle.length) {
-      renderGroups.push({ id: 'pri-idle', label: '대기 중', status: 'idle', items: idle });
-      idleIds.add('pri-idle');
-    }
+    if (renderGroups.some((g) => g.id === 'pri-idle')) idleIds.add('pri-idle');
   }
 
   for (const grp of renderGroups) {

@@ -1,10 +1,18 @@
-import { buildParentIndex, resolveParentAddress } from './dori-visibility.js';
+import { buildParentIndex, isSelfParent, resolveParentAddress } from './dori-visibility.js';
 import { bareAddr, shortPath } from './format.js';
 import { normalizeMachine } from './launcher.js';
 
 const KNOWN_AGENT_RE = /^(?:antigravity|agy|claude(?:-code)?|codex|omo|pi|opencode|aider|gemini|cursor-agent)$/i;
 const NON_AGENT_PROGRAM_RE = /^(?:mole|mo|bash|zsh|fish|sh|dash|ash|ksh|tcsh|csh|pwsh|powershell|cmd(?:\.exe)?|nvim|vim|vi|nano|tmux|screen|htop|btop|top|glances|lazygit|tig|yazi|ranger|lf|mc|fzf|watch|less|more|man|ssh|sftp|mosh)$/i;
 const SHELL_WRAP_RE = /^(?:ba|z|fi|da|a|k|tc|c)?sh$|^env$/i;
+const INFRA_BRIDGE_NAME_RE = /^(?:voice|relay|audio|mcp|gild|chat|host|bot)[-_]?bridge(?:[-_][a-z0-9]{2,12})?$|^(?:voice[-_]?host|voice[-_]?relay|chat[-_]?mod[-_]?host|gild[-_]?host|herdr[-_]?host|gild[-_]?relay|gonow[-_]?relay|gildd|gonowd)(?:[-_][a-z0-9]{2,12})?$/i;
+const SUBAGENT_EXPLICIT_NAME_RE = /^(?:(?:codex-(?:revie(?:w(?:er)?)?|worke(?:r)?|astra|sol|quick|fast)|claude-(?:revi(?:e(?:w(?:er)?)?)?|work(?:e(?:r)?)?|arch(?:i(?:t(?:e(?:c(?:t)?)?)?)?)?)|(?:gate|plan|code)-review(?:er)?|omo-(?:worker|reviewer|lane|subagent))-[a-z0-9]{4,12}|(?:codex-(?:reviewer|worker)|claude-(?:reviewer|worker|architect)|(?:gate|plan|code)-reviewer|subagent|omo-(?:worker|reviewer|lane|subagent)))$/i;
+const SUBAGENT_GENERATED_ROLE_RE = /^(?:hyperplan|skeptic|validator|researcher|architect|creative)-[a-z0-9]{4,12}$/i;
+const INFRA_ROLE_SET = new Set(['host', 'bridge', 'daemon', 'infra']);
+const PRIMARY_ROLE_SET = new Set(['primary', 'root', 'user']);
+const SUBAGENT_ROLE_SET = new Set(['subagent', 'worker', 'reviewer', 'explorer', 'researcher']);
+const normCwdKey = (raw) => { const s = String(raw || '').trim().replace(/\\/g, '/').replace(/\/+$/, ''); return s ? (/^[A-Za-z]:/.test(s) ? s.toLowerCase() : s) : ''; };
+const machOfAddr = (addr) => (String(addr || '').includes('/') ? String(addr).split('/')[0] : '');
 
 const cmdBase = (raw) => String(raw || '').trim().split(/[\\/]/).pop().toLowerCase();
 
@@ -26,13 +34,118 @@ export const isNonAgentProgram = (obj) => {
   return false;
 };
 
+const roleValues = (lb) => (lb && typeof lb === 'object' ? [lb['herdr-chat.role'], lb['gild.role'], lb['hc.role'], lb['omo.role']].map((r) => String(r || '').trim().toLowerCase()).filter(Boolean) : []);
+
 export const isInternalHiddenTerminal = (tm) => {
   if (!tm || typeof tm !== 'object') return false;
-  const labels = tm.labels && typeof tm.labels === 'object' ? tm.labels : null;
-  if (!labels) return false;
-  if (String(labels['herdr-chat.role'] || '').trim().toLowerCase() === 'host') return true;
+  const lb = tm.labels && typeof tm.labels === 'object' ? tm.labels : null;
   const isTrue = (v) => v === true || String(v || '').trim().toLowerCase() === 'true';
-  return isTrue(labels['herdr-chat.hidden']) || isTrue(labels['dori.hidden']) || isTrue(labels['herdr.hidden']);
+  if (lb) {
+    if (roleValues(lb).some((r) => INFRA_ROLE_SET.has(r))) return true;
+    if (isTrue(lb['herdr-chat.hidden']) || isTrue(lb['dori.hidden']) || isTrue(lb['herdr.hidden']) || isTrue(lb['gild.hidden']) || isTrue(lb['gild.internal'])) return true;
+  }
+  const hasSpace = Boolean(String(tm.where || '').trim() || tm.paneId || tm.pane);
+  const name = String(tm.name || '').trim();
+  return !hasSpace && Boolean(name && INFRA_BRIDGE_NAME_RE.test(name));
+};
+
+export const hasExplicitPrimaryRole = (tm) => {
+  if (!tm || typeof tm !== 'object' || isInternalHiddenTerminal(tm)) return false;
+  if (tm.isPrimaryAgent === true) return true;
+  const lb = tm.labels && typeof tm.labels === 'object' ? tm.labels : null;
+  return Boolean(lb && roleValues(lb).some((r) => PRIMARY_ROLE_SET.has(r)));
+};
+
+export const isDetachedSubagentTerminal = (tm) => {
+  if (!tm || typeof tm !== 'object' || isInternalHiddenTerminal(tm) || hasExplicitPrimaryRole(tm)) return false;
+  const lb = tm.labels && typeof tm.labels === 'object' ? tm.labels : null;
+  const isTrue = (v) => v === true || String(v || '').trim().toLowerCase() === 'true';
+  if (lb && (isTrue(lb['omo.subagent']) || roleValues(lb).some((r) => SUBAGENT_ROLE_SET.has(r)) || String(lb['omo.category'] || '').trim())) return true;
+  const tpl = String(tm.template || '').trim();
+  if (tpl && SUBAGENT_EXPLICIT_NAME_RE.test(tpl)) return true;
+  const name = String(tm.name || '').trim();
+  if (!name) return false;
+  if (SUBAGENT_EXPLICIT_NAME_RE.test(name)) return true;
+  const hasSpace = Boolean(String(tm.where || '').trim() || tm.paneId || tm.pane);
+  return !hasSpace && SUBAGENT_GENERATED_ROLE_RE.test(name);
+};
+
+export const resolveAnchoredParent = (address, termByAddr, paneTermSet, agentAddrSet, liveTerminals = null, parentIdx = null) => {
+  if (!address || !termByAddr) return false;
+  const selfTm = termByAddr.get(address);
+  if (selfTm && hasExplicitPrimaryRole(selfTm)) return false;
+  const idx = parentIdx || buildParentIndex(Array.isArray(liveTerminals) ? liveTerminals : [...termByAddr.values()]);
+  const seen = new Set([address]);
+  let cur = resolveParentAddress(selfTm?.parent, address, idx);
+  while (cur && !seen.has(cur)) {
+    seen.add(cur);
+    const anc = termByAddr.get(cur);
+    if (!anc) return false;
+    if (paneTermSet?.has(cur) || agentAddrSet?.has(cur) || isDetachedSubagentTerminal(anc) || isInternalHiddenTerminal(anc)) return true;
+    if (hasExplicitPrimaryRole(anc)) return false;
+    cur = resolveParentAddress(anc.parent, cur, idx);
+  }
+  return false;
+};
+
+export const buildUniqueCwdRootMap = (liveTerminals = [], allPanes = [], allAgents = [], parentIdx = null) => {
+  const live = (Array.isArray(liveTerminals) ? liveTerminals : []).filter((t) => t?.address && t.state === 'live');
+  const idx = parentIdx || buildParentIndex(live);
+  const paneByTerm = new Map((allPanes || []).filter((p) => p?.terminal).map((p) => [p.terminal, p]));
+  const agentByAddr = new Map((allAgents || []).filter((a) => a?.address).map((a) => [a.address, a]));
+  const roots = new Map(), seenAddr = new Set(), liveSeen = new Set();
+  const mark = (addr, cwd) => {
+    const ck = normCwdKey(cwd);
+    if (!addr || !ck || seenAddr.has(addr)) return;
+    seenAddr.add(addr);
+    const k = `${machOfAddr(addr)}::${ck}`;
+    if (!roots.has(k)) roots.set(k, addr);
+    else if (roots.get(k) !== addr) roots.set(k, null);
+  };
+  for (const tm of live) {
+    liveSeen.add(tm.address);
+    const primary = hasExplicitPrimaryRole(tm);
+    if (isInternalHiddenTerminal(tm) || isDetachedSubagentTerminal(tm) || (!primary && tm.parent && !isSelfParent(tm.parent, tm.address, idx))) continue;
+    const p = paneByTerm.get(tm.address), ag = agentByAddr.get(tm.address);
+    const isAg = !isNonAgentProgram(tm) && (isUnassignedAgentTerminal(tm) || Boolean(p?.program?.agent && !isNonAgentProgram(p)) || Boolean(ag?.program?.agent && !isNonAgentProgram(ag)));
+    if (isAg) mark(tm.address, tm.foreground?.cwd || p?.cwd || tm.cwd);
+  }
+  for (const p of (allPanes || [])) {
+    if (!p?.terminal || liveSeen.has(p.terminal) || seenAddr.has(p.terminal)) continue;
+    const ag = agentByAddr.get(p.terminal);
+    if ((p.program?.agent && !isNonAgentProgram(p)) || (ag?.program?.agent && !isNonAgentProgram(ag))) mark(p.terminal, p.cwd);
+  }
+  for (const ag of (allAgents || [])) {
+    if (!ag?.address || liveSeen.has(ag.address) || seenAddr.has(ag.address) || !ag.program?.agent || isNonAgentProgram(ag)) continue;
+    mark(ag.address, ag.cwd || paneByTerm.get(ag.address)?.cwd);
+  }
+  return roots;
+};
+
+export const collectResolvedLiveChildren = (parentAddr, liveTerminals, seen = new Set(), opts = null) => {
+  if (parentAddr) seen.add(parentAddr);
+  const live = (Array.isArray(liveTerminals) ? liveTerminals : []).filter((t) => t?.address);
+  const idx = opts?.parentIdx || buildParentIndex(live), hid = opts?.hiddenAddrs || null;
+  const out = [];
+  for (const tm of live) {
+    if (seen.has(tm.address) || hid?.has?.(tm.address) || isInternalHiddenTerminal(tm) || hasExplicitPrimaryRole(tm)) continue;
+    if (resolveParentAddress(tm.parent, tm.address, idx) === parentAddr) {
+      seen.add(tm.address); out.push(tm);
+      for (const g of collectResolvedLiveChildren(tm.address, live, seen, { parentIdx: idx, hiddenAddrs: hid })) out.push(g);
+    }
+  }
+  const wantCwd = opts?.attachDetachedCwd ? normCwdKey(opts.attachDetachedCwd) : '', wantMach = machOfAddr(parentAddr);
+  const uniqueOk = opts?.uniqueCwdRoots ? opts.uniqueCwdRoots.get(`${wantMach}::${wantCwd}`) === parentAddr : opts?.isUniqueCwdRoot !== false;
+  if (wantCwd && uniqueOk) {
+    for (const tm of live) {
+      if (seen.has(tm.address) || hid?.has?.(tm.address) || !isDetachedSubagentTerminal(tm) || resolveParentAddress(tm.parent, tm.address, idx)) continue;
+      if (machOfAddr(tm.address) === wantMach && normCwdKey(tm.foreground?.cwd || tm.cwd) === wantCwd) {
+        seen.add(tm.address); out.push(tm);
+        for (const g of collectResolvedLiveChildren(tm.address, live, seen, { parentIdx: idx, hiddenAddrs: hid })) out.push(g);
+      }
+    }
+  }
+  return out;
 };
 
 export const isUnassignedAgentTerminal = (tm) => {
@@ -61,49 +174,26 @@ export const describeUnassignedTerminal = (tm) => {
   const status = typeof tm?.status === 'string' ? tm.status : (tm?.status?.state || null);
   const isAgent = isUnassignedAgentTerminal(tm);
   return {
-    address: addr,
-    machine,
-    cwd,
+    address: addr, machine, cwd,
     fgPid: tm?.foreground?.pid || null,
     fgArgv: Array.isArray(tm?.foreground?.argv) ? tm.foreground.argv : (Array.isArray(tm?.argv) ? tm.argv : null),
-    createdMs: tm?.created_ms || null,
-    spaceId: '',
-    tabId: null,
-    paneId: null,
-    parentAddress: null,
-    name: displayName,
-    tabLabel: `hc ${bareAddr(addr)}`,
-    spaceName: displayName,
-    folder: shortPath(cwd),
-    branch: null,
-    title: rawTitle || rawName || null,
-    status: status || 'idle',
-    seq: tm?.status_ms || 0,
-    app: tm?.report?.app || tm?.status?.app || null,
-    where: tm?.where || null,
-    tmAgent: tm?.agent || null,
-    tmTemplate: tm?.template || null,
+    createdMs: tm?.created_ms || null, spaceId: '', tabId: null, paneId: null, parentAddress: null,
+    name: displayName, tabLabel: `hc ${bareAddr(addr)}`, spaceName: displayName, folder: shortPath(cwd), branch: null,
+    title: rawTitle || rawName || null, status: status || 'idle', seq: tm?.status_ms || 0,
+    app: tm?.report?.app || tm?.status?.app || null, where: tm?.where || null,
+    tmAgent: tm?.agent || null, tmTemplate: tm?.template || null,
     program: tm?.program || (progName ? { name: progName, agent: isAgent } : null),
-    isAgent,
-    isSubAgent: true,
-    isUnassigned: true,
+    isAgent, isSubAgent: true, isUnassigned: true,
   };
 };
 
 export const hasLiveParentTerminal = (tm, liveTerminals = [], parentIdx = null) => {
-  if (!tm?.parent) return false;
+  if (!tm?.parent || hasExplicitPrimaryRole(tm)) return false;
   const idx = parentIdx || buildParentIndex((Array.isArray(liveTerminals) ? liveTerminals : []).filter((t) => t?.address && t.state === 'live'));
   return Boolean(resolveParentAddress(tm.parent, tm.address, idx));
 };
 
-export const collectUnassignedHcTerminals = ({
-  liveTerminals = [],
-  allPanes = [],
-  allAgents = [],
-  spaceList = null,
-  machineList = [],
-  hiddenAddrs = new Set(),
-} = {}) => {
+export const collectUnassignedHcTerminals = ({ liveTerminals = [], allPanes = [], allAgents = [], spaceList = null, machineList = [], hiddenAddrs = new Set() } = {}) => {
   const liveOnly = (Array.isArray(liveTerminals) ? liveTerminals : []).filter((t) => t?.address && t.state === 'live');
   const parentIdx = buildParentIndex(liveOnly, machineList);
   const validSpaces = Array.isArray(spaceList) ? new Set(spaceList.map((s) => s?.id).filter(Boolean)) : null;
@@ -111,31 +201,16 @@ export const collectUnassignedHcTerminals = ({
   const paneTerms = new Set(validPanes.map((p) => p?.terminal).filter(Boolean));
   const validPaneIds = new Set(validPanes.map((p) => p?.pane).filter(Boolean));
   const placedAgents = new Set((allAgents || []).filter((a) => a?.address && (
-    (a.pane && (validSpaces ? validPaneIds.has(a.pane) : true))
-    || (a.space && (!validSpaces || validSpaces.has(a.space)))
+    (a.pane && (validSpaces ? validPaneIds.has(a.pane) : true)) || (a.space && (!validSpaces || validSpaces.has(a.space)))
   )).map((a) => a.address));
-  const seen = new Set();
-  const out = [];
+  const seen = new Set(), out = [];
   for (const tm of liveOnly) {
     const addr = String(tm?.address || '').trim();
-    if (!addr || seen.has(addr)) continue;
-    if (hasLiveParentTerminal(tm, liveOnly, parentIdx)) continue;
-    if (paneTerms.has(addr) || placedAgents.has(addr)) continue;
-    if (hiddenAddrs?.has?.(addr) || isInternalHiddenTerminal(tm)) continue;
+    if (!addr || seen.has(addr) || hasLiveParentTerminal(tm, liveOnly, parentIdx) || paneTerms.has(addr) || placedAgents.has(addr)) continue;
+    if (hiddenAddrs?.has?.(addr) || isInternalHiddenTerminal(tm) || isDetachedSubagentTerminal(tm)) continue;
     seen.add(addr);
-    const info = describeUnassignedTerminal(tm);
-    const mach = info.machine;
-    out.push({
-      terminal: tm,
-      info,
-      address: addr,
-      machine: mach,
-      name: info.name,
-      cwd: info.cwd || '',
-      status: info.status,
-      isAgent: info.isAgent,
-      archiveKey: `${mach || 'local'}::unassigned::${addr}`,
-    });
+    const info = describeUnassignedTerminal(tm), mach = info.machine;
+    out.push({ terminal: tm, info, address: addr, machine: mach, name: info.name, cwd: info.cwd || '', status: info.status, isAgent: info.isAgent, archiveKey: `${mach || 'local'}::unassigned::${addr}` });
   }
   return out;
 };

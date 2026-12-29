@@ -1,9 +1,10 @@
 import { normalizeMachine } from './launcher.js';
 import { isRealAgent } from './channels.js';
-import { buildParentIndex, resolveParentAddress } from './dori-visibility.js';
+import { buildParentIndex, isSelfParent, resolveParentAddress } from './dori-visibility.js';
+import { collectPinnedAddrs } from './pins.js';
 import { buildAgentSubTrees } from './sidebar-scrub.js';
 import { classifySpaceRole, formatSpaceRoleMeta } from './space-role.js';
-import { appendUnassignedSpaceRows, mergeUnassignedAgents } from './unassigned-hc.js';
+import { appendUnassignedSpaceRows, buildUniqueCwdRootMap, hasExplicitPrimaryRole, isDetachedSubagentTerminal, isInternalHiddenTerminal, mergeUnassignedAgents } from './unassigned-hc.js';
 
 export const SPACE_MARK_COLORS = ['#22a99a', '#e3814f', '#5b8def', '#8b7cf6', '#3fae6a', '#d9649a'];
 export const SPACE_COLOR_MAP = {
@@ -69,6 +70,19 @@ export const resolveAgentDetail = (agent, paneMap, termByAddr) => {
   return progName || tabName || agent.address || 'Agent';
 };
 
+export const buildPriorityAgentGroups = (agentsModel, collapsedMap = null) => {
+  const allItems = (agentsModel?.groups || []).flatMap((g) => g.items || []);
+  return [
+    ['pri-blocked', '승인 대기', 'blocked', false, allItems.filter((i) => i.status === 'blocked')],
+    ['pri-working', '작업 중', 'working', false, allItems.filter((i) => i.status === 'working')],
+    ['pri-done', '완료', 'done', false, allItems.filter((i) => i.status === 'done')],
+    ['pri-idle', '대기 중', 'idle', true, allItems.filter((i) => i.status !== 'blocked' && i.status !== 'working' && i.status !== 'done')],
+  ].filter((b) => b[4].length > 0).map(([id, label, status, defaultFolded, items]) => ({
+    id, label, status, defaultFolded, items,
+    folded: collapsedMap instanceof Map && collapsedMap.has(`herdr-ag:${id}`) ? Boolean(collapsedMap.get(`herdr-ag:${id}`)) : defaultFolded,
+  }));
+};
+
 export const buildHerdrSpacesModel = ({
   machineList = [],
   spaceList = [],
@@ -76,6 +90,7 @@ export const buildHerdrSpacesModel = ({
   liveTerminals = [],
   allAgents = [],
   hiddenAddrs = new Set(),
+  pinnedAddrs = null,
   spaceOrder = [],
   archivedSet = new Set(),
   query = '',
@@ -95,7 +110,9 @@ export const buildHerdrSpacesModel = ({
     const tm = termByAddr.get(a?.address);
     if (!isRealAgent(a, tm)) continue;
     if (a?.address) allAgentAddrs.add(a.address);
-    if (a?.space && !hiddenAddrs.has(a.address) && !tm?.parent) {
+    const isPinnedAddr = pinnedAddrs instanceof Set ? pinnedAddrs.has(a.address) : Boolean(a.pinned);
+    const pinnedOrphan = Boolean(tm?.parent && isPinnedAddr && !resolveParentAddress(tm.parent, a.address, spaceParentIdx));
+    if (a?.space && !hiddenAddrs.has(a.address) && (!tm?.parent || hasExplicitPrimaryRole(tm) || isSelfParent(tm.parent, a.address, spaceParentIdx) || pinnedOrphan) && !(tm && (isInternalHiddenTerminal(tm) || isDetachedSubagentTerminal(tm)))) {
       (agentsBySpace.get(a.space) || agentsBySpace.set(a.space, []).get(a.space)).push(a);
     }
   }
@@ -125,14 +142,16 @@ export const buildHerdrSpacesModel = ({
     const mach = normalizeMachine(s?.machine);
     const spPanes = panesBySpace.get(s.id) || [];
     const spAgents = agentsBySpace.get(s.id) || [];
-    const cwd = spPanes.find((p) => p?.cwd)?.cwd
-      || spPanes.map((p) => termByAddr.get(p.terminal)?.foreground?.cwd || termByAddr.get(p.terminal)?.cwd).find(Boolean)
+    const visPanes = spPanes.filter((p) => { const pTm = termByAddr.get(p?.terminal); return !((p?.terminal && hiddenAddrs.has(p.terminal)) || (pTm && (isInternalHiddenTerminal(pTm) || isDetachedSubagentTerminal(pTm)))); });
+    if ((spPanes.length > 0 && visPanes.length === 0) || (spAgents.length === 0 && isInternalHiddenTerminal({ name: s?.name || '', where: '' }))) continue;
+    const cwd = visPanes.find((p) => p?.cwd)?.cwd
+      || visPanes.map((p) => termByAddr.get(p.terminal)?.foreground?.cwd || termByAddr.get(p.terminal)?.cwd).find(Boolean)
       || '';
-    const branch = spPanes.find((p) => p?.branch)?.branch || '';
+    const branch = visPanes.find((p) => p?.branch)?.branch || '';
     const name = cleanSpaceLabel(s.name || 'space');
     const gitTail = formatGitTail(name, branch);
     const role = classifySpaceRole({
-      space: s, spacePanes: spPanes, spaceAgents: spAgents, allAgentAddrs,
+      space: s, spacePanes: visPanes, spaceAgents: spAgents, allAgentAddrs,
       termByAddr, parentIdx: spaceParentIdx, spaceById, paneByTerminal, hiddenAddrs,
     });
     const roleMeta = formatSpaceRoleMeta(role);
@@ -161,7 +180,7 @@ export const buildHerdrSpacesModel = ({
       agentCount: spAgents.length,
       agents: spAgents,
       primaryAgent,
-      panes: spPanes,
+      panes: visPanes,
       role,
       archiveKey: archKey,
     });
@@ -183,29 +202,13 @@ export const buildHerdrSpacesModel = ({
 };
 
 export const buildHerdrAgentsModel = ({
-  chatAgents = [],
-  liveTerminals = [],
-  paneMap = new Map(),
-  pins = [],
-  pinOverrides = null,
-  spacesModel = null,
-  spaceRankMap = null,
-  hiddenAddrs = new Set(),
-  machineList = [],
-  query = '',
-  changedMap = {},
-  now = Date.now(),
+  chatAgents = [], allAgents = null, liveTerminals = [], paneMap = new Map(), pins = [], pinOverrides = null,
+  spacesModel = null, spaceRankMap = null, hiddenAddrs = new Set(), machineList = [], query = '', changedMap = {}, now = Date.now(),
 }) => {
   const q = String(query || '').trim().toLowerCase();
   const termByAddr = new Map();
   for (const tm of liveTerminals) if (tm?.address) termByAddr.set(tm.address, tm);
   const parentIdx = buildParentIndex(liveTerminals, machineList);
-  const pinSet = new Set();
-  for (const p of Array.isArray(pins) ? pins : []) {
-    if (p?.id) pinSet.add(String(p.id));
-    if (p?.address) pinSet.add(String(p.address));
-    if (p?.key) pinSet.add(String(p.key));
-  }
   const spaceRank = spaceRankMap instanceof Map ? spaceRankMap : new Map();
   if (!(spaceRankMap instanceof Map) && spacesModel?.groups) {
     let idx = 0;
@@ -216,22 +219,21 @@ export const buildHerdrAgentsModel = ({
     }
   }
 
-  const realChatAgents = (Array.isArray(chatAgents) ? chatAgents : []).filter((a) => isRealAgent(a));
+  const realChatAgents = (Array.isArray(chatAgents) ? chatAgents : []).filter((a) => { const tm = termByAddr.get(a?.address); return isRealAgent(a, tm) && !(tm && (isInternalHiddenTerminal(tm) || isDetachedSubagentTerminal(tm))); });
   const mergedAgents = mergeUnassignedAgents({ chatAgents: realChatAgents, liveTerminals, paneMap, machineList, hiddenAddrs });
+  const pinnedAddrs = collectPinnedAddrs({ pins, pinOverrides, allAgents: mergedAgents, now });
+  const isPinned = (a) => pinnedAddrs.has(a.address);
 
+  const uniqueCwdRoots = buildUniqueCwdRootMap(liveTerminals, [...paneMap.values()], allAgents || mergedAgents, parentIdx);
   const { nestedAddrs, subsByParent } = buildAgentSubTrees({
-    chatAgents: mergedAgents, liveTerminals, termByAddr, hiddenAddrs, parentIdx, resolveParentAddress,
+    chatAgents: mergedAgents, liveTerminals, termByAddr, paneMap, hiddenAddrs, pinnedAddrs, parentIdx, resolveParentAddress, uniqueCwdRoots,
   });
 
   const rows = [];
   for (let i = 0; i < mergedAgents.length; i += 1) {
     const a = mergedAgents[i];
-    const ov = pinOverrides && pinOverrides[a.address];
-    const hasFreshOv = Boolean(ov && now - (ov.at || 0) < 4000);
-    const pinned = hasFreshOv
-      ? Boolean(ov.pinned)
-      : Boolean(a.pinned || pinSet.has(a.address) || pinSet.has(`item:${a.address}`));
-    if (!pinned && nestedAddrs.has(a.address)) continue;
+    const pinned = pinnedAddrs.has(a.address);
+    if (nestedAddrs.has(a.address)) continue;
     const spaceName = cleanSpaceLabel(a.space_name || '');
     const detail = resolveAgentDetail(a, paneMap, termByAddr);
     const machine = a.address?.includes('/') ? a.address.split('/')[0] : null;

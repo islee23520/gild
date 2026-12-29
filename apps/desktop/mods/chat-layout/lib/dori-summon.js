@@ -80,6 +80,7 @@ export const appendDoriSummonTurn = (view, sessionAddr, turn, deps = {}) => {
   });
   const next = reconcileSessionAttributions({ sessionAddress: sessionAddr, existing: prev, incoming: [ev] });
   view.doriSummonTurns.set(sessionAddr, next);
+  if (view._doriSumMemo?.addr === sessionAddr) view._doriSumMemo = null;
   writeSharedSession(sessionAddr, next, deps);
   return ev;
 };

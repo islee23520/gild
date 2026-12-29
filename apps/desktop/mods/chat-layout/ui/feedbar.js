@@ -1,11 +1,10 @@
 import { div } from 'gpui-kit';
 import { h_flex } from 'gpui-base';
 import { closeOverlay, layout, openOverlay, run, setShared, shared } from 'herdr';
-import { DORI_FEED_KEY, INSPECTOR_DATA_KEY, SIDEBAR_PANEL_KEY, TARGET_KEY, resolveTargetMachine } from '../lib/channels.js';
+import { INSPECTOR_DATA_KEY, TARGET_KEY, resolveTargetMachine } from '../lib/channels.js';
 import { closeTabItem } from '../lib/composer-actions.js';
 import { computeTabMoveTarget } from '../lib/drag-reorder.js';
 import { extractDiffTelemetry } from '../lib/crafted-telemetry.js';
-import { buildDoriHcSessionsState } from '../lib/dori-hc-sessions.js';
 import { emitFeedPulse } from '../lib/feed-sync.js';
 import { alpha, bareAddr, semanticTokens } from '../lib/format.js';
 import { PERSONAS_KEY, resolveProjectPersonas, resolveSessionPersona } from '../lib/personas.js';
@@ -20,6 +19,7 @@ import { renderDoriHcFeedHeader } from './dori-hc-header.js';
 import { personaAvatar } from './persona-avatar.js';
 import { botAvatar, dot, headerDivider, miniBtn, statusPill, uiIcon, uiSpinner, viewModeToggle } from './primitives.js';
 import { openLauncherOverlay } from './launcher.js';
+import { openMachinesOverlay } from './machines-page.js';
 import { renderHeaderSideDropPill } from './side-panel-drop.js';
 import { pinBtn } from './sidebar-pins.js';
 
@@ -34,7 +34,7 @@ export const renderFeedHeader = (ctx) => {
     ? statusPill('blocked', t, '승인 대기')
     : ((target?.status === 'blocked' || Boolean(ctx.pendingPrompt) || roomBlocked > 0)
       ? statusPill('blocked', t, roomBlocked > 1 ? `응답 대기 ${roomBlocked}` : '응답 대기')
-      : (isDori && (view.sending || transcript?.waiting) ? statusPill('working', t, `${target.name || 'Dori'} 대기…`) : null));
+      : (isDori && (view.sending || transcript?.waiting) ? statusPill('working', t, `${target.name || 'Direct Bot'} 대기…`) : null));
 
   const scrollBottomBtn = h_flex().id('scroll-bottom-btn').tooltip('맨 아래 최신 메시지로 이동').h(26).px(6).gap(3).items_center().justify_center().rounded(6).cursor_pointer().flex_shrink(0)
     .bg(view.hasUnseenBelow ? alpha(t.foreground, 0.09) : '#00000000')
@@ -43,41 +43,40 @@ export const renderFeedHeader = (ctx) => {
     .child(uiIcon('arrow-down', 11, view.hasUnseenBelow ? t.foreground : t.muted))
     .when(Boolean(view.hasUnseenBelow), (e) => e.child(div().text_size(9.5).font_medium().text_color(t.foreground).child('최신')));
 
+  const showTopTabs = Boolean(ctx.sidebarHidden ?? findLayoutBlock(layout(), 'sidebar')?.hidden ?? false);
+  const iconBtn = (id, tip, iconName, onClick, spinning = false) =>
+    h_flex().id(id).tooltip(tip).size(26).flex_shrink(0).items_center().justify_center().rounded(6).cursor_pointer()
+      .text_color(t.muted).hover((st) => st.bg(alpha(t.foreground, 0.08)).text_color(t.foreground)).on_click(onClick)
+      .child(spinning ? uiSpinner(11.5, t.accent) : uiIcon(iconName, 12, t.muted));
+
+  const fallbackBtns = showTopTabs ? [
+    iconBtn(`feed-new-tab-${pid}`, '새 에이전트 / 터미널 열기', 'plus', () => openLauncherOverlay(channel)),
+    iconBtn(`feed-resume-btn-${pid}`, '이전 세션 이어가기 (Ctrl+Shift+R)', 'clock', (_ev, cx) => {
+      cx.stop_propagation();
+      openLauncherOverlay(target && !isRoom && !isDori ? target : channel, { mode: 'resume', activeAddress: !isRoom && !isDori ? (target?.address || '') : '', activeProvider: ctx.provider || '' });
+    }),
+    iconBtn(`feed-machines-btn-${pid}`, '머신 및 연결 상태', 'globe', (_ev, cx) => { cx.stop_propagation(); openMachinesOverlay(); }),
+  ] : [];
+
   if (isDori) {
-    const hcData = transcript?.hc || shared(DORI_FEED_KEY)?.hc || null;
-    const hcSig = `${target.machine || ''}|${(ctx.liveTerminals || []).length}|${hcData?.lanes?.length || 0}`;
-    const hcCounts = ctx.artifactHidden
-      ? ((view._hdrDoriHcMemo?.sig === hcSig && (Date.now() - view._hdrDoriHcMemo.at) < 800)
-          ? view._hdrDoriHcMemo.val
-          : (view._hdrDoriHcMemo = { sig: hcSig, at: Date.now(), val: buildDoriHcSessionsState({ hcData, liveTerminals: ctx.liveTerminals || [], doriMachine: target.machine || null }).counts }).val)
-      : null;
-    const hcDot = hcCounts?.blockedCount > 0 ? 'blocked' : (hcCounts?.workingCount > 0 ? 'working' : '');
     const hostLabel = target.machine || '';
     return h_flex().w_full().min_w(0).overflow_hidden().h(40).flex_shrink(0).px(14).gap(7).items_center()
       .bg(t.chrome).border_b(1).border_color(alpha(t.border, 0.7))
       .child(h_flex().id('dori-hdr-avatar-btn').tooltip('다이렉트 봇 커스텀 아바타 설정 (전 머신 동기화)').rounded(6).cursor_pointer()
         .on_click(() => openOverlay({ mod: 'chat-layout', props: { role: 'switcher', tab: 'alerts' }, kind: 'popup', width: 340, height: 420 }))
         .child(botAvatar(target.avatarRel, 22, '', t)))
-      .child(div().min_w(0).text_size(13).font_semibold().truncate().child(target.name || 'Dori'))
+      .child(div().min_w(0).text_size(13).font_semibold().truncate().child(target.name || 'Direct Bot'))
       .when(Boolean(hostLabel), (e) => e.child(div().flex_shrink(0).text_size(11).text_color(t.dim).child(hostLabel)))
       .when(Boolean(livePill), (e) => e.child(livePill))
       .child(div().flex_1())
       .when(Boolean(view.hasUnseenBelow), (e) => e.child(scrollBottomBtn))
-      .when(Boolean(ctx.artifactHidden), (e) => e.child(
-        h_flex().id('dori-hdr-panel-btn').tooltip('오른쪽 패널 열기').h(26).px(7).gap(5).items_center().rounded(6).cursor_pointer().flex_shrink(0)
-          .bg(hcDot ? alpha(t.foreground, 0.06) : '#00000000')
-          .hover((s) => s.bg(alpha(t.foreground, 0.08)))
-          .on_click((_ev, cx) => { cx.stop_propagation(); openRightPanel(hcCounts?.activeCount > 0 ? 'hc' : 'overview', { shared, setShared, run, openOverlay, closeOverlay, layout }); cx.notify(); })
-          .when(Boolean(hcDot), (x) => x.child(dot(hcDot, t, 6)))
-          .when(!hcDot, (x) => x.child(uiIcon('panel-right', 11.5, t.muted)))
-          .child(div().text_size(10.5).font_medium().text_color(t.muted).child(hcCounts?.activeCount > 0 ? `HC ${hcCounts.activeCount}` : '패널'))
-      ))
+      .when(fallbackBtns.length > 0, (e) => e.children(fallbackBtns))
       .child(h_flex().id('refresh-chat').tooltip('대화 내용 새로고침').size(26).items_center().justify_center().rounded(6).cursor_pointer().flex_shrink(0)
         .hover((s) => s.bg(alpha(t.foreground, 0.08))).on_click((_e, cx) => { view.refreshTranscript(cx, target.address, true); })
         .child(view.readingAddr === target.address ? uiSpinner(11.5, t.accent) : uiIcon('rotate', 11.5, t.muted)));
   }
 
-  if (target?.isDoriHc && !target.paneId) return renderDoriHcFeedHeader(ctx, { livePill, scrollBottomBtn, sem });
+  if (target?.isDoriHc && !target.paneId) return renderDoriHcFeedHeader(ctx, { livePill, scrollBottomBtn, sem, fallbackBtns });
 
   const pStore = ctx.personaStore !== undefined ? ctx.personaStore : shared(PERSONAS_KEY);
   const dMap = ctx.dutyMap !== undefined ? ctx.dutyMap : shared(SESSION_DUTIES_KEY);
@@ -150,7 +149,6 @@ export const renderFeedHeader = (ctx) => {
 
   const crumbPill = hdrBreadcrumb ? div().flex_shrink(0).px(7).py(2).rounded(99).bg(alpha(t.foreground, 0.05)).text_size(10).font_medium().text_color(t.muted).child(hdrBreadcrumb) : null;
   const fallbackClosable = !hasAgents && target && !isRoom && !isDori && !target.isSubAgent && Boolean(target.tabId || target.paneId);
-  const showTopTabs = Boolean(ctx.sidebarHidden ?? findLayoutBlock(layout(), 'sidebar')?.hidden ?? false);
   const focusedSession = !isRoom
     ? (mainSessions.find((s) => s.address === target?.address || s.address === target?.parentAddress) || singleSession || null)
     : null;
@@ -178,11 +176,6 @@ export const renderFeedHeader = (ctx) => {
     .when((!hasAgents || (!showTopTabs && !focusedSession)) && Boolean(crumbPill), (e) => e.child(crumbPill))
     .when(Boolean(fallbackClosable), (e) => e.child(closeChipBtn(target)));
 
-  const iconBtn = (id, tip, iconName, onClick, spinning = false) =>
-    h_flex().id(id).tooltip(tip).size(26).flex_shrink(0).items_center().justify_center().rounded(6).cursor_pointer()
-      .text_color(t.muted).hover((st) => st.bg(alpha(t.foreground, 0.08)).text_color(t.foreground)).on_click(onClick)
-      .child(spinning ? uiSpinner(11.5, t.accent) : uiIcon(iconName, 12, t.muted));
-
   const diffStats = isRoom ? null : extractDiffTelemetry(ctx.nativeState, ctx.nativeState ? null : shared(INSPECTOR_DATA_KEY));
   const dropPill = sideDrag ? renderHeaderSideDropPill({ drag: sideDrag, t, onDock: dockFromHeader, onCancel: (cx) => cancelTabDrag(view, { ...dragDeps, cx }) }) : null;
   return h_flex().w_full().min_w(0).overflow_hidden().h(42).flex_shrink(0).px(16).gap(5).items_center()
@@ -194,11 +187,7 @@ export const renderFeedHeader = (ctx) => {
     .when(Boolean(livePill), (e) => e.child(livePill))
     .when(Boolean(!isTerminalBar && view.hasUnseenBelow), (e) => e.child(scrollBottomBtn))
     .children(extraRight.filter(Boolean))
-    .child(iconBtn(`feed-new-tab-${pid}`, '새 에이전트 / 터미널 열기', 'plus', () => openLauncherOverlay(channel)))
-    .child(iconBtn(`feed-resume-btn-${pid}`, '이전 세션 이어가기 (Ctrl+Shift+R)', 'clock', (_ev, cx) => {
-      cx.stop_propagation();
-      openLauncherOverlay(target && !isRoom ? target : channel, { mode: 'resume', activeAddress: !isRoom ? (target?.address || '') : '', activeProvider: ctx.provider || '' });
-    }))
+    .when(fallbackBtns.length > 0, (e) => e.children(fallbackBtns))
     .when(Boolean(!isTerminalBar && target?.address), (e) => e.child(iconBtn(`refresh-chat-${pid}`, '대화 및 상태 새로고침', 'rotate', (_ev, cx) => {
       if (isRoom) { view.refreshRoom?.(cx, true); return; }
       view.refreshTranscript(cx, target.address, true); view.refreshNative(cx, target, true, true);

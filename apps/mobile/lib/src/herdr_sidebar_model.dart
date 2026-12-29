@@ -105,7 +105,7 @@ List<HerdrMachineSpaces> buildMobileSpacesModel({
 }) {
   final byMachine = <String, List<TerminalSession>>{};
   for (final s in sessions) {
-    if (s.isDori) continue;
+    if (s.isDori || s.isDoriInternal || s.isSubAgent) continue;
     final mKey = (s.machine ?? '').trim();
     byMachine.putIfAbsent(mKey, () => <TerminalSession>[]).add(s);
   }
@@ -283,7 +283,7 @@ List<HerdrAgentGroup> buildMobileAgentsModel({
   bool groupedBySpace = false,
   bool stableOrder = false,
 }) {
-  final list = sessions.where((s) => !s.isDori && s.isAgent).toList();
+  final list = sessions.where((s) => !s.isDori && !s.isDoriInternal && !s.isSubAgent && s.isAgent).toList();
   final pinned = list.where((s) => s.isPinned).toList();
   final rest = list.where((s) => !s.isPinned).toList();
   final groups = <HerdrAgentGroup>[];

@@ -3,6 +3,23 @@ import { reorderListByKey } from './drag-reorder.js';
 export const PINNED_KEY = 'chat-layout.pinned';
 const MAX_PINS = 30;
 
+export const collectPinnedAddrs = ({ pins = [], pinOverrides = null, allAgents = [], now = Date.now() } = {}) => {
+  const out = new Set();
+  for (const p of Array.isArray(pins) ? pins : []) {
+    for (const v of [p?.id, p?.address, p?.key]) {
+      const s = String(v || '').trim();
+      if (s) out.add(s.startsWith('item:') ? s.slice(5) : s);
+    }
+  }
+  for (const a of Array.isArray(allAgents) ? allAgents : []) if (a?.pinned && a.address) out.add(a.address);
+  if (pinOverrides && typeof pinOverrides === 'object') {
+    for (const [addr, ov] of Object.entries(pinOverrides)) {
+      if (ov && (now - (ov.at || 0)) < 4000) { if (ov.pinned) out.add(addr); else out.delete(addr); }
+    }
+  }
+  return out;
+};
+
 export const pinKeyForItem = (item) => (item?.address ? `item:${item.address}` : '');
 export const pinKeyForSpace = (space) => (space?.id ? `space:${space.id}` : '');
 
@@ -118,8 +135,8 @@ export const buildTopQuickEntries = ({
     out.push({
       id: 'top-quick-dori',
       kind: 'dori',
-      label: String(doriTarget.name || 'Dori'),
-      monogram: monogramOf(doriTarget.name || 'Dori'),
+      label: String(doriTarget.name || 'Direct'),
+      monogram: monogramOf(doriTarget.name || 'Direct'),
       avatarRel: doriTarget.avatarRel || '',
       status: doriTarget.status || 'idle',
       active: Boolean(doriSelected),

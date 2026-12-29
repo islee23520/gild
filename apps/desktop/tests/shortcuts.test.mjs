@@ -71,7 +71,7 @@ test('existing keys.json without composer-keys.json uses null CAS expected on cr
   assert.deepEqual(initial.map['chat-layout.send'], ['enter']);
   assert.deepEqual(initial.map['chat-layout.cycle-mode'], ['shift-tab']);
   assert.deepEqual(initial.map['chat-layout.resume'], ['ctrl-shift-r']);
-  assert.deepEqual(initial.map['chat-layout.latest'], ['ctrl-shift-down']);
+  assert.deepEqual(initial.map['chat-layout.latest'], ['ctrl-alt-down']);
   assert.deepEqual(initial.map['chat-layout.new-chat'], ['ctrl-alt-n']);
 
   // Explicit unbind of chat-layout.send survives create (expected===null) -> save -> read round-trip

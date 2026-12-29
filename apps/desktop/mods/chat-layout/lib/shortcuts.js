@@ -37,6 +37,9 @@ export const extractChatShortcuts = (keysDoc, composerDoc = null) => {
       if (def.composerOnly && Object.prototype.hasOwnProperty.call(comp, def.id)) out[def.id] = normChordList(comp[def.id]);
     }
   }
+  if (out['chat-layout.space-next']?.includes('ctrl-shift-down') && out['chat-layout.latest']?.length === 1 && out['chat-layout.latest'][0] === 'ctrl-shift-down') {
+    out['chat-layout.latest'] = ['ctrl-alt-down'];
+  }
   return out;
 };
 
@@ -68,26 +71,30 @@ export const applyChatShortcutsToDoc = (keysDoc, map) => {
 };
 
 export const buildComposerBindings = (map = defaultShortcutMap(), { isMac = false, gen = 0 } = {}) => {
-  const nav = [], sendChords = [];
-  for (const def of SHORTCUT_DEFS) {
+  const paste = isMac ? [] : [['ctrl-shift-v', 'chat_layout_paste'], ['shift-insert', 'chat_layout_paste']];
+  const tabNums = [1, 2, 3, 4, 5, 6, 7, 8, 9].flatMap((n) => [[`alt-${n}`, `chat_layout_tab_${n}`], [`ctrl-${n}`, `chat_layout_space_${n}`]]);
+  const compFixed = [['escape', 'chat_layout_blur'], ...paste, ...tabNums];
+  const menuFixed = [['up', 'chat_layout_slash_up'], ['down', 'chat_layout_slash_down'], ['tab', 'chat_layout_slash_tab'], ['enter', 'chat_layout_slash_enter'], ['escape', 'chat_layout_slash_esc'], ...paste, ...tabNums];
+  const compOwned = new Set(compFixed.map(([k]) => k)), menuOwned = new Set(menuFixed.map(([k]) => k));
+  const compExtra = [], menuExtra = [];
+  const orderedDefs = [...SHORTCUT_DEFS.filter((d) => !d.composerOnly), ...SHORTCUT_DEFS.filter((d) => d.composerOnly)];
+  for (const def of orderedDefs) {
     if (!def.composerAction) continue;
     const hasKey = map && Object.prototype.hasOwnProperty.call(map, def.id);
     const list = hasKey ? (Array.isArray(map[def.id]) ? map[def.id] : []) : def.defaults;
     for (const raw of list) {
       const chord = normalizeKeystroke(raw);
       if (!chord || (!isMac && FIELD_OWNED_CHORDS.has(chord))) continue;
-      (def.sendAction ? sendChords : nav).push([chord, def.composerAction]);
+      if (!compOwned.has(chord)) { compOwned.add(chord); compExtra.push([chord, def.composerAction]); }
+      if (!(def.sendAction && chord === 'enter') && !menuOwned.has(chord)) { menuOwned.add(chord); menuExtra.push([chord, def.composerAction]); }
     }
   }
-  const paste = isMac ? [] : [['ctrl-shift-v', 'chat_layout_paste'], ['shift-insert', 'chat_layout_paste']];
-  const tabNums = [1, 2, 3, 4, 5, 6, 7, 8, 9].flatMap((n) => [[`alt-${n}`, `chat_layout_tab_${n}`], [`ctrl-${n}`, `chat_layout_tab_${n}`]]);
   const compCtx = gen > 0 ? `ChatLayoutComposer_${gen}` : 'ChatLayoutComposer';
   const menuCtx = gen > 0 ? `ChatLayoutSlashMenu_${gen}` : 'ChatLayoutSlashMenu';
-  const menuSend = sendChords.filter(([k]) => k !== 'enter');
   return [
-    ...[...sendChords, ['escape', 'chat_layout_blur'], ...paste, ...tabNums, ...nav]
+    ...[...compFixed, ...compExtra]
       .flatMap(([keystroke, action]) => [{ keystroke, action, context: `${compCtx} > Input` }, { keystroke, action, context: compCtx }]),
-    ...[['up', 'chat_layout_slash_up'], ['down', 'chat_layout_slash_down'], ['tab', 'chat_layout_slash_tab'], ['enter', 'chat_layout_slash_enter'], ['escape', 'chat_layout_slash_esc'], ...menuSend, ...paste, ...tabNums, ...nav]
+    ...[...menuFixed, ...menuExtra]
       .flatMap(([keystroke, action]) => [{ keystroke, action, context: `${menuCtx} > Input` }, { keystroke, action, context: menuCtx }]),
   ];
 };

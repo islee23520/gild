@@ -13,7 +13,7 @@ import { createMachinesStatusHelper } from './machines-status.mjs';
 import { createProbeCache } from './probe-cache.mjs';
 import { createRemoteViewHelper } from './remote-view.mjs';
 import { createSessionHistoryHelper, extractResumeIdFromArgv, extractScreenHint, extractSessionDirFromArgv, parseLaunchedAddress } from './session-history.mjs';
-import { foldTerminalsAndWorkspaces } from './terminal-rules.mjs';
+import { foldTerminalsAndWorkspaces, isInternalInfraTerminal } from './terminal-rules.mjs';
 
 export { foldTerminalsAndWorkspaces };
 
@@ -61,6 +61,7 @@ export const detectProvider = (tm) => {
 };
 
 export const isAgentTerminal = (tm) => {
+  if (isInternalInfraTerminal(tm)) return false;
   if (detectProvider(tm) !== 'generic') return true;
   const argv = Array.isArray(tm?.foreground?.argv) ? tm.foreground.argv : [];
   const base = (s) => String(s || '').trim().split(/[\\/]/).pop().toLowerCase();
@@ -140,28 +141,31 @@ export const createHcBridge = (execFn = defaultExec) => {
   const doriAvatar = createDoriAvatarHelper(runPy);
   const desktopSync = createDesktopSync(runPy);
   const fileIo = createFileIoHelper({ execFn, runPy, splitAddress });
+  let lastMachines = [];
 
   const listMachines = (force = false) =>
     cache.getOrLoad('machines', 5000, async () => {
       const res = await execFn(HC_BIN, ['machine', 'ls', '--json']);
       const hostName = (process.env.HERDR_HOST_LABEL || os.hostname() || '').trim().replace(/\.local$/i, '') || null;
-      const list = [{ name: null, hostName, label: hostName ? `${hostName} (local)` : 'This machine (local)', status: 'ready' }];
+      const list = [{ id: null, name: null, hostName, label: hostName ? `${hostName} (local)` : 'This machine (local)', status: 'ready' }];
       if (res.code === 0 && res.stdout.trim()) {
         try {
           const parsed = JSON.parse(res.stdout);
           for (const m of (Array.isArray(parsed) ? parsed : (parsed.machines || []))) {
             const nm = String(m.name || m.id || '').trim();
-            if (nm) list.push({ name: nm, label: nm, status: String(m.state || m.status || 'ready') });
+            const id = String(m.id || m.machine_id || '').trim() || null;
+            if (nm) list.push({ id, name: nm, label: nm, status: String(m.state || m.status || 'ready') });
           }
         } catch (err) {
           if (!(err instanceof SyntaxError)) throw err;
         }
       }
+      lastMachines = list;
       return list;
     }, { force });
 
-  const listTerminals = (force = false) =>
-    cache.getOrLoad('terminals', 1500, async () => {
+  const listTerminals = async (force = false, opts = null) => {
+    const enrichedList = await cache.getOrLoad('terminals', 1500, async () => {
       const res = await execFn(HC_BIN, ['ls', '--json']);
       if (res.code !== 0 || !res.stdout.trim()) return [];
       try {
@@ -175,8 +179,13 @@ export const createHcBridge = (execFn = defaultExec) => {
             name: tm.name || tm.foreground?.name || provider || tm.address, title: String(tm.title || '').trim(),
             statusTitle,
             where: String(tm.where || '').trim(),
+            paneId: tm.paneId || tm.pane_id || null,
+            pane: tm.pane || null,
+            ...(tm.isPrimaryAgent === true ? { isPrimaryAgent: true } : {}),
             doriRole: String(tm.labels?.['dori.role'] || '').trim(),
             doriLane: String(tm.labels?.['dori.lane'] || '').trim(),
+            labels: tm.labels && typeof tm.labels === 'object' ? tm.labels : null,
+            template: String(tm.template || '').trim(),
             cwd: tm.foreground?.cwd || tm.cwd || '', fgPid: tm.foreground?.pid || 0, createdMs: tm.created_ms || 0,
             resumeId: extractResumeIdFromArgv(Array.isArray(tm.foreground?.argv) ? tm.foreground.argv : (Array.isArray(tm.argv) ? tm.argv : null)),
             sessionDir: extractSessionDirFromArgv(Array.isArray(tm.foreground?.argv) ? tm.foreground.argv : (Array.isArray(tm.argv) ? tm.argv : null)),
@@ -184,15 +193,16 @@ export const createHcBridge = (execFn = defaultExec) => {
             isAgent: isAgentTerminal(tm),
           };
         });
-        const enrichedList = await Promise.all(baseList.map((tm) =>
+        return Promise.all(baseList.map((tm) =>
           (tm.isAgent && !tm.fgPid) ? enrichTerminal(tm, force) : tm,
         ));
-        return foldTerminalsAndWorkspaces(enrichedList);
       } catch (err) {
         if (err instanceof SyntaxError) return [];
         throw err;
       }
     }, { force });
+    return foldTerminalsAndWorkspaces(enrichedList, { machines: Array.isArray(opts?.machines) ? opts.machines : lastMachines });
+  };
 
   const getDori = async (machines, force = false) => {
     if (!force && Date.now() - cachedDori.ts < 30000) return cachedDori.info;

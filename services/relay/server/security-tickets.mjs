@@ -35,7 +35,22 @@ export const createTicketStore = (defaultTtlMs = 60_000) => {
     if (!hit || hit.expiresAt <= now) return null;
     return hit.user;
   };
-  return { issue, verify };
+  const revokeByDevice = (login, deviceId) => {
+    const targetDev = String(deviceId || '').trim();
+    const targetLogin = String(login || '').trim().toLowerCase();
+    if (!targetDev) return 0;
+    let removed = 0;
+    for (const [k, v] of tickets.entries()) {
+      const uDev = String(v?.user?.id || '').trim();
+      const uLogin = String(v?.user?.login || '').trim().toLowerCase();
+      if (uDev === targetDev && (!targetLogin || !uLogin || uLogin === targetLogin)) {
+        tickets.delete(k);
+        removed += 1;
+      }
+    }
+    return removed;
+  };
+  return { issue, verify, revokeByDevice };
 };
 
 export const createLocalSecretManager = (dataDir) => {

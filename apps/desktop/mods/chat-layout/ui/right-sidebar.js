@@ -39,7 +39,7 @@ const SEARCH_PLACEHOLDERS = {
 const TAB_TIPS = {
   overview: '세션 요약 홈', members: '프로젝트 세션 멤버', artifacts: '생성된 문서·이미지 아티팩트', todos: '진행 중인 체크리스트',
   subagents: '서브에이전트 · HC 워커', dag: 'DAG · 스웜 작업 보드', git: 'Git Diff · 그래프 · 워크트리 · PR · 이슈',
-  config: '에이전트 설정 · 모델', browser: '격리 에이전트 브라우저 (글로벌 · 공용)', hc: 'Dori HC 레인 목록', slack: 'Dori Slack 스레드', rooms: '에이전트 룸 목록', session: '사이드 패널 고정 탭',
+  config: '에이전트 설정 · 모델', browser: '격리 에이전트 브라우저 (글로벌 · 공용)', hc: 'HC 레인 목록', slack: '외부 스레드', rooms: '에이전트 룸 목록', session: '사이드 패널 고정 탭',
 };
 
 const getTabSearchInput = (view, tab, deferCx = null) => {

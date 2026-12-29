@@ -1,4 +1,4 @@
-import { agents, appHome, checking, exec, focused, hc, home, layout, panes, readTextFile, run, setShared, shared, spaces, terminals, window as appWindow } from 'herdr';
+import { agents, appHome, checking, exec, focused, hc, home, layout, machines, panes, readTextFile, run, setShared, shared, spaces, terminals, window as appWindow } from 'herdr';
 import { collectRoomArtifacts } from './artifact-review.js';
 import { getFocusedSessionTarget, publishSessionArtifacts, runLoadArtifact, runStartArtifactSync } from './artifact-sync.js';
 import { ARTIFACT_LIST_KEY, DORI_FEED_KEY, DORI_HC_KEY, FEED_ARTIFACT_KEY, TARGET_KEY, TARGET_SET_AT_KEY, buildChannelItems, collectLiveChildren, describeSubTerminal, findNode, isExplicitTargetFresh, resolveActiveTarget, resolveTargetMachine, wantsSplitChatTerminal, wantsTerminalView } from './channels.js';
@@ -6,13 +6,15 @@ import { refreshDoriTranscript } from './dori-client.js';
 import { tryGilddChatRead } from './gildd-bridge.js';
 import { enrichDoriHcTarget } from './dori-hc-sessions.js';
 import { DORI_INFO_KEY, isDoriAddress, makeDoriTarget } from './dori-state.js';
+import { collectDoriManagedAddresses } from './dori-visibility.js';
 import { emitFeedPulse } from './feed-sync.js';
 import { nowHHMM } from './format.js';
 import { extractImages, mergeTurnMedia } from './media.js';
 import { nativeSnapshotSig, shouldSkipNoopTranscript } from './perf-memo.js';
 import { createTrailingProbeCoalescer } from './turn-render-cache.js';
-import { activeSpace, selectTabByIndex as runSelectTabByIndex, stepAgentTarget as runStepAgent, stepSpaceTarget as runStepSpace, stepTabTarget as runStepTab, syncExternalSpaceTab as runSyncSpaceTab } from './nav-controller.js';
+import { activeSpace, selectSpaceByIndex as runSelectSpaceByIndex, selectTabByIndex as runSelectTabByIndex, stepAgentTarget as runStepAgent, stepSpaceTarget as runStepSpace, stepTabTarget as runStepTab, syncExternalSpaceTab as runSyncSpaceTab } from './nav-controller.js';
 import { PERSONAS_KEY, resolveProjectPersonas } from './personas.js';
+import { PINNED_KEY, collectPinnedAddrs } from './pins.js';
 import { collectProjectSessions, isRoomAddress, makeRoomTarget, parseRoomAddress } from './project-room.js';
 import { pickRoomTerminalTarget } from './room-scope.js';
 import { refreshRoomSessions, warmWorkspaceSessionDuties } from './room-actions.js';
@@ -55,9 +57,12 @@ export const runRoomRefresh = (view, cx, sessions, force = false) => {
 
 export const getCurrentTarget = () => {
   const saved = shared(TARGET_KEY), dori = shared(DORI_INFO_KEY), channel = activeSpace();
-  const allP = panes(), allA = agents(), live = liveTerms(), { allItems } = buildChannelItems(channel, allP, allA, live);
-  const resolved = resolveActiveTarget(channel, allItems, allA, new Map(allP.map((p) => [p.pane, p])), saved, dori, focused()?.terminal, makeDoriTarget, live, (a) => resolveRoomForAddr(a, allP, allA, live), { preferSaved: isExplicitTargetFresh(shared(TARGET_SET_AT_KEY), saved) });
-  return enrichDoriHcTarget(resolved, readDoriHcLite(), live, dori?.machine || null);
+  const allP = panes(), allA = agents(), live = liveTerms(), mList = machines(), doriHc = readDoriHcLite();
+  const hiddenAddrs = collectDoriManagedAddresses({ doriInfo: dori, hcData: doriHc, liveTerminals: live, machineList: mList });
+  const pinnedAddrs = collectPinnedAddrs({ pins: shared(PINNED_KEY) || [], allAgents: allA });
+  const { allItems } = buildChannelItems(channel, allP, allA, live, { machineList: mList, hiddenAddrs, pinnedAddrs });
+  const resolved = resolveActiveTarget(channel, allItems, allA, new Map(allP.map((p) => [p.pane, p])), saved, dori, focused()?.terminal, makeDoriTarget, live, (a) => resolveRoomForAddr(a, allP, allA, live, null, doriHc, dori), { preferSaved: isExplicitTargetFresh(shared(TARGET_SET_AT_KEY), saved), hiddenAddrs });
+  return enrichDoriHcTarget(resolved, doriHc, live, dori?.machine || null);
 };
 
 const feedRootId = () => findFeedAreaRootId(layout());
@@ -150,6 +155,7 @@ export const toggleExclusiveView = (view, cx) => {
 
 export const stepAgentTarget = (view, cx, delta) => runStepAgent(view, cx, delta, applyTargetView, getCurrentTarget);
 export const stepSpaceTarget = (view, cx, delta) => runStepSpace(view, cx, delta, applyTargetView, getCurrentTarget);
+export const selectSpaceByIndex = (view, cx, index1Based) => runSelectSpaceByIndex(view, cx, index1Based, applyTargetView);
 export const stepTabTarget = (view, cx, delta) => runStepTab(view, cx, delta, applyTargetView, getCurrentTarget);
 export const selectTabByIndex = (view, cx, index1Based) => runSelectTabByIndex(view, cx, index1Based, applyTargetView, getCurrentTarget);
 export const syncExternalSpaceTab = (view, cx) => runSyncSpaceTab(view, cx, applyTargetView);

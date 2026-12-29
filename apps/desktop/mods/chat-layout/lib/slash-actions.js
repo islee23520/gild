@@ -14,6 +14,7 @@ export const runSlashRefresh = (view, cx, target, force = false) => {
   if (!force && view.slashCatalog.getFresh(key)) return;
   cx.spawn(async (cx) => {
     await view.slashCatalog.load(key, () => probeSlashCommands(target, provider, nativeCwd), force);
+    view._composerMenuMemo = null;
     cx.notify();
   });
 };
