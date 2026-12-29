@@ -38,8 +38,12 @@ void main() {
     addTearDown(ctrl.dispose);
 
     await tester.pumpWidget(
-      MaterialApp(
-        home: Scaffold(body: MobileSettingsView(controller: ctrl)),
+      ListenableBuilder(
+        listenable: ctrl,
+        builder: (context, _) => MaterialApp(
+          theme: buildHerdrTheme(Brightness.dark),
+          home: Scaffold(body: MobileSettingsView(controller: ctrl)),
+        ),
       ),
     );
     await tester.pumpAndSettle();
