@@ -83,8 +83,12 @@ export const applyTargetView = (view, item, cx) => {
   if (view.nativeData?.has?.(item.address)) publishSessionArtifacts(item, view.nativeData.get(item.address), { loading: false, guardCurrent: false });
   else if (shared(ARTIFACT_LIST_KEY)?.address !== item.address) publishSessionArtifacts(item, null, { loading: detectProvider(item) !== 'generic', guardCurrent: false });
   const vm = getGlobalViewMode();
+  if (item.isAgent === false && !item.paneId) {
+    if (item.address) run('terminal.peek', { terminal: item.address });
+    return;
+  }
   if (wantsTerminalView(item, vm)) {
-    if (hasOpenFeedArtifact(shared(FEED_ARTIFACT_KEY), item.address)) { showFeedPane(); return; }
+    if (item.isAgent !== false && hasOpenFeedArtifact(shared(FEED_ARTIFACT_KEY), item.address)) { showFeedPane(); return; }
     if (shared(FEED_ARTIFACT_KEY)?.path) setShared(FEED_ARTIFACT_KEY, null);
     showThreadPane(); focusTerminalTarget(item); return;
   }

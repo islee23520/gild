@@ -24,7 +24,7 @@ import 'theme.dart';
 import 'ui_channels.dart';
 import 'viewport_layout.dart';
 
-const String kAppVersion = '0.2.55';
+const String kAppVersion = '0.2.56';
 const String _kGildRelayEnv = String.fromEnvironment('GILD_DEFAULT_RELAY_URL', defaultValue: '');
 const String _kLegacyRelayEnv = String.fromEnvironment('GONOW_DEFAULT_RELAY_URL', defaultValue: 'http://127.0.0.1:4178');
 const String kDefaultRelayUrl = _kGildRelayEnv != '' ? _kGildRelayEnv : _kLegacyRelayEnv;
@@ -336,8 +336,9 @@ class HerdrAppController extends ChangeNotifier {
 
   ChatViewMode get activeViewMode {
     final s = activeSession;
-    if (s == null || s.isDori || s.isSubAgent) return ChatViewMode.chat;
+    if (s == null || s.isDori) return ChatViewMode.chat;
     if (!s.isAgent) return ChatViewMode.terminal;
+    if (s.isSubAgent) return ChatViewMode.chat;
     return globalViewMode;
   }
 
@@ -938,6 +939,8 @@ class HerdrAppController extends ChangeNotifier {
     await Future.wait([refreshActiveChat(force: true), refreshSidePanels()]);
   }
   void setViewMode(ChatViewMode mode) {
+    final s = activeSession;
+    if (mode != ChatViewMode.terminal && s != null && !s.isDori && !s.isAgent) return;
     if (globalViewMode == mode) return;
     _localPrefTouchAt = DateTime.now().millisecondsSinceEpoch;
     globalViewMode = mode;

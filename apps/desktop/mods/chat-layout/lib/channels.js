@@ -222,6 +222,7 @@ export const buildChannelItems = (channel, allPanes, allAgents, liveTerminals) =
       item.fgArgv = Array.isArray(tm?.foreground?.argv) ? tm.foreground.argv : (Array.isArray(tm?.argv) ? tm.argv : null);
       item.createdMs = tm?.created_ms || null;
       item.tmAgent = tm?.agent || null;
+      if (tm && isNonAgentProgram(tm)) item.isAgent = false;
       item.tmTemplate = tm?.template || null;
       item.statusApp = tm?.status?.app || item.statusApp || null;
       item.where = tm?.where || item.where || null;
@@ -259,7 +260,7 @@ export const resolveActiveTarget = (channel, allItems, allAgents, paneMap, saved
   if (typeof savedAddr === 'string' && savedAddr.startsWith('room://') && typeof roomResolver === 'function') { const rm = roomResolver(savedAddr); if (rm) return rm; }
   if (typeof savedAddr === 'string' && savedAddr && !allItems.some((it) => it.address === savedAddr)) {
     const liveTm = (liveTerminals || []).find((tm) => tm?.address === savedAddr && tm.state === 'live') || null;
-    const matchedAgent = (allAgents || []).filter(isRealAgent).find((a) => a.address === savedAddr);
+    const matchedAgent = (allAgents || []).filter((a) => isRealAgent(a, liveTm)).find((a) => a.address === savedAddr);
     if (matchedAgent && (opts?.preferSaved || (!matchedAgent.space && (!matchedAgent.pane || !paneMap?.has(matchedAgent.pane))))) {
       const base = describeAgent(matchedAgent, paneMap || new Map()), cwd = liveTm?.foreground?.cwd || base.cwd || liveTm?.cwd || null;
       return { ...base, paneId: paneMap?.has(matchedAgent.pane) ? base.paneId : null, cwd, folder: shortPath(cwd) || base.folder, fgPid: liveTm?.foreground?.pid || null, fgArgv: Array.isArray(liveTm?.foreground?.argv) ? liveTm.foreground.argv : (Array.isArray(liveTm?.argv) ? liveTm.argv : null), createdMs: liveTm?.created_ms || null, tmAgent: liveTm?.agent || null, tmTemplate: liveTm?.template || null };

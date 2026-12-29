@@ -214,7 +214,10 @@ export const buildFeedChildren = (ctx) => {
           .child(h_flex().w_full().min_w(0).gap(6).items_center()
             .child(div().text_size(12).font_semibold().text_color(t.foreground).child('You'))
             .child(div().text_size(10.5).text_color(t.dim).child(m.time))
-            .child(div().text_size(10).text_color(statusTone).child(m.status === 'error' ? 'Failed' : m.status === 'sending' ? 'Sending…' : 'Sent')))
+            .child(div().text_size(10).text_color(statusTone).child(m.status === 'error' ? 'Failed' : m.status === 'sending' ? 'Sending…' : 'Sent'))
+            .when(m.status === 'error', (e) => e
+              .child(h_flex().id(`sent-retry-${m.id}`).px(6).py(1).rounded(4).cursor_pointer().bg(alpha(t.accent, 0.14)).text_size(9.5).font_semibold().text_color(t.accent).hover((s) => s.bg(alpha(t.accent, 0.24))).on_click((_ev, cx) => { view.sent.set(addr, (view.sent.get(addr) || []).filter((x) => x.id !== m.id)); if (m.text) { view.ta?.set_value?.(m.text); view.draft = m.text; view.focusComposer?.(cx, true); } cx.notify(); }).child('복원'))
+              .child(h_flex().id(`sent-drop-${m.id}`).px(6).py(1).rounded(4).cursor_pointer().bg(alpha(sem.blocked, 0.14)).text_size(9.5).font_medium().text_color(sem.blocked).hover((s) => s.bg(alpha(sem.blocked, 0.24))).on_click((_ev, cx) => { view.sent.set(addr, (view.sent.get(addr) || []).filter((x) => x.id !== m.id)); cx.notify(); }).child('삭제'))))
           .when(Boolean(m.text), (e) => {
             const rainbowEl = renderRainbowInlineBody(sentKey, m.text, t);
             const magicBar = rainbowEl ? null : renderMessageMagicStrip(sentKey, m.text, t);

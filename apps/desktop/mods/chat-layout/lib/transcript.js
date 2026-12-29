@@ -164,8 +164,9 @@ export const nextStickyAfterWheel = (wasSticky, deltaY, offsetY, viewportH, cont
 
 const normalizeMatchText = (s) => String(s || '').replace(/\s+/g, ' ').trim();
 
-export const isSentEntryReflected = (entry, turns, rawScreen = '') => {
-  if (!entry || entry.status === 'sending' || entry.status === 'error') return false;
+export const isSentEntryReflected = (entry, turns, rawScreen = '', now = Date.now()) => {
+  if (!entry || entry.status === 'error') return false;
+  if (entry.status === 'sending') return Boolean(entry.sentAt > 0 && (now - entry.sentAt) > 45000);
   const snippet = normalizeMatchText(entry.text || entry.attachments?.[0]?.name || '').slice(0, 40);
   if (!snippet) return false;
   if (Array.isArray(turns) && turns.some((tn) => tn?.role === 'user' && normalizeMatchText(tn.text).includes(snippet))) {

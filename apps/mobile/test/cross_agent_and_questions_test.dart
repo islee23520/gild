@@ -164,4 +164,20 @@ void main() {
     expect(find.textContaining('도구 '), findsNothing);
     expect(find.text('홈'), findsOneWidget);
   });
+
+  test('Non-agent sessions always render terminal-only even when globalViewMode is chat or isSubAgent is true', () async {
+    SharedPreferences.setMockInitialValues(<String, Object>{});
+    final c = HerdrAppController(initialDemoMode: true);
+    await c.init(enablePolling: false);
+    addTearDown(c.dispose);
+    c.globalViewMode = ChatViewMode.chat;
+    c.terminals = [
+      ...c.terminals,
+      const TerminalSession(address: '128gb/t2h', machine: '128gb', name: 'mo', workspace: 'ilseoblee', provider: 'generic', isAgent: false, isSubAgent: true, status: 'working'),
+    ];
+    c.activeAddress = '128gb/t2h';
+    expect(c.activeViewMode, ChatViewMode.terminal);
+    c.setViewMode(ChatViewMode.chat);
+    expect(c.activeViewMode, ChatViewMode.terminal);
+  });
 }

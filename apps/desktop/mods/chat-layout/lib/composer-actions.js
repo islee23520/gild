@@ -105,6 +105,7 @@ export const uploadAndSend = async (target, text, files, entry, opts = {}) => {
 export const makeSentEntry = (id, target, text, files) => ({
   id,
   time: nowHHMM(),
+  sentAt: Date.now(),
   targetAddress: target.address,
   targetName: target.name,
   targetTab: target.tabLabel,
@@ -167,9 +168,6 @@ export const runSendMessage = (view, target, cx, extra = {}) => {
   if (guestRes.handled) return;
   const sendToken = (view._sendSeq = (view._sendSeq || 0) + 1);
   view.sending = true;
-  cx.timer?.after?.(10000, (wCx) => {
-    if (view.sending && view._sendSeq === sendToken) { view.sending = false; wCx.notify(); }
-  });
   const isDirectAgent = doriRoute?.mode === 'direct-agent' || doriRoute?.mode === 'mixed';
   view.forceRefreshUntil = Date.now() + (isDirectAgent ? 65000 : 8000);
   setShared(TARGET_KEY, target.address);
@@ -179,6 +177,12 @@ export const runSendMessage = (view, target, cx, extra = {}) => {
   view.answerDrafts?.delete?.(target.address);
   const entry = makeSentEntry(view.nextMsgId++, directHc ? { address: directHc.address, name: directHc.title || directHc.key, tabLabel: directHc.key || '' } : target, text, files);
   if (!directHc) view.sent.set(target.address, [...(view.sent.get(target.address) || []).slice(-9), entry]);
+  cx.timer?.after?.(12000, (wCx) => {
+    let changed = false;
+    if (view.sending && view._sendSeq === sendToken) { view.sending = false; changed = true; }
+    if (entry.status === 'sending') { entry.status = 'error'; entry.error = '전송 응답 시간이 초과되었습니다.'; changed = true; }
+    if (changed) wCx.notify();
+  });
   cx.notify();
   view.scrollToBottom(cx, true);
   cx.spawn(async (cx) => {
@@ -233,6 +237,9 @@ export const runSendMessage = (view, target, cx, extra = {}) => {
           cx.timer.after(9000, (c3) => view.refreshTranscript(c3, target.address, true));
         }
       }
+    } catch (err) {
+      if (entry.status === 'sending') { entry.status = 'error'; entry.error = String(err?.message || err); }
+      notify({ title: '메시지 전송 실패', body: entry.error || '알 수 없는 오류', level: 'error' });
     } finally {
       view.sending = false;
       const stillSame = shared(TARGET_KEY) === target.address;

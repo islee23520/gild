@@ -17,6 +17,15 @@ import {
   wantsTerminalView,
 } from '../mods/chat-layout/lib/channels.js';
 import { isUnassignedAgentTerminal } from '../mods/chat-layout/lib/unassigned-hc.js';
+import { isSentEntryReflected } from '../mods/chat-layout/lib/transcript.js';
+
+test('isSentEntryReflected expires stale >45s sending entries while keeping fresh sending and error entries', () => {
+  const now = 100000;
+  assert.equal(isSentEntryReflected({ status: 'sending', sentAt: now - 5000, text: 'hello world' }, [{ role: 'user', text: 'hello world' }], '', now), false);
+  assert.equal(isSentEntryReflected({ status: 'sent', sentAt: now - 5000, text: 'hello world' }, [{ role: 'user', text: 'hello world' }], '', now), true);
+  assert.equal(isSentEntryReflected({ status: 'sending', sentAt: now - 50000, text: 'stuck msg' }, [], '', now), true);
+  assert.equal(isSentEntryReflected({ status: 'error', sentAt: now - 90000, text: 'failed msg' }, [], '', now), false);
+});
 
 test('isRealAgent and isUnassignedAgentTerminal exclude non-agent OSC 7501 programs like mo/mole', () => {
   assert.equal(isRealAgent({ program: { key: 'antigravity', agent: true } }), true);

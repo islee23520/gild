@@ -503,7 +503,7 @@ class _HerdrHomeScreenState extends State<HerdrHomeScreen> with WidgetsBindingOb
 
         final shortcutBindings = buildDesktopParityShortcutBindings(
           onToggleThread: () {
-            if (!canTerminal) return;
+            if (!canTerminal || session.isAgent == false) return;
             c.setViewMode(c.activeViewMode == ChatViewMode.terminal ? ChatViewMode.chat : ChatViewMode.terminal);
           },
           onAgentPrev: () => _stepSessionFocus(c, -1, axis: Axis.vertical, wrap: true),
@@ -514,6 +514,7 @@ class _HerdrHomeScreenState extends State<HerdrHomeScreen> with WidgetsBindingOb
           onTabNext: () => _stepSessionFocus(c, 1, axis: Axis.horizontal, wrap: true),
           onSelectTabIndex: (idx) => _selectSessionIndex(c, idx),
           onFocusInput: () {
+            if (session != null && !session.isDori && !session.isAgent) return;
             if (c.activeViewMode == ChatViewMode.terminal) c.setViewMode(ChatViewMode.chat);
             if (!isPad && _mobileTab != MobileShellTab.thread && _mobileTab != MobileShellTab.direct) {
               _setMobileTabAnimated(MobileShellTab.thread);
@@ -618,7 +619,7 @@ class _HerdrHomeScreenState extends State<HerdrHomeScreen> with WidgetsBindingOb
                             tooltip: '세션 목록',
                             icon: Icon(Icons.chevron_left_rounded, size: vp.isCompactHeight ? 22 : 26),
                             onPressed: () {
-                              if (c.activeViewMode == ChatViewMode.terminal) { c.setViewMode(ChatViewMode.chat); return; }
+                              if (c.activeViewMode == ChatViewMode.terminal && (c.activeSession?.isAgent ?? true)) { c.setViewMode(ChatViewMode.chat); return; }
                               _setMobileTabAnimated(MobileShellTab.inbox);
                             },
                           )
@@ -665,10 +666,11 @@ class _HerdrHomeScreenState extends State<HerdrHomeScreen> with WidgetsBindingOb
                               style: TextStyle(color: Theme.of(context).colorScheme.onSurface.withValues(alpha: 0.72), fontSize: 12, fontWeight: FontWeight.w500),
                             ),
                           ),
-                          Padding(
-                            padding: const EdgeInsets.only(right: 6),
-                            child: Center(child: TopChatTerminalToggle(mode: c.activeViewMode, onChanged: c.setViewMode)),
-                          ),
+                          if (session.isAgent)
+                            Padding(
+                              padding: const EdgeInsets.only(right: 6),
+                              child: Center(child: TopChatTerminalToggle(mode: c.activeViewMode, onChanged: c.setViewMode)),
+                            ),
                         ],
                         if (session != null && !session.isDori)
                           IconButton(key: const Key('session-actions-more-btn'), tooltip: '세션 메뉴', onPressed: () => showSessionActionsSheet(context, c, session), icon: const Icon(Icons.more_horiz_rounded)),
@@ -677,7 +679,7 @@ class _HerdrHomeScreenState extends State<HerdrHomeScreen> with WidgetsBindingOb
                         IconButton(key: const Key('open-inspector-drawer-btn'), tooltip: showPadInspector ? '우측 패널 닫기' : '우측 패널 열기', onPressed: () => _openInspector(c.inspectorTab, true, isWideDesktop), icon: Icon(showPadInspector ? Icons.view_sidebar_rounded : Icons.view_sidebar_outlined)),
                       ]
                     : [
-                        if (_mobileTab == MobileShellTab.thread && canTerminal)
+                        if (_mobileTab == MobileShellTab.thread && canTerminal && session.isAgent)
                           Padding(
                             padding: const EdgeInsets.only(right: 2),
                             child: Center(child: TopChatTerminalToggle(mode: c.activeViewMode, onChanged: c.setViewMode, compact: vp.compactTopToggle)),

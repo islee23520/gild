@@ -109,7 +109,7 @@ class SessionFeedBar extends StatelessWidget {
               icon: Icon(Icons.chevron_right_rounded, size: 18, color: p.muted),
             ),
           ],
-          if (!isDori) ...[
+          if (!isDori && session.isAgent) ...[
             const SizedBox(width: 4),
             Container(
               key: const Key('chat-term-segmented-toggle'),
@@ -163,11 +163,32 @@ class SessionFeedBar extends StatelessWidget {
               onPressed: () => showSessionActionsSheet(context, controller, session),
               icon: Icon(Icons.more_horiz_rounded, size: 18, color: p.muted),
             ),
+          ] else if (!isDori && !session.isAgent) ...[
+            const SizedBox(width: 4),
+            Container(
+              key: const Key('terminal-only-badge'),
+              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+              decoration: BoxDecoration(
+                color: p.chrome,
+                borderRadius: BorderRadius.circular(6),
+                border: Border.all(color: p.hairline),
+              ),
+              child: Text('터미널 전용', style: TextStyle(color: p.muted, fontSize: 10.5, fontWeight: FontWeight.w600)),
+            ),
+            IconButton(
+              key: const Key('session-actions-more-btn'),
+              tooltip: '세션 작업 (아카이브 · 종료 · 탭 닫기)',
+              visualDensity: VisualDensity.compact,
+              constraints: const BoxConstraints(minWidth: 28, minHeight: 28),
+              padding: EdgeInsets.zero,
+              onPressed: () => showSessionActionsSheet(context, controller, session),
+              icon: Icon(Icons.more_horiz_rounded, size: 18, color: p.muted),
+            ),
           ],
         ],
       ),
     ),
-        if (!isDori) WorkspaceGuestBar(controller: controller),
+        if (!isDori && session.isAgent) WorkspaceGuestBar(controller: controller),
       ],
     );
   }
