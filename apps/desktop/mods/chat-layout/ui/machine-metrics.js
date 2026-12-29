@@ -1,26 +1,46 @@
 import { div } from 'gpui-kit';
 import { h_flex, v_flex } from 'gpui-base';
+import { appHome } from 'herdr';
 import { alpha, semanticTokens } from '../lib/format.js';
-import { formatBytes } from '../lib/machines-status.js';
+import { formatBytes, formatDiskLabel } from '../lib/machines-status.js';
 import { badge, reloadBtn, uiIcon, uiSpinner } from './primitives.js';
 
 const clampPct = (v) => Math.max(0, Math.min(100, Number(v) || 0));
-
 const gaugeTone = (pct, t, sem) => (pct >= 85 ? sem.blocked : (pct >= 70 ? sem.working : t.accent));
-
 const healthTone = (score, sem) => (score >= 80 ? sem.done : (score >= 60 ? sem.working : sem.blocked));
 
-const metricBar = (label, pct, detail, t, sem, barW = 54) => {
+const metricBar = (label, pct, detail, t, sem, barW = 54, sub = '') => {
   const p = clampPct(pct);
   const tone = gaugeTone(p, t, sem);
   const fillW = Math.max(2, Math.round((p / 100) * barW));
-  return v_flex().flex_1().min_w(0).gap(3)
+  return v_flex().flex_1().min_w(0).gap(2)
     .child(h_flex().w_full().min_w(0).gap(4).items_center()
       .child(div().text_size(9.5).font_semibold().text_color(t.muted).child(label))
-      .child(div().flex_1().min_w(0).truncate().text_size(9.5).text_color(t.dim).child(detail))
+      .child(div().flex_1().min_w(0).truncate().text_size(9).text_color(t.dim).child(detail))
       .child(div().flex_shrink(0).text_size(9.5).font_semibold().text_color(tone).child(`${Math.round(p)}%`)))
     .child(div().w(barW).h(4).rounded(99).overflow_hidden().bg(alpha(t.foreground, 0.08))
-      .child(div().w(fillW).h(4).rounded(99).bg(tone)));
+      .child(div().w(fillW).h(4).rounded(99).bg(tone)))
+    .when(Boolean(sub), (e) => e.child(div().w_full().min_w(0).truncate().text_size(8.5).text_color(t.dim).child(sub)));
+};
+
+const renderDiskRow = (disk, idx, idPrefix, t, sem, compact) => {
+  const p = clampPct(disk.usedPct ?? disk.used_percent);
+  const tone = gaugeTone(p, t, sem);
+  const barW = compact ? 52 : 76;
+  const fillW = Math.max(2, Math.round((p / 100) * barW));
+  const used = Number(disk.used) || 0;
+  const total = Number(disk.total) || 0;
+  const tag = [disk.external ? '외장' : '', disk.fstype ? String(disk.fstype).toUpperCase() : ''].filter(Boolean).join('·');
+  return h_flex().id(`${idPrefix}-dk-${idx}`).w_full().min_w(0).gap(6).items_center()
+    .child(div().w(compact ? 68 : 96).flex_shrink(0).truncate().text_size(9.5).font_semibold().text_color(t.foreground).child(formatDiskLabel(disk)))
+    .when(Boolean(tag && !compact), (e) => e.child(
+      div().flex_shrink(0).px(4).py(1).rounded(3).bg(t.surface).border(1).border_color(alpha(t.border, 0.6))
+        .text_size(8.5).text_color(disk.external ? t.accent : t.dim).child(tag)
+    ))
+    .child(div().w(barW).h(4).flex_shrink(0).rounded(99).overflow_hidden().bg(alpha(t.foreground, 0.08))
+      .child(div().w(fillW).h(4).rounded(99).bg(tone)))
+    .child(div().flex_1().min_w(0).truncate().text_size(9.5).text_color(t.dim).child(total > 0 ? `${formatBytes(used)} / ${formatBytes(total)}` : ''))
+    .child(div().flex_shrink(0).text_size(9.5).font_semibold().text_color(tone).child(`${Math.round(p)}%`));
 };
 
 export const renderMachineMetricsBlock = (metrics, t, idPrefix = 'mm', { compact = false } = {}) => {
@@ -32,18 +52,38 @@ export const renderMachineMetricsBlock = (metrics, t, idPrefix = 'mm', { compact
   const loadArr = Array.isArray(metrics.load) ? metrics.load : [];
   const loadStr = loadArr.length >= 3 ? `load ${loadArr.slice(0, 3).map((x) => Number(x || 0).toFixed(1)).join(' ')}` : '';
   const memDetail = metrics.memTotal > 0 ? `${formatBytes(metrics.memUsed)}/${formatBytes(metrics.memTotal)}` : '';
-  const diskDetail = metrics.diskTotal > 0 ? `${formatBytes(metrics.diskUsed)}/${formatBytes(metrics.diskTotal)}` : '';
-  const cpuDetail = metrics.cores > 0 ? `${metrics.cores}c` : '';
+  const swapTotal = Number(metrics.swapTotal) || 0;
+  const swapUsed = Number(metrics.swapUsed) || 0;
+  const swapPct = swapTotal > 0 ? (swapUsed / swapTotal) * 100 : 0;
+  const th = metrics.thermal && typeof metrics.thermal === 'object' ? metrics.thermal : {};
+  const gpus = Array.isArray(metrics.gpu) ? metrics.gpu : [];
+  const gpuLabel = gpus.length
+    ? gpus.map((g) => `${String(g.name || '').replace(/^kHW_|Item$/g, '')}${g.cores > 0 ? ` ${g.cores}c` : ''}${g.usage >= 0 ? ` ${Math.round(g.usage)}%` : ''}`).filter(Boolean).join(' · ')
+    : '';
+  const cpuDetail = [metrics.cores > 0 ? `${metrics.cores}c` : '', th.cpuTemp > 0 ? `${Math.round(th.cpuTemp)}°C` : ''].filter(Boolean).join(' ');
+  const disks = Array.isArray(metrics.disks) && metrics.disks.length
+    ? metrics.disks
+    : (metrics.diskTotal > 0 ? [{ mount: '/', used: metrics.diskUsed, total: metrics.diskTotal, usedPct: metrics.diskPct }] : []);
   const netRx = Number(metrics.netRxMbs) || 0;
   const netTx = Number(metrics.netTxMbs) || 0;
+  const dRead = Number(metrics.diskReadMbs) || 0;
+  const dWrite = Number(metrics.diskWriteMbs) || 0;
+  const hwLine = [metrics.cpuModel || metrics.model || '', gpuLabel].filter(Boolean).join(' · ');
   const metaParts = [
     metrics.uptime ? `가동 ${metrics.uptime}` : '',
     loadStr,
-    metrics.swapUsed > 0 ? `swap ${formatBytes(metrics.swapUsed)}` : '',
-    (netRx > 0 || netTx > 0) ? `↓${netRx.toFixed(2)} ↑${netTx.toFixed(2)} MB/s` : '',
-    metrics.batteryPct != null ? `배터리 ${Math.round(metrics.batteryPct)}%${metrics.batteryCharging ? '⚡' : ''}` : '',
+    metrics.memPressure && metrics.memPressure !== 'normal' ? `압박 ${metrics.memPressure}` : '',
+    metrics.memCached > 0 && !compact ? `캐시 ${formatBytes(metrics.memCached)}` : '',
+    th.fanRpm > 0 ? `팬 ${th.fanRpm}RPM` : '',
+    th.sysPowerW > 0 ? `${th.sysPowerW.toFixed(1)}W` : '',
+    metrics.batteryPct != null ? `배터리 ${Math.round(metrics.batteryPct)}%${metrics.batteryCharging ? '⚡' : ''}${th.batTemp > 0 ? ` ${th.batTemp.toFixed(0)}°C` : ''}` : '',
+    (netRx > 0 || netTx > 0) ? `네트워크 ↓${netRx.toFixed(2)} ↑${netTx.toFixed(2)} MB/s` : '',
+    (dRead > 0 || dWrite > 0) ? `디스크IO R${dRead.toFixed(1)}/W${dWrite.toFixed(1)} MB/s` : '',
+    metrics.procs > 0 ? `프로세스 ${metrics.procs}${metrics.zombies > 0 ? ` (좀비 ${metrics.zombies})` : ''}` : '',
+    metrics.tailscaleIp ? `TS ${metrics.tailscaleIp}` : (metrics.ip ? `IP ${metrics.ip}` : ''),
   ].filter(Boolean);
-  const procs = Array.isArray(metrics.topProcs) ? metrics.topProcs.slice(0, compact ? 2 : 3) : [];
+  const procs = Array.isArray(metrics.topProcs) ? metrics.topProcs.slice(0, compact ? 3 : 5) : [];
+  const barW = compact ? 48 : 74;
 
   return v_flex().id(idPrefix).w_full().min_w(0).p(8).gap(6).rounded(7)
     .bg(t.raised).border(1).border_color(alpha(t.border, 0.75))
@@ -54,13 +94,20 @@ export const renderMachineMetricsBlock = (metrics, t, idPrefix = 'mm', { compact
           .text_size(9.5).font_semibold().text_color(hTone)
           .child(`${score}${metrics.healthMsg ? ` · ${String(metrics.healthMsg).split(':')[0]}` : ''}`)
       ))
-      .when(Boolean(metrics.os), (e) => e.child(div().flex_1().min_w(0).truncate().text_size(9.5).text_color(t.dim).child(metrics.os))))
+      .when(Boolean(hwLine), (e) => e.child(div().flex_1().min_w(0).truncate().text_size(9.5).font_medium().text_color(t.muted).child(hwLine)))
+      .when(Boolean(metrics.os), (e) => e.child(div().flex_shrink(0).text_size(9.5).text_color(t.dim).child(metrics.os))))
     .child(h_flex().w_full().min_w(0).gap(8)
-      .child(metricBar('CPU', metrics.cpuPct, cpuDetail, t, sem, compact ? 48 : 68))
-      .child(metricBar('RAM', metrics.memPct, memDetail, t, sem, compact ? 48 : 68))
-      .child(metricBar('DISK', metrics.diskPct, diskDetail, t, sem, compact ? 48 : 68)))
+      .child(metricBar('CPU', metrics.cpuPct, cpuDetail, t, sem, barW))
+      .child(metricBar('RAM', metrics.memPct, memDetail, t, sem, barW))
+      .when(swapTotal > 0, (e) => e.child(metricBar('SWAP', swapPct, `${formatBytes(swapUsed)}/${formatBytes(swapTotal)}`, t, sem, barW)))
+      .when(swapTotal <= 0 && disks.length === 1, (e) => e.child(metricBar('DISK', disks[0].usedPct, `${formatBytes(disks[0].used)}/${formatBytes(disks[0].total)}`, t, sem, barW))))
+    .when(disks.length > 1 || (swapTotal > 0 && disks.length > 0), (e) => e.child(
+      v_flex().w_full().min_w(0).p(6).gap(4).rounded(6).bg(t.surface).border(1).border_color(alpha(t.border, 0.55))
+        .child(div().text_size(9).font_semibold().text_color(t.muted).child(`저장 공간 (${disks.length})`))
+        .children(disks.map((dk, i) => renderDiskRow(dk, i, idPrefix, t, sem, compact)))
+    ))
     .when(metaParts.length > 0, (e) => e.child(
-      div().w_full().min_w(0).truncate().text_size(9.5).text_color(t.dim).child(metaParts.join(' · '))
+      div().w_full().min_w(0).text_size(9.5).text_color(t.dim).child(metaParts.join(' · '))
     ))
     .when(procs.length > 0, (e) => e.child(
       h_flex().w_full().min_w(0).gap(4).flex_wrap()
@@ -68,31 +115,38 @@ export const renderMachineMetricsBlock = (metrics, t, idPrefix = 'mm', { compact
           h_flex().id(`${idPrefix}-p-${i}`).px(5).py(1).rounded(4).bg(t.surface).border(1).border_color(alpha(t.border, 0.6))
             .gap(4).items_center()
             .child(div().text_size(9).font_medium().text_color(t.foreground).child(String(p.name || '')))
-            .child(div().text_size(9).text_color(t.dim).child(`${Number(p.cpu || 0).toFixed(0)}%`))
+            .child(div().text_size(9).text_color(t.dim).child(`${Number(p.cpu || 0).toFixed(0)}%${Number(p.mem || 0) >= 1 ? ` · ${Number(p.mem).toFixed(0)}%M` : ''}`))
         ))
     ));
 };
 
-export const ensureMachineMetricsLoaded = (view, cx, { exec, checking, readTextFile }, force = false) => {
+export const resolveMachinesProbePath = (homeFn = appHome) => {
+  const base = String(typeof homeFn === 'function' ? homeFn() : (homeFn || '')).replace(/[\\/]+$/, '');
+  return base ? `${base}/mods/chat-layout/providers/machines_probe.py` : 'mods/chat-layout/providers/machines_probe.py';
+};
+
+export const ensureMachineMetricsLoaded = (view, cx, { exec, checking, readTextFile, appHome: homeFn = appHome }, force = false) => {
   if (checking?.() || !exec || !cx) return;
   const age = Date.now() - (Number(view._machinesProbeAt) || 0);
   if (!force && (view.machinesLoading || (view._machinesProbeAt && age < 25000))) return;
   view.machinesLoading = true;
   view._machinesProbeAt = Date.now();
+  const absPath = resolveMachinesProbePath(homeFn);
   cx.spawn(async (nextCx) => {
     try {
       let script = view._machinesProbeSrc || '';
       if (!script && readTextFile) {
-        script = await readTextFile('mods/chat-layout/providers/machines_probe.py').catch(() => '');
+        script = await readTextFile(absPath).catch(() => '');
         if (script) view._machinesProbeSrc = script;
       }
+      const opts = { timeout: 25000 };
       let res = await (script
-        ? exec('python3', ['-B', '-c', script]).catch(() => null)
-        : exec('python3', ['-B', 'mods/chat-layout/providers/machines_probe.py']).catch(() => null));
+        ? exec('python3', ['-B', '-X', 'utf8', '-c', script], opts).catch(() => null)
+        : exec('python3', ['-B', '-X', 'utf8', absPath], opts).catch(() => null));
       if (!res || res.code !== 0) {
         res = await (script
-          ? exec('python', ['-B', '-c', script]).catch(() => null)
-          : exec('python', ['-B', 'mods/chat-layout/providers/machines_probe.py']).catch(() => null));
+          ? exec('python', ['-B', '-X', 'utf8', '-c', script], opts).catch(() => null)
+          : exec('python', ['-B', '-X', 'utf8', absPath], opts).catch(() => null));
       }
       const parsed = String(res?.stdout || '').trim() ? JSON.parse(res.stdout) : null;
       if (parsed?.ok) view.machinesProbe = parsed;

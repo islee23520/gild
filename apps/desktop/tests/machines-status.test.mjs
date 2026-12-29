@@ -3,8 +3,11 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import { execFileSync } from 'node:child_process';
 import {
-  describeMeshLine, formatBytes, formatRelativeSync, mergeMachineStatus,
+  describeMeshLine, formatBytes, formatDiskLabel, formatRelativeSync, mergeMachineStatus,
 } from '../mods/chat-layout/lib/machines-status.js';
+import {
+  buildRdpFileContent, detectTargetPlatform, resolveNativeRemoteTarget,
+} from '../mods/chat-layout/lib/native-remote.js';
 
 test('formatBytes and formatRelativeSync format Doriterm telemetry cleanly', () => {
   assert.equal(formatBytes(0), '0 B');
@@ -12,6 +15,10 @@ test('formatBytes and formatRelativeSync format Doriterm telemetry cleanly', () 
   assert.equal(formatBytes(2048), '2.0 KB');
   assert.equal(formatBytes(5 * 1024 * 1024), '5.0 MB');
   assert.equal(formatBytes(2.5 * 1024 * 1024 * 1024), '2.50 GB');
+  assert.equal(formatBytes(2 * 1024 * 1024 * 1024 * 1024), '2.00 TB');
+  assert.equal(formatDiskLabel({ mount: '/' }), 'OS (/)');
+  assert.equal(formatDiskLabel({ mount: '/Volumes/gameWorkspace' }), 'gameWorkspace');
+  assert.equal(formatDiskLabel({ mount: 'C:\\' }), 'C:');
 
   const now = Date.parse('2026-12-26T01:00:00Z');
   assert.equal(formatRelativeSync('2026-12-26T00:59:30Z', now), '방금');
@@ -99,8 +106,36 @@ test('machines_probe.py runs cleanly and emits valid JSON without secrets', () =
   assert.equal(Array.isArray(data.hcMachines), true);
   assert.equal(Array.isArray(data.meshMembers), true);
   assert.equal(typeof data.machineMetrics?.__local__?.healthScore, 'number');
+  assert.equal(Array.isArray(data.machineMetrics?.__local__?.disks), true);
   assert.equal(out.includes('"bluetooth"'), false);
   assert.equal(out.includes('pair#'), false);
+});
+
+test('native-remote resolves macOS Screen Sharing (vnc://) and Windows RDP targets cleanly', () => {
+  const macRow = { name: 'box-mac', host: 'box-mac', isSelf: false, metrics: { platform: 'darwin', tailscaleIp: '100.64.0.10', ip: '192.168.0.10' } };
+  assert.equal(detectTargetPlatform(macRow), 'darwin');
+  assert.deepEqual(resolveNativeRemoteTarget(macRow), {
+    kind: 'vnc', label: '화면 공유', tip: 'macOS 화면 공유 (vnc://100.64.0.10)', host: '100.64.0.10', uri: 'vnc://100.64.0.10', platform: 'darwin',
+  });
+
+  const winRow = { name: 'box-win', host: 'box-win', isSelf: false, metrics: { platform: 'windows', ip: '192.168.0.20' } };
+  assert.equal(detectTargetPlatform(winRow), 'windows');
+  const winTgt = resolveNativeRemoteTarget(winRow);
+  assert.equal(winTgt.kind, 'rdp');
+  assert.equal(winTgt.label, 'RDP');
+  assert.equal(winTgt.host, '192.168.0.20');
+  assert.match(buildRdpFileContent(winTgt.host), /full address:s:192\.168\.0\.20/);
+
+  assert.equal(resolveNativeRemoteTarget({ ...macRow, isSelf: true }), null);
+});
+
+test('machines-page and machine-metrics resolve absolute appHome probe path and pass extended timeout', () => {
+  const mp = fs.readFileSync(new URL('../mods/chat-layout/ui/machines-page.js', import.meta.url), 'utf8');
+  const mm = fs.readFileSync(new URL('../mods/chat-layout/ui/machine-metrics.js', import.meta.url), 'utf8');
+  assert.match(mp, /resolveMachinesProbePath/);
+  assert.match(mp, /timeout:\s*25000/);
+  assert.match(mm, /resolveMachinesProbePath/);
+  assert.match(mm, /timeout:\s*25000/);
 });
 
 test('sidebar uses flat # workspace rows with no Machines tab or Chat-mode split clutter', () => {

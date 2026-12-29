@@ -7,7 +7,16 @@ export const formatBytes = (raw) => {
   if (n < 1024) return `${Math.round(n)} B`;
   if (n < 1024 * 1024) return `${(n / 1024).toFixed(1)} KB`;
   if (n < 1024 * 1024 * 1024) return `${(n / (1024 * 1024)).toFixed(1)} MB`;
-  return `${(n / (1024 * 1024 * 1024)).toFixed(2)} GB`;
+  if (n < 1024 * 1024 * 1024 * 1024) return `${(n / (1024 * 1024 * 1024)).toFixed(2)} GB`;
+  return `${(n / (1024 * 1024 * 1024 * 1024)).toFixed(2)} TB`;
+};
+
+export const formatDiskLabel = (disk = {}) => {
+  const m = String(disk?.mount || disk?.device || '/').trim();
+  if (!m || m === '/') return 'OS (/)';
+  if (/^[A-Za-z]:\\?$/.test(m)) return m.slice(0, 2).toUpperCase();
+  if (m.startsWith('/Volumes/')) return m.slice('/Volumes/'.length) || m;
+  return m.length > 18 ? `…${m.slice(-17)}` : m;
 };
 
 export const formatRelativeSync = (iso, nowMs = Date.now()) => {

@@ -1,41 +1,47 @@
+import * as fs from 'fs/promises';
 import { div } from 'gpui-kit';
 import { h_flex, v_flex } from 'gpui-base';
-import { agents, checking, closeOverlay, exec, machines, openOverlay, props, spaces } from 'herdr';
+import { agents, appHome, checking, closeOverlay, exec, machines, notify, openOverlay, props, spaces, window as appWindow } from 'herdr';
 import { alpha, semanticTokens } from '../lib/format.js';
 import { formatBytes, mergeMachineStatus } from '../lib/machines-status.js';
+import { launchNativeRemote, resolveNativeRemoteTarget } from '../lib/native-remote.js';
 import { openLauncherOverlay } from './launcher.js';
-import { renderMachineMetricsBlock } from './machine-metrics.js';
+import { renderMachineMetricsBlock, resolveMachinesProbePath } from './machine-metrics.js';
 import { openRemoteViewOverlay } from './remote-view.js';
 import { badge, dot, modalHeader, reloadBtn, uiIcon, uiSpinner } from './primitives.js';
-
-const PROBE_PATH = 'mods/chat-layout/providers/machines_probe.py';
 
 export const openMachinesOverlay = () => {
   openOverlay({
     mod: 'chat-layout',
     props: { role: 'machines' },
     kind: 'dialog',
-    width: 720,
-    height: 620,
+    width: 780,
+    height: 680,
   });
 };
 
-export const loadMachinesStatus = (view, cx, { exec: execFn = exec, checking: chk = checking, readTextFile } = {}, force = false) => {
+export const loadMachinesStatus = (view, cx, { exec: execFn = exec, checking: chk = checking, readTextFile, appHome: homeFn = appHome } = {}, force = false) => {
   if (chk?.() || (view.machinesLoading && !force)) return;
   view.machinesLoading = true;
   view.machinesError = '';
   cx?.notify?.();
+  const absPath = resolveMachinesProbePath(homeFn);
   cx.spawn(async (nextCx) => {
     try {
       let script = view._machinesProbeSrc || '';
       if (!script && readTextFile) {
-        script = await readTextFile(PROBE_PATH).catch(() => '');
+        script = await readTextFile(absPath).catch(() => '');
         if (script) view._machinesProbeSrc = script;
       }
-      const cmd = script
-        ? execFn('python3', ['-B', '-c', script])
-        : execFn('python3', ['-B', PROBE_PATH]);
-      const res = await cmd;
+      const opts = { timeout: 25000 };
+      let res = await (script
+        ? execFn('python3', ['-B', '-X', 'utf8', '-c', script], opts).catch(() => null)
+        : execFn('python3', ['-B', '-X', 'utf8', absPath], opts).catch(() => null));
+      if (!res || res.code !== 0) {
+        res = await (script
+          ? execFn('python', ['-B', '-X', 'utf8', '-c', script], opts).catch(() => null)
+          : execFn('python', ['-B', '-X', 'utf8', absPath], opts).catch(() => null));
+      }
       const out = String(res?.stdout || '').trim();
       const parsed = out ? JSON.parse(out) : null;
       if (parsed && parsed.ok) {
@@ -100,9 +106,10 @@ export const renderMachinesOverlay = ({ view, t, readTextFile }) => {
     ].filter(Boolean).join(' · ');
 
     const metricsCard = renderMachineMetricsBlock(row.metrics, t, `mc-m-${row.key}`);
+    const nativeRemote = healthy && !row.isSelf ? resolveNativeRemoteTarget(row) : null;
     return v_flex().id(`mc-card-${row.key}`).p(10).gap(6).rounded(8).bg(t.surface)
       .border(1).border_color(row.lineInfo.dot === 'blocked' ? alpha(sem.blocked, 0.55) : (row.isSelf ? alpha(t.accent, 0.45) : t.border))
-      .child(h_flex().w_full().min_w(0).gap(7).items_center()
+      .child(h_flex().w_full().min_w(0).gap(6).items_center().flex_wrap()
         .child(dot(row.lineInfo.dot, t))
         .child(div().text_size(12.5).font_semibold().text_color(t.foreground).truncate().child(row.label))
         .child(h_flex().h(18).px(6).rounded(99).items_center().bg(alpha(toneColor, 0.14)).border(1).border_color(alpha(toneColor, 0.4))
@@ -111,8 +118,15 @@ export const renderMachinesOverlay = ({ view, t, readTextFile }) => {
         .when(row.presence && !row.isSelf, (e) => e.child(badge('활성', t, true)))
         .child(div().flex_1())
         .when(row.agents.total > 0, (e) => e.child(badge(`에이전트 ${row.agents.total}`, t, row.agents.working > 0)))
+        .when(Boolean(nativeRemote), (e) => e.child(
+          h_flex().id(`mc-nat-${row.key}`).tooltip(nativeRemote.tip).h(22).px(7).gap(3).rounded(5).cursor_pointer().items_center()
+            .bg(alpha(t.accent, 0.14)).border(1).border_color(alpha(t.accent, 0.45)).text_size(10).font_semibold().text_color(t.accent)
+            .hover((st) => st.bg(alpha(t.accent, 0.24)).border_color(t.accent))
+            .on_click((_e, cx) => cx.spawn(() => launchNativeRemote(row, { exec, fs, appHome, notify, platform: appWindow()?.platform || 'macos' })))
+            .child(uiIcon('plug', 10, t.accent)).child(nativeRemote.label)
+        ))
         .when(healthy, (e) => e.child(
-          h_flex().id(`mc-rv-${row.key}`).tooltip('이 머신 원격 화면 열기').h(22).px(7).gap(3).rounded(5).cursor_pointer().items_center()
+          h_flex().id(`mc-rv-${row.key}`).tooltip('Gild 내장 원격 화면 (E2EE)').h(22).px(7).gap(3).rounded(5).cursor_pointer().items_center()
             .bg(t.raised).border(1).border_color(t.border).text_size(10).font_semibold().text_color(t.foreground)
             .hover((st) => st.bg(t.hover).border_color(t.accent))
             .on_click(() => openRemoteViewOverlay({ machine: row.name, label: row.label }))
@@ -131,7 +145,7 @@ export const renderMachinesOverlay = ({ view, t, readTextFile }) => {
           .when(Boolean(trafficText), (x) => x.child(div().flex_shrink(0).text_size(10).text_color(t.dim).child(trafficText)))
       ))
       .when(row.spaces.length > 0, (e) => e.child(
-        h_flex().flex_wrap().gap(4).children(row.spaces.slice(0, 8).map((sp, i) => badge(`# ${sp}`, t, false)))
+        h_flex().flex_wrap().gap(4).children(row.spaces.slice(0, 8).map((sp) => badge(`# ${sp}`, t, false)))
       ))
       .when(Boolean(metricsCard), (e) => e.child(metricsCard))
       .when(Boolean(row.lineReason), (e) => e.child(
@@ -171,7 +185,7 @@ export const renderMachinesOverlay = ({ view, t, readTextFile }) => {
       .child(h_flex().pt(2).gap(6).items_center()
         .child(div().text_size(10.5).font_semibold().text_color(t.muted).child(`연결된 머신 (${merged.rows.length})`))
         .child(div().flex_1())
-        .child(div().text_size(10).text_color(t.dim).child('새 세션은 각 머신 카드 또는 + 새 세션에서 머신 선택')))
+        .child(div().text_size(10).text_color(t.dim).child('macOS 화면 공유(vnc://) · Windows RDP · 내장 E2EE 원격 화면 지원')))
       .children(merged.rows.map(renderMachineCard))
       .when(merged.devices.length > 0, (e) => e.child(
         v_flex().mt(4).gap(5)
@@ -192,7 +206,7 @@ export const renderMachinesOverlay = ({ view, t, readTextFile }) => {
           .child(h_flex().id('mc-rev-tog').h(24).gap(5).items_center().cursor_pointer()
             .on_click((_ev, cx) => { view.machinesRevokedOpen = !view.machinesRevokedOpen; cx.notify(); })
             .child(uiIcon(view.machinesRevokedOpen ? 'chevron-down' : 'chevron-right', 10, t.dim))
-            .child(div().text_size(10).font_semibold().text_color(t.dim).child(`폐기된 멤버 (${merged.revoked.length})`)))
+            .child(div().text_size(10.5).font_semibold().text_color(t.dim).child(`폐기된 멤버 (${merged.revoked.length})`)))
           .when(view.machinesRevokedOpen, (x) => x.children(merged.revoked.map((r, i) =>
             h_flex().id(`mc-rev-${i}`).px(10).py(5).gap(8).items_center().rounded(6).bg(t.raised)
               .child(div().flex_1().min_w(0).truncate().text_size(11).text_color(t.dim).child(r.name))
@@ -201,5 +215,5 @@ export const renderMachinesOverlay = ({ view, t, readTextFile }) => {
           )))
       )))
     .child(h_flex().h(30).flex_shrink(0).px(14).items_center().bg(t.chrome).border_t(1).border_color(t.border).text_size(10).text_color(sem.subtleText)
-      .child('doriface-host mesh status · hc machine ls · [Esc] 닫기'));
+      .child('doriface-host mesh status · hc machine ls · mo status · [Esc] 닫기'));
 };

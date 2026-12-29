@@ -1,5 +1,7 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import '../app_controller.dart';
+import '../github_auth_client.dart';
 import '../theme.dart';
 import 'launch_sheet.dart';
 import 'machine_metrics_card.dart';
@@ -11,7 +13,30 @@ String formatTrafficBytes(num? raw) {
   if (n < 1024) return '${n.round()} B';
   if (n < 1024 * 1024) return '${(n / 1024).toStringAsFixed(1)} KB';
   if (n < 1024 * 1024 * 1024) return '${(n / (1024 * 1024)).toStringAsFixed(1)} MB';
-  return '${(n / (1024 * 1024 * 1024)).toStringAsFixed(2)} GB';
+  if (n < 1024 * 1024 * 1024 * 1024) return '${(n / (1024 * 1024 * 1024)).toStringAsFixed(2)} GB';
+  return '${(n / (1024 * 1024 * 1024 * 1024)).toStringAsFixed(2)} TB';
+}
+
+({String label, String uri, String host})? resolveMobileNativeRemote(Map<String, dynamic> m) {
+  if (m['isSelf'] == true) return null;
+  final metrics = m['metrics'] is Map ? Map<String, dynamic>.from(m['metrics'] as Map) : const <String, dynamic>{};
+  final rawPlat = '${metrics['platform'] ?? ''}'.toLowerCase();
+  final osStr = '${metrics['os'] ?? ''}'.toLowerCase();
+  final plat = rawPlat.isNotEmpty
+      ? rawPlat
+      : (osStr.contains('mac') || osStr.contains('darwin')
+          ? 'darwin'
+          : (osStr.contains('win') ? 'windows' : (osStr.contains('linux') ? 'linux' : '')));
+  final rawHost = '${metrics['tailscaleIp'] ?? ''}'.trim().isNotEmpty
+      ? '${metrics['tailscaleIp']}'.trim()
+      : ('${metrics['ip'] ?? ''}'.trim().isNotEmpty ? '${metrics['ip']}'.trim() : '${m['host'] ?? ''}'.trim());
+  final host = rawHost.replaceAll(RegExp(r'[^A-Za-z0-9._:-]'), '');
+  if (host.isEmpty) return null;
+  if (plat == 'darwin') return (label: '화면 공유', uri: 'vnc://$host', host: host);
+  if (plat == 'windows') return (label: 'RDP', uri: 'rdp://full%20address=s:${Uri.encodeComponent(host)}', host: host);
+  if (plat == 'linux' && metrics['rdpReady'] == true) return (label: 'RDP', uri: 'rdp://full%20address=s:${Uri.encodeComponent(host)}', host: host);
+  if (plat == 'linux' && metrics['vncReady'] == true) return (label: 'VNC', uri: 'vnc://$host', host: host);
+  return null;
 }
 
 String formatRelativeIso(String? iso) {
@@ -290,6 +315,29 @@ class _MachinesStatusPageState extends State<MachinesStatusPage> {
                   ),
                 ),
                 if (healthy) ...[
+                  if (resolveMobileNativeRemote(m) != null)
+                    Builder(
+                      builder: (btnCtx) {
+                        final nr = resolveMobileNativeRemote(m)!;
+                        return TextButton.icon(
+                          key: Key('machine-native-remote-${m['key'] ?? m['label']}'),
+                          style: TextButton.styleFrom(visualDensity: VisualDensity.compact, padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4)),
+                          onPressed: () async {
+                            final ok = await GithubAuthClient(widget.controller.liveTransport).openExternalUrl(nr.uri);
+                            if (!ok) {
+                              await Clipboard.setData(ClipboardData(text: nr.host));
+                              if (btnCtx.mounted) {
+                                ScaffoldMessenger.of(btnCtx).showSnackBar(
+                                  SnackBar(content: Text('${nr.label} 앱을 열 수 없어 주소(${nr.host})를 복사했습니다.'), duration: const Duration(seconds: 3)),
+                                );
+                              }
+                            }
+                          },
+                          icon: Icon(nr.label == 'RDP' ? Icons.computer_rounded : Icons.screen_share_rounded, size: 14, color: p.accent),
+                          label: Text(nr.label, style: TextStyle(color: p.accent, fontSize: 11.5, fontWeight: FontWeight.w700)),
+                        );
+                      },
+                    ),
                   TextButton.icon(
                     key: Key('machine-remote-view-${m['key'] ?? m['label']}'),
                     style: TextButton.styleFrom(visualDensity: VisualDensity.compact, padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4)),

@@ -9,9 +9,9 @@ const SIDEBAR_MODEL_TTL_MS = 2500;
 const SIDEBAR_STATE_TTL_MS = 600;
 const SIDEBAR_DORI_FEED_TTL_MS = 1200;
 const COMPOSER_MENU_TTL_MS = 250;
-export const ROOM_WARM_INITIAL = 4;
-export const ROOM_WARM_MID = 10;
-export const ROOM_VISIBLE_INIT = 16;
+export const ROOM_WARM_INITIAL = 3;
+export const ROOM_WARM_MID = 6;
+export const ROOM_VISIBLE_INIT = 10;
 
 const fastAgentSig = (list) => {
   let out = `${list.length}:`;

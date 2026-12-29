@@ -152,7 +152,52 @@ void main() {
     expect(find.text('RAM'), findsOneWidget);
     expect(find.text('DISK'), findsOneWidget);
     expect(find.textContaining('가동 35d 15h'), findsOneWidget);
-    expect(find.text('mediaanalysisd 70%'), findsOneWidget);
+    expect(find.text('mediaanalysisd 70% · 1%M'), findsOneWidget);
+  });
+
+  testWidgets('MachineMetricsBlock renders multiple disks, TB sizes, SWAP, GPU, and thermal telemetry', (tester) async {
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: buildHerdrTheme(Brightness.dark),
+        home: const Scaffold(
+          body: MachineMetricsBlock(
+            metrics: {
+              'source': 'mo',
+              'platform': 'darwin',
+              'healthScore': 87,
+              'healthMsg': 'Excellent',
+              'uptime': '31d 5h',
+              'cpuModel': 'Apple M5 Pro',
+              'os': 'macOS 27.0.1',
+              'cpuPct': 31.5,
+              'cores': 18,
+              'gpu': [
+                {'name': 'Apple M5 Pro', 'cores': 20, 'usage': -1},
+              ],
+              'memUsed': 52525875200,
+              'memTotal': 68719476736,
+              'memPct': 76.4,
+              'swapUsed': 26288128000,
+              'swapTotal': 27917287424,
+              'disks': [
+                {'mount': '/', 'used': 563383717888, 'total': 994610155520, 'usedPct': 56.6, 'fstype': 'apfs', 'external': false},
+                {'mount': '/Volumes/gameWorkspace', 'used': 321312784384, 'total': 2048391450624, 'usedPct': 15.7, 'fstype': 'apfs', 'external': true},
+              ],
+              'thermal': {'cpuTemp': 66.0, 'fanRpm': 3836, 'sysPowerW': 19.0},
+              'tailscaleIp': '100.64.0.11',
+            },
+          ),
+        ),
+      ),
+    );
+
+    expect(find.byKey(const Key('machine-disks-section')), findsOneWidget);
+    expect(find.text('저장 공간 (2)'), findsOneWidget);
+    expect(find.text('OS (/)'), findsOneWidget);
+    expect(find.text('gameWorkspace'), findsOneWidget);
+    expect(find.text('SWAP'), findsOneWidget);
+    expect(find.textContaining('TB'), findsOneWidget);
+    expect(find.textContaining('TS 100.64.0.11'), findsOneWidget);
   });
 
   testWidgets('Phone layout opens unified left SessionsDrawer from top-left sidebar button', (tester) async {

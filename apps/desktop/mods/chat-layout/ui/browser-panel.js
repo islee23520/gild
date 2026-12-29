@@ -85,14 +85,14 @@ const applyResult = (view, st, res) => {
   }
 };
 
-export const triggerBrowserAction = (view, insp, cx, payload = {}, onDone = null) => {
+export const triggerBrowserAction = (view, insp, cx, payload = {}, onDone = null, opts = {}) => {
   if (checking()) return;
   const st = ensureState(view, insp);
   if (st.busy && payload.action !== 'bookmarks') return;
   const sc = resolveBrowserScope(insp, st.scopeMode);
   st.busy = true;
   st.lastScope = sc.scope;
-  cx?.notify?.();
+  if (!opts?.fromRender) cx?.notify?.();
   const seq = (st.seq += 1);
   cx?.spawn?.(async (nextCx) => {
     try {
@@ -130,10 +130,10 @@ export const renderBrowserPanel = (view, insp, t, query = '', cx = null) => {
   if (isDori && st.scopeMode !== 'global') st.scopeMode = 'global';
   const sc = resolveBrowserScope(insp, st.scopeMode);
   if (cx && st.lastScope !== sc.scope && !st.busy) {
-    triggerBrowserAction(view, insp, cx, { action: 'status' });
+    triggerBrowserAction(view, insp, cx, { action: 'status' }, null, { fromRender: true });
   }
   if (cx && st.bmOpen && !st.bmLoaded && !st.busy) {
-    triggerBrowserAction(view, insp, cx, { action: 'bookmarks' });
+    triggerBrowserAction(view, insp, cx, { action: 'bookmarks' }, null, { fromRender: true });
   }
 
   const pill = (id, label, on, onClick, iconName = '', tone = null) => {

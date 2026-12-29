@@ -79,3 +79,10 @@ test('agent_browser_bridge.py enforces isolated pins, zero external bookmark syn
     fs.rmSync(tmpRoot, { recursive: true, force: true });
   }
 });
+
+test('renderBrowserPanel passes fromRender:true so triggerBrowserAction never calls cx.notify() during render', () => {
+  const src = fs.readFileSync(path.resolve(process.cwd(), 'mods/chat-layout/ui/browser-panel.js'), 'utf8');
+  assert.match(src, /if \(!opts\?\.fromRender\) cx\?\.notify\?\.\(\);/);
+  assert.match(src, /triggerBrowserAction\(view, insp, cx, \{ action: 'status' \}, null, \{ fromRender: true \}\)/);
+  assert.match(src, /triggerBrowserAction\(view, insp, cx, \{ action: 'bookmarks' \}, null, \{ fromRender: true \}\)/);
+});
