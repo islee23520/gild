@@ -1,5 +1,6 @@
 import { orderAgentsBySpaceOrder } from './agent-order.js';
 import { isRealAgent } from './channels.js';
+import { collectVisibleWorkspaceOrder } from './nav-order.js';
 import { buildHerdrAgentsModel, buildHerdrSpacesModel } from './sidebar-herdr-model.js';
 import { collectVisibleSidebarAgentOrder } from './sidebar-scrub.js';
 
@@ -71,7 +72,8 @@ export const resolveSidebarModelsMemo = (view, params) => {
     view._lastAgentsModel = agentsModel;
   }
   const visibleOrder = collectVisibleSidebarAgentOrder({ activeTab, spacesModel, agentsModel });
-  const val = { chatAgents, spacesModel, agentsModel, visibleOrder };
+  const visibleWorkspaceOrder = collectVisibleWorkspaceOrder({ activeTab, spacesModel, agentsModel });
+  const val = { chatAgents, spacesModel, agentsModel, visibleOrder, visibleWorkspaceOrder };
   if (view) view._sbModelsMemo = { sig, at: now, val };
   return val;
 };

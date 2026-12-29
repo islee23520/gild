@@ -94,7 +94,7 @@ export const renderFeedHeader = (ctx) => {
     if (channel) selectProjectRoom(view, channel, cx, { setShared, run, TARGET_KEY, emitFeedPulse, workspaceCwd: target?.cwd || target?.workspaceCwd || '' });
   };
   const stop = (_e, cx) => cx.stop_propagation();
-  const agentChip = (s) => {
+  const agentChip = (s, idx = 0) => {
     const p = personaMap.get(s.address) || resolveSessionPersona(s, shared(PERSONAS_KEY), null, null, shared(SESSION_DUTIES_KEY));
     const active = !isRoom && (target?.address === s.address || target?.parentAddress === s.address);
     const label = formatSessionDisplayLabel(s, p);
@@ -104,7 +104,8 @@ export const renderFeedHeader = (ctx) => {
     const canClose = !s.isSubAgent && Boolean(s.tabId || s.paneId);
     const closeKey = `hdr-close-${s.address}`;
     const closing = canClose && view.isConfirming(closeKey);
-    return h_flex().id(`hdr-ag-${pid}-${s.address}`).tooltip(`${label} (${p?.runtime || 'Agent'} · ${chipMach} · ${shortId}) · 우클릭 메뉴`)
+    const keyHint = idx + 2 <= 9 ? ` · Ctrl+${idx + 2}` : '';
+    return h_flex().id(`hdr-ag-${pid}-${s.address}`).tooltip(`${label} (${p?.runtime || 'Agent'} · ${chipMach} · ${shortId})${keyHint} · 우클릭 메뉴`)
       .h(26).pl(6).pr(canClose ? 4 : 7).gap(5).flex_shrink(0).items_center().rounded(6).cursor_pointer()
       .bg(active ? alpha(t.foreground, 0.09) : '#00000000')
       .hover((st) => st.bg(active ? alpha(t.foreground, 0.09) : alpha(t.foreground, 0.06)))
@@ -135,7 +136,7 @@ export const renderFeedHeader = (ctx) => {
   const leftArea = h_flex().flex_1().min_w(0).gap(6).items_center().overflow_hidden()
     .when(multiAgent, (e) => e
       .child(
-        h_flex().id(`feed-room-all-${pid}`).tooltip('워크스페이스 전체 타임라인')
+        h_flex().id(`feed-room-all-${pid}`).tooltip('워크스페이스 전체 타임라인 · Ctrl+1')
           .h(26).px(7).gap(4).flex_shrink(0).items_center().rounded(6).cursor_pointer()
           .bg(isRoom ? alpha(t.foreground, 0.09) : '#00000000')
           .hover((s) => s.bg(isRoom ? alpha(t.foreground, 0.09) : alpha(t.foreground, 0.06)))

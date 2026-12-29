@@ -545,7 +545,7 @@ class _MobileSettingsViewState extends State<MobileSettingsView> {
                 contentPadding: EdgeInsets.zero,
                 leading: Icon(Icons.keyboard_rounded, color: p.accent, size: 20),
                 title: Text('키보드 단축키 (데스크탑 동일)', style: TextStyle(color: p.fg, fontSize: 13, fontWeight: FontWeight.w600)),
-                subtitle: Text('iPad · 외장 키보드용 Ctrl/Cmd+Shift+\\, Alt+1~9, Ctrl+/', maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(color: p.muted, fontSize: 11.5)),
+                subtitle: Text('iPad · 외장 키보드용 Ctrl/Cmd+Shift+\\, Ctrl/Alt+1~9, Ctrl+/', maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(color: p.muted, fontSize: 11.5)),
                 trailing: Icon(Icons.chevron_right_rounded, color: p.dim),
                 onTap: () => showKeyboardShortcutsSheet(context),
               ),

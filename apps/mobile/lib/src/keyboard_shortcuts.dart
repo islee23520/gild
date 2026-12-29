@@ -20,9 +20,9 @@ const List<ShortcutGuideItem> kMobileShortcutGuide = [
   ShortcutGuideItem(keys: 'Ctrl/Cmd + Shift + ↓', label: '최신 메시지로 이동', category: '화면'),
   ShortcutGuideItem(keys: 'Ctrl/Cmd + B', label: '사이드바 열기 / 닫기', category: '화면'),
   ShortcutGuideItem(keys: 'Alt + Shift + ↑ / ↓', label: '이전 / 다음 에이전트', category: '탐색'),
-  ShortcutGuideItem(keys: 'Ctrl + Shift + PgUp / PgDn', label: '이전 / 다음 워크스페이스', category: '탐색'),
+  ShortcutGuideItem(keys: 'Ctrl + Shift + PgUp / PgDn', label: '이전 / 다음 워크스페이스 (표시 순서)', category: '탐색'),
   ShortcutGuideItem(keys: 'Alt + [ / ] · Ctrl + Tab', label: '이전 / 다음 세션 탭', category: '탐색'),
-  ShortcutGuideItem(keys: 'Alt + 1 ~ 9', label: '1~9번 세션 바로 전환', category: '탐색'),
+  ShortcutGuideItem(keys: 'Ctrl/Cmd / Alt + 1 ~ 9', label: '1~9번 상단 탭 · 세션 바로 전환', category: '탐색'),
   ShortcutGuideItem(keys: 'Ctrl/Cmd + Shift + R', label: '이전 세션 이어가기 (Resume)', category: '실행'),
   ShortcutGuideItem(keys: 'Ctrl/Cmd + Alt + N', label: '새 세션 · 런처 열기', category: '실행'),
   ShortcutGuideItem(keys: 'Alt + V · Alt + Shift + V', label: '음성 통화 시작 / 종료', category: '실행'),
@@ -103,6 +103,8 @@ Map<ShortcutActivator, VoidCallback> buildDesktopParityShortcutBindings({
   for (var i = 0; i < digits.length; i++) {
     final idx = i;
     map[SingleActivator(digits[i], alt: true)] = () => onSelectTabIndex(idx);
+    map[SingleActivator(digits[i], control: true)] = () => onSelectTabIndex(idx);
+    map[SingleActivator(digits[i], meta: true)] = () => onSelectTabIndex(idx);
   }
   return map;
 }

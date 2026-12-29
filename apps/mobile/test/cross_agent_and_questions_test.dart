@@ -5,6 +5,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'package:herdr_chat_mobile/src/agent_summon.dart';
 import 'package:herdr_chat_mobile/src/app_controller.dart';
 import 'package:herdr_chat_mobile/src/herdr_sidebar_model.dart';
+import 'package:herdr_chat_mobile/src/inbox_model.dart';
 import 'package:herdr_chat_mobile/src/keyboard_shortcuts.dart';
 import 'package:herdr_chat_mobile/src/models.dart';
 import 'package:herdr_chat_mobile/src/theme.dart';
@@ -130,6 +131,14 @@ void main() {
     await tester.sendKeyUpEvent(LogicalKeyboardKey.altLeft);
 
     await tester.sendKeyDownEvent(LogicalKeyboardKey.controlLeft);
+    await tester.sendKeyEvent(LogicalKeyboardKey.digit1);
+    await tester.sendKeyUpEvent(LogicalKeyboardKey.controlLeft);
+
+    await tester.sendKeyDownEvent(LogicalKeyboardKey.metaLeft);
+    await tester.sendKeyEvent(LogicalKeyboardKey.digit3);
+    await tester.sendKeyUpEvent(LogicalKeyboardKey.metaLeft);
+
+    await tester.sendKeyDownEvent(LogicalKeyboardKey.controlLeft);
     await tester.sendKeyDownEvent(LogicalKeyboardKey.shiftLeft);
     await tester.sendKeyEvent(LogicalKeyboardKey.keyI);
     await tester.sendKeyUpEvent(LogicalKeyboardKey.shiftLeft);
@@ -141,7 +150,32 @@ void main() {
     await tester.sendKeyUpEvent(LogicalKeyboardKey.shiftLeft);
     await tester.sendKeyUpEvent(LogicalKeyboardKey.altLeft);
 
-    expect(fired, containsAll(['toggle-thread', 'tab-1', 'focus-input', 'agent-next']));
+    expect(fired, containsAll(['toggle-thread', 'tab-0', 'tab-1', 'tab-2', 'focus-input', 'agent-next']));
+  });
+
+  test('resolveNextWorkspaceSession follows visible rendered order and keeps unassigned sessions distinct', () {
+    const sA = TerminalSession(address: 't1', name: 'agy-1', workspace: 'alpha', provider: 'agy', isAgent: true, status: 'idle');
+    const sA2 = TerminalSession(address: 't1b', name: 'agy-1b', workspace: 'alpha', provider: 'agy', isAgent: true, status: 'idle');
+    const sU1 = TerminalSession(address: 't9', name: 'solo-1', workspace: '', provider: 'agy', isAgent: true, status: 'working');
+    const sU2 = TerminalSession(address: 't10', name: 'solo-2', workspace: '', provider: 'codex', isAgent: true, status: 'idle');
+    const sB = TerminalSession(address: 'mac/t2', machine: 'mac', name: 'codex', workspace: 'beta', provider: 'codex', isAgent: true, status: 'idle');
+
+    final ordered = resolveSwitchableSessions(
+      rootSessions: const [sA, sA2, sB, sU1, sU2],
+      renderedOrder: const ['mac/t2', 't9', 't1', 't1b', 't10'],
+    );
+    expect(ordered.map((s) => s.address).toList(), ['mac/t2', 't9', 't1', 't1b', 't10']);
+
+    final n1 = resolveNextWorkspaceSession(ordered, sB, 1);
+    expect(n1?.address, 't9');
+    final n2 = resolveNextWorkspaceSession(ordered, sU1, 1);
+    expect(n2?.address, 't1');
+    final n3 = resolveNextWorkspaceSession(ordered, sA, 1);
+    expect(n3?.address, 't10');
+    final n4 = resolveNextWorkspaceSession(ordered, sU2, 1);
+    expect(n4?.address, 'mac/t2');
+    final prev = resolveNextWorkspaceSession(ordered, sB, -1);
+    expect(prev?.address, 't10');
   });
 
   testWidgets('RightInspectorDrawer omits Tools tab and falls back safely to Overview', (tester) async {

@@ -80,7 +80,7 @@ export const buildComposerBindings = (map = defaultShortcutMap(), { isMac = fals
     }
   }
   const paste = isMac ? [] : [['ctrl-shift-v', 'chat_layout_paste'], ['shift-insert', 'chat_layout_paste']];
-  const tabNums = [1, 2, 3, 4, 5, 6, 7, 8, 9].map((n) => [`alt-${n}`, `chat_layout_tab_${n}`]);
+  const tabNums = [1, 2, 3, 4, 5, 6, 7, 8, 9].flatMap((n) => [[`alt-${n}`, `chat_layout_tab_${n}`], [`ctrl-${n}`, `chat_layout_tab_${n}`]]);
   const compCtx = gen > 0 ? `ChatLayoutComposer_${gen}` : 'ChatLayoutComposer';
   const menuCtx = gen > 0 ? `ChatLayoutSlashMenu_${gen}` : 'ChatLayoutSlashMenu';
   const menuSend = sendChords.filter(([k]) => k !== 'enter');

@@ -7,6 +7,7 @@ import { DORI_INFO_KEY, makeDoriTarget } from '../lib/dori-state.js';
 import { collectDoriManagedAddresses } from '../lib/dori-visibility.js';
 import { clearDrag } from '../lib/drag-reorder.js';
 import { alpha, semanticTokens } from '../lib/format.js';
+import { VISIBLE_AGENT_ORDER_KEY, VISIBLE_WORKSPACE_ORDER_KEY, serializeVisibleWorkspaceOrderKey } from '../lib/nav-order.js';
 import { PINNED_KEY } from '../lib/pins.js';
 import { SIDEBAR_WIDTH_KEY } from '../lib/right-drawer.js';
 import { hydrateSidebarState, normalizeSidebarState } from '../lib/sidebar-archive.js';
@@ -93,7 +94,7 @@ export const renderSidebar = (ctx) => {
   const rawTab = shared('chat-layout.sidebar-tab');
   const activeTab = rawTab === 'agents' ? 'agents' : (rawTab === 'sessions' ? 'sessions' : 'spaces');
   const changedMap = trackAgentChanges(view, allAgents);
-  const { chatAgents, spacesModel, agentsModel, visibleOrder } = resolveSidebarModelsMemo(view, {
+  const { chatAgents, spacesModel, agentsModel, visibleOrder, visibleWorkspaceOrder } = resolveSidebarModelsMemo(view, {
     activeTab, machineList, spaceList, allPanes, liveTerminals, allAgents, paneMap,
     hiddenAddrs: hiddenDoriAddrs, spaceOrder, archivedSet, pins, pinOverrides: view.pinOverrides, query, changedMap, now,
   });
@@ -103,7 +104,12 @@ export const renderSidebar = (ctx) => {
   if (view._lastVisibleOrderKey !== visibleOrderKey) {
     view._lastVisibleOrderKey = visibleOrderKey;
     setAgentOrder(visibleOrder);
-    setShared('chat-layout.visible-agent-order', visibleOrder);
+    setShared(VISIBLE_AGENT_ORDER_KEY, visibleOrder);
+  }
+  const visibleWsKey = serializeVisibleWorkspaceOrderKey(visibleWorkspaceOrder);
+  if (view._lastVisibleWorkspaceOrderKey !== visibleWsKey) {
+    view._lastVisibleWorkspaceOrderKey = visibleWsKey;
+    setShared(VISIBLE_WORKSPACE_ORDER_KEY, visibleWorkspaceOrder);
   }
   const scrubEntries = buildScrubTargets({ visibleOrder, doriTarget, chatAgents, paneMap });
   const scrubActiveAddr = doriSelected ? (doriTarget?.address || '') : (activeTarget?.address || '');

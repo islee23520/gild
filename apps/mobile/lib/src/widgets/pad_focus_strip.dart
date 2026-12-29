@@ -53,10 +53,22 @@ List<TerminalSession> buildPadScrubTargets(HerdrAppController c) {
   final archived = c.sidebarState.archivedKeys;
   final out = <TerminalSession>[];
   if (c.doriInfo != null) out.add(c.doriInfo!.toSession());
-  for (final s in c.rootSessions) {
-    if (!s.isDori && !archived.contains(s.address) && !archived.contains(cleanSpaceName(s.workspace))) {
-      out.add(s);
-    }
+  final live = [
+    for (final s in c.rootSessions)
+      if (!s.isDori && !archived.contains(s.address) && !archived.contains(cleanSpaceName(s.workspace))) s,
+  ];
+  if (c.renderedSessionOrder.isEmpty) {
+    out.addAll(live);
+    return out;
+  }
+  final byAddr = {for (final s in live) s.address: s};
+  final seen = <String>{};
+  for (final addr in c.renderedSessionOrder) {
+    final hit = byAddr[addr];
+    if (hit != null && seen.add(addr)) out.add(hit);
+  }
+  for (final s in live) {
+    if (seen.add(s.address)) out.add(s);
   }
   return out;
 }

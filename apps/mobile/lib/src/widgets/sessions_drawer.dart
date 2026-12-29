@@ -278,6 +278,28 @@ class _SessionsDrawerState extends State<SessionsDrawer> {
     final totalSpaces = spaceMachines.fold<int>(0, (acc, m) => acc + m.spaces.length);
     final visibleAgents = visibleRoots.where((s) => !s.isDori && s.isAgent).toList();
     final agentGroups = buildMobileAgentsModel(sessions: visibleRoots, stableOrder: true);
+    final visibleOrder = <String>[];
+    final seenOrder = <String>{};
+    void pushOrder(String addr) {
+      if (addr.isNotEmpty && seenOrder.add(addr)) visibleOrder.add(addr);
+    }
+    if (_drawerTab == 'agents') {
+      for (final g in agentGroups) {
+        for (final s in g.items) {
+          pushOrder(s.address);
+        }
+      }
+    } else {
+      for (final m in spaceMachines) {
+        for (final sp in m.spaces) {
+          pushOrder(sp.primarySession.address);
+          for (final s in sp.sessions) {
+            pushOrder(s.address);
+          }
+        }
+      }
+    }
+    if (visibleOrder.isNotEmpty) c.recordRenderedSessionOrder(visibleOrder);
     final blockedRoots = visibleAgents.where((s) => s.status == 'blocked').toList();
     final needsCount = blockedRoots.length;
     final scrubTargets = buildPadScrubTargets(c);

@@ -225,19 +225,9 @@ class _HerdrHomeScreenState extends State<HerdrHomeScreen> with WidgetsBindingOb
       archivedKeys: c.sidebarState.archivedKeys,
       renderedOrder: c.renderedSessionOrder,
     );
-    if (sessions.isEmpty) return;
-    final byWs = <String, TerminalSession>{};
-    for (final s in sessions) {
-      final key = '${s.machine ?? 'local'}::${cleanSpaceName(s.workspace).toLowerCase()}';
-      byWs.putIfAbsent(key, () => s);
-    }
-    final reps = byWs.values.toList();
-    if (reps.length < 2) return;
-    final cur = c.activeSession;
-    final curKey = cur == null ? '' : '${cur.machine ?? 'local'}::${cleanSpaceName(cur.workspace).toLowerCase()}';
-    final curIdx = reps.indexWhere((s) => '${s.machine ?? 'local'}::${cleanSpaceName(s.workspace).toLowerCase()}' == curKey);
-    final nextIdx = curIdx < 0 ? 0 : (curIdx + delta + reps.length) % reps.length;
-    _focusSessionAnimated(c, reps[nextIdx], axis: Axis.vertical, direction: delta >= 0 ? 1 : -1);
+    final next = resolveNextWorkspaceSession(sessions, c.activeSession, delta);
+    if (next == null) return;
+    _focusSessionAnimated(c, next, axis: Axis.vertical, direction: delta >= 0 ? 1 : -1);
   }
 
   void _openInspector(InspectorTab tab, bool isPad, bool isWideDesktop) {

@@ -146,9 +146,9 @@ export const toggleExclusiveView = (view, cx) => {
 };
 
 export const stepAgentTarget = (view, cx, delta) => runStepAgent(view, cx, delta, applyTargetView, getCurrentTarget);
-export const stepSpaceTarget = (view, cx, delta) => runStepSpace(view, cx, delta, applyTargetView);
-export const stepTabTarget = (view, cx, delta) => runStepTab(view, cx, delta, applyTargetView);
-export const selectTabByIndex = (view, cx, index1Based) => runSelectTabByIndex(view, cx, index1Based, applyTargetView);
+export const stepSpaceTarget = (view, cx, delta) => runStepSpace(view, cx, delta, applyTargetView, getCurrentTarget);
+export const stepTabTarget = (view, cx, delta) => runStepTab(view, cx, delta, applyTargetView, getCurrentTarget);
+export const selectTabByIndex = (view, cx, index1Based) => runSelectTabByIndex(view, cx, index1Based, applyTargetView, getCurrentTarget);
 export const syncExternalSpaceTab = (view, cx) => runSyncSpaceTab(view, cx, applyTargetView);
 
 export const tickTopSync = (view, cx, { visible }) => {

@@ -5,6 +5,7 @@ import { DORI_FEED_KEY, DORI_HC_KEY, TARGET_KEY, buildChannelItems, resolveTarge
 import { DORI_INFO_KEY, isDoriAddress, makeDoriTarget } from '../lib/dori-state.js';
 import { emitFeedPulse } from '../lib/feed-sync.js';
 import { alpha } from '../lib/format.js';
+import { TOP_QUICK_ENTRIES_KEY } from '../lib/nav-order.js';
 import { PINNED_KEY, buildTopQuickEntries, resolvePinnedRows } from '../lib/pins.js';
 import { groupSessionsByMachine } from '../lib/sidebar-groups.js';
 import { stepFocusByWheel } from '../lib/sidebar-scrub.js';
@@ -55,6 +56,11 @@ export const renderTopQuickStrip = ({ view, t, stopDrag }) => {
   });
   const pinnedRows = resolvePinnedRows(shared(PINNED_KEY) || [], { machineGroups, doriTarget });
   const entries = buildTopQuickEntries({ doriTarget, pinnedRows, machineGroups, activeTarget, doriSelected });
+  const quickSig = entries.map((e) => `${e.id}:${e.kind}:${e.target?.address || e.primaryItem?.address || e.live?.address || e.live?.id || ''}`).join('\n');
+  if (view && view._lastTopQuickSig !== quickSig) {
+    view._lastTopQuickSig = quickSig;
+    setShared(TOP_QUICK_ENTRIES_KEY, entries);
+  }
   if (entries.length === 0) return null;
 
   const activeEntryId = entries.find((x) => x.active)?.id || '';
@@ -71,12 +77,12 @@ export const renderTopQuickStrip = ({ view, t, stopDrag }) => {
   return h_flex().id('top-quick-strip').tooltip('스크롤(휠/트랙패드) 또는 클릭으로 세션 포커스 이동')
     .flex_1().min_w(0).h(32).overflow_x_scroll().items_center().gap(6)
     .on_scroll_wheel(onWheel)
-    .children(entries.map((e) => {
+    .children(entries.map((e, idx) => {
       const isDori = e.kind === 'dori';
       const baseBg = e.active ? t.selected : (isDori ? alpha(t.accent, 0.12) : t.surface);
       const baseBd = e.active ? t.accent : (isDori ? alpha(t.accent, 0.45) : t.border);
       const cleanLabel = isDori ? e.label : String(e.label || '').replace(/^#+\s*/, '');
-      return h_flex().id(e.id).h(26).px(7).gap(5).items_center().rounded(6).max_w(148).flex_shrink(0)
+      return h_flex().id(e.id).when(idx < 9, (el) => el.tooltip(`${cleanLabel} · Ctrl+${idx + 1}`)).h(26).px(7).gap(5).items_center().rounded(6).max_w(148).flex_shrink(0)
         .overflow_hidden().cursor_pointer().bg(baseBg).border(1).border_color(baseBd)
         .hover((st) => st.bg(e.active ? t.selected : t.hover).border_color(t.accent))
         .on_mouse_down('left', stopDrag).on_mouse_down('right', stopDrag)

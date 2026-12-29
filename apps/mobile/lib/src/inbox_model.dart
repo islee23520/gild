@@ -1,5 +1,6 @@
 import 'models.dart';
 import 'sidebar_state.dart';
+import 'ui_regions.dart';
 
 class PriorityThreadGroups {
   const PriorityThreadGroups({
@@ -53,6 +54,35 @@ List<TerminalSession> resolveSwitchableSessions({
     if (seen.add(s.address)) result.add(s);
   }
   return result;
+}
+
+/// Unique workspace bucket key preserving unassigned sessions (empty workspace)
+/// as distinct entries rather than collapsing them together.
+String workspaceStepKey(TerminalSession s) {
+  final ws = cleanSpaceName(s.workspace).toLowerCase();
+  if (ws.isEmpty) return 'addr::${s.address}';
+  return '${s.machine ?? 'local'}::$ws';
+}
+
+/// Steps [delta] (+1 next, -1 previous) across unique workspaces (and unassigned
+/// sessions) in the exact visible order of [sessions].
+TerminalSession? resolveNextWorkspaceSession(
+  List<TerminalSession> sessions,
+  TerminalSession? current,
+  int delta,
+) {
+  if (sessions.isEmpty || delta == 0) return null;
+  final byWs = <String, TerminalSession>{};
+  for (final s in sessions) {
+    byWs.putIfAbsent(workspaceStepKey(s), () => s);
+  }
+  final reps = byWs.values.toList();
+  if (reps.length < 2) return null;
+  final curKey = current == null ? '' : workspaceStepKey(current);
+  final curIdx = curKey.isEmpty ? -1 : reps.indexWhere((s) => workspaceStepKey(s) == curKey);
+  final step = delta > 0 ? 1 : -1;
+  final nextIdx = curIdx < 0 ? (step > 0 ? 0 : reps.length - 1) : (curIdx + step + reps.length) % reps.length;
+  return reps[nextIdx];
 }
 
 /// Steps [delta] (+1 next, -1 previous) along [sessions] from [currentAddress].
