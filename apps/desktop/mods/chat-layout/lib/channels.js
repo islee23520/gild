@@ -1,5 +1,5 @@
 import { shortPath } from './format.js';
-import { describeUnassignedTerminal, hasLiveParentTerminal, isUnassignedAgentTerminal } from './unassigned-hc.js';
+import { describeUnassignedTerminal, hasLiveParentTerminal, isNonAgentProgram, isUnassignedAgentTerminal } from './unassigned-hc.js';
 
 export const TARGET_KEY = 'chat-layout.target';
 export const TARGET_SET_AT_KEY = 'chat-layout.target-set-at';
@@ -59,7 +59,7 @@ export const findNode = (node, id) => {
   return null;
 };
 
-export const isRealAgent = (a) => Boolean(a?.program?.agent);
+export const isRealAgent = (a, tm = null) => Boolean(a && !isNonAgentProgram(a) && !(tm && isNonAgentProgram(tm)) && a?.program?.agent);
 
 export const wantsTerminalView = (item, viewMode = 'chat') => {
   if (!item || item.isDori || item.isRoom || item.isSubAgent || item.paneId === null) return false;
@@ -100,7 +100,7 @@ export const describeAgent = (a, paneMap) => {
     seq: a.seq,
     app: a.app || null,
     program: a.program,
-    isAgent: Boolean(a.program?.agent),
+    isAgent: isRealAgent(a),
     isSubAgent: false,
   };
 };
@@ -129,7 +129,7 @@ export const describePane = (p, channel, tb, agentByTerm) => {
     status: p.status,
     seq: 0,
     program: p.program,
-    isAgent: Boolean(p.program?.agent),
+    isAgent: isRealAgent(p),
     isSubAgent: false,
   };
 };
@@ -180,7 +180,7 @@ export const hasLiveAnchoredParent = (address, termByAddr, paneTermSet, agentAdd
 
 export const filterNavigableAgents = (allAgents = [], allPanes = [], liveTerminals = []) => {
   const termByAddr = new Map((liveTerminals || []).map((tm) => [tm.address, tm]));
-  const real = (allAgents || []).filter((a) => isRealAgent(a) && (termByAddr.size === 0 || termByAddr.has(a?.address)));
+  const real = (allAgents || []).filter((a) => isRealAgent(a, termByAddr.get(a?.address)) && (termByAddr.size === 0 || termByAddr.has(a?.address)));
   const paneTermSet = new Set((allPanes || []).map((p) => p?.terminal).filter(Boolean));
   const agentAddrSet = new Set(real.map((a) => a?.address).filter(Boolean));
   return real.filter((a) => !hasLiveAnchoredParent(a?.address, termByAddr, paneTermSet, agentAddrSet));

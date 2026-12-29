@@ -21,8 +21,11 @@ import { isUnassignedAgentTerminal } from '../mods/chat-layout/lib/unassigned-hc
 test('isRealAgent and isUnassignedAgentTerminal exclude non-agent OSC 7501 programs like mo/mole', () => {
   assert.equal(isRealAgent({ program: { key: 'antigravity', agent: true } }), true);
   assert.equal(isRealAgent({ program: { key: 'mole', agent: false } }), false);
+  assert.equal(isRealAgent({ program: { key: 'mole', name: 'mole', agent: true }, app: 'mole' }), false);
+  assert.equal(isRealAgent({ program: { name: 'mo', agent: true }, foreground: { argv: ['/bin/bash', '/opt/homebrew/bin/mo'], name: 'bash' } }), false);
   assert.equal(isRealAgent({ program: { key: 'bash', agent: false } }), false);
   assert.equal(isUnassignedAgentTerminal({ name: 'mo', agent: 'mo', status: 'working' }), false);
+  assert.equal(isUnassignedAgentTerminal({ agent: 'mole', program: { key: 'mole', agent: true }, status: { app: 'mole', state: 'working' }, foreground: { argv: ['/bin/bash', '/opt/homebrew/bin/mo'], name: 'bash' } }), false);
   assert.equal(isUnassignedAgentTerminal({ name: 'mole', program: { key: 'mole', agent: false }, status: 'working' }), false);
   assert.equal(isUnassignedAgentTerminal({ name: 'zsh', status: 'idle' }), false);
   assert.equal(isUnassignedAgentTerminal({ name: 'worker', agent: 'codex', status: 'working' }), true);

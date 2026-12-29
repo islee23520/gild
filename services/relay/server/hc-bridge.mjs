@@ -18,7 +18,7 @@ export { foldTerminalsAndWorkspaces };
 
 const PROBES_DIR = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../probes');
 const HC_BIN = process.env.HERDR_HC_BIN || 'hc';
-const NON_AGENT_KEYS = new Set(['mole', 'mo', 'bash', 'zsh', 'fish', 'sh', 'pwsh', 'powershell', 'cmd', 'nvim', 'vim', 'tmux', 'htop', 'btop']);
+const NON_AGENT_KEYS = new Set(['mole', 'mo', 'bash', 'zsh', 'fish', 'sh', 'pwsh', 'powershell', 'cmd', 'nvim', 'vim', 'tmux', 'htop', 'btop', 'lazygit', 'yazi', 'ranger', 'fzf', 'watch', 'top', 'less', 'man', 'ssh']);
 const LOCAL_HOST_ALIASES = new Set([
   os.hostname().toLowerCase(),
   os.hostname().replace(/\.local$/i, '').toLowerCase(),
@@ -60,12 +60,17 @@ export const detectProvider = (tm) => {
 };
 
 export const isAgentTerminal = (tm) => {
-  if (tm?.program && typeof tm.program.agent === 'boolean') return tm.program.agent;
   if (detectProvider(tm) !== 'generic') return true;
-  const keys = [tm?.foreground?.name, tm?.program?.key, tm?.agent, tm?.name]
-    .map((v) => String(v || '').trim().toLowerCase())
-    .filter(Boolean);
+  const argv = Array.isArray(tm?.foreground?.argv) ? tm.foreground.argv : [];
+  const base = (s) => String(s || '').trim().split(/[\\/]/).pop().toLowerCase();
+  const b0 = base(argv[0]);
+  const argvTarget = /^(?:ba|z|fi|da|a|k|tc|c)?sh$|^env$/i.test(b0) && argv[1] && !String(argv[1]).startsWith('-') ? base(argv[1]) : b0;
+  const keys = [
+    tm?.program?.key, tm?.program?.name, tm?.status?.app, tm?.report?.app, tm?.app,
+    tm?.foreground?.name, tm?.agent, tm?.name, argvTarget,
+  ].map((v) => String(v || '').trim().toLowerCase()).filter(Boolean);
   if (keys.some((k) => NON_AGENT_KEYS.has(k))) return false;
+  if (tm?.program && typeof tm.program.agent === 'boolean') return tm.program.agent;
   return false;
 };
 

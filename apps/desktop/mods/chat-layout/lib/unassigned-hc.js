@@ -3,6 +3,28 @@ import { bareAddr, shortPath } from './format.js';
 import { normalizeMachine } from './launcher.js';
 
 const KNOWN_AGENT_RE = /^(?:antigravity|agy|claude(?:-code)?|codex|omo|pi|opencode|aider|gemini|cursor-agent)$/i;
+const NON_AGENT_PROGRAM_RE = /^(?:mole|mo|bash|zsh|fish|sh|dash|ash|ksh|tcsh|csh|pwsh|powershell|cmd(?:\.exe)?|nvim|vim|vi|nano|tmux|screen|htop|btop|top|glances|lazygit|tig|yazi|ranger|lf|mc|fzf|watch|less|more|man|ssh|sftp|mosh)$/i;
+const SHELL_WRAP_RE = /^(?:ba|z|fi|da|a|k|tc|c)?sh$|^env$/i;
+
+const cmdBase = (raw) => String(raw || '').trim().split(/[\\/]/).pop().toLowerCase();
+
+export const isNonAgentProgram = (obj) => {
+  if (!obj || typeof obj !== 'object') return false;
+  const direct = [
+    obj.program?.key, obj.program?.name, obj.app, obj.report?.app, obj.status?.app,
+    obj.agent, obj.pane_name, obj.name,
+  ].map((v) => String(v || '').trim().toLowerCase()).filter(Boolean);
+  if (direct.some((v) => KNOWN_AGENT_RE.test(v))) return false;
+  if (direct.some((v) => NON_AGENT_PROGRAM_RE.test(v))) return true;
+  const argv = Array.isArray(obj.foreground?.argv) ? obj.foreground.argv : (Array.isArray(obj.fgArgv) ? obj.fgArgv : null);
+  if (argv?.length) {
+    const b0 = cmdBase(argv[0]);
+    const target = SHELL_WRAP_RE.test(b0) && argv[1] && !String(argv[1]).startsWith('-') ? cmdBase(argv[1]) : b0;
+    if (target && KNOWN_AGENT_RE.test(target)) return false;
+    if (target && NON_AGENT_PROGRAM_RE.test(target)) return true;
+  }
+  return false;
+};
 
 export const isInternalHiddenTerminal = (tm) => {
   if (!tm || typeof tm !== 'object') return false;
@@ -15,6 +37,7 @@ export const isInternalHiddenTerminal = (tm) => {
 
 export const isUnassignedAgentTerminal = (tm) => {
   if (!tm || typeof tm !== 'object') return false;
+  if (isNonAgentProgram(tm)) return false;
   if (tm.program && typeof tm.program.agent === 'boolean') return tm.program.agent;
   const app = String(tm.report?.app || tm.status?.app || '').trim();
   if (app && KNOWN_AGENT_RE.test(app)) return true;

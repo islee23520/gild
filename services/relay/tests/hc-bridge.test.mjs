@@ -4,6 +4,7 @@ import { createHcBridge, foldTerminalsAndWorkspaces, isAgentTerminal, splitAddre
 
 test('foldTerminalsAndWorkspaces folds live child sub-lanes under root parent and excludes non-agents', () => {
   assert.equal(isAgentTerminal({ foreground: { name: 'mole' }, status: 'idle' }), false);
+  assert.equal(isAgentTerminal({ agent: 'mole', program: { key: 'mole', name: 'mole', agent: true }, status: { app: 'mole', state: 'working' }, foreground: { argv: ['/bin/bash', '/opt/homebrew/bin/mo'], name: 'bash' } }), false);
   assert.equal(isAgentTerminal({ name: 'mo', agent: 'mo', status: 'working' }), false);
   assert.equal(isAgentTerminal({ name: 'shell', status: 'idle' }), false);
   assert.equal(isAgentTerminal({ foreground: { name: 'agy' }, status: 'working' }), true);
