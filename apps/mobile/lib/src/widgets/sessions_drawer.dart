@@ -819,8 +819,9 @@ class _SessionsDrawerState extends State<SessionsDrawer> {
                 margin: const EdgeInsets.symmetric(vertical: 1),
                 padding: EdgeInsets.symmetric(horizontal: compact ? 6 : 8, vertical: 6.5),
                 decoration: BoxDecoration(
-                  color: selected && !treeExpanded ? p.tonalWash : (selected ? p.tonalWash.withValues(alpha: 0.45) : Colors.transparent),
+                  color: selected && !treeExpanded ? p.activeSessionFill : (selected ? p.tonalWash.withValues(alpha: 0.55) : Colors.transparent),
                   borderRadius: BorderRadius.circular(8),
+                  border: selected && !treeExpanded ? Border.all(color: p.activeSessionBorder) : null,
                 ),
                 child: Row(
                   children: [
@@ -982,11 +983,20 @@ class _SessionsDrawerState extends State<SessionsDrawer> {
         margin: const EdgeInsets.symmetric(vertical: 1),
         padding: EdgeInsets.symmetric(horizontal: compact ? 5 : 7, vertical: 5),
         decoration: BoxDecoration(
-          color: active ? p.tonalWash : Colors.transparent,
+          color: active ? p.activeSessionFill : Colors.transparent,
           borderRadius: BorderRadius.circular(6),
+          border: active ? Border.all(color: p.activeSessionBorder) : null,
         ),
         child: Row(
           children: [
+            if (active) ...[
+              Container(
+                width: 3,
+                height: 14,
+                decoration: BoxDecoration(color: p.accent, borderRadius: BorderRadius.circular(99)),
+              ),
+              const SizedBox(width: 5),
+            ],
             if (isShell)
               Text('>_', style: TextStyle(color: active ? p.fg : p.dim, fontSize: 10, fontFamily: 'monospace', fontWeight: FontWeight.w600))
             else

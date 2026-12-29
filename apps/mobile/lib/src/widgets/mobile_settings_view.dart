@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import '../app_controller.dart';
 import '../github_auth_client.dart';
+import '../i18n.dart';
 import '../input_keys.dart';
 import '../keyboard_shortcuts.dart';
 import '../theme.dart';
@@ -158,6 +159,47 @@ class _MobileSettingsViewState extends State<MobileSettingsView> {
                   compact: true,
                 ),
               ],
+            ],
+          ),
+        ),
+        section(
+          c.tr('settings.language'),
+          Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Row(
+                children: [
+                  for (var i = 0; i < kSupportedAppLocales.length; i++) ...[
+                    if (i > 0) const SizedBox(width: 6),
+                    Expanded(
+                      child: InkWell(
+                        key: Key('settings-locale-${kSupportedAppLocales[i]}'),
+                        onTap: () => c.setAppLocale(kSupportedAppLocales[i]),
+                        borderRadius: BorderRadius.circular(10),
+                        child: Container(
+                          padding: const EdgeInsets.symmetric(vertical: 9),
+                          alignment: Alignment.center,
+                          decoration: BoxDecoration(
+                            color: c.appLocale == kSupportedAppLocales[i] ? p.accent.withValues(alpha: 0.18) : p.bg,
+                            borderRadius: BorderRadius.circular(10),
+                            border: Border.all(color: c.appLocale == kSupportedAppLocales[i] ? p.accent : p.border),
+                          ),
+                          child: Text(
+                            kAppLocaleLabels[kSupportedAppLocales[i]] ?? kSupportedAppLocales[i],
+                            style: TextStyle(
+                              color: c.appLocale == kSupportedAppLocales[i] ? p.fg : p.muted,
+                              fontSize: 12,
+                              fontWeight: c.appLocale == kSupportedAppLocales[i] ? FontWeight.w700 : FontWeight.w500,
+                            ),
+                          ),
+                        ),
+                      ),
+                    ),
+                  ],
+                ],
+              ),
+              const SizedBox(height: 6),
+              Text(c.tr('settings.languageHint'), style: TextStyle(color: p.dim, fontSize: 11)),
             ],
           ),
         ),

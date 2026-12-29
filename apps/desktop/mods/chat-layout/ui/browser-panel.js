@@ -9,6 +9,7 @@ import {
 } from '../lib/browser-state.js';
 import { COMPOSER_INSERT_KEY } from '../lib/channels.js';
 import { alpha, semanticTokens } from '../lib/format.js';
+import { tStr } from '../lib/settings-store.js';
 import { eventLocalPoint } from '../lib/image-zoom.js';
 import { uiIcon, uiSpinner } from './primitives.js';
 
@@ -118,7 +119,7 @@ const sendContextToAgent = (view, insp, cx) => {
     const st = view.browserState;
     const text = formatBrowserContextForAgent({ ...st, ...(res || {}) });
     setShared(COMPOSER_INSERT_KEY, { seq: Date.now() + Math.random(), addr: insp?.address || '', text });
-    notify?.({ title: '브라우저 맥락 전달', body: `${st.title || st.url || st.sessionName} 맥락을 입력창에 넣었습니다.`, level: 'info' });
+    notify?.({ title: tStr('br.ctxTitle'), body: tStr('br.ctxBody', { name: st.title || st.url || st.sessionName }), level: 'info' });
   });
 };
 
@@ -155,34 +156,34 @@ export const renderBrowserPanel = (view, insp, t, query = '', cx = null) => {
   const bmList = filterBookmarks([...st.pinned, ...st.synced], query).slice(0, 40);
 
   const scopeRow = h_flex().w_full().min_w(0).px(10).py(6).gap(4).items_center().border_b(1).border_color(alpha(t.border, 0.55))
-    .child(pill('br-scope-global', '글로벌', st.scopeMode === 'global', (_e, nCx) => {
+    .child(pill('br-scope-global', tStr('br.global'), st.scopeMode === 'global', (_e, nCx) => {
       st.scopeMode = 'global'; st.frameRel = ''; triggerBrowserAction(view, insp, nCx, { action: 'status' });
     }, 'globe'))
-    .when(!isDori, (e) => e.child(pill('br-scope-ws', '공용', st.scopeMode !== 'global', (_e, nCx) => {
+    .when(!isDori, (e) => e.child(pill('br-scope-ws', tStr('br.shared'), st.scopeMode !== 'global', (_e, nCx) => {
       st.scopeMode = 'workspace'; st.frameRel = ''; triggerBrowserAction(view, insp, nCx, { action: 'status' });
     }, 'folder')))
     .child(div().flex_1())
-    .child(pill('br-ro-toggle', st.readOnly ? '보기 전용' : '제어 허용', st.readOnly, (_e, nCx) => {
+    .child(pill('br-ro-toggle', tStr(st.readOnly ? 'br.readOnly' : 'br.control'), st.readOnly, (_e, nCx) => {
       triggerBrowserAction(view, insp, nCx, { action: 'set-readonly', readOnly: !st.readOnly });
     }, st.readOnly ? 'lock' : 'bot', st.readOnly ? sem.blocked : sem.done))
-    .child(pill('br-bm-toggle', '북마크', st.bmOpen, (_e, nCx) => {
+    .child(pill('br-bm-toggle', tStr('br.bookmarks'), st.bmOpen, (_e, nCx) => {
       st.bmOpen = !st.bmOpen;
       if (st.bmOpen && !st.bmLoaded) triggerBrowserAction(view, insp, nCx, { action: 'bookmarks' });
       else nCx.notify();
     }, 'star'))
-    .child(pill('br-send-ctx', '맥락', false, (_e, nCx) => sendContextToAgent(view, insp, nCx), 'send', t.accent));
+    .child(pill('br-send-ctx', tStr('br.context'), false, (_e, nCx) => sendContextToAgent(view, insp, nCx), 'send', t.accent));
 
   const navRow = h_flex().w_full().min_w(0).px(10).py(6).gap(4).items_center().border_b(1).border_color(alpha(t.border, 0.55))
-    .child(iconBtn('br-back', '뒤로', 'arrow-left', (_e, nCx) => triggerBrowserAction(view, insp, nCx, { action: 'back' })))
-    .child(iconBtn('br-fwd', '앞으로', 'arrow-right', (_e, nCx) => triggerBrowserAction(view, insp, nCx, { action: 'forward' })))
-    .child(iconBtn('br-reload', '새로고침', 'rotate', (_e, nCx) => triggerBrowserAction(view, insp, nCx, { action: st.url ? 'reload' : 'frame' })))
+    .child(iconBtn('br-back', tStr('br.back'), 'arrow-left', (_e, nCx) => triggerBrowserAction(view, insp, nCx, { action: 'back' })))
+    .child(iconBtn('br-fwd', tStr('br.forward'), 'arrow-right', (_e, nCx) => triggerBrowserAction(view, insp, nCx, { action: 'forward' })))
+    .child(iconBtn('br-reload', tStr('br.reload'), 'rotate', (_e, nCx) => triggerBrowserAction(view, insp, nCx, { action: st.url ? 'reload' : 'frame' })))
     .child(h_flex().flex_1().min_w(0).h(26).px(7).items_center().rounded(6).bg(t.surface).border(1).border_color(alpha(t.border, 0.7))
       .when(Boolean(view.browserUrlInput), (e) => e.child(Input.new(view.browserUrlInput).flex_1().min_w(0).text_size(10.5).text_color(t.foreground).bg('#00000000'))))
-    .child(iconBtn('br-go', '이동', 'corner-up-right', (_e, nCx) => {
+    .child(iconBtn('br-go', tStr('br.go'), 'corner-up-right', (_e, nCx) => {
       const targetUrl = normalizeBrowserUrl(view.browserUrlInput?.value?.());
       if (targetUrl) triggerBrowserAction(view, insp, nCx, { action: 'open', url: targetUrl });
     }))
-    .child(iconBtn('br-pin', isPinned ? '북마크 해제' : '이 페이지 북마크', 'star', (_e, nCx) => {
+    .child(iconBtn('br-pin', tStr(isPinned ? 'br.unpin' : 'br.pin'), 'star', (_e, nCx) => {
       if (!st.url) return;
       triggerBrowserAction(view, insp, nCx, { action: isPinned ? 'unpin-bookmark' : 'pin-bookmark', url: st.url, title: st.title || st.url });
     }));
@@ -190,10 +191,10 @@ export const renderBrowserPanel = (view, insp, t, query = '', cx = null) => {
   const bmPanel = st.bmOpen
     ? v_flex().w_full().min_w(0).max_h(190).overflow_y_scrollbar().px(10).py(6).gap(2).bg(t.chrome).border_b(1).border_color(alpha(t.border, 0.6))
         .child(h_flex().w_full().items_center().gap(6).pb(3)
-          .child(div().text_size(10).font_semibold().text_color(t.muted).child(`읽기 전용 북마크 동기화 (${bmList.length})`))
+          .child(div().text_size(10).font_semibold().text_color(t.muted).child(tStr('br.bmTitle', { n: bmList.length })))
           .child(div().flex_1())
-          .child(div().text_size(9.5).text_color(t.dim).child('쿠키·비밀번호 완전 격리')))
-        .when(bmList.length === 0, (e) => e.child(div().py(4).text_size(10.5).text_color(t.dim).child('동기화된 북마크가 없습니다.')))
+          .child(div().text_size(9.5).text_color(t.dim).child(tStr('br.bmIso'))))
+        .when(bmList.length === 0, (e) => e.child(div().py(4).text_size(10.5).text_color(t.dim).child(tStr('br.bmEmpty'))))
         .children(bmList.map((b, i) =>
           h_flex().id(`br-bm-${i}`).h(24).px(6).gap(6).items_center().rounded(5).cursor_pointer().hover((s) => s.bg(t.hover))
             .on_click((_e, nCx) => { st.bmOpen = false; triggerBrowserAction(view, insp, nCx, { action: 'open', url: b.url }); })
@@ -227,8 +228,8 @@ export const renderBrowserPanel = (view, insp, t, query = '', cx = null) => {
     .when(!st.frameRel, (e) => e.child(
       v_flex().items_center().justify_center().gap(6).px(16)
         .child(uiIcon('globe', 22, t.dim))
-        .child(div().text_size(11.5).font_semibold().text_color(t.muted).child(`${sc.label} 격리 브라우저`))
-        .child(div().text_size(10).text_color(t.dim).child('URL을 입력하거나 북마크에서 페이지를 여세요. (개인 쿠키·세션 완전 격리)'))
+        .child(div().text_size(11.5).font_semibold().text_color(t.muted).child(tStr('br.emptyTitle', { scope: sc.mode === 'global' ? tStr('br.global') : sc.label })))
+        .child(div().text_size(10).text_color(t.dim).child(tStr('br.emptyDesc')))
     ));
 
   const keyBar = h_flex().w_full().min_w(0).px(10).py(6).gap(4).items_center().border_b(1).border_color(alpha(t.border, 0.55))
@@ -241,8 +242,8 @@ export const renderBrowserPanel = (view, insp, t, query = '', cx = null) => {
   const statusFoot = v_flex().w_full().min_w(0).px(10).py(6).gap(4)
     .child(h_flex().w_full().gap(6).items_center()
       .when(st.busy, (e) => e.child(uiSpinner(10.5, t.accent)))
-      .child(div().flex_1().min_w(0).truncate().text_size(10).text_color(t.dim).child(`세션 ${st.sessionName || sc.sessionName}${st.title ? ` · ${st.title}` : ''}`))
-      .child(pill('br-snap-toggle', st.snapOpen ? 'ARIA 접기' : 'ARIA 스냅샷', st.snapOpen, (_e, nCx) => {
+      .child(div().flex_1().min_w(0).truncate().text_size(10).text_color(t.dim).child(`${tStr('br.session', { name: st.sessionName || sc.sessionName })}${st.title ? ` · ${st.title}` : ''}`))
+      .child(pill('br-snap-toggle', tStr(st.snapOpen ? 'br.ariaHide' : 'br.ariaShow'), st.snapOpen, (_e, nCx) => {
         st.snapOpen = !st.snapOpen;
         if (st.snapOpen) triggerBrowserAction(view, insp, nCx, { action: 'snapshot' });
         else nCx.notify();

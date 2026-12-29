@@ -2,6 +2,7 @@ import 'dart:convert';
 import 'dart:math';
 import 'package:flutter/material.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import 'i18n.dart';
 import 'input_keys.dart';
 import 'main_agent_icon.dart';
 import 'models.dart';
@@ -35,6 +36,7 @@ class SavedLocalState {
     this.syncHostTheme = false,
     this.onboardingDone = false,
     this.explicitDemo = false,
+    this.appLocale = 'auto',
   });
 
   final List<GatewayProfile> profiles;
@@ -60,6 +62,7 @@ class SavedLocalState {
   final bool syncHostTheme;
   final bool onboardingDone;
   final bool explicitDemo;
+  final String appLocale;
 }
 
 String _generateDeviceId() {
@@ -199,7 +202,8 @@ Future<SavedLocalState?> loadSavedLocalState(
     final terminalAuxKeyIds = normalizeAuxKeyIds(rawAux);
     final syncHostTheme = sp.getBool('herdr.syncHostTheme') ?? false;
     final onboardingDone = sp.getBool('herdr.onboardingDone') ?? false;
-    return SavedLocalState(profiles: profiles, activeProfile: active, demoMode: demo, themeMode: theme, themePreset: themePreset, verbose: verbose, mainAgentIcon: mainAgentIcon, hasSavedMainAgentIcon: hasSavedMainAgentIcon, drafts: drafts, mobileDeviceId: deviceId, terminalFontSize: terminalFontSize, chatTextScale: chatTextScale, terminalFitWidth: terminalFitWidth, terminalFitZoom: terminalFitZoom, viewMode: viewMode, alertsEnabled: alertsEnabled, localPrefTouchAt: localPrefTouchAt, enterToSend: enterToSend, showComposerAuxBar: showComposerAuxBar, terminalAuxKeyIds: terminalAuxKeyIds, syncHostTheme: syncHostTheme, onboardingDone: onboardingDone, explicitDemo: explicitDemo);
+    final appLocale = normalizeAppLocale(sp.getString('herdr.appLocale'));
+    return SavedLocalState(profiles: profiles, activeProfile: active, demoMode: demo, themeMode: theme, themePreset: themePreset, verbose: verbose, mainAgentIcon: mainAgentIcon, hasSavedMainAgentIcon: hasSavedMainAgentIcon, drafts: drafts, mobileDeviceId: deviceId, terminalFontSize: terminalFontSize, chatTextScale: chatTextScale, terminalFitWidth: terminalFitWidth, terminalFitZoom: terminalFitZoom, viewMode: viewMode, alertsEnabled: alertsEnabled, localPrefTouchAt: localPrefTouchAt, enterToSend: enterToSend, showComposerAuxBar: showComposerAuxBar, terminalAuxKeyIds: terminalAuxKeyIds, syncHostTheme: syncHostTheme, onboardingDone: onboardingDone, explicitDemo: explicitDemo, appLocale: appLocale);
   } catch (_) {
     return null;
   }
@@ -229,6 +233,7 @@ Future<void> persistLocalState({
   bool? onboardingDone,
   bool saveTokens = true,
   bool? explicitDemo,
+  String appLocale = 'auto',
   SecureStoreChannel store = const SecureStoreChannel(),
 }) async {
   try {
@@ -249,6 +254,7 @@ Future<void> persistLocalState({
     await sp.setBool('herdr.showComposerAuxBar', showComposerAuxBar);
     await sp.setStringList('herdr.terminalAuxKeyIds', normalizeAuxKeyIds(terminalAuxKeyIds));
     await sp.setBool('herdr.syncHostTheme', syncHostTheme);
+    await sp.setString('herdr.appLocale', normalizeAppLocale(appLocale));
     if (onboardingDone != null) await sp.setBool('herdr.onboardingDone', onboardingDone);
     if (localPrefTouchAt > 0) await sp.setInt('herdr.localPrefTouchAt', localPrefTouchAt);
     if (saveTokens) {

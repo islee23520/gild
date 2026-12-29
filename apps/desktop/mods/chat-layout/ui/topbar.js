@@ -11,7 +11,8 @@ import { SIDEBAR_WIDTH_KEY, WINDOW_WIDTH_KEY, isRightPanelOpen, syncRawWindowWid
 import { deriveSessionTitle, getSessionTitle } from '../lib/session-title.js';
 import { SHORTCUTS_KEY, formatKeystroke } from '../lib/shortcuts.js';
 import { GLASS_PRESETS } from '../lib/glass-mode.js';
-import { getGlassMode, setGlassMode } from '../lib/settings-store.js';
+import { LOCALE_LABELS, SUPPORTED_LOCALES } from '../lib/i18n.js';
+import { getGlassMode, getLocalePref, setGlassMode, setLocalePref, tStr } from '../lib/settings-store.js';
 import { syncMeasuredWidth } from '../lib/sidebar-groups.js';
 import { SIDEBAR_AUTO_HIDE_PX, SIDEBAR_DEFAULT_PX } from '../lib/sidebar-scrub.js';
 import { renderAlertsSettings, renderTopAlertsBtn } from './alerts-settings.js';
@@ -67,20 +68,20 @@ export const renderTopBar = (ctx) => {
     })
     .pl(sidebarHidden ? chrome.padLeft : 12).pr(chrome.padRight).gap(compactTop ? 4 : 6)
     .border_b(1).border_color(t.border)
-    .when(sidebarHidden, (el) => el.child(topIconBtn('top-sidebar-btn', '사이드바 열기', 'panel', () => {
+    .when(sidebarHidden, (el) => el.child(topIconBtn('top-sidebar-btn', tStr('sb.open'), 'panel', () => {
       if (Number(shared(SIDEBAR_WIDTH_KEY) || 0) < SIDEBAR_AUTO_HIDE_PX) run('layout.resize', { id: 'sidebar', px: SIDEBAR_DEFAULT_PX });
       run('layout.toggle', { id: 'sidebar' });
     }, true)))
     .when(Boolean(quickStrip), (el) => el
       .child(quickStrip)
-      .child(own(h_flex().id('top-palette-mini').tooltip(`명령 팔레트 열기 (${chrome.paletteHint})`).h(24).px(compactTop ? 7 : 8).gap(4).flex_shrink(0).items_center().rounded(6).bg(t.surface).border(1).border_color(alpha(t.border, 0.85)).text_size(11).text_color(t.muted).cursor_pointer()
+      .child(own(h_flex().id('top-palette-mini').tooltip(tStr('top.palette', { hint: chrome.paletteHint })).h(24).px(compactTop ? 7 : 8).gap(4).flex_shrink(0).items_center().rounded(6).bg(t.surface).border(1).border_color(alpha(t.border, 0.85)).text_size(11).text_color(t.muted).cursor_pointer()
         .hover((st) => st.bg(t.hover).text_color(t.foreground))
         .on_click(() => run('app.palette'))
         .child(uiIcon('search', 11.5, t.dim))
         .when(!compactTop, (x) => x.child(chrome.paletteHint)))))
     .when(!quickStrip, (el) => el
       .child(div().flex_1().min_w(4))
-      .child(own(h_flex().id('top-palette-bar').tooltip(`명령 팔레트 열기 (${chrome.paletteHint})`).flex_shrink(0).h(24).px(compactTop ? 7 : 8).gap(5).items_center().rounded(6).bg(t.surface).border(1).border_color(alpha(t.border, 0.85)).text_size(11).text_color(t.muted).cursor_pointer()
+      .child(own(h_flex().id('top-palette-bar').tooltip(tStr('top.palette', { hint: chrome.paletteHint })).flex_shrink(0).h(24).px(compactTop ? 7 : 8).gap(5).items_center().rounded(6).bg(t.surface).border(1).border_color(alpha(t.border, 0.85)).text_size(11).text_color(t.muted).cursor_pointer()
         .hover((st) => st.bg(t.hover).text_color(t.foreground))
         .on_click(() => run('app.palette'))
         .child(uiIcon('search', 11.5, t.dim))
@@ -92,10 +93,10 @@ export const renderTopBar = (ctx) => {
         .child(upd?.updating ? '업데이트 중…' : `↑ v${upd?.latestVersion}`)
     )))
     .child(renderTopAlertsBtn({ t, own }))
-    .child(topIconBtn('top-theme-btn', `테마 변경 (${currentTheme}${apMode === 'system' ? ' · auto' : ''})`, 'sparkles', () => openOverlay({ mod: 'chat-layout', props: { role: 'switcher', tab: 'theme' }, kind: 'popup', width: 320, height: 480 })))
-    .child(topIconBtn('top-keys-btn', '단축키 설정 (Keys)', 'code', () => openOverlay({ mod: 'chat-layout', props: { role: 'switcher', tab: 'keys' }, kind: 'popup', width: 440, height: 540 })))
-    .child(topIconBtn('top-mode-btn', `레이아웃 전환 (${currentLayout})`, 'columns-2', () => openOverlay({ mod: 'chat-layout', props: { role: 'switcher', tab: 'mode' }, kind: 'popup', width: 320, height: 440 })))
-    .child(own(h_flex().id('top-right-sidebar-btn').tooltip(panelOpen ? '오른쪽 패널 닫기' : '오른쪽 패널 열기 (Diff · Git · Todo · 아티팩트)').relative().size(26).flex_shrink(0).items_center().justify_center().rounded(6).cursor_pointer()
+    .child(topIconBtn('top-theme-btn', tStr('top.theme', { theme: `${currentTheme}${apMode === 'system' ? ' · auto' : ''}` }), 'sparkles', () => openOverlay({ mod: 'chat-layout', props: { role: 'switcher', tab: 'theme' }, kind: 'popup', width: 320, height: 520 })))
+    .child(topIconBtn('top-keys-btn', tStr('top.keys'), 'code', () => openOverlay({ mod: 'chat-layout', props: { role: 'switcher', tab: 'keys' }, kind: 'popup', width: 440, height: 540 })))
+    .child(topIconBtn('top-mode-btn', tStr('top.layout', { layout: currentLayout }), 'columns-2', () => openOverlay({ mod: 'chat-layout', props: { role: 'switcher', tab: 'mode' }, kind: 'popup', width: 320, height: 440 })))
+    .child(own(h_flex().id('top-right-sidebar-btn').tooltip(panelOpen ? tStr('top.rightClose') : tStr('top.rightOpen')).relative().size(26).flex_shrink(0).items_center().justify_center().rounded(6).cursor_pointer()
       .bg(panelOpen ? alpha(t.foreground, 0.1) : '#00000000')
       .hover((st) => st.bg(alpha(t.foreground, 0.08)))
       .on_click(() => toggleRightPanel(DEFAULT_SIDEBAR_TAB, panelDeps))
@@ -174,16 +175,20 @@ export const renderSwitcher = (ctx) => {
       .child(div().flex_1().text_size(12).text_color(t.foreground).child(label))
       .child(badge(kbd, t, false));
 
-  const glassNow = getGlassMode();
+  const glassNow = getGlassMode(), locNow = getLocalePref();
   const glassBtn = (p) => {
     const on = glassNow === p.id;
     return h_flex().id('sw-glass-' + p.id).flex_1().h(26).items_center().justify_center().rounded(6).cursor_pointer()
-      .bg(on ? t.selected : t.surface)
-      .border(1).border_color(on ? t.accent : t.border)
+      .bg(on ? t.selected : t.surface).border(1).border_color(on ? t.accent : t.border)
       .text_size(11).font_medium().text_color(on ? t.foreground : t.muted)
-      .hover((st) => st.bg(on ? t.selected : t.hover))
-      .on_click((_e, cx) => setGlassMode(p.id, cx))
-      .child(p.label);
+      .hover((st) => st.bg(on ? t.selected : t.hover)).on_click((_e, cx) => setGlassMode(p.id, cx)).child(p.label);
+  };
+  const locBtn = (code) => {
+    const on = locNow === code;
+    return h_flex().id('sw-loc-' + code).flex_1().h(26).items_center().justify_center().rounded(6).cursor_pointer()
+      .bg(on ? t.selected : t.surface).border(1).border_color(on ? t.accent : t.border)
+      .text_size(10.5).font_medium().text_color(on ? t.foreground : t.muted)
+      .hover((st) => st.bg(on ? t.selected : t.hover)).on_click((_e, cx) => setLocalePref(code, cx)).child(LOCALE_LABELS[code] || code);
   };
 
   const toggleKey = formatKeystroke(shared(SHORTCUTS_KEY)?.map?.['chat-layout.toggle-thread']?.[0] || 'ctrl-shift-\\');
@@ -199,8 +204,10 @@ export const renderSwitcher = (ctx) => {
           .child(apBtn(null, 'System'))
           .child(apBtn('dark', 'Dark'))
           .child(apBtn('light', 'Light')))
-        .child(div().px(4).pt(6).pb(2).text_size(10).font_semibold().text_color(t.muted).child('GLASS (투명 레이아웃)'))
+        .child(div().px(4).pt(6).pb(2).text_size(10).font_semibold().text_color(t.muted).child('GLASS'))
         .child(h_flex().gap(4).px(2).children(GLASS_PRESETS.map(glassBtn)))
+        .child(div().px(4).pt(6).pb(2).text_size(10).font_semibold().text_color(t.muted).child(tStr('top.language')))
+        .child(h_flex().gap(4).px(2).children(SUPPORTED_LOCALES.map(locBtn)))
         .child(div().px(4).pt(2).pb(6).text_size(10.5).text_color(t.dim)
           .child(currentMode === null
             ? `시스템 테마 따라감 (현재: ${isDarkNow ? 'Dark' : 'Light'})`

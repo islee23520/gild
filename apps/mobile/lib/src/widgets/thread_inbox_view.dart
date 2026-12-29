@@ -563,8 +563,11 @@ class _ThreadInboxViewState extends State<ThreadInboxView> {
       key: _keyFor(s.address),
       padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 1),
       child: Material(
-        color: active ? p.tonalWash : Colors.transparent,
-        borderRadius: BorderRadius.circular(10),
+        color: active ? p.activeSessionFill : Colors.transparent,
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(10),
+          side: active ? BorderSide(color: p.activeSessionBorder) : BorderSide.none,
+        ),
         child: InkWell(
           key: ValueKey('inbox-thread-${s.address}'),
           borderRadius: BorderRadius.circular(10),
@@ -578,6 +581,14 @@ class _ThreadInboxViewState extends State<ThreadInboxView> {
             padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 9),
             child: Row(
               children: [
+                if (active) ...[
+                  Container(
+                    width: 3,
+                    height: 30,
+                    decoration: BoxDecoration(color: p.accent, borderRadius: BorderRadius.circular(99)),
+                  ),
+                  const SizedBox(width: 7),
+                ],
                 if (s.isDori)
                   DoriAvatarBadge(controller: c, size: 36, showStatusDot: true)
                 else if (isTerminal)

@@ -11,6 +11,7 @@ import 'api_client.dart';
 import 'gateway_rpc.dart';
 import 'github_auth_client.dart';
 import 'gonow_attribution.dart';
+import 'i18n.dart';
 import 'input_keys.dart';
 import 'main_agent_icon.dart';
 import 'media_e2ee_cache.dart';
@@ -136,6 +137,7 @@ class HerdrAppController extends ChangeNotifier {
   GatewayProfile activeProfile = const GatewayProfile(name: _kDefaultRelayName, baseUrl: kDefaultRelayUrl);
   ThemeMode themeMode = ThemeMode.system;
   String themePreset = kDefaultThemePreset;
+  String appLocale = 'auto';
   InspectorTab inspectorTab = InspectorTab.overview;
   List<MachineInfo> machines = const [];
   List<TerminalSession> terminals = const [];
@@ -368,6 +370,7 @@ class HerdrAppController extends ChangeNotifier {
       onboardingDone: onboardingDone,
       saveTokens: doTokens,
       explicitDemo: explicitDemo,
+      appLocale: appLocale,
     ));
     _saveQueue = next.catchError((_) {});
     return next;
@@ -402,7 +405,7 @@ class HerdrAppController extends ChangeNotifier {
         _showOnboarding = false;
       }
       mobileDeviceId = saved.mobileDeviceId;
-      themeMode = saved.themeMode; themePreset = saved.themePreset; syncHostTheme = saved.syncHostTheme; verbose = saved.verbose; mainAgentIcon = saved.mainAgentIcon; terminalFontSize = saved.terminalFontSize; chatTextScale = saved.chatTextScale; terminalFitWidth = saved.terminalFitWidth; terminalFitZoom = saved.terminalFitZoom; globalViewMode = saved.viewMode == 'terminal' ? ChatViewMode.terminal : ChatViewMode.chat; alertsEnabled = saved.alertsEnabled; _localPrefTouchAt = saved.localPrefTouchAt; enterToSend = saved.enterToSend; showComposerAuxBar = saved.showComposerAuxBar; terminalAuxKeyIds = List<String>.from(saved.terminalAuxKeyIds); _drafts..clear()..addAll(saved.drafts);
+      themeMode = saved.themeMode; themePreset = saved.themePreset; appLocale = saved.appLocale; syncHostTheme = saved.syncHostTheme; verbose = saved.verbose; mainAgentIcon = saved.mainAgentIcon; terminalFontSize = saved.terminalFontSize; chatTextScale = saved.chatTextScale; terminalFitWidth = saved.terminalFitWidth; terminalFitZoom = saved.terminalFitZoom; globalViewMode = saved.viewMode == 'terminal' ? ChatViewMode.terminal : ChatViewMode.chat; alertsEnabled = saved.alertsEnabled; _localPrefTouchAt = saved.localPrefTouchAt; enterToSend = saved.enterToSend; showComposerAuxBar = saved.showComposerAuxBar; terminalAuxKeyIds = List<String>.from(saved.terminalAuxKeyIds); _drafts..clear()..addAll(saved.drafts);
       channels.onTheme();
       channels.bumpAll();
       _emit();
@@ -2293,6 +2296,18 @@ class HerdrAppController extends ChangeNotifier {
     }
     return res;
   }
+  void setAppLocale(String code) {
+    final next = normalizeAppLocale(code);
+    if (appLocale == next) return;
+    appLocale = next;
+    _save(saveTokens: false);
+    channels.onTheme();
+    _emit();
+  }
+
+  String tr(String key, {Map<String, Object?>? vars}) =>
+      GildI18n.t(key, localePref: appLocale, vars: vars);
+
   void setThemeMode(ThemeMode mode) {
     _localPrefTouchAt = DateTime.now().millisecondsSinceEpoch;
     themeMode = mode;

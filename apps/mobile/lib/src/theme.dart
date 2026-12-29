@@ -80,8 +80,14 @@ class HerdrPalette extends ThemeExtension<HerdrPalette> {
   /// Crisp 1px hairline derived from foreground ink (`rgba(255,255,255,0.08)` on dark).
   Color get hairline => fg.withValues(alpha: isDark ? 0.08 : 0.09);
 
-  /// Quiet 8% tonal wash for active borderless sidebar & list rows.
-  Color get tonalWash => fg.withValues(alpha: isDark ? 0.08 : 0.06);
+  /// Quiet tonal wash for active borderless sidebar & list rows.
+  Color get tonalWash => fg.withValues(alpha: isDark ? 0.13 : 0.06);
+
+  /// High-contrast active session row highlight clearly legible on dark OLED and light surfaces.
+  Color get activeSessionFill => isDark ? Color.alphaBlend(accent.withValues(alpha: 0.22), hover) : accent.withValues(alpha: 0.12);
+
+  /// Crisp active session outline border matching the active accent hue.
+  Color get activeSessionBorder => accent.withValues(alpha: isDark ? 0.65 : 0.42);
 
   /// Subtle 4% wash for low-emphasis chips and secondary strips.
   Color get quietWash => fg.withValues(alpha: isDark ? 0.045 : 0.035);

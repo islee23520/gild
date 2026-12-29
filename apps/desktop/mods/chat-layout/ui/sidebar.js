@@ -12,6 +12,7 @@ import { VISIBLE_AGENT_ORDER_KEY, VISIBLE_WORKSPACE_ORDER_KEY, serializeVisibleW
 import { computeTopBarChrome } from '../lib/overview-state.js';
 import { PINNED_KEY } from '../lib/pins.js';
 import { SIDEBAR_WIDTH_KEY } from '../lib/right-drawer.js';
+import { tStr } from '../lib/settings-store.js';
 import { hydrateSidebarState, normalizeSidebarState } from '../lib/sidebar-archive.js';
 import { effectiveSidebarWidth } from '../lib/sidebar-groups.js';
 import { resolveSharedRevMemo, resolveSidebarMachinesMemo, resolveSidebarModelsMemo, resolveSidebarStateMemo } from '../lib/sidebar-render-cache.js';
@@ -165,18 +166,18 @@ export const renderSidebar = (ctx) => {
     .child(h_flex().h(39).flex_shrink(0).pl(sbChrome.padLeft).pr(10).items_center().gap(2).min_w(0).overflow_hidden().border_b(1).border_color(alpha(t.border, 0.7))
       .child(h_flex().flex_1().min_w(0).gap(5).items_center().overflow_hidden()
         .child(div().min_w(0).truncate().text_size(13).font_semibold().text_color(t.foreground).child('Gild')))
-      .when(!tightSb, (e) => e.child(hdrBtn('sidebar-machines-btn', '머신 · 메시 연결 상태', 'globe', () => openMachinesOverlay())))
-      .when(!tightSb, (e) => e.child(hdrBtn('sidebar-history', '이전 세션 이어가기 (Resume)', 'clock', () => openLauncherOverlay(channel, { mode: 'resume' }))))
-      .child(hdrBtn('sidebar-search-btn', '스페이스 · 에이전트 검색', 'search', (_e, cx) => toggleSearch(view, cx), { active: searchOpen }))
-      .when(hasDef && !tightSb, (e) => e.child(hdrBtn('sidebar-quick-agent', '기본 에이전트 즉시 실행', 'sparkles', () => quickLaunchDefault(channel))))
-      .child(hdrBtn('sidebar-new-tab', '새 에이전트 실행 또는 이전 세션 이어가기', 'pencil', () => openLauncherOverlay(channel), { size: 28, iconSize: 12.5, color: t.foreground }))
-      .child(hdrBtn('sidebar-hide-btn', '사이드바 닫기', 'panel', () => run('layout.toggle', { id: 'sidebar' }))))
+      .when(!tightSb, (e) => e.child(hdrBtn('sidebar-machines-btn', tStr('sb.machines'), 'globe', () => openMachinesOverlay())))
+      .when(!tightSb, (e) => e.child(hdrBtn('sidebar-history', tStr('sb.resume'), 'clock', () => openLauncherOverlay(channel, { mode: 'resume' }))))
+      .child(hdrBtn('sidebar-search-btn', tStr('sb.search'), 'search', (_e, cx) => toggleSearch(view, cx), { active: searchOpen }))
+      .when(hasDef && !tightSb, (e) => e.child(hdrBtn('sidebar-quick-agent', tStr('sb.quickAgent'), 'sparkles', () => quickLaunchDefault(channel))))
+      .child(hdrBtn('sidebar-new-tab', tStr('sb.newAgent'), 'pencil', () => openLauncherOverlay(channel), { size: 28, iconSize: 12.5, color: t.foreground }))
+      .child(hdrBtn('sidebar-hide-btn', tStr('sb.hide'), 'panel', () => run('layout.toggle', { id: 'sidebar' }))))
     .when(searchOpen, (e) => withChild(e, renderSearchBar(view.sidebarSearchInput, t, (cx) => toggleSearch(view, cx))))
     .child(h_flex().id('sb-mode-tabs').tooltip('스크롤(휠)로 세션 포커스 이동').flex_shrink(0).mx(8).mt(6).mb(2).p(2).gap(2).rounded(7).bg(t.surface).border(1).border_color(alpha(t.border, 0.6))
       .on_scroll_wheel((ev, cx) => handleSidebarWheelFocus(view, ev, cx, scrubEntries, scrubActiveAddr))
-      .child(segTab('sb-tab-spaces', 'Spaces', spacesModel.totalSpaces, activeTab === 'spaces', (_e, cx) => { setShared('chat-layout.sidebar-tab', 'spaces'); cx.notify(); }))
-      .child(segTab('sb-tab-priority', 'Priority', priorityCount > 0 ? priorityCount : null, activeTab === 'priority', (_e, cx) => { setShared('chat-layout.sidebar-tab', 'priority'); cx.notify(); }, blockedAgents.length))
-      .child(segTab('sb-tab-sessions', 'Sessions', null, activeTab === 'sessions', (_e, cx) => { setShared('chat-layout.sidebar-tab', 'sessions'); cx.notify(); })))
+      .child(segTab('sb-tab-spaces', tStr('sb.spaces'), spacesModel.totalSpaces, activeTab === 'spaces', (_e, cx) => { setShared('chat-layout.sidebar-tab', 'spaces'); cx.notify(); }))
+      .child(segTab('sb-tab-priority', tStr('sb.priority'), priorityCount > 0 ? priorityCount : null, activeTab === 'priority', (_e, cx) => { setShared('chat-layout.sidebar-tab', 'priority'); cx.notify(); }, blockedAgents.length))
+      .child(segTab('sb-tab-sessions', tStr('sb.sessions'), null, activeTab === 'sessions', (_e, cx) => { setShared('chat-layout.sidebar-tab', 'sessions'); cx.notify(); })))
     .child(v_flex().id('sidebar-scroll').track_scroll(view.sidebarScroll).flex_1().min_h(0).w_full().min_w(0).overflow_hidden().overflow_y_scrollbar().pb(8)
       .when(Boolean(doriTarget), (el) => withChild(el, renderSidebarDoriSection({
         view, t, sem, col, doriTarget, doriSelected, doriHc, doriHcText, doriHcColor, activeTarget, tightSb,
@@ -187,9 +188,9 @@ export const renderSidebar = (ctx) => {
       })
       .when(activeTab === 'spaces', (x) => withChild(
         x.child(h_flex().id('sec-spaces-hdr').h(24).mt(4).px(12).gap(5).items_center()
-          .child(div().text_size(10.5).font_semibold().text_color(t.dim).child('스페이스'))
+          .child(div().text_size(10.5).font_semibold().text_color(t.dim).child(tStr('sb.spacesHdr')))
           .child(div().flex_1())
-          .child(h_flex().id('sec-spaces-add').tooltip('새 스페이스 열기').size(20).rounded(5).items_center().justify_center().cursor_pointer()
+          .child(h_flex().id('sec-spaces-add').tooltip(tStr('sb.newSpace')).size(20).rounded(5).items_center().justify_center().cursor_pointer()
             .hover((s) => s.bg(alpha(t.foreground, 0.08)).text_color(t.foreground))
             .on_click((_e, cx) => { cx.stop_propagation(); openLauncherOverlay(channel); })
             .child(uiIcon('plus', 11.5, t.dim)))),
@@ -200,20 +201,20 @@ export const renderSidebar = (ctx) => {
       ))
       .when(activeTab === 'priority', (x) => withChild(
         x.child(h_flex().id('sec-priority-hdr').h(24).mt(4).px(12).gap(5).items_center()
-          .child(div().text_size(10.5).font_semibold().text_color(t.dim).child('우선순위 에이전트'))
+          .child(div().text_size(10.5).font_semibold().text_color(t.dim).child(tStr('sb.priorityHdr')))
           .child(div().flex_1())),
         renderHerdrAgentsSection({ view, t, col, model: agentsModel, activeTarget, doriSelected, paneMap, priorityOnly: true }),
       ))
       .when(activeTab === 'sessions', (x) => withChild(x, renderSidebarSessionsTab({
         view, t, cx: view._renderCx, col, liveTerminals, query, activeTarget, sidebarState, archivedSet,
       }))))
-    .child(h_flex().id('sidebar-machines-footer').tooltip('머신 · 메시 연결 상태 페이지 열기 · 스크롤로 세션 이동').h(32).flex_shrink(0).px(10).gap(5).items_center().min_w(0).overflow_hidden().cursor_pointer()
+    .child(h_flex().id('sidebar-machines-footer').tooltip(tStr('sb.machines')).h(32).flex_shrink(0).px(10).gap(5).items_center().min_w(0).overflow_hidden().cursor_pointer()
       .border_t(1).border_color(alpha(t.border, 0.7)).hover((st) => st.bg(alpha(t.foreground, 0.05)))
       .on_scroll_wheel((ev, cx) => handleSidebarWheelFocus(view, ev, cx, scrubEntries, scrubActiveAddr))
       .on_click(() => openMachinesOverlay())
       .child(dot(aggStatus, t, 6))
       .child(uiIcon('globe', 11, t.muted))
-      .child(div().flex_1().min_w(0).truncate().text_size(10.5).text_color(t.muted).child(tightSb ? `머신 ${machineCount} · ${chatAgents.length}` : `머신 ${machineCount} · 에이전트 ${chatAgents.length}`))
-      .when(workingCount > 0, (e) => e.child(footerBadge(tightSb ? `${workingCount} 활성` : `${workingCount} 응답 중`, sem.working)))
-      .when(blockedAgents.length > 0, (e) => e.child(footerBadge(`${blockedAgents.length} 대기`, sem.blocked))));
+      .child(div().flex_1().min_w(0).truncate().text_size(10.5).text_color(t.muted).child(tStr(tightSb ? 'sb.footerCompact' : 'sb.footerFull', { m: machineCount, a: chatAgents.length })))
+      .when(workingCount > 0, (e) => e.child(footerBadge(tStr(tightSb ? 'sb.workingCompact' : 'sb.workingFull', { n: workingCount }), sem.working)))
+      .when(blockedAgents.length > 0, (e) => e.child(footerBadge(tStr('sb.blocked', { n: blockedAgents.length }), sem.blocked))));
 };

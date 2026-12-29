@@ -258,8 +258,9 @@ class _PadTopQuickStripState extends State<PadTopQuickStrip> {
                 constraints: const BoxConstraints(maxWidth: 152),
                 padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
                 decoration: BoxDecoration(
-                  color: active ? p.tonalWash : Colors.transparent,
+                  color: active ? p.activeSessionFill : Colors.transparent,
                   borderRadius: BorderRadius.circular(7),
+                  border: active ? Border.all(color: p.activeSessionBorder) : null,
                 ),
                 child: Row(
                   mainAxisSize: MainAxisSize.min,

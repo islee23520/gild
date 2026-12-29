@@ -2,6 +2,7 @@ import * as fs from 'fs/promises';
 import { appHome, checking, exec, layout, machines, notify, readTextFile, run, setShared, shared, writeTextFile } from 'herdr';
 import { APPEARANCE_KEY, NOTIFICATIONS_KEY, SOUNDS_KEY, VERBOSE_KEY, VIEW_MODE_KEY, resolveVerboseMode, resolveViewMode } from './channels.js';
 import { GLASS_MODE_KEY, normalizeGlassMode, patchLayoutTreeForGlass } from './glass-mode.js';
+import { LOCALE_KEY, normalizeLocale, tr } from './i18n.js';
 import { isWindowsTarget } from './py-transport.js';
 
 const prefsFilePath = () => `${appHome().replace(/[\\/]+$/, '')}/data/chat-layout/prefs.json`;
@@ -36,6 +37,15 @@ export const isVerboseOn = () => resolveVerboseMode(shared(VERBOSE_KEY));
 export const isNotificationsOn = () => shared(NOTIFICATIONS_KEY) !== false;
 export const isSoundsOn = () => shared(SOUNDS_KEY) !== false;
 export const getGlassMode = () => normalizeGlassMode(shared(GLASS_MODE_KEY), layout?.()?.window_blur ? 'medium' : 'off');
+export const getLocalePref = () => normalizeLocale(shared(LOCALE_KEY));
+export const tStr = (key, vars = null) => tr(key, vars, getLocalePref());
+export const setLocalePref = (loc, cx) => {
+  const next = normalizeLocale(loc);
+  setShared(LOCALE_KEY, next);
+  cx?.notify?.();
+  savePrefsPatch({ locale: next }, cx);
+  return next;
+};
 
 export const setGlassMode = (mode, cx) => {
   const next = normalizeGlassMode(mode, 'off');
@@ -82,6 +92,9 @@ export const hydrateChatPrefs = async () => {
         if (patched) run('layout.set', { layout: patched });
       }
     }
+  }
+  if (typeof parsed.locale === 'string' && typeof shared(LOCALE_KEY) !== 'string') {
+    setShared(LOCALE_KEY, normalizeLocale(parsed.locale));
   }
   const st = await readSettingsState().catch(() => null);
   if (st && !st.broken) setShared(SOUNDS_KEY, st.person?.sounds?.enabled !== false);

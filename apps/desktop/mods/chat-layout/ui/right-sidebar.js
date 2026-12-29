@@ -9,6 +9,7 @@ import { buildDoriHcSessionsState, formatDoriHcPillText } from '../lib/dori-hc-s
 import { isDoriAddress } from '../lib/dori-state.js';
 import { emitFeedPulse } from '../lib/feed-sync.js';
 import { alpha } from '../lib/format.js';
+import { tStr } from '../lib/settings-store.js';
 import { syncMeasuredWidth } from '../lib/sidebar-groups.js';
 import { resolveSidebarDoriFeedMemo } from '../lib/sidebar-render-cache.js';
 import { SIDE_PANEL_TAB_ID, cancelTabDrag, dockTabToSidePanel, getSidePanelDrag, getSidePanelTab, reconcileSidePanelLayout, switchSidePanelMode, undockSidePanelTab } from '../lib/side-panel-tab.js';
@@ -154,27 +155,27 @@ export const renderRightSidebar = (ctx) => {
 
   const workBadge = subTotal + dagActiveCount + (todoTotal > todoDone ? (todoTotal - todoDone) : 0);
   const tabsStrip = h_flex().id('rs-tabs-scroll').flex_1().min_w(0).overflow_x_scroll().gap(3).items_center()
-    .when(Boolean(sideTab), (e) => e.child(tabBtn(SIDE_PANEL_TAB_ID, (sideTab.label || '사이드').slice(0, 12), 'panel-right')))
+    .when(Boolean(sideTab), (e) => e.child(tabBtn(SIDE_PANEL_TAB_ID, (sideTab.label || 'Side').slice(0, 12), 'panel-right')))
     .when(isDori, (e) => e
-      .child(tabBtn('overview', '홈', 'panel'))
-      .child(tabBtn('slack', cntTab('스레드', doriThreadCount), 'message'))
+      .child(tabBtn('overview', tStr('rs.home'), 'panel'))
+      .child(tabBtn('slack', cntTab(tStr('rs.threads'), doriThreadCount), 'message'))
       .child(tabBtn('hc', hcTabText, 'terminal'))
-      .child(tabBtn('rooms', '룸', 'bot'))
-      .child(tabBtn('browser', rsCompact ? '웹' : '브라우저', 'globe'))
-      .child(tabBtn('artifacts', cntTab('아티팩트', searching || artFilter !== 'all' ? artFiltered : artCount), 'file-text')))
+      .child(tabBtn('rooms', tStr('rs.rooms'), 'bot'))
+      .child(tabBtn('browser', tStr(rsCompact ? 'rs.browserShort' : 'rs.browser'), 'globe'))
+      .child(tabBtn('artifacts', cntTab(tStr('rs.artifacts'), searching || artFilter !== 'all' ? artFiltered : artCount), 'file-text')))
     .when(!isDori, (e) => e
-      .child(tabBtn('overview', cntTab('작업', workBadge), 'sparkles'))
-      .child(tabBtn('git', 'Git', 'git-branch'))
-      .child(tabBtn('browser', rsCompact ? '웹' : '브라우저', 'globe'))
-      .child(tabBtn('artifacts', cntTab(rsCompact ? '파일' : '아티팩트', searching || artFilter !== 'all' ? artFiltered : artCount), 'file-text'))
-      .child(tabBtn('config', '설정', 'wrench')));
+      .child(tabBtn('overview', cntTab(tStr('rs.work'), workBadge), 'sparkles'))
+      .child(tabBtn('git', tStr('rs.git'), 'git-branch'))
+      .child(tabBtn('browser', tStr(rsCompact ? 'rs.browserShort' : 'rs.browser'), 'globe'))
+      .child(tabBtn('artifacts', cntTab(tStr(rsCompact ? 'rs.artifactsShort' : 'rs.artifacts'), searching || artFilter !== 'all' ? artFiltered : artCount), 'file-text'))
+      .child(tabBtn('config', tStr('rs.config'), 'wrench')));
 
   const tabBar = h_flex().w_full().min_w(0).h(40).flex_shrink(0).px(8).gap(4).items_center().bg(t.background).border_b(1).border_color(alpha(t.border, 0.75))
     .child(tabsStrip)
-    .child(h_flex().id('rs-sync-now').tooltip('오른쪽 패널 지금 동기화').size(24).flex_shrink(0).rounded(5).items_center().justify_center().cursor_pointer().hover((st) => st.bg(t.hover))
+    .child(h_flex().id('rs-sync-now').tooltip(tStr('rs.syncNow')).size(24).flex_shrink(0).rounded(5).items_center().justify_center().cursor_pointer().hover((st) => st.bg(t.hover))
       .on_click((_e, nextCx) => { emitWorkspaceSync({ cwd: insp.cwd || insp.folder || '', address: insp.address || '', reason: 'manual', setShared, shared }); nextCx.notify(); })
       .child(uiIcon('rotate', 12, t.muted)))
-    .child(h_flex().id('rs-search-toggle').tooltip(searchOpen ? '패널 검색 닫기' : '패널 내 검색 열기').size(24).flex_shrink(0).rounded(5).items_center().justify_center().cursor_pointer()
+    .child(h_flex().id('rs-search-toggle').tooltip(tStr(searchOpen ? 'rs.searchClose' : 'rs.searchOpen')).size(24).flex_shrink(0).rounded(5).items_center().justify_center().cursor_pointer()
       .bg(searchOpen ? alpha(t.foreground, 0.08) : '#00000000')
       .hover((st) => st.bg(searchOpen ? alpha(t.foreground, 0.1) : t.hover))
       .on_click((_e, nextCx) => {
@@ -183,7 +184,7 @@ export const renderRightSidebar = (ctx) => {
         nextCx.notify();
       })
       .child(uiIcon('search', 12, searchOpen ? t.foreground : t.muted)))
-    .child(h_flex().id('rs-close').tooltip('오른쪽 패널 닫기').size(24).flex_shrink(0).rounded(5).items_center().justify_center().cursor_pointer()
+    .child(h_flex().id('rs-close').tooltip(tStr('rs.close')).size(24).flex_shrink(0).rounded(5).items_center().justify_center().cursor_pointer()
       .text_color(t.muted).hover((st) => st.bg(t.hover).text_color(t.foreground))
       .on_click(() => (isDrawerOverlay && onCloseDrawer ? onCloseDrawer() : run('layout.hide', { id: 'artifact-pane' })))
       .child(uiIcon('x', 12, t.muted)));
@@ -251,7 +252,7 @@ export const renderRightSidebar = (ctx) => {
         .bg(t.surface).border_b(1).border_color(alpha(t.border, 0.55)).hover((st) => st.bg(t.hover).text_color(t.foreground))
         .on_click((_ev, nextCx) => { setShared(SIDEBAR_PANEL_KEY, 'overview'); nextCx.notify(); })
         .child(uiIcon('chevron-right', 10, t.muted))
-        .child(div().text_size(10.5).font_medium().text_color(t.muted).child('작업 요약으로 돌아가기'))
+        .child(div().text_size(10.5).font_medium().text_color(t.muted).child(tStr('rs.backWork')))
     ))
     .when(Boolean(searchBar), (e) => e.child(searchBar))
     .child(v_flex().id(scrollId).track_scroll(view.sideScroll).flex_1().min_w(0).min_h(0).w_full().overflow_y_scrollbar().bg(t.background)

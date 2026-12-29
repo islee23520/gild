@@ -8,6 +8,7 @@ import {
   normalizePersonaStore, resetPersona, resolveSessionPersona, savePersonas, upsertPersonaOverride,
 } from '../lib/personas.js';
 import { SESSION_DUTIES_KEY } from '../lib/session-duty.js';
+import { tStr } from '../lib/settings-store.js';
 import { TEAMMATE_CAST, resolveTeammateForSession, resolveTeammateStudioBg } from '../lib/teammate-avatars.js';
 import { personaAccentColor, personaAvatar } from './persona-avatar.js';
 import { badge, modalHeader, uiIcon } from './primitives.js';
@@ -114,7 +115,7 @@ export const renderPersonaEditorOverlay = ({ view, t }) => {
       if (String(e.key || '').toLowerCase() === 'escape') { closeModal(); cx.stop_propagation(); }
     })
     .child(modalHeader(t, {
-      id: 'pe-hdr', iconName: 'sparkles', title: '아바타 선택',
+      id: 'pe-hdr', iconName: 'sparkles', title: tStr('av.title'),
       subtitle: `${shortAddr} · ${locLabel}`, closeId: 'pe-close', onClose: closeModal,
     }))
     .child(v_flex().id('pe-scroll').flex_1().min_h(0).overflow_y_scrollbar().px(12).py(10).gap(10)
@@ -127,13 +128,13 @@ export const renderPersonaEditorOverlay = ({ view, t }) => {
             .when(Boolean(runtimeLabel), (e) => e.child(badge(runtimeLabel, t, false))))
           .when(Boolean(meta.sessionTitle), (e) => e.child(div().text_size(11).text_color(t.muted).truncate().child(String(meta.sessionTitle))))
           .child(div().text_size(10).text_color(sem.subtleText).truncate().child(`${locLabel} · ${shortAddr}`))))
-      .child(v_flex().gap(5).child(fieldLabel('캐릭터 초상화', t))
+      .child(v_flex().gap(5).child(fieldLabel(tStr('av.portrait'), t))
         .child(h_flex().flex_wrap().gap(5)
           .child(h_flex().id('pe-tm-auto').h(28).px(8).gap(4).items_center().rounded(7).cursor_pointer()
             .bg(!previewPersona.teammateId ? alpha(t.accent, 0.2) : t.surface)
             .border(1).border_color(!previewPersona.teammateId ? t.accent : t.border)
             .on_click((_e, cx) => { view.peTeammateId = ''; view.peAvatarIcon = 'monogram'; cx.notify(); })
-            .child(div().text_size(10.5).font_semibold().text_color(!previewPersona.teammateId ? t.foreground : t.muted).child('자동')))
+            .child(div().text_size(10.5).font_semibold().text_color(!previewPersona.teammateId ? t.foreground : t.muted).child(tStr('av.auto'))))
           .children(TEAMMATE_CAST.map((item) => {
             const on = previewPersona.teammateId === item.id;
             const thumbBg = resolveTeammateStudioBg(item, previewPersona.colorIdx, Boolean(view.peColorTouched));
@@ -144,7 +145,7 @@ export const renderPersonaEditorOverlay = ({ view, t }) => {
               .child(div().size(20).rounded(99).overflow_hidden().bg(thumbBg).child(image(item.avatarPath).size(20).rounded(99)))
               .child(div().text_size(10.5).font_medium().text_color(on ? t.foreground : t.muted).child(item.koName));
           }))))
-      .child(v_flex().gap(5).child(fieldLabel('배경 · 액센트 컬러', t))
+      .child(v_flex().gap(5).child(fieldLabel(tStr('av.colors'), t))
         .child(h_flex().gap(7).items_center()
           .children(Array.from({ length: PERSONA_COLOR_COUNT }, (_, i) => {
             const c = personaAccentColor(i, t);
@@ -158,11 +159,11 @@ export const renderPersonaEditorOverlay = ({ view, t }) => {
             h_flex().id('pe-col-auto').h(24).px(7).items_center().rounded(6).cursor_pointer()
               .bg(t.surface).border(1).border_color(t.border)
               .on_click((_e, cx) => { view.peColorTouched = false; cx.notify(); })
-              .child(div().text_size(10).text_color(t.muted).child('기본 배경'))
+              .child(div().text_size(10).text_color(t.muted).child(tStr('av.defaultBg')))
           )))))
     .child(h_flex().h(44).flex_shrink(0).px(14).gap(8).items_center().bg(t.chrome).border_t(1).border_color(t.border)
-      .child(actionBtn('pe-reset', '초기화', false, t, handleReset))
+      .child(actionBtn('pe-reset', tStr('av.reset'), false, t, handleReset))
       .child(div().flex_1())
-      .child(actionBtn('pe-cancel', '취소', false, t, closeModal))
-      .child(actionBtn('pe-save', '저장', true, t, handleSave, 'check')));
+      .child(actionBtn('pe-cancel', tStr('av.cancel'), false, t, closeModal))
+      .child(actionBtn('pe-save', tStr('av.save'), true, t, handleSave, 'check')));
 };
