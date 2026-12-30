@@ -516,7 +516,9 @@ class _ChatFeedViewState extends State<ChatFeedView> {
                     ? '${turn.channelName} · @${turn.sender}'
                     : (isDoriSession
                         ? (c.activeSession?.effectiveName.isNotEmpty == true ? c.activeSession!.effectiveName : doriName)
-                        : (teammate?.name ?? c.activeSession?.effectiveName ?? 'Agent')))));
+                        : (isSub && turn.sender.isNotEmpty
+                            ? turn.sender
+                            : (c.activeSession?.effectiveName.isNotEmpty == true ? c.activeSession!.effectiveName : 'Agent'))))));
     final provRaw = (c.activeSession?.provider ?? '').trim().toLowerCase();
     final provBadge = switch (provRaw) {
       'agy' || 'antigravity' => 'AGY',

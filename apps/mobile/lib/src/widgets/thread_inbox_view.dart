@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import '../app_controller.dart';
 import '../gateway_rpc.dart';
+import '../herdr_sidebar_model.dart';
 import '../inbox_model.dart';
 import '../models.dart';
 import '../teammate_avatars.dart';
@@ -552,7 +553,7 @@ class _ThreadInboxViewState extends State<ThreadInboxView> {
         ? s.name
         : (isTerminal
             ? (space.isNotEmpty ? space : (progName.isNotEmpty ? progName : '터미널'))
-            : '${tm!.name} · ${space.isNotEmpty ? '#$space' : s.effectiveName}');
+            : formatMobileSessionHeadline(s));
     final titleBit = !s.isDori && !isTerminal && s.effectiveTitle.isNotEmpty ? '${s.effectiveTitle} · ' : '';
     final termProgBit = isTerminal && progName.isNotEmpty && progName.toLowerCase() != space.toLowerCase() ? '$progName · ' : '';
     final subtitle = s.isDori

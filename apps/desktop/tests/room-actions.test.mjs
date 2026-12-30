@@ -277,8 +277,8 @@ describe('openPersonaEditor, selectProjectRoom & mention helpers', () => {
   it('opens persona-editor dialog overlay with expected payload shape', () => {
     let payload = null;
     openPersonaEditor(
-      { address: 'm/t1', name: 'agy-1', status: 'working', spaceName: 'demo', machine: 'm', cwd: '/w', folder: 'w' },
-      { address: 'm/t1', shortAddr: 't1', rawName: 'agy-1', role: 'AGY' },
+      { address: 'm/t1', name: 'agy-1', tabLabel: '캐릭터 만들기', status: 'working', spaceName: 'demo', machine: 'm', cwd: '/w', folder: 'w' },
+      { address: 'm/t1', shortAddr: 't1', rawName: 'agy-1', displayName: '캐릭터 만들기', role: 'AGY' },
       { openOverlay: (p) => { payload = p; } },
     );
     assert.deepEqual(payload, {
@@ -291,6 +291,8 @@ describe('openPersonaEditor, selectProjectRoom & mention helpers', () => {
         address: 'm/t1',
         shortAddr: 't1',
         rawName: 'agy-1',
+        tabLabel: '캐릭터 만들기',
+        displayName: '캐릭터 만들기',
         roleHint: 'AGY',
         runtime: '',
         provider: '',

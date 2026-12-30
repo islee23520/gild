@@ -1,9 +1,9 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import '../app_controller.dart';
+import '../herdr_sidebar_model.dart';
 import '../models.dart';
 import '../theme.dart';
-import '../ui_regions.dart';
 
 /// Compact horizontal scrollable & swipeable session focus strip placed under
 /// the mobile AppBar in the Chat/Terminal session screen.
@@ -104,10 +104,7 @@ class _MobileSessionFocusStripState extends State<MobileSessionFocusStrip> {
                 itemBuilder: (context, idx) {
                   final s = sessions[idx];
                   final active = s.address == activeAddr;
-                  final space = cleanSpaceName(s.workspace);
-                  final label = space.isNotEmpty
-                      ? '#$space'
-                      : (s.effectiveName.isNotEmpty ? s.effectiveName : bareAddress(s.address));
+                  final label = formatMobileFocusLabel(s, prefixSpaceHash: true);
                   final isRemote = s.machine != null && s.machine!.isNotEmpty;
                   return GestureDetector(
                     key: ValueKey('session-focus-pill-${s.address}'),

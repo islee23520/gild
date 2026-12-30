@@ -108,7 +108,7 @@ class LiveWorkingActivityBox extends StatelessWidget {
     final tm = s.isDori ? null : teammateForSession(s);
     final who = s.isDori
         ? (s.effectiveName.isNotEmpty ? s.effectiveName : 'Direct Bot')
-        : (tm != null ? tm.name : (s.effectiveName.isNotEmpty ? s.effectiveName : '에이전트'));
+        : (s.effectiveName.isNotEmpty ? s.effectiveName : '에이전트');
     final phase = controller.channels.feed.value % 3;
     final todoHint = controller.inspector?.activeTodoPreview.trim() ?? '';
     final lastTurn = controller.turns.isNotEmpty ? controller.turns.last : null;

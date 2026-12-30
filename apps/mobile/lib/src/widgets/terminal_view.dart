@@ -59,9 +59,15 @@ class _NativeTerminalViewState extends State<NativeTerminalView> {
   double _lastViewportW = 390.0, _lastViewportH = 560.0;
   double _cachedCellFont = -1;
   ({double w, double h}) _cachedCell = (w: 7.5, h: 16.0);
+  int _cachedThemeSig = 0;
+  TerminalTheme? _cachedTermTheme;
+  double _cachedStyleFont = -1;
+  TerminalStyle? _cachedTermStyle;
+  bool _hadSelection = false;
   final StringBuffer _pendingPtyBuf = StringBuffer();
   bool _ptyFlushScheduled = false;
   int _lastInputMs = 0;
+  int _lastPtyFlushMs = 0;
   Timer? _badgeTimer;
   Timer? _resizeDebounce;
 
@@ -205,16 +211,34 @@ class _NativeTerminalViewState extends State<NativeTerminalView> {
   void _resetInputControls() { _imeCtrl.clear(); _ctrlArmed = false; _ctrlLocked = false; _altArmed = false; _selectionMode = false; }
 
   void _onSelectionChanged() {
+    final hasSel = _termCtrl.selection != null;
+    if (!hasSel && !_hadSelection) return;
+    _hadSelection = hasSel;
     if (mounted) setState(() {});
+  }
+
+  TerminalTheme _resolveTermTheme(HerdrPalette p) {
+    final sig = Object.hash(p.bg, p.fg, p.accent, p.yellow);
+    if (_cachedTermTheme != null && _cachedThemeSig == sig) return _cachedTermTheme!;
+    _cachedThemeSig = sig;
+    return _cachedTermTheme = buildOvisTerminalTheme(p);
+  }
+
+  TerminalStyle _resolveTermStyle(double fontSize) {
+    if (_cachedTermStyle != null && (_cachedStyleFont - fontSize).abs() < 0.005) return _cachedTermStyle!;
+    _cachedStyleFont = fontSize;
+    return _cachedTermStyle = TerminalStyle(fontSize: fontSize, height: 1.25, fontFamily: 'monospace');
   }
 
   void _enqueuePtyChunk(String chunk) {
     if (chunk.isEmpty) return;
     _pendingPtyBuf.write(chunk);
-    // Flush immediately for interactive typing echo (<120ms since keystroke) or large bursts,
-    // otherwise coalesce bursty TUI ANSI redraw chunks into a single VSync frame write.
+    // Leading-edge immediate flush for interactive keystroke echoes (up to 600ms WAN/mesh RTT)
+    // and first-arrival small chunks; coalesce sustained bursty TUI redraws into 1 VSync frame.
     final nowMs = DateTime.now().millisecondsSinceEpoch;
-    if (_pendingPtyBuf.length >= 32768 || (nowMs - _lastInputMs) < 120) {
+    final interactiveEcho = (nowMs - _lastInputMs) < 600;
+    final leadingEdgeSmall = _pendingPtyBuf.length <= 2048 && (nowMs - _lastPtyFlushMs) >= 16;
+    if (_pendingPtyBuf.length >= 32768 || interactiveEcho || leadingEdgeSmall) {
       _flushPendingPty();
       return;
     }
@@ -230,6 +254,7 @@ class _NativeTerminalViewState extends State<NativeTerminalView> {
     if (_pendingPtyBuf.isEmpty) return;
     final merged = _pendingPtyBuf.toString();
     _pendingPtyBuf.clear();
+    _lastPtyFlushMs = DateTime.now().millisecondsSinceEpoch;
     _writeParsedChunk(merged);
   }
 
@@ -540,10 +565,10 @@ class _NativeTerminalViewState extends State<NativeTerminalView> {
                         controller: _termCtrl,
                         focusNode: _focusNode,
                         scrollController: _vScroll,
-                        theme: buildOvisTerminalTheme(p),
-                        textStyle: TerminalStyle(fontSize: activeFont, height: 1.25, fontFamily: 'monospace'),
+                        theme: _resolveTermTheme(p),
+                        textStyle: _resolveTermStyle(activeFont),
                         padding: const EdgeInsets.fromLTRB(8, 6, 8, 6),
-                        keyboardType: TextInputType.text,
+                        keyboardType: TextInputType.emailAddress,
                         autofocus: false,
                         autoResize: false,
                         hardwareKeyboardOnly: !_directInput,

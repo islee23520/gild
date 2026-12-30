@@ -132,8 +132,8 @@ export const startHostAgent = async ({
     if (stopped) return;
     const { host, port, isTls, rawReq } = buildWsUpgrade(hubUrl, { hostId, hostLabel, token });
     const sock = isTls
-      ? tls.connect({ host, port, servername: host }, () => sock.write(rawReq))
-      : net.connect({ host, port }, () => sock.write(rawReq));
+      ? tls.connect({ host, port, servername: host }, () => { sock.setNoDelay?.(true); sock.write(rawReq); })
+      : net.connect({ host, port }, () => { sock.setNoDelay?.(true); sock.write(rawReq); });
     activeSock = sock;
 
     const sendJson = (obj) => {

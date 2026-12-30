@@ -1,5 +1,7 @@
 import 'package:flutter/material.dart';
 import '../app_controller.dart';
+import '../herdr_sidebar_model.dart';
+import '../models.dart';
 import '../teammate_avatars.dart';
 import '../theme.dart';
 import '../ui_regions.dart';
@@ -19,7 +21,13 @@ class SessionFeedBar extends StatelessWidget {
     final isDori = session.isDori;
     final tm = isDori ? null : teammateForSession(session);
     final shortId = bareAddress(session.address);
-    final space = cleanSpaceName(session.workspace);
+    final headline = formatMobileSessionHeadline(session);
+    final headlineNorm = stripSessionLabelPrefix(headline).toLowerCase();
+    final titleText = stripSessionLabelPrefix(session.effectiveTitle);
+    final effLow = stripSessionLabelPrefix(session.effectiveName).toLowerCase();
+    final showTitle = titleText.isNotEmpty &&
+        titleText.toLowerCase() != headlineNorm &&
+        titleText.toLowerCase() != effLow;
     final activeThread = isDori && controller.doriThreadKey != null
         ? controller.doriThreads.where((t) => t.key == controller.doriThreadKey).firstOrNull
         : null;
@@ -61,7 +69,7 @@ class SessionFeedBar extends StatelessWidget {
                   child: Text(
                     isDori
                         ? doriSubView
-                        : '${tm!.name} · ${space.isNotEmpty ? '#$space' : session.effectiveName}${session.effectiveTitle.isNotEmpty ? ' — ${session.effectiveTitle}' : ''}',
+                        : '$headline${showTitle ? ' — $titleText' : ''}',
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
                     style: TextStyle(color: p.fg, fontSize: 12.5, fontWeight: FontWeight.w700),

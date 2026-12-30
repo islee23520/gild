@@ -18,7 +18,6 @@ import { setSpaceOrderAndSave, toggleArchiveAndSave, unarchiveAndSave } from '..
 import { isCollapsed, toggleCollapsed } from '../lib/sidebar-groups.js';
 import { PERSONAS_KEY, resolveSessionPersona } from '../lib/personas.js';
 import { SESSION_DUTIES_KEY } from '../lib/session-duty.js';
-import { resolveTeammateForSession } from '../lib/teammate-avatars.js';
 import { personaAvatar } from './persona-avatar.js';
 import { badge, dot, miniStatusTag, uiIcon, withChild } from './primitives.js';
 import { renderPaneExpandToggle, renderStackedAvatars, renderWorkspacePaneSubRows, summarizeMultiPaneMeta } from './sidebar-pane-rows.js';
@@ -145,10 +144,9 @@ export const buildProjectRows = ({
     const dutyMap = shared(SESSION_DUTIES_KEY);
     const leadSess = item.primaryItem || mainSessions[0] || sessions[0] || { address: item.key, spaceName: name };
     const leadPersona = resolveSessionPersona(leadSess, personaStore, null, null, dutyMap);
-    const leadTm = resolveTeammateForSession(leadPersona);
     const subMeta = multiPane
       ? summarizeMultiPaneMeta(mainSessions, personaStore, dutyMap)
-      : [leadTm?.name, leadPersona?.role && leadPersona.role !== leadTm?.name ? leadPersona.role : leadTm?.role].filter(Boolean).join(' · ');
+      : [leadPersona?.displayName, leadPersona?.runtime && leadPersona.runtime !== leadPersona.displayName && leadPersona.runtime !== 'Session' ? leadPersona.runtime : ''].filter(Boolean).join(' · ');
     const cutout = active ? t.selected : t.chrome;
     const dir = sid && spDrag ? dragDirection(spIds, spDrag.fromId, sid) : null;
     const isDragged = Boolean(sid && spDrag && spDrag.fromId === sid && spDrag.overId && spDrag.overId !== sid);

@@ -71,6 +71,23 @@ test('resolveSessionPersona uses role-based short name (never workspace name) an
   assert.equal(uiAgent.displayName, 'Redesign sidebar layout');
   assert.equal(uiAgent.role, '');
 
+  // Generic labels including Resume conversation <uuid> and claude-code must not leak as session display names.
+  const uuidSess = resolveSessionPersona({
+    address: 'host-a/pane-uuid',
+    name: 'antigravity',
+    tabLabel: 'Resume conversation 12345678-1234-1234-1234-1234567890ab',
+    title: 'Resume conversation 12345678-1234-1234-1234-1234567890ab',
+    program: { key: 'agy', name: 'antigravity' },
+  });
+  assert.equal(uuidSess.displayName, 'AGY');
+  const claudeCodeSess = resolveSessionPersona({
+    address: 'host-a/pane-cc',
+    name: 'claude-code',
+    tabLabel: 'claude-code',
+    program: { key: 'claude', name: 'claude-code' },
+  });
+  assert.equal(claudeCodeSess.displayName, 'Claude');
+
   const sameProj = resolveProjectPersonas([
     { address: 'host-a/pane-a', name: 'antigravity', spaceName: 'herdr-chat-layout', tabLabel: 'Chat theme', program: { key: 'agy', name: 'antigravity' } },
     { address: 'host-a/pane-b', name: 'codex', spaceName: 'herdr-chat-layout', tabLabel: 'Mobile APK', program: { key: 'codex', name: 'codex' } },

@@ -78,12 +78,21 @@ export const hashPersonaSeed = (str) => {
   return h >>> 0;
 };
 
-const GENERIC_TITLE_RE = /^(?:antigravity|agy|codex|omo|claude|bash|zsh|fish|sh|pwsh(?:\.exe)?|powershell(?:\.exe)?|cmd(?:\.exe)?|terminal|session|\d+|tab\s*#\d+|resume conversation [0-9a-f-]+|[A-Za-z]:\\.*\\(?:cmd|pwsh|powershell)\.exe)$/i;
+const GENERIC_TITLE_RE = /^(?:antigravity|agy|codex|omo|omp|senpi|claude|claude-code|agent|sub-agent|shell|bash|zsh|fish|sh|nu|wsl|pwsh(?:\.exe)?|powershell(?:\.exe)?|cmd(?:\.exe)?|terminal|session|\d+|(?:agent|session|tab)[-_#\s]*\d+|sub\s+of\b.*|resume conversation [0-9a-f-]+|[A-Za-z]:\\.*|\/(?:bin|usr|sbin|opt|System)\/.*|[a-z0-9._-]+@[a-z0-9._-]+:[^\s]*)$/i;
+const SHORT_ADDR_RE = /^(?:[a-z0-9._-]+\/)?t[0-9a-z]{1,6}$/i;
 const RESUME_UUID_RE = /(?:resume\s+conversation|conversation)\s+[0-9a-f-]{8,}/i;
+
+export const isGenericDesktopLabel = (raw, addr = '') => {
+  const s = String(raw || '').trim().replace(/^#+\s*/, '').trim();
+  if (!s || s === '~' || s === '/' || s.length <= 1) return true;
+  const bare = addr && addr.includes('/') ? addr.slice(addr.indexOf('/') + 1) : addr;
+  if (addr && (s === addr || (bare && s === bare))) return true;
+  return GENERIC_TITLE_RE.test(s) || SHORT_ADDR_RE.test(s) || RESUME_UUID_RE.test(s);
+};
 
 export const cleanNativeSessionTitle = (raw) => {
   const s = String(raw || '').trim().split(/\r?\n/)[0].trim();
-  if (!s || s.startsWith('<hc ') || GENERIC_TITLE_RE.test(s) || RESUME_UUID_RE.test(s)) return '';
+  if (!s || s.startsWith('<hc ') || isGenericDesktopLabel(s)) return '';
   return s.slice(0, 84);
 };
 
@@ -94,25 +103,45 @@ export const deriveAutoSessionTitle = (tm) => {
     .replace(/^Antigravity CLI\s*[·\-:]\s*/i, '')
     .replace(/^Resume conversation\s+[0-9a-f-]{6,}\s*[·\-:]?\s*/i, '')
     .trim();
-  if (raw && !GENERIC_TITLE_RE.test(raw)) return raw.slice(0, 84);
-  const tab = String(tm?.tabLabel || '').trim();
-  if (tab && !GENERIC_TITLE_RE.test(tab)) return tab.slice(0, 64);
+  if (raw && !isGenericDesktopLabel(raw, tm?.address)) return raw.slice(0, 84);
+  const tab = cleanLabelPart(tm?.tabLabel);
+  if (tab && !isGenericDesktopLabel(tab, tm?.address)) return tab.slice(0, 64);
   return '';
 };
 
-export const derivePlainProjectName = (tm, runtime = 'Session', usedNames = null) => {
-  const clean = (v) => String(v || '').trim().replace(/^#+/, '').trim();
-  const cwdBase = clean(path.basename(String(tm?.cwd || '').replace(/[\\/]+$/, '')));
-  const pick = (v) => (v && v !== '~' && v !== '/' && !GENERIC_TITLE_RE.test(v) ? v : '');
-  const base = (pick(clean(tm?.workspace || tm?.spaceName)) || pick(cwdBase) || pick(clean(tm?.tabLabel)) || pick(clean(tm?.name)) || runtime || 'Session').slice(0, 32);
+const cleanLabelPart = (v) => String(v || '').trim().replace(/^#+\s*/, '').trim();
+const pickSpecificLabel = (v, addr = '') => {
+  const s = cleanLabelPart(v);
+  return (s && !isGenericDesktopLabel(s, addr)) ? s : '';
+};
+
+const safeSliceTrim = (str, maxLen) => String(str || '').slice(0, maxLen).replace(/[\uD800-\uDBFF]$/, '').trimEnd();
+
+const withSuffixCap = (base, suffix, maxLen = 36) => {
+  const suf = String(suffix || '');
+  const prefix = safeSliceTrim(base, Math.max(1, maxLen - suf.length));
+  return `${prefix}${suf}`;
+};
+
+const claimUniqueDisplayName = (base, runtime = 'Session', usedNames = null) => {
+  const cleanBase = safeSliceTrim(cleanLabelPart(base || runtime || 'Session'), 32) || 'Session';
   const take = (cand) => {
     if (usedNames instanceof Set) { if (usedNames.has(cand.toLowerCase())) return null; usedNames.add(cand.toLowerCase()); }
     return cand;
   };
   const rt = String(runtime || '').trim();
-  return take(base) || (rt && rt.toLowerCase() !== base.toLowerCase() ? take(`${base} · ${rt}`.slice(0, 36)) : null) || (() => {
-    for (let k = 2; ; k += 1) { const c = take(`${base} #${k}`.slice(0, 36)); if (c) return c; }
+  return take(cleanBase) || (rt && rt.toLowerCase() !== cleanBase.toLowerCase() ? take(withSuffixCap(cleanBase, ` · ${rt}`)) : null) || (() => {
+    for (let k = 2; ; k += 1) { const c = take(withSuffixCap(cleanBase, ` #${k}`)); if (c) return c; }
   })();
+};
+
+export const derivePlainProjectName = (tm, runtime = 'Session', usedNames = null) => {
+  const addr = String(tm?.address || '').trim();
+  const cwdBase = cleanLabelPart(path.basename(String(tm?.cwd || '').replace(/[\\/]+$/, '')));
+  const tab = pickSpecificLabel(tm?.tabLabel, addr);
+  const ws = pickSpecificLabel(tm?.workspace || tm?.spaceName, addr);
+  const base = (tab || ws || pickSpecificLabel(cwdBase, addr) || pickSpecificLabel(tm?.name, addr) || runtime || 'Session').slice(0, 32);
+  return claimUniqueDisplayName(base, runtime, usedNames);
 };
 
 export const resolveDesktopPersona = (tm, personasByAddress = {}, usedNames = null, nativeTitles = null) => {
@@ -121,9 +150,14 @@ export const resolveDesktopPersona = (tm, personasByAddress = {}, usedNames = nu
   const ov = personasByAddress?.[addr] || personasByAddress?.[bare] || null;
   const prov = String(tm?.provider || 'generic').toLowerCase();
   const runtime = prov === 'agy' ? 'AGY' : prov === 'codex' ? 'Codex' : prov === 'claude' ? 'Claude' : prov === 'omo' ? 'OmO' : 'Session';
-  const customName = typeof ov?.displayName === 'string' && ov.displayName.trim() ? ov.displayName.trim().slice(0, 36) : '';
-  const displayName = customName || derivePlainProjectName(tm, runtime, usedNames);
-  if (customName && usedNames instanceof Set) usedNames.add(customName.toLowerCase());
+  const wsLow = cleanLabelPart(tm?.workspace || tm?.spaceName).toLowerCase();
+  const tabRaw = pickSpecificLabel(tm?.tabLabel, addr);
+  const explicitTabName = tabRaw && tabRaw.toLowerCase() !== wsLow ? tabRaw.slice(0, 36) : '';
+  const customName = typeof ov?.displayName === 'string' ? cleanLabelPart(ov.displayName).slice(0, 36) : '';
+  const preferredName = explicitTabName || customName;
+  const displayName = preferredName
+    ? claimUniqueDisplayName(preferredName, runtime, usedNames)
+    : derivePlainProjectName(tm, runtime, usedNames);
   const role = (typeof ov?.role === 'string' && ov.role.trim()) ? ov.role.trim().slice(0, 32) : runtime;
   const customTitle = String(ov?.sessionTitle || ov?.bio || '').trim().slice(0, 84);
   const nativeRaw = nativeTitles ? (nativeTitles[addr] || '') : '';

@@ -108,7 +108,9 @@ void main() {
     ));
     await tester.pump();
     expect(find.byKey(const Key('live-typing-bubble')), findsOneWidget);
-    expect(find.text('${teammateForSession(s).name} 입력 중…'), findsOneWidget);
+    expect(find.byType(TeammateAvatarBadge), findsOneWidget);
+    expect(find.text('herdr-chat-layout 입력 중…'), findsOneWidget);
+    expect(find.text('${teammateForSession(s).name} 입력 중…'), findsNothing);
     expect(find.textContaining('작업중'), findsNothing);
     expect(find.textContaining('작업 진행 중'), findsNothing);
     c2.dispose();

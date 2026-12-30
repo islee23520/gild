@@ -9,12 +9,13 @@ import {
 } from '../lib/personas.js';
 import { SESSION_DUTIES_KEY } from '../lib/session-duty.js';
 import { tStr } from '../lib/settings-store.js';
-import { TEAMMATE_CAST, resolveTeammateForSession, resolveTeammateStudioBg } from '../lib/teammate-avatars.js';
+import { TEAMMATE_CAST, resolveTeammateStudioBg } from '../lib/teammate-avatars.js';
 import { personaAccentColor, personaAvatar } from './persona-avatar.js';
 import { badge, modalHeader, uiIcon } from './primitives.js';
 
 const buildSessionStub = (meta) => ({
-  address: meta?.address || '', name: meta?.rawName || '',
+  address: meta?.address || '', name: meta?.rawName || '', tabLabel: meta?.tabLabel || '',
+  spaceName: meta?.spaceName || '',
   program: meta?.program || (meta?.runtime || meta?.roleHint ? { name: meta.runtime || meta.roleHint } : null),
 });
 
@@ -25,7 +26,7 @@ export const initPersonaEditor = (view, _cx, p, { shared: sharedFn }) => {
   Object.assign(view, {
     peAddr: cur.address, peMeta: meta, peColorIdx: cur.colorIdx, peColorTouched: Boolean(cur.isCustomColor),
     peAvatarIcon: cur.avatarIcon || 'monogram', peTeammateId: cur.teammateId || '',
-    peSeedOffset: cur.seedOffset || 0, peName: cur.displayName,
+    peSeedOffset: cur.seedOffset || 0, peName: String(meta.displayName || cur.displayName || '').trim(),
   });
 };
 
@@ -65,28 +66,30 @@ export const renderPersonaEditorOverlay = ({ view, t }) => {
     monogram: makeMonogram(view.peName || runtimeLabel || 'Agent'),
     seedOffset: view.peSeedOffset || 0,
   };
-  const tm = resolveTeammateForSession(previewPersona);
   const accentCol = personaAccentColor(previewPersona.colorIdx, t);
   const closeModal = () => { if (overlayId) closeOverlay(overlayId); };
 
   const handleSave = (_e, cx) => {
     if (!view.peAddr) { closeModal(); return; }
     const curStore = normalizePersonaStore(shared(PERSONAS_KEY));
+    const prevOv = curStore.byAddress?.[view.peAddr] || null;
     const nextStore = upsertPersonaOverride(curStore, view.peAddr, {
-      displayName: '',
-      handle: '',
-      role: '',
-      bio: '',
+      displayName: prevOv?.displayName || '',
+      handle: prevOv?.handle || '',
+      role: prevOv?.role || '',
+      bio: prevOv?.bio || '',
       includeContext: false,
       colorIdx: view.peColorTouched ? previewPersona.colorIdx : null,
       avatarIcon: previewPersona.avatarIcon,
       teammateId: previewPersona.teammateId,
       seedOffset: view.peSeedOffset || 0,
     });
+    const pickedIdx = TEAMMATE_CAST.findIndex((item) => item.id === previewPersona.teammateId);
+    const portraitLabel = pickedIdx >= 0 ? `프로필 #${pickedIdx + 1}` : '자동';
     cx.spawn(async () => {
       try {
         await savePersonas(nextStore, { appHome, fs, setShared });
-        notify({ title: '아바타 저장됨', body: `${tm?.koName || tm?.name || '자동'} · ${shortAddr}`, level: 'info' });
+        notify({ title: '아바타 저장됨', body: `${portraitLabel} · ${shortAddr}`, level: 'info' });
         closeModal();
       } catch (err) {
         notify({ title: '저장 실패', body: String(err?.message || err), level: 'error' });
@@ -124,7 +127,7 @@ export const renderPersonaEditorOverlay = ({ view, t }) => {
         .child(personaAvatar(previewPersona, meta.status || 'done', t, { size: 38, showPresence: true, bgCutout: t.popover }))
         .child(v_flex().flex_1().min_w(0).gap(2)
           .child(h_flex().gap(6).items_center().flex_wrap()
-            .child(div().text_size(13).font_semibold().text_color(accentCol).child(tm?.name || previewPersona.displayName))
+            .child(div().text_size(13).font_semibold().text_color(accentCol).child(previewPersona.displayName))
             .when(Boolean(runtimeLabel), (e) => e.child(badge(runtimeLabel, t, false))))
           .when(Boolean(meta.sessionTitle), (e) => e.child(div().text_size(11).text_color(t.muted).truncate().child(String(meta.sessionTitle))))
           .child(div().text_size(10).text_color(sem.subtleText).truncate().child(`${locLabel} · ${shortAddr}`))))
@@ -135,7 +138,7 @@ export const renderPersonaEditorOverlay = ({ view, t }) => {
             .border(1).border_color(!previewPersona.teammateId ? t.accent : t.border)
             .on_click((_e, cx) => { view.peTeammateId = ''; view.peAvatarIcon = 'monogram'; cx.notify(); })
             .child(div().text_size(10.5).font_semibold().text_color(!previewPersona.teammateId ? t.foreground : t.muted).child(tStr('av.auto'))))
-          .children(TEAMMATE_CAST.map((item) => {
+          .children(TEAMMATE_CAST.map((item, idx) => {
             const on = previewPersona.teammateId === item.id;
             const thumbBg = resolveTeammateStudioBg(item, previewPersona.colorIdx, Boolean(view.peColorTouched));
             return h_flex().id(`pe-tm-${item.id}`).h(28).pl(4).pr(8).gap(5).items_center().rounded(7).cursor_pointer()
@@ -143,7 +146,7 @@ export const renderPersonaEditorOverlay = ({ view, t }) => {
               .hover((st) => st.bg(on ? alpha(t.accent, 0.26) : t.hover))
               .on_click((_e, cx) => { view.peTeammateId = item.id; view.peAvatarIcon = 'monogram'; cx.notify(); })
               .child(div().size(20).rounded(99).overflow_hidden().bg(thumbBg).child(image(item.avatarPath).size(20).rounded(99)))
-              .child(div().text_size(10.5).font_medium().text_color(on ? t.foreground : t.muted).child(item.koName));
+              .child(div().text_size(10.5).font_medium().text_color(on ? t.foreground : t.muted).child(`#${idx + 1}`));
           }))))
       .child(v_flex().gap(5).child(fieldLabel(tStr('av.colors'), t))
         .child(h_flex().gap(7).items_center()

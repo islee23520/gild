@@ -408,8 +408,9 @@ class _ComposerBarState extends State<ComposerBar> {
         .where((f) => f.toLowerCase().contains(fileQuery))
         .take(8)
         .toList();
-    final teammate = (session != null && !session.isDori) ? teammateForSession(session) : null;
-    final recipientName = session == null ? '' : (session.isDori ? doriLabel : (teammate?.name ?? session.name));
+    final recipientName = session == null
+        ? ''
+        : (session.isDori ? doriLabel : (session.effectiveName.isNotEmpty ? session.effectiveName : session.name));
     final spaceName = session == null ? '' : cleanSpaceName(session.workspace);
     final channelHint = spaceName.isNotEmpty ? '#$spaceName' : recipientName;
 

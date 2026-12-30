@@ -2,6 +2,7 @@ import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import '../app_controller.dart';
+import '../herdr_sidebar_model.dart';
 import '../models.dart';
 import '../teammate_avatars.dart';
 import '../theme.dart';
@@ -247,8 +248,7 @@ class _PadTopQuickStripState extends State<PadTopQuickStrip> {
           itemBuilder: (context, idx) {
             final s = entries[idx];
             final active = c.activeAddress == s.address;
-            final space = cleanSpaceName(s.workspace);
-            final label = s.isDori ? s.name : (space.isNotEmpty ? space : s.effectiveName);
+            final label = formatMobileFocusLabel(s);
             final tm = s.isDori ? null : teammateForSession(s);
             return InkWell(
               key: Key('pad-top-chip-${s.address}'),

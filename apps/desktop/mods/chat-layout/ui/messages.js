@@ -14,7 +14,6 @@ import { PERSONAS_KEY, resolveSessionPersona } from '../lib/personas.js';
 import { classifyRoomMessage } from '../lib/project-room.js';
 import { openPersonaEditor } from '../lib/room-actions.js';
 import { SESSION_DUTIES_KEY } from '../lib/session-duty.js';
-import { resolveTeammateForSession } from '../lib/teammate-avatars.js';
 import { resolveSharedRevMemo } from '../lib/sidebar-render-cache.js';
 import { SUB_VIEW_KEY, getMainSubordinatesMemo, getMergedTimelineMemo, resolveSubViewState } from '../lib/subagent-feed.js';
 import { prunePendingSentEntries } from '../lib/transcript.js';
@@ -166,8 +165,7 @@ export const buildFeedChildren = (ctx) => {
       .on_mouse_down('right', onRightCopy(msgKey, text, view))
       .child(renderMarkdownBlocks(msgKey, disp.text, t, agentSelCtx))
       .when(showFold, (el) => el.child(renderFoldToggle(view, msgKey, disp, expanded, t))) : null;
-    const tm = persona ? resolveTeammateForSession(persona) : null;
-    const senderLabel = tm?.name || persona?.displayName || target?.name || 'Agent';
+    const senderLabel = persona?.displayName || target?.name || 'Agent';
     const roleLabel = persona?.runtime && persona.runtime !== senderLabel && persona.runtime !== 'Session' ? persona.runtime : '';
     const footerModel = compactModelFooterLabel(turn.model);
     children.push(

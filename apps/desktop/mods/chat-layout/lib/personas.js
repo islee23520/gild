@@ -114,9 +114,14 @@ const isSameAsWorkspace = (val, session) => {
 
 const extractRoleBase = (session, jobTitle, runtime, shortAddr) => {
   const clean = (v) => String(v || '').trim().replace(/^#+\s*/, '').trim();
-  const pick = (v) => { const s = cleanTitleCandidate(clean(v), shortAddr) || clean(v); return (!s || s === '~' || s === '/' || AUTO_TAB_RE.test(s) || SUB_TAB_RE.test(s) || isGenericLabel(s, shortAddr) || isSameAsWorkspace(s, session)) ? '' : s; };
+  const pick = (v) => {
+    const raw = clean(v);
+    if (!raw || raw === '~' || raw === '/' || AUTO_TAB_RE.test(raw) || SUB_TAB_RE.test(raw) || isGenericLabel(raw, shortAddr)) return '';
+    const s = cleanTitleCandidate(raw, shortAddr);
+    return (!s || isSameAsWorkspace(s, session)) ? '' : s;
+  };
   const roleCand = jobTitle && jobTitle.toLowerCase() !== String(runtime || '').toLowerCase() && !isGenericLabel(jobTitle, shortAddr) ? clean(jobTitle) : '';
-  return (roleCand || pick(session?.hcLaneTitle) || pick(session?.tabLabel) || pick(session?.name) || pick(cleanTitleCandidate(session?.title, shortAddr)) || String(runtime || 'Session').trim()).slice(0, 24).trim();
+  return (roleCand || pick(session?.hcLaneTitle) || pick(session?.tabLabel) || pick(session?.name) || pick(session?.title) || String(runtime || 'Session').trim()).slice(0, 24).trim();
 };
 
 const pickUniqueRoleName = (session, jobTitle, runtime, shortAddr, offset, usedNames) => {

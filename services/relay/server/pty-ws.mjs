@@ -231,16 +231,26 @@ export const attachPtyUpgrade = (server, {
     let outChunks = [];
     let outBytes = 0;
     let outTimer = null;
+    let lastFlushAt = 0;
     const flushOut = () => {
       if (outTimer) { clearTimeout(outTimer); outTimer = null; }
       if (!outChunks.length) return;
       const merged = outChunks.length === 1 ? outChunks[0] : Buffer.concat(outChunks, outBytes);
       outChunks = [];
       outBytes = 0;
+      lastFlushAt = Date.now();
       sendFrame(merged, 0x2);
     };
     const queueOut = (chunk) => {
       if (closed || !chunk?.length) return;
+      const now = Date.now();
+      // Leading-edge immediate flush for interactive keystroke echoes so single-char output
+      // never waits on the 4ms burst-coalescing timer, while sustained TUI redraw bursts still coalesce.
+      if (!outChunks.length && chunk.length <= 4096 && (now - lastFlushAt) >= 8) {
+        lastFlushAt = now;
+        sendFrame(chunk, 0x2);
+        return;
+      }
       outChunks.push(chunk);
       outBytes += chunk.length;
       if (outBytes >= 16384) { flushOut(); return; }

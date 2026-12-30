@@ -180,6 +180,7 @@ export const openPersonaEditor = (session, persona, { openOverlay } = {}) => ope
   props: {
     role: 'persona-editor', address: session?.address || persona?.address || '',
     shortAddr: persona?.shortAddr || '', rawName: persona?.rawName || session?.name || '',
+    tabLabel: session?.tabLabel || session?.tabName || '', displayName: persona?.displayName || '',
     roleHint: persona?.role || '', runtime: persona?.runtime || '', provider: persona?.provider || '',
     sessionTitle: persona?.sessionTitle || persona?.duty || '', program: session?.program || persona?.program || null,
     status: session?.status || 'idle', spaceName: session?.spaceName || '',

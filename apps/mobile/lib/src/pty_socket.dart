@@ -30,6 +30,19 @@ Uri buildPtyWebSocketUri(
   return base.replace(scheme: scheme, path: '$cleanPath/api/pty/ws', queryParameters: qp);
 }
 
+class _PtyUtf8Sink implements Sink<String> {
+  _PtyUtf8Sink(this._onChunk);
+  final void Function(String chunk) _onChunk;
+
+  @override
+  void add(String data) {
+    if (data.isNotEmpty) _onChunk(data);
+  }
+
+  @override
+  void close() {}
+}
+
 /// Real-time WebSocket client streaming raw VT100/ANSI PTY bytes from `hc attach`.
 class PtySocketClient {
   PtySocketClient({
@@ -60,6 +73,7 @@ class PtySocketClient {
 
   WebSocket? _ws;
   StreamSubscription<dynamic>? _sub;
+  ByteConversionSink? _utf8InSink;
   Timer? _retryTimer;
   E2eeSessionCipher? _activeCipher;
   bool _activeRequireE2ee = false;
@@ -148,6 +162,11 @@ class PtySocketClient {
       }
       ws.pingInterval = const Duration(seconds: 20);
       _ws = ws;
+      _utf8InSink = const Utf8Decoder(allowMalformed: true).startChunkedConversion(
+        _PtyUtf8Sink((chunk) {
+          if (!_disposed && gen == _gen) onData(chunk);
+        }),
+      );
       onState(PtyLinkState.live, null);
       _sub = ws.listen(
         (event) {
@@ -157,7 +176,7 @@ class PtySocketClient {
                 .then((_) => _handleEncryptedIncoming(event, gen))
                 .catchError((_) {});
           } else if (event is List<int>) {
-            onData(utf8.decode(event, allowMalformed: true));
+            _decodePtyBytes(event);
           } else if (event is String) {
             _handleControl(event);
           }
@@ -195,7 +214,7 @@ class PtySocketClient {
   }
 
   Future<void> _handleEncryptedIncoming(dynamic event, int gen) async {
-    if (_disposed || gen != _gen) return;
+    if (_disposed || _fatalPolicyError || gen != _gen) return;
     final cipher = _activeCipher;
     if (cipher == null) {
       _failPolicy(
@@ -233,9 +252,9 @@ class PtySocketClient {
         envelope: env,
         isRevoked: isRevoked,
       );
-      if (_disposed || gen != _gen) return;
+      if (_disposed || _fatalPolicyError || gen != _gen) return;
       if (env.kind == E2eeFrameKind.ptyData) {
-        onData(utf8.decode(plaintext, allowMalformed: true));
+        _decodePtyBytes(plaintext);
       } else if (env.kind == E2eeFrameKind.ptyCtrl) {
         _handleControl(utf8.decode(plaintext));
       } else {
@@ -252,6 +271,7 @@ class PtySocketClient {
 
   void _failPolicy(int gen, E2eeV2Exception err) {
     if (_disposed || gen != _gen) return;
+    _gen++;
     _fatalPolicyError = true;
     onState(PtyLinkState.error, '$err');
     _closeSocketOnly();
@@ -382,11 +402,22 @@ class PtySocketClient {
     sendControl(<String, dynamic>{'type': 'credit', 'bytes': bytes});
   }
 
+  void _decodePtyBytes(List<int> bytes) {
+    if (bytes.isEmpty || _disposed || _fatalPolicyError) return;
+    final sink = _utf8InSink;
+    if (sink == null) return;
+    sink.add(bytes);
+  }
+
   void _closeSocketOnly() {
     _retryTimer?.cancel();
     _retryTimer = null;
     _sub?.cancel();
     _sub = null;
+    try {
+      _utf8InSink?.close();
+    } catch (_) {}
+    _utf8InSink = null;
     try {
       _ws?.close().ignore();
     } catch (_) {}

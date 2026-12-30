@@ -32,6 +32,26 @@ class MachineInfo {
       );
 }
 
+final RegExp _genericSessionLabelRe = RegExp(
+  r'^(?:antigravity|agy|codex|omo|omp|senpi|claude|claude-code|agent|sub-agent|shell|bash|zsh|fish|sh|nu|wsl|pwsh(?:\.exe)?|powershell(?:\.exe)?|cmd(?:\.exe)?|terminal|session|\d+|(?:agent|session|tab)[-_#\s]*\d+|sub\s+of\b.*|[A-Za-z]:\\.*|/(?:bin|usr|sbin|opt|System)/.*|[a-z0-9._-]+@[a-z0-9._-]+:[^\s]*)$',
+  caseSensitive: false,
+);
+final RegExp _shortAddrLabelRe = RegExp(r'^(?:[a-z0-9._-]+/)?t[0-9a-z]{1,6}$', caseSensitive: false);
+final RegExp _resumeUuidLabelRe = RegExp(r'(?:resume\s+conversation|conversation)\s+[0-9a-f-]{8,}', caseSensitive: false);
+
+String stripSessionLabelPrefix(String raw) => raw.trim().replaceFirst(RegExp(r'^#+\s*'), '').trim();
+
+bool isGenericSessionLabel(String raw, {String address = ''}) {
+  final s = stripSessionLabelPrefix(raw);
+  if (s.isEmpty || s == '~' || s == '/' || s.length <= 1) return true;
+  final cleanAddr = address.trim();
+  if (cleanAddr.isNotEmpty) {
+    final bare = cleanAddr.contains('/') ? cleanAddr.substring(cleanAddr.indexOf('/') + 1) : cleanAddr;
+    if (s == cleanAddr || (bare.isNotEmpty && s == bare)) return true;
+  }
+  return _genericSessionLabelRe.hasMatch(s) || _shortAddrLabelRe.hasMatch(s) || _resumeUuidLabelRe.hasMatch(s);
+}
+
 class TerminalSession {
   const TerminalSession({
     required this.address,
@@ -77,7 +97,55 @@ class TerminalSession {
   final bool isPinned;
   final List<TerminalSession> children;
 
-  String get effectiveName => displayName.trim().isNotEmpty ? displayName.trim() : name;
+  static String _safeTruncate(String s, int maxLen) {
+    if (s.length <= maxLen) return s.trimRight();
+    var cut = s.substring(0, maxLen);
+    if (cut.isNotEmpty) {
+      final last = cut.codeUnitAt(cut.length - 1);
+      if (last >= 0xD800 && last <= 0xDBFF) {
+        cut = cut.substring(0, cut.length - 1);
+      }
+    }
+    return cut.trimRight();
+  }
+
+  static bool _isDisambiguatedTabVariant(String disp, String tab) {
+    final dispLow = disp.toLowerCase();
+    if (dispLow.isEmpty || dispLow.length > 36) return false;
+    final tabLow = tab.toLowerCase();
+    final base32 = _safeTruncate(tabLow, 32);
+    if (dispLow == base32) return true;
+    final numMatch = RegExp(r'^(.+)( #([2-9]|[1-9]\d+))$').firstMatch(dispLow);
+    if (numMatch != null) {
+      final prefix = numMatch.group(1)!.trimRight();
+      final suf = numMatch.group(2)!;
+      final expectedPrefix = _safeTruncate(base32, (36 - suf.length).clamp(1, 32));
+      return prefix == expectedPrefix;
+    }
+    final rtMatch = RegExp(r'^(.+)( · (?:agy|codex|claude|omo|session))$').firstMatch(dispLow);
+    if (rtMatch != null) {
+      final prefix = rtMatch.group(1)!.trimRight();
+      final suf = rtMatch.group(2)!;
+      final expectedPrefix = _safeTruncate(base32, (36 - suf.length).clamp(1, 32));
+      return prefix == expectedPrefix;
+    }
+    return false;
+  }
+
+  String get effectiveName {
+    final tab = stripSessionLabelPrefix(tabLabel);
+    final disp = stripSessionLabelPrefix(displayName);
+    final wsLow = stripSessionLabelPrefix(workspace).toLowerCase();
+    // Specific non-generic Desktop tabLabel always takes precedence over stale/fallback displayName
+    // (preserving relay-disambiguated variants like "Build UI · Codex" / "Build UI #2", including >32-char bases).
+    if (tab.isNotEmpty && !isGenericSessionLabel(tab, address: address) && tab.toLowerCase() != wsLow) {
+      return _isDisambiguatedTabVariant(disp, tab) ? disp : tab;
+    }
+    if (disp.isNotEmpty) return disp;
+    if (tab.isNotEmpty && !isGenericSessionLabel(tab, address: address)) return tab;
+    final cleanName = stripSessionLabelPrefix(name);
+    return cleanName.isNotEmpty ? cleanName : name.trim();
+  }
   String get effectiveTitle => sessionTitle.trim().isNotEmpty ? sessionTitle.trim() : title.trim();
 
   TerminalSession copyWith({String? sessionTitle, String? status, bool? isPinned, List<TerminalSession>? children}) => TerminalSession(

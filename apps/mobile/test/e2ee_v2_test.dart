@@ -1097,5 +1097,156 @@ void main() {
       expect(await rejErr.future.timeout(const Duration(seconds: 5)), isNotEmpty);
       rejPty.dispose();
     });
+
+    test('E2eeSessionCipher concurrent dispose() rejects in-flight sealEnvelope and openEnvelope with rehandshake_required', () async {
+      final keysA = E2eeSessionKeys(
+        sessionId: Uint8List.fromList(List<int>.generate(kE2eeSessionIdBytes, (i) => i + 1)),
+        c2hKey: Uint8List.fromList(List<int>.generate(kE2eeKeyBytes, (i) => (i * 7 + 3) & 0xff)),
+        h2cKey: Uint8List.fromList(List<int>.generate(kE2eeKeyBytes, (i) => (i * 11 + 5) & 0xff)),
+        confirmHost: Uint8List(kE2eeKeyBytes),
+        confirmClient: Uint8List(kE2eeKeyBytes),
+      );
+      final cipherA = E2eeSessionCipher(hostCoreId: 'host-disp', deviceId: 'dev-disp', keys: keysA);
+      final sealFuture = cipherA.sealEnvelope(
+        dir: E2eeDirection.c2h,
+        kind: E2eeFrameKind.ptyCtrl,
+        streamId: 'pty_ch_1',
+        plaintext: utf8.encode('hello'),
+      );
+      cipherA.dispose();
+      await expectLater(
+        sealFuture,
+        throwsA(isA<E2eeV2Exception>().having((e) => e.code, 'code', 'rehandshake_required')),
+      );
+
+      final keysB1 = E2eeSessionKeys(
+        sessionId: Uint8List.fromList(List<int>.generate(kE2eeSessionIdBytes, (i) => i + 9)),
+        c2hKey: Uint8List.fromList(List<int>.generate(kE2eeKeyBytes, (i) => (i * 5 + 1) & 0xff)),
+        h2cKey: Uint8List.fromList(List<int>.generate(kE2eeKeyBytes, (i) => (i * 13 + 7) & 0xff)),
+        confirmHost: Uint8List(kE2eeKeyBytes),
+        confirmClient: Uint8List(kE2eeKeyBytes),
+      );
+      final keysB2 = E2eeSessionKeys(
+        sessionId: Uint8List.fromList(keysB1.sessionId),
+        c2hKey: Uint8List.fromList(keysB1.c2hKey),
+        h2cKey: Uint8List.fromList(keysB1.h2cKey),
+        confirmHost: Uint8List(kE2eeKeyBytes),
+        confirmClient: Uint8List(kE2eeKeyBytes),
+      );
+      final sender = E2eeSessionCipher(hostCoreId: 'host-disp', deviceId: 'dev-disp', keys: keysB1);
+      final receiver = E2eeSessionCipher(hostCoreId: 'host-disp', deviceId: 'dev-disp', keys: keysB2);
+      final env = await sender.sealEnvelope(
+        dir: E2eeDirection.h2c,
+        kind: E2eeFrameKind.ptyData,
+        streamId: 'pty_ch_1',
+        plaintext: utf8.encode('payload'),
+      );
+      final openFuture = receiver.openEnvelope(expectedDir: E2eeDirection.h2c, envelope: env);
+      receiver.dispose();
+      await expectLater(
+        openFuture,
+        throwsA(isA<E2eeV2Exception>().having((e) => e.code, 'code', 'rehandshake_required')),
+      );
+      sender.dispose();
+
+      // Media chunk seal/open paths also reject with rehandshake_required on concurrent dispose.
+      final keysM1 = E2eeSessionKeys(
+        sessionId: Uint8List.fromList(List<int>.generate(kE2eeSessionIdBytes, (i) => i + 17)),
+        c2hKey: Uint8List.fromList(List<int>.generate(kE2eeKeyBytes, (i) => (i * 3 + 11) & 0xff)),
+        h2cKey: Uint8List.fromList(List<int>.generate(kE2eeKeyBytes, (i) => (i * 9 + 13) & 0xff)),
+        confirmHost: Uint8List(kE2eeKeyBytes),
+        confirmClient: Uint8List(kE2eeKeyBytes),
+      );
+      final keysM2 = E2eeSessionKeys(
+        sessionId: Uint8List.fromList(keysM1.sessionId),
+        c2hKey: Uint8List.fromList(keysM1.c2hKey),
+        h2cKey: Uint8List.fromList(keysM1.h2cKey),
+        confirmHost: Uint8List(kE2eeKeyBytes),
+        confirmClient: Uint8List(kE2eeKeyBytes),
+      );
+      final mediaSender = E2eeSessionCipher(hostCoreId: 'host-disp', deviceId: 'dev-disp', keys: keysM1);
+      final mediaChunks = await mediaSender.sealMediaChunks(
+        dir: E2eeDirection.h2c,
+        streamId: 'media_1',
+        data: utf8.encode('media-bytes'),
+      );
+      final sealMediaFuture = mediaSender.sealMediaChunks(
+        dir: E2eeDirection.c2h,
+        streamId: 'media_2',
+        data: utf8.encode('more-media'),
+      );
+      mediaSender.dispose();
+      await expectLater(
+        sealMediaFuture,
+        throwsA(isA<E2eeV2Exception>().having((e) => e.code, 'code', 'rehandshake_required')),
+      );
+
+      final mediaRecv = E2eeSessionCipher(hostCoreId: 'host-disp', deviceId: 'dev-disp', keys: keysM2);
+      final openMediaFuture = mediaRecv.openMediaChunk(
+        expectedDir: E2eeDirection.h2c,
+        envelope: mediaChunks.first,
+      );
+      mediaRecv.dispose();
+      await expectLater(
+        openMediaFuture,
+        throwsA(isA<E2eeV2Exception>().having((e) => e.code, 'code', 'rehandshake_required')),
+      );
+    });
+
+    test('PtySocketClient discards queued encrypted frames after fatal policy error', () async {
+      final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+      addTearDown(() => server.close(force: true));
+      final keys1 = E2eeSessionKeys(
+        sessionId: Uint8List.fromList(List<int>.generate(kE2eeSessionIdBytes, (i) => i + 21)),
+        c2hKey: Uint8List.fromList(List<int>.generate(kE2eeKeyBytes, (i) => (i + 1) & 0xff)),
+        h2cKey: Uint8List.fromList(List<int>.generate(kE2eeKeyBytes, (i) => (i + 33) & 0xff)),
+        confirmHost: Uint8List(kE2eeKeyBytes),
+        confirmClient: Uint8List(kE2eeKeyBytes),
+      );
+      final keys2 = E2eeSessionKeys(
+        sessionId: Uint8List.fromList(keys1.sessionId),
+        c2hKey: Uint8List.fromList(keys1.c2hKey),
+        h2cKey: Uint8List.fromList(keys1.h2cKey),
+        confirmHost: Uint8List(kE2eeKeyBytes),
+        confirmClient: Uint8List(kE2eeKeyBytes),
+      );
+      final hostCipher = E2eeSessionCipher(hostCoreId: 'h1', deviceId: 'd1', keys: keys1);
+      final clientCipher = E2eeSessionCipher(hostCoreId: 'h1', deviceId: 'd1', keys: keys2);
+      addTearDown(() {
+        hostCipher.dispose();
+        clientCipher.dispose();
+      });
+
+      final validEnv = await hostCipher.sealEnvelope(
+        dir: E2eeDirection.h2c,
+        kind: E2eeFrameKind.ptyData,
+        streamId: 'pty_ch_1',
+        plaintext: utf8.encode('must-not-emit'),
+      );
+      server.listen((req) async {
+        final ws = await WebSocketTransformer.upgrade(req);
+        // Send a fatal plaintext policy violation frame immediately followed by a valid encrypted frame.
+        ws.add('not-valid-e2ee-json');
+        ws.add(encodeCompactPtyFrame(validEnv));
+      });
+
+      final emitted = <String>[];
+      final errSeen = Completer<String>();
+      final pty = PtySocketClient(
+        onData: emitted.add,
+        onMeta: (_, _, _, _) {},
+        onState: (st, err) {
+          if (st == PtyLinkState.error && err != null && !errSeen.isCompleted) errSeen.complete(err);
+        },
+        e2eeCipher: clientCipher,
+        requireE2ee: true,
+      );
+      addTearDown(pty.dispose);
+      await pty.connect(GatewayProfile(name: 'T', baseUrl: 'http://127.0.0.1:${server.port}'), 't1');
+      final errMsg = await errSeen.future.timeout(const Duration(seconds: 3));
+      expect(errMsg, contains('e2ee_required'));
+      await Future<void>.delayed(const Duration(milliseconds: 50));
+      expect(emitted, isEmpty);
+    });
   });
 }

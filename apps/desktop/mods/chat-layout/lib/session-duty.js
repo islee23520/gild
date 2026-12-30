@@ -38,14 +38,14 @@ export const isGenericLabel = (val, addr = '') => {
   const s = String(val || '').trim();
   if (!s || s.length <= 1) return true;
   if (addr && (s === addr || s === bareAddr(addr))) return true;
-  return GENERIC_NAMES_RE.test(s) || SHORT_ADDR_RE.test(s) || SHELL_PROMPT_TITLE_RE.test(s) || SHELL_PATH_RE.test(s);
+  return GENERIC_NAMES_RE.test(s) || SHORT_ADDR_RE.test(s) || SHELL_PROMPT_TITLE_RE.test(s) || SHELL_PATH_RE.test(s) || UUID_TITLE_RE.test(s);
 };
 
 export const cleanTitleCandidate = (raw, addr = '') => {
   let s = stripUnsafeGlyphs(raw);
-  if (!s) return '';
+  if (!s || isGenericLabel(s, addr)) return '';
   s = s.replace(TITLE_PREFIX_RE, '').trim();
-  if (!s || UUID_TITLE_RE.test(s) || isGenericLabel(s, addr)) return '';
+  if (!s || isGenericLabel(s, addr)) return '';
   return s;
 };
 

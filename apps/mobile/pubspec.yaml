@@ -1,7 +1,7 @@
 name: herdr_chat_mobile
 description: "Gild — Native iOS & Android client for multi-machine AI agent chat and hc meshes."
 publish_to: 'none'
-version: 0.2.68+81
+version: 0.2.69+82
 
 environment:
   sdk: ^3.11.5

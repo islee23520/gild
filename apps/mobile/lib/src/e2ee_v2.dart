@@ -1135,14 +1135,20 @@ class E2eeSessionCipher {
     required this.deviceId,
     required this.keys,
     DateTime? createdAt,
-  }) : createdAt = createdAt ?? DateTime.now() {
+  })  : createdAt = createdAt ?? DateTime.now(),
+        _c2hSecretKey = SecretKey(keys.c2hKey),
+        _h2cSecretKey = SecretKey(keys.h2cKey) {
     ensureNativeCryptographyInitialized();
+    _aesGcm = _aesGcm256;
   }
 
   final String hostCoreId;
   final String deviceId;
   final E2eeSessionKeys keys;
   final DateTime createdAt;
+  final SecretKey _c2hSecretKey;
+  final SecretKey _h2cSecretKey;
+  late final AesGcm _aesGcm;
 
   int _sentC2h = 0;
   int _sentH2c = 0;
@@ -1162,7 +1168,7 @@ class E2eeSessionCipher {
     if (_disposed) {
       throw const E2eeV2Exception('rehandshake_required', 'E2EE session cipher disposed');
     }
-    return SecretKey(dir == E2eeDirection.c2h ? keys.c2hKey : keys.h2cKey);
+    return dir == E2eeDirection.c2h ? _c2hSecretKey : _h2cSecretKey;
   }
 
   ReplayWindow _windowFor(E2eeDirection dir) =>
@@ -1227,12 +1233,23 @@ class E2eeSessionCipher {
       kind: kind,
       streamId: streamId,
     );
-    final box = await _aesGcm256.encrypt(
-      plaintext,
-      secretKey: _keyFor(dir),
-      nonce: nonce,
-      aad: aad,
-    );
+    final SecretBox box;
+    try {
+      box = await _aesGcm.encrypt(
+        plaintext,
+        secretKey: _keyFor(dir),
+        nonce: nonce,
+        aad: aad,
+      );
+    } on Object catch (err) {
+      if (_disposed && (err is StateError || err is UnsupportedError)) {
+        throw const E2eeV2Exception('rehandshake_required', 'E2EE session cipher disposed');
+      }
+      rethrow;
+    }
+    if (_disposed) {
+      throw const E2eeV2Exception('rehandshake_required', 'E2EE session cipher disposed');
+    }
     return E2eeEnvelope(
       v: kGildE2eeV2Suite,
       sid: sessionIdB64Url,
@@ -1278,13 +1295,21 @@ class E2eeSessionCipher {
         );
     final List<int> plaintext;
     try {
-      plaintext = await _aesGcm256.decrypt(
+      plaintext = await _aesGcm.decrypt(
         SecretBox(ct, nonce: nonce, mac: Mac(tag)),
         secretKey: _keyFor(expectedDir),
         aad: aad,
       );
     } on SecretBoxAuthenticationError {
       throw const E2eeV2Exception('auth_failed', 'AEAD authentication failed');
+    } on Object catch (err) {
+      if (_disposed && (err is StateError || err is UnsupportedError)) {
+        throw const E2eeV2Exception('rehandshake_required', 'E2EE session cipher disposed');
+      }
+      rethrow;
+    }
+    if (_disposed) {
+      throw const E2eeV2Exception('rehandshake_required', 'E2EE session cipher disposed');
     }
     if (!envelope.kind.allowsDirection(expectedDir) ||
         (expectedKind != null && envelope.kind != expectedKind)) {
@@ -1336,12 +1361,23 @@ class E2eeSessionCipher {
         totalChunks: totalChunks,
         isFinal: isFinal,
       );
-      final box = await _aesGcm256.encrypt(
-        slice,
-        secretKey: _keyFor(dir),
-        nonce: buildV2Nonce(dir, seq),
-        aad: aad,
-      );
+      final SecretBox box;
+      try {
+        box = await _aesGcm.encrypt(
+          slice,
+          secretKey: _keyFor(dir),
+          nonce: buildV2Nonce(dir, seq),
+          aad: aad,
+        );
+      } on Object catch (err) {
+        if (_disposed && (err is StateError || err is UnsupportedError)) {
+          throw const E2eeV2Exception('rehandshake_required', 'E2EE session cipher disposed');
+        }
+        rethrow;
+      }
+      if (_disposed) {
+        throw const E2eeV2Exception('rehandshake_required', 'E2EE session cipher disposed');
+      }
       envelopes.add(
         E2eeEnvelope(
           v: kGildE2eeV2Suite,
@@ -1391,13 +1427,21 @@ class E2eeSessionCipher {
     );
     final List<int> plaintext;
     try {
-      plaintext = await _aesGcm256.decrypt(
+      plaintext = await _aesGcm.decrypt(
         SecretBox(ct, nonce: buildV2Nonce(expectedDir, envelope.seq), mac: Mac(tag)),
         secretKey: _keyFor(expectedDir),
         aad: aad,
       );
     } on SecretBoxAuthenticationError {
       throw const E2eeV2Exception('auth_failed', 'AEAD authentication failed');
+    } on Object catch (err) {
+      if (_disposed && (err is StateError || err is UnsupportedError)) {
+        throw const E2eeV2Exception('rehandshake_required', 'E2EE session cipher disposed');
+      }
+      rethrow;
+    }
+    if (_disposed) {
+      throw const E2eeV2Exception('rehandshake_required', 'E2EE session cipher disposed');
     }
     if (totalChunks <= 0 ||
         chunkIndex < 0 ||
@@ -1416,6 +1460,8 @@ class E2eeSessionCipher {
     if (_disposed) return;
     _disposed = true;
     keys.dispose();
+    _c2hSecretKey.destroy();
+    _h2cSecretKey.destroy();
   }
 }
 

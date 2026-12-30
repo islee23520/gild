@@ -62,6 +62,72 @@ test('terminal-rules matches desktop space where, hides Dori dedicated roles/chi
   assert.equal(autoB.displayName, 'proj-a · Codex');
   assert.equal(autoC.displayName, 'proj-a · AGY');
   assert.equal(autoA.runtime, 'AGY');
+
+  // Explicit Desktop tabLabel (e.g. renamed Herdr tab) takes precedence over workspace name & stale persona displayName.
+  const tabWinsOverWs = resolveDesktopPersona(
+    { address: 'mac-a/t1mr', workspace: 'cura-platform', tabLabel: '큐라', name: 'agy', provider: 'agy' },
+    {},
+    new Set(),
+  );
+  assert.equal(tabWinsOverWs.displayName, '큐라');
+  const tabWinsOverOldOverride = resolveDesktopPersona(
+    { address: 'win-a/t2mw', workspace: 'seoul-dengoku', tabLabel: '캐릭터 만들기', name: 'agy', provider: 'agy' },
+    { 'win-a/t2mw': { displayName: '캐릭터작업', updatedAt: 1000 } },
+    new Set(),
+  );
+  assert.equal(tabWinsOverOldOverride.displayName, '캐릭터 만들기');
+  const genericTabUsesOverride = resolveDesktopPersona(
+    { address: 'mac-a/t1jz', workspace: 'agy-omo-plugins', tabLabel: 'Antigravity', name: 'agy', provider: 'agy' },
+    { 'mac-a/t1jz': { displayName: '플러그인 개선 작업', updatedAt: 1000 } },
+    new Set(),
+  );
+  assert.equal(genericTabUsesOverride.displayName, '플러그인 개선 작업');
+
+  // Generic tab labels aligned with Desktop session-duty must not override personas.json overrides.
+  for (const genTab of ['Tab 2', 'Session 1', 'Agent', 'Sub-agent', 'claude-code', 'shell', 't17', 'C:\\Windows\\System32\\pwsh.exe', 'Resume conversation 12345678-1234-1234-1234-1234567890ab']) {
+    const r = resolveDesktopPersona(
+      { address: 'mac-a/t17', workspace: 'repo-z', tabLabel: genTab, name: 'agy', provider: 'agy' },
+      { 'mac-a/t17': { displayName: '문서 작업', updatedAt: 1000 } },
+      new Set(),
+    );
+    assert.equal(r.displayName, '문서 작업', `expected generic tab "${genTab}" not to override custom displayName`);
+  }
+
+  // Colliding explicit tabLabels disambiguate through usedNames.
+  const tabUsed = new Set();
+  const c1 = resolveDesktopPersona({ address: 'mac-a/t20', workspace: 'app', tabLabel: 'Build UI', provider: 'agy' }, {}, tabUsed);
+  const c2 = resolveDesktopPersona({ address: 'mac-a/t21', workspace: 'app', tabLabel: 'Build UI', provider: 'codex' }, {}, tabUsed);
+  const c3 = resolveDesktopPersona({ address: 'mac-a/t22', workspace: 'app', tabLabel: 'Build UI', provider: 'codex' }, {}, tabUsed);
+  assert.equal(c1.displayName, 'Build UI');
+  assert.equal(c2.displayName, 'Build UI · Codex');
+  assert.equal(c3.displayName, 'Build UI #2');
+
+  // >100 collisions on a 32-char base must terminate cleanly with reserved suffix space, and '#' prefixes normalize.
+  const longBase = 'Refactor core infrastructure widgets';
+  const bigUsed = new Set();
+  const generated = new Set();
+  for (let i = 0; i < 105; i += 1) {
+    const res = resolveDesktopPersona({ address: `mac-a/x${i}`, workspace: 'app', tabLabel: `#${longBase}`, provider: 'agy' }, {}, bigUsed);
+    assert.ok(res.displayName.length <= 36, `exceeded 36 chars: ${res.displayName}`);
+    assert.equal(res.displayName.startsWith('#'), false);
+    assert.equal(res.sessionTitle.startsWith('#'), false);
+    generated.add(res.displayName.toLowerCase());
+  }
+  assert.equal(generated.size, 105);
+
+  const hashCustom = resolveDesktopPersona(
+    { address: 'mac-a/x200', workspace: 'app', tabLabel: 'Antigravity', provider: 'agy' },
+    { 'mac-a/x200': { displayName: '#플러그인 작업', updatedAt: 1000 } },
+    new Set(),
+  );
+  assert.equal(hashCustom.displayName, '플러그인 작업');
+
+  // Trailing whitespace after 32-char slice must trim before usedNames lookup so colliding sessions disambiguate.
+  const trimUsed = new Set();
+  const tr1 = resolveDesktopPersona({ address: 'mac-a/x201', workspace: 'app', tabLabel: 'Build UI · API migration checks v2', provider: 'agy' }, {}, trimUsed);
+  const tr2 = resolveDesktopPersona({ address: 'mac-a/x202', workspace: 'app', tabLabel: 'Build UI · API migration checks', provider: 'codex' }, {}, trimUsed);
+  assert.equal(tr1.displayName, 'Build UI · API migration checks');
+  assert.equal(tr2.displayName, 'Build UI · API migration che · Codex');
 });
 
 test('desktop-sync merges settings across machines and /api/state excludes Dori dedicated sessions while syncing prefs bi-directionally', async () => {

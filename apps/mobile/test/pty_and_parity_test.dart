@@ -1,6 +1,9 @@
+import 'dart:async';
+import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import 'package:xterm/xterm.dart';
 import 'package:herdr_chat_mobile/main.dart';
 import 'package:herdr_chat_mobile/src/app_controller.dart';
 import 'package:herdr_chat_mobile/src/back_nav.dart';
@@ -8,6 +11,7 @@ import 'package:herdr_chat_mobile/src/inbox_model.dart';
 import 'package:herdr_chat_mobile/src/models.dart';
 import 'package:herdr_chat_mobile/src/notifications.dart';
 import 'package:herdr_chat_mobile/src/pty_socket.dart';
+import 'package:herdr_chat_mobile/src/teammate_avatars.dart';
 import 'package:herdr_chat_mobile/src/terminal_viewport.dart';
 import 'package:herdr_chat_mobile/src/theme.dart';
 import 'package:herdr_chat_mobile/src/widgets/inline_github_card.dart';
@@ -235,6 +239,119 @@ void main() {
     await tester.tap(find.byKey(const Key('edit-session-title-btn')));
     await tester.pumpAndSettle();
     expect(find.text('세션 타이틀'), findsOneWidget);
+  });
+
+  testWidgets('NativeTerminalView reuses identical TerminalTheme/TerminalStyle across rebuilds and uses emailAddress keyboardType', (tester) async {
+    final c = HerdrAppController(initialDemoMode: true);
+    await c.init(enablePolling: false);
+    addTearDown(c.dispose);
+    await tester.pumpWidget(MaterialApp(
+      theme: buildHerdrTheme(Brightness.dark),
+      home: Scaffold(body: NativeTerminalView(controller: c)),
+    ));
+    await tester.pump();
+    final tv1 = tester.widget<TerminalView>(find.byType(TerminalView));
+    expect(tv1.keyboardType, TextInputType.emailAddress);
+
+    // Trigger parent rebuild (e.g. toggling Ctrl key or chrome tick) -> theme & textStyle must remain identical instances
+    // so xterm's RenderTerminal never wipes its 10240-entry ParagraphCache.
+    await tester.tap(find.text('Ctrl'));
+    await tester.pump();
+    final tv2 = tester.widget<TerminalView>(find.byType(TerminalView));
+    expect(identical(tv1.theme, tv2.theme), isTrue);
+    expect(identical(tv1.textStyle, tv2.textStyle), isTrue);
+    await tester.pump(const Duration(milliseconds: 200));
+  });
+
+  testWidgets('SessionFeedBar displays Desktop-assigned session name instead of teammate persona name while keeping portrait avatar', (tester) async {
+    final c = HerdrAppController(initialDemoMode: true);
+    await c.init(enablePolling: false);
+    addTearDown(c.dispose);
+    c.terminals = const [
+      TerminalSession(
+        address: 'win/t2mw',
+        machine: 'windows',
+        name: 'agy',
+        workspace: 'seoul-dengoku',
+        tabLabel: '캐릭터 만들기',
+        displayName: '캐릭터 만들기',
+        sessionTitle: '캐릭터 모델링 작업',
+        provider: 'agy',
+        status: 'working',
+        isAgent: true,
+      ),
+    ];
+    c.activeAddress = 'win/t2mw';
+
+    await tester.pumpWidget(MaterialApp(
+      theme: buildHerdrTheme(Brightness.dark),
+      home: Scaffold(body: SessionFeedBar(controller: c)),
+    ));
+    await tester.pump();
+
+    expect(find.byType(TeammateAvatarBadge), findsOneWidget);
+    expect(find.textContaining('캐릭터 만들기'), findsOneWidget);
+    expect(find.textContaining('#seoul-dengoku'), findsOneWidget);
+    // Old teammate persona names must never appear in the feed bar text.
+    for (final oldName in const ['Sora', 'Mina', 'Yuna', 'Haeun', 'Taemin', 'Sion', 'Juno', 'Leo']) {
+      expect(find.textContaining(oldName), findsNothing);
+    }
+
+    // SessionFeedBar deduplicates '#project' title against '#project' headline.
+    c.terminals = const [
+      TerminalSession(
+        address: 'mac/t99',
+        machine: 'mac',
+        name: 'codex',
+        workspace: 'project',
+        displayName: 'Codex',
+        sessionTitle: '#project',
+        provider: 'codex',
+        status: 'idle',
+        isAgent: true,
+      ),
+    ];
+    c.activeAddress = 'mac/t99';
+    await tester.pumpWidget(MaterialApp(
+      theme: buildHerdrTheme(Brightness.dark),
+      home: Scaffold(body: SessionFeedBar(controller: c)),
+    ));
+    await tester.pump();
+    expect(find.text('#project'), findsOneWidget);
+    expect(find.textContaining('—'), findsNothing);
+  });
+
+  test('PtySocketClient streams UTF-8 across split WebSocket frames without corrupting Korean or emoji', () async {
+    final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+    addTearDown(() => server.close(force: true));
+    server.listen((req) async {
+      final ws = await WebSocketTransformer.upgrade(req);
+      // Split Korean "한" (0xED 0x95 0x9C) and 4-byte emoji "🚀" (0xF0 0x9F 0x9A 0x80) across separate frames.
+      ws.add(<int>[0xED]);
+      await Future<void>.delayed(const Duration(milliseconds: 5));
+      ws.add(<int>[0x95, 0x9C, 0xF0, 0x9F]);
+      await Future<void>.delayed(const Duration(milliseconds: 5));
+      ws.add(<int>[0x9A, 0x80]);
+    });
+
+    final received = StringBuffer();
+    final done = Completer<void>();
+    final client = PtySocketClient(
+      onData: (chunk) {
+        received.write(chunk);
+        if (received.toString() == '한🚀' && !done.isCompleted) done.complete();
+      },
+      onMeta: (_, _, _, _) {},
+      onState: (_, _) {},
+    );
+    addTearDown(client.dispose);
+    await client.connect(
+      GatewayProfile(name: 'Test', baseUrl: 'http://127.0.0.1:${server.port}'),
+      't1',
+    );
+    await done.future.timeout(const Duration(seconds: 3));
+    expect(received.toString(), '한🚀');
+    expect(received.toString().contains('\uFFFD'), isFalse);
   });
 
   testWidgets('InlineGithubCard renders multi-tenant gild-host onboarding card when signed in without a linked host', (tester) async {

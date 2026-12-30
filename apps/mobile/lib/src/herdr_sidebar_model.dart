@@ -86,8 +86,16 @@ class HerdrAgentGroup {
 }
 
 String resolveMobileAgentDetail(TerminalSession s) {
-  final ws = cleanSpaceName(s.workspace).toLowerCase();
-  final candidates = [s.sessionTitle.trim(), s.displayName.trim(), s.tabLabel.trim(), s.name.trim(), s.provider.toUpperCase()];
+  final ws = stripSessionLabelPrefix(cleanSpaceName(s.workspace)).toLowerCase();
+  final eff = stripSessionLabelPrefix(s.effectiveName);
+  final disp = stripSessionLabelPrefix(s.displayName);
+  final candidates = [
+    if (eff.isNotEmpty && !isGenericSessionLabel(eff, address: s.address)) eff,
+    if (disp.isNotEmpty && !isGenericSessionLabel(disp, address: s.address)) disp,
+    stripSessionLabelPrefix(s.sessionTitle),
+    stripSessionLabelPrefix(s.name),
+    s.provider.toUpperCase(),
+  ];
   for (final c in candidates) {
     if (c.isEmpty) continue;
     if (c.toLowerCase() == ws) continue;
@@ -95,6 +103,28 @@ String resolveMobileAgentDetail(TerminalSession s) {
     return c;
   }
   return s.effectiveName;
+}
+
+String formatMobileSessionHeadline(TerminalSession s) {
+  if (s.isDori) return s.name;
+  final space = cleanSpaceName(s.workspace);
+  final label = stripSessionLabelPrefix(s.effectiveName);
+  if (label.isNotEmpty && !isGenericSessionLabel(label, address: s.address) && label.toLowerCase() != space.toLowerCase()) {
+    return space.isNotEmpty ? '$label · #$space' : label;
+  }
+  if (space.isNotEmpty) return '#$space';
+  return label.isNotEmpty ? label : bareAddress(s.address);
+}
+
+String formatMobileFocusLabel(TerminalSession s, {bool prefixSpaceHash = false}) {
+  if (s.isDori) return s.name;
+  final space = cleanSpaceName(s.workspace);
+  final label = stripSessionLabelPrefix(s.effectiveName);
+  if (label.isNotEmpty && !isGenericSessionLabel(label, address: s.address) && label.toLowerCase() != space.toLowerCase()) {
+    return label;
+  }
+  if (space.isNotEmpty) return prefixSpaceHash ? '#$space' : space;
+  return label.isNotEmpty ? label : bareAddress(s.address);
 }
 
 List<HerdrMachineSpaces> buildMobileSpacesModel({

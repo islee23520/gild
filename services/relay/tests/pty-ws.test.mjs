@@ -106,3 +106,62 @@ test('attachPtyUpgrade enforces auth, streams ANSI PTY bytes, forwards input/res
     server.close();
   }
 });
+
+test('attachPtyUpgrade flushes leading-edge interactive echo immediately and coalesces rapid burst chunks', async () => {
+  let activeProc = null;
+  const server = http.createServer((_req, res) => { res.writeHead(404); res.end(); });
+  attachPtyUpgrade(server, {
+    authToken: 'secret-tok',
+    execFn: async () => ({ code: 0, stdout: JSON.stringify({ cols: 80, rows: 24 }), stderr: '' }),
+    spawnPty: () => {
+      const proc = new EventEmitter();
+      proc.stdin = new PassThrough();
+      proc.stdout = new PassThrough();
+      proc.stderr = new PassThrough();
+      proc.killed = false;
+      proc.kill = () => { proc.killed = true; };
+      activeProc = proc;
+      return proc;
+    },
+  });
+  await new Promise((r) => server.listen(0, '127.0.0.1', r));
+  const { port } = server.address();
+  try {
+    const binFrames = [];
+    await new Promise((resolve, reject) => {
+      const sock = net.connect(port, '127.0.0.1', () => {
+        sock.write(`GET /api/pty/ws?address=t1 HTTP/1.1\r\nHost: 127.0.0.1\r\nAuthorization: Bearer secret-tok\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Key: ${crypto.randomBytes(16).toString('base64')}\r\nSec-WebSocket-Version: 13\r\n\r\n`);
+      });
+      let upgraded = false;
+      let raw = Buffer.alloc(0);
+      const parse = createWsFrameParser((op, pl) => {
+        if (op === 0x1 && JSON.parse(pl.toString('utf8')).type === 'meta') {
+          // Leading-edge interactive single-char echo + immediate burst chunks
+          activeProc.stdout.write(Buffer.from('a'));
+          activeProc.stdout.write(Buffer.from('b'));
+          activeProc.stdout.write(Buffer.from('c'));
+        } else if (op === 0x2) {
+          binFrames.push(pl.toString('utf8'));
+          if (binFrames.join('') === 'abc') {
+            sock.end();
+            resolve();
+          }
+        }
+      });
+      sock.on('data', (chunk) => {
+        if (!upgraded) {
+          raw = Buffer.concat([raw, chunk]);
+          const idx = raw.indexOf('\r\n\r\n');
+          if (idx < 0) return;
+          upgraded = true;
+          const rest = raw.subarray(idx + 4);
+          if (rest.length) parse(rest);
+        } else parse(chunk);
+      });
+      sock.on('error', reject);
+    });
+    assert.deepEqual(binFrames, ['a', 'bc']);
+  } finally {
+    server.close();
+  }
+});
