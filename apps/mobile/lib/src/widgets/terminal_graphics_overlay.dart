@@ -4,6 +4,7 @@ import '../app_controller.dart';
 import '../media_e2ee_cache.dart';
 import '../terminal_graphics.dart';
 import '../theme.dart';
+import 'zoomable_page_image.dart';
 
 /// Renders Kitty / iTerm2 / Sixel inline images anchored to their exact terminal
 /// cell coordinates, scaling and scrolling in lockstep with `TerminalView`.
@@ -204,7 +205,30 @@ class _TerminalImageGalleryDialog extends StatefulWidget {
 }
 
 class _TerminalImageGalleryDialogState extends State<_TerminalImageGalleryDialog> {
+  final TransformationController _tx = TransformationController();
   late int _idx = widget.initialIndex;
+  double _scale = 1.0;
+
+  @override
+  void dispose() {
+    _tx.dispose();
+    super.dispose();
+  }
+
+  void _stepItem(int delta) {
+    final next = _idx + delta;
+    if (next < 0 || next >= widget.images.length) return;
+    _tx.value = Matrix4.identity();
+    setState(() {
+      _idx = next;
+      _scale = 1.0;
+    });
+  }
+
+  void _resetZoom() {
+    _tx.value = Matrix4.identity();
+    if (_scale != 1.0) setState(() => _scale = 1.0);
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -232,6 +256,12 @@ class _TerminalImageGalleryDialogState extends State<_TerminalImageGalleryDialog
                   style: const TextStyle(color: Colors.white, fontSize: 13, fontWeight: FontWeight.w600),
                 ),
               ),
+              if (_scale > kZoomPanUnlockScale)
+                TextButton(
+                  key: const Key('terminal-gallery-zoom-reset'),
+                  onPressed: _resetZoom,
+                  child: Text('${(_scale * 100).round()}%', style: const TextStyle(color: Colors.white, fontSize: 12, fontWeight: FontWeight.w700)),
+                ),
               IconButton(
                 key: const Key('terminal-gallery-close'),
                 onPressed: () => Navigator.of(context).pop(),
@@ -240,9 +270,16 @@ class _TerminalImageGalleryDialogState extends State<_TerminalImageGalleryDialog
             ]),
           ),
           Expanded(
-            child: InteractiveViewer(
-              minScale: 0.8,
+            child: ZoomablePageImage(
+              viewerKey: const Key('terminal-gallery-pinch-viewer'),
+              transformationController: _tx,
+              minScale: 1.0,
               maxScale: 6.0,
+              canSwipePages: widget.images.length > 1,
+              onStepPage: _stepItem,
+              onScaleChanged: (s) {
+                if ((s - _scale).abs() > 0.015 && mounted) setState(() => _scale = s);
+              },
               child: Center(child: _TerminalImageContent(image: img, controller: widget.controller, fit: BoxFit.contain)),
             ),
           ),
@@ -251,12 +288,12 @@ class _TerminalImageGalleryDialogState extends State<_TerminalImageGalleryDialog
               padding: const EdgeInsets.only(bottom: 12, top: 6),
               child: Row(mainAxisAlignment: MainAxisAlignment.center, children: [
                 IconButton(
-                  onPressed: _idx > 0 ? () => setState(() => _idx--) : null,
+                  onPressed: _idx > 0 ? () => _stepItem(-1) : null,
                   icon: Icon(Icons.chevron_left_rounded, color: _idx > 0 ? Colors.white : Colors.white30),
                 ),
                 Text('${_idx + 1} / ${widget.images.length}', style: const TextStyle(color: Colors.white70, fontFamily: 'monospace', fontSize: 12)),
                 IconButton(
-                  onPressed: _idx < widget.images.length - 1 ? () => setState(() => _idx++) : null,
+                  onPressed: _idx < widget.images.length - 1 ? () => _stepItem(1) : null,
                   icon: Icon(Icons.chevron_right_rounded, color: _idx < widget.images.length - 1 ? Colors.white : Colors.white30),
                 ),
               ]),

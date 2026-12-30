@@ -9,6 +9,7 @@ import 'image_markup_editor.dart';
 import 'markdown_view.dart';
 import 'media_studio_viewer.dart';
 import 'right_inspector_drawer.dart';
+import 'zoomable_page_image.dart';
 
 final RegExp _kImgExtRe = RegExp(r'\.(png|jpe?g|gif|webp|bmp|svg)(?:\?.*)?$', caseSensitive: false);
 
@@ -148,7 +149,6 @@ class _AdaptiveImageViewerDialogState extends State<_AdaptiveImageViewerDialog> 
   final TransformationController _tx = TransformationController();
   late int _index;
   double _scale = 1.0;
-  double _swipeDx = 0.0;
 
   bool _lastOriginValid = true;
 
@@ -206,28 +206,17 @@ class _AdaptiveImageViewerDialogState extends State<_AdaptiveImageViewerDialog> 
     });
   }
 
-  void _toggleDoubleTapZoom(Offset tapPos, Size viewport) {
-    if (_scale > 1.25) {
-      _tx.value = Matrix4.identity();
-      setState(() => _scale = 1.0);
-      return;
-    }
-    const next = 2.5;
-    final dx = (viewport.width / 2 - tapPos.dx) * (next - 1);
-    final dy = (viewport.height / 2 - tapPos.dy) * (next - 1);
-    _tx.value = Matrix4.identity()
-      ..translateByDouble(dx, dy, 0, 1)
-      ..scaleByDouble(next, next, 1, 1);
-    setState(() => _scale = next);
-  }
-
   void _resetZoom() {
     _tx.value = Matrix4.identity();
     setState(() => _scale = 1.0);
   }
 
   void _stepScale(double factor) {
-    final next = (_scale * factor).clamp(0.8, 6.0);
+    final next = (_scale * factor).clamp(1.0, 6.0);
+    if (next <= kZoomPanUnlockScale) {
+      _resetZoom();
+      return;
+    }
     _tx.value = Matrix4.diagonal3Values(next, next, 1.0);
     setState(() => _scale = next);
   }
@@ -240,102 +229,69 @@ class _AdaptiveImageViewerDialogState extends State<_AdaptiveImageViewerDialog> 
               child: Text('활성 세션 또는 연결이 변경되어 이미지를 표시할 수 없습니다', style: TextStyle(color: p.muted, fontSize: 12.5)),
             );
           }
-          final vp = Size(constraints.maxWidth, constraints.maxHeight);
           final url = _imageUrlFor(widget.controller, _curPath, _curMachine, machinePinned: _curMachinePinned);
           final headers = _authHeadersFor(widget.controller);
-          final canSwipe = widget.items.length > 1 && _scale <= 1.05;
-          final inner = InteractiveViewer(
-            key: const Key('image-pinch-viewer'),
+          return ZoomablePageImage(
+            viewerKey: const Key('image-pinch-viewer'),
             transformationController: _tx,
-            minScale: 0.8,
+            minScale: 1.0,
             maxScale: 6.0,
-            panEnabled: true,
-            scaleEnabled: true,
-            boundaryMargin: const EdgeInsets.all(80),
-            clipBehavior: Clip.none,
-            onInteractionStart: (d) {
-              _swipeDx = 0.0;
+            canSwipePages: widget.items.length > 1,
+            onStepPage: _stepItem,
+            onScaleChanged: (s) {
+              if ((s - _scale).abs() > 0.015 && mounted) setState(() => _scale = s);
             },
-            onInteractionUpdate: (d) {
-              final s = _tx.value.getMaxScaleOnAxis();
-              if ((s - _scale).abs() > 0.03) setState(() => _scale = s);
-              if (canSwipe && d.pointerCount == 1 && s <= 1.05) {
-                _swipeDx += d.focalPointDelta.dx;
-              } else {
-                _swipeDx = 0.0;
-              }
-            },
-            onInteractionEnd: (d) {
-              final s = _tx.value.getMaxScaleOnAxis();
-              if ((s - _scale).abs() > 0.01) setState(() => _scale = s);
-              if (canSwipe && s <= 1.05) {
-                final vx = d.velocity.pixelsPerSecond.dx;
-                if (_swipeDx.abs() >= 64 || vx.abs() >= 420) {
-                  _stepItem((_swipeDx != 0 ? _swipeDx : vx) < 0 ? 1 : -1);
-                }
-              }
-              _swipeDx = 0.0;
-            },
-            child: SizedBox(
-              width: constraints.maxWidth,
-              height: constraints.maxHeight,
-              child: widget.controller.demoMode
-                  ? Center(
-                      child: Column(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          Icon(Icons.image_outlined, size: 72, color: p.muted),
-                          const SizedBox(height: 10),
-                          Text(_curTitle, style: TextStyle(color: p.muted, fontSize: 13)),
-                        ],
-                      ),
-                    )
-                  : (widget.controller.isE2eeMediaActive
-                      ? E2eeMemoryImage(
-                          key: ValueKey('img-e2ee-$_curPath'),
-                          cache: widget.controller.mediaCache,
-                          profile: widget.controller.activeProfile,
-                          pathWithQuery: widget.controller.buildImageApiPath(_curPath, _curMachine, machinePinned: _curMachinePinned),
-                          fetcher: widget.controller.effectiveMediaFetcher,
-                          fit: BoxFit.contain,
-                          width: constraints.maxWidth,
-                          height: constraints.maxHeight,
-                          loadingBuilder: (_) => Center(child: CircularProgressIndicator(color: p.accent, strokeWidth: 2.5)),
-                          errorBuilder: (_, _) => Center(
-                            key: const Key('e2ee-image-error-placeholder'),
-                            child: Padding(
-                              padding: const EdgeInsets.all(24),
-                              child: Text('암호화 이미지를 불러올 수 없습니다 (무결성 검증 또는 권한 확인)', textAlign: TextAlign.center, style: TextStyle(color: p.red, fontSize: 13)),
-                            ),
+            child: widget.controller.demoMode
+                ? Center(
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Icon(Icons.image_outlined, size: 72, color: p.muted),
+                        const SizedBox(height: 10),
+                        Text(_curTitle, style: TextStyle(color: p.muted, fontSize: 13)),
+                      ],
+                    ),
+                  )
+                : (widget.controller.isE2eeMediaActive
+                    ? E2eeMemoryImage(
+                        key: ValueKey('img-e2ee-$_curPath'),
+                        cache: widget.controller.mediaCache,
+                        profile: widget.controller.activeProfile,
+                        pathWithQuery: widget.controller.buildImageApiPath(_curPath, _curMachine, machinePinned: _curMachinePinned),
+                        fetcher: widget.controller.effectiveMediaFetcher,
+                        fit: BoxFit.contain,
+                        width: constraints.maxWidth,
+                        height: constraints.maxHeight,
+                        loadingBuilder: (_) => Center(child: CircularProgressIndicator(color: p.accent, strokeWidth: 2.5)),
+                        errorBuilder: (_, _) => Center(
+                          key: const Key('e2ee-image-error-placeholder'),
+                          child: Padding(
+                            padding: const EdgeInsets.all(24),
+                            child: Text('암호화 이미지를 불러올 수 없습니다 (무결성 검증 또는 권한 확인)', textAlign: TextAlign.center, style: TextStyle(color: p.red, fontSize: 13)),
                           ),
-                        )
-                      : Image.network(
-                          url,
-                          key: ValueKey('img-net-$_curPath'),
-                          headers: headers,
-                          fit: BoxFit.contain,
-                          width: constraints.maxWidth,
-                          height: constraints.maxHeight,
-                          loadingBuilder: (_, child, progress) {
-                            if (progress == null) return child;
-                            final frac = progress.expectedTotalBytes != null && progress.expectedTotalBytes! > 0
-                                ? progress.cumulativeBytesLoaded / progress.expectedTotalBytes!
-                                : null;
-                            return Center(child: CircularProgressIndicator(value: frac, color: p.accent, strokeWidth: 2.5));
-                          },
-                          errorBuilder: (_, _, _) => Center(
-                            child: Padding(
-                              padding: const EdgeInsets.all(24),
-                              child: Text('이미지를 불러올 수 없습니다 (오프라인 또는 권한 확인)', textAlign: TextAlign.center, style: TextStyle(color: p.red, fontSize: 13)),
-                            ),
+                        ),
+                      )
+                    : Image.network(
+                        url,
+                        key: ValueKey('img-net-$_curPath'),
+                        headers: headers,
+                        fit: BoxFit.contain,
+                        width: constraints.maxWidth,
+                        height: constraints.maxHeight,
+                        loadingBuilder: (_, child, progress) {
+                          if (progress == null) return child;
+                          final frac = progress.expectedTotalBytes != null && progress.expectedTotalBytes! > 0
+                              ? progress.cumulativeBytesLoaded / progress.expectedTotalBytes!
+                              : null;
+                          return Center(child: CircularProgressIndicator(value: frac, color: p.accent, strokeWidth: 2.5));
+                        },
+                        errorBuilder: (_, _, _) => Center(
+                          child: Padding(
+                            padding: const EdgeInsets.all(24),
+                            child: Text('이미지를 불러올 수 없습니다 (오프라인 또는 권한 확인)', textAlign: TextAlign.center, style: TextStyle(color: p.red, fontSize: 13)),
                           ),
-                        )),
-            ),
-          );
-          return GestureDetector(
-            behavior: HitTestBehavior.translucent,
-            onDoubleTapDown: (d) => _toggleDoubleTapZoom(d.localPosition, vp),
-            child: inner,
+                        ),
+                      )),
           );
         },
       );
@@ -656,18 +612,6 @@ class _ArtifactPreviewSheetBodyState extends State<_ArtifactPreviewSheetBody> {
     if (_imgScale != 1.0) setState(() => _imgScale = 1.0);
   }
 
-  void _toggleSheetDoubleTap(Offset tap, Size vp) {
-    if (_imgScale > 1.08) {
-      _resetSheetZoom();
-      return;
-    }
-    const target = 2.5;
-    final dx = (vp.width / 2 - tap.dx * target).clamp(-(vp.width * (target - 1)), 0.0);
-    final dy = (vp.height / 2 - tap.dy * target).clamp(-(vp.height * (target - 1)), 0.0);
-    _imgTx.value = Matrix4.identity()..translateByDouble(dx, dy, 0.0, 1.0)..scaleByDouble(target, target, 1.0, 1.0);
-    setState(() => _imgScale = target);
-  }
-
   bool _dismissed = false;
   bool _submittingReview = false;
 
@@ -907,73 +851,58 @@ class _ArtifactPreviewSheetBodyState extends State<_ArtifactPreviewSheetBody> {
                   : (_isImg
                   ? LayoutBuilder(
                       builder: (_, box) {
-                        final vp = Size(box.maxWidth, box.maxHeight);
                         return Stack(children: [
                           Positioned.fill(
-                            child: GestureDetector(
-                              behavior: HitTestBehavior.translucent,
-                              onDoubleTapDown: (d) => _toggleSheetDoubleTap(d.localPosition, vp),
-                              child: InteractiveViewer(
-                                key: const Key('sheet-image-pinch-viewer'),
-                                transformationController: _imgTx,
-                                minScale: 0.8,
-                                maxScale: 6.0,
-                                panEnabled: true,
-                                scaleEnabled: true,
-                                boundaryMargin: const EdgeInsets.all(64),
-                                onInteractionUpdate: (_) {
-                                  final s = _imgTx.value.getMaxScaleOnAxis();
-                                  if ((s - _imgScale).abs() > 0.03) setState(() => _imgScale = s);
-                                },
-                                onInteractionEnd: (_) {
-                                  final s = _imgTx.value.getMaxScaleOnAxis();
-                                  if ((s - _imgScale).abs() > 0.01) setState(() => _imgScale = s);
-                                },
-                                child: SizedBox(
-                                  width: box.maxWidth,
-                                  height: box.maxHeight,
-                                  child: !_isOriginCurrent()
-                                      ? Center(
-                                          key: const Key('sheet-image-stale-origin'),
-                                          child: Text('활성 세션 또는 연결이 변경되어 미리보기를 표시할 수 없습니다', style: TextStyle(color: p.muted, fontSize: 12.5)),
-                                        )
-                                      : (c.demoMode
-                                      ? Center(
-                                          child: Column(
-                                            mainAxisSize: MainAxisSize.min,
-                                            children: [
-                                              Icon(Icons.image_outlined, size: 64, color: p.muted),
-                                              const SizedBox(height: 8),
-                                              Text(_curTitle, style: TextStyle(color: p.muted, fontSize: 12.5)),
-                                            ],
+                            child: ZoomablePageImage(
+                              viewerKey: const Key('sheet-image-pinch-viewer'),
+                              transformationController: _imgTx,
+                              minScale: 1.0,
+                              maxScale: 6.0,
+                              canSwipePages: multi,
+                              onStepPage: _stepItem,
+                              onScaleChanged: (s) {
+                                if ((s - _imgScale).abs() > 0.015 && mounted) setState(() => _imgScale = s);
+                              },
+                              child: !_isOriginCurrent()
+                                  ? Center(
+                                      key: const Key('sheet-image-stale-origin'),
+                                      child: Text('활성 세션 또는 연결이 변경되어 미리보기를 표시할 수 없습니다', style: TextStyle(color: p.muted, fontSize: 12.5)),
+                                    )
+                                  : (c.demoMode
+                                  ? Center(
+                                      child: Column(
+                                        mainAxisSize: MainAxisSize.min,
+                                        children: [
+                                          Icon(Icons.image_outlined, size: 64, color: p.muted),
+                                          const SizedBox(height: 8),
+                                          Text(_curTitle, style: TextStyle(color: p.muted, fontSize: 12.5)),
+                                        ],
+                                      ),
+                                    )
+                                  : (c.isE2eeMediaActive
+                                      ? E2eeMemoryImage(
+                                          key: ValueKey('sheet-e2ee-img-$_curPath'),
+                                          cache: c.mediaCache,
+                                          profile: c.activeProfile,
+                                          pathWithQuery: c.buildImageApiPath(_curPath, _curMachine, machinePinned: _curMachinePinned),
+                                          fetcher: c.effectiveMediaFetcher,
+                                          fit: BoxFit.contain,
+                                          width: box.maxWidth,
+                                          height: box.maxHeight,
+                                          errorBuilder: (_, _) => Center(
+                                            key: const Key('e2ee-image-error-placeholder'),
+                                            child: Text('암호화 이미지를 불러올 수 없습니다', style: TextStyle(color: p.red, fontSize: 12.5)),
                                           ),
                                         )
-                                      : (c.isE2eeMediaActive
-                                          ? E2eeMemoryImage(
-                                              key: ValueKey('sheet-e2ee-img-$_curPath'),
-                                              cache: c.mediaCache,
-                                              profile: c.activeProfile,
-                                              pathWithQuery: c.buildImageApiPath(_curPath, _curMachine, machinePinned: _curMachinePinned),
-                                              fetcher: c.effectiveMediaFetcher,
-                                              fit: BoxFit.contain,
-                                              width: box.maxWidth,
-                                              height: box.maxHeight,
-                                              errorBuilder: (_, _) => Center(
-                                                key: const Key('e2ee-image-error-placeholder'),
-                                                child: Text('암호화 이미지를 불러올 수 없습니다', style: TextStyle(color: p.red, fontSize: 12.5)),
-                                              ),
-                                            )
-                                          : Image.network(
-                                              _imageUrlFor(c, _curPath, _curMachine, machinePinned: _curMachinePinned),
-                                              key: ValueKey('sheet-img-$_curPath'),
-                                              headers: _authHeadersFor(c),
-                                              fit: BoxFit.contain,
-                                              width: box.maxWidth,
-                                              height: box.maxHeight,
-                                              errorBuilder: (_, _, _) => Center(child: Text('이미지를 불러올 수 없습니다', style: TextStyle(color: p.red, fontSize: 12.5))),
-                                            ))),
-                                ),
-                              ),
+                                      : Image.network(
+                                          _imageUrlFor(c, _curPath, _curMachine, machinePinned: _curMachinePinned),
+                                          key: ValueKey('sheet-img-$_curPath'),
+                                          headers: _authHeadersFor(c),
+                                          fit: BoxFit.contain,
+                                          width: box.maxWidth,
+                                          height: box.maxHeight,
+                                          errorBuilder: (_, _, _) => Center(child: Text('이미지를 불러올 수 없습니다', style: TextStyle(color: p.red, fontSize: 12.5))),
+                                        ))),
                             ),
                           ),
                           if (_imgScale > 1.05)
