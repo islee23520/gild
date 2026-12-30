@@ -206,13 +206,9 @@ export const resolveVisibleTopTabTargets = ({
     const baseSessions = Array.isArray(roomSessions) && roomSessions.length > 0 ? roomSessions : (Array.isArray(tabItems) ? tabItems : []);
     const mainSessions = baseSessions.filter((s) => s && !s.isSubAgent);
     if (mainSessions.length >= 2) {
-      const wsCwd = currentTarget?.workspaceCwd || '';
       return {
         source: 'header-tabs',
-        entries: [
-          { kind: 'room', spaceId: activeSpaceObj.id, workspaceCwd: wsCwd, address: makeRoomAddress(activeSpaceObj.id, wsCwd) },
-          ...mainSessions.slice(0, 12).map((item) => ({ kind: 'item', item, address: item.address })),
-        ],
+        entries: mainSessions.slice(0, 12).map((item) => ({ kind: 'item', item, address: item.address })),
       };
     }
   }

@@ -9,7 +9,7 @@ import { emitFeedPulse } from '../lib/feed-sync.js';
 import { alpha, bareAddr, semanticTokens } from '../lib/format.js';
 import { PERSONAS_KEY, resolveProjectPersonas, resolveSessionPersona } from '../lib/personas.js';
 import { PINNED_KEY, isPinned, makeItemPin, pinKeyForItem } from '../lib/pins.js';
-import { openPersonaEditor, selectProjectRoom } from '../lib/room-actions.js';
+import { openPersonaEditor } from '../lib/room-actions.js';
 import { findLayoutBlock, openRightPanel } from '../lib/right-drawer.js';
 import { SESSION_DUTIES_KEY } from '../lib/session-duty.js';
 import { deriveSessionTitle, formatSessionDisplayLabel } from '../lib/session-title.js';
@@ -99,10 +99,6 @@ export const renderFeedHeader = (ctx) => {
     view, ...dragDeps, openOverlay, closeOverlay, cx, currentMainAddr: target?.address || '', roomSessions: mainSessions,
     onSelectMain: (alt) => view.selectItem(alt, false, cx),
   });
-  const openAllRoom = (_e, cx) => {
-    cx.stop_propagation();
-    if (channel) selectProjectRoom(view, channel, cx, { setShared, run, TARGET_KEY, emitFeedPulse, workspaceCwd: target?.cwd || target?.workspaceCwd || '' });
-  };
   const stop = (_e, cx) => cx.stop_propagation();
   const closeChipBtn = (s) => {
     const closeKey = `hdr-close-${s.address}`, closing = view.isConfirming(closeKey);
@@ -118,7 +114,7 @@ export const renderFeedHeader = (ctx) => {
     const active = !isRoom && (target?.address === s.address || target?.parentAddress === s.address);
     const label = formatSessionDisplayLabel(s, p), kids = subCounts.get(s.address) || s.subCount || 0, shortId = bareAddr(s.address);
     const chipMach = resolveTargetMachine(s) || 'local', canClose = !s.isSubAgent && Boolean(s.tabId || s.paneId || s.address);
-    const keyHint = idx + 2 <= 9 ? ` · Ctrl+${idx + 2}` : '';
+    const keyHint = idx + 1 <= 9 ? ` · Ctrl+${idx + 1}` : '';
     const isDragged = Boolean(sideDrag && sideDrag.address === s.address), isDropPeer = Boolean(sideDrag && sideDrag.address !== s.address && sideDrag.tabId && s.tabId);
     return h_flex().id(`hdr-ag-${pid}-${s.address}`).tooltip(`${label} (${p?.runtime || 'Agent'} · ${chipMach} · ${shortId})${keyHint} · 드래그해 사이드 패널 이동 · 우클릭 메뉴`)
       .h(26).pl(6).pr(canClose ? 4 : 7).gap(5).flex_shrink(0).items_center().rounded(6).cursor_pointer()
@@ -154,17 +150,22 @@ export const renderFeedHeader = (ctx) => {
     ? (mainSessions.find((s) => s.address === target?.address || s.address === target?.parentAddress) || singleSession || null)
     : null;
   const leftArea = h_flex().flex_1().min_w(0).gap(6).items_center().overflow_hidden()
-    .when(multiAgent, (e) => e.child(
-      h_flex().id(`feed-room-all-${pid}`).tooltip('워크스페이스 전체 타임라인 · Ctrl+1').h(26).px(7).gap(4).flex_shrink(0).items_center().rounded(6).cursor_pointer()
-        .bg(isRoom ? alpha(t.foreground, 0.09) : '#00000000').hover((s) => s.bg(isRoom ? alpha(t.foreground, 0.09) : alpha(t.foreground, 0.06)))
-        .on_click(openAllRoom).child(div().text_size(12.5).font_semibold().text_color(isRoom ? t.foreground : t.muted).child(`# ${spaceLabel}`))
-    ))
-    .when(!multiAgent, (e) => e.child(
+    .child(
       h_flex().id(`feed-space-title-${pid}`).min_w(0).flex_shrink(0).gap(6).items_center().cursor_pointer()
-        .on_mouse_down('right', (_ev, cx) => { if (singleSession?.tabId) { cx.stop_propagation(); view.openMenu('tab', { id: singleSession.tabId, space: channel?.id }, cx); } })
-        .on_click((_ev, cx) => { if (singleSession && !isRoom) { cx.stop_propagation(); if (isTerminalBar) { if (singleSession.address) run('pane.focus', { terminal: singleSession.address }); } else view.focusComposer?.(cx, true); } })
+        .on_mouse_down('right', (_ev, cx) => {
+          if (singleSession?.tabId) { cx.stop_propagation(); view.openMenu('tab', { id: singleSession.tabId, space: channel?.id }, cx); }
+          else if (channel?.id) { cx.stop_propagation(); view.openMenu('space', { id: channel.id }, cx); }
+        })
+        .on_click((_ev, cx) => {
+          const focusTarget = focusedSession || singleSession;
+          if (focusTarget && !isRoom) {
+            cx.stop_propagation();
+            if (isTerminalBar) { if (focusTarget.address) run('pane.focus', { terminal: focusTarget.address }); }
+            else view.focusComposer?.(cx, true);
+          }
+        })
         .child(div().min_w(0).truncate().text_size(13).font_semibold().text_color(t.foreground).child(spaceLabel ? `# ${spaceLabel}` : (target && !isRoom ? formatSessionDisplayLabel(target, activePersona) : '# workspace')))
-    ))
+    )
     .when(hasAgents && showTopTabs, (e) => e.child(
       h_flex().id(`feed-hdr-agents-${pid}`).flex_1().min_w(0).h(30).gap(4).items_center().overflow_x_scroll()
         .children(mainSessions.slice(0, 12).map(agentChip))
@@ -226,7 +227,7 @@ export const renderFeedTitleBar = (ctx) => {
   return h_flex().id(`feed-title-${pid}`).w_full().min_w(0).overflow_hidden().h(24).flex_shrink(0).px(14).gap(6).items_center().bg(t.background).border_b(1).border_color(alpha(t.border, 0.35))
     .child(dot(target.status, t, 5)).child(div().flex_1().min_w(0).truncate().tooltip(title).text_size(11).font_medium().text_color(t.muted).child(title))
     .when(Boolean(target.address && target.isAgent !== false), (e) => e.child(qBtn('invite', 'plus', '초대', 'Direct Bot 또는 다른 에이전트를 이 대화 화자로 초대 (/invite)', (_ev, cx) => { cx.stop_propagation(); view.guestPickerAddr = view.guestPickerAddr === target.address ? '' : target.address; cx.notify(); })))
-    .when(Boolean(target.address), (e) => e.child(pinBtn(`ft-pin-${pid}`, makeItemPin(target), isPinned(shared(PINNED_KEY), pinKeyForItem(target)), t)))
+    .when(Boolean(target.address), (e) => e.child(pinBtn(`ft-pin-${pid}`, makeItemPin(target), isPinned(resolveSharedRevMemo(view, 'feed-pins', () => shared(PINNED_KEY), null, 1000), pinKeyForItem(target)), t)))
     .when(canMove, (e) => e.child(qBtn('move', 'arrow-left-right', '', '다른 워크스페이스/머신으로 이동 (Alt+M)', (_ev, cx) => { cx.stop_propagation(); view.openMoveTo(cx, target); })))
     .when(Boolean((target.isDoriHc || target.isUnassigned) && !target.paneId && target.address), (e) => e.child(miniBtn(`ft-keep-${pid}`, '탭으로 승격', false, t, (_ev, cx) => { cx.stop_propagation(); run('terminal.keep', { terminal: target.address }); }, 'HC 세션을 고정 탭으로 승격')));
 };

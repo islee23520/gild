@@ -102,17 +102,19 @@ const activateWorkspaceTarget = (view, cx, next, { allSp, allP, allA, live, hidd
     setShared(LAST_NAV_WS_KEY, { kind: 'space', spaceId: nextSpace.id, address: mainTabs[0].address || '', at: Date.now() });
     return;
   }
-  const single = mainTabs.length === 1 && mainAgents.length === 1 ? mainAgents[0] : null;
-  const fallback = mainAgents[0] || allItems[0] || null;
-  const defaultAddr = single ? single.address : makeRoomAddress(nextSpace.id, next.cwd || '');
+  const activeTabId = (nextSpace.tabs || []).find((tb) => tb.active)?.id || '';
+  const preferred = (next.primaryAddress && mainAgents.find((it) => it.address === next.primaryAddress))
+    || (activeTabId && mainAgents.find((it) => it.tabId === activeTabId))
+    || mainAgents[0] || mainTabs[0] || allItems[0] || null;
+  const defaultAddr = preferred?.address || '';
   setShared(LAST_NAV_WS_KEY, { kind: 'space', spaceId: nextSpace.id, address: defaultAddr, at: Date.now() });
   switchWorkspaceLayout({
     spaceId: nextSpace.id, workspaceCwd: next.cwd || '', defaultRoomAddr: defaultAddr,
-    fallbackAddr: fallback?.address || '', layout, run, shared, setShared, cx, view, spaceActive: !hadPending && Boolean(nextSpace.active),
+    fallbackAddr: defaultAddr, layout, run, shared, setShared, cx, view, spaceActive: !hadPending && Boolean(nextSpace.active),
   });
   const chosen = shared(TARGET_KEY) || defaultAddr;
   if (chosen) markExplicitTarget(chosen, setShared);
-  if (single?.tabId) run('tab.select', { id: single.tabId });
+  if (preferred?.tabId) run('tab.select', { id: preferred.tabId });
   cx.notify();
 };
 

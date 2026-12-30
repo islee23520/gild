@@ -192,13 +192,7 @@ export const emitFeedPulse = (addr = '', { focus = false } = {}) => {
 export const syncFeedOnRender = (view, cx, activeTarget) => {
   if (checking() || !activeTarget?.address) return;
   const isSide = Boolean(view?._isSidePanel);
-  if (!isSide) {
-    applyPendingDoriAction(view, cx, activeTarget, shared(DORI_ACTION_KEY));
-    if (!view._startupWarmed && cx?.timer?.after) {
-      view._startupWarmed = true;
-      cx.timer.after(120, (cx2) => view.refreshRoom?.(cx2, false));
-    }
-  }
+  if (!isSide) applyPendingDoriAction(view, cx, activeTarget, shared(DORI_ACTION_KEY));
   const prevAddr = view.lastRenderedAddr;
   const d = shouldTriggerTargetSync({
     activeAddr: activeTarget.address,
@@ -208,7 +202,7 @@ export const syncFeedOnRender = (view, cx, activeTarget) => {
   });
   const defer = cx?.timer?.after ? (fn) => cx.timer.after(0, () => fn()) : null;
   if (!d.switched && !d.pulsed) {
-    syncExternalDraftClear(view, activeTarget.address, shared(DRAFTS_KEY), { defer });
+    if (view.draft && !view._draftDirty) syncExternalDraftClear(view, activeTarget.address, shared(DRAFTS_KEY), { defer });
     if (!isSide) applyPendingComposerInsert(view, cx, activeTarget, shared(COMPOSER_INSERT_KEY));
     return;
   }

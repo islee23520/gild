@@ -133,3 +133,33 @@ test('buildResumeArgv supports AGY, Codex, and Claude UUID sessions and rejects 
   assert.deepEqual(buildResumeArgv('codex', id, '/work'), ['codex', 'resume', '--all', id, '-C', '/work']);
   assert.equal(buildResumeArgv('agy', 'not-a-uuid', '/work'), null);
 });
+
+test('switchWorkspaceLayout prefers real primary session over stale room:// target', () => {
+  const env = fakeEnv();
+  switchWorkspaceLayout({
+    spaceId: 'sp-clean', defaultRoomAddr: 'room://sp-clean', fallbackAddr: 't-primary', ...env,
+  });
+  assert.equal(env.shared(TARGET_KEY), 't-primary');
+});
+
+test('prepareTurnRenderModel caches agent turns with work/parts across fresh probe objects', async () => {
+  const { prepareTurnRenderModel } = await import('../mods/chat-layout/lib/turn-render-cache.js');
+  let previewCalls = 0;
+  const previewFn = () => { previewCalls += 1; return []; };
+  const turnA = {
+    role: 'agent',
+    at: '2026-12-30T09:00:00Z',
+    text: 'Completed analysis with details.',
+    work: [{ kind: 'tool', title: 'read_file', detail: 'main.js' }],
+    parts: [{ type: 'text', text: 'Completed analysis with details.' }],
+  };
+  const turnB = JSON.parse(JSON.stringify(turnA));
+  const m1 = prepareTurnRenderModel(turnA, { previewFn });
+  const m2 = prepareTurnRenderModel(turnB, { previewFn });
+  assert.equal(m1, m2);
+  assert.equal(previewCalls, 1);
+  const turnC = { ...turnB, work: [...turnB.work, { kind: 'tool', title: 'edit_file', detail: 'main.js' }] };
+  const m3 = prepareTurnRenderModel(turnC, { previewFn });
+  assert.notEqual(m3, m2);
+  assert.equal(previewCalls, 2);
+});

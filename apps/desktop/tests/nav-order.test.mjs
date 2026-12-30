@@ -128,7 +128,7 @@ test('resolveVisibleTopTabTargets prioritizes multi-agent header tabs, then top-
   const a3 = { address: 't3', spaceId: 'sp-other', tabId: 'tb3', isAgent: true };
   const unassignedTm = { address: 't9', state: 'live', name: 'solo', program: { name: 'antigravity', agent: true } };
 
-  // 1) Multi-agent workspace -> [#room, a1, a2]
+  // 1) Multi-agent workspace -> [a1, a2] (no workspace-wide room:// timeline entry)
   const multi = resolveVisibleTopTabTargets({
     currentTarget: a1,
     activeSpaceObj: sp,
@@ -142,7 +142,7 @@ test('resolveVisibleTopTabTargets prioritizes multi-agent header tabs, then top-
   assert.equal(multi.source, 'header-tabs');
   assert.deepEqual(
     multi.entries.map((e) => `${e.kind}:${e.address}`),
-    ['room:room://sp-gild', 'item:t1', 'item:t2'],
+    ['item:t1', 'item:t2'],
   );
 
   // 2) Single-agent workspace + sidebar hidden -> top-quick-strip

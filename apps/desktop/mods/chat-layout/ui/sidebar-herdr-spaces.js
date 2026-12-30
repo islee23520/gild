@@ -8,7 +8,6 @@ import { alpha, semanticTokens } from '../lib/format.js';
 import { reorderSpaceIds } from '../lib/agent-order.js';
 import { VISIBLE_WORKSPACE_ORDER_KEY, buildRenderedWorkspaceOrder, serializeVisibleWorkspaceOrderKey } from '../lib/nav-order.js';
 import { PERSONAS_KEY, PERSONAS_REV_KEY } from '../lib/personas.js';
-import { selectProjectRoom } from '../lib/room-actions.js';
 import { SESSION_DUTIES_KEY, SESSION_DUTIES_REV_KEY } from '../lib/session-duty.js';
 import { getGlobalViewMode } from '../lib/settings-store.js';
 import { setSpaceOrderAndSave } from '../lib/sidebar-archive.js';
@@ -24,7 +23,7 @@ import { dot, statusDot, uiIcon } from './primitives.js';
 import { saveSidebarState } from './sidebar-projects.js';
 import { mergeSpacesByWorkspace, renderSpaceChildRows, shortMachineLabel } from './sidebar-space-sessions.js';
 
-const openHerdrSpace = (view, sp, cx) => {
+const openHerdrSpace = (view, sp, cx, ws = null) => {
   if (sp.isUnassigned && sp.unassignedTerminal) {
     if (!sp.isUnassignedAgent) {
       if (sp.unassignedAddress) run('terminal.peek', { terminal: sp.unassignedAddress });
@@ -35,7 +34,13 @@ const openHerdrSpace = (view, sp, cx) => {
     emitFeedPulse(target.address, { focus: true });
     return;
   }
-  if (sp.primaryAgent?.address && sp.agentCount === 1) {
+  const firstWsAgent = Array.isArray(ws?.agentSessions) ? (ws.agentSessions.find((s) => s?.status === 'blocked') || ws.agentSessions[0] || null) : null;
+  if (firstWsAgent?.address) {
+    view.selectItem(firstWsAgent, false, cx);
+    emitFeedPulse(firstWsAgent.address, { focus: true });
+    return;
+  }
+  if (sp.primaryAgent?.address) {
     view.selectItem({
       address: sp.primaryAgent.address,
       machine: sp.machine,
@@ -50,7 +55,12 @@ const openHerdrSpace = (view, sp, cx) => {
     emitFeedPulse(sp.primaryAgent.address, { focus: true });
     return;
   }
-  if (sp.agentCount === 0 && Array.isArray(sp.panes) && sp.panes.length > 0) {
+  const firstAux = (Array.isArray(ws?.auxShells) && ws.auxShells[0]) || null;
+  if (firstAux?.address) {
+    view.selectItem(firstAux, false, cx);
+    return;
+  }
+  if (Array.isArray(sp.panes) && sp.panes.length > 0) {
     const p = sp.panes.find((x) => x?.terminal) || sp.panes[0];
     if (p?.terminal) {
       view.selectItem({
@@ -67,14 +77,9 @@ const openHerdrSpace = (view, sp, cx) => {
       return;
     }
   }
-  if (sp.space) {
-    selectProjectRoom(view, sp.space, cx, {
-      setShared, shared, layout, run, TARGET_KEY, emitFeedPulse, switchWorkspaceLayout,
-      workspaceCwd: sp.cwd || '',
-    });
-    return;
-  }
+  setShared(TARGET_KEY, null);
   run('space.select', { id: sp.id });
+  run('chat-layout.refresh');
 };
 
 export const renderHerdrSpacesSection = ({
@@ -160,7 +165,7 @@ export const renderHerdrSpacesSection = ({
             if (mv) run('space.move', mv);
             return;
           }
-          openHerdrSpace(view, sp, cx);
+          openHerdrSpace(view, sp, cx, ws);
         })
         .when(hasTreeChildren, (e) => e.child(
           h_flex().id(`hsp-fold-${sp.id}`).size(15).flex_shrink(0).rounded(4).items_center().justify_center()

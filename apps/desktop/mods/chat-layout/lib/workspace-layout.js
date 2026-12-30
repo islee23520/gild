@@ -1,6 +1,6 @@
 // Per-workspace chat-layout persistence, default-to-chat switching, and top tab selection.
 import { REFRESH_PULSE_KEY, TARGET_KEY, VIEW_MODE_KEY } from './channels.js';
-import { makeRoomAddress } from './project-room.js';
+import { isRoomAddress } from './project-room.js';
 import {
   PRIMARY_FEED_ID, SPLIT_ACTIVE_PANE_KEY, SPLIT_TARGETS_KEY, extractFeedAreaNode,
   findFeedAreaRootId, hasFeedSplits, isSplitPaneTerminal, listFeedBlockIds,
@@ -56,24 +56,26 @@ export const switchWorkspaceLayout = ({
 
   const saved = readSavedMap(shared)[nextKey] || null;
   const tree = typeof layout === 'function' ? layout() : null;
-  const roomAddr = defaultRoomAddr || makeRoomAddress(spaceId, workspaceCwd);
+  const nonRoom = (addr) => (addr && !isRoomAddress(addr) ? addr : '');
+  const primaryDefault = nonRoom(defaultRoomAddr) || nonRoom(fallbackAddr) || defaultRoomAddr || fallbackAddr || '';
   let nextTree = null;
   let nextTargets = {};
   let nextActivePane = PRIMARY_FEED_ID;
-  let nextTarget = roomAddr || fallbackAddr || '';
+  let nextTarget = primaryDefault;
 
   if (saved?.feedNode && listFeedBlockIds(saved.feedNode).length > 1 && tree) {
     nextTree = replaceFeedAreaNode(tree, saved.feedNode);
     nextTargets = saved.targets && typeof saved.targets === 'object' ? { ...saved.targets } : {};
     nextActivePane = saved.activePane || PRIMARY_FEED_ID;
-    nextTarget = saved.targets?.[nextActivePane] || saved.targetAddr || nextTarget;
+    const savedPaneTarget = saved.targets?.[nextActivePane] || saved.targetAddr || '';
+    nextTarget = nonRoom(savedPaneTarget) || primaryDefault || savedPaneTarget;
   } else {
     if (tree && (hasFeedSplits(tree) || isSplitPaneTerminal(tree, PRIMARY_FEED_ID))) {
       nextTree = resetFeedSplits(tree);
     }
     nextTargets = {};
     nextActivePane = PRIMARY_FEED_ID;
-    nextTarget = roomAddr || fallbackAddr || '';
+    nextTarget = primaryDefault;
   }
 
   setShared?.(ACTIVE_WORKSPACE_KEY, nextKey);

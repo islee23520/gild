@@ -15,7 +15,7 @@ export const voiceCallDeps = () => ({ appHome, checking, exec, hc, notify, readT
 
 export const renderActiveCallBanner = (ctx) => {
   const { view, t, target, provider } = ctx;
-  const call = normalizeVoiceCallState(shared(VOICE_CALL_KEY));
+  const call = normalizeVoiceCallState(ctx.voiceCall !== undefined ? ctx.voiceCall : shared(VOICE_CALL_KEY));
   if (!call.active) return null;
   const sem = semanticTokens(t);
   const sameTarget = Boolean(target?.address && target.address === call.targetAddress);
@@ -83,7 +83,7 @@ export const renderActiveCallBanner = (ctx) => {
 export const renderVoiceCallControls = (ctx) => {
   const { view, t, target, provider } = ctx;
   const sem = semanticTokens(t);
-  const call = normalizeVoiceCallState(shared(VOICE_CALL_KEY));
+  const call = normalizeVoiceCallState(ctx.voiceCall !== undefined ? ctx.voiceCall : shared(VOICE_CALL_KEY));
   const screenVoice = ctx.nativeState?.voiceState || null;
   const onThisCall = Boolean(call.active && target?.address && (call.targetAddress === target.address || call.voiceOwnerAddress === target.address));
   const nativeLive = Boolean(!call.active && screenVoice === 'live');

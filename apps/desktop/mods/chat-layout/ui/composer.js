@@ -27,6 +27,7 @@ import { badge, botAvatar, dot, icon, uiIcon, uiSpinner, withChild } from './pri
 import { setComposerQuote } from '../lib/quote-reply.js';
 import { renderQuoteReplyBanner } from './quote-banner.js';
 import { SHORTCUTS_KEY, composerContextName, formatKeystroke } from '../lib/shortcuts.js';
+import { resolveSharedRevMemo } from '../lib/sidebar-render-cache.js';
 import { renderComposerMagicStrip } from './rainbow-text.js';
 import { renderPlanStrip } from './plan-strip.js';
 import { renderSlashMenu } from './slash-menu.js';
@@ -45,7 +46,7 @@ export const renderComposer = (ctx) => {
   const sem = semanticTokens(t);
   const anyMenu = Boolean(slashOpen || mentionOpen || doriMentionOpen || personaMentionOpen || fileOpen);
   const hasMenuItems = Boolean((doriMentionOpen && doriMentionItems.length > 0) || (personaMentionOpen && personaMentionItems.length > 0) || (fileOpen && fileItems.length > 0) || (mentionOpen && mentionItems.length > 0) || (slashOpen && Array.isArray(ctx.slashItems) && ctx.slashItems.length > 0));
-  const sendChords = shared(SHORTCUTS_KEY)?.map?.['chat-layout.send'] ?? ['enter'];
+  const sendChords = resolveSharedRevMemo(view, 'composer-shortcuts', () => shared(SHORTCUTS_KEY), null, 2000)?.map?.['chat-layout.send'] ?? ['enter'];
   const sendTooltip = sendChords.length ? `메시지 전송 (${sendChords.map(formatKeystroke).join(' / ')})` : '메시지 전송 (버튼 클릭)';
   const showDoriToBar = Boolean(target?.isDori && !view.doriHcTarget?.address);
   const showTargetBar = !showDoriToBar && (!target || Boolean(!target.isRoom && target.isSubAgent) || Boolean(target.isDori && view.doriHcTarget?.address));

@@ -125,8 +125,9 @@ export const buildMachineRows = ({
               .bg(isWsActive ? t.selected : '#00000000')
               .hover((st) => st.bg(isWsActive ? t.selected : t.hover))
               .on_click((_e, cx) => {
-                if (ws.tabItems?.length === 1) { view.selectItem(ws.tabItems[0], false, cx); return; }
-                selectProjectRoom(view, s, cx, { setShared, shared, layout, run, TARGET_KEY, emitFeedPulse, switchWorkspaceLayout, workspaceCwd: ws.cwd });
+                const pick = ws.summary?.primaryItem || ws.tabItems?.find((it) => it?.status === 'blocked') || ws.tabItems?.[0] || wsSessions[0] || null;
+                if (pick) { view.selectItem(pick, false, cx); emitFeedPulse(pick.address, { focus: true }); return; }
+                run('space.select', { id: s.id });
               })
               .when(wsSessions.length > 0, (e) => e.child(chevron(`ws-mem-tog-${ws.key}`, wsMemKey, !s.active)))
               .child(dot(ws.summary?.aggStatus || s.status || 'idle', t))
@@ -172,8 +173,9 @@ export const buildMachineRows = ({
             cx.stop_propagation();
             const res = finishDrag(view, 'space', s.id, cx);
             if (res?.moved) { const mv = computeSpaceMoveTarget(spaces(), res.fromId, s.id); if (mv) run('space.move', mv); return; }
-            if (tabItems.length === 1) { view.selectItem(tabItems[0], false, cx); return; }
-            selectProjectRoom(view, s, cx, { setShared, shared, layout, run, TARGET_KEY, emitFeedPulse, switchWorkspaceLayout });
+            const pick = summary?.primaryItem || tabItems.find((it) => it?.status === 'blocked') || tabItems[0] || spSessions[0] || null;
+            if (pick) { view.selectItem(pick, false, cx); emitFeedPulse(pick.address, { focus: true }); return; }
+            run('space.select', { id: s.id });
           })
           .when(spSessions.length > 0, (e) => e.child(chevron(`sp-mem-tog-${s.id}`, memKey, !s.active)))
           .child(dot(summary?.aggStatus || s.status || 'idle', t))

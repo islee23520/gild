@@ -11,9 +11,6 @@ import { emitFeedPulse } from '../lib/feed-sync.js';
 import { alpha, semanticTokens } from '../lib/format.js';
 import { buildLaunchCommand } from '../lib/launcher.js';
 import { isPinned, makeItemPin, makeSpacePin } from '../lib/pins.js';
-import { makeRoomAddress } from '../lib/project-room.js';
-import { selectProjectRoom } from '../lib/room-actions.js';
-import { switchWorkspaceLayout } from '../lib/workspace-layout.js';
 import { setSpaceOrderAndSave, toggleArchiveAndSave, unarchiveAndSave } from '../lib/sidebar-archive.js';
 import { isCollapsed, toggleCollapsed } from '../lib/sidebar-groups.js';
 import { PERSONAS_KEY, resolveSessionPersona } from '../lib/personas.js';
@@ -68,22 +65,11 @@ const quickLaunchIn = (project) => {
 };
 
 const openItem = (view, item, cx) => {
-  if ((item.kind === 'space' || item.kind === 'workspace') && item.space) {
-    const mainSessions = (item.sessions || []).filter((s) => s?.address && !s.isSubAgent);
-    if (mainSessions.length === 1) {
-      view.selectItem(mainSessions[0], false, cx);
-      emitFeedPulse(mainSessions[0].address, { focus: true });
-      return;
-    }
-    selectProjectRoom(view, item.space, cx, {
-      setShared, shared, layout, run, TARGET_KEY, emitFeedPulse, switchWorkspaceLayout,
-      workspaceCwd: item.kind === 'workspace' ? item.folder : '',
-    });
-    return;
-  }
-  if (item.primaryItem) {
-    view.selectItem(item.primaryItem, false, cx);
-    emitFeedPulse(item.primaryItem.address, { focus: true });
+  const mainSessions = (item.sessions || []).filter((s) => s?.address && !s.isSubAgent);
+  const pick = item.primaryItem || mainSessions.find((s) => s.status === 'blocked') || mainSessions[0] || item.sessions?.[0] || null;
+  if (pick) {
+    view.selectItem(pick, false, cx);
+    emitFeedPulse(pick.address, { focus: true });
     return;
   }
   setShared(TARGET_KEY, null);
@@ -130,9 +116,7 @@ export const buildProjectRows = ({
     const mainCount = mainSessions.length;
     const multiPane = mainCount >= 2;
     const panesExpanded = multiPane && !isCollapsed(col, `sp-panes:${item.key}`, !active);
-    const roomAddr = item.space?.id ? makeRoomAddress(item.space.id, item.kind === 'workspace' ? item.folder : '') : '';
-    const active = Boolean(!doriSelected && activeTarget && (sessions.some((s) => s.address === activeTarget.address)
-      || (activeTarget.isRoom && roomAddr && activeTarget.address === roomAddr)));
+    const active = Boolean(!doriSelected && activeTarget && sessions.some((s) => s.address === activeTarget.address));
     const pin = itemPin(item);
     const rawName = item.isWorktree ? (item.branch || item.label) : item.label;
     const name = String(rawName || 'workspace').replace(/^#+\s*/, '');

@@ -9,7 +9,9 @@ import { applyStudioReviewToComposer, launchMediaStudio } from '../lib/media-stu
 import { reviewDraft } from '../lib/preview.js';
 import { enabled } from '../lib/preview-config.js';
 
-export const canPreview = () => enabled && appWindow()?.platform === 'windows';
+let _cachedPlatform = null;
+const hostPlatform = () => (_cachedPlatform ??= String(appWindow()?.platform || ''));
+export const canPreview = () => enabled && hostPlatform() === 'windows';
 export const canMediaStudio = () => true;
 
 export function openMediaStudio(view, cx, artOrPath = '', opts = {}) {

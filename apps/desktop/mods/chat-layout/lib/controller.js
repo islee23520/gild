@@ -61,7 +61,7 @@ export const getCurrentTarget = () => {
   const hiddenAddrs = collectDoriManagedAddresses({ doriInfo: dori, hcData: doriHc, liveTerminals: live, machineList: mList });
   const pinnedAddrs = collectPinnedAddrs({ pins: shared(PINNED_KEY) || [], allAgents: allA });
   const { allItems } = buildChannelItems(channel, allP, allA, live, { machineList: mList, hiddenAddrs, pinnedAddrs });
-  const resolved = resolveActiveTarget(channel, allItems, allA, new Map(allP.map((p) => [p.pane, p])), saved, dori, focused()?.terminal, makeDoriTarget, live, (a) => resolveRoomForAddr(a, allP, allA, live, null, doriHc, dori), { preferSaved: isExplicitTargetFresh(shared(TARGET_SET_AT_KEY), saved), hiddenAddrs });
+  const resolved = resolveActiveTarget(channel, allItems, allA, new Map(allP.map((p) => [p.pane, p])), saved, dori, focused()?.terminal, makeDoriTarget, live, null, { preferSaved: isExplicitTargetFresh(shared(TARGET_SET_AT_KEY), saved), hiddenAddrs });
   return enrichDoriHcTarget(resolved, doriHc, live, dori?.machine || null);
 };
 
