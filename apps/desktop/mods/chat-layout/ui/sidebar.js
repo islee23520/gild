@@ -99,7 +99,7 @@ export const renderSidebar = (ctx) => {
   markRenderStage('sidebar', 'sb:models');
   const sbModels = resolveSidebarModelsMemo(view, {
     activeTab, machineList, spaceList, allPanes, liveTerminals, allAgents, paneMap,
-    hiddenAddrs: hiddenDoriAddrs, spaceOrder, archivedSet, pins, pinOverrides: view.pinOverrides, query, changedMap, changedRev: view._changedRev || 0, snapRef: ctx.snapRef || null, collapsedMap: col, now,
+    hiddenAddrs: hiddenDoriAddrs, spaceOrder, archivedSet, pins, pinOverrides: view.pinOverrides, query, changedMap, changedRev: view._changedRev || 0, snapRef: ctx.snapRef || null, collapsedMap: col, cx: ctx.cx, now,
   });
   const { chatAgents, spacesModel, agentsModel, visibleOrder, visibleWorkspaceOrder, pinnedAddrs } = sbModels;
   markRenderStage('sidebar', 'sb:body');
