@@ -146,6 +146,8 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(find.byKey(const Key('mobile-inbox-gesture-scroll-zone')), findsOneWidget);
+    final zoneRect = tester.getRect(find.byKey(const Key('mobile-inbox-gesture-scroll-zone')));
+    expect(zoneRect.top, greaterThan(430), reason: 'gesture-scroll zone should sit in bottom one-handed thumb area');
     final before = c.activeAddress;
     await tester.tap(find.byKey(const Key('mobile-inbox-gesture-down')));
     await tester.pumpAndSettle();
