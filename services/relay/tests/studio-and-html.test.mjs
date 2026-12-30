@@ -58,6 +58,7 @@ test('relay serves /api/media with 206 Range, /api/studio pages, and /api/html-a
     const b64Dir = Buffer.from(siteDir, 'utf8').toString('base64url');
     const htmlRes = await fetch(`${base}/api/html-asset/${b64Dir}/index.html?ticket=${encodeURIComponent(ticket)}`);
     assert.equal(htmlRes.status, 200);
+    assert.match(htmlRes.headers.get('content-security-policy') || '', /connect-src 'self' data: blob:/);
     const setCookie = htmlRes.headers.getSetCookie?.() || [htmlRes.headers.get('set-cookie')].filter(Boolean);
     const cookieHdr = setCookie.map((c) => c.split(';')[0]).join('; ');
     assert.match(cookieHdr, /gild_asset_tkt=/);
@@ -74,6 +75,35 @@ test('relay serves /api/media with 206 Range, /api/studio pages, and /api/html-a
 
     const travRes = await fetch(`${base}/api/html-asset/${b64Dir}/..%2Fsecret.txt`, { headers: { Cookie: cookieHdr } });
     assert.equal(travRes.status, 403);
+
+    // Unreal Engine Automation Test Results report without /bower_components/ auto-renders sibling index.json (with UTF-8 BOM)
+    const ueDir = path.join(dir, 'ue_rt_report');
+    fs.mkdirSync(ueDir, { recursive: true });
+    fs.writeFileSync(
+      path.join(ueDir, 'index.html'),
+      '\uFEFF<!doctype html><html><head><title>Automation Test Results</title><script src="/bower_components/dustjs-linkedin/dist/dust-full.min.js"></script></head><body></body></html>',
+    );
+    fs.writeFileSync(
+      path.join(ueDir, 'index.json'),
+      '\uFEFF' + JSON.stringify({
+        reportCreatedOn: '2026.12.30-11.28.53',
+        succeeded: 2,
+        succeededWithWarnings: 0,
+        failed: 0,
+        notRun: 0,
+        totalDuration: 3.21,
+        devices: [{ deviceName: 'TEST-BOX', gPU: 'RTX 4080', platform: 'WindowsEditor' }],
+        tests: [{ testDisplayName: 'HeroSlots <script>alert(1)</script>', fullTestPath: 'Sad.Portrait.HeroSlots', state: 'Success', duration: 1.5 }],
+      }),
+    );
+    const ueB64Dir = Buffer.from(ueDir, 'utf8').toString('base64url');
+    const ueRes = await fetch(`${base}/api/html-asset/${ueB64Dir}/index.html?ticket=${encodeURIComponent(ticket)}`);
+    assert.equal(ueRes.status, 200);
+    const ueHtml = await ueRes.text();
+    assert.match(ueHtml, /Unreal Automation Test Results/);
+    assert.match(ueHtml, /TEST-BOX/);
+    assert.match(ueHtml, /HeroSlots &lt;script&gt;alert\(1\)&lt;\/script&gt;/);
+    assert.doesNotMatch(ueHtml, /<script>alert\(1\)<\/script>/);
   } finally {
     srv.close();
     fs.rmSync(dir, { recursive: true, force: true });

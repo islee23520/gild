@@ -5,7 +5,8 @@ import os from 'node:os';
 import path from 'node:path';
 import { execFileSync } from 'node:child_process';
 import {
-  filterBookmarks, formatBrowserContextForAgent, normalizeBrowserUrl, resolveBrowserScope,
+  ensureSharedBrowserState, filterBookmarks, formatBrowserContextForAgent, normalizeBrowserUrl,
+  publishSharedBrowserState, resolveBrowserScope,
 } from '../mods/chat-layout/lib/browser-state.js';
 
 const BRIDGE = path.resolve(process.cwd(), 'mods/chat-layout/providers/agent_browser_bridge.py');
@@ -85,4 +86,27 @@ test('renderBrowserPanel passes fromRender:true so triggerBrowserAction never ca
   assert.match(src, /if \(!opts\?\.fromRender\) cx\?\.notify\?\.\(\);/);
   assert.match(src, /triggerBrowserAction\(view, insp, cx, \{ action: 'status' \}, null, \{ fromRender: true \}\)/);
   assert.match(src, /triggerBrowserAction\(view, insp, cx, \{ action: 'bookmarks' \}, null, \{ fromRender: true \}\)/);
+  assert.match(src, /BROWSER_STATE_KEY/);
+  assert.match(src, /메인 패널에서 브라우저 실행 중/);
+});
+
+test('ensureSharedBrowserState and publishSharedBrowserState unify state across Side Panel and Main Panel views', () => {
+  const store = new Map();
+  const shared = (k) => store.get(k);
+  const setShared = (k, v) => store.set(k, v);
+  const key = 'chat-layout:browser-state';
+  const insp = { spaceName: '# gild' };
+
+  const sideView = {};
+  const mainView = {};
+  const st1 = ensureSharedBrowserState(sideView, insp, { shared, key });
+  st1.url = 'https://example.com/docs';
+  st1.title = 'Docs';
+  st1.readOnly = true;
+  publishSharedBrowserState(sideView, st1, { setShared, key });
+
+  const st2 = ensureSharedBrowserState(mainView, insp, { shared, key });
+  assert.equal(st2.url, 'https://example.com/docs');
+  assert.equal(st2.title, 'Docs');
+  assert.equal(st2.readOnly, true);
 });

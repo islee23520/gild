@@ -7,6 +7,7 @@ import 'package:herdr_chat_mobile/src/home_screen.dart';
 import 'package:herdr_chat_mobile/src/models.dart';
 import 'package:herdr_chat_mobile/src/theme.dart';
 import 'package:herdr_chat_mobile/src/voice_call_controller.dart';
+import 'package:herdr_chat_mobile/src/widgets/html_artifact_viewer.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 Uint8List _synthSinePcm16({required double freqHz, required double amp, int samples = 640, int sampleRate = 16000}) {
@@ -91,14 +92,39 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.byKey(const Key('mb-br-open-main')), findsOneWidget);
 
+    // Unified browser session preserves URL/title across Side Panel <-> Main Panel
+    c.browserSession
+      ..url = 'https://example.com/ue'
+      ..title = 'UE Report'
+      ..readOnly = true;
+    await tester.pumpAndSettle();
+
     await tester.tap(find.byKey(const Key('mb-br-open-main')));
     await tester.pumpAndSettle();
     expect(find.byKey(const Key('mobile-browser-main-panel')), findsOneWidget);
     expect(find.byKey(const Key('mb-br-back-chat')), findsOneWidget);
+    expect(find.byKey(const Key('mobile-browser-in-main-banner')), findsOneWidget);
+    expect(c.browserSession.url, 'https://example.com/ue');
 
-    await tester.tap(find.byKey(const Key('mb-br-back-chat')));
+    await tester.tap(find.byKey(const Key('mb-br-return-side')));
     await tester.pumpAndSettle();
     expect(find.byKey(const Key('mobile-browser-main-panel')), findsNothing);
+    expect(find.byKey(const Key('mb-br-open-main')), findsOneWidget);
+    expect(c.browserSession.url, 'https://example.com/ue');
     expect(tester.takeException(), isNull);
+  });
+
+  test('buildUnrealReportHtml renders Unreal Automation Test Results from UTF-8 BOM index.json', () {
+    const rawHtml = '<!doctype html><html><head><title>Automation Test Results</title><script src="/bower_components/dustjs-linkedin/dist/dust-full.min.js"></script></head></html>';
+    expect(isUnrealReportHtml(rawHtml), isTrue);
+    expect(isUnrealReportHtml('<html><body>Normal</body></html>'), isFalse);
+
+    const rawJson = '\uFEFF{"reportCreatedOn":"2026.12.30-11.28.53","succeeded":3,"succeededWithWarnings":0,"failed":0,"notRun":0,"totalDuration":9.73,"devices":[{"deviceName":"WIN-GPU","gPU":"RTX 4080","platform":"WindowsEditor"}],"tests":[{"testDisplayName":"HeroSlots","fullTestPath":"Sad.HeroSlots","state":"Success","duration":9.136}]}';
+    final out = buildUnrealReportHtml(rawJson, 'index.html');
+    expect(out, isNotNull);
+    expect(out, contains('Unreal Automation Test Results'));
+    expect(out, contains('HeroSlots'));
+    expect(out, contains('WIN-GPU'));
+    expect(out, contains('PASSED'));
   });
 }

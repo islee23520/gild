@@ -1,7 +1,6 @@
-import 'dart:convert';
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart';
 import '../app_controller.dart';
+import '../browser_session_state.dart';
 import '../theme.dart';
 import 'remote_view_page.dart';
 
@@ -36,14 +35,18 @@ class BrowserInspectorPanel extends StatefulWidget {
     required this.controller,
     this.forceGlobal = false,
     this.isMainPanel = false,
+    this.browserInMainPanel = false,
     this.onOpenInMain,
     this.onCloseMain,
+    this.onDockToSide,
   });
   final HerdrAppController controller;
   final bool forceGlobal;
   final bool isMainPanel;
+  final bool browserInMainPanel;
   final VoidCallback? onOpenInMain;
   final VoidCallback? onCloseMain;
+  final VoidCallback? onDockToSide;
 
   @override
   State<BrowserInspectorPanel> createState() => _BrowserInspectorPanelState();
@@ -52,114 +55,47 @@ class BrowserInspectorPanel extends StatefulWidget {
 class _BrowserInspectorPanelState extends State<BrowserInspectorPanel> {
   final TextEditingController _urlCtrl = TextEditingController();
   final TextEditingController _typeCtrl = TextEditingController();
-  String _scopeMode = 'workspace';
-  String _url = '';
-  String _title = '';
-  String _cdpUrl = '';
-  String _sessionName = 'gild-global';
-  String _snapshot = '';
-  String _error = '';
-  bool _readOnly = false;
-  bool _busy = false;
-  bool _bmOpen = false;
-  bool _snapOpen = false;
-  int _imgW = 1280;
-  int _imgH = 800;
-  Uint8List? _frameBytes;
-  List<Map<String, dynamic>> _bookmarks = const [];
+
+  MobileBrowserSessionState get _st => widget.controller.browserSession;
+  String get _scope => _st.resolveScope(forceGlobal: widget.forceGlobal);
 
   @override
   void initState() {
     super.initState();
-    if (widget.forceGlobal || widget.controller.activeSession?.isDori == true) {
-      _scopeMode = 'global';
+    _st.addListener(_syncUrlField);
+    if (_st.url.isNotEmpty) _urlCtrl.text = _st.url;
+    _st.ensureLoaded(forceGlobal: widget.forceGlobal);
+  }
+
+  void _syncUrlField() {
+    if (!mounted) return;
+    if (_st.url.isNotEmpty && _urlCtrl.text != _st.url) {
+      _urlCtrl.text = _st.url;
     }
-    _loadState();
   }
 
   @override
   void dispose() {
+    _st.removeListener(_syncUrlField);
     _urlCtrl.dispose();
     _typeCtrl.dispose();
     super.dispose();
   }
 
-  String get _scope => resolveMobileBrowserScope(widget.controller, _scopeMode);
-
-  Future<void> _loadState() async {
-    if (_busy) return;
-    setState(() { _busy = true; _error = ''; });
-    try {
-      final res = await widget.controller.fetchBrowserState(_scope);
-      if (!mounted) return;
-      _applyResponse(res);
-    } catch (e) {
-      if (mounted) setState(() => _error = '$e');
-    } finally {
-      if (mounted) setState(() => _busy = false);
-    }
-  }
-
-  Future<void> _runAction(Map<String, dynamic> payload) async {
-    if (_busy) return;
-    setState(() { _busy = true; _error = ''; });
-    try {
-      final res = await widget.controller.sendBrowserAction({'scope': _scope, 'actor': 'human', ...payload});
-      if (!mounted) return;
-      _applyResponse(res);
-    } catch (e) {
-      if (mounted) setState(() => _error = '$e');
-    } finally {
-      if (mounted) setState(() => _busy = false);
-    }
-  }
-
-  Future<void> _loadBookmarks() async {
-    try {
-      final res = await widget.controller.fetchBrowserBookmarks();
-      if (!mounted) return;
-      final pinned = (res['pinned'] as List? ?? const []).whereType<Map>().map((e) => Map<String, dynamic>.from(e)).toList();
-      setState(() => _bookmarks = pinned);
-    } catch (e) {
-      if (mounted) setState(() => _error = '$e');
-    }
-  }
-
-  void _applyResponse(Map<String, dynamic> res) {
-    final b64 = '${res['frameBase64'] ?? ''}';
-    Uint8List? bytes;
-    if (b64.isNotEmpty) {
-      try { bytes = base64Decode(b64); } catch (_) {}
-    }
-    setState(() {
-      if ('${res['sessionName'] ?? ''}'.isNotEmpty) _sessionName = '${res['sessionName']}';
-      if ('${res['url'] ?? ''}'.isNotEmpty) {
-        _url = '${res['url']}';
-        if (_urlCtrl.text != _url) _urlCtrl.text = _url;
-      }
-      if ('${res['title'] ?? ''}'.isNotEmpty) _title = '${res['title']}';
-      if ('${res['cdpUrl'] ?? ''}'.isNotEmpty) _cdpUrl = '${res['cdpUrl']}';
-      if (res['readOnly'] is bool) _readOnly = res['readOnly'] == true;
-      if (res['snapshot'] is String) _snapshot = '${res['snapshot']}';
-      if (res['snapshotExcerpt'] is String && _snapshot.isEmpty) _snapshot = '${res['snapshotExcerpt']}';
-      if (res['width'] is num) _imgW = (res['width'] as num).toInt();
-      if (res['height'] is num) _imgH = (res['height'] as num).toInt();
-      if (bytes != null) _frameBytes = bytes;
-      if (res['ok'] == false) _error = '${res['error'] ?? '브라우저 동작 실패'}';
-    });
-  }
+  Future<void> _runAction(Map<String, dynamic> payload) =>
+      _st.runAction(payload, forceGlobal: widget.forceGlobal);
 
   Future<void> _sendContext() async {
     await _runAction({'action': 'snapshot'});
     if (!mounted) return;
     final ctxText = formatMobileBrowserContext({
       'scope': _scope,
-      'sessionName': _sessionName,
-      'readOnly': _readOnly,
-      'url': _url,
-      'title': _title,
-      'cdpUrl': _cdpUrl,
-      'snapshot': _snapshot,
+      'sessionName': _st.sessionName,
+      'readOnly': _st.readOnly,
+      'url': _st.url,
+      'title': _st.title,
+      'cdpUrl': _st.cdpUrl,
+      'snapshot': _st.snapshot,
     });
     await widget.controller.sendMessage(ctxText);
     if (!mounted) return;
@@ -168,8 +104,46 @@ class _BrowserInspectorPanelState extends State<BrowserInspectorPanel> {
 
   @override
   Widget build(BuildContext context) {
+    return ListenableBuilder(
+      listenable: _st,
+      builder: (context, _) => _buildBody(context),
+    );
+  }
+
+  Widget _buildBody(BuildContext context) {
     final p = HerdrPalette.of(context);
     final isDori = widget.forceGlobal || widget.controller.activeSession?.isDori == true;
+    if (!widget.isMainPanel && widget.browserInMainPanel) {
+      return Center(
+        key: const Key('mobile-browser-in-main-banner'),
+        child: Padding(
+          padding: const EdgeInsets.all(20),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Icon(Icons.public_rounded, size: 28, color: p.accent),
+              const SizedBox(height: 8),
+              Text('메인 패널에서 브라우저 실행 중', style: TextStyle(color: p.fg, fontSize: 13, fontWeight: FontWeight.w700)),
+              const SizedBox(height: 4),
+              Text(
+                _st.title.isNotEmpty ? _st.title : (_st.url.isNotEmpty ? _st.url : _st.sessionName),
+                maxLines: 2,
+                overflow: TextOverflow.ellipsis,
+                textAlign: TextAlign.center,
+                style: TextStyle(color: p.muted, fontSize: 11.5),
+              ),
+              const SizedBox(height: 12),
+              FilledButton.icon(
+                key: const Key('mb-br-return-side'),
+                onPressed: widget.onDockToSide,
+                icon: const Icon(Icons.view_sidebar_outlined, size: 15),
+                label: const Text('사이드바로 가져오기', style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600)),
+              ),
+            ],
+          ),
+        ),
+      );
+    }
     Widget pill(Key key, String label, bool active, VoidCallback onTap, {IconData? icon, Color? tone}) {
       final c = tone ?? p.green;
       return InkWell(
@@ -255,7 +229,7 @@ class _BrowserInspectorPanelState extends State<BrowserInspectorPanel> {
                 const SizedBox(width: 6),
                 Expanded(
                   child: Text(
-                    _title.isNotEmpty ? '격리 브라우저 · $_title' : '격리 브라우저 ($_sessionName)',
+                    _st.title.isNotEmpty ? '격리 브라우저 · ${_st.title}' : '격리 브라우저 (${_st.sessionName})',
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
                     style: TextStyle(color: p.fg, fontSize: 12.5, fontWeight: FontWeight.w600),
@@ -288,26 +262,21 @@ class _BrowserInspectorPanelState extends State<BrowserInspectorPanel> {
                   ),
                   const SizedBox(width: 5),
                 ],
-                pill(const Key('mb-br-global'), '글로벌', _scopeMode == 'global', () {
-                  setState(() { _scopeMode = 'global'; _frameBytes = null; });
-                  _loadState();
+                pill(const Key('mb-br-global'), '글로벌', _st.scopeMode == 'global', () {
+                  _st.setScopeMode('global', forceGlobal: widget.forceGlobal);
                 }, icon: Icons.public_rounded),
                 if (!isDori) ...[
                   const SizedBox(width: 5),
-                  pill(const Key('mb-br-ws'), '공용', _scopeMode != 'global', () {
-                    setState(() { _scopeMode = 'workspace'; _frameBytes = null; });
-                    _loadState();
+                  pill(const Key('mb-br-ws'), '공용', _st.scopeMode != 'global', () {
+                    _st.setScopeMode('workspace', forceGlobal: widget.forceGlobal);
                   }, icon: Icons.folder_outlined),
                 ],
                 const SizedBox(width: 6),
-                pill(const Key('mb-br-ro'), _readOnly ? '보기 전용' : '제어 허용', _readOnly, () {
-                  _runAction({'action': 'set-readonly', 'readOnly': !_readOnly});
-                }, icon: _readOnly ? Icons.lock_outline : Icons.smart_toy_outlined, tone: _readOnly ? p.yellow : p.green),
+                pill(const Key('mb-br-ro'), _st.readOnly ? '보기 전용' : '제어 허용', _st.readOnly, () {
+                  _runAction({'action': 'set-readonly', 'readOnly': !_st.readOnly});
+                }, icon: _st.readOnly ? Icons.lock_outline : Icons.smart_toy_outlined, tone: _st.readOnly ? p.yellow : p.green),
                 const SizedBox(width: 5),
-                pill(const Key('mb-br-bm'), '북마크', _bmOpen, () {
-                  setState(() => _bmOpen = !_bmOpen);
-                  if (_bmOpen && _bookmarks.isEmpty) _loadBookmarks();
-                }, icon: Icons.star_outline_rounded),
+                pill(const Key('mb-br-bm'), '북마크', _st.bmOpen, () => _st.toggleBookmarks(), icon: Icons.star_outline_rounded),
                 const SizedBox(width: 5),
                 pill(const Key('mb-br-ctx'), '맥락 전송', false, _sendContext, icon: Icons.send_rounded),
               ],
@@ -341,7 +310,7 @@ class _BrowserInspectorPanelState extends State<BrowserInspectorPanel> {
             ],
           ),
         ),
-        if (_bmOpen)
+        if (_st.bmOpen)
           Container(
             constraints: const BoxConstraints(maxHeight: 150),
             margin: const EdgeInsets.fromLTRB(10, 0, 10, 6),
@@ -349,16 +318,16 @@ class _BrowserInspectorPanelState extends State<BrowserInspectorPanel> {
             child: ListView(
               shrinkWrap: true,
               children: [
-                if (_bookmarks.isEmpty)
+                if (_st.bookmarks.isEmpty)
                   Padding(padding: const EdgeInsets.all(10), child: Text('저장된 북마크 없음 (외부 동기화 없음 · 완전 격리)', style: TextStyle(color: p.dim, fontSize: 11)))
                 else
-                  for (final b in _bookmarks.take(30))
+                  for (final b in _st.bookmarks.take(30))
                     ListTile(
                       dense: true,
                       visualDensity: VisualDensity.compact,
                       title: Text('${b['title'] ?? b['url']}', maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(color: p.fg, fontSize: 11.5)),
                       subtitle: Text('${b['url'] ?? ''}', maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(color: p.dim, fontSize: 10)),
-                      onTap: () { setState(() => _bmOpen = false); _runAction({'action': 'open', 'url': '${b['url'] ?? ''}'}); },
+                      onTap: () { _st.bmOpen = false; _runAction({'action': 'open', 'url': '${b['url'] ?? ''}'}); },
                     ),
               ],
             ),
@@ -372,13 +341,13 @@ class _BrowserInspectorPanelState extends State<BrowserInspectorPanel> {
               builder: (context, constraints) {
                 return GestureDetector(
                   onTapUp: (d) {
-                    if (_frameBytes == null) return;
-                    final rect = computeRemoteContainRect(constraints.biggest, _imgW, _imgH);
+                    if (_st.frameBytes == null) return;
+                    final rect = computeRemoteContainRect(constraints.biggest, _st.imgW, _st.imgH);
                     final norm = mapOffsetToRemoteNorm(d.localPosition, rect);
                     if (norm != null) _runAction({'action': 'click', 'x': norm.dx, 'y': norm.dy});
                   },
-                  child: _frameBytes != null
-                      ? Image.memory(_frameBytes!, fit: BoxFit.contain, gaplessPlayback: true)
+                  child: _st.frameBytes != null
+                      ? Image.memory(_st.frameBytes!, fit: BoxFit.contain, gaplessPlayback: true)
                       : Center(
                           child: Padding(
                             padding: const EdgeInsets.all(16),
@@ -387,7 +356,7 @@ class _BrowserInspectorPanelState extends State<BrowserInspectorPanel> {
                               children: [
                                 Icon(Icons.public_rounded, size: 28, color: p.dim),
                                 const SizedBox(height: 6),
-                                Text('격리 브라우저 ($_sessionName)', style: TextStyle(color: p.muted, fontSize: 12, fontWeight: FontWeight.w600)),
+                                Text('격리 브라우저 (${_st.sessionName})', style: TextStyle(color: p.muted, fontSize: 12, fontWeight: FontWeight.w600)),
                                 const SizedBox(height: 4),
                                 Text('URL을 입력하거나 저장한 북마크를 선택하세요.\n외부 브라우저와 아무것도 동기화하지 않는 완전 격리 프로필입니다.', textAlign: TextAlign.center, style: TextStyle(color: p.dim, fontSize: 10.5)),
                               ],
@@ -425,21 +394,20 @@ class _BrowserInspectorPanelState extends State<BrowserInspectorPanel> {
                   const SizedBox(width: 4),
                   pill(const Key('mb-br-scroll-dn'), '↓', false, () => _runAction({'action': 'scroll', 'dy': 360})),
                   const SizedBox(width: 4),
-                  pill(const Key('mb-br-snap'), _snapOpen ? 'ARIA 접기' : 'ARIA', _snapOpen, () {
-                    setState(() => _snapOpen = !_snapOpen);
-                    if (_snapOpen) _runAction({'action': 'snapshot'});
+                  pill(const Key('mb-br-snap'), _st.snapOpen ? 'ARIA 접기' : 'ARIA', _st.snapOpen, () {
+                    _st.toggleSnapshot(forceGlobal: widget.forceGlobal);
                   }),
                 ],
               ),
-              if (_error.isNotEmpty)
-                Padding(padding: const EdgeInsets.only(top: 4), child: Text(_error, style: TextStyle(color: p.red, fontSize: 10.5))),
-              if (_snapOpen && _snapshot.isNotEmpty)
+              if (_st.error.isNotEmpty)
+                Padding(padding: const EdgeInsets.only(top: 4), child: Text(_st.error, style: TextStyle(color: p.red, fontSize: 10.5))),
+              if (_st.snapOpen && _st.snapshot.isNotEmpty)
                 Container(
                   margin: const EdgeInsets.only(top: 6),
                   padding: const EdgeInsets.all(8),
                   constraints: const BoxConstraints(maxHeight: 110),
                   decoration: BoxDecoration(color: p.surface, borderRadius: BorderRadius.circular(6), border: Border.all(color: p.hairline)),
-                  child: SingleChildScrollView(child: Text(_snapshot, style: TextStyle(color: p.muted, fontSize: 10, fontFamily: 'monospace'))),
+                  child: SingleChildScrollView(child: Text(_st.snapshot, style: TextStyle(color: p.muted, fontSize: 10, fontFamily: 'monospace'))),
                 ),
             ],
           ),

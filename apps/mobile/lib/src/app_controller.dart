@@ -6,6 +6,7 @@ import 'dart:typed_data';
 import 'package:flutter/material.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'agent_summon.dart';
+import 'browser_session_state.dart';
 import 'dori_inbox_policy.dart';
 import 'workspace_guests.dart';
 import 'api_client.dart';
@@ -27,8 +28,8 @@ import 'theme.dart';
 import 'ui_channels.dart';
 import 'viewport_layout.dart';
 
-const String kAppVersion = '0.2.74';
-const int kAppBuildNumber = 87;
+const String kAppVersion = '0.2.75';
+const int kAppBuildNumber = 88;
 
 final RegExp _kStrictAppVersionRe = RegExp(r'^v?(\d{1,9})\.(\d{1,9})\.(\d{1,9})(?:\+(\d{1,9}))?$');
 
@@ -125,6 +126,7 @@ class HerdrAppController extends ChangeNotifier {
   final MediaChunkFetcher? _mediaChunkFetcher;
   final PtyAnswerDispatcher? _ptyAnswerDispatcher;
   final SecureStoreChannel _secureStore;
+  late final MobileBrowserSessionState browserSession = MobileBrowserSessionState(this);
   String _geminiApiKey = '';
   bool get hasGeminiApiKey => _geminiApiKey.trim().isNotEmpty;
   String get geminiApiKey => _geminiApiKey;
@@ -2663,6 +2665,7 @@ class HerdrAppController extends ChangeNotifier {
     _sseClient.dispose();
     if (_ownsMediaCache) mediaCache.zeroizeAndClear();
     _liveTransport.close();
+    browserSession.dispose();
     channels.dispose();
     super.dispose();
   }

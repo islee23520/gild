@@ -78,6 +78,57 @@ String extractHtmlReadableSummary(String html, {int maxChars = 1200}) {
   return '${normalized.substring(0, maxChars).trimRight()}…';
 }
 
+/// Returns true when [html] is an Unreal Engine Automation Test Results template requiring `/bower_components/`.
+bool isUnrealReportHtml(String html) =>
+    html.contains('/bower_components/dustjs-linkedin/') ||
+    (html.contains('Automation Test Results') && html.contains('/bower_components/'));
+
+String _escUeHtml(Object? v) => '$v'
+    .replaceAll('&', '&amp;')
+    .replaceAll('<', '&lt;')
+    .replaceAll('>', '&gt;')
+    .replaceAll('"', '&quot;')
+    .replaceAll("'", '&#39;');
+
+/// Builds a self-contained responsive HTML report from Unreal Engine's `index.json`.
+String? buildUnrealReportHtml(String rawJson, String fileName) {
+  Map<String, dynamic>? r;
+  try {
+    final clean = rawJson.startsWith('\uFEFF') ? rawJson.substring(1) : rawJson;
+    final dec = jsonDecode(clean);
+    if (dec is Map) r = Map<String, dynamic>.from(dec);
+  } catch (_) {
+    return null;
+  }
+  if (r == null) return null;
+  final ok = (r['succeeded'] as num?)?.toInt() ?? 0;
+  final warn = (r['succeededWithWarnings'] as num?)?.toInt() ?? 0;
+  final fail = (r['failed'] as num?)?.toInt() ?? 0;
+  final notRun = (r['notRun'] as num?)?.toInt() ?? 0;
+  final dur = ((r['totalDuration'] as num?)?.toDouble() ?? 0.0).toStringAsFixed(2);
+  final created = _escUeHtml(r['reportCreatedOn'] ?? '');
+  final devices = (r['devices'] as List? ?? const []).whereType<Map>().toList();
+  final tests = (r['tests'] as List? ?? const []).whereType<Map>().toList();
+  final tone = fail > 0 ? '#ef4444' : (warn > 0 ? '#f59e0b' : '#22c55e');
+  final devHtml = devices.map((d) {
+    final bits = [d['platform'], d['oSVersion'], d['gPU'], d['cPUModel'], d['rAMInGB'] != null ? '${d['rAMInGB']}GB' : null, d['renderMode']]
+        .map((e) => '${e ?? ''}'.trim()).where((e) => e.isNotEmpty).join(' · ');
+    return '<div class="card"><b>${_escUeHtml(d['deviceName'] ?? 'Device')}</b><div class="m">${_escUeHtml(bits)}</div></div>';
+  }).join();
+  final testHtml = tests.map((t) {
+    final st = '${t['state'] ?? ''}';
+    final isFail = st.toLowerCase().contains('fail');
+    final color = isFail ? '#ef4444' : (((t['warnings'] as num?) ?? 0) > 0 ? '#f59e0b' : '#22c55e');
+    final tdur = ((t['duration'] as num?)?.toDouble() ?? 0.0).toStringAsFixed(3);
+    final entries = (t['entries'] as List? ?? const []).whereType<Map>().take(40).map((e) {
+      final ev = e['event'] is Map ? e['event'] as Map : e;
+      return '<div class="m">${_escUeHtml(ev['type'] ?? 'Info')}: ${_escUeHtml(ev['message'] ?? '')}</div>';
+    }).join();
+    return '<details open class="card" style="border-left:3px solid $color"><summary><b>${_escUeHtml(t['testDisplayName'] ?? t['fullTestPath'] ?? 'Test')}</b> <span style="color:$color;font-weight:700">${_escUeHtml(st)}</span> <span class="m">${tdur}s</span></summary><div class="m" style="margin-top:4px;font-family:monospace">${_escUeHtml(t['fullTestPath'] ?? '')}</div>$entries</details>';
+  }).join();
+  return '<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><style>body{margin:0;padding:14px;background:#0f1117;color:#e8edf5;font-family:-apple-system,BlinkMacSystemFont,sans-serif;line-height:1.45}.grid{display:grid;grid-template-columns:repeat(4,1fr);gap:8px;margin:10px 0}.card{background:#171b24;border:1px solid #283042;border-radius:10px;padding:10px 12px;margin-bottom:8px}.v{font-size:20px;font-weight:800}.m{color:#9aa6bd;font-size:12px;word-break:break-word}summary{cursor:pointer}</style></head><body><div class="card" style="display:flex;justify-content:space-between;align-items:center"><div><b>Unreal Automation Test Results</b><div class="m">${_escUeHtml(fileName)} · $created · ${dur}s</div></div><span style="background:$tone;color:#fff;padding:4px 10px;border-radius:999px;font-size:12px;font-weight:700">${fail > 0 ? 'FAILED' : 'PASSED'}</span></div><div class="grid"><div class="card"><div class="v" style="color:#22c55e">$ok</div><div class="m">Succeeded</div></div><div class="card"><div class="v" style="color:#f59e0b">$warn</div><div class="m">Warnings</div></div><div class="card"><div class="v" style="color:#ef4444">$fail</div><div class="m">Failed</div></div><div class="card"><div class="v">$notRun</div><div class="m">Not Run</div></div></div>$devHtml$testHtml</body></html>';
+}
+
 enum _HtmlViewMode { render, source }
 
 /// Native WebView HTML page viewer (`[렌더 | 소스]`) with headless test fallback.
@@ -192,13 +243,28 @@ class _HtmlArtifactViewerState extends State<HtmlArtifactViewer> {
     _loadError = null;
     final app = widget.controller;
     final rawPath = (widget.path ?? '').trim().replaceAll('\\', '/');
+    final effMachine = (widget.machine ?? '').trim().isNotEmpty ? widget.machine!.trim() : (app?.activeSession?.machine ?? '');
+    if (app != null && !app.demoMode && isUnrealReportHtml(widget.htmlContent) && rawPath.contains('/')) {
+      final slash = rawPath.lastIndexOf('/');
+      final dirOrig = (widget.path ?? '').trim();
+      final sep = dirOrig.contains('\\') ? '\\' : '/';
+      final idxSep = dirOrig.lastIndexOf(sep);
+      final siblingJson = idxSep > 0 ? '${dirOrig.substring(0, idxSep)}${sep}index.json' : 'index.json';
+      try {
+        final jsonText = await app.readArtifactPreview(siblingJson, machine: effMachine.isNotEmpty ? effMachine : null, machinePinned: effMachine.isNotEmpty);
+        final adapted = buildUnrealReportHtml(jsonText, rawPath.substring(slash + 1));
+        if (adapted != null && mounted) {
+          await ctrl.loadHtmlString(adapted);
+          return;
+        }
+      } catch (_) {}
+    }
     if (app != null && !app.demoMode && !app.isE2eeMediaActive && rawPath.contains('/') && app.activeProfile.cleanBaseUrl.isNotEmpty) {
       final slash = rawPath.lastIndexOf('/');
       final dir = slash > 0 ? rawPath.substring(0, slash) : '/';
       final file = rawPath.substring(slash + 1);
       final b64Dir = base64Url.encode(utf8.encode(dir)).replaceAll('=', '');
       final ticket = await app.refreshMediaTicket();
-      final effMachine = (widget.machine ?? '').trim().isNotEmpty ? widget.machine!.trim() : (app.activeSession?.machine ?? '');
       final qp = <String, String>{
         if (effMachine.isNotEmpty) 'machine': effMachine,
         if (ticket != null && ticket.isNotEmpty) 'ticket': ticket,

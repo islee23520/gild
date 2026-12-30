@@ -771,7 +771,9 @@ class _HerdrHomeScreenState extends State<HerdrHomeScreen> with WidgetsBindingOb
                       builder: (_, _, _) => RightInspectorDrawer(
                         controller: c,
                         isPermanent: false,
+                        browserInMainPanel: _padMainViewMode == _PadMainViewMode.browser,
                         onOpenBrowserInMain: _openPadBrowserInMain,
+                        onDockBrowserToSide: _closePadMainView,
                         onOpenRemoteViewInMain: _openPadRemoteViewInMain,
                       ),
                     )
@@ -926,7 +928,9 @@ class _HerdrHomeScreenState extends State<HerdrHomeScreen> with WidgetsBindingOb
                                       child: RightInspectorDrawer(
                                         controller: c,
                                         isPermanent: true,
+                                        browserInMainPanel: _padMainViewMode == _PadMainViewMode.browser,
                                         onOpenBrowserInMain: _openPadBrowserInMain,
+                                        onDockBrowserToSide: _closePadMainView,
                                         onOpenRemoteViewInMain: _openPadRemoteViewInMain,
                                       ),
                                     ),

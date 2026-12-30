@@ -60,7 +60,7 @@ test('relay hardens /api/studio XSS, /api/html-asset CSP, malformed cookies, and
     const assetRes = await fetch(`${base}/api/html-asset/${b64}/index.html`, { headers: auth });
     assert.equal(assetRes.status, 200);
     assert.equal(assetRes.headers.get('x-content-type-options'), 'nosniff');
-    assert.match(assetRes.headers.get('content-security-policy') || '', /connect-src 'none'/);
+    assert.match(assetRes.headers.get('content-security-policy') || '', /connect-src 'self' data: blob:/);
 
     // 4. POST /api/agent/summon + GET /api/agent/summon/poll
     const sumRes = await fetch(`${base}/api/agent/summon`, {

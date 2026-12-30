@@ -70,6 +70,30 @@ const parseBridgeJson = (stdout, stderr) => {
   return { ok: false, code: 'parse_error', error: String(stderr || raw || '브라우저 응답 파싱 실패').slice(0, 200) };
 };
 
+export const DEFAULT_BROWSER_STATE = (insp) => ({
+  scopeMode: insp?.isDori ? 'global' : 'workspace',
+  url: '', title: '', cdpUrl: '', sessionName: '', registryPath: '',
+  frameRel: '', frameFiles: [], hash: '', width: BROWSER_VIEWPORT_W, height: BROWSER_VIEWPORT_H,
+  canvasW: 380, canvasH: 250, readOnly: false, busy: false, error: '',
+  snapshot: '', snapOpen: false, bmOpen: false, pinned: [], bmLoaded: false,
+  seq: 0, lastScope: '',
+});
+
+export const ensureSharedBrowserState = (view, insp, { shared, key }) => {
+  const cur = shared?.(key);
+  const st = (cur && typeof cur === 'object') ? { ...DEFAULT_BROWSER_STATE(insp), ...cur } : (view.browserState || DEFAULT_BROWSER_STATE(insp));
+  view.browserState = st;
+  if (st.url && view.browserUrlInput && view.browserUrlInput.value?.() !== st.url && !view._brUrlDirty) {
+    view.browserUrlInput.set_value?.(st.url);
+  }
+  return st;
+};
+
+export const publishSharedBrowserState = (view, st, { setShared, key }) => {
+  view.browserState = st;
+  setShared?.(key, { ...st, frameFiles: [...(st.frameFiles || [])], pinned: [...(st.pinned || [])] });
+};
+
 export const cleanupBrowserFrames = async (fs, paths = []) => {
   if (!fs?.unlink) return;
   for (const p of paths) {

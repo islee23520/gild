@@ -230,6 +230,23 @@ test('real end-to-end headless render produces a valid non-empty PNG from HTML +
     const buf = fs.readFileSync(absPng);
     assert.ok(buf.length > 500, 'cached PNG should be non-empty');
     assert.deepEqual(buf.subarray(0, 8), Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]));
+
+    // Unreal Automation Test Results report (missing /bower_components/ + UTF-8 BOM index.json) renders cleanly
+    const ueDir = path.join(tmp, 'ue_report');
+    fs.mkdirSync(ueDir, { recursive: true });
+    const ueHtmlPath = path.join(ueDir, 'index.html');
+    fs.writeFileSync(ueHtmlPath, '\uFEFF<!doctype html><html><head><title>Automation Test Results</title><script src="/bower_components/dustjs-linkedin/dist/dust-full.min.js"></script></head><body></body></html>', 'utf8');
+    fs.writeFileSync(path.join(ueDir, 'index.json'), '\uFEFF' + JSON.stringify({
+      reportCreatedOn: '2026.12.30-11.28.53', succeeded: 1, succeededWithWarnings: 0, failed: 0, totalDuration: 0.4,
+      devices: [{ deviceName: 'DEV-1', gPU: 'RTX', platform: 'WindowsEditor' }],
+      tests: [{ testDisplayName: 'HeroSlots', fullTestPath: 'Demo.HeroSlots', state: 'Success', duration: 0.4 }],
+    }), 'utf8');
+    const ueOutPng = path.join(appHome, 'ue-check.png');
+    const ueCmd = buildHtmlRenderCmd({ htmlPath: ueHtmlPath, outPng: ueOutPng, width: 1280, height: 900, appHomePath: appHome });
+    const ueRes = await runExec(ueCmd.cmd, ueCmd.args);
+    assert.equal(ueRes.code, 0, `UE report render failed: ${ueRes.stderr}`);
+    const ueBuf = fs.readFileSync(ueOutPng);
+    assert.ok(ueBuf.length > 500, 'UE report PNG should be non-empty');
   } finally {
     fs.rmSync(tmp, { recursive: true, force: true });
   }

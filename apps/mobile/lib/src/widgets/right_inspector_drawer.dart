@@ -53,12 +53,16 @@ class RightInspectorDrawer extends StatefulWidget {
     super.key,
     required this.controller,
     this.isPermanent = false,
+    this.browserInMainPanel = false,
     this.onOpenBrowserInMain,
+    this.onDockBrowserToSide,
     this.onOpenRemoteViewInMain,
   });
   final HerdrAppController controller;
   final bool isPermanent;
+  final bool browserInMainPanel;
   final VoidCallback? onOpenBrowserInMain;
+  final VoidCallback? onDockBrowserToSide;
   final void Function(String? machine, String label)? onOpenRemoteViewInMain;
 
   @override
@@ -214,6 +218,8 @@ class _RightInspectorDrawerState extends State<RightInspectorDrawer> {
       case InspectorTab.browser:
         return BrowserInspectorPanel(
           controller: controller,
+          browserInMainPanel: widget.browserInMainPanel,
+          onDockToSide: widget.onDockBrowserToSide,
           onOpenInMain: widget.onOpenBrowserInMain == null
               ? null
               : () {

@@ -4,26 +4,19 @@ import { Input, h_flex, v_flex } from 'gpui-base';
 import { appHome, checking, exec, notify, setShared, settings, shared, window as appWindow } from 'herdr';
 import {
   BROWSER_VIEWPORT_H, BROWSER_VIEWPORT_W, cleanupBrowserFrames, computeContainRect,
-  filterBookmarks, formatBrowserContextForAgent, mapCanvasPointToNorm, normalizeBrowserUrl,
-  resolveBrowserScope, runBrowserBridge,
+  ensureSharedBrowserState, filterBookmarks, formatBrowserContextForAgent, mapCanvasPointToNorm,
+  normalizeBrowserUrl, publishSharedBrowserState, resolveBrowserScope, runBrowserBridge,
 } from '../lib/browser-state.js';
+import { BROWSER_STATE_KEY, FEED_MAIN_VIEW_KEY } from '../lib/channels.js';
 import { emitComposerInsert } from '../lib/composer-insert.js';
 import { alpha, semanticTokens } from '../lib/format.js';
 import { tStr } from '../lib/settings-store.js';
 import { eventLocalPoint } from '../lib/image-zoom.js';
-import { openMainBrowserView } from './feed-main-panel.js';
+import { closeMainPanelView, openMainBrowserView } from './feed-main-panel.js';
 import { uiIcon, uiSpinner } from './primitives.js';
 
 let _brZoom = 1, _brZoomAt = 0;
-const uiScale = () => {
-  const now = Date.now();
-  if (now - _brZoomAt >= 3000) {
-    const z = Number(settings()?.zoom);
-    _brZoom = z > 0 && Number.isFinite(z) ? z : 1;
-    _brZoomAt = now;
-  }
-  return _brZoom;
-};
+const uiScale = () => { const now = Date.now(); if (now - _brZoomAt >= 3000) { const z = Number(settings()?.zoom); _brZoom = z > 0 && Number.isFinite(z) ? z : 1; _brZoomAt = now; } return _brZoom; };
 
 export const initBrowserInputs = (view, InputState) => {
   if (!view || !InputState) return;
@@ -47,19 +40,8 @@ export const initBrowserInputs = (view, InputState) => {
   }
 };
 
-const ensureState = (view, insp) => {
-  if (!view.browserState) {
-    view.browserState = {
-      scopeMode: insp?.isDori ? 'global' : 'workspace',
-      url: '', title: '', cdpUrl: '', sessionName: '', registryPath: '',
-      frameRel: '', frameFiles: [], hash: '', width: BROWSER_VIEWPORT_W, height: BROWSER_VIEWPORT_H,
-      canvasW: 380, canvasH: 250, readOnly: false, busy: false, error: '',
-      snapshot: '', snapOpen: false, bmOpen: false, pinned: [], bmLoaded: false,
-      seq: 0, lastScope: '',
-    };
-  }
-  return view.browserState;
-};
+const ensureState = (view, insp) => ensureSharedBrowserState(view, insp, { shared, key: BROWSER_STATE_KEY });
+const publishState = (view, st) => publishSharedBrowserState(view, st, { setShared, key: BROWSER_STATE_KEY });
 
 const applyResult = (view, st, res) => {
   if (!res) return;
@@ -84,6 +66,7 @@ const applyResult = (view, st, res) => {
     st.frameFiles.push(res.absOut);
     if (st.frameFiles.length > 2) cleanupBrowserFrames(fs, st.frameFiles.splice(0, st.frameFiles.length - 2)).catch(() => {});
   }
+  publishState(view, st);
 };
 
 export const triggerBrowserAction = (view, insp, cx, payload = {}, onDone = null, opts = {}) => {
@@ -93,6 +76,7 @@ export const triggerBrowserAction = (view, insp, cx, payload = {}, onDone = null
   const sc = resolveBrowserScope(insp, st.scopeMode);
   st.busy = true;
   st.lastScope = sc.scope;
+  publishState(view, st);
   if (!opts?.fromRender) cx?.notify?.();
   const seq = (st.seq += 1);
   cx?.spawn?.(async (nextCx) => {
@@ -109,6 +93,7 @@ export const triggerBrowserAction = (view, insp, cx, payload = {}, onDone = null
       st.error = String(err?.message || err).slice(0, 180);
     } finally {
       st.busy = false;
+      publishState(view, st);
       nextCx?.notify?.();
     }
   });
@@ -128,6 +113,17 @@ export const renderBrowserPanel = (view, insp, t, query = '', cx = null, opts = 
   view._brLastInsp = insp;
   const st = ensureState(view, insp);
   const sem = semanticTokens(t);
+  if (!isMain && shared(FEED_MAIN_VIEW_KEY)?.kind === 'browser') {
+    return v_flex().id('br-panel-in-main-banner').w_full().p(14).gap(8).items_center().justify_center()
+      .child(uiIcon('globe', 22, t.accent))
+      .child(div().text_size(12).font_semibold().text_color(t.foreground).child('메인 패널에서 브라우저 실행 중'))
+      .child(div().w_full().truncate().text_size(10.5).text_color(t.muted).child(st.title || st.url || st.sessionName || 'gild-global'))
+      .child(h_flex().id('br-return-side').h(26).px(10).gap(5).rounded(6).items_center().cursor_pointer()
+        .bg(alpha(t.accent, 0.16)).border(1).border_color(t.accent).text_size(10.5).font_semibold().text_color(t.accent)
+        .hover((s) => s.bg(alpha(t.accent, 0.25)))
+        .on_click((_e, nCx) => closeMainPanelView(view, nCx, null))
+        .child(uiIcon('panel-right', 11, t.accent)).child('사이드바로 가져오기'));
+  }
   const isDori = Boolean(insp?.isDori || String(insp?.address || '').startsWith('dori://'));
   if (isDori && st.scopeMode !== 'global') st.scopeMode = 'global';
   const sc = resolveBrowserScope(insp, st.scopeMode);

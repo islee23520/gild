@@ -3,6 +3,7 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { buildCorsHeaders, sendJson } from './auth-routes.mjs';
+import { isUnrealAutomationReportHtml, renderUnrealAutomationReportHtml } from './ue-report-render.mjs';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const STUDIO_CANDIDATES = [
@@ -21,7 +22,7 @@ const safeJsonForHtml = (obj) =>
     .replace(/\u2028/g, '\\u2028')
     .replace(/\u2029/g, '\\u2029');
 
-const HTML_ASSET_CSP = "default-src 'self' data: blob: 'unsafe-inline' 'unsafe-eval'; connect-src 'none'; form-action 'none'; base-uri 'none'; frame-ancestors 'none'";
+const HTML_ASSET_CSP = "default-src 'self' data: blob: 'unsafe-inline' 'unsafe-eval'; connect-src 'self' data: blob:; form-action 'none'; base-uri 'none'; frame-ancestors 'none'";
 
 const STATIC_MIME = {
   '.js': 'text/javascript; charset=utf-8',
@@ -154,6 +155,17 @@ export const handleMediaAndStudioRoutes = async ({ req, res, url, pathname, brid
     if (ticket) setCookies.push(`gild_asset_tkt=${encodeURIComponent(ticket)}; Path=${prefix}/api/html-asset; HttpOnly; SameSite=Lax; Max-Age=300${secAttr}`);
     if (url.searchParams.has('machine')) setCookies.push(`gild_asset_mach=${encodeURIComponent(machine || '')}; Path=${prefix}/api/html-asset; HttpOnly; SameSite=Lax; Max-Age=300${secAttr}`);
     const isHtmlResp = String(out.mime || '').toLowerCase().startsWith('text/html');
+    let bodyBuf = out.data;
+    if (isHtmlResp && Buffer.isBuffer(bodyBuf)) {
+      const htmlStr = bodyBuf.toString('utf8').replace(/^\uFEFF/, '');
+      if (isUnrealAutomationReportHtml(htmlStr) && bridge.readMedia) {
+        const jsonOut = await bridge.readMedia(`${dir.replace(/[\\/]+$/, '')}/index.json`, machine).catch(() => null);
+        if (jsonOut?.ok && jsonOut.data) {
+          const adapted = renderUnrealAutomationReportHtml(jsonOut.data.toString('utf8'), { fileName: relRaw });
+          if (adapted) bodyBuf = Buffer.from(adapted, 'utf8');
+        }
+      }
+    }
     res.writeHead(200, {
       ...buildCorsHeaders(req),
       'content-type': out.mime || 'application/octet-stream',
@@ -162,7 +174,7 @@ export const handleMediaAndStudioRoutes = async ({ req, res, url, pathname, brid
       ...(isHtmlResp ? { 'content-security-policy': HTML_ASSET_CSP } : {}),
       ...(setCookies.length ? { 'set-cookie': setCookies } : {}),
     });
-    res.end(out.data);
+    res.end(bodyBuf);
     return true;
   }
 
