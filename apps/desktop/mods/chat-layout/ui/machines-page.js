@@ -7,7 +7,7 @@ import { formatBytes, mergeMachineStatus } from '../lib/machines-status.js';
 import { launchNativeRemote, resolveNativeRemoteTarget } from '../lib/native-remote.js';
 import { openLauncherOverlay } from './launcher.js';
 import { renderMachineMetricsBlock, resolveMachinesProbePath } from './machine-metrics.js';
-import { openRemoteViewOverlay } from './remote-view.js';
+import { openMainRemoteView } from './feed-main-panel.js';
 import { badge, dot, modalHeader, reloadBtn, uiIcon, uiSpinner } from './primitives.js';
 
 export const openMachinesOverlay = () => {
@@ -129,7 +129,7 @@ export const renderMachinesOverlay = ({ view, t, readTextFile }) => {
           h_flex().id(`mc-rv-${row.key}`).tooltip('Gild 내장 원격 화면 (E2EE)').h(22).px(7).gap(3).rounded(5).cursor_pointer().items_center()
             .bg(t.raised).border(1).border_color(t.border).text_size(10).font_semibold().text_color(t.foreground)
             .hover((st) => st.bg(t.hover).border_color(t.accent))
-            .on_click(() => openRemoteViewOverlay({ machine: row.name, label: row.label }))
+            .on_click((_e, cx) => { if (overlayId) closeOverlay(overlayId); openMainRemoteView({ machine: row.name, label: row.label }); cx.notify(); })
             .child(uiIcon('eye', 10, t.accent)).child('원격 화면')
         ))
         .when(healthy, (e) => e.child(

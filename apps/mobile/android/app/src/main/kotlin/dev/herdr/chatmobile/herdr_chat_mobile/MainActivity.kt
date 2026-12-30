@@ -29,6 +29,8 @@ class MainActivity : FlutterActivity() {
         private const val LAUNCHER_CHANNEL = "herdr_chat_mobile/launcher"
         private const val ICON_CHANNEL = "herdr_chat_mobile/app_icon"
         private const val NOTIF_CHANNEL = "herdr_chat_mobile/notifications"
+        private const val VOICE_TRIGGER_CHANNEL = "herdr_chat_mobile/voice_trigger"
+        private const val ACTION_START_VOICE_CALL = "dev.herdr.chatmobile.ACTION_START_VOICE_CALL"
         private const val ALERT_CHANNEL_ID = "gonow_agent_alerts"
         private const val REQ_NOTIF_PERM = 4178
         private const val REQ_PICK_AVATAR = 4179
@@ -49,6 +51,43 @@ class MainActivity : FlutterActivity() {
     private var pendingAvatarResult: MethodChannel.Result? = null
     private var voiceCallHandler: VoiceCallHandler? = null
     private var secureStoreHandler: SecureStoreHandler? = null
+    private var voiceTriggerChannel: MethodChannel? = null
+    private var pendingVoiceTrigger: Map<String, Any>? = null
+
+    private fun extractVoiceTrigger(intent: Intent?): Map<String, Any>? {
+        if (intent == null) return null
+        val act = intent.action.orEmpty()
+        val data = intent.data
+        if (act == ACTION_START_VOICE_CALL) {
+            val sess = intent.getStringExtra("session")?.trim().orEmpty()
+            return buildMap {
+                put("action", "start_voice_call")
+                put("source", "assistant")
+                if (sess.isNotEmpty()) put("session", sess)
+            }
+        }
+        if (data != null && data.scheme.equals("gild", ignoreCase = true)) {
+            val host = data.host.orEmpty().lowercase()
+            if (host == "call" || host == "voice-call" || host == "voice") {
+                val sess = data.getQueryParameter("session")?.trim().orEmpty()
+                return buildMap {
+                    put("action", "start_voice_call")
+                    put("source", "bixby_or_link")
+                    if (sess.isNotEmpty()) put("session", sess)
+                }
+            }
+        }
+        return null
+    }
+
+    private fun dispatchVoiceTrigger(payload: Map<String, Any>) {
+        val ch = voiceTriggerChannel
+        if (ch != null) {
+            ch.invokeMethod("onVoiceCallTrigger", payload)
+        } else {
+            pendingVoiceTrigger = payload
+        }
+    }
 
     private fun iconPrefs() = getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
 
@@ -173,6 +212,13 @@ class MainActivity : FlutterActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         applyDeviceOrientationPolicy()
+        extractVoiceTrigger(intent)?.let { pendingVoiceTrigger = it }
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        extractVoiceTrigger(intent)?.let { dispatchVoiceTrigger(it) }
     }
 
     override fun onConfigurationChanged(newConfig: Configuration) {
@@ -273,6 +319,17 @@ class MainActivity : FlutterActivity() {
         voiceCallHandler?.dispose()
         voiceCallHandler = VoiceCallHandler(this, messenger)
         secureStoreHandler = SecureStoreHandler(applicationContext, messenger)
+        voiceTriggerChannel = MethodChannel(messenger, VOICE_TRIGGER_CHANNEL).apply {
+            setMethodCallHandler { call, result ->
+                if (call.method == "consumePendingTrigger") {
+                    val payload = pendingVoiceTrigger
+                    pendingVoiceTrigger = null
+                    result.success(payload)
+                } else {
+                    result.notImplemented()
+                }
+            }
+        }
         Log.i(TAG, "SecureStoreHandler registered")
 
         MethodChannel(messenger, LAUNCHER_CHANNEL)

@@ -185,7 +185,7 @@ void main() {
     expect(c.activeAddress, 'workstation-a/t5');
   });
 
-  testWidgets('iPad renders 34px collapsed right vertical rail that opens inspector while preserving open-inspector-drawer-btn', (tester) async {
+  testWidgets('iPad renders Desktop 1:1 full-height 3-column shell without global AppBar or 34px INSPECT rail', (tester) async {
     final c = HerdrAppController(initialDemoMode: true);
     await c.init(enablePolling: false);
     addTearDown(c.dispose);
@@ -200,16 +200,14 @@ void main() {
     ));
     await tester.pumpAndSettle();
 
+    expect(find.byKey(const Key('pad-main-header')), findsOneWidget);
+    expect(find.byType(AppBar), findsNothing);
+    expect(find.byKey(const Key('pad-collapsed-inspector-rail')), findsNothing);
     expect(find.byKey(const Key('open-inspector-drawer-btn')), findsOneWidget);
-    final rail = find.byKey(const Key('pad-collapsed-inspector-rail'));
-    expect(rail, findsOneWidget);
-    expect(tester.getSize(rail).width, closeTo(34.0, 0.5));
-    expect(find.text('INSPECT'), findsOneWidget);
 
-    await tester.tap(rail);
+    await tester.tap(find.byKey(const Key('open-inspector-drawer-btn')));
     await tester.pumpAndSettle();
     expect(find.byKey(const Key('tools-horizontal-swipe-zone')), findsOneWidget);
-    expect(find.byKey(const Key('pad-collapsed-inspector-rail')), findsNothing);
     expect(tester.takeException(), isNull);
   });
 

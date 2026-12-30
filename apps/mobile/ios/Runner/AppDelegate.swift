@@ -1,3 +1,4 @@
+import AppIntents
 import Flutter
 import PhotosUI
 import UIKit
@@ -27,7 +28,21 @@ import UserNotifications
     _ application: UIApplication,
     didFinishLaunchingWithOptions launchOptions: [UIApplication.LaunchOptionsKey: Any]?
   ) -> Bool {
+    if #available(iOS 16.0, *) {
+      GildAppShortcuts.updateAppShortcutParameters()
+    }
     return super.application(application, didFinishLaunchingWithOptions: launchOptions)
+  }
+
+  override func application(
+    _ app: UIApplication,
+    open url: URL,
+    options: [UIApplication.OpenURLOptionsKey: Any] = [:]
+  ) -> Bool {
+    if VoiceTriggerBus.shared.handleIncomingUrl(url) {
+      return true
+    }
+    return super.application(app, open: url, options: options)
   }
 
   func didInitializeImplicitFlutterEngine(_ engineBridge: FlutterImplicitEngineBridge) {
@@ -35,6 +50,7 @@ import UserNotifications
     let messenger = engineBridge.applicationRegistrar.messenger()
     voiceCallHandler = VoiceCallHandler(messenger: messenger)
     secureStoreHandler = SecureStoreHandler(messenger: messenger)
+    VoiceTriggerBus.shared.attach(messenger: messenger)
 
     let launcherChannel = FlutterMethodChannel(
       name: "herdr_chat_mobile/launcher",

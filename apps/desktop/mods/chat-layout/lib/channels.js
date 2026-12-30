@@ -13,7 +13,7 @@ export const markExplicitTarget = (addr, setSharedFn) => {
 };
 export const isExplicitTargetFresh = (meta, addr, now = Date.now()) =>
   Boolean(addr && meta?.addr === addr && (now - (Number(meta.at) || 0)) < 2500);
-export const APPEARANCE_KEY = 'chat-layout.appearance', VIEW_MODE_KEY = 'chat-layout.view-mode', ARTIFACT_KEY = 'chat-layout.artifact', FEED_ARTIFACT_KEY = 'chat-layout:feed-artifact';
+export const APPEARANCE_KEY = 'chat-layout.appearance', VIEW_MODE_KEY = 'chat-layout.view-mode', ARTIFACT_KEY = 'chat-layout.artifact', FEED_ARTIFACT_KEY = 'chat-layout:feed-artifact', FEED_MAIN_VIEW_KEY = 'chat-layout:feed-main-view';
 export const ARTIFACT_LIST_KEY = 'chat-layout.artifact-list', SIDEBAR_PANEL_KEY = 'chat-layout:side-panel', INSPECTOR_DATA_KEY = 'chat-layout:inspector-data', REFRESH_PULSE_KEY = 'chat-layout:refresh-pulse';
 export const DEFAULT_AGENT_KEY = 'chat-layout.default-agent', VERBOSE_KEY = 'chat-layout.verbose', NOTIFICATIONS_KEY = 'chat-layout.notifications', SOUNDS_KEY = 'chat-layout.sounds';
 export const DORI_FEED_KEY = 'chat-layout.dori-feed', DORI_FEED_REV_KEY = 'chat-layout.dori-feed-rev', DORI_HC_KEY = 'chat-layout.dori-hc', DORI_ACTION_KEY = 'chat-layout.dori-action', DORI_HC_SENT_KEY = 'chat-layout.dori-hc-sent';

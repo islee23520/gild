@@ -31,9 +31,19 @@ String formatMobileBrowserContext(Map<String, dynamic> state) {
 }
 
 class BrowserInspectorPanel extends StatefulWidget {
-  const BrowserInspectorPanel({super.key, required this.controller, this.forceGlobal = false});
+  const BrowserInspectorPanel({
+    super.key,
+    required this.controller,
+    this.forceGlobal = false,
+    this.isMainPanel = false,
+    this.onOpenInMain,
+    this.onCloseMain,
+  });
   final HerdrAppController controller;
   final bool forceGlobal;
+  final bool isMainPanel;
+  final VoidCallback? onOpenInMain;
+  final VoidCallback? onCloseMain;
 
   @override
   State<BrowserInspectorPanel> createState() => _BrowserInspectorPanelState();
@@ -184,15 +194,100 @@ class _BrowserInspectorPanelState extends State<BrowserInspectorPanel> {
       );
     }
 
+    void openInMainOrFullscreen() {
+      if (widget.onOpenInMain != null) {
+        widget.onOpenInMain!();
+        return;
+      }
+      Navigator.of(context).push(
+        MaterialPageRoute<void>(
+          builder: (routeCtx) => Scaffold(
+            backgroundColor: p.bg,
+            body: SafeArea(
+              child: BrowserInspectorPanel(
+                controller: widget.controller,
+                forceGlobal: widget.forceGlobal,
+                isMainPanel: true,
+                onCloseMain: () => Navigator.of(routeCtx).pop(),
+              ),
+            ),
+          ),
+        ),
+      );
+    }
+
     return Column(
-      key: const Key('mobile-browser-panel'),
+      key: Key(widget.isMainPanel ? 'mobile-browser-main-panel' : 'mobile-browser-panel'),
       children: [
+        if (widget.isMainPanel)
+          Container(
+            height: 42,
+            padding: const EdgeInsets.symmetric(horizontal: 10),
+            decoration: BoxDecoration(
+              color: p.chrome,
+              border: Border(bottom: BorderSide(color: p.hairline)),
+            ),
+            child: Row(
+              children: [
+                InkWell(
+                  key: const Key('mb-br-back-chat'),
+                  onTap: widget.onCloseMain,
+                  borderRadius: BorderRadius.circular(6),
+                  child: Container(
+                    padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+                    decoration: BoxDecoration(
+                      color: p.raised,
+                      borderRadius: BorderRadius.circular(6),
+                      border: Border.all(color: p.hairline),
+                    ),
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Icon(Icons.chevron_left_rounded, size: 15, color: p.fg),
+                        const SizedBox(width: 2),
+                        Text('대화', style: TextStyle(color: p.fg, fontSize: 11.5, fontWeight: FontWeight.w600)),
+                      ],
+                    ),
+                  ),
+                ),
+                const SizedBox(width: 8),
+                Icon(Icons.public_rounded, size: 15, color: p.accent),
+                const SizedBox(width: 6),
+                Expanded(
+                  child: Text(
+                    _title.isNotEmpty ? '격리 브라우저 · $_title' : '격리 브라우저 ($_sessionName)',
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(color: p.fg, fontSize: 12.5, fontWeight: FontWeight.w600),
+                  ),
+                ),
+                IconButton(
+                  tooltip: '닫기',
+                  visualDensity: VisualDensity.compact,
+                  iconSize: 17,
+                  onPressed: widget.onCloseMain,
+                  icon: Icon(Icons.close_rounded, color: p.muted),
+                ),
+              ],
+            ),
+          ),
         Padding(
           padding: const EdgeInsets.fromLTRB(10, 8, 10, 6),
           child: SingleChildScrollView(
             scrollDirection: Axis.horizontal,
             child: Row(
               children: [
+                if (!widget.isMainPanel) ...[
+                  pill(
+                    const Key('mb-br-open-main'),
+                    widget.onOpenInMain != null ? '메인 패널' : '전체 화면',
+                    false,
+                    openInMainOrFullscreen,
+                    icon: Icons.open_in_full_rounded,
+                    tone: p.accent,
+                  ),
+                  const SizedBox(width: 5),
+                ],
                 pill(const Key('mb-br-global'), '글로벌', _scopeMode == 'global', () {
                   setState(() { _scopeMode = 'global'; _frameBytes = null; });
                   _loadState();

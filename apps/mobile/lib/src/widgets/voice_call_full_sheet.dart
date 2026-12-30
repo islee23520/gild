@@ -1,3 +1,5 @@
+import 'dart:io' show Platform;
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
 import '../theme.dart';
 import '../voice_call_controller.dart';
@@ -65,6 +67,8 @@ class VoiceCallFullOverlay extends StatelessWidget {
                     ),
                     const SizedBox(height: 12),
                     _modeSelector(p),
+                    const SizedBox(height: 8),
+                    _voiceFocusStrip(p),
                     const Spacer(),
                     InkWell(
                       key: const Key('voice-call-orb-btn'),
@@ -200,6 +204,84 @@ class VoiceCallFullOverlay extends StatelessWidget {
           ),
         );
       },
+    );
+  }
+
+  Widget _voiceFocusStrip(HerdrPalette p) {
+    final isIos = !kIsWeb && Platform.isIOS;
+    Widget chip({required Key key, required IconData icon, required String label, required bool on, required VoidCallback onTap, Color? tone}) {
+      final c = tone ?? p.green;
+      return InkWell(
+        key: key,
+        onTap: onTap,
+        borderRadius: BorderRadius.circular(999),
+        child: Container(
+          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+          decoration: BoxDecoration(
+            color: on ? c.withValues(alpha: 0.16) : p.raised,
+            borderRadius: BorderRadius.circular(999),
+            border: Border.all(color: on ? c.withValues(alpha: 0.65) : p.border),
+          ),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Icon(icon, size: 13, color: on ? c : p.muted),
+              const SizedBox(width: 4),
+              Text(label, style: TextStyle(color: on ? c : p.muted, fontSize: 11, fontWeight: FontWeight.w600)),
+            ],
+          ),
+        ),
+      );
+    }
+
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Wrap(
+          spacing: 6,
+          runSpacing: 6,
+          alignment: WrapAlignment.center,
+          children: [
+            chip(
+              key: const Key('voice-focus-toggle'),
+              icon: call.voiceFocusEnabled ? Icons.noise_aware_rounded : Icons.hearing_disabled_rounded,
+              label: call.voiceFocusEnabled ? '음성 집중 ON' : '음성 집중 OFF',
+              on: call.voiceFocusEnabled,
+              onTap: call.toggleVoiceFocus,
+            ),
+            chip(
+              key: const Key('voice-voiceprint-btn'),
+              icon: call.hasOwnerVoiceprint ? Icons.verified_user_rounded : Icons.record_voice_over_rounded,
+              label: call.enrollingVoiceprint
+                  ? '등록 중 ${(call.enrollmentProgress * 100).round()}%'
+                  : (call.hasOwnerVoiceprint ? '화자 고정 ON (초기화)' : '내 목소리 등록 (3초)'),
+              on: call.hasOwnerVoiceprint || call.enrollingVoiceprint,
+              tone: p.accent,
+              onTap: call.enrollingVoiceprint
+                  ? () {}
+                  : (call.hasOwnerVoiceprint ? call.clearVoiceprint : call.startVoiceprintEnrollment),
+            ),
+            if (isIos)
+              chip(
+                key: const Key('voice-ios-isolation-btn'),
+                icon: Icons.spatial_audio_rounded,
+                label: 'iOS 음성 분리',
+                on: false,
+                tone: p.purple,
+                onTap: call.openIosMicModePicker,
+              ),
+          ],
+        ),
+        if (call.enrollingVoiceprint)
+          Padding(
+            padding: const EdgeInsets.only(top: 6),
+            child: Text(
+              '"길드야, 지금 진행 중인 작업 상태를 알려 줘"라고 3초간 말씀해 주세요',
+              textAlign: TextAlign.center,
+              style: TextStyle(color: p.accent, fontSize: 11.5, fontWeight: FontWeight.w600),
+            ),
+          ),
+      ],
     );
   }
 

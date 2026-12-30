@@ -69,7 +69,7 @@ import { initSidebarControls, renderSidebar } from './ui/sidebar.js';
 import { renderSlashOverlay } from './ui/slash-menu.js';
 import { renderPaneHeader, renderThreadBar } from './ui/threadbar.js';
 import { renderSwitcher, renderTopBar } from './ui/topbar.js';
-import { initRemoteView, isToastOverlayProps, maybeSuppressToast, releaseRemoteView, renderArtifactViewer, renderChatToast, renderFeedArtifactDepth, renderImageViewer, renderRemoteView } from './ui/viewers.js';
+import { initRemoteView, isToastOverlayProps, maybeSuppressToast, releaseRemoteView, renderArtifactViewer, renderChatToast, renderFeedArtifactDepth, renderFeedMainPanel, renderImageViewer, renderRemoteView } from './ui/viewers.js';
 import { renderFeedRootShell, renderFeedSideDropOverlay } from './ui/side-panel-drop.js';
 import { markRenderStage, runSafely, safeRender, slimOversizedSharedOnce } from './lib/error-logger.js';
 
@@ -245,7 +245,7 @@ export default class Chat extends View {
     const livePrompt = activeTarget?.isDori || activeTarget?.isRoom ? null : memoDetectPendingPrompt(this, { status: activeTarget?.status, nativePrompt: nativeState?.pendingPrompt, rawScreen: transcript?.raw }, detectPendingPrompt);
     const vcNow = Date.now(), vcVal = (this._vcMemo && (vcNow - this._vcMemo.at) < 400) ? this._vcMemo.val : (this._vcMemo = { at: vcNow, val: shared(VOICE_CALL_KEY) }).val;
     const feedCtx = { ...baseCtx, ...menus, voiceCall: vcVal, paneId: isSideFeed ? 'side-panel' : 'feed', target: activeTarget, provider, nativeState, transcript, usingNativeTurns, roomSent: activeTarget?.isRoom ? (this.roomSentBySpace.get(roomSentKey(activeTarget)) || []) : [], turns: usingNativeTurns ? nativeState.turns : (transcript?.turns || []), targetMachine: resolveTargetMachine(activeTarget), canSend: Boolean((this.draft.trim() || this.attachments.some((a) => !a.pending)) && !this.attachments.some((a) => a.pending) && activeTarget && !this.sending), pendingPrompt: resolveActivePrompt(this.answerDrafts, activeTarget?.address, livePrompt, activeTarget?.status) };
-    const doriSubBar = !isSideFeed && activeTarget?.isDori ? renderDoriSourceBar(feedCtx) : null, callBanner = !isSideFeed ? renderActiveCallBanner(feedCtx) : null, depthArt = !isSideFeed ? renderFeedArtifactDepth({ ...feedCtx, cx }) : null;
+    const doriSubBar = !isSideFeed && activeTarget?.isDori ? renderDoriSourceBar(feedCtx) : null, callBanner = !isSideFeed ? renderActiveCallBanner(feedCtx) : null, depthArt = !isSideFeed ? (renderFeedMainPanel({ ...feedCtx, cx }) || renderFeedArtifactDepth({ ...feedCtx, cx })) : null;
     markRenderStage(role, 'build-feed'); const feedChildren = depthArt ? [] : buildFeedChildren(feedCtx);
     markRenderStage(role, 'render-composer'); const composerEl = depthArt ? null : renderComposer(feedCtx);
     markRenderStage(role, 'render-inspector'); const inspEl = renderStatusInspector(feedCtx) || div();

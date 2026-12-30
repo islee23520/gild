@@ -15,7 +15,7 @@ import { archiveKeyForItem, archiveKeyForSpace, archiveKeyForWorkspace } from '.
 import { isCollapsed, toggleCollapsed } from '../lib/sidebar-groups.js';
 import { switchWorkspaceLayout } from '../lib/workspace-layout.js';
 import { openLauncherOverlay, quickLaunchDefault } from './launcher.js';
-import { openRemoteViewOverlay } from './remote-view.js';
+import { openMainRemoteView } from './feed-main-panel.js';
 import { personaAccentColor } from './persona-avatar.js';
 import { badge, dot, miniStatusTag, uiIcon, withChild } from './primitives.js';
 import { closeBtn, pinBtn, renderPersonaSidebarRow, renderSubRow } from './sidebar-pins.js';
@@ -79,7 +79,7 @@ export const buildMachineRows = ({
         .when(mg.ready || mg.status !== 'unavailable', (e) => e.child(
           h_flex().id(`m-rv-${mg.id}`).tooltip('이 머신 원격 화면 보기').size(20).flex_shrink(0).rounded(4).items_center().justify_center().cursor_pointer()
             .hover((st) => st.bg(t.hover))
-            .on_click((_e, cx) => { cx.stop_propagation(); openRemoteViewOverlay({ machine: mg.name, label: mg.label }); })
+            .on_click((_e, cx) => { cx.stop_propagation(); openMainRemoteView({ machine: mg.name, label: mg.label }); cx.notify(); })
             .child(uiIcon('eye', 11, t.muted))
         ))
         .when(mg.ready || mg.status !== 'unavailable', (e) => e.child(

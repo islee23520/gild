@@ -5,8 +5,106 @@ import 'app_controller.dart';
 import 'i18n.dart';
 import 'models.dart';
 import 'voice_live_socket.dart';
+import 'voice_voiceprint.dart';
 
 export 'voice_live_socket.dart';
+export 'voice_voiceprint.dart';
+
+const List<(String, String)> _kVoiceKoEnAliases = [
+  ('큐라', 'cura'),
+  ('플랫폼', 'platform'),
+  ('길드', 'gild'),
+  ('도리', 'dori'),
+  ('다이렉트', 'dori'),
+  ('모바일', 'mobile'),
+  ('데스크탑', 'desktop'),
+  ('릴레이', 'relay'),
+  ('오마키', 'omarchy'),
+  ('판교', 'pangyo'),
+  ('윈도우', 'windows'),
+  ('맥미니', 'mac-mini'),
+  ('코어', 'core'),
+  ('웹', 'web'),
+];
+
+String normalizeVoiceSessionQuery(String raw) {
+  var s = raw.toLowerCase();
+  s = s.replaceAll(RegExp(r'(?:세션|워크스페이스|프로젝트|탭|화면)(?:으로|로|에)?'), ' ');
+  s = s.replaceAll(RegExp(r'(?:이동해|전환해|바꿔|옮겨|변경해|가줘|이동|전환|변경|해줘|해주세요|줘|주세요|으로|로)\b'), ' ');
+  s = s.replaceAll(RegExp(r'\b(?:switch|move|go|to|session|workspace|please)\b'), ' ');
+  s = s.replaceAll(RegExp(r'[^a-z0-9가-힣]+'), ' ').trim();
+  for (final pair in _kVoiceKoEnAliases) {
+    if (s.contains(pair.$1)) s = s.replaceAll(pair.$1, '${pair.$1} ${pair.$2}');
+  }
+  return s.replaceAll(RegExp(r'\s+'), ' ').trim();
+}
+
+/// Fuzzy-matches a spoken Korean/English session query (e.g. "큐라 플랫폼 세션으로 이동해 줘")
+/// against active Gild sessions and Direct Bot.
+TerminalSession? matchVoiceSessionQuery(List<TerminalSession> sessions, String query) {
+  final normQ = normalizeVoiceSessionQuery(query);
+  if (normQ.isEmpty || sessions.isEmpty) return null;
+  final tokens = normQ.split(' ').where((t) => t.length >= 2).toSet().toList();
+  if (tokens.isEmpty) return null;
+  final compactQ = normQ.replaceAll(' ', '');
+  TerminalSession? best;
+  var bestScore = 0;
+  for (final s in sessions) {
+    final rawHay = [
+      s.effectiveName,
+      s.displayName,
+      s.sessionTitle,
+      s.tabLabel,
+      s.name,
+      s.workspace,
+      s.machine ?? '',
+      s.provider,
+      s.address,
+      if (s.isDori) 'dori direct 도리 다이렉트',
+    ].where((v) => v.trim().isNotEmpty).join(' ');
+    final hay = normalizeVoiceSessionQuery(rawHay);
+    final compactH = hay.replaceAll(' ', '');
+    var score = 0;
+    if (compactH == compactQ) {
+      score = 100;
+    } else if (compactH.contains(compactQ) && compactQ.length >= 2) {
+      score = 90;
+    } else {
+      var hits = 0;
+      for (final tok in tokens) {
+        if (hay.contains(tok) || compactH.contains(tok)) {
+          hits += 1;
+        }
+      }
+      if (hits > 0) {
+        // Alias expansion may double Korean+English tokens; scale against half when >=2 hits.
+        final denom = hits >= 2 && tokens.length >= 4 ? (tokens.length / 2).ceil() : tokens.length;
+        score = ((hits / denom).clamp(0.0, 1.0) * 80).round();
+      }
+    }
+    if (score > bestScore) {
+      bestScore = score;
+      best = s;
+    }
+  }
+  return bestScore >= 35 ? best : null;
+}
+
+/// Extracts a spoken switch-session request in phoneLoop fallback mode.
+String? parseLocalSwitchSessionIntent(String raw) {
+  final s = raw.trim();
+  if (s.isEmpty) return null;
+  final m = RegExp(
+    r'(.+?)\s*(?:세션|워크스페이스|프로젝트|탭)?\s*(?:으로|로)\s*(?:이동|전환|바꿔|옮겨|가줘|가|변경)',
+    caseSensitive: false,
+  ).firstMatch(s);
+  if (m != null) return m.group(1)?.trim();
+  final en = RegExp(
+    r'(?:switch|move|go)\s+(?:to\s+)?(.+?)(?:\s+session|\s+workspace)?$',
+    caseSensitive: false,
+  ).firstMatch(s);
+  return en?.group(1)?.trim();
+}
 
 enum VoiceCallPhase { idle, connecting, listening, thinking, speaking }
 enum VoiceCallMode { geminiLive, hostAgyLive, phoneLoop }
@@ -54,16 +152,27 @@ class VoiceCallBridge {
   Future<bool> setMuted(bool muted) async {
     try { return (await _ch.invokeMethod<bool>('setMuted', {'muted': muted})) ?? muted; } catch (_) { return muted; }
   }
-  Future<bool> startLiveAudio({int inputRate = 16000, int outputRate = 24000}) async {
+  Future<bool> startLiveAudio({int inputRate = 16000, int outputRate = 24000, String sessionLabel = '', bool voiceFocus = true}) async {
     try {
       return (await _ch.invokeMethod<bool>('startLiveAudio', {
             'inputRate': inputRate,
             'outputRate': outputRate,
+            'sessionLabel': sessionLabel,
+            'voiceFocus': voiceFocus,
           })) ??
           false;
     } catch (_) {
       return false;
     }
+  }
+  Future<bool> setVoiceFocus(bool enabled) async {
+    try { return (await _ch.invokeMethod<bool>('setVoiceFocus', {'enabled': enabled})) ?? enabled; } catch (_) { return enabled; }
+  }
+  Future<void> updateCallNotification(String sessionLabel) async {
+    try { await _ch.invokeMethod<void>('updateCallNotification', {'sessionLabel': sessionLabel}); } catch (_) {}
+  }
+  Future<bool> showMicModePicker() async {
+    try { return (await _ch.invokeMethod<bool>('showMicModePicker')) ?? false; } catch (_) { return false; }
   }
   Future<bool> playPcmChunk(Uint8List pcm, {int sampleRate = 24000}) async {
     try {
@@ -93,6 +202,7 @@ class MobileVoiceCallController extends ChangeNotifier {
     VoiceLiveTransport? hostLiveTransport,
     String Function()? geminiKeyProvider,
     this.onApiKeyRequired,
+    this.onSessionSwitched,
   })  : _bridge = bridge ?? const VoiceCallBridge(),
         _geminiKeyProvider = geminiKeyProvider ?? (() => app.geminiApiKey),
         _customLive = liveTransport,
@@ -105,9 +215,11 @@ class MobileVoiceCallController extends ChangeNotifier {
     _bridge.setHandler(_onNativeEvent);
     app.channels.feed.addListener(_onFeedChanged);
     app.channels.chrome.addListener(_onChromeChanged);
+    unawaited(_hydrateVoiceprint());
   }
 
   static const double _kClientBargeInRmsThreshold = 0.14;
+  static const double _kFocusBargeInRmsThreshold = 0.18;
   static const int _kClientBargeInFrames = 2;
 
   final HerdrAppController app;
@@ -117,6 +229,15 @@ class MobileVoiceCallController extends ChangeNotifier {
   late final VoiceLiveTransport _directGeminiLive;
   final VoiceLiveTransport _hostLive;
   VoidCallback? onApiKeyRequired;
+  void Function(TerminalSession session)? onSessionSwitched;
+
+  final VoiceFocusGate _focusGate = VoiceFocusGate(enabled: true);
+  bool voiceFocusEnabled = true;
+  OwnerVoiceprint? ownerVoiceprint;
+  bool enrollingVoiceprint = false;
+  double enrollmentProgress = 0.0;
+  final List<Uint8List> _enrollChunks = [];
+  bool _enrollStandaloneAudio = false;
 
   VoiceLiveTransport get _live =>
       _customLive ?? (mode == VoiceCallMode.geminiLive ? _directGeminiLive : _hostLive);
@@ -151,13 +272,141 @@ class MobileVoiceCallController extends ChangeNotifier {
   }
   String get wsModeParam => mode == VoiceCallMode.hostAgyLive ? 'host_agy' : 'gemini';
 
+  Future<void> _hydrateVoiceprint() async {
+    final loaded = await OwnerVoiceprint.load();
+    if (_disposed) return;
+    ownerVoiceprint = loaded;
+    _focusGate.voiceprint = loaded;
+    _emit();
+  }
+
+  bool get hasOwnerVoiceprint => ownerVoiceprint != null;
+
+  Future<void> toggleVoiceFocus() async {
+    voiceFocusEnabled = !voiceFocusEnabled;
+    _focusGate.enabled = voiceFocusEnabled;
+    _focusGate.reset();
+    await _bridge.setVoiceFocus(voiceFocusEnabled);
+    _live.sendJson({'type': 'voice_focus', 'enabled': voiceFocusEnabled});
+    _emit();
+  }
+
+  Future<void> startVoiceprintEnrollment() async {
+    if (_disposed || enrollingVoiceprint) return;
+    _enrollChunks.clear();
+    enrollingVoiceprint = true;
+    enrollmentProgress = 0.0;
+    errorText = '';
+    _enrollStandaloneAudio = !active || !isLiveMode;
+    _emit();
+    if (_enrollStandaloneAudio) {
+      final granted = await _bridge.requestPermission(micOnly: true);
+      if (!granted || _disposed) {
+        enrollingVoiceprint = false;
+        _enrollStandaloneAudio = false;
+        errorText = '보이스프린트 등록을 위해 마이크 권한을 허용해 주세요.';
+        _emit();
+        return;
+      }
+      final ok = await _bridge.startLiveAudio(inputRate: 16000, outputRate: 24000, sessionLabel: '목소리 등록', voiceFocus: false);
+      if (!ok || _disposed) {
+        enrollingVoiceprint = false;
+        _enrollStandaloneAudio = false;
+        errorText = '마이크를 시작할 수 없습니다.';
+        _emit();
+      }
+    }
+  }
+
+  Future<void> clearVoiceprint() async {
+    ownerVoiceprint = null;
+    _focusGate.voiceprint = null;
+    await OwnerVoiceprint.save(null);
+    _emit();
+  }
+
+  Future<bool> openIosMicModePicker() => _bridge.showMicModePicker();
+
+  bool _syncActiveTargetIfNeeded() {
+    if (_disposed || !active) return false;
+    final activeSess = app.activeSession;
+    if (activeSess == null || activeSess.address.isEmpty || activeSess.address == targetAddress) {
+      return false;
+    }
+    targetAddress = activeSess.address;
+    targetName = activeSess.effectiveName;
+    _seenAgentTurns = _countAgentTurns(app.turns);
+    if (isLiveMode) {
+      _live.sendJson({
+        'type': 'set_target',
+        'address': targetAddress,
+        'name': targetName,
+        'workspace': activeSess.workspace,
+      });
+    }
+    unawaited(_bridge.updateCallNotification(targetName));
+    _emit();
+    return true;
+  }
+
   void _onChromeChanged() {
     if (_disposed) return;
     if (active && !canStartVoiceCall) {
       unawaited(endCall());
       return;
     }
+    if (_syncActiveTargetIfNeeded()) return;
     _emit();
+  }
+
+  List<TerminalSession> _allSwitchableSessions() {
+    final list = <TerminalSession>[];
+    final seen = <String>{};
+    for (final s in app.rootSessions) {
+      if (s.address.isNotEmpty && seen.add(s.address)) list.add(s);
+    }
+    final dori = app.doriInfo;
+    if (dori != null && dori.address.isNotEmpty && seen.add(dori.address)) {
+      list.insert(
+        0,
+        TerminalSession(
+          address: dori.address,
+          name: dori.label.isNotEmpty ? dori.label : 'Direct Bot',
+          workspace: 'direct',
+          provider: 'dori',
+          isAgent: true,
+          machine: dori.machine,
+          isDori: true,
+        ),
+      );
+    }
+    return list;
+  }
+
+  Future<Map<String, dynamic>> _switchToSession(TerminalSession matched) async {
+    targetAddress = matched.address;
+    targetName = matched.effectiveName;
+    if (isLiveMode) {
+      _live.sendJson({
+        'type': 'set_target',
+        'address': matched.address,
+        'name': matched.effectiveName,
+        'workspace': matched.workspace,
+      });
+    }
+    unawaited(_bridge.updateCallNotification(targetName));
+    onSessionSwitched?.call(matched);
+    _emit();
+    await app.selectSession(matched.address);
+    _seenAgentTurns = _countAgentTurns(app.turns);
+    _emit();
+    return {
+      'ok': true,
+      'switched': true,
+      'address': matched.address,
+      'name': matched.effectiveName,
+      'workspace': matched.workspace,
+    };
   }
 
   Future<Map<String, dynamic>> _executeMobileToolCall(
@@ -165,7 +414,38 @@ class MobileVoiceCallController extends ChangeNotifier {
     Map<String, dynamic> args,
     String currentAddress,
   ) async {
-    final addr = currentAddress.trim();
+    if (name == 'list_sessions') {
+      final list = _allSwitchableSessions();
+      return {
+        'ok': true,
+        'count': list.length,
+        'sessions': list
+            .take(20)
+            .map((s) => {
+                  'address': s.address,
+                  'name': s.effectiveName,
+                  'workspace': s.workspace,
+                  'machine': s.machine,
+                  'provider': s.provider,
+                  'active': s.address == targetAddress,
+                })
+            .toList(),
+      };
+    }
+    if (name == 'switch_session') {
+      final query = '${args['query'] ?? ''}'.trim();
+      final list = _allSwitchableSessions();
+      final hit = matchVoiceSessionQuery(list, query);
+      if (hit == null) {
+        return {
+          'ok': false,
+          'error': '일치하는 세션을 찾지 못했습니다: $query',
+          'candidates': list.take(8).map((s) => {'address': s.address, 'name': s.effectiveName, 'workspace': s.workspace}).toList(),
+        };
+      }
+      return _switchToSession(hit);
+    }
+    final addr = (targetAddress.isNotEmpty ? targetAddress : currentAddress).trim();
     if (addr.startsWith('room://')) {
       return {'ok': false, 'error': 'room target unsupported for voice tool'};
     }
@@ -180,7 +460,7 @@ class MobileVoiceCallController extends ChangeNotifier {
           .reversed
           .map((t) => '${t.role}: ${t.text.trim().substring(0, t.text.trim().length > 180 ? 180 : t.text.trim().length)}')
           .toList();
-      return {'ok': true, 'address': addr, 'recent': recent};
+      return {'ok': true, 'address': addr, 'name': targetName, 'recent': recent};
     }
     if (name == 'send_to_session') {
       final msg = '${args['message'] ?? ''}'.trim();
@@ -324,7 +604,12 @@ class MobileVoiceCallController extends ChangeNotifier {
     if (_disposed || gen != _callGen || !active) return;
     await _bridge.setMuted(muted);
     if (_disposed || gen != _callGen || !active) return;
-    final audioOk = await _bridge.startLiveAudio(inputRate: inputSampleRate, outputRate: outputSampleRate);
+    final audioOk = await _bridge.startLiveAudio(
+      inputRate: inputSampleRate,
+      outputRate: outputSampleRate,
+      sessionLabel: targetName,
+      voiceFocus: voiceFocusEnabled,
+    );
     if (_disposed || gen != _callGen) return;
     if (!audioOk && !app.demoMode) {
       errorText = '실시간 오디오 장치를 시작할 수 없습니다';
@@ -332,6 +617,10 @@ class MobileVoiceCallController extends ChangeNotifier {
       _emit();
       return;
     }
+    _focusGate.enabled = voiceFocusEnabled;
+    _focusGate.sampleRate = inputSampleRate;
+    _focusGate.reset();
+    _live.sendJson({'type': 'voice_focus', 'enabled': voiceFocusEnabled});
 
     try {
       final ticket = mode == VoiceCallMode.hostAgyLive ? await app.refreshMediaTicket() : null;
@@ -534,6 +823,18 @@ class MobileVoiceCallController extends ChangeNotifier {
           partialText = text;
         }
         _emit();
+      case 'switch_session':
+        final nextAddr = '${ev['address'] ?? ''}'.trim();
+        if (nextAddr.isEmpty) return;
+        final matched = _allSwitchableSessions().where((s) => s.address == nextAddr).firstOrNull;
+        if (matched != null) {
+          unawaited(_switchToSession(matched));
+        } else {
+          targetAddress = nextAddr;
+          if ('${ev['name'] ?? ''}'.trim().isNotEmpty) targetName = '${ev['name']}'.trim();
+          unawaited(app.selectSession(nextAddr));
+          _emit();
+        }
       case 'tool_call':
         final name = '${ev['name'] ?? ''}'.trim();
         final summary = '${ev['summary'] ?? ''}'.trim();
@@ -581,16 +882,50 @@ class MobileVoiceCallController extends ChangeNotifier {
   }
 
   Future<dynamic> _onNativeEvent(MethodCall call) async {
-    if (_disposed || !active) return null;
+    if (_disposed) return null;
+    if (call.method == 'onHangupFromNotification') {
+      if (active) await endCall();
+      return null;
+    }
     final args = call.arguments is Map ? Map<String, dynamic>.from(call.arguments as Map) : const <String, dynamic>{};
 
     if (call.method == 'onAudioChunk') {
-      if (!isLiveMode) return null;
       final rawPcm = args['pcm'];
       final Uint8List? pcm = rawPcm is Uint8List
           ? rawPcm
           : (rawPcm is List<int> ? Uint8List.fromList(rawPcm) : null);
       final rms = ((args['rms'] as num?)?.toDouble() ?? 0.0).clamp(0.0, 1.0);
+
+      if (enrollingVoiceprint && pcm != null && pcm.isNotEmpty) {
+        _enrollChunks.add(pcm);
+        enrollmentProgress = (_enrollChunks.length / 70.0).clamp(0.0, 1.0);
+        micLevel = rms;
+        _emit();
+        if (_enrollChunks.length >= 70) {
+          final captured = List<Uint8List>.from(_enrollChunks);
+          _enrollChunks.clear();
+          enrollingVoiceprint = false;
+          final wasStandalone = _enrollStandaloneAudio;
+          _enrollStandaloneAudio = false;
+          if (wasStandalone) unawaited(_bridge.stopLiveAudio());
+          final vp = OwnerVoiceprint.extractFromChunks(captured, sampleRate: inputSampleRate);
+          if (vp != null) {
+            ownerVoiceprint = vp;
+            _focusGate.voiceprint = vp;
+            voiceFocusEnabled = true;
+            _focusGate.enabled = true;
+            await OwnerVoiceprint.save(vp);
+            errorText = '';
+          } else {
+            errorText = '목소리가 너무 작아 등록하지 못했습니다. 가까이서 다시 말씀해 주세요.';
+          }
+          enrollmentProgress = 0.0;
+          _emit();
+        }
+        return null;
+      }
+
+      if (!active || !isLiveMode) return null;
       if (muted) {
         _bargeInStreak = 0;
         if (micLevel != 0.0) {
@@ -600,16 +935,20 @@ class MobileVoiceCallController extends ChangeNotifier {
         return null;
       }
 
+      final processed = (pcm != null && pcm.isNotEmpty) ? _focusGate.process(pcm, rms) : null;
+      final effRms = processed?.effectiveRms ?? rms;
       final prevLevel = micLevel;
-      micLevel = rms;
-      if ((rms - prevLevel).abs() >= 0.015 || (rms == 0.0 && prevLevel != 0.0)) {
+      micLevel = effRms;
+      if ((effRms - prevLevel).abs() >= 0.015 || (effRms == 0.0 && prevLevel != 0.0)) {
         _emit();
       }
 
+      final bargeThresh = (voiceFocusEnabled && ownerVoiceprint != null) ? _kFocusBargeInRmsThreshold : _kClientBargeInRmsThreshold;
+      final bargeFrames = (voiceFocusEnabled && ownerVoiceprint != null) ? (_kClientBargeInFrames + 1) : _kClientBargeInFrames;
       if (phase == VoiceCallPhase.speaking) {
-        if (rms >= _kClientBargeInRmsThreshold) {
+        if ((processed?.passedGate ?? true) && effRms >= bargeThresh) {
           _bargeInStreak += 1;
-          if (_bargeInStreak >= _kClientBargeInFrames) {
+          if (_bargeInStreak >= bargeFrames) {
             _bargeInStreak = 0;
             activeToolSummary = '';
             phase = VoiceCallPhase.listening;
@@ -624,11 +963,13 @@ class MobileVoiceCallController extends ChangeNotifier {
         _bargeInStreak = 0;
       }
 
-      if (_live.isConnected && pcm != null && pcm.isNotEmpty) {
-        _live.sendAudio(pcm);
+      final outPcm = processed?.pcm ?? pcm;
+      if (_live.isConnected && outPcm != null && outPcm.isNotEmpty) {
+        _live.sendAudio(outPcm);
       }
       return null;
     }
+    if (!active) return null;
 
     if (mode != VoiceCallMode.phoneLoop) return null;
     switch (call.method) {
@@ -641,6 +982,21 @@ class MobileVoiceCallController extends ChangeNotifier {
         partialText = '';
         if (text.isNotEmpty) {
           _pushLine('user', text);
+          final switchQ = parseLocalSwitchSessionIntent(text);
+          if (switchQ != null) {
+            final hit = matchVoiceSessionQuery(_allSwitchableSessions(), switchQ);
+            if (hit != null) {
+              await _switchToSession(hit);
+              final reply = '${hit.effectiveName} 세션으로 이동했습니다.';
+              _pushLine('agent', reply);
+              phase = VoiceCallPhase.speaking;
+              _emit();
+              _bridge.speak(reply, locale: voiceLang).then((ok) {
+                if (!ok && active && phase == VoiceCallPhase.speaking) _beginListening();
+              });
+              return null;
+            }
+          }
           phase = VoiceCallPhase.thinking;
           _seenAgentTurns = _countAgentTurns(app.turns);
           _emit();
@@ -670,14 +1026,7 @@ class MobileVoiceCallController extends ChangeNotifier {
 
   void _onFeedChanged() {
     if (_disposed || !active) return;
-    final activeSess = app.activeSession;
-    if (isLiveMode && activeSess != null && activeSess.address.isNotEmpty && activeSess.address != targetAddress) {
-      targetAddress = activeSess.address;
-      targetName = activeSess.effectiveName;
-      _live.sendJson({'type': 'set_target', 'address': targetAddress});
-      _emit();
-      return;
-    }
+    if (_syncActiveTargetIfNeeded()) return;
     if (mode != VoiceCallMode.phoneLoop) return;
     if (app.activeAddress != targetAddress) return;
     final count = _countAgentTurns(app.turns);

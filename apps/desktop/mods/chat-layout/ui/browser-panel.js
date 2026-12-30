@@ -11,6 +11,7 @@ import { emitComposerInsert } from '../lib/composer-insert.js';
 import { alpha, semanticTokens } from '../lib/format.js';
 import { tStr } from '../lib/settings-store.js';
 import { eventLocalPoint } from '../lib/image-zoom.js';
+import { openMainBrowserView } from './feed-main-panel.js';
 import { uiIcon, uiSpinner } from './primitives.js';
 
 let _brZoom = 1, _brZoomAt = 0;
@@ -122,7 +123,8 @@ const sendContextToAgent = (view, insp, cx) => {
   });
 };
 
-export const renderBrowserPanel = (view, insp, t, query = '', cx = null) => {
+export const renderBrowserPanel = (view, insp, t, query = '', cx = null, opts = {}) => {
+  const isMain = Boolean(opts?.mainPanel);
   view._brLastInsp = insp;
   const st = ensureState(view, insp);
   const sem = semanticTokens(t);
@@ -170,7 +172,8 @@ export const renderBrowserPanel = (view, insp, t, query = '', cx = null) => {
       if (st.bmOpen && !st.bmLoaded) triggerBrowserAction(view, insp, nCx, { action: 'bookmarks' });
       else nCx.notify();
     }, 'star'))
-    .child(pill('br-send-ctx', tStr('br.context'), false, (_e, nCx) => sendContextToAgent(view, insp, nCx), 'send', t.accent));
+    .child(pill('br-send-ctx', tStr('br.context'), false, (_e, nCx) => sendContextToAgent(view, insp, nCx), 'send', t.accent))
+    .when(!isMain, (e) => e.child(pill('br-open-main', '메인 보기', false, (_e, nCx) => { openMainBrowserView({ scopeMode: st.scopeMode }); nCx.notify(); }, 'corner-up-right', t.accent)));
 
   const navRow = h_flex().w_full().min_w(0).px(10).py(6).gap(4).items_center().border_b(1).border_color(alpha(t.border, 0.55))
     .child(iconBtn('br-back', tStr('br.back'), 'arrow-left', (_e, nCx) => triggerBrowserAction(view, insp, nCx, { action: 'back' })))
@@ -202,8 +205,8 @@ export const renderBrowserPanel = (view, insp, t, query = '', cx = null) => {
         ))
     : null;
 
-  const viewportH = Math.max(190, Math.min(340, Math.round((st.canvasW || 380) * (st.height / Math.max(1, st.width)))));
-  const canvasBox = h_flex().id('br-canvas').w_full().h(viewportH).flex_shrink(0).items_center().justify_center().overflow_hidden().bg('#090A0D')
+  const viewportH = isMain ? Math.max(360, st.canvasH || 540) : Math.max(190, Math.min(340, Math.round((st.canvasW || 380) * (st.height / Math.max(1, st.width)))));
+  const canvasBox = h_flex().id(isMain ? 'br-canvas-main' : 'br-canvas').w_full().when(isMain, (e) => e.flex_1().min_h(320)).when(!isMain, (e) => e.h(viewportH).flex_shrink(0)).items_center().justify_center().overflow_hidden().bg('#090A0D')
     .border_b(1).border_color(alpha(t.border, 0.6)).cursor_pointer()
     .on_size_change((sz) => {
       const z = uiScale(), w = Math.round((Number(sz?.width) || 0) / z), h = Math.round((Number(sz?.height) || 0) / z);
@@ -253,7 +256,7 @@ export const renderBrowserPanel = (view, insp, t, query = '', cx = null) => {
         .text_size(9.5).text_color(t.muted).child(st.snapshot)
     ));
 
-  return v_flex().id('br-panel-root').w_full().min_w(0)
+  return v_flex().id(isMain ? 'br-panel-main-root' : 'br-panel-root').w_full().min_w(0).when(isMain, (e) => e.flex_1().min_h(0))
     .child(scopeRow).child(navRow)
     .when(Boolean(bmPanel), (e) => e.child(bmPanel))
     .child(canvasBox).child(keyBar).child(statusFoot);

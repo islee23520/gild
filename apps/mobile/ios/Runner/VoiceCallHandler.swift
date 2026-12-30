@@ -2,6 +2,7 @@ import AVFoundation
 import Flutter
 import Foundation
 import Speech
+import UIKit
 
 final class VoiceCallHandler: NSObject, AVSpeechSynthesizerDelegate {
   static let channelName = "herdr_chat_mobile/voice_call"
@@ -15,6 +16,8 @@ final class VoiceCallHandler: NSObject, AVSpeechSynthesizerDelegate {
   private var latestTranscript = ""
   private var speakerOn = true
   private var muted = false
+  private var voiceFocus = true
+  private var bgTaskId: UIBackgroundTaskIdentifier = .invalid
 
   private var liveEngine: AVAudioEngine?
   private var playerNode: AVAudioPlayerNode?
@@ -30,6 +33,68 @@ final class VoiceCallHandler: NSObject, AVSpeechSynthesizerDelegate {
     self.synthesizer.delegate = self
     self.channel.setMethodCallHandler { [weak self] call, result in
       self?.handle(call, result: result)
+    }
+    NotificationCenter.default.addObserver(
+      self,
+      selector: #selector(handleAudioInterruption(_:)),
+      name: AVAudioSession.interruptionNotification,
+      object: nil
+    )
+    NotificationCenter.default.addObserver(
+      self,
+      selector: #selector(handleAudioRouteChange(_:)),
+      name: AVAudioSession.routeChangeNotification,
+      object: nil
+    )
+  }
+
+  deinit {
+    NotificationCenter.default.removeObserver(self)
+    endBackgroundTaskIfNeeded()
+  }
+
+  private func beginBackgroundTaskIfNeeded() {
+    if bgTaskId != .invalid { return }
+    bgTaskId = UIApplication.shared.beginBackgroundTask(withName: "GildVoiceCall") { [weak self] in
+      self?.endBackgroundTaskIfNeeded()
+    }
+  }
+
+  private func endBackgroundTaskIfNeeded() {
+    if bgTaskId != .invalid {
+      UIApplication.shared.endBackgroundTask(bgTaskId)
+      bgTaskId = .invalid
+    }
+  }
+
+  @objc private func handleAudioInterruption(_ note: Notification) {
+    guard liveActive,
+          let info = note.userInfo,
+          let rawType = info[AVAudioSessionInterruptionTypeKey] as? UInt,
+          let type = AVAudioSession.InterruptionType(rawValue: rawType) else {
+      return
+    }
+    if type == .ended {
+      DispatchQueue.main.async { [weak self] in
+        guard let self = self, self.liveActive else { return }
+        self.configureAudioSession(preferredSampleRate: Double(self.liveOutputRate))
+        if let engine = self.liveEngine, !engine.isRunning {
+          try? engine.start()
+          self.playerNode?.play()
+        }
+      }
+    }
+  }
+
+  @objc private func handleAudioRouteChange(_ note: Notification) {
+    guard liveActive else { return }
+    DispatchQueue.main.async { [weak self] in
+      guard let self = self, self.liveActive else { return }
+      if let engine = self.liveEngine, !engine.isRunning {
+        self.configureAudioSession(preferredSampleRate: Double(self.liveOutputRate))
+        try? engine.start()
+        self.playerNode?.play()
+      }
     }
   }
 
@@ -89,9 +154,27 @@ final class VoiceCallHandler: NSObject, AVSpeechSynthesizerDelegate {
     case "startLiveAudio":
       let inputRate = (args?["inputRate"] as? Int) ?? 16000
       let outputRate = (args?["outputRate"] as? Int) ?? 24000
+      if let vf = args?["voiceFocus"] as? Bool { self.voiceFocus = vf }
       DispatchQueue.main.async { [weak self] in
         guard let self = self else { result(false); return }
         result(self.startLiveAudio(inputRate: inputRate, outputRate: outputRate))
+      }
+    case "setVoiceFocus":
+      let enabled = (args?["enabled"] as? Bool) ?? true
+      DispatchQueue.main.async { [weak self] in
+        self?.voiceFocus = enabled
+        result(enabled)
+      }
+    case "updateCallNotification":
+      result(nil)
+    case "showMicModePicker":
+      DispatchQueue.main.async {
+        if #available(iOS 15.0, *) {
+          AVCaptureDevice.showSystemUserInterface(.microphoneModes)
+          result(true)
+        } else {
+          result(false)
+        }
       }
     case "playPcmChunk":
       let pcm = args?["pcm"] as? FlutterStandardTypedData
@@ -252,6 +335,7 @@ final class VoiceCallHandler: NSObject, AVSpeechSynthesizerDelegate {
     playerNode = player
     livePlayFormat = playFmt
     liveActive = true
+    beginBackgroundTaskIfNeeded()
     engine.prepare()
     do {
       try engine.start()
@@ -371,6 +455,7 @@ final class VoiceCallHandler: NSObject, AVSpeechSynthesizerDelegate {
     liveEngine = nil
     livePlayFormat = nil
     if deactivateSession {
+      endBackgroundTaskIfNeeded()
       try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation)
     }
   }

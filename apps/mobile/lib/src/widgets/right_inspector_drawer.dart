@@ -10,6 +10,7 @@ import 'dori_slack_hub.dart';
 import 'git_diff_config_tabs.dart';
 import 'html_artifact_viewer.dart';
 import 'media_studio_viewer.dart';
+import 'remote_view_page.dart';
 
 /// Parses `mtime` (epoch seconds or ms) or ISO `updatedAt` into epoch milliseconds for sorting.
 int artifactTimestampMs(Map<String, dynamic> a) {
@@ -48,9 +49,17 @@ List<Map<String, dynamic>> sortArtifactsNewestFirst(List<Map<String, dynamic>> r
 }
 
 class RightInspectorDrawer extends StatefulWidget {
-  const RightInspectorDrawer({super.key, required this.controller, this.isPermanent = false});
+  const RightInspectorDrawer({
+    super.key,
+    required this.controller,
+    this.isPermanent = false,
+    this.onOpenBrowserInMain,
+    this.onOpenRemoteViewInMain,
+  });
   final HerdrAppController controller;
   final bool isPermanent;
+  final VoidCallback? onOpenBrowserInMain;
+  final void Function(String? machine, String label)? onOpenRemoteViewInMain;
 
   @override
   State<RightInspectorDrawer> createState() => _RightInspectorDrawerState();
@@ -192,6 +201,8 @@ class _RightInspectorDrawerState extends State<RightInspectorDrawer> {
           padding: const EdgeInsets.all(12),
           children: [
             _quotaOverviewCard(p, st, visibleQuotas),
+            if (controller.machines.isNotEmpty)
+              _remoteViewQuickCard(context, p, closeIfOverlay),
             _overviewCard(p, '아티팩트 & 이미지 (${st?.artifacts.length ?? 0})', st != null && st.artifacts.isNotEmpty ? sortArtifactsNewestFirst(st.artifacts).take(3).map((a) => '${a['name']}').join(', ') : '저장된 아티팩트 없음', InspectorTab.artifacts, Icons.description_outlined),
             _overviewCard(p, 'SWARM × DAG 다이나믹 워크플로', [controller.dagState.headline, if (st?.swarmSummary.isNotEmpty == true) st!.swarmSummary].join(' · '), InspectorTab.dag, Icons.auto_awesome_outlined),
             _overviewCard(p, 'GIT · 워크트리 · PR · 이슈', controller.gitState.isRepo ? '${controller.gitState.branch} · 커밋 ${controller.gitState.commits.length} · 워크트리 ${controller.gitState.worktrees.length} · PR ${controller.gitState.prs.length}' : 'Git 저장소 정보 없음', InspectorTab.git, Icons.account_tree_outlined),
@@ -200,7 +211,16 @@ class _RightInspectorDrawerState extends State<RightInspectorDrawer> {
           ],
         );
       case InspectorTab.dag: return DagInspectorTab(controller: controller, onCloseDrawer: closeIfOverlay);
-      case InspectorTab.browser: return BrowserInspectorPanel(controller: controller);
+      case InspectorTab.browser:
+        return BrowserInspectorPanel(
+          controller: controller,
+          onOpenInMain: widget.onOpenBrowserInMain == null
+              ? null
+              : () {
+                  closeIfOverlay();
+                  widget.onOpenBrowserInMain!();
+                },
+        );
       case InspectorTab.git: return GitInspectorTab(controller: controller, onCloseDrawer: closeIfOverlay);
       case InspectorTab.diff: return GitInspectorTab(controller: controller, onCloseDrawer: closeIfOverlay, initialSubTab: 'diff');
       case InspectorTab.config: return ConfigInspectorTab(controller: controller);
@@ -407,6 +427,79 @@ class _RightInspectorDrawerState extends State<RightInspectorDrawer> {
           ),
         ),
       ],
+    );
+  }
+
+  Widget _remoteViewQuickCard(BuildContext context, HerdrPalette p, VoidCallback closeIfOverlay) {
+    final connected = controller.machines
+        .where((m) => m.name == null || m.status.toLowerCase() != 'unavailable')
+        .take(6)
+        .toList(growable: false);
+    if (connected.isEmpty) return const SizedBox.shrink();
+    return Container(
+      key: const Key('inspector-remote-view-quick'),
+      padding: const EdgeInsets.symmetric(vertical: 10, horizontal: 2),
+      decoration: BoxDecoration(
+        border: Border(bottom: BorderSide(color: p.hairline)),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Icon(Icons.desktop_windows_outlined, size: 14, color: p.accent),
+              const SizedBox(width: 6),
+              Expanded(
+                child: Text(
+                  '원격 화면 · 메인 패널 보기 (${connected.length})',
+                  style: TextStyle(color: p.fg, fontSize: 12.5, fontWeight: FontWeight.w600),
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 8),
+          Wrap(
+            spacing: 6,
+            runSpacing: 6,
+            children: [
+              for (final m in connected)
+                InkWell(
+                  key: ValueKey('inspector-rv-${m.name ?? 'local'}'),
+                  borderRadius: BorderRadius.circular(6),
+                  onTap: () {
+                    final targetMachine = m.name;
+                    final label = m.label.trim().isNotEmpty ? m.label.trim() : (m.name ?? 'This machine');
+                    closeIfOverlay();
+                    if (widget.onOpenRemoteViewInMain != null) {
+                      widget.onOpenRemoteViewInMain!(targetMachine, label);
+                    } else {
+                      openRemoteViewPage(context, controller, machine: targetMachine, label: label);
+                    }
+                  },
+                  child: Container(
+                    padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 5),
+                    decoration: BoxDecoration(
+                      color: p.surface,
+                      borderRadius: BorderRadius.circular(6),
+                      border: Border.all(color: p.hairline),
+                    ),
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Icon(Icons.visibility_outlined, size: 12, color: p.accent),
+                        const SizedBox(width: 4),
+                        Text(
+                          m.label.trim().isNotEmpty ? m.label.trim() : (m.name ?? 'This machine'),
+                          style: TextStyle(color: p.fg, fontSize: 11, fontWeight: FontWeight.w600),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+            ],
+          ),
+        ],
+      ),
     );
   }
 

@@ -49,9 +49,71 @@ const GEMINI_LIVE_TOOLS = [
           required: ['key'],
         },
       },
+      {
+        name: 'list_sessions',
+        description: '전환 가능한 현재 활성 길드 세션 및 다이렉트 봇 목록을 조회합니다.',
+      },
+      {
+        name: 'switch_session',
+        description: '사용자가 말한 이름(예: 큐라 플랫폼, 길드, 도리)과 일치하는 세션으로 통화 대상과 앱 화면을 즉시 전환합니다.',
+        parameters: {
+          type: 'OBJECT',
+          properties: {
+            query: { type: 'STRING', description: '이동할 세션·워크스페이스·머신 이름' },
+          },
+          required: ['query'],
+        },
+      },
     ],
   },
 ];
+
+const KO_EN_HINTS = [
+  ['큐라', 'cura'], ['플랫폼', 'platform'], ['길드', 'gild'], ['도리', 'dori'],
+  ['모바일', 'mobile'], ['데스크탑', 'desktop'], ['릴레이', 'relay'],
+  ['오마키', 'omarchy'], ['판교', 'pangyo'], ['윈도우', 'windows'], ['맥미니', 'mac-mini'],
+];
+
+const normalizeSessionQuery = (raw) => {
+  let s = String(raw || '').toLowerCase()
+    .replace(/(?:세션|워크스페이스|프로젝트|탭|화면)(?:으로|로|에)?/g, ' ')
+    .replace(/(?:이동해|전환해|바꿔|옮겨|변경해|가줘|이동|전환|변경|해줘|해주세요|줘|주세요|으로|로)/g, ' ')
+    .replace(/\b(?:switch|move|go|to|session|workspace|please)\b/g, ' ')
+    .replace(/[^a-z0-9가-힣]+/g, ' ').trim();
+  for (const [ko, en] of KO_EN_HINTS) {
+    if (s.includes(ko)) s = `${s} ${en}`;
+  }
+  return s.replace(/\s+/g, ' ').trim();
+};
+
+const matchRelaySessionQuery = (sessions, query) => {
+  const normQ = normalizeSessionQuery(query);
+  if (!normQ) return null;
+  const tokens = [...new Set(normQ.split(/\s+/).filter((t) => t.length >= 2))];
+  if (!tokens.length) return null;
+  let best = null;
+  let bestScore = 0;
+  for (const s of sessions) {
+    const hay = normalizeSessionQuery([s.name, s.workspace, s.machine, s.provider, s.address].filter(Boolean).join(' '));
+    const compactQ = normQ.replace(/\s+/g, '');
+    const compactH = hay.replace(/\s+/g, '');
+    let score = 0;
+    if (compactH === compactQ) score = 100;
+    else if (compactH.includes(compactQ)) score = 90;
+    else {
+      let hits = 0;
+      for (const tok of tokens) {
+        if (hay.includes(tok) || compactH.includes(tok)) hits += 1;
+      }
+      if (hits > 0) {
+        const denom = hits >= 2 && tokens.length >= 4 ? Math.ceil(tokens.length / 2) : tokens.length;
+        score = Math.round(Math.min(1, hits / denom) * 80);
+      }
+    }
+    if (score > bestScore) { bestScore = score; best = s; }
+  }
+  return bestScore >= 35 ? best : null;
+};
 
 const buildGeminiSetupPayload = ({ model, voiceName, address, lang }) => {
   const normLang = normalizeVoiceLang(lang, 'ko-KR');
@@ -100,11 +162,39 @@ const buildGeminiSetupPayload = ({ model, voiceName, address, lang }) => {
   };
 };
 
-const executeLiveToolCall = async (fnCall, { address, bridge }) => {
+const executeLiveToolCall = async (fnCall, { address, bridge, onSwitchTarget }) => {
   const name = String(fnCall?.name || '').trim();
   const args = fnCall?.args && typeof fnCall.args === 'object' ? fnCall.args : {};
   if (!bridge) return { ok: false, error: 'bridge unavailable' };
   const addr = String(address || '').trim();
+  if (name === 'list_sessions' || name === 'switch_session') {
+    const rawTerms = typeof bridge.listTerminals === 'function' ? await bridge.listTerminals().catch(() => []) : [];
+    const list = (Array.isArray(rawTerms) ? rawTerms : [])
+      .filter((t) => t?.address && t.state !== 'exited')
+      .map((t) => ({
+        address: String(t.address),
+        name: String(t.name || t.spaceName || t.address),
+        workspace: String(t.spaceName || t.workspace || ''),
+        machine: String(t.machine || ''),
+        provider: String(t.provider || t.agent || ''),
+        active: String(t.address) === addr,
+      }));
+    if (typeof bridge.getDori === 'function') {
+      const machines = typeof bridge.listMachines === 'function' ? await bridge.listMachines().catch(() => []) : [];
+      const dori = await bridge.getDori(machines).catch(() => null);
+      if (dori?.detected && dori?.address) {
+        list.unshift({ address: String(dori.address), name: String(dori.label || 'Direct Bot'), workspace: 'direct', machine: String(dori.machine || ''), provider: 'dori', active: String(dori.address) === addr });
+      }
+    }
+    if (name === 'list_sessions') {
+      return { ok: true, count: list.length, sessions: list.slice(0, 20) };
+    }
+    const q = String(args.query || '').trim();
+    const hit = matchRelaySessionQuery(list, q);
+    if (!hit) return { ok: false, error: `일치하는 세션을 찾지 못했습니다: ${q}`, candidates: list.slice(0, 8).map((s) => ({ address: s.address, name: s.name })) };
+    onSwitchTarget?.(hit.address, hit.name);
+    return { ok: true, switched: true, address: hit.address, name: hit.name, workspace: hit.workspace };
+  }
   if (addr.startsWith('room://')) {
     return { ok: false, error: 'room target unsupported for voice tool' };
   }
@@ -238,7 +328,14 @@ const startGeminiLiveSession = ({
       const responses = [];
       for (const fc of calls) {
         sendJson({ type: 'tool_call', name: String(fc.name || ''), summary: `${fc.name}(${targetAddress || 'session'})` });
-        const result = await executeLiveToolCall(fc, { address: targetAddress, bridge }).catch((e) => ({ ok: false, error: String(e?.message || e) }));
+        const result = await executeLiveToolCall(fc, {
+          address: targetAddress,
+          bridge,
+          onSwitchTarget: (nextAddr, nextName) => {
+            targetAddress = nextAddr;
+            sendJson({ type: 'switch_session', address: nextAddr, name: nextName });
+          },
+        }).catch((e) => ({ ok: false, error: String(e?.message || e) }));
         responses.push({ id: fc.id, name: fc.name, response: result });
       }
       sendUpstream({ toolResponse: { functionResponses: responses } });

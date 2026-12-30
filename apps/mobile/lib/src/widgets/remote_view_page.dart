@@ -51,10 +51,19 @@ Future<void> openRemoteViewPage(
 }
 
 class RemoteViewPage extends StatefulWidget {
-  const RemoteViewPage({super.key, required this.controller, this.machine, required this.label});
+  const RemoteViewPage({
+    super.key,
+    required this.controller,
+    this.machine,
+    required this.label,
+    this.embedded = false,
+    this.onCloseEmbedded,
+  });
   final HerdrAppController controller;
   final String? machine;
   final String label;
+  final bool embedded;
+  final VoidCallback? onCloseEmbedded;
 
   @override
   State<RemoteViewPage> createState() => _RemoteViewPageState();
@@ -304,42 +313,7 @@ class _RemoteViewPageState extends State<RemoteViewPage> {
         ? '$_imgW×$_imgH${_latencyMs > 0 ? ' · ${_latencyMs}ms' : ''}${_platform.isNotEmpty ? ' · $_platform' : ''}'
         : (_platform.isNotEmpty ? _platform : '화면 연결 중…');
 
-    return Scaffold(
-      key: const Key('remote-view-page'),
-      backgroundColor: p.bg,
-      appBar: AppBar(
-        backgroundColor: p.chrome,
-        foregroundColor: p.fg,
-        elevation: 0,
-        titleSpacing: 0,
-        title: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Row(
-              children: [
-                Container(
-                  width: 7,
-                  height: 7,
-                  decoration: BoxDecoration(
-                    color: _error != null ? p.red : (_live ? p.green : p.dim),
-                    shape: BoxShape.circle,
-                  ),
-                ),
-                const SizedBox(width: 6),
-                Expanded(
-                  child: Text(
-                    widget.label,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: const TextStyle(fontSize: 14.5, fontWeight: FontWeight.w700),
-                  ),
-                ),
-              ],
-            ),
-            Text(sub, style: TextStyle(color: p.dim, fontSize: 10.5)),
-          ],
-        ),
-        actions: [
+    final headerActions = <Widget>[
           TextButton.icon(
             key: const Key('remote-view-control-toggle'),
             style: TextButton.styleFrom(
@@ -392,10 +366,71 @@ class _RemoteViewPageState extends State<RemoteViewPage> {
                 ? SizedBox(width: 15, height: 15, child: CircularProgressIndicator(strokeWidth: 2, color: p.accent))
                 : Icon(Icons.refresh_rounded, color: p.muted, size: 19),
           ),
-        ],
-      ),
-      body: Column(
+          if (widget.embedded)
+            IconButton(
+              tooltip: '전체 화면으로 분리',
+              onPressed: () => openRemoteViewPage(context, widget.controller, machine: widget.machine, label: widget.label),
+              icon: Icon(Icons.open_in_full_rounded, color: p.muted, size: 17),
+            ),
+    ];
+
+    final mainBody = Column(
         children: [
+          if (widget.embedded)
+            Container(
+              height: 42,
+              padding: const EdgeInsets.symmetric(horizontal: 10),
+              decoration: BoxDecoration(
+                color: p.chrome,
+                border: Border(bottom: BorderSide(color: p.hairline)),
+              ),
+              child: Row(
+                children: [
+                  InkWell(
+                    key: const Key('remote-view-back-chat'),
+                    onTap: widget.onCloseEmbedded,
+                    borderRadius: BorderRadius.circular(6),
+                    child: Container(
+                      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+                      decoration: BoxDecoration(
+                        color: p.raised,
+                        borderRadius: BorderRadius.circular(6),
+                        border: Border.all(color: p.hairline),
+                      ),
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Icon(Icons.chevron_left_rounded, size: 15, color: p.fg),
+                          const SizedBox(width: 2),
+                          Text('대화', style: TextStyle(color: p.fg, fontSize: 11.5, fontWeight: FontWeight.w600)),
+                        ],
+                      ),
+                    ),
+                  ),
+                  const SizedBox(width: 8),
+                  Container(
+                    width: 7,
+                    height: 7,
+                    decoration: BoxDecoration(
+                      color: _error != null ? p.red : (_live ? p.green : p.dim),
+                      shape: BoxShape.circle,
+                    ),
+                  ),
+                  const SizedBox(width: 6),
+                  Expanded(
+                    child: Column(
+                      mainAxisAlignment: MainAxisAlignment.center,
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text('Remote View · ${widget.label}', maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(color: p.fg, fontSize: 12.5, fontWeight: FontWeight.w700)),
+                        Text(sub, maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(color: p.dim, fontSize: 10)),
+                      ],
+                    ),
+                  ),
+                  ...headerActions,
+                ],
+              ),
+            ),
           if (_displays.length > 1)
             Container(
               height: 38,
@@ -490,7 +525,54 @@ class _RemoteViewPageState extends State<RemoteViewPage> {
           ),
           if (_controlOn) _buildControlDock(p) else _buildViewOnlyFooter(p),
         ],
+      );
+
+    if (widget.embedded) {
+      return Container(
+        key: const Key('remote-view-main-panel'),
+        color: p.bg,
+        child: mainBody,
+      );
+    }
+
+    return Scaffold(
+      key: const Key('remote-view-page'),
+      backgroundColor: p.bg,
+      appBar: AppBar(
+        backgroundColor: p.chrome,
+        foregroundColor: p.fg,
+        elevation: 0,
+        titleSpacing: 0,
+        title: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              children: [
+                Container(
+                  width: 7,
+                  height: 7,
+                  decoration: BoxDecoration(
+                    color: _error != null ? p.red : (_live ? p.green : p.dim),
+                    shape: BoxShape.circle,
+                  ),
+                ),
+                const SizedBox(width: 6),
+                Expanded(
+                  child: Text(
+                    widget.label,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: const TextStyle(fontSize: 14.5, fontWeight: FontWeight.w700),
+                  ),
+                ),
+              ],
+            ),
+            Text(sub, style: TextStyle(color: p.dim, fontSize: 10.5)),
+          ],
+        ),
+        actions: headerActions,
       ),
+      body: mainBody,
     );
   }
 

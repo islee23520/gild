@@ -86,13 +86,17 @@ void main() {
     final sidebarFinder = find.byKey(const Key('pad-sessions-sidebar'));
     expect(tester.getSize(sidebarFinder).width, closeTo(360.0, 0.5));
 
-    // Narrow to 768pt portrait tablet and open right inspector (300pt) -> clamped to 180pt
+    // Narrow to 768pt portrait tablet: right inspector opens as overlay endDrawer so sidebar is NOT crushed
     tester.view.physicalSize = const Size(768, 1024);
     await tester.pumpAndSettle();
     await tester.tap(find.byKey(const Key('open-inspector-drawer-btn')));
     await tester.pumpAndSettle();
-    expect(tester.getSize(sidebarFinder).width, closeTo(180.0, 0.5));
+    expect(find.byKey(const Key('tools-horizontal-swipe-zone')), findsOneWidget);
+    expect(tester.getSize(sidebarFinder).width, closeTo(360.0, 0.5));
     expect(tester.takeException(), isNull);
+    // Close endDrawer before switching back to landscape
+    await tester.tapAt(const Offset(40, 40));
+    await tester.pumpAndSettle();
 
     final prefsNarrow = await SharedPreferences.getInstance();
     expect(prefsNarrow.getDouble(kPadSidebarWidthPrefsKey), closeTo(360.0, 0.5));

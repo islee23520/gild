@@ -19,17 +19,15 @@ const edgeColor = (status, sem) =>
   status === 'running' ? sem.working
     : (status === 'completed' ? sem.done : (status === 'failed' ? sem.blocked : sem.subtleText));
 
+let _dgZoom = 1, _dgZoomAt = 0;
+const dgScale = () => { const now = Date.now(); if (now - _dgZoomAt >= 3000) { const z = Number(settings()?.zoom); _dgZoom = z > 0 && Number.isFinite(z) ? z : 1; _dgZoomAt = now; } return _dgZoom; };
+
 const renderRowConnectorCanvas = (incomingEdges, canvasW, t) => {
   if (!incomingEdges?.length || !globalThis.window?.paint_path) {
     return h_flex().w(canvasW).mx_auto().justify_center().py(1).child(uiIcon('chevron-down', 11, t.accent));
   }
-  const sem = semanticTokens(t);
-  const z = settings()?.zoom || 1;
-  const h = 28;
-  const tipY = h - 1;
-  const curveEndY = h - 5;
-  const paths = [];
-  for (const e of incomingEdges) {
+  const sem = semanticTokens(t), z = dgScale(), h = 28, tipY = h - 1, curveEndY = h - 5, paths = [];
+  for (const e of incomingEdges.slice(0, 12)) {
     const col = edgeColor(e.status, sem);
     const dashed = e.status === 'pending';
     let pb = dashed
@@ -212,7 +210,7 @@ export const renderDagGraphView = ({ view, insp, t, query, runs, curRun, st, inv
           .child(div().text_size(9).text_color(sem.subtleText).child(curRun.updatedAt || ''))))
       .child(v_flex().w_full().min_w(0).p(8).gap(2).rounded(8).bg(alpha(t.surface, 0.7)).border(1).border_color(alpha(t.border, 0.85))
         .when(graph.rows.length === 0, (x) => x.child(div().text_size(10).text_color(sem.subtleText).child('필터와 일치하는 노드가 없습니다.')))
-        .children(graph.rows.flatMap((row, rIdx) => {
+        .children(graph.rows.slice(0, 12).flatMap((row, rIdx) => {
           const els = [];
           const prevRow = rIdx > 0 ? graph.rows[rIdx - 1] : null;
           const isNewWave = rIdx === 0 || row.waveNum !== prevRow.waveNum;

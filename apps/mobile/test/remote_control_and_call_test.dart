@@ -87,7 +87,7 @@ class _FakeVoiceBridge extends VoiceCallBridge {
   @override
   Future<bool> setMuted(bool next) async { muted = next; return muted; }
   @override
-  Future<bool> startLiveAudio({int inputRate = 16000, int outputRate = 24000}) async {
+  Future<bool> startLiveAudio({int inputRate = 16000, int outputRate = 24000, String sessionLabel = '', bool voiceFocus = true}) async {
     liveAudioActive = true;
     liveInputRate = inputRate;
     liveOutputRate = outputRate;
@@ -346,7 +346,9 @@ void main() {
     await ctrl.selectSession('workstation-a/t5');
     expect(vc.active, true);
     expect(vc.targetAddress, 'workstation-a/t5');
-    expect(live.sentJson.last, {'type': 'set_target', 'address': 'workstation-a/t5'});
+    expect(live.sentJson.last['type'], 'set_target');
+    expect(live.sentJson.last['address'], 'workstation-a/t5');
+    expect(live.sentJson.last['name'], 'OmO Worker');
 
     await vc.endCall();
     expect(vc.active, false);

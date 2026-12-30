@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+from __future__ import annotations
 import glob, hashlib, json, os, platform, re, shutil, subprocess, sys, time
 from pathlib import Path
 
@@ -47,6 +48,9 @@ def find_agent_browser_bin() -> str | None:
     home = Path.home()
     candidates = []
     for pat in (
+        str(home / '.local' / 'bin' / 'agent-browser'),
+        str(home / 'opt' / 'bin' / 'agent-browser'),
+        str(home / 'opt' / 'node*' / 'bin' / 'agent-browser'),
         str(home / '.local' / 'share' / 'mise' / 'installs' / 'node' / '*' / 'bin' / 'agent-browser'),
         str(home / '.nvm' / 'versions' / 'node' / '*' / 'bin' / 'agent-browser'),
         '/opt/homebrew/bin/agent-browser',
@@ -96,8 +100,13 @@ def run_ab(bin_path: str, session: str, prof: Path, args: list[str], timeout: in
     cmd = [bin_path, '--session', session, '--profile', str(prof), '--color-scheme', 'dark', *args]
     env = os.environ.copy()
     env.setdefault('AGENT_BROWSER_DEFAULT_TIMEOUT', '15000')
-    p = subprocess.run(cmd, capture_output=True, text=True, timeout=timeout, env=env)
-    return p.returncode, (p.stdout or '').strip(), (p.stderr or '').strip()
+    try:
+        p = subprocess.run(cmd, capture_output=True, text=True, encoding='utf-8', errors='replace', timeout=timeout, env=env)
+        return p.returncode, (p.stdout or '').strip(), (p.stderr or '').strip()
+    except subprocess.TimeoutExpired:
+        return 124, '', f'agent-browser timed out after {timeout}s'
+    except Exception as exc:
+        return 1, '', str(exc)
 
 
 def update_registry(scope_key: str, patch: dict) -> dict:

@@ -126,7 +126,11 @@ export const renderDagPanel = (view, insp, t, query, cx, { probeDags, invalidate
   if (cx) ensureWorkspaceDagsLoaded(view, insp, probeDags, cx, false);
   const sem = semanticTokens(t);
   const st = view.dagState || (view.dagState = { key: '', loading: false, data: null, error: null, lastAt: 0, selectedRun: '', selectedNode: '', subTab: 'runs', showCompleted: false });
-  const runs = mergeSupersetRuns(st.data?.runs || [], insp?.swarm || null);
+  const rawRuns = st.data?.runs || null, rawSwarm = insp?.swarm || null;
+  const rm = view._dagRunsMemo;
+  const runs = (rm && rm.rawRuns === rawRuns && rm.rawSwarm === rawSwarm)
+    ? rm.runs
+    : (view._dagRunsMemo = { rawRuns, rawSwarm, runs: mergeSupersetRuns(rawRuns || [], rawSwarm) }).runs;
   const library = st.data?.library || [];
   const filteredLibrary = filterDagLibrary(library, query);
   const searching = Boolean(String(query || '').trim());

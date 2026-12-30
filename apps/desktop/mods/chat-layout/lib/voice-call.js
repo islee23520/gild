@@ -137,6 +137,12 @@ export const pickLocalAgyBridge = (liveTerminals = [], preferredAddr = '') => {
 export const resolveVoiceCallStrategy = (target, provider, opts = {}) => {
   if (!target?.address) return { kind: 'none', voiceOwnerAddress: '', needsBridge: false, needsMicServe: false, spawnBridge: false };
   const remote = isRemoteAddress(target.address);
+  if (opts.keepActiveBridge && opts.bridgeAddress) {
+    const kept = pickLocalAgyBridge(opts.liveTerminals, opts.bridgeAddress);
+    if (kept && kept === opts.bridgeAddress) {
+      return { kind: 'bridge-live', voiceOwnerAddress: kept, needsBridge: true, needsMicServe: false, spawnBridge: false };
+    }
+  }
   const isLocalAgy = provider === 'agy' && !remote && !target.isDori && !target.isRoom;
   if (isLocalAgy) {
     return { kind: 'agy-live', voiceOwnerAddress: target.address, needsBridge: false, needsMicServe: false, spawnBridge: false };
@@ -187,6 +193,7 @@ export const buildVoiceHandoffPlan = (prevRaw, target, provider, opts = {}) => {
   const strat = resolveVoiceCallStrategy(target, provider, {
     liveTerminals: opts.liveTerminals,
     bridgeAddress: prev.bridgeAddress || opts.bridgeAddress,
+    keepActiveBridge: Boolean(mode === 'switch' && prev.active && prev.mode === 'bridge-live' && prev.voiceOwnerAddress),
     remoteMicServe: opts.remoteMicServe ?? prev.remoteMicServe,
   });
   if (strat.kind === 'none') {

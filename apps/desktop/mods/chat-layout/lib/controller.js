@@ -1,7 +1,7 @@
 import { agents, appHome, checking, exec, focused, hc, home, layout, machines, panes, readTextFile, run, setShared, shared, spaces, terminals, window as appWindow } from 'herdr';
 import { collectRoomArtifacts } from './artifact-review.js';
 import { getFocusedSessionTarget, publishSessionArtifacts, runLoadArtifact, runStartArtifactSync } from './artifact-sync.js';
-import { ARTIFACT_LIST_KEY, DORI_FEED_KEY, DORI_HC_KEY, FEED_ARTIFACT_KEY, TARGET_KEY, TARGET_SET_AT_KEY, buildChannelItems, collectLiveChildren, describeSubTerminal, findNode, isExplicitTargetFresh, resolveActiveTarget, resolveTargetMachine, wantsSplitChatTerminal, wantsTerminalView } from './channels.js';
+import { ARTIFACT_LIST_KEY, DORI_FEED_KEY, DORI_HC_KEY, FEED_ARTIFACT_KEY, FEED_MAIN_VIEW_KEY, TARGET_KEY, TARGET_SET_AT_KEY, buildChannelItems, collectLiveChildren, describeSubTerminal, findNode, isExplicitTargetFresh, resolveActiveTarget, resolveTargetMachine, wantsSplitChatTerminal, wantsTerminalView } from './channels.js';
 import { refreshDoriTranscript } from './dori-client.js';
 import { tryGilddChatRead } from './gildd-bridge.js';
 import { enrichDoriHcTarget } from './dori-hc-sessions.js';
@@ -29,7 +29,7 @@ import { detectProvider, mergeProviderState, probeProvider } from '../providers/
 export { activeSpace, getFocusedSessionTarget, getGlobalViewMode, publishSessionArtifacts, runLoadArtifact, runStartArtifactSync, setGlobalViewMode };
 
 export const isHidden = (id) => Boolean(findNode(layout(), id)?.hidden);
-export const hasOpenFeedArtifact = (art, addr) => Boolean(art?.path && (!art.ownerAddr || !addr || art.ownerAddr === addr));
+export const hasOpenFeedArtifact = (art, addr) => Boolean((art?.path && (!art.ownerAddr || !addr || art.ownerAddr === addr)) || shared(FEED_MAIN_VIEW_KEY)?.kind);
 const liveTerms = () => terminals().filter((tm) => tm.state === 'live');
 
 const readDoriHcLite = () => shared(DORI_HC_KEY) || shared(DORI_FEED_KEY)?.hc || null;
@@ -95,6 +95,7 @@ export const applyTargetView = (view, item, cx) => {
   if (wantsTerminalView(item, vm)) {
     if (item.isAgent !== false && hasOpenFeedArtifact(shared(FEED_ARTIFACT_KEY), item.address)) { showFeedPane(); return; }
     if (shared(FEED_ARTIFACT_KEY)?.path) setShared(FEED_ARTIFACT_KEY, null);
+  if (shared(FEED_MAIN_VIEW_KEY)?.kind) setShared(FEED_MAIN_VIEW_KEY, null);
     showThreadPane(); focusTerminalTarget(item); return;
   }
   if (wantsSplitChatTerminal(item, vm)) { showSplitPane(); focusTerminalTarget(item); } else showFeedPane();
@@ -106,6 +107,7 @@ export const applyTargetView = (view, item, cx) => {
 
 export const setExplicitView = (view, mode, cx) => {
   if (shared(FEED_ARTIFACT_KEY)?.path) setShared(FEED_ARTIFACT_KEY, null);
+  if (shared(FEED_MAIN_VIEW_KEY)?.kind) setShared(FEED_MAIN_VIEW_KEY, null);
   const target = getCurrentTarget();
   if (target?.isDori && mode !== 'chat') return;
   if (target && !target.isDori && !target.isRoom && target.isAgent === false && mode !== 'terminal') return;

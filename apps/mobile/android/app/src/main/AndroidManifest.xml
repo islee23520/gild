@@ -4,6 +4,9 @@
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS"/>
     <uses-permission android:name="android.permission.RECORD_AUDIO"/>
     <uses-permission android:name="android.permission.MODIFY_AUDIO_SETTINGS"/>
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE"/>
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MICROPHONE"/>
+    <uses-permission android:name="android.permission.WAKE_LOCK"/>
 
     <application
         android:label="${appLabel}"
@@ -29,7 +32,27 @@
               android:name="io.flutter.embedding.android.NormalTheme"
               android:resource="@style/NormalTheme"
               />
+            <meta-data
+              android:name="android.app.shortcuts"
+              android:resource="@xml/shortcuts"
+              />
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW"/>
+                <category android:name="android.intent.category.DEFAULT"/>
+                <category android:name="android.intent.category.BROWSABLE"/>
+                <data android:scheme="gild" android:host="call"/>
+                <data android:scheme="gild" android:host="voice-call"/>
+                <data android:scheme="gild" android:host="voice"/>
+            </intent-filter>
+            <intent-filter>
+                <action android:name="dev.herdr.chatmobile.ACTION_START_VOICE_CALL"/>
+                <category android:name="android.intent.category.DEFAULT"/>
+            </intent-filter>
         </activity>
+        <service
+            android:name=".VoiceCallForegroundService"
+            android:exported="false"
+            android:foregroundServiceType="microphone"/>
         <activity-alias
             android:name=".MainActivityDefault"
             android:targetActivity=".MainActivity"
@@ -42,6 +65,9 @@
                 <action android:name="android.intent.action.MAIN"/>
                 <category android:name="android.intent.category.LAUNCHER"/>
             </intent-filter>
+            <meta-data
+                android:name="android.app.shortcuts"
+                android:resource="@xml/shortcuts"/>
         </activity-alias>
         <activity-alias
             android:name=".MainActivityAgy"

@@ -1,4 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_name">Gild</string>
+    <string name="shortcut_voice_call_short">길드 전화</string>
+    <string name="shortcut_voice_call_long">길드 음성 통화 바로 시작</string>
 </resources>

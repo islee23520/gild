@@ -51,6 +51,7 @@ Map<String, dynamic> buildDirectGeminiSetupPayload({
   String voiceName = 'Aoede',
   required String address,
   String lang = 'ko-KR',
+  bool voiceFocus = true,
 }) {
   final norm = normalizeVoiceLiveLang(lang);
   final roleLine = switch (norm) {
@@ -59,10 +60,17 @@ Map<String, dynamic> buildDirectGeminiSetupPayload({
     _ => '당신은 Gild 실시간 음성 비서입니다. 현재 연결된 작업 세션 주소: ${address.isEmpty ? '미지정' : address}.',
   };
   final toolLine = switch (norm) {
-    'en-US' => 'Use read_session_status, send_to_session, or send_keys_to_session whenever the user asks about status, sends instructions, or interrupts a session.',
-    'ja-JP' => '状況確認・指示送信・中断を求められたら read_session_status / send_to_session / send_keys_to_session を実行して簡潔に伝えてください。',
-    _ => '사용자가 현재 작업 상태 확인, 코드 지시, 다이렉트 봇 전달, 중단(escape)을 요청하면 반드시 제공된 도구(read_session_status, send_to_session, send_keys_to_session)를 호출하고 결과를 짧게 말해 주세요.',
+    'en-US' => 'Use read_session_status, send_to_session, send_keys_to_session, list_sessions, or switch_session whenever the user asks about status, sends instructions, interrupts a session, or asks to move/switch to another session (e.g. "switch to cura platform").',
+    'ja-JP' => '状況確認・指示送信・中断・セッション切替を求められたら read_session_status / send_to_session / send_keys_to_session / list_sessions / switch_session を実行して簡潔に伝えてください。',
+    _ => '사용자가 현재 작업 상태 확인, 코드 지시, 다이렉트 봇 전달, 중단(escape), 또는 "큐라 플랫폼 세션으로 이동해 줘" 같은 세션 전환을 요청하면 반드시 제공된 도구(read_session_status, send_to_session, send_keys_to_session, list_sessions, switch_session)를 즉시 호출하고 결과를 짧게 말해 주세요.',
   };
+  final focusLine = !voiceFocus
+      ? ''
+      : switch (norm) {
+          'en-US' => 'VOICE FOCUS: The user may be watching videos or in a noisy room. Respond ONLY to direct close-mic instructions from the owner and ignore TV/video dialogue or background chatter.',
+          'ja-JP' => 'VOICE FOCUS: 動画音声や周囲の会話は無視し、オーナーの直接の音声指示のみに応答してください。',
+          _ => 'VOICE FOCUS: 사용자가 영상·유튜브·TV를 보고 있거나 주변에 소음이 있을 수 있습니다. 마이크 가까이서 직접 말하는 오너의 지시에만 반응하고, 영상 대사·내레이션·주변 대화는 무시하세요.',
+        };
   return {
     'setup': {
       'model': model,
@@ -77,9 +85,9 @@ Map<String, dynamic> buildDirectGeminiSetupPayload({
       'realtimeInputConfig': {
         'automaticActivityDetection': {
           'disabled': false,
-          'startOfSpeechSensitivity': 'START_SENSITIVITY_HIGH',
+          'startOfSpeechSensitivity': voiceFocus ? 'START_SENSITIVITY_LOW' : 'START_SENSITIVITY_HIGH',
           'endOfSpeechSensitivity': 'END_SENSITIVITY_HIGH',
-          'silenceDurationMs': 600,
+          'silenceDurationMs': voiceFocus ? 650 : 600,
         },
         'activityHandling': 'START_OF_ACTIVITY_INTERRUPTS',
       },
@@ -88,7 +96,7 @@ Map<String, dynamic> buildDirectGeminiSetupPayload({
       'systemInstruction': {
         'parts': [
           {
-            'text': [roleLine, ...buildDirectGeminiLangLockLines(norm), toolLine].join('\n'),
+            'text': [roleLine, ...buildDirectGeminiLangLockLines(norm), toolLine, if (focusLine.isNotEmpty) focusLine].join('\n'),
           },
         ],
       },
@@ -119,6 +127,21 @@ Map<String, dynamic> buildDirectGeminiSetupPayload({
                   'key': {'type': 'STRING', 'description': 'One of escape, enter, ctrl-c, shift-tab'},
                 },
                 'required': ['key'],
+              },
+            },
+            {
+              'name': 'list_sessions',
+              'description': 'List all active Gild workspace/agent sessions and Direct Bot so the user or assistant can pick one to switch to.',
+            },
+            {
+              'name': 'switch_session',
+              'description': 'Immediately switch both the active voice call target AND the Gild app screen to the session matching the spoken name/workspace/machine (e.g. "큐라 플랫폼", "cura-platform", "길드", "도리").',
+              'parameters': {
+                'type': 'OBJECT',
+                'properties': {
+                  'query': {'type': 'STRING', 'description': 'Spoken session, workspace, or machine name to switch to'},
+                },
+                'required': ['query'],
               },
             },
           ],
@@ -314,7 +337,9 @@ class DirectGeminiLiveTransport implements VoiceLiveTransport {
   int _gen = 0;
   bool _setupComplete = false;
   bool _muted = false;
+  bool _voiceFocus = true;
   String _targetAddress = '';
+  String _pendingTargetNotice = '';
   String _lang = 'ko-KR';
 
   @override
@@ -374,6 +399,7 @@ class DirectGeminiLiveTransport implements VoiceLiveTransport {
     _setupComplete = false;
     _muted = false;
     _targetAddress = address.trim();
+    _pendingTargetNotice = '';
     _lang = normalizeVoiceLiveLang(lang);
     final setupCompleter = Completer<void>();
     _setupCompleter = setupCompleter;
@@ -440,6 +466,7 @@ class DirectGeminiLiveTransport implements VoiceLiveTransport {
       voiceName: _voiceName,
       address: _targetAddress,
       lang: _lang,
+      voiceFocus: _voiceFocus,
     ));
 
     try {
@@ -484,6 +511,23 @@ class DirectGeminiLiveTransport implements VoiceLiveTransport {
       _setupCompleter = null;
       if (pending != null && !pending.isCompleted) {
         pending.complete();
+      }
+      if (_pendingTargetNotice.isNotEmpty) {
+        final notice = _pendingTargetNotice;
+        _pendingTargetNotice = '';
+        _sendUpstream({
+          'clientContent': {
+            'turns': [
+              {
+                'role': 'user',
+                'parts': [
+                  {'text': notice},
+                ],
+              },
+            ],
+            'turnComplete': false,
+          },
+        });
       }
       onEvent({
         'type': 'ready',
@@ -590,17 +634,24 @@ class DirectGeminiLiveTransport implements VoiceLiveTransport {
       _muted = payload['muted'] == true;
       return;
     }
+    if (type == 'voice_focus') {
+      _voiceFocus = payload['enabled'] != false;
+      return;
+    }
     if (type == 'set_target') {
       final nextAddr = '${payload['address'] ?? ''}'.trim();
       if (nextAddr.isEmpty || nextAddr.startsWith('room://')) return;
+      final nextName = '${payload['name'] ?? ''}'.trim();
+      final nextWs = '${payload['workspace'] ?? ''}'.trim();
       _targetAddress = nextAddr;
+      final kind = nextAddr.startsWith('dori://') ? 'Direct Bot' : 'terminal session';
+      final desc = [if (nextName.isNotEmpty) nextName, if (nextWs.isNotEmpty && nextWs != nextName) '#$nextWs', nextAddr].join(' · ');
+      final notice = switch (_lang) {
+        'en-US' => '[System Notice] Active target switched immediately to $desc ($kind). Use this target for all subsequent tool calls and keep responding in English.',
+        'ja-JP' => '[システム通知] アクティブ対象が $desc ($kind) に切り替わりました。以降のツール呼び出しはこの対象で行い、日本語で応答してください。',
+        _ => '[시스템 알림] 활성 작업 세션이 $desc ($kind)로 즉시 변경되었습니다. 이후 모든 도구 호출은 이 세션 기준으로 진행하고, 계속 한국어로 간결하게 응답하세요.',
+      };
       if (_setupComplete) {
-        final kind = nextAddr.startsWith('dori://') ? 'Direct Bot' : 'terminal session';
-        final notice = switch (_lang) {
-          'en-US' => '[System Notice] Active target switched to $nextAddr ($kind). Keep responding in English.',
-          'ja-JP' => '[システム通知] アクティブ対象が $nextAddr ($kind) に変更されました。日本語で応答してください。',
-          _ => '[시스템 알림] 활성 작업 세션이 $nextAddr ($kind)로 변경되었습니다. 계속 한국어로 간결하게 응답하세요.',
-        };
         _sendUpstream({
           'clientContent': {
             'turns': [
@@ -614,6 +665,8 @@ class DirectGeminiLiveTransport implements VoiceLiveTransport {
             'turnComplete': false,
           },
         });
+      } else {
+        _pendingTargetNotice = notice;
       }
       return;
     }

@@ -33,14 +33,16 @@ class TopLocationChip extends StatelessWidget {
               ),
             ),
             Text('  ·  ', style: TextStyle(color: p.dim, fontSize: 12)),
-            ConstrainedBox(
-              constraints: const BoxConstraints(maxWidth: 120),
-              child: Text(
-                location.machineLabel,
-                key: const Key('top-loc-machine'),
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: TextStyle(color: p.dim, fontSize: 12, fontWeight: FontWeight.w500),
+            Flexible(
+              child: ConstrainedBox(
+                constraints: const BoxConstraints(maxWidth: 120),
+                child: Text(
+                  location.machineLabel,
+                  key: const Key('top-loc-machine'),
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(color: p.dim, fontSize: 12, fontWeight: FontWeight.w500),
+                ),
               ),
             ),
           ],
@@ -65,17 +67,19 @@ class TopLocationChip extends StatelessWidget {
             padding: const EdgeInsets.symmetric(horizontal: 7),
             child: Text('/', style: TextStyle(color: p.dim.withValues(alpha: 0.65), fontSize: 12.5, fontWeight: FontWeight.w500)),
           ),
-          ConstrainedBox(
-            key: const Key('top-loc-machine'),
-            constraints: const BoxConstraints(maxWidth: 136),
-            child: Text(
-              location.machineLabel,
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: TextStyle(
-                color: p.dim,
-                fontSize: 12,
-                fontWeight: FontWeight.w500,
+          Flexible(
+            child: ConstrainedBox(
+              key: const Key('top-loc-machine'),
+              constraints: const BoxConstraints(maxWidth: 136),
+              child: Text(
+                location.machineLabel,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(
+                  color: p.dim,
+                  fontSize: 12,
+                  fontWeight: FontWeight.w500,
+                ),
               ),
             ),
           ),

@@ -8,22 +8,11 @@ import {
   captureRemoteFrameToDisk, cleanupRemoteFiles, computeContainRect, mapCanvasPointToNorm, sendRemoteInput,
 } from '../lib/remote-view.js';
 import { badge, dot, modalHeader, reloadBtn, uiIcon, uiSpinner } from './primitives.js';
+import { openMainRemoteView } from './feed-main-panel.js';
 import { renderRemoteViewGateCard, runRemoteSetupAction } from './remote-view-gate.js';
 
-const uiScale = () => {
-  const z = Number(settings()?.zoom);
-  return z > 0 && Number.isFinite(z) ? z : 1;
-};
-
-export const openRemoteViewOverlay = ({ machine = null, label = '' } = {}) => {
-  openOverlay({
-    mod: 'chat-layout',
-    props: { role: 'remote-view', machine: machine || null, label: label || machine || 'This machine' },
-    kind: 'dialog',
-    width: 1160,
-    height: 780,
-  });
-};
+const uiScale = () => { const z = Number(settings()?.zoom); return z > 0 && Number.isFinite(z) ? z : 1; };
+export const openRemoteViewOverlay = ({ machine = null, label = '' } = {}) => openOverlay({ mod: 'chat-layout', props: { role: 'remote-view', machine: machine || null, label: label || machine || 'This machine' }, kind: 'dialog', width: 1160, height: 780 });
 
 const pillBtn = (id, label, active, t, onClick, iconName = null, accentTone = null) => {
   const tone = accentTone || t.accent;
@@ -108,30 +97,14 @@ const dispatchInput = (view, cx, payload) => {
 };
 
 export const initRemoteView = (view, cx, p = {}) => {
-  view.rvMachine = p.machine || null;
-  view.rvLabel = String(p.label || p.machine || 'This machine');
-  view.rvControlOn = false;
-  view.rvLive = true;
-  view.rvIntervalMs = 1200;
-  view.rvMaxWidth = 1280;
-  view.rvQuality = 70;
-  view.rvDisplayId = '';
-  view.rvDisplays = [];
-  view.rvFrameRel = '';
-  view.rvHash = '';
-  view.rvImgW = 0;
-  view.rvImgH = 0;
-  view.rvCanvasW = 1120;
-  view.rvCanvasH = 660;
-  view.rvBusy = false;
-  view.rvClosed = false;
-  view.rvError = '';
-  view.rvInputStatus = '';
-  view.rvLatencyMs = 0;
-  view.rvLastAt = 0;
-  view.rvFiles = [];
-  view.rvClickMark = null;
-  view.rvTextInput = InputState.new({ placeholder: '원격 머신에 보낼 텍스트 입력 후 Enter…' });
+  Object.assign(view, {
+    rvMachine: p.machine || null, rvLabel: String(p.label || p.machine || 'This machine'),
+    rvControlOn: false, rvLive: true, rvIntervalMs: 1200, rvMaxWidth: 1280, rvQuality: 70,
+    rvDisplayId: '', rvDisplays: [], rvFrameRel: '', rvHash: '', rvImgW: 0, rvImgH: 0,
+    rvCanvasW: 1120, rvCanvasH: 660, rvBusy: false, rvClosed: false, rvError: '',
+    rvInputStatus: '', rvLatencyMs: 0, rvLastAt: 0, rvFiles: [], rvClickMark: null,
+    rvTextInput: InputState.new({ placeholder: '원격 머신에 보낼 텍스트 입력 후 Enter…' }),
+  });
   if (checking()) return;
   captureNextRemoteFrame(view, cx, { force: true });
   cx.timer.every(450, (tickCx) => {
@@ -155,12 +128,12 @@ const QUICK_KEYS = [
   ['↑', 'up'], ['↓', 'down'], ['←', 'left'], ['→', 'right'],
 ];
 
-export const renderRemoteView = ({ view, t }) => {
-  const sem = semanticTokens(t);
-  const overlayId = props()?.overlay;
+export const renderRemoteView = ({ view, t, mainPanel = false, onCloseMain = null, onPopOut = null }) => {
+  const sem = semanticTokens(t), overlayId = mainPanel ? null : props()?.overlay;
   const rect = computeContainRect(view.rvCanvasW, view.rvCanvasH, view.rvImgW, view.rvImgH);
   const ctrlTone = view.rvControlOn ? sem.blocked : t.accent;
   const resText = view.rvImgW > 0 ? `${view.rvImgW}×${view.rvImgH}${view.rvLatencyMs ? ` · ${view.rvLatencyMs}ms` : ''}` : '연결 중…';
+  const closeSelf = (cx) => { if (mainPanel) onCloseMain?.(cx); else if (overlayId) closeOverlay(overlayId); };
 
   const sendTypedText = (cx) => {
     const val = String(view.rvTextInput?.value?.() || '');
@@ -203,16 +176,19 @@ export const renderRemoteView = ({ view, t }) => {
       view.rvControlOn = !view.rvControlOn; view.rvInputStatus = ''; cx.notify();
     }, view.rvControlOn ? 'wrench' : 'lock', ctrlTone),
     reloadBtn('rv-reload', Boolean(view.rvBusy), t, (_e, cx) => captureNextRemoteFrame(view, cx, { force: true }), '지금 새로고침'),
+    mainPanel
+      ? pillBtn('rv-popout', '팝업', false, t, (_e, cx) => onPopOut?.(cx), 'corner-up-right')
+      : pillBtn('rv-dock-main', '메인 패널', false, t, (_e, cx) => { const m = view.rvMachine, l = view.rvLabel; if (overlayId) closeOverlay(overlayId); openMainRemoteView({ machine: m, label: l }); cx.notify(); }, 'panel'),
   ];
 
   const markFresh = view.rvClickMark && (Date.now() - view.rvClickMark.at) < 900;
-  return v_flex().id('rv-root').size_full().bg(t.popover).text_color(t.foreground).border(1).border_color(t.border).overflow_hidden()
+  return v_flex().id('rv-root').size_full().bg(mainPanel ? t.background : t.popover).text_color(t.foreground).when(!mainPanel, (e) => e.border(1).border_color(t.border)).overflow_hidden()
     .on_key_down((e, cx) => {
-      if (String(e.key || '').toLowerCase() === 'escape') { if (overlayId) closeOverlay(overlayId); cx.stop_propagation(); }
+      if (String(e.key || '').toLowerCase() === 'escape') { closeSelf(cx); cx.stop_propagation(); }
     })
     .child(modalHeader(t, {
       id: 'rv-hdr', iconName: 'eye', title: `Remote View · ${view.rvLabel}`, subtitle: resText,
-      actions, closeId: 'rv-close', onClose: () => { if (overlayId) closeOverlay(overlayId); },
+      actions, closeId: 'rv-close', onClose: (_e, cx) => closeSelf(cx),
     }))
     .when(Boolean(view.rvError || view.rvInputStatus), (e) => e.child(
       h_flex().px(12).py(6).gap(8).items_center().bg(alpha(sem.blocked, 0.14)).border_b(1).border_color(alpha(sem.blocked, 0.4))

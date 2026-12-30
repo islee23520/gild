@@ -6,13 +6,16 @@ import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.media.AudioAttributes
+import android.media.AudioFocusRequest
 import android.media.AudioFormat
 import android.media.AudioManager
 import android.media.AudioRecord
 import android.media.AudioTrack
 import android.media.MediaRecorder
 import android.media.audiofx.AcousticEchoCanceler
+import android.media.audiofx.AutomaticGainControl
 import android.media.audiofx.NoiseSuppressor
+import android.os.Build
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
@@ -54,7 +57,10 @@ class VoiceCallHandler(
     private var speakerOn = true
     @Volatile
     private var muted = false
+    @Volatile
+    private var voiceFocus = true
     private var prevAudioMode = AudioManager.MODE_NORMAL
+    private var audioFocusReq: AudioFocusRequest? = null
 
     private val liveRunning = AtomicBoolean(false)
     private val playbackEpoch = AtomicLong(0L)
@@ -63,12 +69,18 @@ class VoiceCallHandler(
     private var audioTrack: AudioTrack? = null
     private var aec: AcousticEchoCanceler? = null
     private var ns: NoiseSuppressor? = null
+    private var agc: AutomaticGainControl? = null
     private var captureThread: Thread? = null
     private var playbackExecutor: ExecutorService? = null
     private var liveOutputRate = 24000
 
     init {
         channel.setMethodCallHandler(this)
+        VoiceCallForegroundService.onHangupRequested = {
+            mainHandler.post {
+                channel.invokeMethod("onHangupFromNotification", null)
+            }
+        }
     }
 
     private fun hasAudioPermission(): Boolean =
@@ -88,6 +100,18 @@ class VoiceCallHandler(
                 if (am.mode != AudioManager.MODE_IN_COMMUNICATION) {
                     prevAudioMode = am.mode
                 }
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                    val attrs = AudioAttributes.Builder()
+                        .setUsage(AudioAttributes.USAGE_VOICE_COMMUNICATION)
+                        .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
+                        .build()
+                    val req = AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN_TRANSIENT_EXCLUSIVE)
+                        .setAudioAttributes(attrs)
+                        .setAcceptsDelayedFocusGain(false)
+                        .build()
+                    audioFocusReq = req
+                    am.requestAudioFocus(req)
+                }
                 am.mode = AudioManager.MODE_IN_COMMUNICATION
                 @Suppress("DEPRECATION")
                 am.isSpeakerphoneOn = speakerOn
@@ -99,6 +123,10 @@ class VoiceCallHandler(
     private fun leaveCallAudio() {
         try {
             audioManager?.let { am ->
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                    audioFocusReq?.let { am.abandonAudioFocusRequest(it) }
+                    audioFocusReq = null
+                }
                 @Suppress("DEPRECATION")
                 am.isSpeakerphoneOn = false
                 am.mode = prevAudioMode
@@ -160,9 +188,30 @@ class VoiceCallHandler(
             "startLiveAudio" -> {
                 val inputRate = call.argument<Int>("inputRate") ?: 16000
                 val outputRate = call.argument<Int>("outputRate") ?: 24000
+                val sessionLabel = call.argument<String>("sessionLabel") ?: ""
+                voiceFocus = call.argument<Boolean>("voiceFocus") ?: voiceFocus
                 mainHandler.post {
-                    result.success(startLiveAudio(inputRate, outputRate))
+                    val ok = startLiveAudio(inputRate, outputRate)
+                    if (ok) VoiceCallForegroundService.start(activity.applicationContext, sessionLabel)
+                    result.success(ok)
                 }
+            }
+            "setVoiceFocus" -> {
+                voiceFocus = call.argument<Boolean>("enabled") ?: true
+                mainHandler.post {
+                    try { agc?.enabled = !voiceFocus } catch (_: Exception) {}
+                    result.success(voiceFocus)
+                }
+            }
+            "updateCallNotification" -> {
+                val sessionLabel = call.argument<String>("sessionLabel") ?: ""
+                mainHandler.post {
+                    if (liveRunning.get()) VoiceCallForegroundService.updateLabel(activity.applicationContext, sessionLabel)
+                    result.success(null)
+                }
+            }
+            "showMicModePicker" -> {
+                result.success(false)
             }
             "playPcmChunk" -> {
                 val pcm = call.argument<ByteArray>("pcm")
@@ -180,12 +229,14 @@ class VoiceCallHandler(
             "stopLiveAudio" -> {
                 mainHandler.post {
                     stopLiveAudio(leaveAudio = true)
+                    VoiceCallForegroundService.stop(activity.applicationContext)
                     result.success(null)
                 }
             }
             "endSession" -> {
                 mainHandler.post {
                     stopLiveAudio(leaveAudio = false)
+                    VoiceCallForegroundService.stop(activity.applicationContext)
                     stopStt()
                     tts?.stop()
                     muted = false
@@ -243,6 +294,12 @@ class VoiceCallHandler(
         if (NoiseSuppressor.isAvailable()) {
             try {
                 ns = NoiseSuppressor.create(sessionId)?.apply { enabled = true }
+            } catch (_: Exception) {}
+        }
+        if (AutomaticGainControl.isAvailable()) {
+            try {
+                // Disable AGC during Voice Focus so distant TV/room voices aren't boosted.
+                agc = AutomaticGainControl.create(sessionId)?.apply { enabled = !voiceFocus }
             } catch (_: Exception) {}
         }
 
@@ -391,6 +448,8 @@ class VoiceCallHandler(
         aec = null
         try { ns?.enabled = false; ns?.release() } catch (_: Exception) {}
         ns = null
+        try { agc?.enabled = false; agc?.release() } catch (_: Exception) {}
+        agc = null
     }
 
     private fun stopLiveAudio(leaveAudio: Boolean) {
@@ -523,6 +582,8 @@ class VoiceCallHandler(
     }
 
     fun dispose() {
+        VoiceCallForegroundService.onHangupRequested = null
+        VoiceCallForegroundService.stop(activity.applicationContext)
         stopLiveAudio(leaveAudio = false)
         try { playbackExecutor?.shutdownNow() } catch (_: Exception) {}
         playbackExecutor = null

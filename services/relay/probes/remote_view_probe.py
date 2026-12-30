@@ -89,7 +89,8 @@ def _capture_frame(display_id, max_w, quality, since_hash, out_file):
             r = _run(['ffmpeg', '-y', '-loglevel', 'error', '-f', 'x11grab', '-i', env.get('DISPLAY', ':0'), '-frames:v', '1', '-q:v', '5', raw_jpg], 8, env)
             err = '' if r.returncode == 0 else (r.stderr.strip() or 'ffmpeg x11grab failed')
         elif cap == 'screencapture':
-            cmd = ['screencapture', '-x', '-t', 'jpg'] + (['-D', str(disp['id'])] if str(disp.get('id', '')).isdigit() else []) + [raw_jpg]
+            did = str(disp.get('id', ''))
+            cmd = ['screencapture', '-x', '-t', 'jpg'] + (['-D', did] if did.isdigit() and int(did) > 0 else []) + [raw_jpg]
             r = _run(cmd, 8)
             err = '' if (r.returncode == 0 and os.path.isfile(raw_jpg) and os.path.getsize(raw_jpg) > 0) else (r.stderr.strip() or 'macOS 화면 기록(Screen Recording) 권한이 필요합니다.')
         elif cap == 'pil-imagegrab':

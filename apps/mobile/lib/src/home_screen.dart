@@ -12,6 +12,7 @@ import 'viewport_layout.dart';
 import 'voice_call_controller.dart';
 import 'widgets/answer_card.dart';
 import 'widgets/bottom_status_bar.dart';
+import 'widgets/browser_panel.dart';
 import 'widgets/chat_feed_view.dart';
 import 'widgets/composer_bar.dart';
 import 'widgets/connection_sheet.dart';
@@ -19,6 +20,7 @@ import 'widgets/launch_sheet.dart';
 import 'widgets/mobile_nav_chrome.dart';
 import 'widgets/mobile_settings_view.dart';
 import 'widgets/pad_focus_strip.dart';
+import 'widgets/remote_view_page.dart';
 import 'widgets/right_inspector_drawer.dart';
 import 'widgets/session_actions_sheet.dart';
 import 'widgets/sessions_drawer.dart';
@@ -28,6 +30,8 @@ import 'widgets/thread_inbox_view.dart';
 import 'widgets/top_location_chip.dart';
 import 'widgets/voice_api_key_sheet.dart';
 import 'widgets/voice_call_overlay.dart';
+
+enum _PadMainViewMode { none, browser, remoteView }
 
 class HerdrHomeScreen extends StatefulWidget {
   const HerdrHomeScreen({super.key, required this.controller});
@@ -52,9 +56,14 @@ class _HerdrHomeScreenState extends State<HerdrHomeScreen> with WidgetsBindingOb
   bool _padInspectorOpen = false;
   bool _padWideInspectorDismissed = true;
   bool _padSidebarWidthTouched = false;
+  _PadMainViewMode _padMainViewMode = _PadMainViewMode.none;
+  String? _padRemoteMachine;
+  String _padRemoteLabel = '';
   final ValueNotifier<double> _padSidebarWidth = ValueNotifier<double>(kPadSidebarDefaultWidth);
   bool? _lastPhoneFormFactor;
   ViewportSpec? _lastViewportSpec;
+
+  static const MethodChannel _voiceTriggerChannel = MethodChannel('herdr_chat_mobile/voice_trigger');
 
   @override
   void initState() {
@@ -62,11 +71,65 @@ class _HerdrHomeScreenState extends State<HerdrHomeScreen> with WidgetsBindingOb
     _voiceCall = MobileVoiceCallController(
       widget.controller,
       onApiKeyRequired: _showVoiceKeyGate,
+      onSessionSwitched: _onVoiceSessionSwitched,
     );
     widget.controller.onRemoteNavigate = _onRemoteNavigate;
     widget.controller.setActiveNavTab(_navTabName(_mobileTab));
     WidgetsBinding.instance.addObserver(this);
     _loadPadSidebarWidth();
+    _bindVoiceTriggerChannel();
+  }
+
+  void _onVoiceSessionSwitched(TerminalSession session) {
+    if (!mounted) return;
+    if (_padMainViewMode != _PadMainViewMode.none) {
+      setState(() => _padMainViewMode = _PadMainViewMode.none);
+    }
+    if (!session.isDori) _lastNonDoriAddress = session.address;
+    if (_lastViewportSpec?.isPad != true) {
+      _setMobileTabAnimated(session.isDori ? MobileShellTab.direct : MobileShellTab.thread);
+    }
+  }
+
+  void _bindVoiceTriggerChannel() {
+    _voiceTriggerChannel.setMethodCallHandler((call) async {
+      if (call.method == 'onVoiceCallTrigger' && call.arguments is Map) {
+        await _handleVoiceTriggerPayload(Map<String, dynamic>.from(call.arguments as Map));
+      }
+    });
+    Future<void>.microtask(() async {
+      try {
+        final raw = await _voiceTriggerChannel.invokeMethod<dynamic>('consumePendingTrigger');
+        if (raw is Map) {
+          await _handleVoiceTriggerPayload(Map<String, dynamic>.from(raw));
+        }
+      } catch (_) {}
+    });
+  }
+
+  Future<void> _handleVoiceTriggerPayload(Map<String, dynamic> payload) async {
+    if (!mounted) return;
+    final action = '${payload['action'] ?? ''}'.trim();
+    if (action != 'start_voice_call') return;
+    final c = widget.controller;
+    // Wait briefly on cold launch for initial session hydration.
+    for (var i = 0; i < 20 && mounted && c.activeSession == null; i++) {
+      await Future<void>.delayed(const Duration(milliseconds: 200));
+    }
+    if (!mounted) return;
+    final sessionHint = '${payload['session'] ?? ''}'.trim();
+    if (sessionHint.isNotEmpty) {
+      final hit = matchVoiceSessionQuery(c.rootSessions, sessionHint);
+      if (hit != null) {
+        await c.selectSession(hit.address);
+        _onVoiceSessionSwitched(hit);
+      }
+    }
+    if (!_voiceCall.active) {
+      await _voiceCall.startCall(openFullSheet: true);
+    } else {
+      _voiceCall.setExpanded(true);
+    }
   }
 
   void _openSettingsForVoiceKey() {
@@ -114,6 +177,7 @@ class _HerdrHomeScreenState extends State<HerdrHomeScreen> with WidgetsBindingOb
 
   @override
   void dispose() {
+    _voiceTriggerChannel.setMethodCallHandler(null);
     if (widget.controller.onRemoteNavigate == _onRemoteNavigate) widget.controller.onRemoteNavigate = null;
     _padSidebarWidth.dispose();
     _voiceCall.dispose();
@@ -169,7 +233,11 @@ class _HerdrHomeScreenState extends State<HerdrHomeScreen> with WidgetsBindingOb
     } else if (state == AppLifecycleState.paused ||
         state == AppLifecycleState.hidden ||
         state == AppLifecycleState.detached) {
-      widget.controller.setAppActive(false);
+      // Keep active relay/SSE polling alive while a voice call is in progress
+      // in the background so tool calls and session switching never stall.
+      if (!_voiceCall.active) {
+        widget.controller.setAppActive(false);
+      }
     }
     // Transient `inactive` (e.g. Flip cover<->inner fold/unfold handoff) keeps
     // active SSE and E2EE sessions alive without reconnect drops.
@@ -244,6 +312,25 @@ class _HerdrHomeScreenState extends State<HerdrHomeScreen> with WidgetsBindingOb
     _focusSessionAnimated(c, next, axis: Axis.vertical, direction: delta >= 0 ? 1 : -1);
   }
 
+  void _openPadBrowserInMain() {
+    if (!mounted) return;
+    setState(() => _padMainViewMode = _PadMainViewMode.browser);
+  }
+
+  void _openPadRemoteViewInMain(String? machine, String label) {
+    if (!mounted) return;
+    setState(() {
+      _padMainViewMode = _PadMainViewMode.remoteView;
+      _padRemoteMachine = machine;
+      _padRemoteLabel = label;
+    });
+  }
+
+  void _closePadMainView() {
+    if (!mounted || _padMainViewMode == _PadMainViewMode.none) return;
+    setState(() => _padMainViewMode = _PadMainViewMode.none);
+  }
+
   void _openInspector(InspectorTab tab, bool isPad, bool isWideDesktop) {
     widget.controller.setInspectorTab(tab);
     widget.controller.refreshSidePanels();
@@ -252,7 +339,16 @@ class _HerdrHomeScreenState extends State<HerdrHomeScreen> with WidgetsBindingOb
     } else if (isWideDesktop) {
       setState(() => _padWideInspectorDismissed = !_padWideInspectorDismissed);
     } else {
-      setState(() => _padInspectorOpen = !_padInspectorOpen);
+      final st = _scaffoldKey.currentState;
+      if (st != null) {
+        if (st.isEndDrawerOpen) {
+          Navigator.of(context).pop();
+        } else {
+          st.openEndDrawer();
+        }
+      } else {
+        setState(() => _padInspectorOpen = !_padInspectorOpen);
+      }
     }
   }
 
@@ -296,73 +392,169 @@ class _HerdrHomeScreenState extends State<HerdrHomeScreen> with WidgetsBindingOb
     );
   }
 
-  Widget _buildPadCollapsedInspectorRail(HerdrAppController c, bool isWideDesktop) {
+  Widget _buildPadMainHeader(HerdrAppController c, bool isWideDesktop, bool showPadInspector) {
     final p = HerdrPalette.of(context);
-    final hasActivity = c.diffFiles.isNotEmpty || c.dagState.activeCount > 0 || (c.inspector?.todos.isNotEmpty ?? false);
-    final dotColor = c.blockedAgents.isNotEmpty ? p.yellow : (hasActivity ? p.green : null);
-    return Tooltip(
-      message: '우측 인스펙터 열기',
-      child: Material(
+    final ch = c.channels;
+    final session = c.activeSession;
+    final canTerminal = session != null && !session.isDori;
+    final localLabel = resolveLocalMachineLabel(c.machines);
+
+    return Container(
+      key: const Key('pad-main-header'),
+      height: 42,
+      padding: const EdgeInsets.symmetric(horizontal: 6),
+      decoration: BoxDecoration(
         color: p.chrome,
-        child: InkWell(
-          key: const Key('pad-collapsed-inspector-rail'),
-          onTap: () => _openInspector(c.inspectorTab, true, isWideDesktop),
-          child: Container(
-            width: 34.0,
-            decoration: BoxDecoration(
-              border: Border(left: BorderSide(color: p.hairline)),
-            ),
-            padding: const EdgeInsets.symmetric(vertical: 12),
-            child: Column(
-              children: [
-                Icon(Icons.chevron_left_rounded, size: 15, color: p.dim),
-                const SizedBox(height: 10),
-                RotatedBox(
-                  quarterTurns: 1,
-                  child: Text(
-                    'INSPECT',
-                    style: TextStyle(
-                      color: p.dim,
-                      fontSize: 10,
-                      fontWeight: FontWeight.w600,
-                      letterSpacing: 1.4,
+        border: Border(bottom: BorderSide(color: p.hairline)),
+      ),
+      child: LayoutBuilder(
+        builder: (context, constraints) {
+          final w = constraints.maxWidth;
+          final compact = w < 500;
+          final ultraCompact = w < 380;
+          return Row(
+            children: [
+              IconButton(
+                key: const Key('pad-toggle-sidebar-btn'),
+                tooltip: _padSidebarOpen ? '사이드바 접기' : '사이드바 펼치기',
+                visualDensity: VisualDensity.compact,
+                constraints: const BoxConstraints(minWidth: 30, minHeight: 30),
+                padding: EdgeInsets.zero,
+                icon: Icon(_padSidebarOpen ? Icons.menu_open_rounded : Icons.menu_rounded, size: 19, color: p.muted),
+                onPressed: () => setState(() => _padSidebarOpen = !_padSidebarOpen),
+              ),
+              const SizedBox(width: 2),
+              Expanded(
+                child: ValueListenableBuilder<int>(
+                  valueListenable: ch.chrome,
+                  builder: (_, _, _) {
+                    if (!_padSidebarOpen) {
+                      return PadTopQuickStrip(
+                        controller: c,
+                        onSelectAddress: (addr) {
+                          _closePadMainView();
+                          c.selectSession(addr);
+                        },
+                      );
+                    }
+                    final loc = resolveTopBarLocation(session: c.activeSession, doriInfo: c.doriInfo, localLabel: localLabel);
+                    return Align(
+                      alignment: Alignment.centerLeft,
+                      child: InkWell(
+                        onTap: () => showConnectionSheet(context, c),
+                        borderRadius: BorderRadius.circular(6),
+                        child: Padding(
+                          padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 3),
+                          child: TopLocationChip(location: loc, mainAgentIcon: c.mainAgentIcon),
+                        ),
+                      ),
+                    );
+                  },
+                ),
+              ),
+              if (canTerminal) ...[
+                if (!ultraCompact)
+                  TextButton(
+                    key: const Key('pad-header-diff-btn'),
+                    style: TextButton.styleFrom(
+                      padding: const EdgeInsets.symmetric(horizontal: 6),
+                      minimumSize: const Size(0, 28),
+                      tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                    ),
+                    onPressed: () => _openInspector(InspectorTab.diff, true, isWideDesktop),
+                    child: Text(
+                      c.diffFiles.isNotEmpty ? 'Diff · ${c.diffFiles.length}' : 'Diff',
+                      style: TextStyle(color: p.muted, fontSize: 11.5, fontWeight: FontWeight.w500),
                     ),
                   ),
-                ),
-                if (dotColor != null) ...[
-                  const SizedBox(height: 10),
-                  Container(
-                    width: 6,
-                    height: 6,
-                    decoration: BoxDecoration(color: dotColor, shape: BoxShape.circle),
+                if (session.isAgent)
+                  Padding(
+                    padding: const EdgeInsets.only(right: 2),
+                    child: TopChatTerminalToggle(
+                      mode: c.activeViewMode,
+                      compact: compact,
+                      onChanged: (m) {
+                        _closePadMainView();
+                        c.setViewMode(m);
+                      },
+                    ),
                   ),
-                ],
-                const Spacer(),
-                Icon(Icons.view_sidebar_outlined, size: 16, color: p.dim),
               ],
-            ),
-          ),
-        ),
+              if (session != null && !session.isDori && !ultraCompact)
+                IconButton(
+                  key: const Key('session-actions-more-btn'),
+                  tooltip: '세션 메뉴',
+                  visualDensity: VisualDensity.compact,
+                  constraints: const BoxConstraints(minWidth: 28, minHeight: 28),
+                  padding: EdgeInsets.zero,
+                  onPressed: () => showSessionActionsSheet(context, c, session),
+                  icon: Icon(Icons.more_horiz_rounded, size: 18, color: p.muted),
+                ),
+              if (!compact)
+                ValueListenableBuilder<int>(valueListenable: ch.chrome, builder: (_, _, _) => TopbarGithubPill(controller: c)),
+              IconButton(
+                key: const Key('pad-settings-btn'),
+                tooltip: '설정',
+                visualDensity: VisualDensity.compact,
+                constraints: const BoxConstraints(minWidth: 28, minHeight: 28),
+                padding: EdgeInsets.zero,
+                onPressed: () => _openPadSettingsSheet(c),
+                icon: Icon(Icons.settings_outlined, size: 18, color: p.muted),
+              ),
+              IconButton(
+                key: const Key('open-inspector-drawer-btn'),
+                tooltip: showPadInspector ? '우측 패널 닫기' : '우측 패널 열기',
+                visualDensity: VisualDensity.compact,
+                constraints: const BoxConstraints(minWidth: 28, minHeight: 28),
+                padding: EdgeInsets.zero,
+                onPressed: () => _openInspector(c.inspectorTab, true, isWideDesktop),
+                icon: Icon(showPadInspector ? Icons.view_sidebar_rounded : Icons.view_sidebar_outlined, size: 18, color: showPadInspector ? p.accent : p.muted),
+              ),
+            ],
+          );
+        },
       ),
     );
   }
 
-  Widget _buildPadThreadCanvas(HerdrAppController c, bool isWideDesktop) {
+  Widget _buildPadThreadCanvas(HerdrAppController c, bool isWideDesktop, bool showPadInspector) {
     final ch = c.channels;
     return Column(children: [
+      _buildPadMainHeader(c, isWideDesktop, showPadInspector),
       VoiceCallBanner(call: _voiceCall),
-      Expanded(
-        child: RepaintBoundary(
-          child: ValueListenableBuilder<int>(
-            valueListenable: ch.chrome,
-            builder: (_, _, _) => c.activeViewMode == ChatViewMode.terminal
-                ? NativeTerminalView(controller: c)
-                : ValueListenableBuilder<int>(valueListenable: ch.feed, builder: (_, _, _) => ChatFeedView(controller: c)),
+      if (_padMainViewMode == _PadMainViewMode.browser)
+        Expanded(
+          child: BrowserInspectorPanel(
+            controller: c,
+            isMainPanel: true,
+            onCloseMain: _closePadMainView,
+          ),
+        )
+      else if (_padMainViewMode == _PadMainViewMode.remoteView)
+        Expanded(
+          child: RemoteViewPage(
+            key: ValueKey('pad-rv-${_padRemoteMachine ?? '__local__'}'),
+            controller: c,
+            machine: _padRemoteMachine,
+            label: _padRemoteLabel.isNotEmpty ? _padRemoteLabel : (_padRemoteMachine ?? 'This machine'),
+            embedded: true,
+            onCloseEmbedded: _closePadMainView,
+          ),
+        )
+      else ...[
+        Expanded(
+          child: RepaintBoundary(
+            child: ValueListenableBuilder<int>(
+              valueListenable: ch.chrome,
+              builder: (_, _, _) => c.activeViewMode == ChatViewMode.terminal
+                  ? NativeTerminalView(controller: c)
+                  : ValueListenableBuilder<int>(valueListenable: ch.feed, builder: (_, _, _) => ChatFeedView(controller: c)),
+            ),
           ),
         ),
-      ),
-      ValueListenableBuilder<int>(valueListenable: ch.feed, builder: (_, _, _) => NeedsAnswerCard(controller: c)),
-      ValueListenableBuilder<int>(valueListenable: ch.composer, builder: (_, _, _) => c.activeViewMode == ChatViewMode.terminal ? const SizedBox.shrink() : ComposerBar(controller: c, voiceCall: _voiceCall)),
+        ValueListenableBuilder<int>(valueListenable: ch.feed, builder: (_, _, _) => NeedsAnswerCard(controller: c)),
+        ValueListenableBuilder<int>(valueListenable: ch.composer, builder: (_, _, _) => c.activeViewMode == ChatViewMode.terminal ? const SizedBox.shrink() : ComposerBar(controller: c, voiceCall: _voiceCall)),
+      ],
       ValueListenableBuilder<int>(valueListenable: ch.status, builder: (_, _, _) => UnifiedBottomStatusBar(controller: c, onOpenInspectorTab: (tab) => _openInspector(tab, true, isWideDesktop))),
     ]);
   }
@@ -492,9 +684,9 @@ class _HerdrHomeScreenState extends State<HerdrHomeScreen> with WidgetsBindingOb
     final vp = ViewportSpec.of(context);
     _syncViewportTransition(vp);
     final isPad = vp.isPad, isWideDesktop = vp.isWideDesktop;
-    final showPadInspector = (isWideDesktop && !_padWideInspectorDismissed) || (isPad && !isWideDesktop && _padInspectorOpen);
+    final showPermanentPadInspector = isWideDesktop && !_padWideInspectorDismissed;
 
-    final padRightInspectorWidth = showPadInspector ? (isWideDesktop ? 336.0 : 300.0) : 34.0;
+    final padRightInspectorWidth = showPermanentPadInspector ? 336.0 : 0.0;
     final padSidebarHost = (isPad && _padSidebarOpen)
         ? _PadPermanentSidebarHost(
             controller: c,
@@ -572,7 +764,19 @@ class _HerdrHomeScreenState extends State<HerdrHomeScreen> with WidgetsBindingOb
                 Scaffold(
               key: _scaffoldKey,
               drawerEnableOpenDragGesture: false,
-              appBar: vp.hideAppBar
+              endDrawerEnableOpenDragGesture: isPad && !isWideDesktop,
+              endDrawer: (isPad && !isWideDesktop)
+                  ? ValueListenableBuilder<int>(
+                      valueListenable: ch.inspector,
+                      builder: (_, _, _) => RightInspectorDrawer(
+                        controller: c,
+                        isPermanent: false,
+                        onOpenBrowserInMain: _openPadBrowserInMain,
+                        onOpenRemoteViewInMain: _openPadRemoteViewInMain,
+                      ),
+                    )
+                  : null,
+              appBar: (vp.hideAppBar || isPad)
                   ? null
                   : PreferredSize(
                       preferredSize: Size.fromHeight(vp.appBarHeight),
@@ -675,7 +879,7 @@ class _HerdrHomeScreenState extends State<HerdrHomeScreen> with WidgetsBindingOb
                           IconButton(key: const Key('session-actions-more-btn'), tooltip: '세션 메뉴', onPressed: () => showSessionActionsSheet(context, c, session), icon: const Icon(Icons.more_horiz_rounded)),
                         ValueListenableBuilder<int>(valueListenable: ch.chrome, builder: (_, _, _) => TopbarGithubPill(controller: c)),
                         IconButton(key: const Key('pad-settings-btn'), tooltip: '설정', onPressed: () => _openPadSettingsSheet(c), icon: const Icon(Icons.settings_outlined, size: 20)),
-                        IconButton(key: const Key('open-inspector-drawer-btn'), tooltip: showPadInspector ? '우측 패널 닫기' : '우측 패널 열기', onPressed: () => _openInspector(c.inspectorTab, true, isWideDesktop), icon: Icon(showPadInspector ? Icons.view_sidebar_rounded : Icons.view_sidebar_outlined)),
+                        IconButton(key: const Key('open-inspector-drawer-btn'), tooltip: showPermanentPadInspector ? '우측 패널 닫기' : '우측 패널 열기', onPressed: () => _openInspector(c.inspectorTab, true, isWideDesktop), icon: Icon(showPermanentPadInspector ? Icons.view_sidebar_rounded : Icons.view_sidebar_outlined)),
                       ]
                     : [
                         if (_mobileTab == MobileShellTab.thread && canTerminal && session.isAgent)
@@ -703,29 +907,29 @@ class _HerdrHomeScreenState extends State<HerdrHomeScreen> with WidgetsBindingOb
                       ),
                     ),
               body: SafeArea(
-                top: vp.hideAppBar,
+                top: vp.hideAppBar || isPad,
                 child: isPad
                     ? LayoutBuilder(
                         builder: (context, constraints) {
                           final bodyWidth = constraints.maxWidth.isFinite ? constraints.maxWidth : vp.width;
-                          final rightInspectorWidth = showPadInspector ? (isWideDesktop ? 336.0 : 300.0) : 34.0;
+                          final rightInspectorWidth = showPermanentPadInspector ? 336.0 : 0.0;
                           return Stack(
                             children: [
                               Row(children: [
                                 ?padSidebarHost,
-                                Expanded(child: _buildPadThreadCanvas(c, isWideDesktop)),
-                                if (showPadInspector)
+                                Expanded(child: _buildPadThreadCanvas(c, isWideDesktop, showPermanentPadInspector)),
+                                if (showPermanentPadInspector)
                                   ValueListenableBuilder<int>(
                                     valueListenable: ch.inspector,
                                     builder: (_, _, _) => SizedBox(
                                       width: rightInspectorWidth,
-                                      child: RightInspectorDrawer(controller: c, isPermanent: true),
+                                      child: RightInspectorDrawer(
+                                        controller: c,
+                                        isPermanent: true,
+                                        onOpenBrowserInMain: _openPadBrowserInMain,
+                                        onOpenRemoteViewInMain: _openPadRemoteViewInMain,
+                                      ),
                                     ),
-                                  )
-                                else
-                                  ValueListenableBuilder<int>(
-                                    valueListenable: ch.inspector,
-                                    builder: (_, _, _) => _buildPadCollapsedInspectorRail(c, isWideDesktop),
                                   ),
                               ]),
                               if (_padSidebarOpen)
