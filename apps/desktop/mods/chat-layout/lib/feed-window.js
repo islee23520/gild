@@ -1,4 +1,4 @@
-export const DEFAULT_VISIBLE_TURNS = 6;
+export const DEFAULT_VISIBLE_TURNS = 4;
 export const WARM_INITIAL_TURNS = 3;
 export const TURN_WINDOW_STEP = 8;
 export const MEGA_MSG_CHARS = 2400;

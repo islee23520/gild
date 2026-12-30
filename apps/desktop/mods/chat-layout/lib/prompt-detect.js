@@ -127,7 +127,19 @@ const isActivelyWorkingScreen = (tail, menu = null, checks = null) => {
   return !hasInteractiveMenu;
 };
 
+const QUICK_PROMPT_HINT_RE = /[❯›▸>☐☑]|\[[ xX]\]|\(y\/n\)|\[Y\/n\]|\[y\/N\]/i;
+
 export const detectPendingPrompt = ({ status, nativePrompt, rawScreen } = {}) => {
+  const blocked = status === 'blocked';
+  const hasNative = Boolean(
+    (nativePrompt?.kind === 'artifact-approval' && (nativePrompt.artifact?.path || nativePrompt.artifact?.name))
+    || nativePrompt?.questions?.length
+  );
+  if (!blocked && !hasNative) {
+    const raw = String(rawScreen || '');
+    const quickTail = raw.length > 4096 ? raw.slice(-4096) : raw;
+    if (!quickTail || !QUICK_PROMPT_HINT_RE.test(quickTail)) return null;
+  }
   const tail = cleanLines(rawScreen).slice(-28);
   const screenTail = tail.slice(-6);
   const menu = parseNumberedMenu(tail);
@@ -136,7 +148,6 @@ export const detectPendingPrompt = ({ status, nativePrompt, rawScreen } = {}) =>
   if (nativePrompt?.kind === 'artifact-approval' && (nativePrompt.artifact?.path || nativePrompt.artifact?.name)) {
     if (workingActive) return null;
     const art = nativePrompt.artifact;
-    const blocked = status === 'blocked';
     const hasScreenMenu = Boolean(blocked && (menu || tail.slice(-6).some((l) => CONFIRM_RE.test(l))));
     return {
       kind: 'artifact-approval',
@@ -173,7 +184,6 @@ export const detectPendingPrompt = ({ status, nativePrompt, rawScreen } = {}) =>
       source: 'native',
     };
   }
-  const blocked = status === 'blocked';
   if (!blocked && workingActive) return null;
   if (menu && (blocked || (menu._hasCursor && menu._afterLines.some((l) => MENU_HINT_RE.test(l))))) {
     return stripMenuMeta(menu);
