@@ -28,8 +28,8 @@ import 'theme.dart';
 import 'ui_channels.dart';
 import 'viewport_layout.dart';
 
-const String kAppVersion = '0.2.78';
-const int kAppBuildNumber = 91;
+const String kAppVersion = '0.2.79';
+const int kAppBuildNumber = 92;
 
 final RegExp _kStrictAppVersionRe = RegExp(r'^v?(\d{1,9})\.(\d{1,9})\.(\d{1,9})(?:\+(\d{1,9}))?$');
 
@@ -987,7 +987,7 @@ class HerdrAppController extends ChangeNotifier {
       final sig = '$addr|${sidePanelsSignature(gitState: snap.gitState, dagState: snap.dagState, diffFiles: snap.diffFiles, configFields: snap.configFields, slashCommands: snap.slashCommands, workspaceFiles: snap.workspaceFiles)}|${snap.configPath}|${snap.configOrchestrationGraph?.length ?? 0}';
       if (sig == _lastSideSig) return;
       final compChanged = snap.slashCommands.length != slashCommands.length || snap.workspaceFiles.length != workspaceFiles.length;
-      _lastSideSig = sig; gitState = snap.gitState; dagState = snap.dagState; diffFiles = snap.diffFiles; configFields = snap.configFields; configPath = snap.configPath; configExtraPaths = snap.configExtraPaths; configOrchestrationGraph = snap.configOrchestrationGraph; slashCommands = snap.slashCommands; workspaceFiles = snap.workspaceFiles;
+      _lastSideSig = sig; gitState = snap.gitState; dagState = dagState.chooseNewer(snap.dagState); diffFiles = snap.diffFiles; configFields = snap.configFields; configPath = snap.configPath; configExtraPaths = snap.configExtraPaths; configOrchestrationGraph = snap.configOrchestrationGraph; slashCommands = snap.slashCommands; workspaceFiles = snap.workspaceFiles;
       channels.onSide(composerChanged: compChanged); _emit();
     } catch (_) {}
   }

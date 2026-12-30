@@ -191,16 +191,61 @@ typedef DagEdge = ({int fromWaveIndex, int toWaveIndex, int fromColIndex, int fr
 typedef DagWave = ({int waveNum, int waveIndex, List<Map<String, dynamic>> nodes});
 
 class DagWorkspaceState {
-  const DagWorkspaceState({this.activeCount = 0, this.runs = const [], this.library = const []});
+  const DagWorkspaceState({this.activeCount = 0, this.maxSeq = 0, this.runs = const [], this.library = const []});
   final int activeCount;
+  final int maxSeq;
   final List<Map<String, dynamic>> runs;
   final List<Map<String, dynamic>> library;
 
-  Map<String, dynamic>? get primaryRun {
-    for (final r in runs) {
-      if (r['status'] == 'running') return r;
+  static int _runSeq(Map<String, dynamic> r) => asIntVal(r['seq']);
+  static double _runTs(Map<String, dynamic> r) {
+    final iso = '${r['updatedAtIso'] ?? r['updatedAt'] ?? ''}'.trim();
+    final dt = DateTime.tryParse(iso.contains(' ') ? iso.replaceFirst(' ', 'T') : iso);
+    final mt = (r['mtime'] is num) ? (r['mtime'] as num).toDouble() * 1000.0 : 0.0;
+    final ms = dt?.millisecondsSinceEpoch.toDouble() ?? 0.0;
+    return ms > mt ? ms : mt;
+  }
+
+  /// Monotonic freshness gate: slower polls never clobber newer (seq, updatedAt) state.
+  DagWorkspaceState chooseNewer(DagWorkspaceState next) {
+    if (maxSeq > 0 && next.maxSeq > 0 && next.maxSeq < maxSeq) return this;
+    if (maxSeq == next.maxSeq && runs.isNotEmpty && next.runs.isNotEmpty) {
+      final curTs = runs.map(_runTs).reduce((a, b) => a > b ? a : b);
+      final nxtTs = next.runs.map(_runTs).reduce((a, b) => a > b ? a : b);
+      if (curTs > 0 && nxtTs > 0 && nxtTs < curTs) return this;
     }
-    return runs.isNotEmpty ? runs.first : null;
+    return next;
+  }
+
+  Map<String, dynamic>? get latestFocusHint {
+    Map<String, dynamic>? best;
+    var bestSeq = -1;
+    for (final r in runs) {
+      final fh = asMapVal(r['focusHint']);
+      if (fh.isEmpty) continue;
+      final seq = asIntVal(fh['seq'], _runSeq(r));
+      if (seq >= bestSeq) {
+        bestSeq = seq;
+        best = {...fh, 'seq': seq, 'target_key': '${fh['target_key'] ?? r['key'] ?? ''}'};
+      }
+    }
+    return best;
+  }
+
+  Map<String, dynamic>? get primaryRun {
+    final active = runs.where((r) => r['status'] == 'running' || r['status'] == 'paused').toList();
+    if (active.isEmpty) return runs.isNotEmpty ? runs.first : null;
+    final hint = latestFocusHint;
+    final hk = '${hint?['target_key'] ?? ''}';
+    if (hk.isNotEmpty) {
+      final hit = active.where((r) => '${r['key']}' == hk).firstOrNull;
+      if (hit != null) return hit;
+    }
+    active.sort((a, b) {
+      final sc = _runSeq(b).compareTo(_runSeq(a));
+      return sc != 0 ? sc : _runTs(b).compareTo(_runTs(a));
+    });
+    return active.first;
   }
 
   String get headline {
@@ -215,8 +260,14 @@ class DagWorkspaceState {
 
   factory DagWorkspaceState.fromJson(Map<String, dynamic> j) {
     final runs = asListVal(j['runs']);
+    var maxSeq = asIntVal(j['maxSeq']);
+    for (final r in runs) {
+      final s = _runSeq(r);
+      if (s > maxSeq) maxSeq = s;
+    }
     return DagWorkspaceState(
       activeCount: j.containsKey('activeCount') ? asIntVal(j['activeCount']) : runs.where((r) => r['status'] == 'running').length,
+      maxSeq: maxSeq,
       runs: runs,
       library: asListVal(j['library']),
     );

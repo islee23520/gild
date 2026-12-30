@@ -39,6 +39,7 @@ class DagInspectorTab extends StatefulWidget {
 
 class _DagInspectorTabState extends State<DagInspectorTab> {
   String _subTab = 'runs', _selectedRun = '', _selectedNode = '';
+  bool _autoFollow = true;
   bool _showCompleted = false;
 
   ({String icon, String label, Color color}) _statusMeta(HerdrPalette p, String st) => switch (st) {
@@ -56,15 +57,22 @@ class _DagInspectorTabState extends State<DagInspectorTab> {
     final runs = dag.runs, lib = dag.library;
     final activeRuns = runs.where((r) => r['status'] == 'running' || r['status'] == 'paused').toList();
     final completedRuns = runs.where((r) => r['status'] != 'running' && r['status'] != 'paused').toList();
-    final curRun = runs.where((r) => '${r['key']}' == _selectedRun).firstOrNull ?? dag.primaryRun;
+    final curRun = _autoFollow
+        ? dag.primaryRun
+        : (runs.where((r) => '${r['key']}' == _selectedRun).firstOrNull ?? dag.primaryRun);
     final nodes = curRun != null ? asListVal(curRun['nodes']) : const <Map<String, dynamic>>[];
     final waveGraph = curRun != null ? layoutDagWaves(nodes) : (waves: const <DagWave>[], edges: const <DagEdge>[]);
     final swarmMembers = widget.controller.inspector?.swarmMembers ?? const <Map<String, dynamic>>[];
     final boardTail = curRun != null ? asListVal(curRun['boardTail']) : const <Map<String, dynamic>>[];
     final runKey = '${curRun?['key'] ?? ''}';
-    final selId = _selectedNode.startsWith('$runKey:')
+    final hintNode = _autoFollow && '${dag.latestFocusHint?['target_key'] ?? ''}' == runKey
+        ? '${dag.latestFocusHint?['target_node'] ?? ''}'
+        : '';
+    final selId = (!_autoFollow && _selectedNode.startsWith('$runKey:'))
         ? _selectedNode.substring('$runKey:'.length)
-        : (nodes.where((n) => n['status'] == 'running' || n['status'] == 'failed').firstOrNull?['id'] ?? nodes.firstOrNull?['id'] ?? '').toString();
+        : (hintNode.isNotEmpty && nodes.any((n) => '${n['id']}' == hintNode)
+            ? hintNode
+            : (nodes.where((n) => n['status'] == 'running' || n['status'] == 'failed').firstOrNull?['id'] ?? nodes.firstOrNull?['id'] ?? '').toString());
     final selNode = nodes.where((n) => '${n['id']}' == selId).firstOrNull;
 
     return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
@@ -80,17 +88,27 @@ class _DagInspectorTabState extends State<DagInspectorTab> {
       ),
       Expanded(
         child: ListView(padding: const EdgeInsets.fromLTRB(12, 4, 12, 14), children: [
+          if (_subTab == 'runs' && !_autoFollow && activeRuns.isNotEmpty)
+            Padding(
+              padding: const EdgeInsets.only(bottom: 8),
+              child: ActionChip(
+                key: const Key('dag-mobile-follow-rearm'),
+                avatar: Icon(Icons.my_location_rounded, size: 14, color: p.accent),
+                label: Text('● 활성 실행 추적 (${activeRuns.first['name'] ?? activeRuns.first['key']})', style: TextStyle(color: p.fg, fontSize: 11, fontWeight: FontWeight.w600)),
+                onPressed: () => setState(() { _autoFollow = true; _selectedRun = ''; _selectedNode = ''; }),
+              ),
+            ),
           if (_subTab == 'runs' && runs.length > 1)
             Padding(
               padding: const EdgeInsets.only(bottom: 8),
               child: Wrap(spacing: 5, runSpacing: 5, children: [
                 for (final r in activeRuns)
-                  ChoiceChip(label: Text('● ${r['name'] ?? r['key']}', style: const TextStyle(fontSize: 10.5)), selected: runKey == '${r['key']}', onSelected: (_) => setState(() => _selectedRun = '${r['key']}')),
+                  ChoiceChip(label: Text('● ${r['name'] ?? r['key']}', style: const TextStyle(fontSize: 10.5)), selected: runKey == '${r['key']}', onSelected: (_) => setState(() { _autoFollow = false; _selectedRun = '${r['key']}'; })),
                 if (completedRuns.isNotEmpty && activeRuns.isNotEmpty)
                   ActionChip(label: Text('완료 ${completedRuns.length} [${_showCompleted ? '−' : '+'}]', style: const TextStyle(fontSize: 10.5)), onPressed: () => setState(() => _showCompleted = !_showCompleted)),
                 if (_showCompleted || activeRuns.isEmpty)
                   for (final r in completedRuns)
-                    ChoiceChip(label: Text('${r['name'] ?? r['key']}', style: const TextStyle(fontSize: 10.5)), selected: runKey == '${r['key']}', onSelected: (_) => setState(() => _selectedRun = '${r['key']}')),
+                    ChoiceChip(label: Text('${r['name'] ?? r['key']}', style: const TextStyle(fontSize: 10.5)), selected: runKey == '${r['key']}', onSelected: (_) => setState(() { _autoFollow = false; _selectedRun = '${r['key']}'; })),
               ]),
             ),
           if (_subTab == 'runs' && curRun == null)
@@ -130,9 +148,12 @@ class _DagInspectorTabState extends State<DagInspectorTab> {
   Widget _buildRunHeader(HerdrPalette p, Map<String, dynamic> run) {
     final counts = asMapVal(run['counts']);
     final failed = asIntVal(counts['failed']), running = asIntVal(counts['running']), done = asIntVal(counts['completed']);
+    final act = run['status'] == 'running' ? asMapVal(run['activity']) : const <String, dynamic>{};
+    final actLabel = ['${act['phase'] ?? ''}'.trim(), '${act['tool'] ?? ''}'.trim()].where((s) => s.isNotEmpty).join(' · ');
     return _box(p, borderColor: running > 0 ? p.accent : p.border, child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
       Row(children: [
         _chip('SWARM × DAG', p.accent),
+        if (actLabel.isNotEmpty) ...[const SizedBox(width: 5), _chip(actLabel, p.yellow)],
         const SizedBox(width: 6),
         Expanded(child: Text('${run['name'] ?? run['key']}', maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(color: p.fg, fontSize: 12, fontWeight: FontWeight.w700))),
         if (failed > 0)
@@ -167,7 +188,7 @@ class _DagInspectorTabState extends State<DagInspectorTab> {
     final deps = (n['deps'] is List) ? (n['deps'] as List).map((e) => '$e').toList() : const <String>[];
     final line2 = ['${n['route'] ?? ''}'.isNotEmpty ? '${n['route']}' : meta.label, if (n['elapsedSec'] != null) '${n['elapsedSec']}s'].join(' · ');
     return InkWell(
-      onTap: () => setState(() => _selectedNode = '$runKey:$nid'),
+      onTap: () => setState(() { _autoFollow = false; _selectedRun = runKey; _selectedNode = '$runKey:$nid'; }),
       borderRadius: BorderRadius.circular(7),
       child: Container(
         padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 6),

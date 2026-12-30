@@ -212,4 +212,28 @@ void main() {
     expect(mergeVoiceSentenceDelta('안녕하세요', '안녕하세요 오늘 일정 알려줘'), '안녕하세요 오늘 일정 알려줘');
     expect(mergeVoiceSentenceDelta('hello', 'world'), 'hello world');
   });
+
+  test('DagWorkspaceState honors v4.5.0 seq freshness gate and focusHint primaryRun selection', () {
+    final newer = DagWorkspaceState.fromJson({
+      'maxSeq': 12,
+      'runs': [
+        {'key': 'old-run', 'name': 'Old', 'status': 'running', 'seq': 6, 'updatedAtIso': '2026-12-30T12:00:06Z'},
+        {
+          'key': 'wf-new', 'name': 'Workflow New', 'status': 'running', 'seq': 12,
+          'updatedAtIso': '2026-12-30T12:00:12Z',
+          'focusHint': {'version': 1, 'target_key': 'wf-new', 'target_node': 'n2', 'kind': 'started', 'seq': 12},
+        },
+      ],
+    });
+    final stale = DagWorkspaceState.fromJson({
+      'maxSeq': 9,
+      'runs': [
+        {'key': 'old-run', 'name': 'Old', 'status': 'completed', 'seq': 9},
+      ],
+    });
+    expect(newer.primaryRun?['key'], 'wf-new');
+    expect(newer.latestFocusHint?['target_node'], 'n2');
+    expect(newer.chooseNewer(stale).maxSeq, 12);
+    expect(stale.chooseNewer(newer).maxSeq, 12);
+  });
 }

@@ -2,6 +2,7 @@ import { div } from 'gpui-kit';
 import { h_flex, v_flex } from 'gpui-base';
 import { hc, notify, setShared } from 'herdr';
 import { SIDEBAR_PANEL_KEY } from '../lib/channels.js';
+import { chooseNewerDagSnapshot, resolveDagFocus } from '../lib/dag-focus.js';
 import { filterDagBoardTail, filterDagLibrary, mergeSupersetRuns } from '../lib/dag-layout.js';
 import { alpha, fmtElapsedSec, semanticTokens } from '../lib/format.js';
 import { isSectionCollapsed, toggleSectionCollapsed } from '../lib/overview-state.js';
@@ -15,9 +16,10 @@ export const ensureWorkspaceDagsLoaded = (view, insp, probeFn, cx, force = false
   const convId = String(insp?.convId || '').trim();
   const machine = insp?.machine || null;
   const key = `${machine || 'local'}|${cwd}|${convId}`;
-  const st = view.dagState || (view.dagState = { key: '', loading: false, data: null, error: null, lastAt: 0, selectedRun: '', selectedNode: '', subTab: 'runs', showCompleted: false });
+  const st = view.dagState || (view.dagState = { key: '', loading: false, data: null, error: null, lastAt: 0, selectedRun: '', selectedNode: '', follow: true, lastUserInputAt: 0, seenHintSeq: null, subTab: 'runs', showCompleted: false });
   if (!cwd && !convId) return st;
-  const activeRun = st.data?.activeCount > 0;
+  const swLive = (insp?.swarm?.counts?.working || 0) > 0 || (insp?.swarm?.counts?.live || 0) > 0;
+  const activeRun = (st.data?.activeCount || 0) > 0 || swLive;
   const stale = Date.now() - (st.lastAt || 0) >= (activeRun ? 2200 : 10000);
   if (!force && st.key === key && (st.loading || (st.data && !stale))) return st;
   st.key = key;
@@ -28,11 +30,9 @@ export const ensureWorkspaceDagsLoaded = (view, insp, probeFn, cx, force = false
       if (view.dagState?.key !== key) return;
       view.dagState.loading = false;
       view.dagState.lastAt = Date.now();
-      view.dagState.data = data || { activeCount: 0, runs: [], library: [] };
-      if (!view.dagState.selectedRun && data?.runs?.[0]?.key) {
-        view.dagState.selectedRun = data.runs[0].key;
-      }
-      if (data?.activeCount > 0) {
+      view.dagState.data = chooseNewerDagSnapshot(view.dagState.data, data || { activeCount: 0, runs: [], library: [] });
+      const stillActive = (view.dagState.data?.activeCount || 0) > 0 || (insp?.swarm?.counts?.working || 0) > 0 || (insp?.swarm?.counts?.live || 0) > 0;
+      if (stillActive) {
         nextCx.timer.after(2300, (pollCx) => {
           if (view.dagState?.key === key) ensureWorkspaceDagsLoaded(view, insp, probeFn, pollCx, true);
         });
@@ -125,7 +125,7 @@ export const renderDagPanel = (view, insp, t, query, cx, { probeDags, invalidate
   }
   if (cx) ensureWorkspaceDagsLoaded(view, insp, probeDags, cx, false);
   const sem = semanticTokens(t);
-  const st = view.dagState || (view.dagState = { key: '', loading: false, data: null, error: null, lastAt: 0, selectedRun: '', selectedNode: '', subTab: 'runs', showCompleted: false });
+  const st = view.dagState || (view.dagState = { key: '', loading: false, data: null, error: null, lastAt: 0, selectedRun: '', selectedNode: '', follow: true, lastUserInputAt: 0, seenHintSeq: null, subTab: 'runs', showCompleted: false });
   const rawRuns = st.data?.runs || null, rawSwarm = insp?.swarm || null;
   const rm = view._dagRunsMemo;
   const runs = (rm && rm.rawRuns === rawRuns && rm.rawSwarm === rawSwarm)
@@ -135,7 +135,8 @@ export const renderDagPanel = (view, insp, t, query, cx, { probeDags, invalidate
   const filteredLibrary = filterDagLibrary(library, query);
   const searching = Boolean(String(query || '').trim());
   const subTab = st.subTab || 'runs';
-  const curRun = runs.find((r) => r.key === st.selectedRun) || runs.find((r) => r.status === 'running') || runs[0] || null;
+  const focus = resolveDagFocus({ runs, st, nowMs: Date.now(), mayTakeFocus: !searching && !view.modalOpen });
+  const curRun = focus.curRun;
   const swBoardCount = insp?.swarm?.boardTotal || insp?.swarm?.recentBoard?.length || curRun?.boardTail?.length || 0;
   const swThreadCount = (insp?.swarm?.threads?.length || 0) + (insp?.swarm?.screenshots?.length || 0);
   const cnt = (label, n) => (n > 0 ? `${label} ${n}` : label);
@@ -164,7 +165,7 @@ export const renderDagPanel = (view, insp, t, query, cx, { probeDags, invalidate
       .child(reloadBtn('dag-reload-btn', st.loading, t, (_e, ncx) => ensureWorkspaceDagsLoaded(view, insp, probeDags, ncx, true))))
     .when(subTab === 'runs', (e) => e.child(
       renderDagGraphView({
-        view, insp, t, query, runs, curRun, st, invalidateDag,
+        view, insp, t, query, runs, curRun, st, focus, invalidateDag,
         probeDags: (ncx) => ensureWorkspaceDagsLoaded(view, insp, probeDags, ncx, true),
         onOpenWorker: openWorker,
       })

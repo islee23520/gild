@@ -360,3 +360,111 @@ test('dag_probe extracts summary dicts + 2000-char previewTruncated, and layoutD
     fs.rmSync(tmp, { recursive: true, force: true });
   }
 });
+
+test('dag_probe auto-supersedes stale older running DAG/workflow runs when a newer run exists', () => {
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'herdr-dag-supersede-'));
+  const RELAY_PROBE = path.resolve(import.meta.dirname, '../../../services/relay/probes/dag_probe.py');
+  try {
+    const home = path.join(tmp, 'home');
+    const repo = path.join(tmp, 'repo');
+    const runsDir = path.join(repo, '.omo', 'dags', 'runs');
+    fs.mkdirSync(runsDir, { recursive: true });
+    const oldFp = path.join(runsDir, 'old-run.json');
+    const newFp = path.join(runsDir, 'new-run.json');
+    fs.writeFileSync(oldFp, JSON.stringify({
+      key: 'old-run', name: 'Old Stuck DAG', nodes: { a: { status: 'running' }, b: { status: 'completed' } },
+    }));
+    const past = new Date(Date.now() - 20_000);
+    fs.utimesSync(oldFp, past, past);
+    fs.writeFileSync(newFp, JSON.stringify({
+      key: 'new-run', name: 'New Active DAG', nodes: { c: { status: 'running' } },
+    }));
+    const env = { ...process.env, HOME: home, USERPROFILE: home };
+    for (const probePath of [PROBE, RELAY_PROBE]) {
+      const out = JSON.parse(execFileSync('python3', ['-B', probePath, repo, 'list', ''], { env, encoding: 'utf8' }));
+      assert.equal(out.activeCount, 1);
+      assert.equal(out.runs[0].key, 'new-run');
+      assert.equal(out.runs[0].status, 'running');
+      assert.equal(out.runs[1].key, 'old-run');
+      assert.equal(out.runs[1].status, 'completed');
+      assert.equal(out.runs[1].superseded, true);
+      assert.equal(out.runs[1].counts.running, 0);
+    }
+  } finally {
+    fs.rmSync(tmp, { recursive: true, force: true });
+  }
+});
+
+test('v4.5.0 Producer->Consumer contract: empty-node running workflow, concurrent swarm+workflow, seq/focus_hint/activity & 3-state arbitration', async () => {
+  const { chooseNewerDagSnapshot, resolveDagFocus } = await import('../mods/chat-layout/lib/dag-focus.js');
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'herdr-dag-v450-'));
+  const RELAY_PROBE = path.resolve(import.meta.dirname, '../../../services/relay/probes/dag_probe.py');
+  try {
+    const home = path.join(tmp, 'home');
+    const repo = path.join(tmp, 'repo');
+    const runsDir = path.join(repo, '.omo', 'dags', 'runs');
+    fs.mkdirSync(runsDir, { recursive: true });
+    // Concurrent active swarm + just-started empty-node workflow + completed run with stale activity
+    fs.writeFileSync(path.join(runsDir, 'sw-active.json'), JSON.stringify({
+      key: 'sw-active', name: 'Live Swarm', kind: 'swarm', status: 'running', seq: 10,
+      updated_at: '2026-12-30T12:00:10Z',
+      activity: { phase: 'implement', tool: 'edit_file', since: '2026-12-30T12:00:01Z', last_at: '2026-12-30T12:00:10Z' },
+      nodes: { worker1: { status: 'running', source: 'swarm', label: 'Worker 1', generation: 2, updated_at: '2026-12-30T12:00:10Z', activity: { phase: 'coding', tool: 'edit_file' } } },
+    }));
+    fs.writeFileSync(path.join(runsDir, 'wf-starting.json'), JSON.stringify({
+      key: 'wf-starting', name: 'Workflow Boot', kind: 'workflow', status: 'running', seq: 12,
+      updated_at: '2026-12-30T12:00:12Z',
+      focus_hint: { version: 1, target_key: 'wf-starting', target_node: 'wf-starting', kind: 'started', seq: 12, at: '2026-12-30T12:00:12Z', by: 'run_workflow' },
+      activity: { phase: 'boot', tool: 'run_workflow' },
+      nodes: {},
+    }));
+    fs.writeFileSync(path.join(runsDir, 'old-done.json'), JSON.stringify({
+      key: 'old-done', name: 'Done Run', kind: 'dag', status: 'completed', seq: 5,
+      activity: { phase: 'stale-spinner', tool: 'bash' },
+      nodes: { n1: { status: 'completed', activity: { phase: 'stale', tool: 'bash' } } },
+    }));
+
+    const env = { ...process.env, HOME: home, USERPROFILE: home };
+    for (const probePath of [PROBE, RELAY_PROBE]) {
+      const out = JSON.parse(execFileSync('python3', ['-B', probePath, repo, 'list', ''], { env, encoding: 'utf8' }));
+      assert.equal(out.maxSeq, 12);
+      assert.equal(out.activeCount, 2, 'concurrent swarm and workflow must NOT supersede each other');
+      const wf = out.runs.find((r) => r.key === 'wf-starting');
+      const sw = out.runs.find((r) => r.key === 'sw-active');
+      const done = out.runs.find((r) => r.key === 'old-done');
+      assert.equal(wf.status, 'running');
+      assert.equal(wf.nodes.length, 1);
+      assert.equal(wf.focusHint.target_key, 'wf-starting');
+      assert.equal(sw.status, 'running');
+      assert.equal(sw.activity.phase, 'implement');
+      assert.equal(sw.nodes[0].source, 'swarm');
+      assert.equal(sw.nodes[0].generation, 2);
+      assert.equal(done.activity, null, 'non-running activity must be force-cleared');
+      assert.equal(done.nodes[0].activity, null);
+
+      // Freshness gate rejects older seq snapshot
+      const staleSnap = { maxSeq: 8, runs: [{ key: 'old-done', seq: 8, status: 'completed' }] };
+      assert.equal(chooseNewerDagSnapshot(out, staleSnap), out);
+
+      // 3-state focus arbitration: default follow tracks newest active run (wf-starting)
+      const st = { follow: true, selectedRun: 'old-done', lastUserInputAt: 0, seenHintSeq: 0 };
+      const f1 = resolveDagFocus({ runs: out.runs, st, nowMs: 10_000, mayTakeFocus: true });
+      assert.equal(f1.curRun.key, 'wf-starting');
+      assert.equal(f1.offer, null);
+
+      // Quiet-window (<3s since user input) emits non-stealing offer instead of jumping
+      const stRecent = { follow: true, selectedRun: 'old-done', lastUserInputAt: 9_000, seenHintSeq: 5 };
+      const f2 = resolveDagFocus({ runs: out.runs, st: stRecent, nowMs: 10_000, mayTakeFocus: true });
+      assert.equal(f2.curRun.key, 'old-done');
+      assert.equal(f2.offer.key, 'wf-starting');
+
+      // Manual pin stays locked while offering active run
+      const stPin = { follow: false, selectedRun: 'old-done', lastUserInputAt: 0, seenHintSeq: 12 };
+      const f3 = resolveDagFocus({ runs: out.runs, st: stPin, nowMs: 20_000, mayTakeFocus: true });
+      assert.equal(f3.curRun.key, 'old-done');
+      assert.equal(f3.offer.key, 'wf-starting');
+    }
+  } finally {
+    fs.rmSync(tmp, { recursive: true, force: true });
+  }
+});

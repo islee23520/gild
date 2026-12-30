@@ -178,8 +178,9 @@ def collect_dags_summary(roots):
         if not key or key in seen_keys:
             continue
         seen_keys.add(key)
+        doc_st = str(doc.get("status") or "").strip().lower()
         done = sum(1 for v in vals if str(v.get("status") or "").lower() in ("completed", "done"))
-        running = sum(1 for v in vals if str(v.get("status") or "").lower() == "running")
+        running = 0 if (len(out) > 0 or doc_st in ("superseded", "cancelled", "completed")) else sum(1 for v in vals if str(v.get("status") or "").lower() == "running")
         out.append({"key": key, "name": str(doc.get("name") or key).strip()[:160], "done": done, "total": len(vals), "running": running})
         if len(out) >= 6:
             break

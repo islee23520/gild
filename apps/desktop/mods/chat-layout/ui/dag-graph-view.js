@@ -137,49 +137,38 @@ const renderSelectedNodeDetails = (view, n, { curRun, insp, t, sem, onOpenWorker
     ));
 };
 
-export const renderDagGraphView = ({ view, insp, t, query, runs, curRun, st, invalidateDag, probeDags, onOpenWorker }) => {
-  const sem = semanticTokens(t);
-  const { activeRuns, completedRuns } = partitionDagRuns(runs);
-  const showCompleted = Boolean(st.showCompleted) || activeRuns.length === 0;
-  const canvasW = Math.min(760, Math.max(240, (view.rightSidebarWidth || 420) - 36));
-  const dm = view._dagGraphMemo;
+export const renderDagGraphView = ({ view, insp, t, query, runs, curRun, st, focus = null, invalidateDag, probeDags, onOpenWorker }) => {
+  const sem = semanticTokens(t), { activeRuns, completedRuns } = partitionDagRuns(runs), showCompleted = Boolean(st.showCompleted) || activeRuns.length === 0;
+  const canvasW = Math.min(760, Math.max(240, (view.rightSidebarWidth || 420) - 36)), dm = view._dagGraphMemo;
   let visibleNodes, graph;
-  if (dm && dm.curRun === curRun && dm.query === query && dm.canvasW === canvasW) {
-    ({ visibleNodes, graph } = dm);
-  } else {
+  if (dm && dm.curRun === curRun && dm.query === query && dm.canvasW === canvasW) ({ visibleNodes, graph } = dm);
+  else {
     visibleNodes = curRun ? filterDagNodes(curRun.nodes || [], query) : [];
     graph = curRun ? layoutDagGraph2D(visibleNodes, canvasW) : { rows: [], allEdges: [], canvasW };
     view._dagGraphMemo = { curRun, query, canvasW, visibleNodes, graph };
   }
-  const selectedId = st.selectedNode?.startsWith(`${curRun?.key}:`)
+  const selectedId = (st.follow === false && st.selectedNode?.startsWith(`${curRun?.key}:`))
     ? st.selectedNode.slice(`${curRun.key}:`.length)
-    : (visibleNodes.find((n) => n.status === 'running' || n.status === 'failed')?.id || visibleNodes[0]?.id || '');
+    : ((focus?.focusNodeId && visibleNodes.some((n) => n.id === focus.focusNodeId)) ? focus.focusNodeId : (visibleNodes.find((n) => n.status === 'running' || n.status === 'failed')?.id || visibleNodes[0]?.id || ''));
   const selectedNode = visibleNodes.find((n) => n.id === selectedId) || null;
   const kindLabel = curRun?.kind === 'swarm' ? 'SWARM' : (curRun?.kind === 'hybrid' ? 'SWARM × DAG' : 'DAG');
   const budgetDur = curRun?.budget?.elapsed_seconds != null ? fmtElapsedSec(curRun.budget.elapsed_seconds) : '';
-  const runChip = (id, label, active, activeDot, onClick) =>
-    chipBtn(id, h_flex().gap(4).items_center()
-      .when(activeDot, (e) => e.child(uiIcon('circle-half', 10, sem.working)))
-      .child(div().max_w(200).truncate().child(label)), active, t, onClick);
+  const actLabel = (curRun?.status === 'running' && curRun?.activity) ? [curRun.activity.phase, curRun.activity.tool].filter(Boolean).join(' · ') : '';
+  const runChip = (id, label, active, activeDot, onClick) => chipBtn(id, h_flex().gap(4).items_center().when(activeDot, (e) => e.child(uiIcon('circle-half', 10, sem.working))).child(div().max_w(200).truncate().child(label)), active, t, onClick);
+  const pinRun = (key) => (_ev, ncx) => { st.selectedRun = key; st.follow = false; st.lastUserInputAt = Date.now(); ncx.notify(); };
 
   return v_flex().w_full().min_w(0).gap(7)
+    .when(Boolean(focus?.offer || (st.follow === false && activeRuns.length > 0)), (e) => e.child(
+      h_flex().w_full().px(8).py(5).gap(6).items_center().rounded(6).bg(alpha(t.accent, 0.12)).border(1).border_color(alpha(t.accent, 0.45))
+        .child(uiIcon('circle-half', 10, sem.working))
+        .child(div().flex_1().min_w(0).truncate().text_size(10).font_medium().text_color(t.foreground).child(focus?.offer ? `${focus.offer.label} 실행 중` : '수동 고정됨 (활성 실행 존재)'))
+        .child(miniBtn('dag-follow-rearm', focus?.offer ? '이동 · 추적' : '활성 추적', true, t, (_ev, ncx) => { st.follow = true; st.selectedRun = focus?.offer?.key || ''; st.selectedNode = focus?.offer?.node ? `${focus.offer.key}:${focus.offer.node}` : ''; if (focus?.offer?.seq) st.seenHintSeq = focus.offer.seq; ncx.notify(); }))
+    ))
     .when(runs.length > 1, (e) => e.child(
       h_flex().w_full().gap(4).items_center().flex_wrap()
-        .children(activeRuns.map((r, idx) =>
-          runChip(`dag-act-${idx}`, `${r.name} (${r.counts?.completed || 0}/${r.total})`, curRun?.key === r.key, true, (_ev, ncx) => {
-            st.selectedRun = r.key; ncx.notify();
-          })
-        ))
-        .when(completedRuns.length > 0 && activeRuns.length > 0, (x) => x.child(
-          chipBtn('dag-toggle-done', `완료 ${completedRuns.length}`, showCompleted, t, (_ev, ncx) => {
-            st.showCompleted = !st.showCompleted; ncx.notify();
-          })
-        ))
-        .when(showCompleted, (x) => x.children(completedRuns.map((r, idx) =>
-          runChip(`dag-done-${idx}`, `${r.name} (${r.counts?.completed || 0}/${r.total})`, curRun?.key === r.key, false, (_ev, ncx) => {
-            st.selectedRun = r.key; ncx.notify();
-          })
-        )))
+        .children(activeRuns.map((r, idx) => runChip(`dag-act-${idx}`, `${r.name} (${r.counts?.completed || 0}/${r.total})`, curRun?.key === r.key, true, pinRun(r.key))))
+        .when(completedRuns.length > 0 && activeRuns.length > 0, (x) => x.child(chipBtn('dag-toggle-done', `완료 ${completedRuns.length}`, showCompleted, t, (_ev, ncx) => { st.showCompleted = !st.showCompleted; st.lastUserInputAt = Date.now(); ncx.notify(); })))
+        .when(showCompleted, (x) => x.children(completedRuns.map((r, idx) => runChip(`dag-done-${idx}`, `${r.name} (${r.counts?.completed || 0}/${r.total})`, curRun?.key === r.key, false, pinRun(r.key)))))
     ))
     .when(!curRun, (e) => e.child(
       v_flex().p(12).gap(6).rounded(8).bg(t.surface).border(1).border_color(t.border)
@@ -190,7 +179,7 @@ export const renderDagGraphView = ({ view, insp, t, query, runs, curRun, st, inv
       .child(v_flex().p(8).gap(4).rounded(8).bg(t.surface).border(1).border_color(curRun.status === 'running' ? t.accent : t.border)
         .child(h_flex().w_full().gap(5).items_center().flex_wrap()
           .child(badge(kindLabel, t, curRun.status === 'running'))
-          .when(Boolean(curRun.phase), (x) => x.child(badge(curRun.phase, t, false)))
+          .when(Boolean(actLabel || curRun.phase), (x) => x.child(badge(actLabel || curRun.phase, t, Boolean(actLabel))))
           .child(div().flex_1().min_w(0).truncate().text_size(11).font_semibold().text_color(t.foreground).child(curRun.name))
           .when(curRun.counts?.failed > 0 && !curRun.syntheticSwarm, (x) => x.child(
             miniBtn('dag-inv-fail', h_flex().gap(3).items_center().child(uiIcon('rotate', 10, t.accent)).child('실패 초기화'), true, t, (_ev, ncx) => {
@@ -236,7 +225,7 @@ export const renderDagGraphView = ({ view, insp, t, query, runs, curRun, st, inv
             h_flex().w(graph.canvasW).mx_auto().justify_center().gap(graph.gap)
               .children(row.nodes.map((n) => renderGraphNodeBox(n, {
                 curRun, selected: n.id === selectedId, skippedFrom: skippedByTo.get(n.id) || [], t, sem,
-                onSelect: (_ev, ncx) => { st.selectedNode = `${curRun.key}:${n.id}`; ncx.notify(); },
+                onSelect: (_ev, ncx) => { st.selectedNode = `${curRun.key}:${n.id}`; st.selectedRun = curRun.key; st.follow = false; st.lastUserInputAt = Date.now(); ncx.notify(); },
               })))
           );
           return els;
