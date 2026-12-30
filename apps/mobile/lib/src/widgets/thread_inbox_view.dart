@@ -15,7 +15,9 @@ import 'machines_status_page.dart';
 import 'session_actions_sheet.dart';
 
 /// Messenger-style Chatroom Inbox (Needs You -> Pinned -> Active -> Recent).
-/// On Phone, supports vertical-only scroll/drag session focus + 1-tap pin + tap-to-open.
+/// On Phone, preserves normal native scrolling + tap-to-select, and exposes a
+/// dedicated right-edge gesture-scroll button zone only when the viewport has
+/// enough room (>= 360x360); on compact viewports it hides automatically.
 class ThreadInboxView extends StatefulWidget {
   const ThreadInboxView({
     super.key,
@@ -41,9 +43,11 @@ class _ThreadInboxViewState extends State<ThreadInboxView> {
   final Map<String, GlobalKey> _rowKeys = <String, GlobalKey>{};
   String _inboxTab = 'active';
   String _sessionsSearch = '';
-  bool _userScrolling = false;
   String? _scrollFocusAddr;
-  double _shortListDragDy = 0.0;
+  double _zoneDragAccum = 0.0;
+
+  static const double _kMinGestureZoneWidth = 360.0;
+  static const double _kMinGestureZoneHeight = 360.0;
 
   @override
   void dispose() {
@@ -73,34 +77,74 @@ class _ThreadInboxViewState extends State<ThreadInboxView> {
     });
   }
 
-  String? _findFocusedAddressByScroll(ScrollMetrics metrics, List<TerminalSession> ordered) {
-    if (ordered.isEmpty) return null;
-    if (ordered.length == 1) return ordered.first.address;
-    final max = metrics.maxScrollExtent;
-    if (max <= 4.0) return null;
-    final progress = (metrics.pixels / max).clamp(0.0, 1.0);
-    final idx = (progress * (ordered.length - 1)).round().clamp(0, ordered.length - 1);
-    return ordered[idx].address;
-  }
-
-  bool _onScrollNotification(ScrollNotification n, List<TerminalSession> ordered) {
-    if (widget.isPad || ordered.length < 2) return false;
-    if (n is ScrollStartNotification && n.dragDetails != null) {
-      _userScrolling = true;
-    } else if (n is ScrollUpdateNotification && _userScrolling) {
-      final hit = _findFocusedAddressByScroll(n.metrics, ordered);
-      if (hit != null && hit != _scrollFocusAddr) {
-        HapticFeedback.selectionClick();
-        setState(() => _scrollFocusAddr = hit);
-      }
-    } else if (n is ScrollEndNotification && _userScrolling) {
-      _userScrolling = false;
-      final hit = _findFocusedAddressByScroll(n.metrics, ordered) ?? _scrollFocusAddr;
-      if (hit != null && hit != widget.controller.activeAddress) {
-        widget.controller.selectSession(hit);
-      }
-    }
-    return false;
+  Widget _buildGestureScrollZone(HerdrPalette p, List<TerminalSession> ordered) {
+    final curAddr = _scrollFocusAddr ?? widget.controller.activeAddress;
+    final curIdx = ordered.indexWhere((s) => s.address == curAddr);
+    final posLabel = '${curIdx < 0 ? 1 : curIdx + 1}/${ordered.length}';
+    return Positioned(
+      right: 8,
+      top: 0,
+      bottom: 0,
+      child: Center(
+        child: GestureDetector(
+          key: const Key('mobile-inbox-gesture-scroll-zone'),
+          behavior: HitTestBehavior.opaque,
+          onVerticalDragStart: (_) => _zoneDragAccum = 0.0,
+          onVerticalDragUpdate: (d) {
+            _zoneDragAccum += d.delta.dy;
+            const stepPx = 28.0;
+            if (_zoneDragAccum.abs() >= stepPx) {
+              final steps = (_zoneDragAccum / stepPx).truncate();
+              _zoneDragAccum -= steps * stepPx;
+              if (steps != 0) _stepInboxFocus(ordered, steps > 0 ? 1 : -1);
+            }
+          },
+          onVerticalDragCancel: () => _zoneDragAccum = 0.0,
+          onVerticalDragEnd: (_) => _zoneDragAccum = 0.0,
+          child: Container(
+            width: 34,
+            padding: const EdgeInsets.symmetric(vertical: 4),
+            decoration: BoxDecoration(
+              color: p.surface.withValues(alpha: 0.92),
+              borderRadius: BorderRadius.circular(18),
+              border: Border.all(color: p.border),
+              boxShadow: [BoxShadow(color: Colors.black.withValues(alpha: 0.22), blurRadius: 8, offset: const Offset(0, 2))],
+            ),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                InkWell(
+                  key: const Key('mobile-inbox-gesture-up'),
+                  onTap: () => _stepInboxFocus(ordered, -1),
+                  borderRadius: BorderRadius.circular(12),
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(vertical: 4),
+                    child: Icon(Icons.keyboard_arrow_up_rounded, size: 18, color: p.fg),
+                  ),
+                ),
+                Padding(
+                  padding: const EdgeInsets.symmetric(vertical: 2),
+                  child: Icon(Icons.unfold_more_rounded, size: 14, color: p.accent),
+                ),
+                Text(
+                  posLabel,
+                  style: TextStyle(color: p.dim, fontSize: 8.5, fontWeight: FontWeight.w700, fontFamily: 'monospace'),
+                ),
+                InkWell(
+                  key: const Key('mobile-inbox-gesture-down'),
+                  onTap: () => _stepInboxFocus(ordered, 1),
+                  borderRadius: BorderRadius.circular(12),
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(vertical: 4),
+                    child: Icon(Icons.keyboard_arrow_down_rounded, size: 18, color: p.fg),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
   }
 
   @override
@@ -302,61 +346,55 @@ class _ThreadInboxViewState extends State<ThreadInboxView> {
             )
           else
             Expanded(
-              child: GestureDetector(
-                behavior: HitTestBehavior.translucent,
-                onVerticalDragStart: isPad ? null : (_) => _shortListDragDy = 0.0,
-                onVerticalDragUpdate: isPad ? null : (d) => _shortListDragDy += d.delta.dy,
-                onVerticalDragCancel: () => _shortListDragDy = 0.0,
-                onVerticalDragEnd: isPad
-                    ? null
-                    : (d) {
-                        final dy = _shortListDragDy;
-                        _shortListDragDy = 0.0;
-                        if (_listScroll.hasClients && _listScroll.position.maxScrollExtent > 4.0) return;
-                        final vy = d.primaryVelocity ?? 0.0;
-                        if (dy.abs() < 28 && vy.abs() < 240) return;
-                        _stepInboxFocus(ordered, (dy != 0 ? dy : vy) > 0 ? 1 : -1);
-                      },
-                child: NotificationListener<ScrollNotification>(
-                  onNotification: (n) => _onScrollNotification(n, ordered),
-                  child: ListView(
-                    controller: _listScroll,
-                    keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
-                    padding: const EdgeInsets.only(bottom: 16),
+              child: LayoutBuilder(
+                builder: (context, constraints) {
+                  final showGestureZone = !isPad &&
+                      ordered.length >= 2 &&
+                      constraints.maxWidth >= _kMinGestureZoneWidth &&
+                      constraints.maxHeight >= _kMinGestureZoneHeight;
+                  return Stack(
                     children: [
-                      InlineGithubCard(controller: c, compact: isPad),
-                      if (padDirectSession != null) ...[
-                        _sectionHeader(p, 'DIRECT BOT', p.green),
-                        _threadRow(context, p, padDirectSession, localLabel),
-                      ],
-                      if (groups.needsYou.isNotEmpty) ...[
-                        _sectionHeader(p, '응답 필요 (${groups.needsYou.length})', p.yellow),
-                        for (final s in groups.needsYou) _threadRow(context, p, s, localLabel),
-                      ],
-                      if (groups.pinned.isNotEmpty) ...[
-                        _sectionHeader(p, '고정됨 (${groups.pinned.length})', p.yellow),
-                        for (final s in groups.pinned) _threadRow(context, p, s, localLabel),
-                      ],
-                      if (groups.working.isNotEmpty) ...[
-                        _sectionHeader(p, '입력 중 (${groups.working.length})', p.accent),
-                        for (final s in groups.working) _threadRow(context, p, s, localLabel),
-                      ],
-                      if (groups.recent.isNotEmpty) ...[
-                        _sectionHeader(p, '최근 (${groups.recent.length})', p.dim),
-                        for (final s in groups.recent) _threadRow(context, p, s, localLabel),
-                      ],
-                      if (groups.terminals.isNotEmpty) ...[
-                        _sectionHeader(p, '터미널 (${groups.terminals.length})', p.dim),
-                        for (final s in groups.terminals) _threadRow(context, p, s, localLabel),
-                      ],
-                      if (groups.total == 0)
-                        Padding(
-                          padding: const EdgeInsets.all(24),
-                          child: Center(child: Text('표시할 채팅방이 없습니다', style: TextStyle(color: p.dim, fontSize: 13))),
-                        ),
+                      ListView(
+                        controller: _listScroll,
+                        keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
+                        padding: EdgeInsets.only(bottom: 16, right: showGestureZone ? 44 : 0),
+                        children: [
+                          InlineGithubCard(controller: c, compact: isPad),
+                          if (padDirectSession != null) ...[
+                            _sectionHeader(p, 'DIRECT BOT', p.green),
+                            _threadRow(context, p, padDirectSession, localLabel),
+                          ],
+                          if (groups.needsYou.isNotEmpty) ...[
+                            _sectionHeader(p, '응답 필요 (${groups.needsYou.length})', p.yellow),
+                            for (final s in groups.needsYou) _threadRow(context, p, s, localLabel),
+                          ],
+                          if (groups.pinned.isNotEmpty) ...[
+                            _sectionHeader(p, '고정됨 (${groups.pinned.length})', p.yellow),
+                            for (final s in groups.pinned) _threadRow(context, p, s, localLabel),
+                          ],
+                          if (groups.working.isNotEmpty) ...[
+                            _sectionHeader(p, '입력 중 (${groups.working.length})', p.accent),
+                            for (final s in groups.working) _threadRow(context, p, s, localLabel),
+                          ],
+                          if (groups.recent.isNotEmpty) ...[
+                            _sectionHeader(p, '최근 (${groups.recent.length})', p.dim),
+                            for (final s in groups.recent) _threadRow(context, p, s, localLabel),
+                          ],
+                          if (groups.terminals.isNotEmpty) ...[
+                            _sectionHeader(p, '터미널 (${groups.terminals.length})', p.dim),
+                            for (final s in groups.terminals) _threadRow(context, p, s, localLabel),
+                          ],
+                          if (groups.total == 0)
+                            Padding(
+                              padding: const EdgeInsets.all(24),
+                              child: Center(child: Text('표시할 채팅방이 없습니다', style: TextStyle(color: p.dim, fontSize: 13))),
+                            ),
+                        ],
+                      ),
+                      if (showGestureZone) _buildGestureScrollZone(p, ordered),
                     ],
-                  ),
-                ),
+                  );
+                },
               ),
             ),
         ],

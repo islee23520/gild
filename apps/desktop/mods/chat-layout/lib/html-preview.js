@@ -1,10 +1,11 @@
 import * as fs from 'fs/promises';
 import { decodeBase64, fnvHash, slashed } from './format.js';
+import { HTML_CDP_RENDER_PY } from './html-cdp-py.js';
 import { HTML_BUNDLE_PY, HTML_RENDER_PY } from './html-render-py.js';
 import { normalizeFilePath } from './media.js';
 import { buildPythonCandidates, execPythonProbe } from './py-transport.js';
 
-export { HTML_BUNDLE_PY, HTML_RENDER_PY };
+export { HTML_BUNDLE_PY, HTML_CDP_RENDER_PY, HTML_RENDER_PY };
 
 export const HTML_EXT_RE = /\.html?(?:[?#][^\s"'<>()]*)?$/i;
 export const HTML_VIEWPORTS = {
@@ -125,10 +126,19 @@ const parseRemoteBundleOutput = (stdout) => {
   try { return new TextDecoder('utf-8').decode(bytes); } catch { return ''; }
 };
 
+export const buildHtmlCdpCmd = ({ htmlPath, outPng, width = 1280, height = 900, cacheDir = '', appHomePath = '' }) => {
+  const w = Math.max(240, Math.round(Number(width) || 1280));
+  const h = Math.max(240, Math.round(Number(height) || 900));
+  const candidates = buildPythonCandidates(null, appHomePath);
+  const rawArgs = ['-B', '-X', 'utf8', '-c', HTML_CDP_RENDER_PY, String(htmlPath || ''), String(outPng || ''), String(w), String(h), String(cacheDir || '')];
+  const [cmd, pre] = candidates[0];
+  return { cmd, args: [...pre, ...rawArgs], rawArgs, candidates, width: w, height: h };
+};
+
 export const ensureHtmlPreview = (
   view,
   art,
-  { appHome, exec, cx, viewport = 'desktop', htmlContent = '', force = false, checking = null, homeDir = '', fs: fsMod = fs } = {},
+  { appHome, exec, cx, viewport = 'desktop', htmlContent = '', force = false, checking = null, homeDir = '', fs: fsMod = fs, allowImmediateRemote = false } = {},
 ) => {
   if (!view || !art?.path || !isHtmlArt(art)) return null;
   const cache = view.htmlPreviewCache || (view.htmlPreviewCache = new Map());
@@ -139,61 +149,56 @@ export const ensureHtmlPreview = (
   const key = htmlPreviewKey(srcPath, vp.key, machine);
   const prev = cache.get(key);
   if (!force && prev) return prev;
-  if (machine && !htmlContent) {
+  if (machine && !htmlContent && !allowImmediateRemote) {
     return { status: 'loading', rel: null, error: null, w: vp.width, h: vp.height, waitingContent: true, rev: prev?.rev || 0 };
   }
   const base = resolveAppHome(appHome);
   if (!base || !exec || !cx || checking?.()) return prev || null;
   const rev = force ? ((prev?.rev || 0) + 1) : (prev?.rev || 0);
   const { cacheDir, relPng, outPng, outHtml } = htmlCachePaths(base, key, vp.width, rev);
-  const loadingEntry = setCacheEntry(cache, key, {
-    status: 'loading', rel: prev?.rel || null, error: null, w: vp.width, h: vp.height, rev,
-  });
+  const loadingEntry = setCacheEntry(cache, key, { status: 'loading', rel: prev?.rel || null, error: null, w: vp.width, h: vp.height, rev });
 
   const runRender = async (nextCx) => {
+    const finishReady = () => { setCacheEntry(cache, key, { status: 'ready', rel: relPng, error: null, w: vp.width, h: vp.height, rev }); nextCx?.notify?.(); };
+    const writeReady = async (bytes) => { await fsMod.mkdir(cacheDir, { recursive: true }); await fsMod.writeFile(outPng, bytes); finishReady(); };
     try {
+      if (!force && fsMod?.stat) {
+        const cachedSt = await fsMod.stat(outPng).catch(() => null);
+        if (cachedSt && cachedSt.size > 24) {
+          const fresh = machine ? (Date.now() - cachedSt.mtimeMs < 180000) : ((await fsMod.stat(srcPath).catch(() => null))?.mtimeMs ?? 0) <= cachedSt.mtimeMs;
+          if (fresh) { finishReady(); return; }
+        }
+      }
       let targetHtml = srcPath;
       if (machine) {
-        const remotePngRes = await execPythonProbe({
-          exec, source: HTML_RENDER_PY, args: [srcPath, '-', String(vp.width), String(vp.height)],
-          machine, timeout: RENDER_TIMEOUT_MS, appHomePath: base,
-        }).catch(() => null);
-        const pngBytes = remotePngRes?.code === 0 ? parseRemotePngOutput(remotePngRes.stdout) : null;
-        if (pngBytes) {
+        const bRes = await execPythonProbe({ exec, source: HTML_BUNDLE_PY, args: [srcPath], machine, timeout: 10000, appHomePath: base }).catch(() => null);
+        const directPng = bRes?.code === 0 ? parseRemotePngOutput(bRes.stdout) : null;
+        if (directPng) { await writeReady(directPng); return; }
+        const bundled = bRes?.code === 0 ? parseRemoteBundleOutput(bRes.stdout) : '';
+        if (bundled || htmlContent) {
           await fsMod.mkdir(cacheDir, { recursive: true });
-          await fsMod.writeFile(outPng, pngBytes);
-          setCacheEntry(cache, key, { status: 'ready', rel: relPng, error: null, w: vp.width, h: vp.height, rev });
-          nextCx?.notify?.();
-          return;
+          await fsMod.writeFile(outHtml, bundled || String(htmlContent), 'utf8');
+          targetHtml = outHtml;
+        } else {
+          const rRes = await execPythonProbe({ exec, source: HTML_RENDER_PY, args: [srcPath, '-', String(vp.width), String(vp.height)], machine, timeout: RENDER_TIMEOUT_MS, appHomePath: base }).catch(() => null);
+          const pngBytes = rRes?.code === 0 ? parseRemotePngOutput(rRes.stdout) : null;
+          if (pngBytes) { await writeReady(pngBytes); return; }
         }
-        const bundleRes = await execPythonProbe({
-          exec, source: HTML_BUNDLE_PY, args: [srcPath], machine, timeout: 12000, appHomePath: base,
-        }).catch(() => null);
-        const bundled = bundleRes?.code === 0 ? parseRemoteBundleOutput(bundleRes.stdout) : '';
-        await fsMod.mkdir(cacheDir, { recursive: true });
-        await fsMod.writeFile(outHtml, bundled || String(htmlContent), 'utf8');
-        targetHtml = outHtml;
       }
-      const cmdSpec = buildHtmlRenderCmd({ htmlPath: targetHtml, outPng, width: vp.width, height: vp.height, appHomePath: base });
       let lastRes = null;
-      for (const [py, pre] of cmdSpec.candidates) {
-        const res = await exec(py, [...pre, ...cmdSpec.rawArgs], { timeout: RENDER_TIMEOUT_MS }).catch(() => null);
-        if (!res) continue;
-        lastRes = res;
-        if (res.code === 0) {
-          setCacheEntry(cache, key, { status: 'ready', rel: relPng, error: null, w: vp.width, h: vp.height, rev });
-          nextCx?.notify?.();
-          return;
+      for (const spec of [buildHtmlCdpCmd({ htmlPath: targetHtml, outPng, width: vp.width, height: vp.height, cacheDir, appHomePath: base }), buildHtmlRenderCmd({ htmlPath: targetHtml, outPng, width: vp.width, height: vp.height, appHomePath: base })]) {
+        for (const [py, pre] of spec.candidates) {
+          const res = await exec(py, [...pre, ...spec.rawArgs], { timeout: RENDER_TIMEOUT_MS }).catch(() => null);
+          if (!res) continue;
+          lastRes = res;
+          if (res.code === 0) { finishReady(); return; }
+          if (res.code === 2 || res.code === 3 || res.code === 4) break;
         }
-        if (res.code === 2 || res.code === 3) break;
+        if (lastRes && (lastRes.code === 2 || lastRes.code === 3)) break;
       }
-      setCacheEntry(cache, key, {
-        status: 'error', rel: null, error: formatRenderError(lastRes?.stderr, lastRes?.code), w: vp.width, h: vp.height, rev,
-      });
+      setCacheEntry(cache, key, { status: 'error', rel: null, error: formatRenderError(lastRes?.stderr, lastRes?.code), w: vp.width, h: vp.height, rev });
     } catch (err) {
-      setCacheEntry(cache, key, {
-        status: 'error', rel: null, error: formatRenderError(err?.message || String(err), 1), w: vp.width, h: vp.height, rev,
-      });
+      setCacheEntry(cache, key, { status: 'error', rel: null, error: formatRenderError(err?.message || String(err), 1), w: vp.width, h: vp.height, rev });
     } finally {
       nextCx?.notify?.();
     }

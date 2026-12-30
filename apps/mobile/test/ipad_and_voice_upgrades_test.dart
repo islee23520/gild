@@ -8,6 +8,7 @@ import 'package:herdr_chat_mobile/src/models.dart';
 import 'package:herdr_chat_mobile/src/theme.dart';
 import 'package:herdr_chat_mobile/src/voice_call_controller.dart';
 import 'package:herdr_chat_mobile/src/widgets/html_artifact_viewer.dart';
+import 'package:herdr_chat_mobile/src/widgets/thread_inbox_view.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 Uint8List _synthSinePcm16({required double freqHz, required double amp, int samples = 640, int sampleRate = 16000}) {
@@ -126,5 +127,34 @@ void main() {
     expect(out, contains('HeroSlots'));
     expect(out, contains('WIN-GPU'));
     expect(out, contains('PASSED'));
+  });
+
+  testWidgets('Phone ThreadInboxView shows dedicated gesture-scroll zone on normal screens and hides it on small viewports', (tester) async {
+    final c = HerdrAppController(initialDemoMode: true);
+    await c.init(enablePolling: false);
+    addTearDown(c.dispose);
+
+    // Normal phone size: shows dedicated gesture-scroll button zone and steps focus on tap.
+    tester.view.devicePixelRatio = 1.0;
+    tester.view.physicalSize = const Size(412, 860);
+    addTearDown(tester.view.reset);
+
+    await tester.pumpWidget(MaterialApp(
+      theme: buildHerdrTheme(Brightness.dark),
+      home: Scaffold(body: ThreadInboxView(controller: c, isPad: false)),
+    ));
+    await tester.pumpAndSettle();
+
+    expect(find.byKey(const Key('mobile-inbox-gesture-scroll-zone')), findsOneWidget);
+    final before = c.activeAddress;
+    await tester.tap(find.byKey(const Key('mobile-inbox-gesture-down')));
+    await tester.pumpAndSettle();
+    expect(c.activeAddress, isNot(before));
+
+    // Compact/small viewport: hides gesture-scroll zone so user uses pure normal scroll + tap.
+    tester.view.physicalSize = const Size(320, 320);
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('mobile-inbox-gesture-scroll-zone')), findsNothing);
+    expect(tester.takeException(), isNull);
   });
 }

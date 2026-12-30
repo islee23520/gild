@@ -32,9 +32,9 @@ export const resolveHtmlArtContext = (view, art, artMachine, cx, { appHome, exec
   const htmlRenderMode = view.htmlViewMode !== 'source';
   const htmlVp = view.htmlViewport === 'mobile' ? 'mobile' : 'desktop';
   const homeDir = String(home?.() || '');
-  const remoteBlocked = Boolean(artMachine && (view.artifactError || (!view.artifactLoading && !view.artifactContent)));
+  const remoteBlocked = Boolean(artMachine && view.artifactError);
   const htmlEntry = (htmlRenderMode && !remoteBlocked)
-    ? ensureHtmlPreview(view, { ...art, machine: artMachine }, { appHome, exec, cx, viewport: htmlVp, htmlContent: view.artifactContent || '', checking, homeDir })
+    ? ensureHtmlPreview(view, { ...art, machine: artMachine }, { appHome, exec, cx, viewport: htmlVp, htmlContent: view.artifactContent || '', checking, homeDir, allowImmediateRemote: true })
     : null;
   return { htmlMode, htmlRenderMode, htmlVp, homeDir, htmlEntry, showHtmlRender: htmlRenderMode && !remoteBlocked };
 };

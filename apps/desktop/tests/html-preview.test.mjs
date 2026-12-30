@@ -5,9 +5,11 @@ import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
 import {
+  HTML_CDP_RENDER_PY,
   buildHtmlRenderCmd,
   ensureHtmlPreview,
   formatArtifactBodyText,
+  htmlCachePaths,
   htmlPreviewKey,
   isHtmlArt,
   openHtmlInBrowser,
@@ -121,8 +123,8 @@ test('ensureHtmlPreview stages remote HTML content and waits while content is em
     });
     await Promise.all(pending);
     const localArgs = seenArgs.at(-1);
-    const stagedPath = localArgs[localArgs.length - 4];
-    assert.ok(stagedPath.startsWith(path.join(tmp, 'data', 'chat-layout', 'html-cache')));
+    const stagedPath = localArgs.find((a) => String(a).endsWith('.html'));
+    assert.ok(stagedPath && stagedPath.startsWith(path.join(tmp, 'data', 'chat-layout', 'html-cache')));
     assert.equal(fs.readFileSync(stagedPath, 'utf8'), '<html><body>Remote Page</body></html>');
 
     // Remote native PNG_B64 render skips local staging and writes PNG bytes directly
@@ -247,6 +249,29 @@ test('real end-to-end headless render produces a valid non-empty PNG from HTML +
     assert.equal(ueRes.code, 0, `UE report render failed: ${ueRes.stderr}`);
     const ueBuf = fs.readFileSync(ueOutPng);
     assert.ok(ueBuf.length > 500, 'UE report PNG should be non-empty');
+
+    // Disk cache hit avoids re-running exec on repeat opens
+    const key = htmlPreviewKey(htmlPath, 'desktop', null);
+    const { outPng: cachedPng } = htmlCachePaths(appHome, key, 1280, 0);
+    assert.ok(fs.existsSync(cachedPng));
+    let execCount = 0;
+    const viewCached = {};
+    const pendCached = [];
+    const cxC = { spawn: (fn) => { pendCached.push(fn(cxC)); }, notify() {} };
+    ensureHtmlPreview(viewCached, { path: htmlPath, name: 'index.html', kind: 'html' }, {
+      appHome,
+      exec: async () => { execCount += 1; return { code: 0, stdout: '1280 900', stderr: '' }; },
+      cx: cxC,
+      viewport: 'desktop',
+    });
+    await Promise.all(pendCached);
+    assert.equal(execCount, 0, 'fresh disk cache PNG should serve immediately without running exec');
+    assert.equal(ensureHtmlPreview(viewCached, { path: htmlPath, name: 'index.html', kind: 'html' }, { appHome, exec: runExec, cx: cxC, viewport: 'desktop' }).status, 'ready');
+
+    // HTML_CDP_RENDER_PY keeps path-traversal isolation & no wildcard CORS
+    assert.doesNotMatch(HTML_CDP_RENDER_PY, /Access-Control-Allow-Origin/);
+    assert.match(HTML_CDP_RENDER_PY, /X-Content-Type-Options/);
+    assert.match(HTML_CDP_RENDER_PY, /os\.path\.commonpath\(\[root_real,cand\]\)==root_real/);
   } finally {
     fs.rmSync(tmp, { recursive: true, force: true });
   }
