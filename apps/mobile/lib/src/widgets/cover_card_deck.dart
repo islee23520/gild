@@ -302,10 +302,10 @@ class _CoverCardDeckState extends State<CoverCardDeck> {
         ? vc.errorText
         : (vc.activeToolSummary.isNotEmpty
             ? vc.activeToolSummary
-            : (vc.partialText.isNotEmpty
+            : (vc.showTranscript && vc.partialText.isNotEmpty
                 ? vc.partialText
-                : (vc.lastSpokenReply.isNotEmpty
-                    ? vc.lastSpokenReply
+                : (vc.showTranscript && vc.transcript.isNotEmpty
+                    ? vc.transcript.last.text
                     : '${vc.targetName.isNotEmpty ? vc.targetName : "Direct Bot"}에 연결됨')));
 
     return Container(

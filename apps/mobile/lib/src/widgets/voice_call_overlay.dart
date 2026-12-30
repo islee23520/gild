@@ -140,8 +140,10 @@ class VoiceCallBanner extends StatelessWidget {
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
                             Text('${call.targetName} · $phaseLabel · ${call.formattedDuration}', maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(color: p.fg, fontSize: 12, fontWeight: FontWeight.w700)),
-                            if (call.partialText.isNotEmpty)
+                            if (call.showTranscript && call.partialText.isNotEmpty)
                               Text(call.partialText, maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(color: p.accent, fontSize: 11.5))
+                            else if (call.showTranscript && call.transcript.isNotEmpty)
+                              Text(call.transcript.last.text, maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(color: p.muted, fontSize: 11.5))
                             else if (call.activeToolSummary.isNotEmpty)
                               Text(call.activeToolSummary, maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(color: p.yellow, fontSize: 11, fontWeight: FontWeight.w600))
                             else if (call.errorText.isNotEmpty)
@@ -149,6 +151,25 @@ class VoiceCallBanner extends StatelessWidget {
                           ],
                         ),
                       ),
+                      InkWell(
+                        key: const Key('voice-call-subtitle-toggle'),
+                        onTap: call.toggleShowTranscript,
+                        borderRadius: BorderRadius.circular(8),
+                        child: Container(
+                          padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 4),
+                          decoration: BoxDecoration(
+                            color: call.showTranscript ? p.accent.withValues(alpha: 0.14) : p.raised,
+                            borderRadius: BorderRadius.circular(8),
+                            border: Border.all(color: call.showTranscript ? p.accent.withValues(alpha: 0.45) : p.border),
+                          ),
+                          child: Icon(
+                            call.showTranscript ? Icons.subtitles_rounded : Icons.subtitles_off_outlined,
+                            size: 14,
+                            color: call.showTranscript ? p.accent : p.dim,
+                          ),
+                        ),
+                      ),
+                      const SizedBox(width: 5),
                       InkWell(
                         key: const Key('voice-call-mode-toggle'),
                         onTap: () => call.switchMode(_nextMode(call.mode)),

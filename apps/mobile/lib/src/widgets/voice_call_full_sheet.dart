@@ -62,7 +62,16 @@ class VoiceCallFullOverlay extends StatelessWidget {
                             Text('$phaseLabel · ${call.formattedDuration}', style: TextStyle(color: accent, fontSize: 12, fontWeight: FontWeight.w600)),
                           ]),
                         ),
-                        const SizedBox(width: 48),
+                        IconButton(
+                          key: const Key('voice-call-full-subtitle-toggle'),
+                          tooltip: call.showTranscript ? '자막 숨기기' : '문장 자막 보기',
+                          onPressed: call.toggleShowTranscript,
+                          icon: Icon(
+                            call.showTranscript ? Icons.subtitles_rounded : Icons.subtitles_off_outlined,
+                            size: 22,
+                            color: call.showTranscript ? p.accent : p.muted,
+                          ),
+                        ),
                       ],
                     ),
                     const SizedBox(height: 12),
@@ -129,7 +138,7 @@ class VoiceCallFullOverlay extends StatelessWidget {
                       ),
                     ],
                     const SizedBox(height: 18),
-                    if (call.partialText.isNotEmpty)
+                    if (call.showTranscript && call.partialText.isNotEmpty)
                       Container(
                         width: double.infinity,
                         padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
@@ -149,7 +158,7 @@ class VoiceCallFullOverlay extends StatelessWidget {
                         style: TextStyle(color: p.muted, fontSize: 12.5),
                       ),
                     const SizedBox(height: 16),
-                    if (recent.isNotEmpty)
+                    if (call.showTranscript && recent.isNotEmpty)
                       Container(
                         width: double.infinity,
                         padding: const EdgeInsets.all(12),

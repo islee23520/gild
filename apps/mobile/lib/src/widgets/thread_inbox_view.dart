@@ -81,63 +81,78 @@ class _ThreadInboxViewState extends State<ThreadInboxView> {
     final curAddr = _scrollFocusAddr ?? widget.controller.activeAddress;
     final curIdx = ordered.indexWhere((s) => s.address == curAddr);
     final posLabel = '${curIdx < 0 ? 1 : curIdx + 1}/${ordered.length}';
+    void consumeDrag(double delta) {
+      _zoneDragAccum += delta;
+      const stepPx = 26.0;
+      if (_zoneDragAccum.abs() >= stepPx) {
+        final steps = (_zoneDragAccum / stepPx).truncate();
+        _zoneDragAccum -= steps * stepPx;
+        if (steps != 0) _stepInboxFocus(ordered, steps > 0 ? 1 : -1);
+      }
+    }
+
     return Positioned(
-      right: 10,
-      bottom: 14,
-      child: GestureDetector(
-        key: const Key('mobile-inbox-gesture-scroll-zone'),
-        behavior: HitTestBehavior.opaque,
-        onVerticalDragStart: (_) => _zoneDragAccum = 0.0,
-        onVerticalDragUpdate: (d) {
-          _zoneDragAccum += d.delta.dy;
-          const stepPx = 26.0;
-          if (_zoneDragAccum.abs() >= stepPx) {
-            final steps = (_zoneDragAccum / stepPx).truncate();
-            _zoneDragAccum -= steps * stepPx;
-            if (steps != 0) _stepInboxFocus(ordered, steps > 0 ? 1 : -1);
-          }
-        },
-        onVerticalDragCancel: () => _zoneDragAccum = 0.0,
-        onVerticalDragEnd: (_) => _zoneDragAccum = 0.0,
-        child: Container(
-          width: 38,
-          padding: const EdgeInsets.symmetric(vertical: 5),
-          decoration: BoxDecoration(
-            color: p.surface.withValues(alpha: 0.94),
-            borderRadius: BorderRadius.circular(20),
-            border: Border.all(color: p.border),
-            boxShadow: [BoxShadow(color: Colors.black.withValues(alpha: 0.26), blurRadius: 10, offset: const Offset(0, 3))],
-          ),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              InkWell(
-                key: const Key('mobile-inbox-gesture-up'),
-                onTap: () => _stepInboxFocus(ordered, -1),
-                borderRadius: BorderRadius.circular(14),
-                child: Padding(
-                  padding: const EdgeInsets.symmetric(vertical: 5),
-                  child: Icon(Icons.keyboard_arrow_up_rounded, size: 20, color: p.fg),
+      left: 56,
+      right: 56,
+      bottom: 12,
+      child: Center(
+        child: GestureDetector(
+          key: const Key('mobile-inbox-gesture-scroll-zone'),
+          behavior: HitTestBehavior.opaque,
+          onHorizontalDragStart: (_) => _zoneDragAccum = 0.0,
+          onHorizontalDragUpdate: (d) => consumeDrag(d.delta.dx),
+          onHorizontalDragCancel: () => _zoneDragAccum = 0.0,
+          onHorizontalDragEnd: (_) => _zoneDragAccum = 0.0,
+          onVerticalDragStart: (_) => _zoneDragAccum = 0.0,
+          onVerticalDragUpdate: (d) => consumeDrag(d.delta.dy),
+          onVerticalDragCancel: () => _zoneDragAccum = 0.0,
+          onVerticalDragEnd: (_) => _zoneDragAccum = 0.0,
+          child: Container(
+            height: 40,
+            padding: const EdgeInsets.symmetric(horizontal: 6),
+            decoration: BoxDecoration(
+              color: p.surface.withValues(alpha: 0.95),
+              borderRadius: BorderRadius.circular(999),
+              border: Border.all(color: p.border),
+              boxShadow: [BoxShadow(color: Colors.black.withValues(alpha: 0.28), blurRadius: 12, offset: const Offset(0, 4))],
+            ),
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                InkWell(
+                  key: const Key('mobile-inbox-gesture-up'),
+                  onTap: () => _stepInboxFocus(ordered, -1),
+                  borderRadius: BorderRadius.circular(999),
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+                    child: Icon(Icons.chevron_left_rounded, size: 20, color: p.fg),
+                  ),
                 ),
-              ),
-              Padding(
-                padding: const EdgeInsets.symmetric(vertical: 2),
-                child: Icon(Icons.unfold_more_rounded, size: 15, color: p.accent),
-              ),
-              Text(
-                posLabel,
-                style: TextStyle(color: p.dim, fontSize: 9, fontWeight: FontWeight.w700, fontFamily: 'monospace'),
-              ),
-              InkWell(
-                key: const Key('mobile-inbox-gesture-down'),
-                onTap: () => _stepInboxFocus(ordered, 1),
-                borderRadius: BorderRadius.circular(14),
-                child: Padding(
-                  padding: const EdgeInsets.symmetric(vertical: 5),
-                  child: Icon(Icons.keyboard_arrow_down_rounded, size: 20, color: p.fg),
+                Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 4),
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Icon(Icons.swap_horiz_rounded, size: 16, color: p.accent),
+                      const SizedBox(width: 5),
+                      Text(
+                        posLabel,
+                        style: TextStyle(color: p.fg, fontSize: 11.5, fontWeight: FontWeight.w700, fontFamily: 'monospace'),
+                      ),
+                    ],
+                  ),
                 ),
-              ),
-            ],
+                InkWell(
+                  key: const Key('mobile-inbox-gesture-down'),
+                  onTap: () => _stepInboxFocus(ordered, 1),
+                  borderRadius: BorderRadius.circular(999),
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+                    child: Icon(Icons.chevron_right_rounded, size: 20, color: p.fg),
+                  ),
+                ),
+              ],
+            ),
           ),
         ),
       ),
@@ -354,7 +369,7 @@ class _ThreadInboxViewState extends State<ThreadInboxView> {
                       ListView(
                         controller: _listScroll,
                         keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
-                        padding: EdgeInsets.only(bottom: showGestureZone ? 116 : 16, right: showGestureZone ? 46 : 0),
+                        padding: EdgeInsets.only(bottom: showGestureZone ? 70 : 16),
                         children: [
                           InlineGithubCard(controller: c, compact: isPad),
                           if (padDirectSession != null) ...[

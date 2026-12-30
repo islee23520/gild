@@ -148,6 +148,8 @@ void main() {
     expect(find.byKey(const Key('mobile-inbox-gesture-scroll-zone')), findsOneWidget);
     final zoneRect = tester.getRect(find.byKey(const Key('mobile-inbox-gesture-scroll-zone')));
     expect(zoneRect.top, greaterThan(430), reason: 'gesture-scroll zone should sit in bottom one-handed thumb area');
+    expect(zoneRect.left, greaterThanOrEqualTo(56), reason: 'must stay clear of Android left edge-back gesture');
+    expect(412 - zoneRect.right, greaterThanOrEqualTo(56), reason: 'must stay clear of Android right edge-back gesture');
     final before = c.activeAddress;
     await tester.tap(find.byKey(const Key('mobile-inbox-gesture-down')));
     await tester.pumpAndSettle();
@@ -202,5 +204,12 @@ void main() {
     expect(find.byKey(const Key('cover-card-deck')), findsNothing);
     expect(find.byKey(const Key('mobile-bottom-nav')), findsOneWidget);
     expect(tester.takeException(), isNull);
+  });
+
+  test('mergeVoiceSentenceDelta combines streaming STT chunks into coherent sentences', () {
+    expect(mergeVoiceSentenceDelta('', '안녕'), '안녕');
+    expect(mergeVoiceSentenceDelta('안녕', '하세요'), '안녕하세요');
+    expect(mergeVoiceSentenceDelta('안녕하세요', '안녕하세요 오늘 일정 알려줘'), '안녕하세요 오늘 일정 알려줘');
+    expect(mergeVoiceSentenceDelta('hello', 'world'), 'hello world');
   });
 }

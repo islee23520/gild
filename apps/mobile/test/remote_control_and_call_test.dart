@@ -221,6 +221,9 @@ void main() {
     await vc.startCall();
     expect(vc.active, true);
     expect(vc.mode, VoiceCallMode.phoneLoop);
+    expect(vc.expanded, false);
+    expect(vc.showTranscript, false);
+    vc.setExpanded(true);
     expect(vc.expanded, true);
     expect(vc.phase, VoiceCallPhase.listening);
     expect(bridge.listening, true);

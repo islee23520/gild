@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 import 'app_controller.dart';
 import 'i18n.dart';
 import 'models.dart';
@@ -104,6 +105,18 @@ String? parseLocalSwitchSessionIntent(String raw) {
     caseSensitive: false,
   ).firstMatch(s);
   return en?.group(1)?.trim();
+}
+
+/// Merges streaming STT deltas into a single coherent sentence without choppy fragments.
+String mergeVoiceSentenceDelta(String prev, String next) {
+  final a = prev.trim();
+  final b = next.trim();
+  if (b.isEmpty) return a;
+  if (a.isEmpty) return b;
+  if (b.startsWith(a)) return b;
+  if (a.endsWith(b)) return a;
+  final needsSpace = RegExp(r'[A-Za-z0-9.,?!]$').hasMatch(a) && RegExp(r'^[A-Za-z0-9]').hasMatch(b);
+  return needsSpace ? '$a $b' : '$a$b';
 }
 
 enum VoiceCallPhase { idle, connecting, listening, thinking, speaking }
@@ -216,7 +229,10 @@ class MobileVoiceCallController extends ChangeNotifier {
     app.channels.feed.addListener(_onFeedChanged);
     app.channels.chrome.addListener(_onChromeChanged);
     unawaited(_hydrateVoiceprint());
+    unawaited(_hydrateTranscriptPref());
   }
+
+  static const String _kShowTranscriptPrefKey = 'gild_voice_show_transcript';
 
   static const double _kClientBargeInRmsThreshold = 0.14;
   static const double _kFocusBargeInRmsThreshold = 0.18;
@@ -249,11 +265,12 @@ class MobileVoiceCallController extends ChangeNotifier {
   VoiceCallPhase phase = VoiceCallPhase.idle;
   VoiceCallMode mode = VoiceCallMode.geminiLive;
   String targetAddress = '', targetName = '', partialText = '', lastSpokenReply = '', errorText = '';
+  String _partialRole = '';
   String activeToolSummary = '';
   double micLevel = 0.0;
   int inputSampleRate = 16000;
   int outputSampleRate = 24000;
-  bool muted = false, speakerOn = true, expanded = false;
+  bool muted = false, speakerOn = true, expanded = false, showTranscript = false;
   DateTime? startedAt;
   final List<VoiceCallTranscriptLine> transcript = [];
   int _seenAgentTurns = 0;
@@ -488,12 +505,47 @@ class MobileVoiceCallController extends ChangeNotifier {
     return '$mm:$ss';
   }
 
+  Future<void> _hydrateTranscriptPref() async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      final saved = prefs.getBool(_kShowTranscriptPrefKey);
+      if (saved != null && !_disposed && saved != showTranscript) {
+        showTranscript = saved;
+        _emit();
+      }
+    } catch (_) {}
+  }
+
+  Future<void> toggleShowTranscript() async {
+    showTranscript = !showTranscript;
+    _emit();
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.setBool(_kShowTranscriptPrefKey, showTranscript);
+    } catch (_) {}
+  }
+
   void _emit() { if (!_disposed) notifyListeners(); }
 
   void _pushLine(String role, String text) {
     final clean = text.trim();
     if (clean.isEmpty) return;
-    transcript.add(VoiceCallTranscriptLine(role: role, text: clean, at: DateTime.now()));
+    final now = DateTime.now();
+    if (transcript.isNotEmpty) {
+      final last = transcript.last;
+      final sameRole = last.role == role;
+      final recent = now.difference(last.at).inSeconds <= 6;
+      final sentenceClosed = RegExp(r'(?:[.?!。！？\n]|(?:요|다|죠|까|네요|세요|습니다|입니다))$').hasMatch(last.text.trim());
+      if (sameRole && recent && !sentenceClosed) {
+        transcript[transcript.length - 1] = VoiceCallTranscriptLine(
+          role: role,
+          text: mergeVoiceSentenceDelta(last.text, clean),
+          at: now,
+        );
+        return;
+      }
+    }
+    transcript.add(VoiceCallTranscriptLine(role: role, text: clean, at: now));
     if (transcript.length > 20) transcript.removeRange(0, transcript.length - 20);
   }
 
@@ -531,7 +583,7 @@ class MobileVoiceCallController extends ChangeNotifier {
     _live.sendJson({'type': 'text', 'text': clean});
   }
 
-  Future<void> startCall({VoiceCallMode? preferredMode, bool openFullSheet = true}) async {
+  Future<void> startCall({VoiceCallMode? preferredMode, bool openFullSheet = false}) async {
     if (!canStartVoiceCall) {
       errorText = '실시간 음성 통화를 사용하려면 설정에서 Gemini API 키를 등록해 주세요.';
       _emit();
@@ -819,8 +871,12 @@ class MobileVoiceCallController extends ChangeNotifier {
         if (isFinal) {
           _pushLine(role, text);
           partialText = '';
+          _partialRole = '';
         } else {
-          partialText = text;
+          partialText = (_partialRole == role && partialText.isNotEmpty)
+              ? mergeVoiceSentenceDelta(partialText, text)
+              : text;
+          _partialRole = role;
         }
         _emit();
       case 'switch_session':

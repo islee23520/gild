@@ -128,9 +128,7 @@ class _HerdrHomeScreenState extends State<HerdrHomeScreen> with WidgetsBindingOb
       }
     }
     if (!_voiceCall.active) {
-      await _voiceCall.startCall(openFullSheet: true);
-    } else {
-      _voiceCall.setExpanded(true);
+      await _voiceCall.startCall(openFullSheet: false);
     }
   }
 
