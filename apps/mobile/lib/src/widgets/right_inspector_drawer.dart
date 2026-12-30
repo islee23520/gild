@@ -205,6 +205,8 @@ class _RightInspectorDrawerState extends State<RightInspectorDrawer> {
           padding: const EdgeInsets.all(12),
           children: [
             _quotaOverviewCard(p, st, visibleQuotas),
+            if (st != null && (st.activeModeBadge.isNotEmpty || st.capabilitiesMemory.isNotEmpty))
+              _capabilitiesMemoryCard(p, st),
             if (controller.machines.isNotEmpty)
               _remoteViewQuickCard(context, p, closeIfOverlay),
             _overviewCard(p, '아티팩트 & 이미지 (${st?.artifacts.length ?? 0})', st != null && st.artifacts.isNotEmpty ? sortArtifactsNewestFirst(st.artifacts).take(3).map((a) => '${a['name']}').join(', ') : '저장된 아티팩트 없음', InspectorTab.artifacts, Icons.description_outlined),
@@ -504,6 +506,90 @@ class _RightInspectorDrawerState extends State<RightInspectorDrawer> {
                 ),
             ],
           ),
+        ],
+      ),
+    );
+  }
+
+  Widget _capabilitiesMemoryCard(HerdrPalette p, NativeInspectorState st) {
+    const roleLabels = {
+      'skill_catalog': 'Skills',
+      'knowledge_base': 'AutoRAG KB',
+      'external_memory': 'Ext Memory',
+      'design_audit': 'Design Audit',
+      'secrets_vault': 'Vault',
+      'image_gen': 'Image Gen',
+    };
+    final cm = st.capabilitiesMemory;
+    final byRole = asMapVal(asMapVal(cm['capabilities'])['byRole']);
+    final mf = asMapVal(cm['memfs']);
+    final modeBadge = st.activeModeBadge;
+    final chips = <Widget>[];
+    if (modeBadge.isNotEmpty) {
+      chips.add(Container(
+        padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 3),
+        decoration: BoxDecoration(color: p.yellow.withValues(alpha: 0.16), borderRadius: BorderRadius.circular(6), border: Border.all(color: p.yellow.withValues(alpha: 0.45))),
+        child: Text('⚡ $modeBadge', style: TextStyle(color: p.yellow, fontSize: 10.5, fontWeight: FontWeight.w700)),
+      ));
+    }
+    for (final e in byRole.entries.take(6)) {
+      final info = asMapVal(e.value);
+      final conn = info['connected'] == true;
+      final calls = asIntVal(info['calls']);
+      final rec = asIntVal(info['recallCount']);
+      final ret = asIntVal(info['retainCount']);
+      if (!conn && calls == 0 && rec == 0 && ret == 0) continue;
+      final lbl = roleLabels[e.key] ?? e.key;
+      final cnt = e.key == 'external_memory' ? (rec + ret > 0 ? ' R$rec/W$ret' : '') : (calls > 0 ? ' $calls' : '');
+      final col = conn ? (info['lastOk'] == false ? p.red : p.green) : p.dim;
+      chips.add(Container(
+        padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 3),
+        decoration: BoxDecoration(color: col.withValues(alpha: 0.12), borderRadius: BorderRadius.circular(6), border: Border.all(color: col.withValues(alpha: 0.35))),
+        child: Text('● $lbl$cnt', style: TextStyle(color: p.fg, fontSize: 10.5, fontWeight: FontWeight.w600)),
+      ));
+    }
+    final tokEst = asIntVal(mf['systemTokensEst']);
+    final tokCap = asIntVal(mf['systemTokenCap'], 4000).clamp(1, 100000);
+    final kibitz = asIntVal(mf['kibitzCount']);
+    final headSha = '${mf['headSha'] ?? ''}'.trim();
+    final hasMem = mf['enabled'] == true || headSha.isNotEmpty || tokEst > 0 || kibitz > 0;
+    if (chips.isEmpty && !hasMem) return const SizedBox.shrink();
+    return Container(
+      key: const Key('overview-capabilities-memory-card'),
+      margin: const EdgeInsets.only(bottom: 10),
+      padding: const EdgeInsets.all(12),
+      decoration: BoxDecoration(color: p.surface, borderRadius: BorderRadius.circular(12), border: Border.all(color: p.hairline)),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(children: [
+            Icon(Icons.hub_outlined, size: 15, color: p.accent),
+            const SizedBox(width: 6),
+            Text('런타임 CAPABILITY · 메모리', style: TextStyle(color: p.muted, fontSize: 11, fontWeight: FontWeight.w700)),
+          ]),
+          if (chips.isNotEmpty) ...[
+            const SizedBox(height: 8),
+            Wrap(spacing: 6, runSpacing: 6, children: chips),
+          ],
+          if (hasMem) ...[
+            const SizedBox(height: 8),
+            Row(children: [
+              Text('memfs${headSha.isNotEmpty ? ' ${headSha.substring(0, headSha.length > 7 ? 7 : headSha.length)}' : ''}', style: TextStyle(color: p.muted, fontSize: 11, fontWeight: FontWeight.w600)),
+              if (tokEst > 0) ...[
+                const SizedBox(width: 8),
+                Expanded(child: ClipRRect(
+                  borderRadius: BorderRadius.circular(3),
+                  child: LinearProgressIndicator(value: (tokEst / tokCap).clamp(0.0, 1.0), minHeight: 4, backgroundColor: p.hairline, color: (tokEst / tokCap) >= 0.85 ? p.red : p.accent),
+                )),
+                const SizedBox(width: 6),
+                Text('$tokEst/${tokCap}t', style: TextStyle(color: p.dim, fontSize: 10)),
+              ],
+              if (kibitz > 0) ...[
+                const SizedBox(width: 6),
+                Text('kibitz $kibitz', style: TextStyle(color: p.accent, fontSize: 10.5, fontWeight: FontWeight.w700)),
+              ],
+            ]),
+          ],
         ],
       ),
     );

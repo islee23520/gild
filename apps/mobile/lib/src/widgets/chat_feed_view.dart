@@ -7,6 +7,7 @@ import '../system_notice.dart';
 import '../teammate_avatars.dart';
 import '../terminal_viewport.dart';
 import '../theme.dart';
+import '../workspace_guests.dart';
 import 'dori_avatar_badge.dart';
 import 'dori_inline_thread_card.dart';
 import 'dori_threads_inbox.dart';
@@ -154,7 +155,7 @@ class _ChatFeedViewState extends State<ChatFeedView> {
                 : c.turns))
         : c.turns;
     final summoned = s?.isDori == true ? const <ChatTurn>[] : c.summonedTurnsFor(c.activeAddress);
-    return summoned.isEmpty ? base : [...base, ...summoned];
+    return mergeTurnsChronologically(base, summoned);
   }
 
   String _shortTime(String raw) {

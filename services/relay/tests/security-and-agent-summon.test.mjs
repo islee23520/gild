@@ -83,6 +83,28 @@ test('relay hardens /api/studio XSS, /api/html-asset CSP, malformed cookies, and
     const pollJson = await pollRes.json();
     assert.equal(pollJson.ready, true);
     assert.equal(pollJson.reply, '배포 정상 완료되었습니다.');
+
+    // 5. Anchored poll ignores guest's own unrelated task turn until ref:<refId> prompt is answered
+    assert.ok(sumJson.refId);
+    assert.match(sentCalls[0].text, new RegExp(`ref:${sumJson.refId}`));
+    targetTurns = [
+      { role: 'user', text: 'Unrelated own task' },
+      { role: 'assistant', text: 'Finished unrelated task' },
+    ];
+    const pollUnrel = await (await fetch(`${pollUrl}&refId=${encodeURIComponent(sumJson.refId)}`, { headers: auth })).json();
+    assert.equal(pollUnrel.ready, false);
+    assert.equal(pollUnrel.reply, '');
+
+    targetTurns = [
+      { role: 'user', text: 'Unrelated own task' },
+      { role: 'assistant', text: 'Finished unrelated task' },
+      { role: 'user', text: sentCalls[0].text },
+      { role: 'assistant', text: '앵커 확인된 실제 응답입니다.' },
+    ];
+    const pollAnch = await (await fetch(`${pollUrl}&refId=${encodeURIComponent(sumJson.refId)}`, { headers: auth })).json();
+    assert.equal(pollAnch.ready, true);
+    assert.equal(pollAnch.anchored, true);
+    assert.equal(pollAnch.reply, '앵커 확인된 실제 응답입니다.');
   } finally {
     srv.close();
     fs.rmSync(dir, { recursive: true, force: true });

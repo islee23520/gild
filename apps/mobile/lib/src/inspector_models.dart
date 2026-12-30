@@ -47,7 +47,9 @@ class NativeInspectorState {
     this.quotas = const [],
     this.statuslinePrefs = const {},
     this.keywords = const [],
+    this.compoundMode = '',
     this.ulwArmed = false,
+    this.capabilitiesMemory = const {},
     this.activeTodoPreview = '',
     this.todos = const [],
     this.todoDone = 0,
@@ -68,7 +70,9 @@ class NativeInspectorState {
   final List<QuotaBadge> quotas;
   final Map<String, dynamic> statuslinePrefs;
   final List<String> keywords;
+  final String compoundMode;
   final bool ulwArmed;
+  final Map<String, dynamic> capabilitiesMemory;
   final String activeTodoPreview;
   final List<Map<String, dynamic>> todos;
   final int todoDone;
@@ -80,6 +84,18 @@ class NativeInspectorState {
   final String memText;
   final String swarmSummary;
   final List<Map<String, dynamic>> swarmMembers;
+
+  String get activeModeBadge {
+    final cm = (compoundMode.isNotEmpty ? compoundMode : '${asMapVal(capabilitiesMemory['modes'])['compoundMode'] ?? ''}').trim().toLowerCase();
+    final set = keywords.map((k) => k.trim().toUpperCase()).toSet();
+    if (cm == 'mass-ulw-loop' || (set.contains('MASS-ULW') && set.contains('ULW-LOOP'))) return 'MASS ULW LOOP';
+    if (set.contains('MASS-ULW')) return 'MASS ULW';
+    if (set.contains('ULW-LOOP')) return 'ULW LOOP';
+    if (set.contains('TEAMMODE')) return 'TEAMMODE';
+    if (set.contains('ULW-CHEAT')) return 'ULW CHEAT';
+    if (ulwArmed || set.any((k) => k.contains('ULW'))) return 'ULW';
+    return '';
+  }
 
   String get cleanModel => sanitizeInspectorText(model);
 
@@ -132,7 +148,9 @@ class NativeInspectorState {
       quotas: asListVal(j['quotas']).map(QuotaBadge.fromJson).toList(),
       statuslinePrefs: asMapVal(j['statuslinePrefs']),
       keywords: (j['keywords'] is List) ? (j['keywords'] as List).map((e) => '$e').toList() : const [],
+      compoundMode: '${j['compoundMode'] ?? ''}',
       ulwArmed: j['ulwArmed'] == true,
+      capabilitiesMemory: asMapVal(j['capabilitiesMemory']),
       activeTodoPreview: '${j['activeTodoPreview'] ?? ''}',
       todos: asListVal(j['todos']),
       todoDone: asIntVal(j['todoDone']),

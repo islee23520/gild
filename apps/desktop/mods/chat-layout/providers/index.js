@@ -1,7 +1,8 @@
-import { appHome, checking, exec, readTextFile } from 'herdr';
+import { appHome, checking, exec, hc, readTextFile } from 'herdr';
 import { resolveTargetMachine } from '../lib/channels.js';
 import { resolveFileProbeCwd } from '../lib/file-mentions.js';
 import { tryGilddChatRead } from '../lib/gildd-bridge.js';
+import { enrichTargetWithHcMeta } from '../lib/probe-meta.js';
 import { execPythonProbe, parseProbeJson, providerDir } from '../lib/py-transport.js';
 import { parseAgyScreenFooter } from './agy-screen.js';
 import { parseCodexScreenFooter, parseOmoScreenFooter } from './provider-screens.js';
@@ -119,9 +120,10 @@ const extractScreenHint = (rawScreenText) => {
   return picked.join('\n');
 };
 
-const runProbeScript = async (provider, target, rawScreenText = '') => {
-  if (checking() || !target?.address) return null;
+const runProbeScript = async (provider, rawTarget, rawScreenText = '') => {
+  if (checking() || !rawTarget?.address) return null;
   if (provider !== 'agy' && provider !== 'codex' && provider !== 'omo') return null;
+  const target = await enrichTargetWithHcMeta(rawTarget, hc);
   const machine = resolveTargetMachine(target);
   const scriptPath = !machine ? `${providerDir(appHome)}/${provider}_probe.py` : '';
   const src = machine ? await loadProbeScript(provider) : '';
@@ -135,14 +137,18 @@ const runProbeScript = async (provider, target, rawScreenText = '') => {
   const titleHint = cleanTitleHint(target.statusTitle || target.title || '');
   const pinKey = `${target.address}|${provider}|${fgPid}|${createdMs}|${titleHint.toLowerCase()}`;
   if (screenHint === '__BLANK__') pinnedConvBySession.delete(pinKey);
-  const resumeId = extractResumeId(target.fgArgv) || (screenHint !== '__BLANK__' ? (pinnedConvBySession.get(pinKey) || '') : '');
+  const cliResumeId = extractResumeId(target.fgArgv);
+  const softPin = !cliResumeId && screenHint !== '__BLANK__' ? (pinnedConvBySession.get(pinKey) || '') : '';
+  const resumeArg = cliResumeId || (softPin ? (provider === 'agy' ? `pin:${softPin}` : softPin) : '');
   const sessionDir = extractSessionDir(target.fgArgv);
-  const args = [cwd, bareAddr, fgPid, createdMs, spaceHint, screenHint, resumeId, titleHint, sessionDir];
+  const args = [cwd, bareAddr, fgPid, createdMs, spaceHint, screenHint, resumeArg, titleHint, sessionDir];
   const res = await runRemotePy(src, args, machine, 10000, scriptPath);
   const parsed = parseProbeJson(res?.stdout);
   if (parsed?.convId && HIGH_CONF_CONV_SOURCES.has(parsed.convSource)) {
     pinnedConvBySession.set(pinKey, String(parsed.convId));
     if (pinnedConvBySession.size > 64) pinnedConvBySession.delete(pinnedConvBySession.keys().next().value);
+  } else if (softPin && (!parsed?.convId || (parsed.convId !== softPin && parsed.convSource !== 'pin'))) {
+    pinnedConvBySession.delete(pinKey);
   }
   return parsed;
 };

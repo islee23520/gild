@@ -16,17 +16,20 @@ import { getActiveGuestSpeaker, setActiveGuestSpeaker } from '../ui/guest-speake
 const buildTargetItemForGuest = (guest, liveTerminals = [], allAgents = []) => {
   const tm = (liveTerminals || []).find((t) => t?.address === guest.id) || null;
   const ag = (allAgents || []).find((a) => a?.address === guest.id) || null;
+  const stTitle = (typeof tm?.status === 'object' ? tm.status?.title : '') || ag?.statusTitle || '';
   return {
     address: guest.id,
     machine: guest.machine || null,
-    cwd: tm?.foreground?.cwd || tm?.cwd || '',
-    fgPid: tm?.foreground?.pid || null,
+    cwd: tm?.foreground?.cwd || tm?.cwd || ag?.cwd || '',
+    fgPid: tm?.foreground?.pid || ag?.fgPid || null,
     fgArgv: Array.isArray(tm?.foreground?.argv) ? tm.foreground.argv : (Array.isArray(tm?.argv) ? tm.argv : null),
-    createdMs: tm?.created_ms || null,
+    createdMs: tm?.created_ms || ag?.createdMs || null,
+    title: String(tm?.title || ag?.title || '').trim() || null,
+    statusTitle: String(stTitle || tm?.title || ag?.title || '').trim() || null,
     spaceName: guest.workspace || guest.label,
     name: guest.label,
     program: ag?.program || tm?.program || null,
-    status: tm?.status || ag?.status || 'idle',
+    status: (typeof tm?.status === 'string' ? tm.status : tm?.status?.state) || ag?.status || 'idle',
     isAgent: true,
   };
 };
@@ -55,8 +58,9 @@ export const dispatchPromptToGuest = ({
   }
   const liveTerms = typeof terminals === 'function' ? terminals() : [];
   const allAgs = typeof agents === 'function' ? agents() : [];
+  const fromConvId = String(view.nativeData?.get?.(addr)?.convId || '');
   dispatchCrossAgentSummon({
-    view, fromTarget: target,
+    view, fromTarget: target, fromConvId,
     summon: {
       sigil: '@', rawTag: guest.handle || guest.id, prompt, bridgedText: delta.text,
       targetAddress: guest.id, targetWorkspace: guest.workspace || '', targetLabel: guest.label,
@@ -88,8 +92,7 @@ export const handleWorkspaceGuestDispatch = ({ view, target, text, files = [], c
         if (!slash.match) { notify?.({ title: '초대 대상을 찾을 수 없음', body: `"${slash.query}"와 일치하는 활성 에이전트가 없습니다.`, level: 'warning' }); return { handled: true }; }
         const curTurns = (view.transcripts?.get?.(addr)?.turns || view.nativeData?.get?.(addr)?.turns || []).length;
         persistGuestStore(inviteGuestToStore(store, addr, slash.match, curTurns), { appHome, fs, setShared });
-        setActiveGuestSpeaker(view, addr, slash.match.id);
-        notify?.({ title: `${slash.match.label} 초대됨`, body: '상단 화자 바에서 계속 대화하거나 ×로 내보낼 수 있습니다.', level: 'info' });
+        notify?.({ title: `${slash.match.label} 초대됨`, body: '상단 화자 칩 선택 또는 @멘션으로 1회 호출할 수 있습니다 (기본 전송은 메인 터미널 유지).', level: 'info' });
         cx.notify();
         return { handled: true };
       }
@@ -134,13 +137,14 @@ export const handleWorkspaceGuestDispatch = ({ view, target, text, files = [], c
   const activeSpeaker = getActiveGuestSpeaker(view, addr);
   if (activeSpeaker && activeSpeaker !== '__all__') {
     const guest = existingGuests.find((g) => g.id === activeSpeaker);
+    setActiveGuestSpeaker(view, addr, '');
     if (guest) {
       dispatchPromptToGuest({ guest, isFirstCall: guest.lastSeenTurnCount === 0, view, target, prompt: text, displayText: `@${guest.handle} ${text}`, files, cx, deps });
       return { handled: true };
     }
-    setActiveGuestSpeaker(view, addr, '');
   }
   if (activeSpeaker === '__all__' && existingGuests.length > 0) {
+    setActiveGuestSpeaker(view, addr, '');
     for (const g of existingGuests) {
       dispatchPromptToGuest({ guest: g, isFirstCall: g.lastSeenTurnCount === 0, view, target, prompt: text, displayText: `@${g.handle} ${text}`, files: [], cx, deps });
     }

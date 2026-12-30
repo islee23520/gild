@@ -5,6 +5,7 @@ import { sendLiveKey } from '../lib/answer-dispatch.js';
 import { publishSessionArtifacts } from '../lib/artifact-sync.js';
 import { INSPECTOR_DATA_KEY, SIDEBAR_PANEL_KEY } from '../lib/channels.js';
 import { alpha, ctxColor, quotaColor, semanticTokens } from '../lib/format.js';
+import { formatActiveModeBadge } from '../lib/keyword-highlight.js';
 import { openRightPanel } from '../lib/right-drawer.js';
 import { syncMeasuredWidth } from '../lib/sidebar-groups.js';
 import { resolveSharedRevMemo } from '../lib/sidebar-render-cache.js';
@@ -128,14 +129,8 @@ export const renderStatusInspector = (ctx) => {
   }
   const showRightOpsInline = isTerminalBar || Boolean(ctx.artifactHidden);
   if (prefs.show_omo && showRightOpsInline) {
-    if (st.ulwArmed || (st.keywords || []).some((k) => /ULW/i.test(k))) {
-      items.push({
-        id: 'ulw', priority: 3, width: estimateChipWidth('ULW', 28),
-        render: () => statusChip(t, { bg: alpha(sem.working, 0.16) })
-          .child(uiIcon('sparkles', 10, sem.working))
-          .child(div().text_size(9.5).font_semibold().text_color(sem.working).child('ULW')),
-      });
-    }
+    const modeLbl = formatActiveModeBadge(st);
+    if (modeLbl) items.push({ id: 'ulw', priority: 3, width: estimateChipWidth(modeLbl, 28), render: () => statusChip(t, { bg: alpha(sem.working, 0.16) }).child(uiIcon('sparkles', 10, sem.working)).child(div().text_size(9.5).font_semibold().text_color(sem.working).child(modeLbl)) });
     if (st.swarm?.counts) {
       const working = (st.swarm.counts.working || 0) > 0;
       const txt = `swarm ${st.swarm.counts.working || 0}w/${st.swarm.counts.live || 0}a`;

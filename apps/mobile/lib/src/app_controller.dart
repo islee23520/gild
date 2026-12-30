@@ -1549,6 +1549,7 @@ class HerdrAppController extends ChangeNotifier {
         'invocationId': invId,
         'fromAddress': sessionAddr,
         'fromWorkspace': sess?.workspace ?? '',
+        if (_turnsConvId.isNotEmpty) 'fromConvId': _turnsConvId,
         'targetAddress': match.targetAddress,
         'targetWorkspace': match.targetWorkspace,
         'prompt': cleanPrompt,
@@ -1558,6 +1559,8 @@ class HerdrAppController extends ChangeNotifier {
       final targetLabel = '${res['targetLabel'] ?? match.targetLabel}'.trim();
       final baseCount = res['baselineTurnCount'] is num ? (res['baselineTurnCount'] as num).toInt() : 0;
       final baseText = '${res['baselineLastText'] ?? ''}'.trim();
+      final refId = '${res['refId'] ?? ''}'.trim();
+      final fromConvId = '${res['fromConvId'] ?? _turnsConvId}'.trim();
       final pendingRec = GonowAttributionRecord(
         id: '$invId:gonow-reply:pending',
         invocationId: invId,
@@ -1592,6 +1595,8 @@ class HerdrAppController extends ChangeNotifier {
         cleanPrompt: cleanPrompt,
         baseCount: baseCount,
         baseText: baseText,
+        refId: refId,
+        fromConvId: fromConvId,
         seq: prev.length + 2,
       ).ignore();
       return true;
@@ -1633,6 +1638,8 @@ class HerdrAppController extends ChangeNotifier {
     required String cleanPrompt,
     required int baseCount,
     required String baseText,
+    String refId = '',
+    String fromConvId = '',
     required int seq,
   }) async {
     String lastCand = '';
@@ -1645,6 +1652,8 @@ class HerdrAppController extends ChangeNotifier {
           'address': targetAddr,
           'baselineTurnCount': '$baseCount',
           if (baseText.isNotEmpty) 'baselineLastText': baseText,
+          if (refId.isNotEmpty) 'refId': refId,
+          if (fromConvId.isNotEmpty) 'fromConvId': fromConvId,
         }).query;
         final res = await _transport.getJson(activeProfile, '/api/agent/summon/poll?$qs');
         final reply = sanitizePublicAttributionText('${res['reply'] ?? ''}');

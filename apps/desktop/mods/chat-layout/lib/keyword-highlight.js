@@ -11,17 +11,31 @@ const hexLum = (hex) => {
 const MAGIC_KEYWORDS = new Map([
   ['ulw', 'ULTRAWORK'],
   ['ultrawork', 'ULTRAWORK'],
+  ['mass-ulw-loop', 'MASS ULW LOOP'],
+  ['ulw-mass-loop', 'MASS ULW LOOP'],
+  ['mulw-loop', 'MASS ULW LOOP'],
   ['ulw-loop', 'GOAL LOOP'],
   ['ulw-plan', 'ULW PLAN'],
   ['ulw-execute', 'ULW EXEC'],
+  ['ulw-exec', 'ULW EXEC'],
   ['ulw-research', 'RESEARCH'],
   ['ulw-cheat', 'ULW CHEAT'],
   ['ulwcheat', 'ULW CHEAT'],
+  ['마법프롬프트', 'ULW CHEAT'],
   ['마법프롬트', 'ULW CHEAT'],
   ['hyperplan', 'HYPERPLAN'],
+  ['hyper-plan', 'HYPERPLAN'],
   ['teammode', 'TEAM MODE'],
+  ['team-mode', 'TEAM MODE'],
+  ['teamproject', 'TEAM MODE'],
+  ['team-project', 'TEAM MODE'],
+  ['team-create', 'TEAM MODE'],
   ['팀모드', 'TEAM MODE'],
+  ['팀프로젝트', 'TEAM MODE'],
+  ['팀워크', 'TEAM MODE'],
   ['mass-ulw', 'MASS ULW'],
+  ['ulw-mass', 'MASS ULW'],
+  ['mulw', 'MASS ULW'],
   ['ultrabrain', 'ULTRABRAIN'],
   ['agy-dag', 'AGY DAG'],
 ]);
@@ -29,6 +43,8 @@ const MAGIC_KEYWORDS = new Map([
 const SPECIAL_SLASH = new Map([
   ['ulw', 'ULTRAWORK'],
   ['ultrawork', 'ULTRAWORK'],
+  ['mass-ulw', 'MASS ULW'],
+  ['mass-ulw-loop', 'MASS ULW LOOP'],
   ['ulw-loop', 'GOAL LOOP'],
   ['ulw-plan', 'ULW PLAN'],
   ['ulw-execute', 'ULW EXEC'],
@@ -36,6 +52,8 @@ const SPECIAL_SLASH = new Map([
   ['ulw-cheat', 'ULW CHEAT'],
   ['hyperplan', 'HYPERPLAN'],
   ['teammode', 'TEAM MODE'],
+  ['teamproject', 'TEAM MODE'],
+  ['team', 'TEAM MODE'],
   ['teamwork', 'TEAMWORK'],
   ['swarm', 'SWARM'],
   ['boost', 'BOOST'],
@@ -43,6 +61,7 @@ const SPECIAL_SLASH = new Map([
   ['plan', 'PLAN'],
   ['grill-me', 'GRILL ME'],
   ['run-workflow', 'WORKFLOW'],
+  ['dag', 'AGY DAG'],
   ['review-work', 'REVIEW'],
   ['visual-qa', 'VISUAL QA'],
   ['frontend', 'SKILL'],
@@ -54,6 +73,12 @@ const SPECIAL_SLASH = new Map([
   ['browser', 'BROWSER'],
   ['palace', 'PALACE'],
   ['memory', 'MEMORY'],
+  ['memfs', 'MEMFS'],
+  ['facts', 'FACTS'],
+  ['kibitzer', 'KIBITZ'],
+  ['agreements', 'RULES'],
+  ['people', 'PEOPLE'],
+  ['sleeptime', 'SLEEP'],
   ['dream', 'DREAM'],
   ['reflect', 'REFLECT'],
   ['orch', 'ORCH'],
@@ -67,7 +92,7 @@ const MAX_INLINE_CHARS = 1200;
 const MAX_INLINE_LINES = 16;
 const MAX_MAGIC_BADGES = 8;
 
-const TOKEN_RE = /(?:^|(?<=[\s(\[{,;:!?]))(?:\$([a-z][a-z0-9_-]{1,39})|\/([a-z][a-z0-9_-]{1,39})|(ulw-loop|ulw-plan|ulw-execute|ulw-research|ulw-cheat|ulwcheat|ultrawork|mass-ulw|ultrabrain|hyperplan|teammode|agy-dag|ulw|팀모드|마법프롬트))(?=$|[\s)\]},.;:!?])/gi;
+const TOKEN_RE = /(?:^|(?<=[\s(\[{,;:!?]))(?:\$([a-z][a-z0-9_-]{1,39})|\/([a-z][a-z0-9_-]{1,39})|((?:mass[\s_-]+ulw|ulw[\s_-]+mass|mulw)[\s_-]+loop|mass[\s_-]+ulw|ulw[\s_-]+mass|ulw[\s_-]+(?:loop|plan|exec(?:ute)?|research|cheat)|hyper[\s_-]+plan|team[\s_-]+(?:mode|project|create)|팀\s*(?:모드|프로젝트|워크)|마법\s*프롬(?:프)?트|ulw-loop|ulw-plan|ulw-execute|ulw-research|ulw-cheat|ulwcheat|ultrawork|mass-ulw|mulw|ultrabrain|hyperplan|teammode|teamproject|team_create|agy-dag|ulw))(?=$|[\s)\]},.;:!?]|(?:으로|로|을|를|은|는|이|가|와|과|도|만)(?:$|[\s)\]},.;:!?]))/gi;
 
 export const isLightTheme = (t) => hexLum(t?.background) > 140;
 
@@ -86,10 +111,11 @@ const classifyMatch = (m) => {
     return { token: `/${m[2]}`, kind: 'slash', label };
   }
   if (m[3]) {
-    const lower = m[3].toLowerCase();
-    const label = MAGIC_KEYWORDS.get(lower);
+    const rawTok = m[3].trim();
+    const normKey = rawTok.toLowerCase().replace(/[\s_]+/g, '-').replace(/^(팀|마법)-/, '$1');
+    const label = MAGIC_KEYWORDS.get(normKey) || MAGIC_KEYWORDS.get(rawTok.toLowerCase().replace(/\s+/g, ''));
     if (!label) return null;
-    return { token: m[3], kind: 'keyword', label };
+    return { token: rawTok, kind: 'keyword', label };
   }
   return null;
 };
@@ -142,4 +168,17 @@ export const rainbowCharPairs = (token, palette, seedOffset = 0) => {
   const pal = Array.isArray(palette) && palette.length ? palette : RAINBOW_DARK;
   const chars = Array.from(String(token || ''));
   return chars.map((ch, i) => ({ ch, color: pal[(i + seedOffset) % pal.length] }));
+};
+
+export const formatActiveModeBadge = (st) => {
+  if (!st) return '';
+  const cm = String(st.compoundMode || st.capabilitiesMemory?.modes?.compoundMode || '').trim().toLowerCase();
+  const kws = new Set((Array.isArray(st.keywords) ? st.keywords : []).map((k) => String(k || '').trim().toUpperCase()));
+  if (cm === 'mass-ulw-loop' || (kws.has('MASS-ULW') && kws.has('ULW-LOOP'))) return 'MASS ULW LOOP';
+  if (kws.has('MASS-ULW')) return 'MASS ULW';
+  if (kws.has('ULW-LOOP')) return 'ULW LOOP';
+  if (kws.has('TEAMMODE')) return 'TEAMMODE';
+  if (kws.has('ULW-CHEAT')) return 'ULW CHEAT';
+  if (st.ulwArmed || [...kws].some((k) => k.includes('ULW'))) return 'ULW';
+  return '';
 };

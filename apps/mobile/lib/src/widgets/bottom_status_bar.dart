@@ -103,9 +103,9 @@ class UnifiedBottomStatusBar extends StatelessWidget {
                 const SizedBox(width: 6),
                 _quotaPill(p, q, onTap: () => onOpenInspectorTab(InspectorTab.overview)),
               ],
-            if (st != null && (st.ulwArmed || st.keywords.any((k) => k.toUpperCase().contains('ULW')))) ...[
+            if (st != null && st.activeModeBadge.isNotEmpty) ...[
               const SizedBox(width: 6),
-              pill('⚡ ULW', fg: p.yellow),
+              pill('⚡ ${st.activeModeBadge}', fg: p.yellow),
             ],
             if (controller.dagState.activeCount > 0) ...[
               const SizedBox(width: 6),

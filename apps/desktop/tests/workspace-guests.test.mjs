@@ -1,6 +1,12 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import {
+  attachSummonRef,
+  extractAnchoredReply,
+  mergeSummonTurnsChronologically,
+} from '../mods/chat-layout/lib/summon-anchor.js';
+import { extractMagicKeywords, formatActiveModeBadge } from '../mods/chat-layout/lib/keyword-highlight.js';
+import {
   buildGuestDeltaContext,
   buildGuestInviteCandidates,
   getSessionGuests,
@@ -81,4 +87,73 @@ test('parseGuestSlashCommand handles /invite and /kick and shouldTriggerGuestAut
   assert.equal(shouldTriggerGuestAutoAssist({ guest: g, hostAddr: 'local/t1', hostTurnSig: 'h:10', seenAutoMap: seen }), false);
   // Next distinct host turn triggers once
   assert.equal(shouldTriggerGuestAutoAssist({ guest: g, hostAddr: 'local/t1', hostTurnSig: 'h:12', seenAutoMap: seen }), true);
+});
+
+test('summon anchor rejects host convId collision, ignores unrelated guest turns, and merges chronologically', () => {
+  const bridged = attachSummonRef('[워크스페이스 방 합류 · gild]\n요청: 확인해줘', 'abc12345');
+  assert.match(bridged, /\| ref:abc12345\]/);
+
+  // 1. Host convId collision MUST be rejected
+  const col = extractAnchoredReply({
+    turns: [{ role: 'user', text: 'host prompt' }, { role: 'agent', text: 'host own reply' }],
+    refId: 'abc12345',
+    fromConvId: 'conv-same',
+    probeConvId: 'conv-same',
+  });
+  assert.equal(col.collision, true);
+  assert.equal(col.isNew, false);
+  assert.equal(col.text, '');
+
+  // 2. Guest finishing its own unrelated task BEFORE our ref prompt landed MUST NOT trigger as our reply
+  const unrelated = extractAnchoredReply({
+    turns: [
+      { role: 'user', text: 'Build LabCoat v36l' },
+      { role: 'agent', text: 'LabCoat PR merged!' },
+    ],
+    refId: 'abc12345',
+    baseCount: 1,
+    baseText: 'old',
+    fromConvId: 'conv-host',
+    probeConvId: 'conv-guest',
+  });
+  assert.equal(unrelated.isNew, false);
+  assert.equal(unrelated.text, '');
+
+  // 3. Once ref prompt lands and guest replies AFTER it, capture exact anchored reply
+  const anchored = extractAnchoredReply({
+    turns: [
+      { role: 'user', text: 'Build LabCoat v36l' },
+      { role: 'agent', text: 'LabCoat PR merged!' },
+      { role: 'user', text: '[워크스페이스 방 합류 · gild | ref:abc12345]\n요청: 확인해줘' },
+      { role: 'agent', text: '확인 완료했습니다.' },
+    ],
+    refId: 'abc12345',
+    baseCount: 1,
+    baseText: 'old',
+    fromConvId: 'conv-host',
+    probeConvId: 'conv-guest',
+  });
+  assert.equal(anchored.isNew, true);
+  assert.equal(anchored.anchored, true);
+  assert.equal(anchored.text, '확인 완료했습니다.');
+
+  // 4. Chronological merge places old summon turn BEFORE newer host turns (never stuck at bottom)
+  const merged = mergeSummonTurnsChronologically(
+    [
+      { role: 'user', text: 'h1', at: '2026-12-30T10:00:00Z' },
+      { role: 'agent', text: 'h2', at: '2026-12-30T10:05:00Z' },
+    ],
+    [
+      { id: 's1', kind: 'user-call', text: 'guest call', at: '2026-12-30T10:02:00Z' },
+    ],
+  );
+  assert.deepEqual(merged.map((t) => t.text), ['h1', 'guest call', 'h2']);
+  assert.equal(merged[1]._isSummonTurn, true);
+
+  // 5. v4.6.0 magic keywords: mass ulw loop & teamproject render as cohesive badges
+  const kwHits = extractMagicKeywords('mass ulw loop as teamproject으로 진행해줘');
+  assert.ok(kwHits.some((h) => h.label === 'MASS ULW LOOP'));
+  assert.ok(kwHits.some((h) => h.label === 'TEAM MODE'));
+  assert.equal(formatActiveModeBadge({ compoundMode: 'mass-ulw-loop', keywords: ['MASS-ULW', 'ULW-LOOP'] }), 'MASS ULW LOOP');
+  assert.equal(formatActiveModeBadge({ keywords: ['TEAMMODE'] }), 'TEAMMODE');
 });

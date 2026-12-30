@@ -127,8 +127,8 @@ class ComposerRoutingBanner extends StatelessWidget {
         if (isAll || g != null) {
           final color = isAll ? p.yellow : (g!.isDori ? p.green : p.accent);
           final label = isAll
-              ? '전체 동시 발언 (메인 + 초대 화자 ${guests.length}명)'
-              : '${g!.label}에게 직접 대화 중 · 방 델타 맥락 공유';
+              ? '전체 1회 동시 발언 (메인 + 초대 화자 ${guests.length}명) · 전송 후 메인 복귀'
+              : '${g!.label}에게 1회 전달 · 전송 후 자동으로 메인 터미널로 복귀';
           return Padding(
             key: const Key('composer-guest-banner'),
             padding: const EdgeInsets.only(bottom: 6),

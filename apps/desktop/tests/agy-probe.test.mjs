@@ -311,6 +311,67 @@ con.commit(); con.close()
     assert.equal(outBeta.convId, convNoUri);
     assert.equal(outBeta.convSource, 'db_title');
     assert.equal(outBeta.resolvedCwd, repoB);
+
+    // 3. Soft pin ("pin:<cid>") MUST be evicted when title_hint or Markdown-normalized screen_hint proves a different conversation
+    const logsA1 = path.join(agyDir, 'brain', convA1, '.system_generated', 'logs', 'transcript.jsonl');
+    fs.appendFileSync(logsA1, `${JSON.stringify({ step_index: 3, type: 'PLANNER_RESPONSE', created_at: nowIso, content: '**배포 검증 완료** [report.md](file:///tmp/report.md) `verify-local.sh` 통과' })}\n`);
+    const outEvictTitle = JSON.parse(execFileSync('python3', [
+      '-B', PROBE, repoA, 't1', '0', '0', 'repo-alpha', '', `pin:${convA2}`, 'Antigravity CLI · Alpha Task One',
+    ], { env, encoding: 'utf8' }));
+    assert.equal(outEvictTitle.convId, convA1);
+    assert.equal(outEvictTitle.convSource, 'db_title');
+
+    // 4. Markdown-stripped Korean terminal screen line matches convA1 transcript AND overrides stale soft pin (convA2)
+    const outEvictMdScreen = JSON.parse(execFileSync('python3', [
+      '-B', PROBE, repoA, 't1', '0', '0', 'repo-alpha', '배포 검증 완료 report.md verify-local.sh 통과', `pin:${convA2}`, '',
+    ], { env, encoding: 'utf8' }));
+    assert.equal(outEvictMdScreen.convId, convA1);
+    assert.equal(outEvictMdScreen.convSource, 'db_screen');
+
+    // 5. Stale PID match in resume_state.json MUST be overridden when title_hint conflicts (e.g. /resume or /new inside same PID)
+    const sdirA2 = path.join(surface, crypto.createHash('sha256').update(convA2).digest('hex').slice(0, 24));
+    fs.mkdirSync(sdirA2, { recursive: true });
+    fs.writeFileSync(path.join(sdirA2, 'resume_state.json'), JSON.stringify({ lastParentPid: 7777 }));
+    fs.writeFileSync(path.join(sdirA2, 'active_keyword.json'), JSON.stringify({ convId: convA2, cwd: repoA, ts: Date.now() / 1000 }));
+    const outPidConflict = JSON.parse(execFileSync('python3', [
+      '-B', PROBE, repoA, 't1', '7777', '0', 'repo-alpha', '', '', 'Antigravity CLI · Alpha Task One',
+    ], { env, encoding: 'utf8' }));
+    assert.equal(outPidConflict.convId, convA1);
+    assert.equal(outPidConflict.convSource, 'db_title');
+
+    // 6. v4.6.0 capabilities_memory.json + structured active_keyword.json surface ingestion
+    const sdirA1 = path.join(surface, crypto.createHash('sha256').update(convA1).digest('hex').slice(0, 24));
+    fs.mkdirSync(sdirA1, { recursive: true });
+    fs.writeFileSync(path.join(sdirA1, 'active_keyword.json'), JSON.stringify({
+      convId: convA1, cwd: repoA, ts: Date.now() / 1000,
+      keywords: 'ULTRAWORK,MASS-ULW,ULW-LOOP',
+      items: ['ULTRAWORK', 'MASS-ULW', 'ULW-LOOP'],
+      armed: true, goal_loop: 'running', compound_mode: 'mass-ulw-loop',
+    }));
+    fs.writeFileSync(path.join(sdirA1, 'capabilities_memory.json'), JSON.stringify({
+      schemaVersion: 1, seq: 7, conv_id: convA1, cwd: repoA, updated_at: nowIso,
+      modes: { keywords: ['ULTRAWORK', 'MASS-ULW', 'ULW-LOOP', 'TEAMMODE'], armed: true, goal_loop: 'running', compound_mode: 'mass-ulw-loop' },
+      capabilities: {
+        by_role: {
+          skill_catalog: { server: 'skill-srv', connected: true, calls: 2, last_tool: 'load_skill', last_ok: true },
+          knowledge_base: { server: 'kb-srv', connected: true, calls: 4, last_tool: 'kb_search', last_ok: true },
+          external_memory: { server: 'mem-srv', connected: true, recall_count: 3, retain_count: 1, last_ok: true },
+        },
+        recent_events: [{ ts: nowIso, role: 'knowledge_base', tool: 'kb_search', ok: true }],
+      },
+      memfs: { enabled: true, head_sha: '7b132fa4', system_tokens_est: 1420, system_token_cap: 4000, reflection_due: false, dream_overdue: false, kibitz: { surfaced_count: 3, last_paths: ['skills/memory-discipline/SKILL.md'] } },
+    }));
+    const outCap = JSON.parse(execFileSync('python3', [
+      '-B', PROBE, repoA, 't1', '0', '0', 'repo-alpha', '', '', 'Antigravity CLI · Alpha Task One',
+    ], { env, encoding: 'utf8' }));
+    assert.equal(outCap.compoundMode, 'mass-ulw-loop');
+    assert.equal(outCap.ulwArmed, true);
+    assert.ok(outCap.keywords.includes('MASS-ULW'));
+    assert.ok(outCap.keywords.includes('TEAMMODE'));
+    assert.equal(outCap.capabilitiesMemory.capabilities.byRole.knowledge_base.calls, 4);
+    assert.equal(outCap.capabilitiesMemory.capabilities.byRole.external_memory.recallCount, 3);
+    assert.equal(outCap.capabilitiesMemory.memfs.kibitzCount, 3);
+    assert.equal(outCap.capabilitiesMemory.memfs.systemTokensEst, 1420);
   } finally {
     fs.rmSync(tmp, { recursive: true, force: true });
   }

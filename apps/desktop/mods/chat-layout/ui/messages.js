@@ -7,6 +7,7 @@ import { openOverlay, setShared, shared } from 'herdr';
 import { filterDoriChannelView } from '../lib/dori-threads.js';
 import { resolveDoriDirectTimeline } from '../lib/dori-inline-threads.js';
 import { getDoriSummonTurns } from '../lib/dori-summon.js';
+import { mergeSummonTurnsChronologically } from '../lib/summon-anchor.js';
 import { TURN_WINDOW_STEP, expandTurnLimit, isMsgExpanded, resolveProgressiveTurnLimit, sliceVisibleTurns } from '../lib/feed-window.js';
 import { alpha, semanticTokens } from '../lib/format.js';
 import { computeUserBubbleMaxWidth } from '../lib/markdown-blocks.js';
@@ -87,7 +88,9 @@ export const buildFeedChildren = (ctx) => {
     ? getMergedTimelineMemo(view, { turns: baseTurns, subordinates, showReports: subView.showReports, filterSubId: subView.filterSubId, addr, cx: ctx.cx })
     : { items: baseTurns, totalSubReports: 0 };
   markRenderStage('feed', 'bf-turns');
-  const feedTurns = merged.items;
+  const localSumLen = view.doriSummonTurns instanceof Map ? (view.doriSummonTurns.get(addr)?.length || 0) : 0;
+  const summonTurns = !target?.isDori ? ((view._doriSumMemo?.addr === addr && view._doriSumMemo?.len === localSumLen && (nowMs - view._doriSumMemo.at) < 6000) ? view._doriSumMemo.val : (view._doriSumMemo = { addr, len: localSumLen, at: nowMs, val: getDoriSummonTurns(view, addr, { shared, doriInfo: ctx.doriInfo }) }).val) : [];
+  const feedTurns = summonTurns.length ? mergeSummonTurnsChronologically(merged.items, summonTurns) : merged.items;
   if (subView.filterSubId) {
     const fltSub = subordinates?.byId?.get?.(subView.filterSubId);
     const fltLabel = fltSub ? `${fltSub.displayName} (${fltSub.role}) 보고만 표시 중` : `서브 · 스웜 · DAG 보고만 표시 중 (${feedTurns.length}건)`;
@@ -117,6 +120,7 @@ export const buildFeedChildren = (ctx) => {
   }
   visible.forEach((turn, localIdx) => {
     const idx = startIndex + localIdx;
+    if (turn?._isSummonTurn) { children.push(renderDoriSummonTurn(turn, idx, { view, t, target, targetMachine, availW, userMaxW, userAvailW })); return; }
     if (turn?.isSubReport || turn?.role === 'subagent') { children.push(renderSubordinateReportCard(turn, { view, t, mainPersona: persona, target, availW, targetMachine, idx })); return; }
     if (turn?.kind === 'dori-inline-thread') { children.push(renderDoriInlineThreadCard(turn, idx, { view, t, target, targetMachine, availW })); return; }
     const msgKey = `turn-${addr}-${idx}`;
@@ -193,11 +197,6 @@ export const buildFeedChildren = (ctx) => {
     if (canPreview()) addVideoRows(children, previews, msgKey, view);
   });
   markRenderStage('feed', 'bf-tail');
-  const localSumLen = view.doriSummonTurns instanceof Map ? (view.doriSummonTurns.get(addr)?.length || 0) : 0;
-  const summonTurns = !target?.isDori ? ((view._doriSumMemo?.addr === addr && view._doriSumMemo?.len === localSumLen && (nowMs - view._doriSumMemo.at) < 6000) ? view._doriSumMemo.val : (view._doriSumMemo = { addr, len: localSumLen, at: nowMs, val: getDoriSummonTurns(view, addr, { shared, doriInfo: ctx.doriInfo }) }).val) : [];
-  for (let si = 0; si < summonTurns.length; si += 1) {
-    children.push(renderDoriSummonTurn(summonTurns[si], si, { view, t, target, targetMachine, availW, userMaxW, userAvailW }));
-  }
   for (const m of pendingSent) {
     const attImgs = (m.attachments || []).filter((a) => a.isImage && a.cacheKey)
       .map((a) => ({ key: a.cacheKey, src: a.path, label: a.name, kind: 'local', explicit: true }));

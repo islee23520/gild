@@ -220,3 +220,35 @@ GuestSlashCommand? parseMobileGuestSlashCommand(
   }
   return GuestSlashCommand(action: action, query: query);
 }
+
+int _parseTurnTimeMs(String raw) {
+  final s = raw.trim();
+  if (s.isEmpty) return 0;
+  final dt = DateTime.tryParse(s);
+  return dt?.millisecondsSinceEpoch ?? 0;
+}
+
+List<ChatTurn> mergeTurnsChronologically(List<ChatTurn> base, List<ChatTurn> summoned) {
+  if (summoned.isEmpty) return base;
+  if (base.isEmpty) return summoned;
+  final tagged = <({ChatTurn turn, int ts, int seq})>[];
+  var seq = 0;
+  var lastTs = 0;
+  for (final t in base) {
+    final ms = _parseTurnTimeMs(t.at);
+    final sortTs = ms > 0 ? ms : (lastTs > 0 ? lastTs + 1 : 1);
+    if (sortTs > lastTs) lastTs = sortTs;
+    tagged.add((turn: t, ts: sortTs, seq: seq++));
+  }
+  final maxBaseTs = lastTs > 0 ? lastTs : DateTime.now().millisecondsSinceEpoch;
+  for (final s in summoned) {
+    final ms = _parseTurnTimeMs(s.at);
+    final sortTs = ms > 0 ? ms : (maxBaseTs + 1 + seq);
+    tagged.add((turn: s, ts: sortTs, seq: seq++));
+  }
+  tagged.sort((a, b) {
+    final cmp = a.ts.compareTo(b.ts);
+    return cmp != 0 ? cmp : a.seq.compareTo(b.seq);
+  });
+  return [for (final item in tagged) item.turn];
+}

@@ -55,6 +55,17 @@ void main() {
     final cands = [GuestInviteCandidate(guest: guest, status: 'idle', joined: false)];
     expect(parseMobileGuestSlashCommand('/invite 도리', cands, const [])?.match?.id, 'dori://host-a');
     expect(parseMobileGuestSlashCommand('/kick DirectBot', cands, [guest])?.match?.id, 'dori://host-a');
+
+    final merged = mergeTurnsChronologically(
+      const [
+        ChatTurn(role: 'user', text: 'host-1', at: '2026-12-30T10:00:00Z'),
+        ChatTurn(role: 'agent', text: 'host-2', at: '2026-12-30T10:05:00Z'),
+      ],
+      const [
+        ChatTurn(role: 'agent', text: 'guest-mid', at: '2026-12-30T10:02:00Z', source: 'dori-summon'),
+      ],
+    );
+    expect(merged.map((t) => t.text).toList(), ['host-1', 'guest-mid', 'host-2']);
   });
 
   testWidgets('WorkspaceGuestBar invites, selects speaker, toggles auto-assist, shows banner, and kicks cleanly', (tester) async {

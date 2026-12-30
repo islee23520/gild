@@ -244,3 +244,21 @@ def collect_dag_reports(roots, conv_id="", surface_base="", brain_dir=""):
                         if len(reports) >= 16:
                             return reports
     return reports
+
+
+def collect_capabilities_memory(sdir, kw_doc, sl):
+    d = _read_json_dict(os.path.join(sdir, "capabilities_memory.json")) if sdir else {}
+    g = lambda o, k: o[k] if isinstance(o, dict) and isinstance(o.get(k), dict) else {}
+    m, c, mf, s = g(d, "modes"), g(d, "capabilities"), g(d, "memfs"), g(sl, "omo_summary")
+    kw = kw_doc if isinstance(kw_doc, dict) else {}
+    cm = str(m.get("compound_mode") or kw.get("compound_mode") or "")
+    if not (d or s or cm): return None
+    ki = m.get("keywords") or kw.get("items") or s.get("keywords") or []
+    br = {str(r): {"server": str(v.get("server") or ""), "connected": bool(v.get("connected")), "calls": int(v.get("calls") or 0), "recallCount": int(v.get("recall_count") or 0), "retainCount": int(v.get("retain_count") or 0), "lastTool": str(v.get("last_tool") or ""), "lastOk": v.get("last_ok") is not False, "lastAt": str(v.get("last_at") or ""), "loadedSkills": [str(x) for x in (v.get("loaded_skills") or [])[:8]], "lastProject": str(v.get("last_project") or "")} for r, v in g(c, "by_role").items() if isinstance(v, dict)}
+    kb = g(mf, "kibitz")
+    return {
+        "seq": int(d.get("seq") or 0), "updatedAt": str(d.get("updated_at") or ""),
+        "modes": {"keywords": [str(x).strip().upper() for x in (ki if isinstance(ki, list) else []) if str(x).strip()], "armed": bool(m.get("armed") or kw.get("armed") or s.get("armed")), "goalLoop": str(m.get("goal_loop") or kw.get("goal_loop") or s.get("goal_loop") or "none"), "compoundMode": cm},
+        "capabilities": {"byRole": br, "recentEvents": [e for e in (c.get("recent_events") or [])[-8:] if isinstance(e, dict)]},
+        "memfs": {"enabled": bool(mf.get("enabled") or s.get("memfs_head")), "headSha": str(mf.get("head_sha") or s.get("memfs_head") or ""), "systemTokensEst": int(mf.get("system_tokens_est") or s.get("memfs_tokens_est") or 0), "systemTokenCap": int(mf.get("system_token_cap") or 4000), "reflectionDue": bool(mf.get("reflection_due")), "dreamOverdue": bool(mf.get("dream_overdue")), "kibitzCount": int(kb.get("surfaced_count") or s.get("kibitz_count") or 0), "kibitzPaths": [str(x) for x in (kb.get("last_paths") or [])[:4]]},
+    }

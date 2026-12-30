@@ -93,7 +93,7 @@ Future<void> showGuestInviteSheet(BuildContext context, HerdrAppController contr
                               if (cand.joined) {
                                 await controller.kickWorkspaceGuest(addr, g.id);
                               } else {
-                                await controller.inviteWorkspaceGuest(addr, g, selectAsSpeaker: true);
+                                await controller.inviteWorkspaceGuest(addr, g, selectAsSpeaker: false);
                               }
                             },
                             style: TextButton.styleFrom(

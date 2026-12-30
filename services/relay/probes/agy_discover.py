@@ -1,8 +1,9 @@
-import datetime, errno, json, os, sqlite3, time, urllib.parse
+import datetime, errno, json, os, re, sqlite3, time, urllib.parse
 
-_CHROME_PREFIXES = ("used ", "ran ", "spawned ", "thought for ", "[hc]", "swarm(", "agent(", "command failed:")
-_CHROME_SUBS = ("statusline", "exit status ", "used swarmwait", "accept-edits", "for shortcuts", "ctrl+o to expand", "kibitz:", "ultrawork")
+_CHROME_PREFIXES = ("used ", "ran ", "spawned ", "thought for ", "[hc]", "swarm(", "agent(", "command failed:", "todo ", "goal ", "esc to ", "? for ")
+_CHROME_SUBS = ("statusline", "exit status ", "used swarmwait", "accept-edits", "for shortcuts", "ctrl+o to expand", "kibitz:", "ultrawork", "only its screen", "mem:", "ctx ")
 _CHROME_LEADS = ("⚠", "⎿", "⚡", "▸", "●", "○", "↓", "↑")
+_MD_LINK_RE, _MD_MARK_RE, _WS_RE, _CJK_RE = re.compile(r"\[([^\]]+)\]\([^)]+\)"), re.compile(r"[`*_~]+"), re.compile(r"\s+"), re.compile(r"[\u3040-\u30ff\u3400-\u9fff\uac00-\ud7af]")
 
 
 def real_path(p):
@@ -148,21 +149,18 @@ def _read_db_rows(agy_dir, limit=80):
 def _first_uri_path(uris_raw):
     try: uris = json.loads(uris_raw or "[]")
     except (ValueError, TypeError): return ""
-    for u in uris if isinstance(uris, list) else []:
-        p = parse_file_uri(u)
-        if p: return p
-    return ""
+    return next((p for p in (parse_file_uri(u) for u in (uris if isinstance(uris, list) else [])) if p), "")
 
 
-def _read_tail_text(path, max_bytes=65536):
+def _read_tail_text(path, max_bytes=262144):
     try:
         with open(path, "rb") as fh:
-            fh.seek(0, os.SEEK_END)
-            fh.seek(max(0, fh.tell() - max_bytes))
-            raw = fh.read().decode("utf-8", "replace")
-        return raw.replace("\\n", " ").replace('\\"', '"')
-    except OSError:
-        return ""
+            fh.seek(0, os.SEEK_END); fh.seek(max(0, fh.tell() - max_bytes))
+            return fh.read().decode("utf-8", "replace").replace("\\n", " ").replace('\\"', '"')
+    except OSError: return ""
+
+
+def _norm_match(s): return _WS_RE.sub(" ", _MD_MARK_RE.sub("", _MD_LINK_RE.sub(r"\1", str(s or "")))).strip()
 
 
 def _extract_needles(screen_hint):
@@ -196,17 +194,24 @@ def _title_matches(title_hint, db_title):
 def _has_any_uri(uris_raw):
     raw = str(uris_raw or "").strip()
     if not raw or raw == "[]": return False
-    try: uris = json.loads(raw)
+    try: uris = json.loads(raw); return not isinstance(uris, list) or len(uris) > 0
     except (ValueError, TypeError): return True
-    return not isinstance(uris, list) or len(uris) > 0
 
 
 def screen_matches_conv(agy_dir, cid, screen_hint):
     needles = _extract_needles(screen_hint)
     if not needles or not cid: return 0, 0
-    hay = _read_tail_text(os.path.join(agy_dir, "brain", cid, ".system_generated", "logs", "transcript.jsonl"), 65536)
-    m = [n for n in needles if n in hay]
-    return len(m), int(len(m) >= 2 or (len(m) == 1 and len(m[0]) >= 24))
+    hay = _read_tail_text(os.path.join(agy_dir, "brain", cid, ".system_generated", "logs", "transcript.jsonl"), 262144)
+    if not hay: return 0, 0
+    hay_n = _norm_match(hay)
+    m = [n for n in needles if n in hay or (len(_norm_match(n)) >= 10 and _norm_match(n) in hay_n)]
+    return len(m), int(len(m) >= 2 or (len(m) == 1 and (len(m[0]) >= 22 or (len(m[0]) >= 12 and bool(_CJK_RE.search(m[0]))))))
+
+
+def conv_matches_hints(agy_dir, cid, title_hint, screen_hint):
+    t_hit, t_conflict = _title_matches(title_hint, lookup_db_title(agy_dir, cid))
+    s_hits, s_strong = screen_matches_conv(agy_dir, cid, screen_hint) if _extract_needles(screen_hint) else (0, 0)
+    return t_hit, t_conflict, s_hits, s_strong
 
 
 def _match_row_workspace(uris_raw, cwd_norm, broad, base_eq):
@@ -233,13 +238,12 @@ def match_by_screen_hint(agy_dir, screen_hint, has_brain, fresh_ok, now=0.0, fg_
         if scoped and not matched_cwd: continue
         db_ts = parse_iso_ts(mod_raw)
         if db_ts <= 0 or not fresh_ok(cid, db_ts): continue
-        hay = _read_tail_text(os.path.join(agy_dir, "brain", cid, ".system_generated", "logs", "transcript.jsonl"), 65536)
-        matched = [n for n in needles if n in hay]
-        if len(matched) < 2 and not (len(matched) == 1 and len(matched[0]) >= 28): continue
+        s_hits, s_strong = screen_matches_conv(agy_dir, cid, screen_hint)
+        if not s_strong: continue
         running = str(status or "").upper() == "CASCADE_RUN_STATUS_RUNNING" and (now - db_ts) < 3600
         is_cli = str(app_dir or "").lower() == "antigravity-cli"
         has_lock = os.path.isfile(os.path.join(agy_dir, "presence", f"{cid}.lock"))
-        sc = (len(matched), int(is_cli), int(running), int(has_lock), db_ts)
+        sc = (s_hits, int(is_cli), int(running), int(has_lock), db_ts)
         if best is None or sc > best[0]: best = (sc, cid, "screen_match", matched_cwd or _first_uri_path(uris_raw))
     return best
 
@@ -267,8 +271,8 @@ def query_db_candidates(agy_dir, cwd_norm, broad, base_eq, has_brain, fresh_ok, 
         running = str(status or "").upper() == "CASCADE_RUN_STATUS_RUNNING" and (now - db_ts) < 3600
         is_cli = str(app_dir or "").lower() == "antigravity-cli"
         res_cwd = matched_cwd or (surface_cwds.get(cid, "") if surface_cwds else "")
-        sc = (1, s_strong, int(t_hit), s_hits, int(not t_conflict), int(bool(matched_cwd)), born_ok, lock_match, int(running), int(is_cli), int(has_lock), db_ts)
-        src = "db_screen" if s_strong else ("db_title" if t_hit else ("db_cwd" if exact else "db_space"))
+        sc = (1, int(not t_conflict), int(t_hit and bool(s_strong)), int(t_hit), s_strong, s_hits, int(bool(matched_cwd)), born_ok, lock_match, int(running), int(is_cli), int(has_lock), db_ts)
+        src = "db_title" if t_hit else ("db_screen" if s_strong else ("db_cwd" if exact else "db_space"))
         if best is None or sc > best[0]: best = (sc, cid, src, res_cwd, str(title or "").strip())
     return best
 

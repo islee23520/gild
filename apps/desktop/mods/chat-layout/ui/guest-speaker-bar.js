@@ -63,14 +63,13 @@ export const renderGuestSpeakerBar = (ctx) => {
     cx.stop_propagation();
     const next = inviteGuestToStore(shared(WORKSPACE_GUESTS_KEY), addr, cand, turns.length);
     persistGuestStore(next, { appHome, fs, setShared });
-    setActiveGuestSpeaker(view, addr, cand.id);
     view.guestPickerAddr = '';
     view.focusComposer?.(cx, true);
     notify?.({
       title: `${cand.label} 초대됨`,
       body: cand.status === 'working'
-        ? '현재 다른 작업 중입니다. 말을 걸면 방 맥락과 함께 전달됩니다.'
-        : '이제 이 워크스페이스 대화에서 화자로 계속 대화할 수 있습니다.',
+        ? '현재 다른 작업 중입니다. 화자 칩 선택 또는 @멘션 시 1회 전달됩니다 (기본 전송은 메인 터미널 유지).'
+        : '상단 화자 칩 선택 또는 @멘션으로 1회 호출할 수 있습니다 (기본 전송은 메인 터미널 유지).',
       level: 'info',
     });
     cx.notify();
@@ -198,8 +197,8 @@ export const renderGuestReplyBanner = (ctx) => {
   if (!isAll && !g) return null;
   const color = isAll ? sem.working : (g.kind === 'dori' ? sem.done : t.accent);
   const title = isAll
-    ? `전체 동시 발언 (메인 + 초대 화자 ${guests.length}명)`
-    : `${g.label}에게 직접 대화 중 · 방 델타 맥락 자동 공유`;
+    ? `전체 1회 동시 발언 (메인 + 초대 화자 ${guests.length}명) · 전송 후 메인 복귀`
+    : `${g.label}에게 1회 전달 · 전송 후 자동으로 메인 터미널로 복귀`;
   return h_flex().id('guest-reply-banner').mx(20).mt(4).mb(2).px(10).py(5).gap(6).rounded(8).items_center()
     .bg(alpha(color, 0.13)).border(1).border_color(alpha(color, 0.45))
     .child(uiIcon('message', 11, color))

@@ -3,7 +3,8 @@ import { isRealAgent } from './channels.js';
 import { appendDoriSummonTurn } from './dori-summon.js';
 import { collectDoriManagedAddresses } from './dori-visibility.js';
 import { buildSessionMentionCandidates, buildSpaceMentionCandidates } from './mentions.js';
-import { parseScreenTranscript } from './transcript.js';
+import { enrichTargetWithHcMeta } from './probe-meta.js';
+import { attachSummonRef, extractAnchoredReply } from './summon-anchor.js';
 import { isUnassignedAgentTerminal } from './unassigned-hc.js';
 
 const cleanTag = (raw) => String(raw || '').trim().replace(/^[#@]+/, '');
@@ -80,16 +81,16 @@ export const parseCrossAgentSummon = (rawText, opts = {}) => {
     targetLabel: label,
     targetMachine: hit.machineRaw || (targetAddr.includes('/') ? targetAddr.split('/')[0] : ''),
     targetItem: {
-      address: targetAddr,
-      machine: hit.machineRaw || null,
-      cwd: hit.folder || tm?.foreground?.cwd || tm?.cwd || '',
-      fgPid: tm?.foreground?.pid || null,
+      address: targetAddr, machine: hit.machineRaw || null,
+      cwd: hit.folder || tm?.foreground?.cwd || tm?.cwd || ag?.cwd || '',
+      fgPid: tm?.foreground?.pid || ag?.fgPid || null,
       fgArgv: Array.isArray(tm?.foreground?.argv) ? tm.foreground.argv : (Array.isArray(tm?.argv) ? tm.argv : null),
-      createdMs: tm?.created_ms || null,
-      spaceName: ws,
-      name: hit.name || ws || targetAddr,
+      createdMs: tm?.created_ms || ag?.createdMs || null,
+      title: String(tm?.title || ag?.title || '').trim() || null,
+      statusTitle: String((typeof tm?.status === 'object' ? tm.status?.title : '') || ag?.statusTitle || tm?.title || ag?.title || '').trim() || null,
+      spaceName: ws, name: hit.name || ws || targetAddr,
       program: ag?.program || tm?.program || null,
-      status: tm?.status || hit.status || 'idle',
+      status: (typeof tm?.status === 'string' ? tm.status : tm?.status?.state) || hit.status || 'idle',
       isAgent: true,
     },
   };
@@ -111,23 +112,14 @@ export const buildCrossAgentBridgeText = ({ fromTarget, prompt, turns = [] }) =>
   return lines.join('\n');
 };
 
-const extractLatestReply = (turns = [], rawScreen = '') => {
-  const list = Array.isArray(turns) && turns.length > 0 ? turns : parseScreenTranscript(rawScreen);
-  for (let i = list.length - 1; i >= 0; i -= 1) {
-    const tn = list[i];
-    if (!tn || tn.role === 'user') continue;
-    const txt = String(tn.text || '').trim();
-    if (txt) return { count: list.length, text: txt };
-  }
-  return { count: list.length, text: '' };
-};
-
 export const dispatchCrossAgentSummon = ({
-  view, fromTarget, summon, text, cx, hc, terminals, shared, setShared, appHome, fs, notify,
+  view, fromTarget, fromConvId = '', summon, text, cx, hc, terminals, shared, setShared, appHome, fs, notify,
   probeFn = null, detectProviderFn = null,
 }) => {
   const deps = { shared, setShared, appHome, fs };
   const invocationId = `xs_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 7)}`;
+  const refId = invocationId.slice(-8);
+  const hostConvId = String(fromConvId || view?.nativeData?.get?.(fromTarget?.address)?.convId || '');
   const targetAddr = summon.targetAddress;
   const targetLabel = summon.targetLabel;
   appendDoriSummonTurn(view, fromTarget.address, {
@@ -152,16 +144,17 @@ export const dispatchCrossAgentSummon = ({
   view.scrollToBottom?.(cx, true);
 
   const recentTurns = view.transcripts?.get?.(fromTarget.address)?.turns || [];
-  const bridged = summon.bridgedText || buildCrossAgentBridgeText({ fromTarget, prompt: summon.prompt, turns: recentTurns });
+  const bridged = attachSummonRef(summon.bridgedText || buildCrossAgentBridgeText({ fromTarget, prompt: summon.prompt, turns: recentTurns }), refId);
 
   cx.spawn(async (ncx) => {
     let baseSnap = { count: 0, text: '' };
     try {
+      const richTarget = await enrichTargetWithHcMeta(summon.targetItem, hc, { force: true });
       const preScr = await hc(['read', '--lines', '100', targetAddr]).catch(() => null);
       const preRaw = preScr?.code === 0 ? (preScr.stdout || '') : '';
-      const prov = detectProviderFn ? detectProviderFn(summon.targetItem) : 'generic';
-      const preNat = (prov !== 'generic' && probeFn) ? await probeFn(summon.targetItem, preRaw, []).catch(() => null) : null;
-      baseSnap = extractLatestReply(preNat?.turns || [], preRaw);
+      const prov = detectProviderFn ? detectProviderFn(richTarget) : 'generic';
+      const preNat = (prov !== 'generic' && probeFn) ? await probeFn(richTarget, preRaw, []).catch(() => null) : null;
+      baseSnap = extractAnchoredReply({ turns: preNat?.turns || [], rawScreen: preRaw, fromConvId: hostConvId, probeConvId: preNat?.convId || '' });
 
       const sent = await hc(['send', '--force', targetAddr, bridged]).catch((err) => ({ code: 1, stderr: String(err?.message || err) }));
       if (sent?.code !== 0) {
@@ -216,13 +209,12 @@ export const dispatchCrossAgentSummon = ({
         const scr = await hc(['read', '--lines', '120', targetAddr]).catch(() => null);
         const raw = scr?.code === 0 ? (scr.stdout || '') : '';
         const liveTm = typeof terminals === 'function' ? terminals().find((t) => t.address === targetAddr) : null;
-        const curItem = liveTm ? { ...summon.targetItem, status: liveTm.status || summon.targetItem.status } : summon.targetItem;
+        const curItem = await enrichTargetWithHcMeta(liveTm ? { ...richTarget, status: liveTm.status || richTarget.status } : richTarget, hc);
         const prov2 = detectProviderFn ? detectProviderFn(curItem) : 'generic';
         const nat = (prov2 !== 'generic' && probeFn) ? await probeFn(curItem, raw, []).catch(() => null) : null;
-        const snap = extractLatestReply(nat?.turns || [], raw);
-        const isNew = Boolean(snap.text && (snap.count > baseSnap.count || (baseSnap.text && snap.text !== baseSnap.text) || (!baseSnap.text && snap.count > 0)));
+        const snap = extractAnchoredReply({ turns: nat?.turns || [], rawScreen: raw, refId, baseCount: baseSnap.count, baseText: baseSnap.text, fromConvId: hostConvId, probeConvId: nat?.convId || '' });
         const working = String(curItem.status || '').toLowerCase() === 'working';
-        if (isNew) {
+        if (snap.isNew && snap.text) {
           if (snap.text === lastCandidate) stableTicks += 1;
           else { lastCandidate = snap.text; stableTicks = 0; }
           if (!working || stableTicks >= 2) {

@@ -200,7 +200,7 @@ class _ComposerBarState extends State<ComposerBar> {
           return;
         }
         if (slash.action == 'invite' && slash.match != null) {
-          await widget.controller.inviteWorkspaceGuest(targetAddr, slash.match!, selectAsSpeaker: true);
+          await widget.controller.inviteWorkspaceGuest(targetAddr, slash.match!, selectAsSpeaker: false);
           return;
         }
         if (slash.action == 'kick' && slash.match != null) {
@@ -253,12 +253,14 @@ class _ComposerBarState extends State<ComposerBar> {
     final speakerId = (active != null && !active.isDori) ? widget.controller.activeGuestSpeakerFor(targetAddr) : '';
     if (speakerId.isNotEmpty && speakerId != '__all__') {
       final targetGuest = widget.controller.activeGuestTargetFor(targetAddr);
+      widget.controller.setActiveGuestSpeaker(targetAddr, '');
       if (targetGuest != null) {
         await widget.controller.dispatchPromptToWorkspaceGuest(targetAddr, targetGuest, txt);
         return;
       }
     }
     if (speakerId == '__all__' && active != null && !active.isDori) {
+      widget.controller.setActiveGuestSpeaker(targetAddr, '');
       for (final g in widget.controller.guestsFor(targetAddr)) {
         await widget.controller.dispatchPromptToWorkspaceGuest(targetAddr, g, txt);
       }

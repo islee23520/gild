@@ -3,9 +3,63 @@ import { h_flex, v_flex } from 'gpui-base';
 import { setShared } from 'herdr';
 import { SIDEBAR_PANEL_KEY } from '../lib/channels.js';
 import { alpha, ctxColor, quotaColor, semanticTokens } from '../lib/format.js';
+import { formatActiveModeBadge } from '../lib/keyword-highlight.js';
 import { isSectionCollapsed, toggleSectionCollapsed } from '../lib/overview-state.js';
 import { applyAgentConfigPatch, ensureAgentConfigLoaded, openRawConfigPicker } from './config-panel.js';
 import { badge, miniBtn, reloadBtn, uiIcon } from './primitives.js';
+
+const CAP_ROLE_META = {
+  skill_catalog: { label: 'Skills', icon: 'sparkles' },
+  knowledge_base: { label: 'AutoRAG KB', icon: 'book-open' },
+  external_memory: { label: 'Ext Memory', icon: 'database' },
+  design_audit: { label: 'Design Audit', icon: 'eye' },
+  secrets_vault: { label: 'Vault', icon: 'shield' },
+  image_gen: { label: 'Image Gen', icon: 'image' },
+};
+
+const renderCapabilitiesMemoryStrip = (insp, t, sem) => {
+  const cm = insp?.capabilitiesMemory;
+  const modeLbl = formatActiveModeBadge(insp);
+  const byRole = cm?.capabilities?.byRole && typeof cm.capabilities.byRole === 'object' ? cm.capabilities.byRole : {};
+  const roleEntries = Object.entries(byRole).filter(([, v]) => v && (v.connected || v.calls > 0 || v.recallCount > 0 || v.retainCount > 0));
+  const mf = cm?.memfs || null;
+  const hasMemfs = Boolean(mf && (mf.enabled || mf.headSha || mf.systemTokensEst > 0 || mf.kibitzCount > 0));
+  if (!modeLbl && roleEntries.length === 0 && !hasMemfs) return null;
+  const tokEst = Number(mf?.systemTokensEst || 0);
+  const tokCap = Math.max(1, Number(mf?.systemTokenCap || 4000));
+  const tokPct = Math.min(100, Math.round((tokEst / tokCap) * 100));
+  return v_flex().w_full().min_w(0).p(7).gap(5).rounded(7).bg(t.raised).border(1).border_color(alpha(t.border, 0.75))
+    .child(h_flex().w_full().min_w(0).gap(4).items_center().flex_wrap()
+      .when(Boolean(modeLbl), (e) => e.child(
+        h_flex().px(6).py(1).rounded(5).bg(alpha(sem.working, 0.18)).border(1).border_color(alpha(sem.working, 0.45)).gap(3).items_center()
+          .child(uiIcon('sparkles', 9.5, sem.working))
+          .child(div().text_size(9.5).font_semibold().text_color(sem.working).child(modeLbl))
+      ))
+      .children(roleEntries.slice(0, 6).map(([role, info]) => {
+        const meta = CAP_ROLE_META[role] || { label: role, icon: 'plug' };
+        const cnt = role === 'external_memory'
+          ? (info.recallCount || info.retainCount ? `R${info.recallCount}/W${info.retainCount}` : '')
+          : (info.calls > 0 ? `${info.calls}` : '');
+        const col = info.connected ? (info.lastOk === false ? sem.blocked : sem.done) : t.dim;
+        return h_flex().px(5).py(1).rounded(5).bg(alpha(col, 0.12)).border(1).border_color(alpha(col, 0.35)).gap(3).items_center()
+          .child(div().size(5).rounded(99).bg(col))
+          .child(div().text_size(9.5).font_semibold().text_color(t.foreground).child(meta.label))
+          .when(Boolean(cnt), (x) => x.child(div().text_size(9).text_color(col).child(cnt)));
+      })))
+    .when(hasMemfs, (e) => e.child(
+      h_flex().w_full().min_w(0).gap(6).items_center().flex_wrap()
+        .child(div().text_size(9.5).font_semibold().text_color(t.muted).child(`memfs${mf.headSha ? ` ${mf.headSha.slice(0, 7)}` : ''}`))
+        .when(tokEst > 0, (x) => x.child(
+          h_flex().gap(4).items_center()
+            .child(div().w(44).h(4).rounded(2).bg(alpha(t.border, 0.7)).overflow_hidden()
+              .child(div().w(Math.max(2, Math.round((tokPct / 100) * 44))).h(4).rounded(2).bg(tokPct >= 85 ? sem.blocked : t.accent)))
+            .child(div().text_size(9).text_color(t.dim).child(`${tokEst}/${tokCap}t`))
+        ))
+        .when(Number(mf.kibitzCount || 0) > 0, (x) => x.child(badge(`kibitz ${mf.kibitzCount}`, t, false)))
+        .when(Boolean(mf.reflectionDue), (x) => x.child(badge('reflect due', t, true)))
+        .when(Boolean(mf.dreamOverdue), (x) => x.child(badge('dream due', t, true)))
+    ));
+};
 
 export const renderOverviewConfig = (view, insp, summary, t) => {
   const sem = semanticTokens(t);
@@ -19,6 +73,7 @@ export const renderOverviewConfig = (view, insp, summary, t) => {
   const summaryBadges = otherFields.filter((f) => f.value !== undefined && f.value !== null && f.value !== '').slice(0, 4)
     .map((f) => `${f.key === 'plannerModel' ? 'Plan' : (f.key === 'executorModel' ? 'Exec' : f.label)}: ${typeof f.value === 'boolean' ? (f.value ? 'ON' : 'OFF') : f.value}`);
   const collapsed = isSectionCollapsed(view, 'config', summary.searching);
+  const capMemEl = renderCapabilitiesMemoryStrip(insp, t, sem);
   return v_flex().w_full().min_w(0).p(9).gap(6).rounded(8).bg(t.surface).border(1).border_color(t.border)
     .child(h_flex().id('ov-sec-config').w_full().min_w(0).gap(5).items_center().cursor_pointer()
       .on_click((_ev, nextCx) => { toggleSectionCollapsed(view, 'config'); nextCx.notify(); })
@@ -50,6 +105,7 @@ export const renderOverviewConfig = (view, insp, summary, t) => {
         .when(Boolean(insp?.approvalPolicy), (x) => x.child(badge(insp.approvalPolicy, t, false)))
         .when(Boolean(insp?.mem), (x) => x.child(badge(`mem:${insp.mem.name} ${insp.mem.age}`, t, false)))
     ))
+    .when(Boolean(capMemEl), (e) => e.child(capMemEl))
     .when(Boolean(st.saving), (e) => e.child(div().px(7).py(4).rounded(5).bg(alpha(t.accent, 0.14)).text_size(10).text_color(t.accent).child(`저장 중: ${st.saving}…`)))
     .when(Boolean(st.notice && !st.saving), (e) => e.child(div().px(7).py(4).rounded(5).bg(alpha(sem.done, 0.15)).text_size(10).text_color(sem.done).child(st.notice)))
     .when(Boolean(st.error), (e) => e.child(div().px(7).py(4).rounded(5).bg(alpha(sem.blocked, 0.14)).text_size(10).text_color(sem.blocked).child(st.error)))

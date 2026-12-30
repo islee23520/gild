@@ -287,18 +287,24 @@ export const createHcBridge = (execFn = defaultExec) => {
       pinnedConvMap.delete(pinKey);
     }
     const reqPinEpoch = pinEpochMap.get(pinKey) || 0;
-    const resumeId = full.resumeId || extractResumeIdFromArgv(full.fgArgv) || (!isBlank ? readValidPin(pinKey, addrKey) : '');
+    const cliResumeId = full.resumeId || extractResumeIdFromArgv(full.fgArgv);
+    const softPin = (!cliResumeId && !isBlank) ? readValidPin(pinKey, addrKey) : '';
+    const resumeArg = cliResumeId || (softPin ? (full.provider === 'agy' ? `pin:${softPin}` : softPin) : '');
     const sessionDir = full.sessionDir || extractSessionDirFromArgv(full.fgArgv);
     const statusTitle = cleanTitleHint(full.statusTitle || full.title || '');
     const screenKey = isBlank ? '__BLANK__' : (screenHint ? screenHint.slice(0, 48) : '');
     const out = await cache.getOrLoad(
-      `native:${full.address}|${full.provider}|${full.fgPid || 0}|${full.createdMs || 0}|${resumeId}|${sessionDir}|${full.cwd || ''}|${statusTitle}|${screenKey}|${reqAddrEpoch}:${reqPinEpoch}`, 1800,
-      async () => parseJsonSafe(await runPy(machine, await loadProbe(`${full.provider}_probe`), [full.cwd || '', bare, String(full.fgPid || ''), String(full.createdMs || ''), full.workspace || '', screenHint, resumeId, statusTitle, sessionDir]), null),
+      `native:${full.address}|${full.provider}|${full.fgPid || 0}|${full.createdMs || 0}|${resumeArg}|${sessionDir}|${full.cwd || ''}|${statusTitle}|${screenKey}|${reqAddrEpoch}:${reqPinEpoch}`, 1800,
+      async () => parseJsonSafe(await runPy(machine, await loadProbe(`${full.provider}_probe`), [full.cwd || '', bare, String(full.fgPid || ''), String(full.createdMs || ''), full.workspace || '', screenHint, resumeArg, statusTitle, sessionDir]), null),
       { force: force || isBlank },
     );
-    if (!isBlank && (!addrKey || (addrBlankEpochMap.get(addrKey) || 0) === reqAddrEpoch) && (pinEpochMap.get(pinKey) || 0) === reqPinEpoch && out?.convId && HIGH_CONF_CONV_SOURCES.has(out.convSource)) {
-      pinnedConvMap.set(pinKey, { convId: String(out.convId), addrEpoch: reqAddrEpoch });
-      if (pinnedConvMap.size > 96) pinnedConvMap.delete(pinnedConvMap.keys().next().value);
+    if (!isBlank && (!addrKey || (addrBlankEpochMap.get(addrKey) || 0) === reqAddrEpoch) && (pinEpochMap.get(pinKey) || 0) === reqPinEpoch) {
+      if (out?.convId && HIGH_CONF_CONV_SOURCES.has(out.convSource)) {
+        pinnedConvMap.set(pinKey, { convId: String(out.convId), addrEpoch: reqAddrEpoch });
+        if (pinnedConvMap.size > 96) pinnedConvMap.delete(pinnedConvMap.keys().next().value);
+      } else if (softPin && (!out?.convId || (out.convId !== softPin && out.convSource !== 'pin'))) {
+        pinnedConvMap.delete(pinKey);
+      }
     }
     return out;
   };
