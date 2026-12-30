@@ -1,7 +1,7 @@
 import { div } from 'gpui-kit';
 import { h_flex, v_flex } from 'gpui-base';
 import { layout, run, setShared, shared } from 'herdr';
-import { buildChannelItems, isRealAgent } from '../lib/channels.js';
+import { buildChannelItems, isRealAgent, mergeClassifyMeta } from '../lib/channels.js';
 import { buildParentIndex } from '../lib/dori-visibility.js';
 import { closeTabItem } from '../lib/composer-actions.js';
 import { computeTabMoveTarget } from '../lib/drag-reorder.js';
@@ -13,7 +13,7 @@ import { getGlobalViewMode } from '../lib/settings-store.js';
 import { isCollapsed, toggleCollapsed } from '../lib/sidebar-groups.js';
 import { resolveAgentPersonaMemo } from '../lib/sidebar-render-cache.js';
 import { beginTabDragPending, cancelTabDrag, getSidePanelDrag, updateTabDragMove } from '../lib/side-panel-tab.js';
-import { consolidateMap, describeUnassignedTerminal, isDetachedSubagentTerminal, isInternalHiddenTerminal, mergeClassifyMeta } from '../lib/unassigned-hc.js';
+import { consolidateMap, describeUnassignedTerminal, isDetachedSubagentTerminal, isInternalHiddenTerminal } from '../lib/unassigned-hc.js';
 import { personaAvatar } from './persona-avatar.js';
 import { dot, uiIcon } from './primitives.js';
 
