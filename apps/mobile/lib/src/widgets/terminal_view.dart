@@ -74,6 +74,7 @@ class _NativeTerminalViewState extends State<NativeTerminalView> {
   @override
   void initState() {
     super.initState();
+    _imeOpen = !widget.embedded;
     _zoomFontSize = widget.controller.terminalFontSize;
     _fitWidth = widget.controller.terminalFitWidth;
     _fitZoomScale = widget.controller.terminalFitZoom;
@@ -757,6 +758,7 @@ class _NativeTerminalViewState extends State<NativeTerminalView> {
         TerminalImeInputBar(
           controller: _imeCtrl,
           focusNode: _imeFocus,
+          autofocus: false,
           onSubmit: _submitImeText,
           onClose: _toggleIme,
         ),

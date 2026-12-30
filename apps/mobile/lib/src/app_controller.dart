@@ -1887,13 +1887,33 @@ class HerdrAppController extends ChangeNotifier {
     } finally { sending = false; channels.bump(channels.composer); channels.bump(channels.feed); }
   }
 
-  Future<void> _sendViaInteractivePty(String address, List<Map<String, dynamic>> steps, {int initialCursor = 0}) {
+  bool _sameProfileContext(GatewayProfile profile, String? startHostId, String? expectedAddr) {
+    if (_disposed) return false;
+    if (activeProfile.cleanBaseUrl != profile.cleanBaseUrl ||
+        activeProfile.token != profile.token ||
+        activeProfile.name != profile.name) {
+      return false;
+    }
+    if (_liveTransport is HttpHerdrTransport && (_liveTransport.currentHostId(activeProfile) ?? '') != (startHostId ?? '')) {
+      return false;
+    }
+    if (expectedAddr != null && activeAddress != expectedAddr) return false;
+    return true;
+  }
+
+  Future<void> _sendViaInteractivePty(
+    String address,
+    List<Map<String, dynamic>> steps, {
+    int initialCursor = 0,
+    GatewayProfile? profile,
+  }) {
+    final targetProfile = profile ?? activeProfile;
     if (_ptyAnswerDispatcher != null) {
       return _ptyAnswerDispatcher(address, steps, initialCursor: initialCursor);
     }
     final http = _liveTransport is HttpHerdrTransport ? _liveTransport : null;
     return dispatchAnswerViaPty(
-      profile: activeProfile,
+      profile: targetProfile,
       address: address,
       steps: steps,
       initialCursor: initialCursor,
@@ -1908,16 +1928,25 @@ class HerdrAppController extends ChangeNotifier {
     await refreshActiveChat();
   }
 
-  Future<void> sendKeysTo(String address, List<String> keys) async {
-    if (address.isEmpty || address.startsWith('dori://') || keys.isEmpty) return;
+  Future<bool> sendKeysTo(String address, List<String> keys, {GatewayProfile? profile, String? expectedAddr}) async {
+    if (address.isEmpty || address.startsWith('dori://') || keys.isEmpty) return false;
+    final targetProfile = profile ?? activeProfile;
+    final startHostId = _liveTransport is HttpHerdrTransport ? _liveTransport.currentHostId(targetProfile) : '';
+    final guardAddr = expectedAddr ?? (activeAddress == address ? address : null);
     try {
-      await dispatchTerminalKeys(_transport, activeProfile, address, keys);
+      await dispatchTerminalKeys(_transport, targetProfile, address, keys);
+      return true;
     } catch (err) {
       if (!demoMode && isPersonOnlyError(err)) {
-        await _sendViaInteractivePty(address, [
-          {'type': 'keys', 'keys': keys},
-        ]);
-        return;
+        if (!_sameProfileContext(targetProfile, startHostId, guardAddr)) return false;
+        await _sendViaInteractivePty(
+          address,
+          [
+            {'type': 'keys', 'keys': keys, 'retarget': false},
+          ],
+          profile: targetProfile,
+        );
+        return true;
       }
       rethrow;
     }
@@ -1928,29 +1957,31 @@ class HerdrAppController extends ChangeNotifier {
   Future<bool> submitAnswerSteps(List<Map<String, dynamic>> steps) async {
     final addr = activeAddress;
     if (addr == null || addr.isEmpty || addr.startsWith('dori://') || steps.isEmpty) return false;
+    final profile = activeProfile;
+    final startPrompt = pendingPrompt;
+    final startHostId = _liveTransport is HttpHerdrTransport ? _liveTransport.currentHostId(profile) : '';
+    bool stillSameContext() => _sameProfileContext(profile, startHostId, addr);
     bool dispatched = false;
     if (!demoMode) {
       try {
-        final res = await _transport.postJson(activeProfile, '/api/chat/answer', {'address': addr, 'steps': steps});
+        final res = await _transport.postJson(profile, '/api/chat/answer', {'address': addr, 'steps': steps});
         dispatched = res['ok'] != false;
         if (!dispatched && res['personOnly'] == true) {
+          if (!stillSameContext()) return false;
           final cur = res['cursorIndex'] is num ? (res['cursorIndex'] as num).toInt() : 0;
           final stepIdx = res['stepIndex'] is num ? (res['stepIndex'] as num).toInt().clamp(0, steps.length - 1) : 0;
-          await _sendViaInteractivePty(addr, steps.sublist(stepIdx), initialCursor: cur);
+          await _sendViaInteractivePty(addr, steps.sublist(stepIdx), initialCursor: cur, profile: profile);
           dispatched = true;
         }
       } catch (err) {
         final parsed = parseAnswerErrorPayload(err);
         if (parsed.personOnly) {
+          if (!stillSameContext()) return false;
           final stepIdx = parsed.stepIndex.clamp(0, steps.length - 1);
-          await _sendViaInteractivePty(addr, steps.sublist(stepIdx), initialCursor: parsed.cursorIndex);
+          await _sendViaInteractivePty(addr, steps.sublist(stepIdx), initialCursor: parsed.cursorIndex, profile: profile);
           dispatched = true;
         } else if (parsed.statusCode == 404 || parsed.statusCode == 405) {
           dispatched = false;
-        } else if (parsed.statusCode == 502 &&
-            (_ptyAnswerDispatcher != null || _liveTransport is HttpHerdrTransport)) {
-          await _sendViaInteractivePty(addr, steps, initialCursor: parsed.cursorIndex);
-          dispatched = true;
         } else {
           rethrow;
         }
@@ -1958,27 +1989,29 @@ class HerdrAppController extends ChangeNotifier {
     }
     if (!dispatched) {
       for (var i = 0; i < steps.length; i++) {
+        if (!stillSameContext()) return false;
         final st = steps[i];
         final type = '${st['type'] ?? 'keys'}';
         if (type == 'write-in') {
           final nav = ((st['navKeys'] as List?) ?? const []).map((e) => '$e').toList();
           final txt = '${st['text'] ?? ''}'.trim();
           if (nav.isNotEmpty) {
-            await sendKeysTo(addr, nav);
+            if (!(await sendKeysTo(addr, nav, profile: profile, expectedAddr: addr))) return false;
             await Future<void>.delayed(const Duration(milliseconds: 220));
           }
           if (txt.isNotEmpty) {
-            await _transport.postJson(activeProfile, '/api/send', {'address': addr, 'text': txt, 'force': true});
+            if (!stillSameContext()) return false;
+            await _transport.postJson(profile, '/api/send', {'address': addr, 'text': txt, 'force': true});
           }
         } else if (type == 'text') {
           final txt = '${st['text'] ?? ''}'.trim();
           if (txt.isNotEmpty) {
-            await _transport.postJson(activeProfile, '/api/send', {'address': addr, 'text': txt, 'force': true});
+            await _transport.postJson(profile, '/api/send', {'address': addr, 'text': txt, 'force': true});
           }
         } else {
           final keys = ((st['keys'] as List?) ?? const []).map((e) => '$e').toList();
           if (keys.isNotEmpty) {
-            await sendKeysTo(addr, keys);
+            if (!(await sendKeysTo(addr, keys, profile: profile, expectedAddr: addr))) return false;
           }
         }
         if (i + 1 < steps.length) {
@@ -1988,16 +2021,18 @@ class HerdrAppController extends ChangeNotifier {
       dispatched = true;
     }
     if (dispatched && !_disposed) {
-      pendingPrompt = null;
-      channels.onChat();
-      _emit();
-      if (!demoMode) {
+      if (stillSameContext() && identical(pendingPrompt, startPrompt)) {
+        pendingPrompt = null;
+        channels.onChat();
+        _emit();
+      }
+      if (!demoMode && stillSameContext()) {
         _postSendTimer?.cancel();
         _postSendTimer = Timer(const Duration(milliseconds: 320), () {
-          if (!_disposed && activeAddress == addr) {
+          if (stillSameContext()) {
             unawaited(refreshActiveChat(force: true));
-            Timer(const Duration(milliseconds: 950), () {
-              if (!_disposed && activeAddress == addr) unawaited(refreshActiveChat(force: true));
+            _postSendTimer = Timer(const Duration(milliseconds: 950), () {
+              if (stillSameContext()) unawaited(refreshActiveChat(force: true));
             });
           }
         });

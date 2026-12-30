@@ -80,6 +80,9 @@ void main() {
     expect(find.text('붙여넣기'), findsOneWidget);
     expect(find.byKey(const Key('terminal-send-enter')), findsOneWidget);
 
+    // Mobile terminal opens with the IME command input bar visible by default (!embedded).
+    expect(find.byKey(const Key('terminal-ime-input-bar')), findsOneWidget);
+
     // Distinct Direct Terminal Keyboard vs Chat-style IME Input Bar toggle
     expect(find.byKey(const Key('terminal-direct-kbd-toggle')), findsOneWidget);
     await tester.tap(find.byKey(const Key('terminal-direct-kbd-toggle')));

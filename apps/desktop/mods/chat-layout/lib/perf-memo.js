@@ -12,7 +12,10 @@ export const shouldSkipNoopTranscript = ({ resCode, raw, prev, forceScroll = fal
 export const nativeSnapshotSig = (st) => {
   if (!st || typeof st !== 'object') return '';
   const turns = Array.isArray(st.turns) ? st.turns : [];
-  const turnsSig = turns.map((t) => `${t?.role || ''}:${t?.at || ''}:${t?.text?.length || 0}:${t?.text ? t.text.slice(-24) : ''}:${t?.work?.length || 0}`).join(';');
+  const turnsSig = turns.map((t) => {
+    const lw = t?.work?.length ? t.work[t.work.length - 1] : null;
+    return `${t?.role || ''}:${t?.at || ''}:${t?.text?.length || 0}:${t?.text ? t.text.slice(-24) : ''}:${t?.work?.length || 0}:${lw?.name || ''}:${lw?.summary || ''}`;
+  }).join(';');
   const quotas = Array.isArray(st.quotas) ? st.quotas.map((q) => `${q?.label || ''}=${q?.pct ?? ''}:${q?.reset || ''}`).join(',') : '';
   const arts = Array.isArray(st.artifacts) ? st.artifacts.map((a) => `${a?.path || ''}:${a?.kind || ''}`).join(',') : '';
   const dags = Array.isArray(st.dags) ? st.dags.map((d) => `${d?.key || ''}:${d?.running || 0}:${d?.completed || 0}`).join(',') : '';
@@ -24,7 +27,7 @@ export const nativeSnapshotSig = (st) => {
     st.provider || '', st.convId || '', st.convTitle || '', st.model || '', st.cycleMode || '', st.agentState || '',
     st.ctxPct ?? '', st.ulwArmed ? 1 : 0, st.todoDone ?? 0, st.todoTotal ?? 0,
     st.activeTodoPreview || '', st.goal?.id || '', st.goal?.done ?? '', st.goal?.total ?? '',
-    turns.length, turnsSig, pp.kind || '', pp.title || '', subs, liveSubs,
+    turns.length, turnsSig, pp.kind || '', pp.title || '', pp.questions?.length || 0, subs, liveSubs,
     sw.working ?? '', sw.live ?? '', quotas, arts, dags,
   ].join('|');
 };

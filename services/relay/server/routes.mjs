@@ -13,6 +13,8 @@ import { createHostTrustStore, createLocalSecretManager, createTicketStore } fro
 import { cleanNativeSessionTitle, mergeDesktopSnapshots } from './desktop-sync.mjs';
 import { createGithubAuth } from './github-auth.mjs';
 import { detectPendingPrompt } from './prompt-detect.mjs';
+import { spawnLocalPty } from './pty-ws.mjs';
+import { extractScreenHint } from './session-history.mjs';
 import { APP_VERSION, handleSiteRequest, resolveApkInfo } from './site-routes.mjs';
 import { createLocalSseRegistry, handleSseEvents } from './sse-events.mjs';
 import { handleMediaAndStudioRoutes, handlePublicStudioAssets } from './studio-routes.mjs';
@@ -53,6 +55,9 @@ export const createRouter = ({ bridge, dataDir, authToken = '', githubAuth = nul
   const prefsPath = path.join(dataDir, 'prefs.json');
   const nativeTitleCache = new Map();
   const lastGoodNativeMap = new Map();
+  const chatReqSeqMap = new Map();
+  const chatBlankSeqMap = new Map();
+  const chatWriteSeqMap = new Map();
   let lastSyncedPersonas = {};
   const titleSessionKey = (tm) => `${tm?.address || ''}|${tm?.fgPid || 0}|${tm?.createdMs || 0}|${tm?.resumeId || ''}`;
   const rememberNativeTitle = (tm, raw) => {
@@ -253,34 +258,41 @@ export const createRouter = ({ bridge, dataDir, authToken = '', githubAuth = nul
             ts: Date.now(),
           });
         }
+        const chatReqSeq = (chatReqSeqMap.get(address) || 0) + 1;
+        chatReqSeqMap.set(address, chatReqSeq);
         const tm = await resolveTerminal(address);
         const forceProbe = url.searchParams.get('force') === '1';
-        let rawScreen = '';
-        let native = null;
-        let localPrefs = null;
-        if (bridge.hasPinnedConv?.(tm)) {
-          [rawScreen, native, localPrefs] = await Promise.all([
-            bridge.readScreen(address, 140),
-            bridge.probeNative(tm, forceProbe, ''),
-            loadPrefs(),
-          ]);
-        } else {
-          rawScreen = await bridge.readScreen(address, 140);
-          [native, localPrefs] = await Promise.all([bridge.probeNative(tm, forceProbe, rawScreen), loadPrefs()]);
+        const rawScreen = await bridge.readScreen(address, 140);
+        const blankScreen = extractScreenHint(rawScreen) === '__BLANK__';
+        const goodKey = `${address}|${tm.fgPid || 0}|${tm.createdMs || 0}|${String(tm.statusTitle || '').trim().toLowerCase()}`;
+        if (blankScreen) {
+          if (chatReqSeq > (chatBlankSeqMap.get(address) || 0)) chatBlankSeqMap.set(address, chatReqSeq);
+          if (chatReqSeq >= (chatWriteSeqMap.get(address) || 0)) lastGoodNativeMap.delete(goodKey);
         }
-        const goodKey = `${address}|${tm.fgPid || 0}|${tm.createdMs || 0}`;
+        const preSuperseded = (chatBlankSeqMap.get(address) || 0) > chatReqSeq || (chatWriteSeqMap.get(address) || 0) > chatReqSeq;
+        const [nativeRes, localPrefs] = await Promise.all([
+          preSuperseded ? Promise.resolve(null) : bridge.probeNative(tm, forceProbe || blankScreen, rawScreen),
+          loadPrefs(),
+        ]);
+        let native = nativeRes;
         let staleFallback = false;
-        if (native?.turns?.length) {
-          lastGoodNativeMap.set(goodKey, { at: Date.now(), native });
-          if (lastGoodNativeMap.size > 64) lastGoodNativeMap.delete(lastGoodNativeMap.keys().next().value);
-        } else {
-          const prevGood = lastGoodNativeMap.get(goodKey);
-          if (prevGood && (Date.now() - prevGood.at) < 15_000) {
-            native = prevGood.native;
-            staleFallback = true;
+        const latestBlankSeq = chatBlankSeqMap.get(address) || 0;
+        const supersededByBlank = latestBlankSeq > chatReqSeq;
+        const supersededByNewer = (chatWriteSeqMap.get(address) || 0) > chatReqSeq;
+        if (!blankScreen && !supersededByBlank && !supersededByNewer) {
+          if (native?.turns?.length) {
+            chatWriteSeqMap.set(address, chatReqSeq);
+            lastGoodNativeMap.set(goodKey, { at: Date.now(), seq: chatReqSeq, native });
+            if (lastGoodNativeMap.size > 64) lastGoodNativeMap.delete(lastGoodNativeMap.keys().next().value);
+          } else {
+            const prevGood = lastGoodNativeMap.get(goodKey);
+            if (prevGood && prevGood.seq > latestBlankSeq && (Date.now() - prevGood.at) < 15_000) {
+              native = prevGood.native;
+              staleFallback = true;
+            }
           }
         }
-        const convTitle = rememberNativeTitle(tm, native?.convTitle);
+        const convTitle = (!blankScreen && !supersededByBlank && !supersededByNewer) ? rememberNativeTitle(tm, native?.convTitle) : '';
         const bare = address.includes('/') ? address.slice(address.indexOf('/') + 1) : address;
         const pickNewerOv = (a, b) => (!a ? b : (!b ? a : (Number(b.updatedAt || 0) >= Number(a.updatedAt || 0) ? b : a)));
         const ov = pickNewerOv(
@@ -348,7 +360,7 @@ export const createRouter = ({ bridge, dataDir, authToken = '', githubAuth = nul
         return sendJson(res, out.code === 0 ? 200 : 502, { ok: out.code === 0, stdout: out.stdout, stderr: out.stderr });
       }
       if (p === '/api/chat/answer' && req.method === 'POST') {
-        const r = await handleChatAnswer({ body: await readBodyJson(req), bridge });
+        const r = await handleChatAnswer({ body: await readBodyJson(req), bridge, spawnPty: spawnLocalPty });
         return sendJson(res, r.status, r.payload);
       }
       if (p === '/api/upload' && req.method === 'POST') {

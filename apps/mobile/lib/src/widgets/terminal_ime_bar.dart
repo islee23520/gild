@@ -9,12 +9,14 @@ class TerminalImeInputBar extends StatelessWidget {
     required this.focusNode,
     required this.onSubmit,
     required this.onClose,
+    this.autofocus = false,
   });
 
   final TextEditingController controller;
   final FocusNode focusNode;
   final ValueChanged<String> onSubmit;
   final VoidCallback onClose;
+  final bool autofocus;
 
   @override
   Widget build(BuildContext context) {
@@ -30,7 +32,7 @@ class TerminalImeInputBar extends StatelessWidget {
               key: const Key('terminal-ime-input'),
               controller: controller,
               focusNode: focusNode,
-              autofocus: true,
+              autofocus: autofocus,
               textInputAction: TextInputAction.send,
               style: TextStyle(color: p.fg, fontSize: 13, fontFamily: 'monospace'),
               decoration: InputDecoration(
@@ -46,6 +48,7 @@ class TerminalImeInputBar extends StatelessWidget {
               onSubmitted: (val) {
                 controller.clear();
                 onSubmit(val);
+                focusNode.requestFocus();
               },
             ),
           ),
@@ -56,6 +59,7 @@ class TerminalImeInputBar extends StatelessWidget {
               final text = controller.text;
               controller.clear();
               onSubmit(text);
+              focusNode.requestFocus();
             },
             borderRadius: BorderRadius.circular(8),
             child: Container(

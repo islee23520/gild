@@ -90,11 +90,22 @@ const stripLocalImports = (code) =>
     .replace(/^from (?:probe_common|agy_discover|agy_subagents|agy_transcript|agy_swarm|codex_transcript|omo_transcript|config_helpers|omo_graph_helper|git_manygit|remote_view_consent|remote_view_displays|remote_view_input) import (?:\([\s\S]*?\)|[^\n]+)$/gm, '');
 
 export const createHcBridge = (execFn = defaultExec) => {
-  const scriptCache = new Map(), zipCache = new Map(), pyBinCache = new Map(), pinnedConvMap = new Map();
+  const scriptCache = new Map(), zipCache = new Map(), pyBinCache = new Map(), pinnedConvMap = new Map(), pinEpochMap = new Map(), addrBlankEpochMap = new Map();
   const cache = createProbeCache({ maxEntries: 96 });
   let cachedDori = { ts: 0, info: null };
-  const pinKeyFor = (tm) => `${tm?.address || ''}|${tm?.provider || ''}|${tm?.fgPid || 0}|${tm?.createdMs || 0}`;
-  const hasPinnedConv = (tm) => Boolean(tm?.resumeId || pinnedConvMap.has(pinKeyFor(tm)));
+  const HIGH_CONF_CONV_SOURCES = new Set(['resume_arg', 'pid', 'db_title', 'db_screen', 'screen_match', 'omo_session', 'codex_rollout']);
+  const cleanTitleHint = (raw) => {
+    const s = String(raw || '').trim().replace(/^(?:Antigravity CLI|Antigravity|Codex|Claude Code|OmO)\s*[·•-]\s*/i, '').trim();
+    return (!s || /^(?:cmd\.exe|pwsh\.exe|powershell\.exe|zsh|bash|sh|fish|antigravity(?:\s+cli)?|codex|claude(?:\s+code)?|omo)$/i.test(s)) ? '' : s;
+  };
+  const pinKeyFor = (tm) => `${tm?.address || ''}|${tm?.provider || ''}|${tm?.fgPid || 0}|${tm?.createdMs || 0}|${cleanTitleHint(tm?.statusTitle || tm?.title || '').toLowerCase()}`;
+  const readValidPin = (pinKey, addrKey) => {
+    const ent = pinnedConvMap.get(pinKey);
+    if (!ent) return '';
+    if (addrKey && ent.addrEpoch !== (addrBlankEpochMap.get(addrKey) || 0)) return '';
+    return ent.convId || '';
+  };
+  const hasPinnedConv = (tm) => Boolean(tm?.resumeId || readValidPin(pinKeyFor(tm), String(tm?.address || '').trim()));
 
   const loadProbe = async (name) => {
     if (scriptCache.has(name)) return scriptCache.get(name);
@@ -262,21 +273,31 @@ export const createHcBridge = (execFn = defaultExec) => {
   };
 
   const probeNative = async (tm, force = false, rawScreen = '') => {
+    const addrKey = String(tm?.address || '').trim();
+    const screenHint = extractScreenHint(rawScreen);
+    const isBlank = screenHint === '__BLANK__';
+    if (isBlank && addrKey) addrBlankEpochMap.set(addrKey, (addrBlankEpochMap.get(addrKey) || 0) + 1);
+    const reqAddrEpoch = addrKey ? (addrBlankEpochMap.get(addrKey) || 0) : 0;
     const full = await enrichTerminal(tm, force);
     if (!full || !['agy', 'codex', 'omo'].includes(full.provider)) return null;
     const { machine, bare } = splitAddress(full.address);
-    const screenHint = extractScreenHint(rawScreen);
     const pinKey = pinKeyFor(full);
-    const resumeId = full.resumeId || extractResumeIdFromArgv(full.fgArgv) || pinnedConvMap.get(pinKey) || '';
+    if (isBlank) {
+      pinEpochMap.set(pinKey, (pinEpochMap.get(pinKey) || 0) + 1);
+      pinnedConvMap.delete(pinKey);
+    }
+    const reqPinEpoch = pinEpochMap.get(pinKey) || 0;
+    const resumeId = full.resumeId || extractResumeIdFromArgv(full.fgArgv) || (!isBlank ? readValidPin(pinKey, addrKey) : '');
     const sessionDir = full.sessionDir || extractSessionDirFromArgv(full.fgArgv);
-    const statusTitle = String(full.statusTitle || '').trim();
+    const statusTitle = cleanTitleHint(full.statusTitle || full.title || '');
+    const screenKey = isBlank ? '__BLANK__' : (screenHint ? screenHint.slice(0, 48) : '');
     const out = await cache.getOrLoad(
-      `native:${full.address}|${full.provider}|${full.fgPid || 0}|${full.createdMs || 0}|${resumeId}|${sessionDir}|${full.cwd || ''}|${statusTitle}`, 1800,
+      `native:${full.address}|${full.provider}|${full.fgPid || 0}|${full.createdMs || 0}|${resumeId}|${sessionDir}|${full.cwd || ''}|${statusTitle}|${screenKey}|${reqAddrEpoch}:${reqPinEpoch}`, 1800,
       async () => parseJsonSafe(await runPy(machine, await loadProbe(`${full.provider}_probe`), [full.cwd || '', bare, String(full.fgPid || ''), String(full.createdMs || ''), full.workspace || '', screenHint, resumeId, statusTitle, sessionDir]), null),
-      { force },
+      { force: force || isBlank },
     );
-    if (out?.convId && (out.convSource === 'omo_session' || out.convSource === 'codex_rollout' || out.turns?.length > 0)) {
-      pinnedConvMap.set(pinKey, String(out.convId));
+    if (!isBlank && (!addrKey || (addrBlankEpochMap.get(addrKey) || 0) === reqAddrEpoch) && (pinEpochMap.get(pinKey) || 0) === reqPinEpoch && out?.convId && HIGH_CONF_CONV_SOURCES.has(out.convSource)) {
+      pinnedConvMap.set(pinKey, { convId: String(out.convId), addrEpoch: reqAddrEpoch });
       if (pinnedConvMap.size > 96) pinnedConvMap.delete(pinnedConvMap.keys().next().value);
     }
     return out;

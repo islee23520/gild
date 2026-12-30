@@ -1,7 +1,7 @@
 import hashlib, json, os, re, sys, tempfile, time
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from agy_discover import collect_pid_owners, conv_born_ts, is_owned_by_other_pid, lookup_db_title, match_by_screen_hint, proc_start_ts, query_db_candidates, real_path as real
+from agy_discover import _extract_needles, _norm_title_hint, collect_pid_owners, conv_born_ts, is_owned_by_other_pid, lookup_db_title, match_by_screen_hint, proc_start_ts, query_db_candidates, real_path as real, screen_matches_conv
 from agy_subagents import collect_dag_reports
 from agy_swarm import collect_artifacts, collect_dags_summary, collect_statusline_prefs, collect_swarm
 from agy_transcript import IMG_EXTS, parse_steps, read_tail_lines, reduce_transcript
@@ -76,34 +76,40 @@ def resolve_conv(agy_dir, surface_base, cwd_norm, sl, now, fg_pid=0, created_s=0
         if best: return best[1], "pid", best[2]
     if str(screen_hint or "").strip() == "__BLANK__": return "", "", ""
     broad = not cwd_norm or (home_norm and cwd_norm == home_norm)
-    has_scope = bool((cwd_norm and not broad) or (broad and space_hint))
-    th_low = str(title_hint or "").strip().lower()
+    has_scope, th_low = bool((cwd_norm and not broad) or (broad and space_hint)), _norm_title_hint(title_hint)
+    has_scr, sl_fallback = bool(_extract_needles(screen_hint)), None
     if sl and isinstance(sl.get("conversation_id"), str):
         sl_cid, sl_cwd, sl_ts = sl["conversation_id"].strip(), str(sl.get("cwd") or ""), float(sl.get("ts") or 0)
         if (cwd_norm and not broad and real(sl_cwd) == cwd_norm) or (broad and base_eq(sl_cwd)):
             sl_t = lookup_db_title(agy_dir, sl_cid).lower() if th_low else ""
-            sl_hit = bool(th_low and sl_t and (sl_t == th_low or (len(th_low) >= 12 and (th_low in sl_t or sl_t in th_low))))
-            if (not th_low or not sl_t or sl_hit) and fresh_ok(sl_cid, sl_ts, check_born=not sl_hit):
-                return sl_cid, ("statusline" if not broad else "statusline_space"), sl_cwd
+            sl_hit = bool(th_low and sl_t and (sl_t == th_low or (len(th_low) >= 12 and len(sl_t) >= 12 and (th_low in sl_t or sl_t in th_low))))
+            sl_conflict = bool(th_low and sl_t and not sl_hit)
+            _, sl_scr_strong = screen_matches_conv(agy_dir, sl_cid, screen_hint) if (has_scr and not sl_conflict) else (0, 0)
+            if not sl_conflict and fresh_ok(sl_cid, sl_ts, check_born=not (sl_hit or sl_scr_strong)):
+                sl_res = (sl_cid, ("statusline" if not broad else "statusline_space"), sl_cwd)
+                if sl_scr_strong or (sl_hit and not has_scr) or (not th_low and not has_scr): return sl_res
+                sl_fallback = sl_res
     if cwd_norm or broad:
-        best_sc, best_cid, best_cwd, best_src = None, "", "", "surface_cwd"
+        best_sc, best_cid, best_cwd, best_src, surface_cwds = None, "", "", "surface_cwd", {}
         if os.path.isdir(surface_base):
             try:
                 for dn in os.listdir(surface_base):
                     if dn[:1] in ("_", "."): continue
                     kw = read_json(os.path.join(surface_base, dn, "active_keyword.json"))
                     if not (kw and kw.get("convId")): continue
-                    kw_cwd = str(kw.get("cwd") or "")
+                    kw_cwd, cid = str(kw.get("cwd") or ""), str(kw["convId"]).strip()
+                    if kw_cwd: surface_cwds[cid] = kw_cwd
                     exact = bool(cwd_norm and not broad and real(kw_cwd) == cwd_norm)
                     if not (exact or (broad and base_eq(kw_cwd))): continue
-                    ts, cid = float(kw.get("ts") or 0), str(kw["convId"]).strip()
+                    ts = float(kw.get("ts") or 0)
                     if not fresh_ok(cid, ts): continue
-                    sc = (int(has_brain(cid)), 0, 0, 0, 1, 1, 0, 0, 1, int(os.path.isfile(os.path.join(agy_dir, "presence", f"{cid}.lock"))), ts if ts > 0 else conv_mtime(agy_dir, cid, ts))
+                    sc = (int(has_brain(cid)), 0, 0, 0, 1, 1, 1, 0, 0, 1, int(os.path.isfile(os.path.join(agy_dir, "presence", f"{cid}.lock"))), ts if ts > 0 else conv_mtime(agy_dir, cid, ts))
                     if best_sc is None or sc > best_sc: best_sc, best_cid, best_cwd, best_src = sc, cid, kw_cwd, ("surface_cwd" if exact else "surface_space")
             except OSError: best_cid = ""
-        db_hit = query_db_candidates(agy_dir, cwd_norm, broad, base_eq if space_hint else None, has_brain, fresh_ok, eff_start_s, now, fg_pid, owners, title_hint, screen_hint)
+        db_hit = query_db_candidates(agy_dir, cwd_norm, broad, base_eq if space_hint else None, has_brain, fresh_ok, eff_start_s, now, fg_pid, owners, title_hint, screen_hint, surface_cwds)
         if db_hit and (best_sc is None or db_hit[0] > best_sc):
             return db_hit[1], db_hit[2], db_hit[3]
+        if sl_fallback: return sl_fallback
         if best_cid and has_brain(best_cid): return best_cid, best_src, best_cwd
         if cwd_norm and not broad and os.path.isdir(surface_base):
             ckey = hashlib.sha256(cwd_norm.encode("utf-8", "replace")).hexdigest()[:12]

@@ -104,7 +104,7 @@ export const applyTargetView = (view, item, cx) => {
   if (!view.ta) return emitFeedPulse(item.address, { focus: !wantsSplitChatTerminal(item, vm) });
   if (!wantsSplitChatTerminal(item, vm)) view.focusComposer(cx);
   view.lastProbeAt?.delete?.(item.address);
-  view.refreshTranscript(cx, item.address, true); view.refreshNative(cx, item, true, true); view.refreshSlash(cx, item, false); view.scrollToBottom(cx, true);
+  view.refreshTranscript(cx, item.address, true); view.refreshSlash(cx, item, false); view.scrollToBottom(cx, true);
 };
 
 export const setExplicitView = (view, mode, cx) => {
@@ -130,7 +130,7 @@ export const setExplicitView = (view, mode, cx) => {
     setGlobalViewMode('split', cx); showSplitPane(); focusTerminalTarget(target);
     if (target?.address) {
       view.lastProbeAt?.delete?.(target.address);
-      if (view.ta) { view.refreshTranscript(cx, target.address, true); view.refreshNative(cx, target, true, true); } else emitFeedPulse(target.address, { focus: false });
+      if (view.ta) view.refreshTranscript(cx, target.address, true); else emitFeedPulse(target.address, { focus: false });
       emitWorkspaceSync({ cwd: target.cwd || '', address: target.address, reason: 'mode-sync', setShared, shared });
     }
     cx?.notify?.(); return;
@@ -143,7 +143,7 @@ export const setExplicitView = (view, mode, cx) => {
   }
   if (wasTerm) {
     if (target?.address) { view.lastProbeAt?.delete?.(target.address); emitWorkspaceSync({ cwd: target.cwd || '', address: target.address, reason: 'mode-sync', setShared, shared }); }
-    if (view.ta) { view.focusComposer(cx); if (target) { view.refreshTranscript(cx, target.address, true); view.refreshNative(cx, target, true, true); view.refreshSlash(cx, target, false); } }
+    if (view.ta) { view.focusComposer(cx); if (target) { view.refreshTranscript(cx, target.address, true); view.refreshSlash(cx, target, false); } }
     else emitFeedPulse(target?.address || '', { focus: true });
   }
   cx?.notify?.();
@@ -174,10 +174,6 @@ export const tickTopSync = (view, cx, { visible }) => {
   const wantTerm = !depthOpen && wantsTerminalView(target, vm), wantSplit = !depthOpen && wantsSplitChatTerminal(target, vm);
   const modeMismatch = wantSplit ? (!feedVis || !threadVis) : (wantTerm ? (feedVis || !threadVis) : (!feedVis || threadVis));
   if (switched || modeMismatch) { view.lastAutoSyncAddr = target.address; if (modeMismatch) applyTargetView(view, target, cx); }
-  if (wantSplit && !target.isDori && !target.isRoom && detectProvider(target) !== 'generic') {
-    const gap = target.status === 'working' ? 3000 : 8000;
-    if (switched || (Date.now() - (view.lastProbeAt.get(target.address) || 0)) >= gap) view.refreshNative(cx, target, false, switched);
-  }
 };
 
 export const ensureTurnImages = (view, cx, turns, address, cwdHint = null) => {
@@ -229,18 +225,20 @@ export const runNativeRefresh = (view, cx, target, forceScroll = false, force = 
 };
 
 export const runTranscriptRefresh = (view, cx, address, forceScroll = false) => {
-  if (checking() || !address || isRoomAddress(address) || view.readingAddr === address) return;
+  if (checking() || !address || isRoomAddress(address)) return;
   if (isDoriAddress(address)) { refreshDoriTranscript(view, cx, address, forceScroll, { exec, appHome, readTextFile, shared, setShared }); return; }
-  view.readingAddr = address;
+  const reading = (view._readingAddrs ||= new Set()), pendingForce = (view._pendingReadForce ||= new Set()), readSeq = (view._readSeq ||= new Map());
+  if (reading.has(address)) { if (forceScroll) { readSeq.set(address, (readSeq.get(address) || 0) + 1); pendingForce.add(address); } return; }
+  const seq = (readSeq.get(address) || 0) + 1;
+  readSeq.set(address, seq); reading.add(address); view.readingAddr = address;
   const prev = view.transcripts.get(address);
   if (!prev) { view.transcripts.set(address, { raw: '', turns: [], updatedAt: '', error: null, loading: true }); cx.notify(); }
   cx.spawn(async (cx) => {
     let changed = forceScroll, shouldNotify = forceScroll || !prev;
     try {
       const gn = await tryGilddChatRead(address);
-      const res = gn.ok && typeof gn.data?.rawScreen === 'string'
-        ? { code: 0, stdout: gn.data.rawScreen, stderr: '' }
-        : await hc(['read', '--lines', '140', address]);
+      const res = gn.ok && typeof gn.data?.rawScreen === 'string' ? { code: 0, stdout: gn.data.rawScreen, stderr: '' } : await hc(['read', '--lines', '140', address]);
+      if (readSeq.get(address) !== seq) return;
       const raw = res.stdout || '';
       if (shouldSkipNoopTranscript({ resCode: res.code, raw, prev, forceScroll })) return;
       shouldNotify = true;
@@ -252,14 +250,16 @@ export const runTranscriptRefresh = (view, cx, address, forceScroll = false) => 
         const kids = collectLiveChildren(address, terminals().filter((tm) => tm.state === 'live')).map((tm) => describeSubTerminal(tm, cur));
         view.nativeData.set(address, mergeProviderState(detectProvider(cur), view.nativeData.get(address), raw, kids));
       }
-      if (raw !== prev?.raw) { changed = true; if (res.code === 0 && cur?.address === address && detectProvider(cur) !== 'generic') view.refreshNative(cx, cur, false, true); }
+      if (raw !== prev?.raw || forceScroll) { if (raw !== prev?.raw) changed = true; if (cur?.address === address && detectProvider(cur) !== 'generic') view.refreshNative(cx, cur, forceScroll, true); }
     } catch (err) {
+      if (readSeq.get(address) !== seq) return;
       shouldNotify = true;
       view.transcripts.set(address, { raw: prev?.raw || '', turns: prev?.turns || [], updatedAt: nowHHMM(), error: String(err?.message || err), loading: false });
     } finally {
-      if (view.readingAddr === address) view.readingAddr = null;
-      if (shouldNotify) cx.notify();
-      if (changed && (view.ownTarget?.() || getCurrentTarget())?.address === address) view.scrollToBottom(cx, forceScroll);
+      reading.delete(address); if (view.readingAddr === address) view.readingAddr = null;
+      if (shouldNotify && readSeq.get(address) === seq) cx.notify();
+      if (changed && readSeq.get(address) === seq && (view.ownTarget?.() || getCurrentTarget())?.address === address) view.scrollToBottom(cx, forceScroll);
+      if (pendingForce.delete(address)) runTranscriptRefresh(view, cx, address, true);
     }
   });
 };

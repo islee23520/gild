@@ -8,6 +8,11 @@ import { parseCodexScreenFooter, parseOmoScreenFooter } from './provider-screens
 
 const scriptCache = new Map();
 const pinnedConvBySession = new Map();
+const HIGH_CONF_CONV_SOURCES = new Set(['resume_arg', 'pid', 'db_title', 'db_screen', 'screen_match', 'omo_session', 'codex_rollout']);
+const cleanTitleHint = (raw) => {
+  const s = String(raw || '').trim().replace(/^(?:Antigravity CLI|Antigravity|Codex|Claude Code|OmO)\s*[·•-]\s*/i, '').trim();
+  return (!s || /^(?:cmd\.exe|pwsh\.exe|powershell\.exe|zsh|bash|sh|fish|antigravity(?:\s+cli)?|codex|claude(?:\s+code)?|omo)$/i.test(s)) ? '' : s;
+};
 
 export const runRemotePy = async (src, args, machine = null, timeout = 10000, scriptPath = '') =>
   execPythonProbe({ exec, scriptPath: !machine ? scriptPath : '', source: src, args, machine, timeout, appHomePath: appHome() });
@@ -33,16 +38,7 @@ export const parseScreenFooter = (provider, rawScreenText) => {
   if (provider === 'agy') return parseAgyScreenFooter(rawScreenText);
   if (provider === 'codex') return parseCodexScreenFooter(rawScreenText);
   if (provider === 'omo') return parseOmoScreenFooter(rawScreenText);
-  return {
-    ctxPct: null,
-    modeLine: '',
-    cycleMode: '',
-    agentState: '',
-    quotas: [],
-    omoChips: [],
-    activeTodo: '',
-    liveSubagents: [],
-  };
+  return { ctxPct: null, modeLine: '', cycleMode: '', agentState: '', quotas: [], omoChips: [], activeTodo: '', liveSubagents: [] };
 };
 
 const loadProbeScript = async (provider) => {
@@ -136,14 +132,15 @@ const runProbeScript = async (provider, target, rawScreenText = '') => {
   const createdMs = target.createdMs ? String(target.createdMs) : '';
   const spaceHint = String(target.spaceName || '').trim();
   const screenHint = extractScreenHint(rawScreenText);
-  const pinKey = `${target.address}|${provider}|${fgPid}|${createdMs}`;
-  const resumeId = extractResumeId(target.fgArgv) || pinnedConvBySession.get(pinKey) || '';
-  const titleHint = String(target.statusTitle || target.title || '').trim();
+  const titleHint = cleanTitleHint(target.statusTitle || target.title || '');
+  const pinKey = `${target.address}|${provider}|${fgPid}|${createdMs}|${titleHint.toLowerCase()}`;
+  if (screenHint === '__BLANK__') pinnedConvBySession.delete(pinKey);
+  const resumeId = extractResumeId(target.fgArgv) || (screenHint !== '__BLANK__' ? (pinnedConvBySession.get(pinKey) || '') : '');
   const sessionDir = extractSessionDir(target.fgArgv);
   const args = [cwd, bareAddr, fgPid, createdMs, spaceHint, screenHint, resumeId, titleHint, sessionDir];
   const res = await runRemotePy(src, args, machine, 10000, scriptPath);
   const parsed = parseProbeJson(res?.stdout);
-  if (parsed?.convId && (parsed.convSource === 'omo_session' || parsed.convSource === 'codex_rollout' || parsed.turns?.length > 0)) {
+  if (parsed?.convId && HIGH_CONF_CONV_SOURCES.has(parsed.convSource)) {
     pinnedConvBySession.set(pinKey, String(parsed.convId));
     if (pinnedConvBySession.size > 64) pinnedConvBySession.delete(pinnedConvBySession.keys().next().value);
   }

@@ -242,3 +242,76 @@ test('agy_probe falls back to settings.json, agy-usage cache, activeTodoPreview,
     fs.rmSync(tmp, { recursive: true, force: true });
   }
 });
+
+test('agy_probe resolves URI-less DB rows by normalized title/screen and prevents statusline hijack across sibling sessions', () => {
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'agy-desync-root-'));
+  try {
+    const home = path.join(tmp, 'home');
+    const repoA = path.join(tmp, 'workspace', 'repo-alpha');
+    const repoB = path.join(tmp, 'workspace', 'repo-beta');
+    const surface = path.join(tmp, 'surface');
+    const agyDir = path.join(home, '.gemini', 'antigravity-cli');
+    fs.mkdirSync(repoA, { recursive: true });
+    fs.mkdirSync(repoB, { recursive: true });
+    fs.mkdirSync(agyDir, { recursive: true });
+    fs.mkdirSync(surface, { recursive: true });
+
+    const convA1 = 'aaaaaaaa-1111-4111-8111-111111111111';
+    const convA2 = 'aaaaaaaa-2222-4222-8222-222222222222';
+    const convNoUri = 'bbbbbbbb-3333-4333-8333-333333333333';
+    const nowIso = new Date().toISOString();
+
+    const writeConv = (cid, msg) => {
+      const logs = path.join(agyDir, 'brain', cid, '.system_generated', 'logs');
+      fs.mkdirSync(logs, { recursive: true });
+      fs.writeFileSync(path.join(logs, 'transcript.jsonl'), [
+        { step_index: 1, source: 'USER_EXPLICIT', type: 'USER_INPUT', created_at: nowIso, content: `Prompt for ${cid}` },
+        { step_index: 2, type: 'PLANNER_RESPONSE', created_at: nowIso, content: msg },
+      ].map((r) => JSON.stringify(r)).join('\n') + '\n');
+    };
+    writeConv(convA1, 'Session A1 unique output marker for verification');
+    writeConv(convA2, 'Session A2 sibling output marker in same workspace');
+    writeConv(convNoUri, 'Repo beta resumed conversation without workspace_uris recorded');
+
+    const sdirBeta = path.join(surface, crypto.createHash('sha256').update(convNoUri).digest('hex').slice(0, 24));
+    fs.mkdirSync(sdirBeta, { recursive: true });
+    fs.writeFileSync(path.join(sdirBeta, 'active_keyword.json'), JSON.stringify({ convId: convNoUri, cwd: repoB, ts: Date.now() / 1000 }));
+
+    execFileSync('python3', ['-B', '-c', `
+import json, sqlite3, sys
+con = sqlite3.connect(sys.argv[1])
+con.execute("""CREATE TABLE conversation_summaries (
+  conversation_id TEXT PRIMARY KEY, title TEXT, workspace_uris TEXT, status TEXT,
+  last_modified_time TEXT, app_data_dir TEXT, killed INTEGER DEFAULT 0, non_top_level INTEGER DEFAULT 0, parent_conversation_id TEXT DEFAULT ''
+)""")
+for r in json.loads(sys.argv[2]):
+  con.execute("INSERT INTO conversation_summaries VALUES (?,?,?,?,?,'antigravity-cli',0,0,'')", (r['id'], r['title'], r['uris'], 'CASCADE_RUN_STATUS_RUNNING', r['mod']))
+con.commit(); con.close()
+`, path.join(agyDir, 'conversation_summaries.db'), JSON.stringify([
+      { id: convA1, title: 'Alpha Task One', uris: JSON.stringify([`file://${repoA}`]), mod: nowIso },
+      { id: convA2, title: 'Alpha Task Two', uris: JSON.stringify([`file://${repoA}`]), mod: nowIso },
+      { id: convNoUri, title: 'Beta Resumed Pipeline (continued)', uris: '', mod: nowIso },
+    ])]);
+
+    // Global statusline-last.json points to convA2 in repoA
+    fs.writeFileSync(path.join(agyDir, 'statusline-last.json'), JSON.stringify({ conversation_id: convA2, cwd: repoA, ts: Date.now() / 1000 }));
+    const env = { ...process.env, HOME: home, USERPROFILE: home, OMO_SURFACE_BASE: surface };
+
+    // 1. Sibling session in SAME repoA with screenHint matching convA1 MUST NOT be hijacked by statusline-last.json (convA2)
+    const outA1 = JSON.parse(execFileSync('python3', [
+      '-B', PROBE, repoA, 't1', '0', '0', 'repo-alpha', 'Session A1 unique output marker for verification', '', '',
+    ], { env, encoding: 'utf8' }));
+    assert.equal(outA1.convId, convA1);
+    assert.equal(outA1.convSource, 'db_screen');
+
+    // 2. Terminal with stale pane cwd=repoA but title="Antigravity CLI · Beta Resumed Pipeline (continued)" resolves URI-less convNoUri + real resolvedCwd=repoB
+    const outBeta = JSON.parse(execFileSync('python3', [
+      '-B', PROBE, repoA, 't2', '0', '0', 'repo-beta', '', '', 'Antigravity CLI · Beta Resumed Pipeline (continued)',
+    ], { env, encoding: 'utf8' }));
+    assert.equal(outBeta.convId, convNoUri);
+    assert.equal(outBeta.convSource, 'db_title');
+    assert.equal(outBeta.resolvedCwd, repoB);
+  } finally {
+    fs.rmSync(tmp, { recursive: true, force: true });
+  }
+});

@@ -200,7 +200,6 @@ export const syncFeedOnRender = (view, cx, activeTarget) => {
       }
       view.refreshTranscript(cx2, activeTarget.address, true);
       if (!activeTarget.isDori) {
-        view.refreshNative(cx2, activeTarget, true, true);
         view.refreshSlash(cx2, activeTarget, false);
       }
     }

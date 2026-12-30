@@ -22,9 +22,10 @@ export const PTY_BRIDGE_PY = [
   'in_fd, out_fd = sys.stdin.fileno(), sys.stdout.fileno()',
   'os.set_blocking(m_fd, False); os.set_blocking(in_fd, False)',
   'in_buf = b""',
-  'def cleanup(*_):',
+  'def cleanup(signum=None, _=None):',
   ' try: os.killpg(os.getpgid(p.pid), signal.SIGTERM)',
   ' except Exception: pass',
+  ' if signum is not None: raise SystemExit(0)',
   'signal.signal(signal.SIGTERM, cleanup); signal.signal(signal.SIGINT, cleanup)',
   'try:',
   ' while True:',
@@ -63,6 +64,12 @@ export const PTY_BRIDGE_PY = [
   '   break',
   'finally:',
   ' cleanup()',
+  ' try: p.wait(timeout=0.4)',
+  ' except Exception:',
+  '  try: os.killpg(os.getpgid(p.pid), signal.SIGKILL)',
+  '  except Exception: pass',
+  '  try: p.wait(timeout=0.4)',
+  '  except Exception: pass',
   ' try: os.close(m_fd)',
   ' except Exception: pass',
 ].join('\n');
@@ -170,7 +177,7 @@ export const attachPtyUpgrade = (server, {
 
     const address = String(url.searchParams.get('address') || '').trim();
     const key = String(req.headers['sec-websocket-key'] || '').trim();
-    if (!address || address.startsWith('dori://') || !key) return reject(400, 'Bad Request');
+    if (!address || address.startsWith('dori://') || address.startsWith('-') || !/^[A-Za-z0-9_.:@/-]+$/.test(address) || !key) return reject(400, 'Bad Request');
 
     const observe = url.searchParams.get('observe') === '1';
     const reqCols = Number(url.searchParams.get('cols') || 0);
@@ -261,7 +268,16 @@ export const attachPtyUpgrade = (server, {
     };
 
     let closed = false;
+    let childExited = false;
+    let killTimer = null;
     let unregisterClient = () => {};
+    const markChildExited = () => {
+      childExited = true;
+      if (killTimer) {
+        clearTimeout(killTimer);
+        killTimer = null;
+      }
+    };
     const teardown = () => {
       if (closed) return;
       closed = true;
@@ -274,9 +290,27 @@ export const attachPtyUpgrade = (server, {
       if (nextCount === 0) localActivePtys.delete(loginKey);
       else localActivePtys.set(loginKey, nextCount);
       try { child.stdin?.end(); } catch {}
-      try { child.kill('SIGTERM'); } catch {}
-      setTimeout(() => { try { if (!child.killed) child.kill('SIGKILL'); } catch {} }, 1200).unref?.();
+      if (!childExited) {
+        try { child.kill('SIGTERM'); } catch {}
+        killTimer = setTimeout(() => {
+          killTimer = null;
+          if (!childExited) {
+            try { child.kill('SIGKILL'); } catch {}
+          }
+        }, 1200);
+        killTimer.unref?.();
+      }
     };
+    child.stdin?.on('error', teardown);
+    child.on('error', () => {
+      if (!child.pid) markChildExited();
+      flushOut();
+      sendFrame(JSON.stringify({ type: 'exit', code: 1 }), 0x1);
+      sendFrame(Buffer.alloc(0), 0x8);
+      try { socket.end(); } catch {}
+      teardown();
+    });
+    child.on('close', markChildExited);
     if (relayHub?.registerClientSocket) {
       unregisterClient = relayHub.registerClientSocket(loginKey, {
         deviceId,
@@ -293,6 +327,7 @@ export const attachPtyUpgrade = (server, {
     child.stdout?.on('data', queueOut);
     child.stderr?.on('data', queueOut);
     child.on('exit', (code) => {
+      markChildExited();
       flushOut();
       sendFrame(JSON.stringify({ type: 'exit', code: code ?? 0 }), 0x1);
       sendFrame(Buffer.alloc(0), 0x8);

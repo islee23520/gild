@@ -344,6 +344,53 @@ class PtySocketClient {
     ws.add(jsonEncode(payload));
   }
 
+  Future<void> flush() => _sendChain;
+
+  Future<void> sendInputAndFlush(String data) async {
+    if (data.isEmpty) return;
+    final ws = _ws;
+    if (_disposed || ws == null || ws.readyState != WebSocket.open) {
+      throw StateError('터미널 PTY 연결이 종료되었습니다.');
+    }
+    if (!_activeRequireE2ee && _activeCipher == null) {
+      ws.add(jsonEncode(<String, dynamic>{'type': 'input', 'data': data}));
+      return;
+    }
+    Object? writeErr;
+    final gen = _gen;
+    final op = _sendChain.then((_) async {
+      if (_disposed || gen != _gen || ws.readyState != WebSocket.open) {
+        throw StateError('터미널 PTY 연결이 종료되었습니다.');
+      }
+      final cipher = _activeCipher;
+      if (cipher == null) {
+        throw const E2eeV2Exception('e2ee_required', 'Cannot send unencrypted PTY frame');
+      }
+      final env = await cipher.sealEnvelope(
+        dir: E2eeDirection.c2h,
+        kind: E2eeFrameKind.ptyCtrl,
+        streamId: streamId,
+        plaintext: utf8.encode(jsonEncode(<String, dynamic>{'type': 'input', 'data': data})),
+      );
+      if (_disposed || gen != _gen || ws.readyState != WebSocket.open) {
+        throw StateError('터미널 PTY 연결이 종료되었습니다.');
+      }
+      if (useCompactBinary) {
+        ws.add(encodeCompactPtyFrame(env));
+      } else {
+        ws.add(jsonEncode(<String, dynamic>{'type': 'e2ee_frame', 'e2ee': env.toJson()}));
+      }
+    });
+    _sendChain = op.catchError((Object err) {
+      writeErr = err;
+      if (!_disposed && gen == _gen) {
+        onState(PtyLinkState.error, '$err');
+      }
+    });
+    await _sendChain;
+    if (writeErr != null) throw writeErr!;
+  }
+
   void sendInput(String data) {
     if (data.isEmpty) return;
     final ws = _ws;

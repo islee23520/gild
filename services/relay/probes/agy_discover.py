@@ -103,16 +103,11 @@ def is_owned_by_other_pid(cid, fg_pid, owners):
 
 def parse_file_uri(uri):
     s = str(uri or "").strip()
-    if not s: return ""
-    if s.lower().startswith("file://"):
-        parsed = urllib.parse.urlparse(s)
-        path = urllib.parse.unquote(parsed.path or "")
-        if len(path) >= 3 and path[0] == "/" and path[1].isalpha() and path[2] == ":":
-            path = path[1:]
-        elif parsed.netloc and parsed.netloc.lower() != "localhost":
-            path = f"//{parsed.netloc}{path}"
-        return path
-    return s
+    if not s or not s.lower().startswith("file://"): return s
+    parsed = urllib.parse.urlparse(s)
+    path = urllib.parse.unquote(parsed.path or "")
+    if len(path) >= 3 and path[0] == "/" and path[1].isalpha() and path[2] == ":": return path[1:]
+    return f"//{parsed.netloc}{path}" if parsed.netloc and parsed.netloc.lower() != "localhost" else path
 
 
 def parse_iso_ts(raw):
@@ -123,12 +118,10 @@ def parse_iso_ts(raw):
         if s.endswith("Z"): s = s[:-1] + "+00:00"
         dot = s.find(".")
         if dot != -1:
-            tz_pos = max(s.find("+", dot), s.find("-", dot))
-            frac = s[dot + 1:tz_pos] if tz_pos != -1 else s[dot + 1:]
-            s = f"{s[:dot]}.{frac[:6]}{s[tz_pos:] if tz_pos != -1 else ''}"
+            tz = max(s.find("+", dot), s.find("-", dot))
+            s = f"{s[:dot]}.{(s[dot + 1:tz] if tz != -1 else s[dot + 1:])[:6]}{s[tz:] if tz != -1 else ''}"
         return datetime.datetime.fromisoformat(s).timestamp()
-    except (ValueError, TypeError, OverflowError):
-        return 0.0
+    except (ValueError, TypeError, OverflowError): return 0.0
 
 
 def _read_db_rows(agy_dir, limit=80):
@@ -186,11 +179,34 @@ def _extract_needles(screen_hint):
     return out
 
 
+def _norm_title_hint(raw):
+    s = str(raw or "").strip().lower()
+    for pfx in ("antigravity cli · ", "antigravity · ", "codex · ", "claude code · ", "omo · "):
+        if s.startswith(pfx): s = s[len(pfx):].strip(); break
+    return "" if (not s or s in {"cmd.exe", "pwsh.exe", "powershell.exe", "zsh", "bash", "sh", "fish", "antigravity cli", "antigravity", "codex", "claude", "claude code", "omo"} or s.endswith((".exe", "/zsh", "/bash", "/sh", "/fish"))) else s
+
+
 def _title_matches(title_hint, db_title):
-    th, dt = str(title_hint or "").strip().lower(), str(db_title or "").strip().lower()
+    th, dt = _norm_title_hint(title_hint), str(db_title or "").strip().lower()
     if not th or not dt: return False, False
-    hit = dt == th or (len(th) >= 12 and (th in dt or dt in th))
+    hit = dt == th or (len(th) >= 12 and len(dt) >= 12 and (th in dt or dt in th))
     return hit, (not hit)
+
+
+def _has_any_uri(uris_raw):
+    raw = str(uris_raw or "").strip()
+    if not raw or raw == "[]": return False
+    try: uris = json.loads(raw)
+    except (ValueError, TypeError): return True
+    return not isinstance(uris, list) or len(uris) > 0
+
+
+def screen_matches_conv(agy_dir, cid, screen_hint):
+    needles = _extract_needles(screen_hint)
+    if not needles or not cid: return 0, 0
+    hay = _read_tail_text(os.path.join(agy_dir, "brain", cid, ".system_generated", "logs", "transcript.jsonl"), 65536)
+    m = [n for n in needles if n in hay]
+    return len(m), int(len(m) >= 2 or (len(m) == 1 and len(m[0]) >= 24))
 
 
 def _match_row_workspace(uris_raw, cwd_norm, broad, base_eq):
@@ -228,21 +244,19 @@ def match_by_screen_hint(agy_dir, screen_hint, has_brain, fresh_ok, now=0.0, fg_
     return best
 
 
-def query_db_candidates(agy_dir, cwd_norm, broad, base_eq, has_brain, fresh_ok, created_s=0.0, now=0.0, fg_pid=0, owners=None, title_hint="", screen_hint=""):
+def query_db_candidates(agy_dir, cwd_norm, broad, base_eq, has_brain, fresh_ok, created_s=0.0, now=0.0, fg_pid=0, owners=None, title_hint="", screen_hint="", surface_cwds=None):
     now, needles, best = now or time.time(), _extract_needles(screen_hint), None
     for cid, title, uris_raw, status, mod_raw, app_dir in _read_db_rows(agy_dir, 80):
         cid = str(cid or "").strip()
         if not cid or not has_brain(cid) or is_owned_by_other_pid(cid, fg_pid, owners): continue
         matched_cwd, exact = _match_row_workspace(uris_raw, cwd_norm, broad, base_eq)
-        if not matched_cwd: continue
+        has_uris = _has_any_uri(uris_raw)
+        if has_uris and not matched_cwd: continue
         db_ts = parse_iso_ts(mod_raw)
         if db_ts <= 0 or not fresh_ok(cid, db_ts, False): continue
         t_hit, t_conflict = _title_matches(title_hint, title)
-        s_hits, s_strong = 0, 0
-        if needles:
-            hay = _read_tail_text(os.path.join(agy_dir, "brain", cid, ".system_generated", "logs", "transcript.jsonl"), 65536)
-            m = [n for n in needles if n in hay]
-            s_hits, s_strong = len(m), int(len(m) >= 2 or (len(m) == 1 and len(m[0]) >= 24))
+        s_hits, s_strong = screen_matches_conv(agy_dir, cid, screen_hint) if needles else (0, 0)
+        if not has_uris and not t_hit and not s_strong: continue
         born_ok = int(fresh_ok(cid, db_ts, True))
         if not born_ok and not t_hit and not s_strong and t_conflict: continue
         lock_fp = os.path.join(agy_dir, "presence", f"{cid}.lock")
@@ -252,9 +266,10 @@ def query_db_candidates(agy_dir, cwd_norm, broad, base_eq, has_brain, fresh_ok, 
             except OSError: lock_match = 0
         running = str(status or "").upper() == "CASCADE_RUN_STATUS_RUNNING" and (now - db_ts) < 3600
         is_cli = str(app_dir or "").lower() == "antigravity-cli"
-        sc = (1, int(t_hit), s_strong, s_hits, int(not t_conflict), born_ok, lock_match, int(running), int(is_cli), int(has_lock), db_ts)
-        src = "db_title" if t_hit else ("db_screen" if s_strong else ("db_cwd" if exact else "db_space"))
-        if best is None or sc > best[0]: best = (sc, cid, src, matched_cwd, str(title or "").strip())
+        res_cwd = matched_cwd or (surface_cwds.get(cid, "") if surface_cwds else "")
+        sc = (1, s_strong, int(t_hit), s_hits, int(not t_conflict), int(bool(matched_cwd)), born_ok, lock_match, int(running), int(is_cli), int(has_lock), db_ts)
+        src = "db_screen" if s_strong else ("db_title" if t_hit else ("db_cwd" if exact else "db_space"))
+        if best is None or sc > best[0]: best = (sc, cid, src, res_cwd, str(title or "").strip())
     return best
 
 
@@ -266,8 +281,7 @@ def lookup_db_title(agy_dir, conv_id):
         conn = sqlite3.connect(f"file:{db_path}?mode=ro", uri=True, timeout=0.4)
         row = conn.execute("SELECT title FROM conversation_summaries WHERE conversation_id = ? LIMIT 1", (conv_id,)).fetchone()
         return str(row[0] or "").strip() if row else ""
-    except (sqlite3.Error, OSError):
-        return ""
+    except (sqlite3.Error, OSError): return ""
     finally:
         if conn is not None:
             try: conn.close()

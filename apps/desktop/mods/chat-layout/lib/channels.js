@@ -125,6 +125,7 @@ export const describeSubTerminal = (tm, parentItem) => {
     branch: null,
     title: (tm.title || '').trim() || null,
     status: typeof tm.status === 'string' ? tm.status : (tm.status?.state || null),
+    statusTitle: (typeof tm.status === 'object' ? tm.status?.title : null) || null,
     seq: tm.status_ms || 0,
     app: tm.report?.app || tm.status?.app || null,
     where: tm.where || null,
@@ -171,7 +172,7 @@ export const buildChannelItems = (channel, allPanes, allAgents, liveTerminals, o
     item.fgArgv = Array.isArray(pTm?.foreground?.argv) ? pTm.foreground.argv : (Array.isArray(pTm?.argv) ? pTm.argv : null);
     item.createdMs = pTm?.created_ms || null; item.tmAgent = pTm?.agent || null;
     if (pTm && isNonAgentProgram(pTm)) item.isAgent = false;
-    item.tmTemplate = pTm?.template || null; item.statusApp = pTm?.status?.app || item.statusApp || null; item.where = pTm?.where || item.where || null;
+    item.tmTemplate = pTm?.template || null; item.statusApp = pTm?.status?.app || item.statusApp || null; item.statusTitle = (typeof pTm?.status === 'object' ? pTm.status?.title : null) || item.statusTitle || null; item.where = pTm?.where || item.where || null;
     return item;
   };
 
@@ -247,7 +248,7 @@ export const resolveActiveTarget = (channel, allItems, allAgents, paneMap, saved
     const matchedAgent = (allAgents || []).filter((a) => isRealAgent(a, liveTm)).find((a) => a.address === savedAddr);
     if (matchedAgent && (opts?.preferSaved || (!matchedAgent.space && (!matchedAgent.pane || !paneMap?.has(matchedAgent.pane))))) {
       const base = describeAgent(matchedAgent, paneMap || new Map()), cwd = liveTm?.foreground?.cwd || base.cwd || liveTm?.cwd || null;
-      return { ...base, paneId: paneMap?.has(matchedAgent.pane) ? base.paneId : null, cwd, folder: shortPath(cwd) || base.folder, fgPid: liveTm?.foreground?.pid || null, fgArgv: Array.isArray(liveTm?.foreground?.argv) ? liveTm.foreground.argv : (Array.isArray(liveTm?.argv) ? liveTm.argv : null), createdMs: liveTm?.created_ms || null, tmAgent: liveTm?.agent || null, tmTemplate: liveTm?.template || null };
+      return { ...base, paneId: paneMap?.has(matchedAgent.pane) ? base.paneId : null, cwd, folder: shortPath(cwd) || base.folder, fgPid: liveTm?.foreground?.pid || null, fgArgv: Array.isArray(liveTm?.foreground?.argv) ? liveTm.foreground.argv : (Array.isArray(liveTm?.argv) ? liveTm.argv : null), createdMs: liveTm?.created_ms || null, tmAgent: liveTm?.agent || null, tmTemplate: liveTm?.template || null, statusTitle: (typeof liveTm?.status === 'object' ? liveTm.status?.title : null) || null };
     }
     if (liveTm) return hasLiveParentTerminal(liveTm, liveTerminals) ? describeSubTerminal(liveTm, null) : describeUnassignedTerminal(liveTm);
   }

@@ -179,7 +179,7 @@ export const describeUnassignedTerminal = (tm) => {
     fgArgv: Array.isArray(tm?.foreground?.argv) ? tm.foreground.argv : (Array.isArray(tm?.argv) ? tm.argv : null),
     createdMs: tm?.created_ms || null, spaceId: '', tabId: null, paneId: null, parentAddress: null,
     name: displayName, tabLabel: `hc ${bareAddr(addr)}`, spaceName: displayName, folder: shortPath(cwd), branch: null,
-    title: rawTitle || rawName || null, status: status || 'idle', seq: tm?.status_ms || 0,
+    title: rawTitle || rawName || null, status: status || 'idle', statusTitle: (typeof tm?.status === 'object' ? tm.status?.title : null) || null, seq: tm?.status_ms || 0,
     app: tm?.report?.app || tm?.status?.app || null, where: tm?.where || null,
     tmAgent: tm?.agent || null, tmTemplate: tm?.template || null,
     program: tm?.program || (progName ? { name: progName, agent: isAgent } : null),

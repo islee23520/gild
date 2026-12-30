@@ -117,7 +117,7 @@ export default class Chat extends View {
     hydrateChatShortcuts(this, cx, { appHome, checking, exec, fs, readTextFile, setShared, shared, watchFolder, writeTextFile, isMac: () => appWindow()?.platform === 'macos' });
     hydratePins({ appHome, readTextFile, setShared, checking }); hydratePersonas({ appHome, readTextFile, setShared, checking }); hydrateVerboseMode(); if (!this._isSidePanel) { this.initDori(cx); this.startFeedLoop(cx); } this.startPolling(cx);
     const target = own();
-    if (target?.address) { this.refreshTranscript(cx, target.address, true); this.refreshNative(cx, target, true, true); this.refreshSlash(cx, target, false); }
+    if (target?.address) { this.refreshTranscript(cx, target.address, true); this.refreshSlash(cx, target, false); }
   }
 
   initSlashOverlay(cx) { this.slashFilterInput = InputState.new({ placeholder: '커맨드 검색…' }); this.slashFilterInput.on('change', (_e, cx) => { this.slashFilter = this.slashFilterInput.value(); cx.notify(); }); if (!checking()) this.loadSlashOverlay(cx, false); }
@@ -191,18 +191,18 @@ export default class Chat extends View {
       if (checking() || appWindow()?.visible === false || (this._isSidePanel ? isHidden('artifact-pane') : (isHidden('feed') || getGlobalViewMode() === 'terminal'))) return;
       syncComposerShortcuts(this, cx, shared, { isMac: appWindow()?.platform === 'macos' });
       const target = this.ownTarget(); if (!target?.address) return;
-      const key = `${target.address}:${target.seq ?? ''}:${target.status ?? ''}`, switched = target.address !== this.lastAddr;
+      const key = `${target.address}:${target.seq ?? ''}:${target.status ?? ''}:${target.statusTitle || target.title || ''}`, switched = target.address !== this.lastAddr;
       const finishedEdge = shouldForcePostTurnProbe(switched ? '' : (this.lastPolledStatus || ''), target.status);
       this.lastPolledStatus = target.status || '';
       if (finishedEdge) { this.forceRefreshUntil = Math.max(this.forceRefreshUntil || 0, Date.now() + 2500); emitWorkspaceSync({ cwd: target.cwd || '', address: target.address, reason: 'turn-done', setShared, shared }); }
-      const activeStream = target.status === 'working' || Date.now() < this.forceRefreshUntil;
+      const activeStream = target.status === 'working' || Date.now() < this.forceRefreshUntil, splitActive = getGlobalViewMode() === 'split', readDue = (Date.now() - (this.lastReadAt || 0)) >= (activeStream || splitActive ? 1400 : 2800);
       if (target.isRoom) { if (switched) { this.lastAddr = target.address; this.stickToBottom = true; if (!this._isSidePanel) publishSessionArtifacts(target, null, { loading: false, guardCurrent: true }); } this.refreshRoom(cx, switched); return; }
       if (target.isDori) { if (switched || (Date.now() - this.lastDoriPollAt) >= 2500) { this.lastAddr = target.address; this.lastDoriPollAt = Date.now(); this.refreshTranscript(cx, target.address, switched); } return; }
       const spId = activeSpace()?.id || '';
       if (!this._isSidePanel && spId && spId !== this._dutyWarmSpace) { this._dutyWarmSpace = spId; this.refreshRoom(cx, false); }
-      if (switched || finishedEdge || key !== this.lastPollKey || activeStream || !this.transcripts.has(target.address)) { this.lastAddr = target.address; this.lastPollKey = key; if (switched && !this._isSidePanel) publishSessionArtifacts(target, this.nativeData.get(target.address), { loading: detectProvider(target) !== 'generic' && !this.nativeData.has(target.address), guardCurrent: true }); this.refreshTranscript(cx, target.address, switched || finishedEdge); }
+      if (switched || finishedEdge || key !== this.lastPollKey || activeStream || readDue || !this.transcripts.has(target.address)) { this.lastAddr = target.address; this.lastPollKey = key; this.lastReadAt = Date.now(); if (switched && !this._isSidePanel) publishSessionArtifacts(target, this.nativeData.get(target.address), { loading: detectProvider(target) !== 'generic' && !this.nativeData.has(target.address), guardCurrent: true }); this.refreshTranscript(cx, target.address, switched || finishedEdge); }
       if (switched) { this.stickToBottom = true; this.refreshSlash(cx, target, false); }
-      if (detectProvider(target) !== 'generic' && (switched || finishedEdge || (Date.now() - (this.lastProbeAt.get(target.address) || 0)) >= (activeStream ? 1800 : 8000))) this.refreshNative(cx, target, switched || finishedEdge, switched || finishedEdge);
+      if (!(switched || finishedEdge) && detectProvider(target) !== 'generic' && (Date.now() - (this.lastProbeAt.get(target.address) || 0)) >= (activeStream || splitActive ? 1800 : 5000)) this.refreshNative(cx, target, false, false);
     }));
   }
 

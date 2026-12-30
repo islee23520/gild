@@ -20,7 +20,9 @@ class _NeedsAnswerCardState extends State<NeedsAnswerCard> {
   String _promptSig = '';
   String _dismissedSig = '';
   int _step = 0;
+  int _dispatchGen = 0;
   final Map<int, List<int>> _selections = <int, List<int>>{};
+  final Map<int, String> _writeInAnswers = <int, String>{};
 
   @override
   void dispose() {
@@ -30,7 +32,21 @@ class _NeedsAnswerCardState extends State<NeedsAnswerCard> {
 
   String _signatureOf(PendingPrompt prompt) {
     final qs = _questionsOf(prompt);
-    return '${prompt.kind}|${prompt.title}|${qs.map((q) => '${q.question}:${q.options.map((o) => o.label).join('~')}').join('||')}';
+    final addr = widget.controller.activeAddress ?? '';
+    final prof = widget.controller.activeProfile.baseUrl;
+    return '$prof|$addr|${prompt.kind}|${prompt.title}|${qs.map((q) => '${q.question}:${q.options.map((o) => o.label).join('~')}').join('||')}';
+  }
+
+  void _resetCardState() {
+    _dispatchGen += 1;
+    _promptSig = '';
+    _dismissedSig = '';
+    _step = 0;
+    _selections.clear();
+    _writeInAnswers.clear();
+    _writeIn.clear();
+    _showWriteIn = false;
+    _submitting = false;
   }
 
   List<PendingQuestion> _questionsOf(PendingPrompt prompt) {
@@ -44,10 +60,13 @@ class _NeedsAnswerCardState extends State<NeedsAnswerCard> {
   void _syncPromptState(PendingPrompt prompt) {
     final sig = _signatureOf(prompt);
     if (sig != _promptSig) {
+      _dispatchGen += 1;
       _promptSig = sig;
       if (_dismissedSig != sig) _dismissedSig = '';
       _step = 0;
       _selections.clear();
+      _writeInAnswers.clear();
+      _writeIn.clear();
       _showWriteIn = false;
       _submitting = false;
     }
@@ -62,7 +81,7 @@ class _NeedsAnswerCardState extends State<NeedsAnswerCard> {
     final sorted = List<int>.from(picked)..sort();
     if (prompt.kind == 'confirm' && sorted.isNotEmpty) {
       final opt = q.options.where((o) => o.index == sorted.first).firstOrNull;
-      if (opt != null && opt.keys.isNotEmpty) return {'type': 'keys', 'keys': opt.keys};
+      if (opt != null && opt.keys.isNotEmpty) return {'type': 'keys', 'keys': opt.keys, 'retarget': false};
     }
     if (!q.multi) {
       final idx = sorted.first;
@@ -82,6 +101,7 @@ class _NeedsAnswerCardState extends State<NeedsAnswerCard> {
 
   Future<void> _dispatchSteps(List<Map<String, dynamic>> steps) async {
     if (_submitting || steps.isEmpty) return;
+    final gen = ++_dispatchGen;
     final sig = _promptSig;
     setState(() {
       _submitting = true;
@@ -89,14 +109,14 @@ class _NeedsAnswerCardState extends State<NeedsAnswerCard> {
     });
     try {
       final ok = await widget.controller.submitAnswerSteps(steps);
-      if (!ok && mounted) {
+      if (!ok && mounted && gen == _dispatchGen && _promptSig == sig) {
         setState(() => _dismissedSig = '');
         ScaffoldMessenger.maybeOf(context)?.showSnackBar(
           const SnackBar(content: Text('답변 전송에 실패했습니다. 다시 시도해 주세요.'), duration: Duration(seconds: 2)),
         );
       }
     } catch (err) {
-      if (mounted) {
+      if (mounted && gen == _dispatchGen && _promptSig == sig) {
         setState(() => _dismissedSig = '');
         ScaffoldMessenger.maybeOf(context)?.showSnackBar(
           SnackBar(
@@ -110,7 +130,7 @@ class _NeedsAnswerCardState extends State<NeedsAnswerCard> {
         );
       }
     } finally {
-      if (mounted) setState(() => _submitting = false);
+      if (mounted && gen == _dispatchGen) setState(() => _submitting = false);
     }
   }
 
@@ -119,6 +139,13 @@ class _NeedsAnswerCardState extends State<NeedsAnswerCard> {
     final steps = <Map<String, dynamic>>[];
     for (var qi = 0; qi < questions.length; qi++) {
       final q = questions[qi];
+      final writeIn = (_writeInAnswers[qi] ?? '').trim();
+      if (writeIn.isNotEmpty) {
+        final wiOpt = q.options.where((o) => _isWriteInLabel(o.label)).firstOrNull;
+        final wiIdx = wiOpt?.index ?? (q.options.length + 1);
+        steps.add({'type': 'write-in', 'navKeys': [..._navDown(wiIdx - 1), 'enter'], 'text': writeIn});
+        continue;
+      }
       final picked = _selections[qi] ?? const <int>[];
       if (picked.isEmpty) continue;
       steps.add(_buildQuestionStep(prompt, q, picked));
@@ -126,9 +153,35 @@ class _NeedsAnswerCardState extends State<NeedsAnswerCard> {
     await _dispatchSteps(steps);
   }
 
-  Future<void> _submitWriteIn(PendingPrompt prompt, PendingQuestion? curQ, String text) async {
+  Future<void> _submitWriteIn(PendingPrompt prompt, List<PendingQuestion> questions, int qIdx, PendingQuestion? curQ, String text) async {
     final v = text.trim();
     if (v.isEmpty || _submitting) return;
+    if (questions.length > 1) {
+      bool autoSubmitAll = false;
+      setState(() {
+        _writeInAnswers[qIdx] = v;
+        _selections.remove(qIdx);
+        var nextUnanswered = -1;
+        for (var i = 0; i < questions.length; i++) {
+          final hasAns = (_selections[i] ?? const <int>[]).isNotEmpty || (_writeInAnswers[i] ?? '').trim().isNotEmpty;
+          if (!hasAns) {
+            nextUnanswered = i;
+            break;
+          }
+        }
+        if (nextUnanswered >= 0) {
+          _step = nextUnanswered;
+          _writeIn.text = _writeInAnswers[nextUnanswered] ?? '';
+          _showWriteIn = false;
+        } else {
+          autoSubmitAll = true;
+        }
+      });
+      if (autoSubmitAll) {
+        await _submitAllQuestions(prompt, questions);
+      }
+      return;
+    }
     final opts = curQ?.options ?? prompt.options;
     if (opts.isNotEmpty && (prompt.kind == 'questions' || prompt.kind == 'choice')) {
       final wiOpt = opts.where((o) => _isWriteInLabel(o.label)).firstOrNull;
@@ -150,7 +203,10 @@ class _NeedsAnswerCardState extends State<NeedsAnswerCard> {
     final isMultiQuestion = questions.length > 1;
     if (!isMultiQuestion && !q.multi) {
       if (_isWriteInLabel(opt.label)) {
-        setState(() => _showWriteIn = true);
+        setState(() {
+          _writeIn.text = _writeInAnswers[qIdx] ?? '';
+          _showWriteIn = true;
+        });
         return;
       }
       _dispatchSteps([_buildQuestionStep(prompt, q, [opt.index])]);
@@ -160,6 +216,7 @@ class _NeedsAnswerCardState extends State<NeedsAnswerCard> {
     setState(() {
       final cur = List<int>.from(_selections[qIdx] ?? const <int>[]);
       if (q.multi) {
+        _writeInAnswers.remove(qIdx);
         if (cur.contains(opt.index)) {
           cur.remove(opt.index);
         } else {
@@ -169,20 +226,25 @@ class _NeedsAnswerCardState extends State<NeedsAnswerCard> {
         _selections[qIdx] = cur;
       } else {
         if (_isWriteInLabel(opt.label)) {
-          _selections[qIdx] = [opt.index];
+          _selections.remove(qIdx);
+          _writeIn.text = _writeInAnswers[qIdx] ?? '';
           _showWriteIn = true;
           return;
         }
+        _writeInAnswers.remove(qIdx);
         _selections[qIdx] = [opt.index];
         var nextUnanswered = -1;
         for (var i = 0; i < questions.length; i++) {
-          if ((_selections[i] ?? const <int>[]).isEmpty) {
+          final hasAns = (_selections[i] ?? const <int>[]).isNotEmpty || (_writeInAnswers[i] ?? '').trim().isNotEmpty;
+          if (!hasAns) {
             nextUnanswered = i;
             break;
           }
         }
         if (nextUnanswered >= 0) {
           _step = nextUnanswered;
+          _writeIn.text = _writeInAnswers[nextUnanswered] ?? '';
+          _showWriteIn = false;
         } else {
           autoSubmitAll = true;
         }
@@ -196,7 +258,12 @@ class _NeedsAnswerCardState extends State<NeedsAnswerCard> {
   @override
   Widget build(BuildContext context) {
     final prompt = widget.controller.pendingPrompt;
-    if (prompt == null) return const SizedBox.shrink();
+    if (prompt == null) {
+      if (_promptSig.isNotEmpty || _dismissedSig.isNotEmpty || _selections.isNotEmpty || _writeInAnswers.isNotEmpty || _showWriteIn) {
+        _resetCardState();
+      }
+      return const SizedBox.shrink();
+    }
     _syncPromptState(prompt);
     if (_dismissedSig.isNotEmpty && _dismissedSig == _promptSig) return const SizedBox.shrink();
     final p = HerdrPalette.of(context);
@@ -210,7 +277,7 @@ class _NeedsAnswerCardState extends State<NeedsAnswerCard> {
     final curSelected = _selections[clampedStep] ?? const <int>[];
     final answeredCount = [
       for (var i = 0; i < questions.length; i++)
-        if ((_selections[i] ?? const <int>[]).isNotEmpty) i,
+        if ((_selections[i] ?? const <int>[]).isNotEmpty || (_writeInAnswers[i] ?? '').trim().isNotEmpty) i,
     ].length;
     final allAnswered = questions.isNotEmpty && answeredCount == questions.length;
 
@@ -295,7 +362,9 @@ class _NeedsAnswerCardState extends State<NeedsAnswerCard> {
                             minimumSize: const Size(0, 28),
                             tapTargetSize: MaterialTapTargetSize.shrinkWrap,
                           ),
-                          onPressed: () => widget.controller.sendKeys(const ['esc']),
+                          onPressed: _submitting ? null : () => _dispatchSteps(const [
+                            {'type': 'keys', 'keys': ['esc'], 'retarget': false},
+                          ]),
                           child: Text('Esc', style: TextStyle(color: p.dim, fontSize: 12, fontWeight: FontWeight.w500)),
                         ),
                       ],
@@ -310,13 +379,17 @@ class _NeedsAnswerCardState extends State<NeedsAnswerCard> {
                             InkWell(
                               key: Key('answer-q-tab-$qi'),
                               borderRadius: BorderRadius.circular(6),
-                              onTap: () => setState(() => _step = qi),
+                              onTap: () => setState(() {
+                                _step = qi;
+                                _writeIn.text = _writeInAnswers[qi] ?? '';
+                                _showWriteIn = false;
+                              }),
                               child: Container(
                                 padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
                                 decoration: BoxDecoration(
                                   color: qi == clampedStep
                                       ? p.accent.withValues(alpha: 0.18)
-                                      : ((_selections[qi] ?? const <int>[]).isNotEmpty
+                                      : (((_selections[qi] ?? const <int>[]).isNotEmpty || (_writeInAnswers[qi] ?? '').trim().isNotEmpty)
                                           ? p.green.withValues(alpha: 0.14)
                                           : p.secondaryBtn),
                                   borderRadius: BorderRadius.circular(6),
@@ -325,7 +398,7 @@ class _NeedsAnswerCardState extends State<NeedsAnswerCard> {
                                   ),
                                 ),
                                 child: Text(
-                                  '${qi + 1}${(_selections[qi] ?? const <int>[]).isNotEmpty ? ' ✓' : ''}',
+                                  '${qi + 1}${((_selections[qi] ?? const <int>[]).isNotEmpty || (_writeInAnswers[qi] ?? '').trim().isNotEmpty) ? ' ✓' : ''}',
                                   style: TextStyle(
                                     color: qi == clampedStep ? p.accent : p.fg,
                                     fontSize: 11,
@@ -424,7 +497,10 @@ class _NeedsAnswerCardState extends State<NeedsAnswerCard> {
                                       padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
                                       minimumSize: const Size(0, 30),
                                     ),
-                                    onPressed: () => setState(() => _showWriteIn = !_showWriteIn),
+                                    onPressed: () => setState(() {
+                                      _showWriteIn = !_showWriteIn;
+                                      if (_showWriteIn) _writeIn.text = _writeInAnswers[clampedStep] ?? '';
+                                    }),
                                     child: const Text('직접 입력', style: TextStyle(fontSize: 12, fontWeight: FontWeight.w500)),
                                   ),
                                   const Spacer(),
@@ -452,24 +528,56 @@ class _NeedsAnswerCardState extends State<NeedsAnswerCard> {
                         spacing: 7,
                         runSpacing: 6,
                         children: [
-                          FilledButton(
-                            style: primaryStyle,
-                            onPressed: () => widget.controller.sendKeys(const ['y', 'enter']),
-                            child: const Text('Yes (y)', style: TextStyle(fontSize: 12, fontWeight: FontWeight.w700)),
-                          ),
-                          FilledButton(
-                            style: secondaryStyle,
-                            onPressed: () => widget.controller.sendKeys(const ['n', 'enter']),
-                            child: const Text('No (n)', style: TextStyle(fontSize: 12, fontWeight: FontWeight.w500)),
-                          ),
+                          if (prompt.kind == 'artifact-approval') ...[
+                            FilledButton(
+                              style: primaryStyle,
+                              onPressed: _submitting ? null : () => _dispatchSteps(const [
+                                {'type': 'keys', 'keys': ['enter'], 'retarget': false},
+                              ]),
+                              child: const Text('승인 (Enter)', style: TextStyle(fontSize: 12, fontWeight: FontWeight.w700)),
+                            ),
+                            FilledButton(
+                              style: secondaryStyle,
+                              onPressed: _submitting ? null : () => _dispatchSteps(const [
+                                {'type': 'keys', 'keys': ['esc'], 'retarget': false},
+                              ]),
+                              child: const Text('취소 (Esc)', style: TextStyle(fontSize: 12, fontWeight: FontWeight.w500)),
+                            ),
+                          ] else ...[
+                            FilledButton(
+                              style: primaryStyle,
+                              onPressed: _submitting ? null : () => _dispatchSteps(const [
+                                {'type': 'keys', 'keys': ['y', 'enter'], 'retarget': false},
+                              ]),
+                              child: const Text('Yes (y)', style: TextStyle(fontSize: 12, fontWeight: FontWeight.w700)),
+                            ),
+                            FilledButton(
+                              style: secondaryStyle,
+                              onPressed: _submitting ? null : () => _dispatchSteps(const [
+                                {'type': 'keys', 'keys': ['n', 'enter'], 'retarget': false},
+                              ]),
+                              child: const Text('No (n)', style: TextStyle(fontSize: 12, fontWeight: FontWeight.w500)),
+                            ),
+                            TextButton(
+                              style: TextButton.styleFrom(
+                                foregroundColor: p.dim,
+                                padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+                                minimumSize: const Size(0, 32),
+                              ),
+                              onPressed: _submitting ? null : () => _dispatchSteps(const [
+                                {'type': 'keys', 'keys': ['enter'], 'retarget': false},
+                              ]),
+                              child: const Text('Enter', style: TextStyle(fontSize: 12, fontWeight: FontWeight.w500)),
+                            ),
+                          ],
                           TextButton(
                             style: TextButton.styleFrom(
                               foregroundColor: p.dim,
                               padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
                               minimumSize: const Size(0, 32),
                             ),
-                            onPressed: () => widget.controller.sendKeys(const ['enter']),
-                            child: const Text('Enter', style: TextStyle(fontSize: 12, fontWeight: FontWeight.w500)),
+                            onPressed: () => setState(() => _showWriteIn = !_showWriteIn),
+                            child: const Text('직접 입력', style: TextStyle(fontSize: 12, fontWeight: FontWeight.w500)),
                           ),
                         ],
                       ),
@@ -481,6 +589,15 @@ class _NeedsAnswerCardState extends State<NeedsAnswerCard> {
                           Expanded(
                             child: TextField(
                               controller: _writeIn,
+                              textInputAction: TextInputAction.send,
+                              onSubmitted: (_) {
+                                if (_submitting) return;
+                                final v = _writeIn.text.trim();
+                                if (v.isEmpty) return;
+                                _writeIn.clear();
+                                setState(() => _showWriteIn = false);
+                                _submitWriteIn(prompt, questions, clampedStep, curQ, v);
+                              },
                               style: TextStyle(color: p.fg, fontSize: 13),
                               decoration: InputDecoration(
                                 hintText: '직접 답변 입력...',
@@ -502,7 +619,7 @@ class _NeedsAnswerCardState extends State<NeedsAnswerCard> {
                               if (v.isEmpty) return;
                               _writeIn.clear();
                               setState(() => _showWriteIn = false);
-                              _submitWriteIn(prompt, curQ, v);
+                              _submitWriteIn(prompt, questions, clampedStep, curQ, v);
                             },
                             child: const Text('전송', style: TextStyle(fontSize: 12, fontWeight: FontWeight.w700)),
                           ),

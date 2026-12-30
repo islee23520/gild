@@ -224,33 +224,30 @@ export const buildDoriFeedSnapshot = (address, res = {}) => ({
 });
 
 export const refreshDoriTranscript = (view, cx, address, forceScroll, { exec, appHome, readTextFile, shared, setShared }) => {
-  view.readingAddr = address;
+  const reading = (view._readingAddrs ||= new Set()), pendingForce = (view._pendingReadForce ||= new Set()), readSeq = (view._readSeq ||= new Map());
+  if (reading.has(address)) { if (forceScroll) { readSeq.set(address, (readSeq.get(address) || 0) + 1); pendingForce.add(address); } return; }
+  const seq = (readSeq.get(address) || 0) + 1; readSeq.set(address, seq); reading.add(address); view.readingAddr = address;
   const prev = view.transcripts.get(address);
-  if (!prev) {
-    view.transcripts.set(address, { raw: '', turns: [], sources: [], updatedAt: '', error: null, loading: true });
-    cx.notify();
-  }
+  if (!prev) { view.transcripts.set(address, { raw: '', turns: [], sources: [], updatedAt: '', error: null, loading: true }); cx.notify(); }
   cx.spawn(async (cx) => {
     try {
       const info = shared(DORI_INFO_KEY);
       const res = await fetchDoriThread(info, { exec, appHome, readTextFile });
+      if (readSeq.get(address) !== seq) return;
       view.transcripts.set(address, res);
       const nextFeed = buildDoriFeedSnapshot(address, res);
       if (JSON.stringify(shared(DORI_FEED_KEY)) !== JSON.stringify(nextFeed)) { setShared(DORI_FEED_KEY, nextFeed); setShared(DORI_FEED_REV_KEY, Date.now()); }
       const nextHc = res.hc ? slimDoriHcLiteForShared(res.hc) : null;
       if (nextHc && JSON.stringify(shared(DORI_HC_KEY)) !== JSON.stringify(nextHc)) setShared(DORI_HC_KEY, nextHc);
-      for (const tn of res.turns || []) {
-        for (const ref of tn.images || []) view.imgCache?.ensure?.(cx, ref);
-      }
+      for (const tn of res.turns || []) { for (const ref of tn.images || []) view.imgCache?.ensure?.(cx, ref); }
       if (info?.detected) {
         const now = Date.now();
         let nextInfo = null;
         if (!view.lastCustomAvatarSyncAt || now - view.lastCustomAvatarSyncAt >= 20000) {
           view.lastCustomAvatarSyncAt = now;
           const custom = await syncCustomDoriAvatar(info, { exec, appHome }).catch(() => null);
-          if (custom && (custom.rel !== (info.customAvatarRel || '') || custom.version !== (info.customAvatarVersion || 0))) {
-            nextInfo = { ...info, customAvatarRel: custom.rel || '', customAvatarVersion: custom.version || 0, avatarRel: custom.rel || GILD_DEFAULT_AVATAR_REL, waiting: Boolean(res.waiting) };
-          }
+          if (readSeq.get(address) !== seq) return;
+          if (custom && (custom.rel !== (info.customAvatarRel || '') || custom.version !== (info.customAvatarVersion || 0))) nextInfo = { ...info, customAvatarRel: custom.rel || '', customAvatarVersion: custom.version || 0, avatarRel: custom.rel || GILD_DEFAULT_AVATAR_REL, waiting: Boolean(res.waiting) };
         }
         if (!nextInfo && Boolean(info.waiting) !== Boolean(res.waiting)) nextInfo = { ...info, waiting: Boolean(res.waiting) };
         if (nextInfo) setShared(DORI_INFO_KEY, nextInfo);
@@ -259,8 +256,9 @@ export const refreshDoriTranscript = (view, cx, address, forceScroll, { exec, ap
       cx.notify();
       if (changed) view.scrollToBottom(cx, forceScroll);
     } finally {
-      view.readingAddr = null;
-      cx.notify();
+      reading.delete(address); if (view.readingAddr === address) view.readingAddr = null;
+      if (readSeq.get(address) === seq) cx.notify();
+      if (pendingForce.delete(address)) refreshDoriTranscript(view, cx, address, true, { exec, appHome, readTextFile, shared, setShared });
     }
   });
 };
