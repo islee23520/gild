@@ -8,38 +8,6 @@
         android:shortcutLongLabel="@string/shortcut_voice_call_long">
         <intent
             android:action="android.intent.action.VIEW"
-            android:targetPackage="dev.herdr.chatmobile.herdr_chat_mobile"
-            android:targetClass="dev.herdr.chatmobile.herdr_chat_mobile.MainActivity"
             android:data="gild://call" />
-        <capability-binding android:key="actions.intent.CREATE_CALL" />
-        <capability-binding android:key="actions.intent.OPEN_APP_FEATURE">
-            <parameter-binding
-                android:key="feature"
-                android:value="@string/shortcut_voice_call_short" />
-        </capability-binding>
     </shortcut>
-
-    <capability android:name="actions.intent.CREATE_CALL">
-        <intent
-            android:action="android.intent.action.VIEW"
-            android:targetPackage="dev.herdr.chatmobile.herdr_chat_mobile"
-            android:targetClass="dev.herdr.chatmobile.herdr_chat_mobile.MainActivity">
-            <url-template android:value="gild://call{?session}" />
-            <parameter
-                android:name="call.participant.name"
-                android:key="session" />
-        </intent>
-    </capability>
-
-    <capability android:name="actions.intent.OPEN_APP_FEATURE">
-        <intent
-            android:action="android.intent.action.VIEW"
-            android:targetPackage="dev.herdr.chatmobile.herdr_chat_mobile"
-            android:targetClass="dev.herdr.chatmobile.herdr_chat_mobile.MainActivity">
-            <url-template android:value="gild://call{?session}" />
-            <parameter
-                android:name="feature"
-                android:key="session" />
-        </intent>
-    </capability>
 </shortcuts>

@@ -11,9 +11,12 @@ import android.content.Context
 import android.content.Intent
 import android.content.pm.ActivityInfo
 import android.content.pm.PackageManager
+import android.content.pm.ShortcutInfo
+import android.content.pm.ShortcutManager
 import android.content.res.Configuration
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
+import android.graphics.drawable.Icon
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
@@ -209,9 +212,27 @@ class MainActivity : FlutterActivity() {
         }
     }
 
+    private fun publishVoiceCallShortcut() {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.N_MR1) return
+        try {
+            val sm = getSystemService(ShortcutManager::class.java) ?: return
+            val callIntent = Intent(Intent.ACTION_VIEW, Uri.parse("gild://call"), this, MainActivity::class.java).apply {
+                addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP)
+            }
+            val shortcut = ShortcutInfo.Builder(this, "gild_voice_call_live")
+                .setShortLabel(getString(R.string.shortcut_voice_call_short))
+                .setLongLabel(getString(R.string.shortcut_voice_call_long))
+                .setIcon(Icon.createWithResource(this, applicationInfo.icon))
+                .setIntent(callIntent)
+                .build()
+            sm.dynamicShortcuts = listOf(shortcut)
+        } catch (_: Exception) {}
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         applyDeviceOrientationPolicy()
+        publishVoiceCallShortcut()
         extractVoiceTrigger(intent)?.let { pendingVoiceTrigger = it }
     }
 
