@@ -13,7 +13,7 @@ import { getGlobalViewMode } from '../lib/settings-store.js';
 import { isCollapsed, toggleCollapsed } from '../lib/sidebar-groups.js';
 import { resolveAgentPersonaMemo } from '../lib/sidebar-render-cache.js';
 import { beginTabDragPending, cancelTabDrag, getSidePanelDrag, updateTabDragMove } from '../lib/side-panel-tab.js';
-import { consolidateMap, describeUnassignedTerminal, isDetachedSubagentTerminal, isInternalHiddenTerminal } from '../lib/unassigned-hc.js';
+import { consolidateMap, describeUnassignedTerminal, isDetachedSubagentTerminal, isInternalHiddenTerminal, mergeClassifyMeta } from '../lib/unassigned-hc.js';
 import { personaAvatar } from './persona-avatar.js';
 import { dot, uiIcon } from './primitives.js';
 
@@ -43,9 +43,18 @@ export const mergeSpacesByWorkspace = ({ flatSpaces = [], allPanes = [], allAgen
   }
   const normA = (v) => String(v || '').trim();
   const agentByTerm = consolidateMap(allAgents, (a) => normA(a?.address));
+  const termByAddr = consolidateMap(liveTerminals, (tm) => normA(tm?.address));
+  const paneByTerm = consolidateMap(allPanes, (p) => normA(p?.terminal));
+  const mergedTermByAddr = new Map();
+  for (const [addr, tm] of termByAddr) mergedTermByAddr.set(addr, mergeClassifyMeta(agentByTerm.get(addr), tm, paneByTerm.get(addr)));
+  for (const [addr, p] of paneByTerm) if (!mergedTermByAddr.has(addr)) mergedTermByAddr.set(addr, mergeClassifyMeta(agentByTerm.get(addr), null, p));
+  const hid = hiddenAddrs?.size ? new Set([...hiddenAddrs].map((h) => normA(h)).filter(Boolean)) : null;
   const sharedMaps = {
     agentByTerm,
-    termByAddr: consolidateMap(liveTerminals, (tm) => normA(tm?.address)),
+    termByAddr,
+    paneByTerm,
+    mergedTermByAddr,
+    hid,
     paneTermSet: new Set(allPanes.map((p) => normA(p?.terminal)).filter(Boolean)),
     agentAddrSet: new Set([...agentByTerm.entries()].filter(([, a]) => isRealAgent(a)).map(([k]) => k)),
     panesByTab,

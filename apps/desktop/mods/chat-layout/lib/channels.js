@@ -159,10 +159,14 @@ export const buildChannelItems = (channel, allPanes, allAgents, liveTerminals, o
     return item;
   };
 
-  const paneByTerm = consolidateMap(allPanes, (p) => normAddr(p?.terminal));
-  const mergedTermByAddr = new Map(), hid = normSet(opts?.hiddenAddrs);
-  for (const [addr, tm] of termByAddr) mergedTermByAddr.set(addr, mergeClassifyMeta(agentByTerm.get(addr), tm, paneByTerm.get(addr)));
-  for (const [addr, p] of paneByTerm) if (!mergedTermByAddr.has(addr)) mergedTermByAddr.set(addr, mergeClassifyMeta(agentByTerm.get(addr), null, p));
+  const paneByTerm = sm?.paneByTerm || consolidateMap(allPanes, (p) => normAddr(p?.terminal));
+  const hid = sm?.hid || normSet(opts?.hiddenAddrs);
+  let mergedTermByAddr = sm?.mergedTermByAddr;
+  if (!mergedTermByAddr) {
+    mergedTermByAddr = new Map();
+    for (const [addr, tm] of termByAddr) mergedTermByAddr.set(addr, mergeClassifyMeta(agentByTerm.get(addr), tm, paneByTerm.get(addr)));
+    for (const [addr, p] of paneByTerm) if (!mergedTermByAddr.has(addr)) mergedTermByAddr.set(addr, mergeClassifyMeta(agentByTerm.get(addr), null, p));
+  }
   for (const tb of channel.tabs || []) {
     const tPanes = sm?.panesByTab ? (sm.panesByTab.get(tb.id) || []) : allPanes.filter((x) => x.tab === tb.id && normAddr(x.terminal));
     for (const p of tPanes) {

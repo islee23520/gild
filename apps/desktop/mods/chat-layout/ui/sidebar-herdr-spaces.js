@@ -83,7 +83,7 @@ const openHerdrSpace = (view, sp, cx, ws = null) => {
 };
 
 export const renderHerdrSpacesSection = ({
-  view, t, col, model, activeTarget, doriSelected, spaceColors, allPanes = [], allAgents = [], liveTerminals = [], machineList = [], hiddenAddrs = null, pinnedAddrs = null, paneCountByTab = null, spaceList = [], query = '',
+  view, t, cx = null, col, model, activeTarget, doriSelected, spaceColors, allPanes = [], allAgents = [], liveTerminals = [], machineList = [], hiddenAddrs = null, pinnedAddrs = null, paneCountByTab = null, spaceList = [], query = '',
 }) => {
   const sem = semanticTokens(t);
   const sbW = view.sidebarWidth || 240;
@@ -92,16 +92,32 @@ export const renderHerdrSpacesSection = ({
   const spDrag = view.drag?.kind === 'space' ? view.drag : null;
   const allSpIds = model.groups.flatMap((g) => g.spaces.map((s) => s.id));
   const now = Date.now();
-  const personaStore = resolveSharedRevMemo(view, 'personas', () => shared(PERSONAS_KEY), shared(PERSONAS_REV_KEY), 1500, now);
-  const dutyMap = resolveSharedRevMemo(view, 'duties', () => shared(SESSION_DUTIES_KEY), shared(SESSION_DUTIES_REV_KEY), 1500, now);
-  const sideDrag = getSidePanelDrag({ shared });
+  const personaStore = resolveSharedRevMemo(view, 'personas', () => shared(PERSONAS_KEY), shared(PERSONAS_REV_KEY), 5000, now);
+  const dutyMap = resolveSharedRevMemo(view, 'duties', () => shared(SESSION_DUTIES_KEY), shared(SESSION_DUTIES_REV_KEY), 5000, now);
+  const sideDrag = view._tabDragPending ? getSidePanelDrag({ shared }) : resolveSharedRevMemo(view, 'sb-side-drag', () => getSidePanelDrag({ shared }), null, 600, now);
   const isTermMode = getGlobalViewMode() === 'terminal';
   const hiddenKey = hiddenAddrs?.size ? [...hiddenAddrs].sort().join(',') : '';
   const pinnedKey = pinnedAddrs?.size ? [...pinnedAddrs].sort().join(',') : '';
   const wsSig = `${allPanes.length}|${allAgents.length}|${liveTerminals.length}|${machineList.length}|${model.totalSpaces}|${hiddenKey}|${pinnedKey}`;
-  const { workspaces, unmatchedUnassigned } = (view._sbWsMemo?.model === model && view._sbWsMemo?.sig === wsSig && (now - view._sbWsMemo.at) < 2500)
-    ? view._sbWsMemo.val
-    : (view._sbWsMemo = { model, sig: wsSig, at: now, val: mergeSpacesByWorkspace({ flatSpaces: model.groups.flatMap((g) => g.spaces), allPanes, allAgents, liveTerminals, machineList, hiddenAddrs, pinnedAddrs }) }).val;
+  const wsHit = view._sbWsMemo && view._sbWsMemo.model === model && view._sbWsMemo.sig === wsSig && (now - view._sbWsMemo.at) < 4000;
+  let wsData;
+  if (wsHit) {
+    wsData = view._sbWsMemo.val;
+  } else if (cx?.timer?.after && view._sbWsMemo?.val) {
+    wsData = view._sbWsMemo.val;
+    if (!view._sbWsPending || (now - (view._sbWsPendingAt || 0)) >= 3000) {
+      view._sbWsPending = true; view._sbWsPendingAt = now;
+      cx.timer.after(0, (ncx) => {
+        try {
+          view._sbWsMemo = { model, sig: wsSig, at: Date.now(), val: mergeSpacesByWorkspace({ flatSpaces: model.groups.flatMap((g) => g.spaces), allPanes, allAgents, liveTerminals, machineList, hiddenAddrs, pinnedAddrs }) };
+        } catch {} finally { view._sbWsPending = false; view._sbWsPendingAt = 0; }
+        ncx?.notify?.();
+      });
+    }
+  } else {
+    wsData = (view._sbWsMemo = { model, sig: wsSig, at: now, val: mergeSpacesByWorkspace({ flatSpaces: model.groups.flatMap((g) => g.spaces), allPanes, allAgents, liveTerminals, machineList, hiddenAddrs, pinnedAddrs }) }).val;
+  }
+  const { workspaces, unmatchedUnassigned } = wsData;
   const renderedWsOrder = buildRenderedWorkspaceOrder(workspaces, unmatchedUnassigned);
   const knownSpaceIds = (Array.isArray(spaceList) ? spaceList : []).map((s) => s?.id).filter(Boolean);
   const renderedWsKey = `${query ? 'f:' : 'u:'}${knownSpaceIds.join(',')}|${serializeVisibleWorkspaceOrderKey(renderedWsOrder)}`;

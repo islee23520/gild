@@ -75,19 +75,19 @@ export const renderSidebar = (ctx) => {
   const spaceList = ctx.allSpaces || spaces();
   const { sidebarState, archivedSet } = resolveSidebarStateMemo(view, () => shared(SIDEBAR_STATE_KEY), normalizeSidebarState, now, shared(SIDEBAR_STATE_REV_KEY));
   const spaceOrder = sidebarState.spaceOrder || [];
-  const hasDef = Boolean(resolveSharedRevMemo(view, 'def-agent', () => shared(DEFAULT_AGENT_KEY), null, 2500, now)?.run?.length);
+  const hasDef = Boolean(resolveSharedRevMemo(view, 'def-agent', () => shared(DEFAULT_AGENT_KEY), null, 8000, now)?.run?.length);
   const doriTarget = dori?.detected ? makeDoriTarget(dori) : null;
   const doriSelected = Boolean(activeTarget?.isDori);
   const doriHcSig = `${doriTarget?.machine || ''}|${liveTerminals.length}|${doriHcData?.lanes?.length || 0}|${doriHcData?.rolesMtimeMs || 0}`;
   const doriHc = doriTarget
-    ? ((view._sbDoriHcMemo?.sig === doriHcSig && (now - view._sbDoriHcMemo.at) < 4000)
+    ? ((view._sbDoriHcMemo?.sig === doriHcSig && (now - view._sbDoriHcMemo.at) < 6000)
         ? view._sbDoriHcMemo.val
         : (view._sbDoriHcMemo = { sig: doriHcSig, at: now, val: buildDoriHcSessionsState({ hcData: doriHcData, liveTerminals, doriMachine: doriTarget.machine || null }) }).val)
     : null;
   const doriHcText = doriHc ? formatDoriHcPillText(doriHc.counts) : '';
   const doriHcColor = doriHc?.counts?.blockedCount > 0 ? sem.blocked : (doriHc?.counts?.workingCount > 0 ? sem.working : t.accent);
-  const pins = resolveSharedRevMemo(view, 'pins', () => shared(PINNED_KEY), null, 1500, now) || [];
-  const spaceColors = resolveSharedRevMemo(view, 'space-colors', () => shared('space.colors'), null, 2000, now);
+  const pins = resolveSharedRevMemo(view, 'pins', () => shared(PINNED_KEY), null, 4000, now) || [];
+  const spaceColors = resolveSharedRevMemo(view, 'space-colors', () => shared('space.colors'), null, 8000, now);
   const col = view.collapsed || (view.collapsed = new Map());
   const machineCount = Math.max(1, new Set(['local', ...machineList.map((m) => m?.name || m?.id).filter(Boolean)]).size);
 
@@ -194,7 +194,7 @@ export const renderSidebar = (ctx) => {
           .child(div().text_size(10.5).font_semibold().text_color(t.dim).child(tStr('sb.spacesHdr')))
           .child(div().flex_1())),
         renderHerdrSpacesSection({
-          view, t, col, model: spacesModel, activeTarget, doriSelected, spaceColors,
+          view, t, cx: ctx.cx, col, model: spacesModel, activeTarget, doriSelected, spaceColors,
           allPanes, allAgents, liveTerminals, machineList, hiddenAddrs: hiddenDoriAddrs, pinnedAddrs, paneCountByTab, spaceList, query,
         }),
       ))
