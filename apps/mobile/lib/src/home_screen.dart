@@ -16,6 +16,7 @@ import 'widgets/browser_panel.dart';
 import 'widgets/chat_feed_view.dart';
 import 'widgets/composer_bar.dart';
 import 'widgets/connection_sheet.dart';
+import 'widgets/cover_card_deck.dart';
 import 'widgets/launch_sheet.dart';
 import 'widgets/mobile_nav_chrome.dart';
 import 'widgets/mobile_settings_view.dart';
@@ -54,6 +55,7 @@ class _HerdrHomeScreenState extends State<HerdrHomeScreen> with WidgetsBindingOb
   String? _lastNonDoriAddress;
   bool _padSidebarOpen = true;
   bool _padInspectorOpen = false;
+  bool _coverFullUiOverride = false;
   bool _padWideInspectorDismissed = true;
   bool _padSidebarWidthTouched = false;
   _PadMainViewMode _padMainViewMode = _PadMainViewMode.none;
@@ -263,6 +265,9 @@ class _HerdrHomeScreenState extends State<HerdrHomeScreen> with WidgetsBindingOb
         final st = _scaffoldKey.currentState;
         if (st?.isEndDrawerOpen == true) st?.closeEndDrawer();
         if (_padInspectorOpen && leftPad) setState(() => _padInspectorOpen = false);
+      }
+      if (tierChanged && !vp.isCover && _coverFullUiOverride) {
+        setState(() => _coverFullUiOverride = false);
       }
     });
   }
@@ -684,6 +689,7 @@ class _HerdrHomeScreenState extends State<HerdrHomeScreen> with WidgetsBindingOb
     final vp = ViewportSpec.of(context);
     _syncViewportTransition(vp);
     final isPad = vp.isPad, isWideDesktop = vp.isWideDesktop;
+    final showCoverCardDeck = vp.isCover && !_coverFullUiOverride && !vp.keyboardVisible;
     final showPermanentPadInspector = isWideDesktop && !_padWideInspectorDismissed;
 
     final padRightInspectorWidth = showPermanentPadInspector ? 336.0 : 0.0;
@@ -778,7 +784,7 @@ class _HerdrHomeScreenState extends State<HerdrHomeScreen> with WidgetsBindingOb
                       ),
                     )
                   : null,
-              appBar: (vp.hideAppBar || isPad)
+              appBar: (vp.hideAppBar || isPad || showCoverCardDeck)
                   ? null
                   : PreferredSize(
                       preferredSize: Size.fromHeight(vp.appBarHeight),
@@ -900,6 +906,17 @@ class _HerdrHomeScreenState extends State<HerdrHomeScreen> with WidgetsBindingOb
                             onPressed: () => _openInspector(InspectorTab.diff, false, false),
                             child: Text('Diff', style: TextStyle(color: Theme.of(context).colorScheme.onSurface.withValues(alpha: 0.72), fontSize: 12, fontWeight: FontWeight.w500)),
                           ),
+                        if (vp.isCover && _coverFullUiOverride)
+                          TextButton(
+                            key: const Key('cover-return-deck-btn'),
+                            style: TextButton.styleFrom(
+                              padding: const EdgeInsets.symmetric(horizontal: 6),
+                              minimumSize: const Size(0, 28),
+                              tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                            ),
+                            onPressed: () => setState(() => _coverFullUiOverride = false),
+                            child: Text('카드', style: TextStyle(color: Theme.of(context).colorScheme.primary, fontSize: 11.5, fontWeight: FontWeight.w700)),
+                          ),
                         if (_mobileTab == MobileShellTab.inbox || _mobileTab == MobileShellTab.settings || session == null)
                           ValueListenableBuilder<int>(valueListenable: ch.chrome, builder: (_, _, _) => TopbarGithubPill(controller: c))
                         else
@@ -909,7 +926,7 @@ class _HerdrHomeScreenState extends State<HerdrHomeScreen> with WidgetsBindingOb
                       ),
                     ),
               body: SafeArea(
-                top: vp.hideAppBar || isPad,
+                top: vp.hideAppBar || isPad || showCoverCardDeck,
                 child: isPad
                     ? LayoutBuilder(
                         builder: (context, constraints) {
@@ -965,7 +982,23 @@ class _HerdrHomeScreenState extends State<HerdrHomeScreen> with WidgetsBindingOb
                           );
                         },
                       )
-                    : IosEdgeBackWrapper(
+                    : showCoverCardDeck
+                        ? KeyedSubtree(
+                            key: ValueKey('phone-shell-${vp.tier.name}'),
+                            child: CoverCardDeck(
+                              controller: c,
+                              voiceCall: _voiceCall,
+                              onOpenFullUi: () => setState(() => _coverFullUiOverride = true),
+                              onOpenSessionChat: (s) {
+                                c.selectSession(s.address);
+                                setState(() {
+                                  _coverFullUiOverride = true;
+                                  _mobileTab = s.isDori ? MobileShellTab.direct : MobileShellTab.thread;
+                                });
+                              },
+                            ),
+                          )
+                        : IosEdgeBackWrapper(
                         enabled: canInAppBack,
                         onBack: () => _runBack(false),
                         child: Column(

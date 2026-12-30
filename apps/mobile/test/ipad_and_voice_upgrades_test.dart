@@ -157,4 +157,48 @@ void main() {
     expect(find.byKey(const Key('mobile-inbox-gesture-scroll-zone')), findsNothing);
     expect(tester.takeException(), isNull);
   });
+
+  testWidgets('Galaxy Z Flip cover screen opens CoverCardDeck hybrid, supports card step + full UI toggle, and resets on unfold', (tester) async {
+    final c = HerdrAppController(initialDemoMode: true);
+    await c.init(enablePolling: false);
+    addTearDown(c.dispose);
+
+    tester.view.devicePixelRatio = 1.0;
+    tester.view.physicalSize = const Size(360, 374);
+    addTearDown(tester.view.reset);
+
+    await tester.pumpWidget(MaterialApp(
+      theme: buildHerdrTheme(Brightness.dark),
+      home: HerdrHomeScreen(controller: c),
+    ));
+    await tester.pumpAndSettle();
+
+    // Folded Flip5 Cover Screen renders CoverCardDeck (no 5-tab bottom dock, no AppBar)
+    expect(find.byKey(const ValueKey('phone-shell-cover')), findsOneWidget);
+    expect(find.byKey(const Key('cover-card-deck')), findsOneWidget);
+    expect(find.byKey(const Key('cover-quick-call-btn')), findsOneWidget);
+    expect(find.byKey(const Key('mobile-bottom-nav')), findsNothing);
+
+    // Step to next card via cutout-safe button
+    await tester.tap(find.byKey(const Key('cover-card-next')));
+    await tester.pumpAndSettle();
+
+    // Switch into full phone UI via "전체 UI ↗" and return via "카드"
+    await tester.tap(find.byKey(const Key('cover-open-full-ui-btn')));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('cover-card-deck')), findsNothing);
+    expect(find.byKey(const Key('cover-return-deck-btn')), findsOneWidget);
+
+    await tester.tap(find.byKey(const Key('cover-return-deck-btn')));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('cover-card-deck')), findsOneWidget);
+
+    // Unfold to full phone screen -> normal phone shell restored cleanly
+    tester.view.physicalSize = const Size(412, 915);
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('phone-shell-phone')), findsOneWidget);
+    expect(find.byKey(const Key('cover-card-deck')), findsNothing);
+    expect(find.byKey(const Key('mobile-bottom-nav')), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
 }
