@@ -219,7 +219,14 @@ const subTurnSig = (turns) => {
   return cnt ? `${cnt}:${lastAt}:${lastLen}` : '0';
 };
 
-export const getMainSubordinatesMemo = (ctx, { personaStore = null, dutyMap = null, cacheKey = '_subMemo' } = {}) => {
+const EMPTY_SUBS = Object.freeze({ roster: [], byId: new Map(), extraReports: [], counts: { total: 0, working: 0, done: 0, failed: 0 } });
+const scheduleSWR = (view, cx, keyProp, pendKey, compute) => {
+  if (view[keyProp] === pendKey) return;
+  view[keyProp] = pendKey;
+  cx.timer.after(0, (ncx) => { if (view[keyProp] === pendKey) view[keyProp] = ''; try { compute(); } catch {} ncx?.notify?.(); });
+};
+
+export const getMainSubordinatesMemo = (ctx, { personaStore = null, dutyMap = null, cacheKey = '_subMemo', cx = null } = {}) => {
   const { view, target, nativeState, subItems = [], activePersona } = ctx || {};
   if (!target?.address || target.isRoom || target.isDori) return null;
   const cache = view ? (view[cacheKey] instanceof Map ? view[cacheKey] : (view[cacheKey] = new Map())) : null;
@@ -233,28 +240,32 @@ export const getMainSubordinatesMemo = (ctx, { personaStore = null, dutyMap = nu
   if (hit && hit.nativeState === nativeState && hit.hcSig === hcSig && hit.storeRev === storeRev && hit.dutyRev === dutyRev && hit.apName === apName) return hit.val;
   const subSig = (nativeState?.recentSubagents || []).map((s) => `${s?.conversationId || s?.name || ''}:${s?.status || ''}`).join(',');
   const swMemSig = (nativeState?.swarm?.members || []).map((m) => `${m?.name || ''}:${m?.phase || ''}:${String(m?.task || '').length}`).join(',');
-  const swBoard = nativeState?.swarm?.recentBoard || [];
-  const swBoardSig = swBoard.length ? `${swBoard.length}:${swBoard[swBoard.length - 1]?.seq || ''}:${String(swBoard[swBoard.length - 1]?.text || '').length}` : '0';
+  const swBoard = nativeState?.swarm?.recentBoard || [], swBoardSig = swBoard.length ? `${swBoard.length}:${swBoard[swBoard.length - 1]?.seq || ''}:${String(swBoard[swBoard.length - 1]?.text || '').length}` : '0';
   const dagSig = (nativeState?.dagReports || []).map((d) => `${d?.id || ''}:${d?.status || ''}:${d?.at || ''}:${String(d?.preview || '').length}:${String(d?.error || '').length}`).join(',');
   const sig = [target.address, apName, subSig, subTurnSig(nativeState?.turns), swMemSig, swBoardSig, dagSig, hcSig, storeRev, dutyRev].join('|');
-  if (hit && hit.sig === sig) {
-    hit.nativeState = nativeState; hit.subItems = subItems; hit.storeRev = storeRev; hit.dutyRev = dutyRev; hit.apName = apName; hit.hcSig = hcSig;
-    return hit.val;
-  }
-  const val = collectMainSubordinates({
-    target, mainPersona: activePersona, nativeState, hcChildren,
-    transcriptsMap: view?.transcripts, nativeDataMap: view?.nativeData, personaStore, dutyMap,
-  });
-  if (cache) { if (!cache.has(target.address) && cache.size >= 16) cache.delete(cache.keys().next().value); cache.set(target.address, { sig, val, nativeState, subItems, storeRev, dutyRev, apName, hcSig }); }
-  return val;
+  if (hit && hit.sig === sig) { Object.assign(hit, { nativeState, subItems, storeRev, dutyRev, apName, hcSig }); return hit.val; }
+  const compute = () => {
+    const val = collectMainSubordinates({ target, mainPersona: activePersona, nativeState, hcChildren, transcriptsMap: view?.transcripts, nativeDataMap: view?.nativeData, personaStore, dutyMap });
+    if (cache) { if (!cache.has(target.address) && cache.size >= 16) cache.delete(cache.keys().next().value); cache.set(target.address, { sig, val, nativeState, subItems, storeRev, dutyRev, apName, hcSig }); }
+    return val;
+  };
+  if (cx?.timer?.after && cache) { scheduleSWR(view, cx, '_subPendingKey', `${cacheKey}:${target.address}:${sig}`, compute); return hit?.val || EMPTY_SUBS; }
+  return compute();
 };
 
-export const getMergedTimelineMemo = (view, { turns = [], subordinates = null, showReports = true, filterSubId = '', addr = '' } = {}) => {
+export const getMergedTimelineMemo = (view, { turns = [], subordinates = null, showReports = true, filterSubId = '', addr = '', cx = null } = {}) => {
   const key = String(addr || 'default');
   const cache = view ? (view._timelineMemo instanceof Map ? view._timelineMemo : (view._timelineMemo = new Map())) : null;
   const m = cache?.get(key);
   if (m && m.turns === turns && m.sub === subordinates && m.sr === showReports && m.flt === filterSubId) return m.val;
-  const val = mergeMainChatTimeline({ turns, subordinates, showReports, filterSubId });
-  if (cache) { if (!cache.has(key) && cache.size >= 16) cache.delete(cache.keys().next().value); cache.set(key, { turns, sub: subordinates, sr: showReports, flt: filterSubId, val }); }
-  return val;
+  const compute = () => {
+    const val = mergeMainChatTimeline({ turns, subordinates, showReports, filterSubId });
+    if (cache) { if (!cache.has(key) && cache.size >= 16) cache.delete(cache.keys().next().value); cache.set(key, { turns, sub: subordinates, sr: showReports, flt: filterSubId, val }); }
+    return val;
+  };
+  if (cx?.timer?.after && cache && !filterSubId && (subordinates?.extraReports?.length || turns.length > 24)) {
+    scheduleSWR(view, cx, '_tlPendingKey', `${key}:${turns.length}:${subordinates?.counts?.total || 0}:${showReports ? 1 : 0}`, compute);
+    return m?.turns === turns ? m.val : { items: turns, totalSubReports: 0 };
+  }
+  return compute();
 };

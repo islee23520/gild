@@ -39,10 +39,20 @@ export const invalidateHerdrSnap = (cache = HERDR_SNAP_CACHE) => {
   if (cache._doriSnap) cache._doriSnap.at = 0;
 };
 
+const EMPTY_CHAN_ITEMS = Object.freeze({ tabItems: [], subItems: [], allItems: [] });
 const emptyHerdrSnap = () => ({ at: 0, mAt: 0, machineList: [], allAgents: [], allPanes: [], paneCountByTab: new Map(), allSpaces: [], liveTerminals: [], paneMap: new Map(), channel: null });
 
-export const getHerdrSnapSWR = (cache, cx, { agents, panes, spaces, terminals, machines, shared: readShared, doriInfoKey, doriHcKey, collectHidden }) => {
+export const getHerdrSnapSWR = (cache, cx, { agents, panes, spaces, terminals, machines, shared: readShared, doriInfoKey, doriHcKey, collectHidden, buildChan = null }) => {
   const now = Date.now(), c = cache || HERDR_SNAP_CACHE;
+  const syncDerived = () => {
+    const { doriInfo, doriHcData } = c._doriSnap, s = c._snap;
+    const hid = (c._hidMemo?.snap === s && c._hidMemo?.dori === c._doriSnap)
+      ? c._hidMemo.val
+      : (c._hidMemo = { snap: s, dori: c._doriSnap, val: collectHidden({ doriInfo, hcData: doriHcData, liveTerminals: s.liveTerminals, machineList: s.machineList }) }).val;
+    if (buildChan && (!c._chanMemo || c._chanMemo.snap !== s || c._chanMemo.hid !== hid)) {
+      c._chanMemo = { snap: s, hid, val: buildChan(s.channel, s.allPanes, s.allAgents, s.liveTerminals, { machineList: s.machineList, hiddenAddrs: hid }) };
+    }
+  };
   const buildSnap = (ts) => {
     const allA = agents(), allP = panes(), pCnt = new Map();
     for (const p of allP) if (p.tab) pCnt.set(p.tab, (pCnt.get(p.tab) || 0) + 1);
@@ -56,25 +66,20 @@ export const getHerdrSnapSWR = (cache, cx, { agents, panes, spaces, terminals, m
   if (!c._doriSnap) { if (checking() || !cx?.timer?.after) buildDori(now); else c._doriSnap = { at: 0, doriInfo: null, doriHcData: null }; }
   if (c._snapPending && (now - (c._snapPendingAt || 0)) >= 5000) { c._snapPending = false; c._snapPendingAt = 0; }
   const snapStale = !c._snap.at || (now - c._snap.at) >= 850, doriStale = !c._doriSnap.at || (now - c._doriSnap.at) >= 3000;
-  if ((snapStale || doriStale) && !c._snapPending && !checking() && cx?.timer?.after) {
+  const derivedStale = Boolean(buildChan && (!c._chanMemo || c._chanMemo.snap !== c._snap || c._hidMemo?.snap !== c._snap || c._hidMemo?.dori !== c._doriSnap));
+  if ((snapStale || doriStale || derivedStale) && !c._snapPending && !checking() && cx?.timer?.after) {
     const runGen = c._snapGen || 0;
     c._snapPending = true; c._snapPendingAt = now;
     try {
       cx.timer.after(0, (ncx) => {
-        try {
-          const t = Date.now(), staleGen = (c._snapGen || 0) !== runGen;
-          if (snapStale) { buildSnap(staleGen ? 0 : t); }
-          if (doriStale) { buildDori(staleGen ? 0 : t); }
-        } catch {} finally { c._snapPending = false; c._snapPendingAt = 0; }
+        try { const t = Date.now(), st = (c._snapGen || 0) !== runGen; if (snapStale) buildSnap(st ? 0 : t); if (doriStale) buildDori(st ? 0 : t); syncDerived(); }
+        catch {} finally { c._snapPending = false; c._snapPendingAt = 0; }
         ncx?.notify?.();
       });
     } catch { c._snapPending = false; c._snapPendingAt = 0; }
-  }
-  const { doriInfo, doriHcData } = c._doriSnap, { liveTerminals, machineList } = c._snap;
-  if (c._hidMemo?.snap !== c._snap || c._hidMemo?.dori !== c._doriSnap) {
-    c._hidMemo = { snap: c._snap, dori: c._doriSnap, val: collectHidden({ doriInfo, hcData: doriHcData, liveTerminals, machineList }) };
-  }
-  return { snap: c._snap, doriInfo, doriHcData, hiddenAddrs: c._hidMemo.val };
+  } else if (checking() || !cx?.timer?.after || !c._hidMemo) syncDerived();
+  const { doriInfo, doriHcData } = c._doriSnap;
+  return { snap: c._snap, doriInfo, doriHcData, hiddenAddrs: c._hidMemo?.val || new Set(), chanItems: c._chanMemo?.val || EMPTY_CHAN_ITEMS };
 };
 
 export const resolveRoomViewContext = ({ view = null, channel, activeTarget, allSpaces = [], allPanes, allAgents, liveTerminals, tabItems = null, doriHcData = undefined, doriInfo = undefined, personaStore = undefined, dutyMap = undefined }) => {

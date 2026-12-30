@@ -143,7 +143,7 @@ export const handleComposerMenuKey = (action, ctx, cx) => {
 
 export const buildComposerMenuState = ({
   view, activeTarget, channel, provider, nativeState, cx, spaceList, allPanes, allAgents, liveTerminals,
-  roomSessions = [], personaMap = null,
+  roomSessions = [], personaMap = null, doriInfo: doriInfoArg = undefined, doriHcData: doriHcArg = undefined,
 }) => {
   if (isComposerMenuIdle(view)) return EMPTY_COMPOSER_MENUS;
   const nativeCwd = nativeState?.resolvedCwd || '', cursor = resolveCursorOffset(view.ta, view.draft);
@@ -161,8 +161,8 @@ export const buildComposerMenuState = ({
   const isDori = Boolean(activeTarget?.isDori);
   const mentionDet = detectSpaceMention(view.draft, view.mentionManualOpen, cursor, view.mentionDismissedAt ?? null);
   const mentionOpen = Boolean(!slashOpen && mentionDet.open);
-  const mentionDoriInfo = mentionOpen ? shared(DORI_INFO_KEY) : null;
-  const doriHcData = mentionOpen ? (shared(DORI_HC_KEY) || shared(DORI_FEED_KEY)?.hc || null) : null;
+  const mentionDoriInfo = mentionOpen ? (doriInfoArg !== undefined ? doriInfoArg : shared(DORI_INFO_KEY)) : null;
+  const doriHcData = mentionOpen ? (doriHcArg !== undefined ? doriHcArg : (shared(DORI_HC_KEY) || shared(DORI_FEED_KEY)?.hc || null)) : null;
   const mentionItems = mentionOpen
     ? filterMentionCandidates(
       isDori
@@ -201,7 +201,7 @@ export const buildComposerMenuState = ({
     cx.timer?.after?.(0, (c) => refreshFileCatalog(view, c, activeTarget, channel?.folder || '', false, nativeCwd));
   }
   const rawFileItems = fileOpen ? (view.fileCatalog?.getFiltered?.(fileKey, fileDet.query) || []) : [];
-  const doriInfo = fileOpen ? shared(DORI_INFO_KEY) : null;
+  const doriInfo = fileOpen ? (doriInfoArg !== undefined ? doriInfoArg : shared(DORI_INFO_KEY)) : null;
   const doriQ = String(fileDet?.query || '').trim().toLowerCase();
   const doriName = String(doriInfo?.name || 'Direct Bot').trim();
   const doriHandle = doriName.replace(/\s+/g, '') || 'dori';

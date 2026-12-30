@@ -78,13 +78,13 @@ export const buildFeedChildren = (ctx) => {
   }
   markRenderStage('feed', 'bf-sub');
   const subordinates = (!target?.isDori && !target?.isRoom)
-    ? getMainSubordinatesMemo({ ...ctx, activePersona: persona }, { personaStore: pStore, dutyMap: dMap })
+    ? getMainSubordinatesMemo({ ...ctx, activePersona: persona }, { personaStore: pStore, dutyMap: dMap, cx: ctx.cx })
     : null;
   const baseTurns = target?.isDori ? resolveDoriDirectTimeline(view, turns, ctx.doriHcData?.lanes || [], target?.machine || null, filterDoriChannelView) : turns;
   const subViewRaw = (view._svMemo && (nowMs - view._svMemo.at) < 500) ? view._svMemo.val : (view._svMemo = { at: nowMs, val: shared(SUB_VIEW_KEY) }).val;
   const subView = resolveSubViewState(subViewRaw, target?.address || '');
   const merged = subordinates
-    ? getMergedTimelineMemo(view, { turns: baseTurns, subordinates, showReports: subView.showReports, filterSubId: subView.filterSubId, addr })
+    ? getMergedTimelineMemo(view, { turns: baseTurns, subordinates, showReports: subView.showReports, filterSubId: subView.filterSubId, addr, cx: ctx.cx })
     : { items: baseTurns, totalSubReports: 0 };
   markRenderStage('feed', 'bf-turns');
   const feedTurns = merged.items;
