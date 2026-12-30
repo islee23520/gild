@@ -33,14 +33,26 @@ const savePrefsPatch = (patch, cx) => {
   });
 };
 
-export const isVerboseOn = () => resolveVerboseMode(shared(VERBOSE_KEY));
+const _prefCache = {};
+const cachedPref = (k, ttl, readFn) => {
+  if (typeof checking === 'function' && checking()) return readFn();
+  const now = Date.now(), hit = _prefCache[k];
+  if (hit && (now - hit.at) < ttl) return hit.val;
+  const val = readFn();
+  _prefCache[k] = { at: now, val };
+  return val;
+};
+const setPrefCache = (k, val) => { _prefCache[k] = { at: Date.now(), val }; };
+
+export const isVerboseOn = () => cachedPref('verbose', 1500, () => resolveVerboseMode(shared(VERBOSE_KEY)));
 export const isNotificationsOn = () => shared(NOTIFICATIONS_KEY) !== false;
 export const isSoundsOn = () => shared(SOUNDS_KEY) !== false;
 export const getGlassMode = () => normalizeGlassMode(shared(GLASS_MODE_KEY), layout?.()?.window_blur ? 'medium' : 'off');
-export const getLocalePref = () => normalizeLocale(shared(LOCALE_KEY));
+export const getLocalePref = () => cachedPref('locale', 1500, () => normalizeLocale(shared(LOCALE_KEY)));
 export const tStr = (key, vars = null) => tr(key, vars, getLocalePref());
 export const setLocalePref = (loc, cx) => {
   const next = normalizeLocale(loc);
+  setPrefCache('locale', next);
   setShared(LOCALE_KEY, next);
   cx?.notify?.();
   savePrefsPatch({ locale: next }, cx);
@@ -58,10 +70,11 @@ export const setGlassMode = (mode, cx) => {
   return next;
 };
 
-export const getGlobalViewMode = () => resolveViewMode(shared(VIEW_MODE_KEY));
+export const getGlobalViewMode = () => cachedPref('viewMode', 800, () => resolveViewMode(shared(VIEW_MODE_KEY)));
 
 export const setGlobalViewMode = (mode, cx) => {
   const next = resolveViewMode(mode);
+  setPrefCache('viewMode', next);
   setShared(VIEW_MODE_KEY, next);
   cx?.notify?.();
   savePrefsPatch({ viewMode: next }, cx);
@@ -104,6 +117,7 @@ export const hydrateVerboseMode = hydrateChatPrefs;
 
 export const toggleVerboseMode = (cx) => {
   const next = !isVerboseOn();
+  setPrefCache('verbose', next);
   setShared(VERBOSE_KEY, next);
   cx?.notify?.();
   savePrefsPatch({ verbose: next }, cx);

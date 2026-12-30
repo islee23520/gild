@@ -94,7 +94,7 @@ export const getDoriSummonTurns = (view, sessionAddr, deps = {}) => {
   if (base.length === 0) return [];
   const feed = resolveSidebarDoriFeedMemo(view, () => deps.shared?.(DORI_FEED_KEY), Date.now(), deps.shared?.(DORI_FEED_REV_KEY));
   const feedTurns = feed?.turns || [];
-  const doriInfo = deps.shared?.(DORI_INFO_KEY) || null;
+  const doriInfo = deps.doriInfo !== undefined ? deps.doriInfo : (deps.shared?.(DORI_INFO_KEY) || null);
   const replies = extractOutboxRepliesForSession({ sessionAddress: sessionAddr, existing: base, doriTurns: feedTurns, doriInfo });
   if (replies.length > 0) {
     base = reconcileSessionAttributions({ sessionAddress: sessionAddr, existing: base, incoming: replies });

@@ -215,14 +215,13 @@ export const renderLiveStatusCard = (ctx, addr, targetMachine, availW) => {
   if (target?.isRoom) return null;
   const sem = semanticTokens(t);
   const dispName = ctx.activePersona?.displayName || target?.name;
-  const liveAct = target?.isDori ? { hasActivity: false } : resolveLiveActivityMemo(view, turns, transcript?.raw || '', extractLiveActivity);
   const isWaitingAnswer = Boolean(target?.status === 'blocked' || ctx.pendingPrompt);
   const isWorking = Boolean(!isWaitingAnswer && (view.sending || target?.status === 'working' || (target?.isDori && transcript?.waiting)));
   if (isWorking) {
     const who = dispName || (target?.isDori ? '어시스턴트' : '에이전트');
     const todoLine = cleanLiveLine(nativeState?.activeTodoPreview);
-    const runningLine = cleanLiveLine(liveAct.running);
-    const statusHint = todoLine || runningLine;
+    const liveAct = (!target?.isDori && !todoLine) ? resolveLiveActivityMemo(view, turns, transcript?.raw || '', extractLiveActivity) : { running: '' };
+    const statusHint = todoLine || cleanLiveLine(liveAct.running);
     return h_flex().w_full().min_w(0).max_w(800).px(12).py(8).gap(8).items_center().rounded(10).bg(t.chrome).border(1).border_color(alpha(sem.working, 0.35))
       .child(uiSpinner(12, sem.working))
       .child(div().flex_shrink(0).text_size(11.5).font_semibold().text_color(t.foreground).child(`${who} 작업 중`))

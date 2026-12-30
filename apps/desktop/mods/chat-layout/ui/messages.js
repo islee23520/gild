@@ -194,7 +194,7 @@ export const buildFeedChildren = (ctx) => {
   });
   markRenderStage('feed', 'bf-tail');
   const localSumLen = view.doriSummonTurns instanceof Map ? (view.doriSummonTurns.get(addr)?.length || 0) : 0;
-  const summonTurns = !target?.isDori ? ((view._doriSumMemo?.addr === addr && view._doriSumMemo?.len === localSumLen && (nowMs - view._doriSumMemo.at) < 2000) ? view._doriSumMemo.val : (view._doriSumMemo = { addr, len: localSumLen, at: nowMs, val: getDoriSummonTurns(view, addr, { shared }) }).val) : [];
+  const summonTurns = !target?.isDori ? ((view._doriSumMemo?.addr === addr && view._doriSumMemo?.len === localSumLen && (nowMs - view._doriSumMemo.at) < 6000) ? view._doriSumMemo.val : (view._doriSumMemo = { addr, len: localSumLen, at: nowMs, val: getDoriSummonTurns(view, addr, { shared, doriInfo: ctx.doriInfo }) }).val) : [];
   for (let si = 0; si < summonTurns.length; si += 1) {
     children.push(renderDoriSummonTurn(summonTurns[si], si, { view, t, target, targetMachine, availW, userMaxW, userAvailW }));
   }

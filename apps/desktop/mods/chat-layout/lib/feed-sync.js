@@ -8,10 +8,11 @@ import { DORI_INFO_KEY } from './dori-state.js';
 import { applyPendingDoriAction } from './dori-threads.js';
 import { DRAFTS_KEY, switchViewDraftState, syncExternalDraftClear, updateActiveDraft } from './draft-sync.js';
 import { baseName } from './format.js';
-import { PERSONAS_KEY, resolveProjectPersonas, resolveSessionPersona } from './personas.js';
+import { PERSONAS_KEY, PERSONAS_REV_KEY, resolveProjectPersonas, resolveSessionPersona } from './personas.js';
 import { collectProjectSessions } from './project-room.js';
 import { openRightPanel } from './right-drawer.js';
-import { SESSION_DUTIES_KEY } from './session-duty.js';
+import { SESSION_DUTIES_KEY, SESSION_DUTIES_REV_KEY } from './session-duty.js';
+import { resolveSharedRevMemo } from './sidebar-render-cache.js';
 import { SUB_VIEW_KEY } from './subagent-feed.js';
 import { syncVoiceCallOnTargetSwitch } from './voice-call-actions.js';
 import { voiceCallDeps } from '../ui/voice-call-bar.js';
@@ -40,9 +41,9 @@ export const invalidateHerdrSnap = (cache = HERDR_SNAP_CACHE) => {
 };
 
 const EMPTY_CHAN_ITEMS = Object.freeze({ tabItems: [], subItems: [], allItems: [] });
-const emptyHerdrSnap = () => ({ at: 0, mAt: 0, machineList: [], allAgents: [], allPanes: [], paneCountByTab: new Map(), allSpaces: [], liveTerminals: [], paneMap: new Map(), channel: null });
+const emptyHerdrSnap = () => ({ at: 0, mAt: 0, machineList: [], allAgents: [], allPanes: [], paneCountByTab: new Map(), allSpaces: [], liveTerminals: [], paneMap: new Map(), channel: null, focusedTerm: '', sidebarHidden: false, artifactHidden: false });
 
-export const getHerdrSnapSWR = (cache, cx, { agents, panes, spaces, terminals, machines, shared: readShared, doriInfoKey, doriHcKey, collectHidden, buildChan = null }) => {
+export const getHerdrSnapSWR = (cache, cx, { agents, panes, spaces, terminals, machines, shared: readShared, doriInfoKey, doriHcKey, collectHidden, buildChan = null, focused = null, layoutFn = null, findNodeFn = null, isRightOpenFn = null }) => {
   const now = Date.now(), c = cache || HERDR_SNAP_CACHE;
   const syncDerived = () => {
     const { doriInfo, doriHcData } = c._doriSnap, s = c._snap;
@@ -59,7 +60,8 @@ export const getHerdrSnapSWR = (cache, cx, { agents, panes, spaces, terminals, m
     const allSp = spaces(), liveT = terminals().filter((tm) => tm.state === 'live');
     const mFresh = c._snap?.machineList?.length && (ts - (c._snap.mAt || 0)) < 8000;
     const mList = mFresh ? c._snap.machineList : machines();
-    c._snap = { at: ts, mAt: mFresh ? c._snap.mAt : ts, machineList: mList, allAgents: allA, allPanes: allP, paneCountByTab: pCnt, allSpaces: allSp, liveTerminals: liveT, paneMap: new Map(allP.map((p) => [p.pane, p])), channel: allSp.find((s) => s.active) || allSp[0] || null };
+    const lTree = typeof layoutFn === 'function' ? layoutFn() : null, sbH = Boolean(lTree && findNodeFn?.(lTree, 'sidebar')?.hidden), artH = Boolean(lTree && isRightOpenFn && !isRightOpenFn({ shared: readShared, layout: () => lTree })), focTerm = typeof focused === 'function' ? (focused()?.terminal || '') : '';
+    c._snap = { at: ts, mAt: mFresh ? c._snap.mAt : ts, machineList: mList, allAgents: allA, allPanes: allP, paneCountByTab: pCnt, allSpaces: allSp, liveTerminals: liveT, paneMap: new Map(allP.map((p) => [p.pane, p])), channel: allSp.find((s) => s.active) || allSp[0] || null, focusedTerm: focTerm, sidebarHidden: sbH, artifactHidden: artH };
   };
   const buildDori = (ts) => { const di = readShared(doriInfoKey); c._doriSnap = { at: ts, doriInfo: di, doriHcData: di?.detected ? (readShared(doriHcKey) || null) : null }; };
   if (!c._snap) { if (checking() || !cx?.timer?.after) buildSnap(now); else c._snap = emptyHerdrSnap(); }
@@ -85,13 +87,15 @@ export const getHerdrSnapSWR = (cache, cx, { agents, panes, spaces, terminals, m
 export const resolveRoomViewContext = ({ view = null, channel, activeTarget, allSpaces = [], allPanes, allAgents, liveTerminals, tabItems = null, doriHcData = undefined, doriInfo = undefined, personaStore = undefined, dutyMap = undefined }) => {
   const now = Date.now();
   const isRoom = Boolean(activeTarget?.isRoom);
-  const memoKey = `${activeTarget?.address || ''}|${channel?.id || ''}|${isRoom ? 1 : 0}|${allPanes?.length || 0}|${allAgents?.length || 0}|${liveTerminals?.length || 0}`;
+  const pRev = view && personaStore === undefined ? (shared(PERSONAS_REV_KEY) || 0) : null;
+  const dRev = view && dutyMap === undefined ? (shared(SESSION_DUTIES_REV_KEY) || 0) : null;
+  const memoKey = `${activeTarget?.address || ''}|${channel?.id || ''}|${isRoom ? 1 : 0}|${allPanes?.length || 0}|${allAgents?.length || 0}|${liveTerminals?.length || 0}|${pRev}|${dRev}`;
   if (view && personaStore === undefined && dutyMap === undefined) {
     const m = view._roomCtxMemo;
-    if (m && m.key === memoKey && (now - m.at) < 1500) return m.val;
+    if (m && m.key === memoKey && ((pRev || dRev) ? true : (now - m.at) < 4000)) return m.val;
   }
-  const pStore = personaStore !== undefined ? personaStore : shared(PERSONAS_KEY);
-  const dMap = dutyMap !== undefined ? dutyMap : shared(SESSION_DUTIES_KEY);
+  const pStore = personaStore !== undefined ? personaStore : (view ? resolveSharedRevMemo(view, 'rc-personas', () => shared(PERSONAS_KEY), pRev, 4000, now) : shared(PERSONAS_KEY));
+  const dMap = dutyMap !== undefined ? dutyMap : (view ? resolveSharedRevMemo(view, 'rc-duties', () => shared(SESSION_DUTIES_KEY), dRev, 4000, now) : shared(SESSION_DUTIES_KEY));
   let roomSessions;
   if (!isRoom && Array.isArray(tabItems)) {
     roomSessions = tabItems;
