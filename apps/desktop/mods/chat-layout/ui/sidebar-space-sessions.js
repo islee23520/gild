@@ -13,7 +13,7 @@ import { getGlobalViewMode } from '../lib/settings-store.js';
 import { isCollapsed, toggleCollapsed } from '../lib/sidebar-groups.js';
 import { resolveAgentPersonaMemo } from '../lib/sidebar-render-cache.js';
 import { beginTabDragPending, cancelTabDrag, getSidePanelDrag, updateTabDragMove } from '../lib/side-panel-tab.js';
-import { describeUnassignedTerminal, isDetachedSubagentTerminal, isInternalHiddenTerminal } from '../lib/unassigned-hc.js';
+import { consolidateMap, describeUnassignedTerminal, isDetachedSubagentTerminal, isInternalHiddenTerminal } from '../lib/unassigned-hc.js';
 import { personaAvatar } from './persona-avatar.js';
 import { dot, uiIcon } from './primitives.js';
 
@@ -41,11 +41,13 @@ export const mergeSpacesByWorkspace = ({ flatSpaces = [], allPanes = [], allAgen
   for (const p of allPanes) {
     if (p?.tab && p.terminal) (panesByTab.get(p.tab) || panesByTab.set(p.tab, []).get(p.tab)).push(p);
   }
+  const normA = (v) => String(v || '').trim();
+  const agentByTerm = consolidateMap(allAgents, (a) => normA(a?.address));
   const sharedMaps = {
-    agentByTerm: new Map(allAgents.map((a) => [a.address, a])),
-    termByAddr: new Map(liveTerminals.map((tm) => [tm.address, tm])),
-    paneTermSet: new Set(allPanes.map((p) => p?.terminal).filter(Boolean)),
-    agentAddrSet: new Set(allAgents.filter(isRealAgent).map((a) => a?.address).filter(Boolean)),
+    agentByTerm,
+    termByAddr: consolidateMap(liveTerminals, (tm) => normA(tm?.address)),
+    paneTermSet: new Set(allPanes.map((p) => normA(p?.terminal)).filter(Boolean)),
+    agentAddrSet: new Set([...agentByTerm.entries()].filter(([, a]) => isRealAgent(a)).map(([k]) => k)),
     panesByTab,
     parentIdx: buildParentIndex(liveTerminals, machineList),
   };

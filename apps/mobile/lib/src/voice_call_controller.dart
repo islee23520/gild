@@ -311,7 +311,7 @@ class MobileVoiceCallController extends ChangeNotifier {
     phase = VoiceCallPhase.connecting;
     _emit();
 
-    final granted = await _bridge.requestPermission(micOnly: false);
+    final granted = await _bridge.requestPermission(micOnly: true);
     if (_disposed || gen != _callGen) return;
     if (!granted && !app.demoMode) {
       errorText = '마이크 권한을 허용해 주세요';
@@ -321,7 +321,9 @@ class MobileVoiceCallController extends ChangeNotifier {
     }
 
     await _bridge.setSpeaker(speakerOn);
+    if (_disposed || gen != _callGen || !active) return;
     await _bridge.setMuted(muted);
+    if (_disposed || gen != _callGen || !active) return;
     final audioOk = await _bridge.startLiveAudio(inputRate: inputSampleRate, outputRate: outputSampleRate);
     if (_disposed || gen != _callGen) return;
     if (!audioOk && !app.demoMode) {
@@ -346,15 +348,26 @@ class MobileVoiceCallController extends ChangeNotifier {
       );
     } catch (err) {
       if (_disposed || gen != _callGen || !active) return;
+      final errStr = '$err'.replaceFirst(RegExp(r'^Exception:\s*'), '').trim();
+      final isGeminiKeyOrConfigError = mode == VoiceCallMode.geminiLive &&
+          RegExp(r'api[\s_-]*key|unauthenticated|permission_denied|invalid_argument|\b(?:401|403|1007|1008)\b', caseSensitive: false).hasMatch(errStr);
+      if (isGeminiKeyOrConfigError) {
+        await _bridge.stopLiveAudio();
+        if (_disposed || gen != _callGen || !active) return;
+        errorText = 'Gemini Live 인증/설정 오류: $errStr (설정에서 API 키를 확인하거나 중앙 버튼을 탭해 재시도)';
+        phase = VoiceCallPhase.listening;
+        _emit();
+        return;
+      }
       if (mode == VoiceCallMode.geminiLive && isAgyTarget && (!app.voiceLiveHealthChecked || app.voiceLiveHostStreamAvailable)) {
         unawaited(switchMode(VoiceCallMode.hostAgyLive, notice: 'Gemini Live 연결 실패 — AGY Live로 자동 전환했습니다'));
         return;
       }
       if (mode != VoiceCallMode.phoneLoop) {
-        unawaited(switchMode(VoiceCallMode.phoneLoop, notice: '실시간 스트림 연결 실패 — 기기 음성 통화로 전환했습니다'));
+        unawaited(switchMode(VoiceCallMode.phoneLoop, notice: '실시간 스트림 연결 실패($errStr) — 기기 음성 통화로 전환했습니다'));
         return;
       }
-      errorText = '실시간 음성 연결 실패: $err';
+      errorText = '실시간 음성 연결 실패: $errStr';
       phase = VoiceCallPhase.listening;
       _emit();
       return;
@@ -376,16 +389,19 @@ class MobileVoiceCallController extends ChangeNotifier {
     }
     if (mode == next && active) return;
     final wasLive = isLiveMode;
-    _callGen++;
+    final gen = ++_callGen;
     _retryTimer?.cancel();
     _retryTimer = null;
     if (wasLive) {
       await _live.close();
+      if (_disposed || gen != _callGen) return;
       await _bridge.stopLiveAudio();
     } else {
       await _bridge.stopListening();
+      if (_disposed || gen != _callGen) return;
       await _bridge.stopSpeaking();
     }
+    if (_disposed || gen != _callGen) return;
     await startCall(preferredMode: next, openFullSheet: expanded);
     if (!_disposed && active && notice != null && notice.isNotEmpty && errorText.isEmpty) {
       errorText = notice;
@@ -396,26 +412,38 @@ class MobileVoiceCallController extends ChangeNotifier {
   Future<void> bargeInListen() async {
     if (!active) return;
     if (isLiveMode) {
+      if (phase == VoiceCallPhase.connecting) return;
+      if (!_live.isConnected && !app.demoMode) {
+        errorText = '';
+        await _startLiveSession(++_callGen);
+        return;
+      }
+      final gen = _callGen;
       _bargeInStreak = 0;
       activeToolSummary = '';
       if (muted) {
         muted = false;
         await _bridge.setMuted(false);
+        if (_disposed || !active || gen != _callGen) return;
         _live.sendJson(const {'type': 'mute', 'muted': false});
       }
       await _bridge.flushPlayback();
+      if (_disposed || !active || gen != _callGen) return;
       _live.sendJson(const {'type': 'barge_in'});
       phase = VoiceCallPhase.listening;
       _emit();
       return;
     }
     if (mode != VoiceCallMode.phoneLoop) return;
+    final gen = _callGen;
     _retryTimer?.cancel();
     if (muted) {
       muted = false;
       await _bridge.setMuted(false);
+      if (_disposed || !active || mode != VoiceCallMode.phoneLoop || gen != _callGen) return;
     }
     await _bridge.stopSpeaking();
+    if (_disposed || !active || mode != VoiceCallMode.phoneLoop || gen != _callGen) return;
     await _beginListening();
   }
 

@@ -14,6 +14,7 @@ import { findLayoutBlock, openRightPanel } from '../lib/right-drawer.js';
 import { SESSION_DUTIES_KEY } from '../lib/session-duty.js';
 import { deriveSessionTitle, formatSessionDisplayLabel } from '../lib/session-title.js';
 import { getGlobalViewMode } from '../lib/settings-store.js';
+import { resolveSharedRevMemo } from '../lib/sidebar-render-cache.js';
 import { beginTabDragPending, cancelTabDrag, dockTabToSidePanel, getSidePanelDrag, updateTabDragMove } from '../lib/side-panel-tab.js';
 import { renderDoriHcFeedHeader } from './dori-hc-header.js';
 import { personaAvatar } from './persona-avatar.js';
@@ -176,7 +177,8 @@ export const renderFeedHeader = (ctx) => {
     .when((!hasAgents || (!showTopTabs && !focusedSession)) && Boolean(crumbPill), (e) => e.child(crumbPill))
     .when(Boolean(fallbackClosable), (e) => e.child(closeChipBtn(target)));
 
-  const diffStats = isRoom ? null : extractDiffTelemetry(ctx.nativeState, ctx.nativeState ? null : shared(INSPECTOR_DATA_KEY));
+  const rawHdrInsp = (!isRoom && !ctx.nativeState && target?.address) ? resolveSharedRevMemo(view, `hdr-insp:${target.address}`, () => shared(INSPECTOR_DATA_KEY), null, 1200) : null;
+  const diffStats = isRoom ? null : extractDiffTelemetry(ctx.nativeState, rawHdrInsp?.address === target?.address ? rawHdrInsp : null);
   const dropPill = sideDrag ? renderHeaderSideDropPill({ drag: sideDrag, t, onDock: dockFromHeader, onCancel: (cx) => cancelTabDrag(view, { ...dragDeps, cx }) }) : null;
   return h_flex().w_full().min_w(0).overflow_hidden().h(42).flex_shrink(0).px(16).gap(5).items_center()
     .bg(t.background).border_b(1).border_color(alpha(t.border, 0.65))

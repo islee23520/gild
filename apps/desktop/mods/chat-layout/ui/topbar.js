@@ -43,7 +43,7 @@ export const renderTopBar = (ctx) => {
         : st.bg(t.hover).text_color(t.foreground))
       .on_click(() => run(cmd))
       .child(uiIcon(iconName, 11, t.muted)));
-  const quickStrip = sidebarHidden ? renderTopQuickStrip({ view, t, stopDrag }) : null;
+  const quickStrip = sidebarHidden ? renderTopQuickStrip({ view, t, cx: ctx.cx, stopDrag }) : null;
   const sessionTitle = getSessionTitle(insp?.address, { shared }) || deriveSessionTitle({ target: insp }) || insp?.name || '';
   const topW = view.topWidth || 900, compactTop = topW < 920;
   const sessionMeta = !compactTop ? [insp?.spaceName ? `#${insp.spaceName}` : '', insp?.branch || ''].filter(Boolean).join(' · ') : '';

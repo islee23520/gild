@@ -345,3 +345,53 @@ test('endVoiceCall during mid-spawn bridge startup kills orphaned voice-bridge t
   assert.equal(hcCalls.some((c) => c[0] === 'kill' && c[1] === 't77'), true);
   assert.equal(normalizeVoiceCallState(store.get(VOICE_CALL_KEY)).active, false);
 });
+
+test('handles new AGY Live mode unavailable error, Stopped voice chat precedence, bridge retarget recovery, and auto-follow wiring', async () => {
+  const { readFileSync } = await import('node:fs');
+  const { hasAgyInProcessVoiceError, hasAgyVoiceStopped } = await import('../mods/chat-layout/lib/voice-call.js');
+  // 1. New AGY error string detected as in-process bridge requirement
+  assert.equal(hasAgyInProcessVoiceError("> /voice live\n  ⎿  Live mode isn't available in this session.\n"), true);
+  assert.equal(hasAgyInProcessVoiceError("> /voice live\n  ⎿  Live mode isn't available in this session.\n> /voice\n  ⎿  🎤 Started voice chat · 4:57PM\n"), false);
+
+  // 2. Stopped voice chat AFTER Started voice chat clears live state and triggers stopped detection
+  const stoppedScreen = "> /voice\n  ⎿  🎤 Started voice chat · 4:57PM\n> /voice\n  ⎿  🎤 Stopped voice chat · 00:07\n";
+  assert.equal(parseAgyVoiceState(stoppedScreen), null);
+  assert.equal(hasAgyVoiceStopped(stoppedScreen), true);
+
+  // 3. Auto-follow retarget-bridge recovers voice chat when bridge previously stopped
+  const store = new Map();
+  store.set(VOICE_CALL_KEY, normalizeVoiceCallState({
+    active: true, mode: 'bridge-live', targetAddress: 'host-a/t1', targetName: 'S1',
+    voiceOwnerAddress: 't9g', bridgeAddress: 't9g', autoFollow: true, startedAt: Date.now() - 5000,
+  }));
+  const hcCalls = [];
+  let bridgeScreen = stoppedScreen;
+  const deps = {
+    checking: () => false,
+    shared: (k) => store.get(k),
+    setShared: (k, v) => store.set(k, v),
+    terminals: () => [{ address: 't9g', name: 'voice-bridge', state: 'live', agent: 'antigravity' }],
+    notify() {},
+    hc: async (args) => {
+      hcCalls.push(args);
+      if (args[0] === 'read' && args[1] === 't9g') return { code: 0, stdout: bridgeScreen, stderr: '' };
+      if (args[0] === 'send' && args.at(-1) === '/voice live') {
+        bridgeScreen = '> /voice\n  ⎿  🎤 Started voice chat · 4:58PM\n';
+      }
+      return { code: 0, stdout: 'OK', stderr: '' };
+    },
+  };
+  const view = { transcripts: new Map(), refreshTranscript() {} };
+  const cx = makeFakeCx();
+  const didSwitch = syncVoiceCallOnTargetSwitch(view, { address: 'host-a/t2', name: 'S2', spaceName: 'proj' }, 'agy', cx, deps);
+  assert.equal(didSwitch, true);
+  await cx.flush();
+  assert.equal(hcCalls.some((c) => c[0] === 'send' && c.includes('t9g') && c.at(-1) === '/voice live'), true);
+  assert.equal(normalizeVoiceCallState(store.get(VOICE_CALL_KEY)).targetAddress, 'host-a/t2');
+
+  // 4. Verify syncVoiceCallOnTargetSwitch is wired in both feed-sync.js and main.js
+  const feedSyncSrc = readFileSync(new URL('../mods/chat-layout/lib/feed-sync.js', import.meta.url), 'utf8');
+  const mainSrc = readFileSync(new URL('../mods/chat-layout/main.js', import.meta.url), 'utf8');
+  assert.ok(feedSyncSrc.includes('syncVoiceCallOnTargetSwitch('));
+  assert.ok(mainSrc.includes('syncVoiceCallOnTargetSwitch('));
+});

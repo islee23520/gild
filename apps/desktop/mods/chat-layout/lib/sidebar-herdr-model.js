@@ -1,10 +1,10 @@
 import { normalizeMachine } from './launcher.js';
-import { isRealAgent } from './channels.js';
+import { isRealAgent, mergeClassifyMeta } from './channels.js';
 import { buildParentIndex, isSelfParent, resolveParentAddress } from './dori-visibility.js';
 import { collectPinnedAddrs } from './pins.js';
 import { buildAgentSubTrees } from './sidebar-scrub.js';
 import { classifySpaceRole, formatSpaceRoleMeta } from './space-role.js';
-import { appendUnassignedSpaceRows, buildUniqueCwdRootMap, hasExplicitPrimaryRole, isDetachedSubagentTerminal, isInternalHiddenTerminal, mergeUnassignedAgents } from './unassigned-hc.js';
+import { appendUnassignedSpaceRows, buildUniqueCwdRootMap, consolidateMap, hasExplicitPrimaryRole, isDetachedSubagentTerminal, isInternalHiddenTerminal, mergeUnassignedAgents } from './unassigned-hc.js';
 
 export const SPACE_MARK_COLORS = ['#22a99a', '#e3814f', '#5b8def', '#8b7cf6', '#3fae6a', '#d9649a'];
 export const SPACE_COLOR_MAP = {
@@ -52,10 +52,11 @@ export const formatElapsedShort = (sinceMs, now = Date.now()) => {
   return h < 24 ? `${h}h` : `${Math.floor(h / 24)}d`;
 };
 
-const cleanAgentTitle = (raw) =>
-  String(raw || '').replace(/^(?:\[ [!.] \] |[^\p{L}\p{N}\p{Ps}\p{Pi}]+)/u, '').trim();
+const normAddr = (v) => String(v || '').trim();
+const isHiddenOrSubagentMeta = (agent, tm, pane = null) => { const m = mergeClassifyMeta(agent, tm, pane); return isInternalHiddenTerminal(m) || isDetachedSubagentTerminal(m); };
 
 export const resolveAgentDetail = (agent, paneMap, termByAddr) => {
+  const cleanAgentTitle = (raw) => String(raw || '').replace(/^(?:\[ [!.] \] |[^\p{L}\p{N}\p{Ps}\p{Pi}]+)/u, '').trim();
   const p = agent.pane ? paneMap.get(agent.pane) : null;
   const tm = agent.address ? termByAddr.get(agent.address) : null;
   const progName = String(agent.program?.name || agent.app || tm?.agent || '').trim();
@@ -96,23 +97,24 @@ export const buildHerdrSpacesModel = ({
   query = '',
 }) => {
   const q = String(query || '').trim().toLowerCase();
-  const termByAddr = new Map();
-  for (const tm of liveTerminals) if (tm?.address) termByAddr.set(tm.address, tm);
+  const normHidden = new Set([...(hiddenAddrs || [])].map(normAddr).filter(Boolean));
+  const normPinned = pinnedAddrs instanceof Set ? new Set([...pinnedAddrs].map(normAddr).filter(Boolean)) : null;
+  const termByAddr = consolidateMap(liveTerminals, (tm) => normAddr(tm?.address));
   const spaceParentIdx = buildParentIndex(liveTerminals, machineList);
   const spaceById = new Map((Array.isArray(spaceList) ? spaceList : []).filter((s) => s?.id).map((s) => [s.id, s]));
-  const paneByTerminal = new Map(), panesBySpace = new Map();
-  for (const p of allPanes) {
-    if (p?.terminal) paneByTerminal.set(p.terminal, p);
-    if (p?.space) (panesBySpace.get(p.space) || panesBySpace.set(p.space, []).get(p.space)).push(p);
-  }
-  const allAgentAddrs = new Set(), agentsBySpace = new Map();
+  const paneByTerminal = consolidateMap(allPanes, (p) => normAddr(p?.terminal)), panesBySpace = new Map();
+  for (const p of allPanes) if (p?.space) (panesBySpace.get(p.space) || panesBySpace.set(p.space, []).get(p.space)).push(p);
+  const agentByAddr = consolidateMap(allAgents, (a) => normAddr(a?.address)), allAgentAddrs = new Set(), agentsBySpace = new Map(), seenSpAg = new Set();
   for (const a of allAgents) {
-    const tm = termByAddr.get(a?.address);
-    if (!isRealAgent(a, tm)) continue;
-    if (a?.address) allAgentAddrs.add(a.address);
-    const isPinnedAddr = pinnedAddrs instanceof Set ? pinnedAddrs.has(a.address) : Boolean(a.pinned);
-    const pinnedOrphan = Boolean(tm?.parent && isPinnedAddr && !resolveParentAddress(tm.parent, a.address, spaceParentIdx));
-    if (a?.space && !hiddenAddrs.has(a.address) && (!tm?.parent || hasExplicitPrimaryRole(tm) || isSelfParent(tm.parent, a.address, spaceParentIdx) || pinnedOrphan) && !(tm && (isInternalHiddenTerminal(tm) || isDetachedSubagentTerminal(tm)))) {
+    const addr = normAddr(a?.address), ag = agentByAddr.get(addr) || a, tm = termByAddr.get(addr), p = paneByTerminal.get(addr);
+    if (!isRealAgent(ag, tm)) continue;
+    if (addr) allAgentAddrs.add(addr);
+    const spKey = `${a?.space || ''}::${addr}`;
+    if (!a?.space || seenSpAg.has(spKey)) continue;
+    const isPinnedAddr = normPinned ? normPinned.has(addr) : Boolean(ag.pinned || a.pinned);
+    const pinnedOrphan = Boolean(tm?.parent && isPinnedAddr && !resolveParentAddress(tm.parent, addr, spaceParentIdx));
+    if (!normHidden.has(addr) && (!tm?.parent || hasExplicitPrimaryRole(mergeClassifyMeta(ag, tm, p)) || isSelfParent(tm.parent, addr, spaceParentIdx) || pinnedOrphan) && !isHiddenOrSubagentMeta(ag, tm, p)) {
+      seenSpAg.add(spKey);
       (agentsBySpace.get(a.space) || agentsBySpace.set(a.space, []).get(a.space)).push(a);
     }
   }
@@ -142,7 +144,7 @@ export const buildHerdrSpacesModel = ({
     const mach = normalizeMachine(s?.machine);
     const spPanes = panesBySpace.get(s.id) || [];
     const spAgents = agentsBySpace.get(s.id) || [];
-    const visPanes = spPanes.filter((p) => { const pTm = termByAddr.get(p?.terminal); return !((p?.terminal && hiddenAddrs.has(p.terminal)) || (pTm && (isInternalHiddenTerminal(pTm) || isDetachedSubagentTerminal(pTm)))); });
+    const visPanes = spPanes.filter((p) => { const t = normAddr(p?.terminal); return !((t && normHidden.has(t)) || isHiddenOrSubagentMeta(agentByAddr.get(t), termByAddr.get(t), p)); });
     if ((spPanes.length > 0 && visPanes.length === 0) || (spAgents.length === 0 && isInternalHiddenTerminal({ name: s?.name || '', where: '' }))) continue;
     const cwd = visPanes.find((p) => p?.cwd)?.cwd
       || visPanes.map((p) => termByAddr.get(p.terminal)?.foreground?.cwd || termByAddr.get(p.terminal)?.cwd).find(Boolean)
@@ -160,35 +162,20 @@ export const buildHerdrSpacesModel = ({
     const roleSearch = [roleMeta?.label, roleMeta?.parentHint, role.primaryParent?.spaceName].filter(Boolean).join(' ');
     if (q && !`${name} ${gitTail} ${cwd} ${mach || 'local'} ${roleSearch}`.toLowerCase().includes(q)) continue;
     const grp = ensureMachine(mach);
-    const primaryAgent = spAgents.find((a) => a.status === 'blocked')
-      || spAgents.find((a) => a.focused)
-      || spAgents[0]
-      || null;
+    const primaryAgent = spAgents.find((a) => a.status === 'blocked') || spAgents.find((a) => a.focused) || spAgents[0] || null;
     const isWorktree = Boolean(cwd && /(?:^|[\\/])[^\\/]+-(?:wt|worktree|v\d+|feat|fix)(?:$|[\\/])/i.test(cwd));
     const isShellOnly = role.roleKind === 'child-shell' || role.roleKind === 'shell';
     grp.spaces.push({
-      space: s,
-      id: s.id,
-      machine: mach,
-      name,
-      cwd,
-      branch,
-      gitTail,
-      isWorktree,
-      active: Boolean(s.active),
-      status: isShellOnly ? null : (role.activityStatus || s.status || null),
-      agentCount: spAgents.length,
-      agents: spAgents,
-      primaryAgent,
-      panes: visPanes,
-      role,
-      archiveKey: archKey,
+      space: s, id: s.id, machine: mach, name, cwd, branch, gitTail, isWorktree,
+      active: Boolean(s.active), status: isShellOnly ? null : (role.activityStatus || s.status || null),
+      agentCount: spAgents.length, agents: spAgents, primaryAgent, panes: visPanes, role, archiveKey: archKey,
     });
     totalSpaces += 1;
   }
 
+  const spaceMergedLive = [...termByAddr.entries()].map(([addr, tm]) => ({ ...mergeClassifyMeta(agentByAddr.get(addr), tm, paneByTerminal.get(addr)), address: addr }));
   totalSpaces += appendUnassignedSpaceRows({
-    liveTerminals, allPanes, allAgents, spaceList, machineList, hiddenAddrs, archivedSet, query: q, ensureMachine,
+    liveTerminals: spaceMergedLive, allPanes, allAgents, spaceList, machineList, hiddenAddrs: normHidden, archivedSet, query: q, ensureMachine,
   });
 
   const groups = [...machineMap.values()]
@@ -205,9 +192,7 @@ export const buildHerdrAgentsModel = ({
   chatAgents = [], allAgents = null, liveTerminals = [], paneMap = new Map(), pins = [], pinOverrides = null,
   spacesModel = null, spaceRankMap = null, hiddenAddrs = new Set(), machineList = [], query = '', changedMap = {}, now = Date.now(),
 }) => {
-  const q = String(query || '').trim().toLowerCase();
-  const termByAddr = new Map();
-  for (const tm of liveTerminals) if (tm?.address) termByAddr.set(tm.address, tm);
+  const q = String(query || '').trim().toLowerCase(), termByAddr = consolidateMap(liveTerminals, (tm) => normAddr(tm?.address));
   const parentIdx = buildParentIndex(liveTerminals, machineList);
   const spaceRank = spaceRankMap instanceof Map ? spaceRankMap : new Map();
   if (!(spaceRankMap instanceof Map) && spacesModel?.groups) {
@@ -219,29 +204,38 @@ export const buildHerdrAgentsModel = ({
     }
   }
 
-  const realChatAgents = (Array.isArray(chatAgents) ? chatAgents : []).filter((a) => { const tm = termByAddr.get(a?.address); return isRealAgent(a, tm) && !(tm && (isInternalHiddenTerminal(tm) || isDetachedSubagentTerminal(tm))); });
-  const mergedAgents = mergeUnassignedAgents({ chatAgents: realChatAgents, liveTerminals, paneMap, machineList, hiddenAddrs });
-  const pinnedAddrs = collectPinnedAddrs({ pins, pinOverrides, allAgents: mergedAgents, now });
-  const isPinned = (a) => pinnedAddrs.has(a.address);
+  const paneByTerm = consolidateMap([...paneMap.values()], (p) => normAddr(p?.terminal));
+  const agentByAddr = consolidateMap([...(Array.isArray(allAgents) ? allAgents : []), ...(Array.isArray(chatAgents) ? chatAgents : [])], (a) => normAddr(a?.address));
+  const mergedTermByAddr = new Map();
+  for (const [addr, tm] of termByAddr) mergedTermByAddr.set(addr, { ...mergeClassifyMeta(agentByAddr.get(addr), tm, paneByTerm.get(addr)), address: addr });
+  const mergedLive = [...mergedTermByAddr.values()];
 
-  const uniqueCwdRoots = buildUniqueCwdRootMap(liveTerminals, [...paneMap.values()], allAgents || mergedAgents, parentIdx);
+  const normHidden = new Set([...(hiddenAddrs || [])].map(normAddr).filter(Boolean));
+  const realChatAgents = (Array.isArray(chatAgents) ? chatAgents : [])
+    .filter((a) => { const k = normAddr(a?.address), ag = agentByAddr.get(k) || a, tm = termByAddr.get(k), p = paneByTerm.get(k); return k && !normHidden.has(k) && isRealAgent(ag, tm) && !isHiddenOrSubagentMeta(ag, tm, p); })
+    .map((a) => { const k = normAddr(a.address); return a.address === k ? a : { ...a, address: k }; });
+  const mergedAgents = mergeUnassignedAgents({ chatAgents: realChatAgents, liveTerminals: mergedLive, paneMap, machineList, hiddenAddrs: normHidden });
+  const pinnedAddrs = new Set([...collectPinnedAddrs({ pins, pinOverrides, allAgents: mergedAgents, now })].map(normAddr).filter(Boolean));
+
+  const uniqueCwdRoots = buildUniqueCwdRootMap(mergedLive, [...paneMap.values()], allAgents || mergedAgents, parentIdx);
   const { nestedAddrs, subsByParent } = buildAgentSubTrees({
-    chatAgents: mergedAgents, liveTerminals, termByAddr, paneMap, hiddenAddrs, pinnedAddrs, parentIdx, resolveParentAddress, uniqueCwdRoots,
+    chatAgents: mergedAgents, liveTerminals: mergedLive, termByAddr: mergedTermByAddr, paneMap, hiddenAddrs: normHidden, pinnedAddrs, parentIdx, resolveParentAddress, uniqueCwdRoots,
   });
 
-  const rows = [];
+  const rows = [], seenRow = new Set();
   for (let i = 0; i < mergedAgents.length; i += 1) {
-    const a = mergedAgents[i];
-    const pinned = pinnedAddrs.has(a.address);
-    if (nestedAddrs.has(a.address)) continue;
+    const a = mergedAgents[i], addr = normAddr(a?.address);
+    if (!addr || seenRow.has(addr) || nestedAddrs.has(addr)) continue;
+    seenRow.add(addr);
+    const pinned = pinnedAddrs.has(addr);
     const spaceName = cleanSpaceLabel(a.space_name || '');
     const detail = resolveAgentDetail(a, paneMap, termByAddr);
-    const machine = a.address?.includes('/') ? a.address.split('/')[0] : null;
-    if (q && !`${spaceName} ${detail} ${a.address} ${machine || ''}`.toLowerCase().includes(q)) continue;
-    const subs = subsByParent.get(a.address) || [];
+    const machine = addr.includes('/') ? addr.split('/')[0] : null;
+    if (q && !`${spaceName} ${detail} ${addr} ${machine || ''}`.toLowerCase().includes(q)) continue;
+    const subs = subsByParent.get(addr) || [];
     rows.push({
-      agent: a,
-      address: a.address,
+      agent: a.address === addr ? a : { ...a, address: addr },
+      address: addr,
       paneId: a.pane,
       spaceId: a.space,
       spaceName: spaceName || detail,
@@ -251,7 +245,7 @@ export const buildHerdrAgentsModel = ({
       pinned,
       spRank: spaceRank.has(a.space) ? spaceRank.get(a.space) : 99999,
       origIdx: i,
-      sinceMs: changedMap[a.address]?.at || 0,
+      sinceMs: changedMap[addr]?.at || changedMap[a.address]?.at || 0,
       subs,
     });
   }

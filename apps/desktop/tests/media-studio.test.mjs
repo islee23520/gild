@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { execFileSync, spawn } from 'node:child_process';
+import { execFileSync, spawn, spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -12,7 +12,9 @@ import { filterArtifactItems } from '../mods/chat-layout/lib/artifact-state.js';
 import { handleSidebarArtifactKey, selectSidebarArtifactItem } from '../mods/chat-layout/lib/artifact-sidebar-nav.js';
 import { ARTIFACT_KEY, FEED_ARTIFACT_KEY } from '../mods/chat-layout/lib/channels.js';
 import { mediaPreviewLinks, previewLinks } from '../mods/chat-layout/lib/preview.js';
-import { parseStudioResult } from '../mods/chat-layout/lib/media-studio.js';
+import { applyStudioReviewToComposer, parseStudioResult } from '../mods/chat-layout/lib/media-studio.js';
+import { COMPOSER_INSERT_KEY } from '../mods/chat-layout/lib/channels.js';
+import { consumeComposerInsert } from '../mods/chat-layout/lib/composer-insert.js';
 
 const ROOT = path.resolve(import.meta.dirname, '..');
 
@@ -239,4 +241,207 @@ test('mediaPreviewLinks detects remote video/audio/3D links while sidebar single
 
   selectSidebarArtifactItem({ view, item: items[2], listBundle: { address: 't1' }, listMachine: null, currentPath: '/tmp/b.mp3', nextCx: cx, openInMain: true, shared, setShared, run: () => {} });
   assert.equal(shared(FEED_ARTIFACT_KEY).path, '/tmp/c.md');
+});
+
+test('applyStudioReviewToComposer queues multiple overlay reviews and enforces maxAttachments before consuming', () => {
+  const store = new Map([['chat-layout.target', 't1']]);
+  const shared = (k) => store.get(k);
+  const setShared = (k, v) => store.set(k, v);
+  const overlayView = {};
+  const samplePhoto = path.join(os.tmpdir(), 'sample-photo.png');
+  const revPng = path.join(os.tmpdir(), 'r.png');
+  const revMask = path.join(os.tmpdir(), 'r.mask.png');
+  const rev2Png = path.join(os.tmpdir(), 'r2.png');
+
+  // Capacity exceeded at producer rejects cleanly and notifies instead of queueing invalid batch
+  let warned = 0;
+  const blocked = applyStudioReviewToComposer(
+    overlayView,
+    { mode: 'image', source: samplePhoto, note: 'too many', paths: [revPng, revMask] },
+    't1',
+    { notify: () => {} },
+    { shared, setShared, targetKey: 'chat-layout.target', maxAttachments: 1, appendAttachments: () => {}, updateActiveDraft: () => {}, notify: () => { warned += 1; } },
+  );
+  assert.equal(blocked, false);
+  assert.equal(warned, 1);
+
+  // Two consecutive overlay submissions queue without overwriting each other!
+  const ok1 = applyStudioReviewToComposer(
+    overlayView,
+    { mode: 'image', source: samplePhoto, actionTag: '영역 수정', note: '첫번째 수정', paths: [revPng, revMask] },
+    't1',
+    { notify: () => {} },
+    { shared, setShared, targetKey: 'chat-layout.target', maxAttachments: 8, appendAttachments: () => {}, updateActiveDraft: () => {}, notify: () => {} },
+  );
+  const ok2 = applyStudioReviewToComposer(
+    overlayView,
+    { mode: 'image', source: samplePhoto, actionTag: '색감/조명', note: '두번째 수정', paths: [rev2Png] },
+    't1',
+    { notify: () => {} },
+    { shared, setShared, targetKey: 'chat-layout.target', maxAttachments: 8, appendAttachments: () => {}, updateActiveDraft: () => {}, notify: () => {} },
+  );
+  assert.equal(ok1, true);
+  assert.equal(ok2, true);
+  assert.equal(Array.isArray(store.get(COMPOSER_INSERT_KEY)), true);
+  assert.equal(store.get(COMPOSER_INSERT_KEY).length, 2);
+
+  const attached = [];
+  const taValues = [];
+  const feedView = { lastAddr: 't1', draft: '', attachments: [], ta: { set_value: (v) => taValues.push(v) } };
+  const consumed = consumeComposerInsert(feedView, { notify: () => {} }, { address: 't1' }, store.get(COMPOSER_INSERT_KEY), {
+    sharedFn: shared,
+    setSharedFn: setShared,
+    updateDraftFn: (v, _a, next) => { v.draft = next; },
+    appendAttachmentsFn: (v, paths) => { v.attachments.push(...paths); attached.push(...paths); },
+    maxAttachments: 8,
+  });
+  assert.equal(consumed, true);
+  assert.deepEqual(attached, [revPng, revMask, rev2Png]);
+  assert.match(feedView.draft, /첫번째 수정/);
+  assert.match(feedView.draft, /두번째 수정/);
+  assert.equal(taValues.length, 2);
+  assert.equal(store.get(COMPOSER_INSERT_KEY), null);
+});
+
+test('consumeComposerInsert preserves reentrantly queued requests, guards null view, and enforces strict lastAddr equality', async () => {
+  const { emitComposerInsert } = await import('../mods/chat-layout/lib/composer-insert.js');
+  const store = new Map();
+  const shared = (k) => store.get(k);
+  const setShared = (k, v) => store.set(k, v);
+
+  // 1. Missing/null view must never throw
+  emitComposerInsert(setShared, 't1', 'safe-check', { sharedFn: shared, now: 1000 });
+  assert.equal(consumeComposerInsert(null, null, { address: 't1' }, shared(COMPOSER_INSERT_KEY), { sharedFn: shared, setSharedFn: setShared, now: 1001 }), false);
+
+  // 2. Reentrant emitComposerInsert inside updateDraftFn MUST NOT be overwritten/lost
+  let reentered = false;
+  const deferCbs = [];
+  const taWrites = [];
+  const v = { lastAddr: 't1', draft: '', attachments: [], ta: { set_value: (x) => taWrites.push(x) } };
+  const ok = consumeComposerInsert(v, { defer: (fn) => deferCbs.push(fn) }, { address: 't1' }, shared(COMPOSER_INSERT_KEY), {
+    sharedFn: shared,
+    setSharedFn: setShared,
+    updateDraftFn: (vw, _a, next) => {
+      vw.draft = next;
+      if (!reentered) {
+        reentered = true;
+        emitComposerInsert(setShared, 't1', 'reentrant-item', { sharedFn: shared, now: 1002 });
+      }
+    },
+    now: 1001,
+  });
+  assert.equal(ok, true);
+  assert.equal(shared(COMPOSER_INSERT_KEY)?.text, 'reentrant-item', 'reentrantly queued request must survive consumeComposerInsert');
+
+  // 3. Clearing v.lastAddr to empty string before cx.defer fires MUST abort ta.set_value
+  v.lastAddr = '';
+  for (const fn of deferCbs) fn({ notify: () => {} });
+  assert.equal(taWrites.length, 0, 'cleared view.lastAddr must prevent deferred TextArea mutation');
+
+  // 4. Nested synchronous consumeComposerInsert during batch [A, B, C] MUST NOT duplicate B or C!
+  const nStore = new Map();
+  const nShared = (k) => nStore.get(k);
+  const nSetShared = (k, val) => nStore.set(k, val);
+  emitComposerInsert(nSetShared, 't1', 'A', { sharedFn: nShared, now: 2000, attachments: ['a.png'] });
+  emitComposerInsert(nSetShared, 't1', 'B', { sharedFn: nShared, now: 2000, attachments: ['b.png'] });
+  emitComposerInsert(nSetShared, 't1', 'C', { sharedFn: nShared, now: 2000, attachments: ['c.png'] });
+  const staleSnap = nShared(COMPOSER_INSERT_KEY);
+  const nv = { lastAddr: 't1', draft: '', attachments: [], ta: { set_value: () => {} } };
+  let nestedTriggered = false;
+  consumeComposerInsert(nv, null, { address: 't1' }, staleSnap, {
+    sharedFn: nShared,
+    setSharedFn: nSetShared,
+    appendAttachmentsFn: (vw, paths) => vw.attachments.push(...paths),
+    updateDraftFn: (vw, _a, next) => {
+      vw.draft = next;
+      if (!nestedTriggered) {
+        nestedTriggered = true;
+        // Try both live queue AND stale snapshot reentrantly
+        consumeComposerInsert(vw, null, { address: 't1' }, nShared(COMPOSER_INSERT_KEY), {
+          sharedFn: nShared, setSharedFn: nSetShared,
+          appendAttachmentsFn: (w, ps) => w.attachments.push(...ps),
+          updateDraftFn: (w, _ad, nx) => { w.draft = nx; },
+          now: 2001,
+        });
+        consumeComposerInsert(vw, null, { address: 't1' }, staleSnap, {
+          sharedFn: nShared, setSharedFn: nSetShared,
+          appendAttachmentsFn: (w, ps) => w.attachments.push(...ps),
+          updateDraftFn: (w, _ad, nx) => { w.draft = nx; },
+          now: 2001,
+        });
+      }
+    },
+    now: 2001,
+  });
+  assert.deepEqual(nv.attachments, ['a.png', 'b.png', 'c.png']);
+  assert.equal(nv.draft.trim(), 'A B C');
+  assert.equal(nShared(COMPOSER_INSERT_KEY), null);
+
+  // 5. If entry #1 throws in updateDraftFn, entries #2 and #3 in the claimed batch MUST still apply!
+  const tStore = new Map();
+  const tShared = (k) => tStore.get(k);
+  const tSetShared = (k, val) => tStore.set(k, val);
+  emitComposerInsert(tSetShared, 't1', 'FIRST', { sharedFn: tShared, now: 3000 });
+  emitComposerInsert(tSetShared, 't1', 'SECOND', { sharedFn: tShared, now: 3000 });
+  emitComposerInsert(tSetShared, 't1', 'THIRD', { sharedFn: tShared, now: 3000 });
+  const tv = { lastAddr: 't1', draft: '', attachments: [], ta: { set_value: () => {} } };
+  let calls = 0;
+  const okThrow = consumeComposerInsert(tv, null, { address: 't1' }, tShared(COMPOSER_INSERT_KEY), {
+    sharedFn: tShared,
+    setSharedFn: tSetShared,
+    updateDraftFn: (vw, _a, next) => {
+      calls += 1;
+      if (calls === 1) throw new Error('boom on first');
+      vw.draft = next;
+    },
+    now: 3001,
+  });
+  assert.equal(okThrow, true);
+  assert.equal(tv.draft.trim(), 'SECOND THIRD');
+  assert.equal(tShared(COMPOSER_INSERT_KEY), null);
+});
+
+test('studio server.py signals ctx.done even on BrokenPipeError during /api/close and /api/submit and shares 15s unopened deadline', () => {
+  const studioDir = path.join(ROOT, 'mods/chat-layout/studio');
+  const script = `
+import io, json, sys, threading
+sys.path.insert(0, ${JSON.stringify(studioDir)})
+import server as studio_server
+
+assert studio_server.UNOPENED_STARTUP_TIMEOUT_S == 15.0
+
+class BrokenWriter(io.BytesIO):
+    def write(self, b):
+        raise BrokenPipeError("client disconnected")
+
+for endpoint, body in [("/api/close", b""), ("/api/submit", json.dumps({"note": "hi"}).encode("utf-8"))]:
+    ctx = {
+        "file": "sample.png", "source": "sample.png", "mode": "image",
+        "app_home": ${JSON.stringify(os.tmpdir())},
+        "token": "tok123", "done": threading.Event(), "result": None,
+        "opened": True, "status": None, "lock": threading.Lock(),
+    }
+    Handler = studio_server.build_handler(ctx)
+    h = object.__new__(Handler)
+    h.path = f"{endpoint}?token=tok123"
+    h.headers = {"Content-Length": str(len(body))}
+    h.rfile = io.BytesIO(body)
+    h.wfile = BrokenWriter()
+    h.request_version = "HTTP/1.1"
+    h.requestline = f"POST {h.path} HTTP/1.1"
+    h.client_address = ("127.0.0.1", 12345)
+    h.send_response = lambda code: None
+    h.send_header = lambda k, v: None
+    h.end_headers = lambda: None
+    try:
+        h.do_POST()
+    except BrokenPipeError:
+        pass
+    assert ctx["status"] is not None, f"{endpoint} should transition status"
+    assert ctx["done"].is_set(), f"{endpoint} MUST set ctx['done'] even when response write raises BrokenPipeError"
+print("OK")
+`;
+  const res = spawnSync('python3', ['-B', '-c', script], { encoding: 'utf8', env: { ...process.env, PYTHONDONTWRITEBYTECODE: '1' } });
+  assert.equal(res.status, 0, res.stderr || res.stdout);
+  assert.match(res.stdout, /OK/);
 });

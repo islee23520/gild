@@ -8,7 +8,7 @@ import {
 import { computeWsAccept, createWsFrameParser, encodeWsFrame } from './ws-codec.mjs';
 
 const DEFAULT_GEMINI_LIVE_MODEL = 'models/gemini-2.5-flash-native-audio-preview-12-2025';
-const GEMINI_LIVE_WS_BASE = 'wss://generativelanguage.googleapis.com/ws/google.ai.generativelanguage.v1beta.BidiGenerateContent';
+const GEMINI_LIVE_WS_BASE = 'wss://generativelanguage.googleapis.com/ws/google.ai.generativelanguage.v1beta.GenerativeService.BidiGenerateContent';
 
 export const resolveVoiceLiveCapabilities = (env = process.env) => {
   const hasGeminiKey = Boolean(String(env.GEMINI_API_KEY || env.GOOGLE_API_KEY || '').trim());
@@ -26,7 +26,6 @@ const GEMINI_LIVE_TOOLS = [
       {
         name: 'read_session_status',
         description: '현재 연결된 에이전트 세션의 최신 상태와 최근 출력 요약을 읽습니다.',
-        parameters: { type: 'OBJECT', properties: {} },
       },
       {
         name: 'send_to_session',

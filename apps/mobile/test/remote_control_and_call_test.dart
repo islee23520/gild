@@ -1,4 +1,6 @@
 import 'dart:async';
+import 'dart:convert';
+import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -50,6 +52,7 @@ class _FakeVoiceBridge extends VoiceCallBridge {
   _FakeVoiceBridge() : super(const MethodChannel('test/voice'));
   Future<dynamic> Function(MethodCall call)? _handler;
   bool permGranted = true;
+  bool? lastMicOnly;
   bool listening = false;
   bool muted = false;
   bool speaker = true;
@@ -67,7 +70,10 @@ class _FakeVoiceBridge extends VoiceCallBridge {
   @override
   void setHandler(Future<dynamic> Function(MethodCall call)? handler) => _handler = handler;
   @override
-  Future<bool> requestPermission({bool micOnly = false}) async => permGranted;
+  Future<bool> requestPermission({bool micOnly = false}) async {
+    lastMicOnly = micOnly;
+    return permGranted;
+  }
   @override
   Future<bool> startListening({String locale = 'ko-KR'}) async { lastListenLocale = locale; listening = true; return true; }
   @override
@@ -472,11 +478,101 @@ void main() {
     expect(koSys, contains('한국어'));
     final speechCfg = ((ko['setup'] as Map)['generationConfig'] as Map)['speechConfig'] as Map;
     expect(speechCfg.containsKey('languageCode'), false);
+    expect(kGeminiLiveWsEndpoint, 'wss://generativelanguage.googleapis.com/ws/google.ai.generativelanguage.v1beta.GenerativeService.BidiGenerateContent');
     expect(kGeminiLiveWsEndpoint.contains('key='), false);
+    final decls = (((ko['setup'] as Map)['tools'] as List).first as Map)['functionDeclarations'] as List;
+    final readStatus = decls.cast<Map>().firstWhere((d) => d['name'] == 'read_session_status');
+    expect(readStatus.containsKey('parameters'), false);
 
     final en = buildDirectGeminiSetupPayload(address: 't1', lang: 'en-US');
     final enSys = (((en['setup'] as Map)['systemInstruction'] as Map)['parts'] as List).first['text'] as String;
     expect(enSys, contains('LANGUAGE LOCK (en-US)'));
+  });
+
+  test('DirectGeminiLiveTransport awaits setupComplete, surfaces close code/reason sanitized, and live calls request micOnly=true', () async {
+    final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+    var rejectNext = true;
+    String? seenHeaderKey;
+    final sub = server.listen((req) async {
+      seenHeaderKey = req.headers.value('x-goog-api-key');
+      final ws = await WebSocketTransformer.upgrade(req);
+      ws.listen((msg) {
+        final decoded = jsonDecode(msg as String) as Map<String, dynamic>;
+        if (decoded.containsKey('setup')) {
+          if (rejectNext) {
+            ws.close(1008, 'API key not valid: AIzaSy_Secret_LeakCheck');
+          } else {
+            ws.add(jsonEncode({'setupComplete': <String, dynamic>{}}));
+          }
+        }
+      });
+    });
+    addTearDown(() async {
+      await sub.cancel();
+      await server.close(force: true);
+    });
+
+    final localUrl = 'ws://127.0.0.1:${server.port}';
+    final events = <Map<String, dynamic>>[];
+    final transport = DirectGeminiLiveTransport(
+      apiKeyProvider: () => 'AIzaSy_Secret_LeakCheck',
+      onToolCall: (_, _, _) async => {'ok': true},
+      connector: (url, {headers}) {
+        expect(url, kGeminiLiveWsEndpoint);
+        return WebSocket.connect(localUrl, headers: headers);
+      },
+    );
+    const prof = GatewayProfile(name: 'Test', baseUrl: 'http://127.0.0.1:4178');
+
+    // 1. Setup rejection before setupComplete -> throws sanitized error containing close code, zero key leakage
+    Object? caught;
+    try {
+      await transport.connect(
+        prof,
+        mode: 'gemini',
+        address: 't1',
+        onAudio: (_) {},
+        onEvent: events.add,
+        onClosed: (_) {},
+      );
+    } catch (e) {
+      caught = e;
+    }
+    expect(seenHeaderKey, 'AIzaSy_Secret_LeakCheck');
+    expect(caught, isNotNull);
+    expect('$caught', contains('1008'));
+    expect('$caught', contains('[REDACTED]'));
+    expect('$caught'.contains('AIzaSy_Secret_LeakCheck'), false);
+
+    // 2. Setup accepted -> completes only after setupComplete and emits ready
+    rejectNext = false;
+    await transport.connect(
+      prof,
+      mode: 'gemini',
+      address: 't1',
+      onAudio: (_) {},
+      onEvent: events.add,
+      onClosed: (_) {},
+    );
+    expect(events.any((e) => e['type'] == 'ready'), true);
+    await transport.close();
+
+    // 3. Live call requests micOnly=true and setGeminiApiKey strips accidental quotes
+    final tr = _MockRemoteTransport();
+    final sec = _InMemorySecureStore();
+    final ctrl = HerdrAppController(liveTransport: tr, demoTransport: tr, secureStore: sec, initialDemoMode: false);
+    await ctrl.init(enablePolling: false);
+    await ctrl.setGeminiApiKey('  "AIzaSy_Quoted_7777"  ');
+    expect(ctrl.geminiApiKey, 'AIzaSy_Quoted_7777');
+    final bridge = _FakeVoiceBridge();
+    final live = _FakeVoiceLiveTransport();
+    final vc = MobileVoiceCallController(ctrl, bridge: bridge, liveTransport: live);
+    await vc.startCall();
+    expect(bridge.lastMicOnly, true);
+    await vc.endCall();
+    await tr.sseCtrl.close();
+    vc.dispose();
+    ctrl.dispose();
   });
 
   testWidgets('VoiceCallToggleChip shows locked state when key unset and MobileSettingsView saves/deletes Gemini API key', (tester) async {

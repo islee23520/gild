@@ -117,7 +117,10 @@ test('voice-live-ws: rejects unauthorized, runs Gemini Live duplex + barge-in + 
   const sentKeys = [];
   const sentTexts = [];
   const mockBridge = {
-    async readScreen(addr) { return `Working on ${addr}\nTests green 12/12`; },
+    async readScreen(addr) {
+      if (sentTexts.some((x) => x.addr === addr && x.text === '/voice live')) return '● Live 00:01 · listening';
+      return `Working on ${addr}\nTests green 12/12`;
+    },
     async sendText(addr, text) { sentTexts.push({ addr, text }); return { code: 0 }; },
     async sendKeys(addr, keys) { sentKeys.push({ addr, keys }); return { code: 0 }; },
   };
@@ -154,6 +157,10 @@ test('voice-live-ws: rejects unauthorized, runs Gemini Live duplex + barge-in + 
     const readyMsg = JSON.parse(readyFrame.payload.toString('utf8'));
     assert.equal(readyMsg.type, 'ready');
     assert.equal(readyMsg.mode, 'gemini');
+    assert.ok(lastUpstream.url.includes('/ws/google.ai.generativelanguage.v1beta.GenerativeService.BidiGenerateContent?'));
+    const readStatusTool = lastUpstream.sent[0].setup.tools[0].functionDeclarations.find((d) => d.name === 'read_session_status');
+    assert.ok(readStatusTool);
+    assert.equal(readStatusTool.parameters, undefined);
     assert.equal(lastUpstream.sent[0].setup.realtimeInputConfig.activityHandling, 'START_OF_ACTIVITY_INTERRUPTS');
 
     // Client PCM16 -> Gemini realtimeInput.audio
@@ -282,6 +289,7 @@ test('voice-live-ws: Korean lock + locale override, real-signature dori:// tools
     },
     async readScreen(addr) {
       if (addr === 'workstation-a/t10') return 'Stopped voice chat: live voice needs the in-process language server';
+      if (sentTexts.some((x) => x.addr === addr && x.text === '/voice live')) return '● READY Antigravity\n🎤 Started voice chat · 4:57PM';
       return '● READY Antigravity';
     },
     async sendText(addr, text) { sentTexts.push({ addr, text }); return { code: 0 }; },

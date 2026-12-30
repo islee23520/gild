@@ -3,7 +3,20 @@ import { defaultExec } from './hc-bridge.mjs';
 import { buildVoiceBridgeDirective, isCommandOk, normalizeVoiceLang } from './voice-protocol.mjs';
 
 const HC_BIN = process.env.HERDR_HC_BIN || 'hc';
-const AGY_IN_PROCESS_ERR_RE = /live\s+voice\s+needs\s+the\s+in-process\s+language\s+server/i;
+const AGY_IN_PROCESS_ERR_RE = /live\s+voice\s+needs\s+the\s+in-process\s+language\s+server|live\s+mode\s+isn['’]t\s+available\s+in\s+this\s+session/i;
+const AGY_LIVE_START_RE = /(?:●\s*Live\s+\d+:\d+\s*·\s*(?:listening|speaking|muted)|f6\s+mute\s*·\s*esc\s+hang\s+up|(?:(?:🎙\uFE0F?|🎤)\s*)?started\s+voice\s+chat|(?:🎙\uFE0F?|🎤)\s*(?:live|listening|speaking)\b|\bf6\s+to\s+(?:stop|end|mute)\b|\bgemini\s+live\b)/i;
+const AGY_STOPPED_RE = /(?:(?:🎙\uFE0F?|🎤)\s*)?stopped\s+voice\s+chat|\blive\s+mode\s+(?:isn['’]t\s+available|is\s+not\s+on)\b/i;
+
+const classifyAgyVoiceScreen = (raw) => {
+  const lines = String(raw || '').replace(/\x1b\[[0-9;?]*[ -/]*[@-~]/g, '').replace(/\r\n/g, '\n').split('\n').slice(-20);
+  for (let i = lines.length - 1; i >= 0; i -= 1) {
+    const ln = lines[i];
+    if (AGY_IN_PROCESS_ERR_RE.test(ln)) return 'in_process_err';
+    if (AGY_STOPPED_RE.test(ln)) return 'stopped';
+    if (AGY_LIVE_START_RE.test(ln)) return 'live';
+  }
+  return 'unknown';
+};
 
 export const HOST_AUDIO_DUPLEX_PY = [
   'import base64, json, os, select, shutil, signal, subprocess, sys',
@@ -258,18 +271,29 @@ export const startHostAgyLiveSession = ({
       return;
     }
     voiceStarted = true;
-    if (voiceCheckDelayMs > 0) await sleep(voiceCheckDelayMs);
-    if (closed) return;
+    const confirmVoiceState = async (addr) => {
+      let state = 'unknown';
+      for (let poll = 0; poll < 2 && !closed; poll += 1) {
+        if (voiceCheckDelayMs > 0) await sleep(poll === 0 ? voiceCheckDelayMs : Math.min(500, voiceCheckDelayMs));
+        if (closed) return 'closed';
+        const tail = await readTail(addr);
+        if (closed) return 'closed';
+        state = classifyAgyVoiceScreen(tail);
+        if (state !== 'unknown') return state;
+      }
+      return state;
+    };
 
-    const tail = await readTail(address);
+    const directState = await confirmVoiceState(address);
     if (closed) return;
-    if (AGY_IN_PROCESS_ERR_RE.test(tail)) {
+    if (directState === 'in_process_err') {
       const bridgeAddr = await spawnInProcessBridge();
       if (closed) {
         if (bridgeAddr) await execFn(HC_BIN, ['kill', bridgeAddr], { timeout: 5000 }).catch(() => null);
         return;
       }
       if (!bridgeAddr) {
+        voiceStarted = false;
         sendJson({
           type: 'error',
           code: 'host_agy_needs_in_process',
@@ -280,15 +304,26 @@ export const startHostAgyLiveSession = ({
       spawnedBridgeAddr = bridgeAddr;
       activeVoiceAddr = bridgeAddr;
       const dir = buildVoiceBridgeDirective(address, { lang: normLang, isSwitch: false });
-      await sendTextTo(bridgeAddr, dir);
+      const dirRes = await sendTextTo(bridgeAddr, dir);
       await sleep(200);
       if (closed) return;
-      const bridgeStart = await sendTextTo(bridgeAddr, '/voice live');
+      const bridgeStart = isCommandOk(dirRes) ? await sendTextTo(bridgeAddr, '/voice live') : { code: 1 };
       if (closed) return;
-      if (!isCommandOk(bridgeStart)) {
-        sendJson({ type: 'error', code: 'host_bridge_start_failed', message: 'in-process 음성 브리지에서 /voice live를 시작하지 못했습니다.' });
+      const bridgeState = isCommandOk(bridgeStart) ? await confirmVoiceState(bridgeAddr) : 'stopped';
+      if (closed) return;
+      if (bridgeState !== 'live') {
+        const killAddr = spawnedBridgeAddr;
+        spawnedBridgeAddr = '';
+        activeVoiceAddr = '';
+        voiceStarted = false;
+        await execFn(HC_BIN, ['kill', killAddr], { timeout: 5000 }).catch(() => null);
+        sendJson({ type: 'error', code: 'host_bridge_start_failed', message: 'in-process 음성 브리지에서 /voice live 활성화를 확인하지 못했습니다.' });
         return;
       }
+    } else if (directState !== 'live') {
+      voiceStarted = false;
+      sendJson({ type: 'error', code: 'host_voice_start_failed', message: '호스트 AGY 세션에서 /voice live 활성화를 확인하지 못했습니다.' });
+      return;
     }
 
     if (closed) return;

@@ -3,7 +3,7 @@ import { isTerminalPinned, resolveDesktopPersona } from './desktop-sync.mjs';
 
 const DORI_ROLE_NAMES = new Set(['dori', 'duty', 'duty-loop', 'hourly-loop']);
 const INFRA_BRIDGE_NAME_RE = /^(?:voice|relay|audio|mcp|gild|chat|host|bot)[-_]?bridge(?:[-_][a-z0-9]{2,12})?$|^(?:voice[-_]?host|voice[-_]?relay|chat[-_]?mod[-_]?host|gild[-_]?host|herdr[-_]?host|gild[-_]?relay|gonow[-_]?relay|gildd|gonowd)(?:[-_][a-z0-9]{2,12})?$/i;
-const SUBAGENT_EXPLICIT_NAME_RE = /^(?:(?:codex-(?:revie(?:w(?:er)?)?|worke(?:r)?|astra|sol|quick|fast)|claude-(?:revi(?:e(?:w(?:er)?)?)?|work(?:e(?:r)?)?|arch(?:i(?:t(?:e(?:c(?:t)?)?)?)?)?)|(?:gate|plan|code)-review(?:er)?|omo-(?:worker|reviewer|lane|subagent))-[a-z0-9]{4,12}|(?:codex-(?:reviewer|worker)|claude-(?:reviewer|worker|architect)|(?:gate|plan|code)-reviewer|subagent|omo-(?:worker|reviewer|lane|subagent)))$/i;
+const SUBAGENT_EXPLICIT_NAME_RE = /^(?:(?:codex|claude|omo)-[a-z][a-z0-9-]{0,15}-[a-f0-9]{6}|(?:codex-(?:revie(?:w(?:er)?)?|worke(?:r)?|astra|sol|quick|fast)|claude-(?:revi(?:e(?:w(?:er)?)?)?|work(?:e(?:r)?)?|arch(?:i(?:t(?:e(?:c(?:t)?)?)?)?)?)|(?:gate|plan|code)-review(?:er)?|omo-(?:worker|reviewer|lane|subagent))-[a-z0-9]{4,12}|(?:codex-(?:reviewer|worker)|claude-(?:reviewer|worker|architect)|(?:gate|plan|code)-reviewer|subagent|omo-(?:worker|reviewer|lane|subagent)))$/i;
 const SUBAGENT_GENERATED_ROLE_RE = /^(?:hyperplan|skeptic|validator|researcher|architect|creative)-[a-z0-9]{4,12}$/i;
 const INFRA_ROLE_SET = new Set(['host', 'bridge', 'daemon', 'infra']);
 const PRIMARY_ROLE_SET = new Set(['primary', 'root', 'user']);

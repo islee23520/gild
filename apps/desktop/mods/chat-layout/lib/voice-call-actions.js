@@ -2,16 +2,11 @@ import { sendWithForceRetry } from './answer-dispatch.js';
 import { DORI_INFO_KEY } from './dori-state.js';
 import { LOCALE_KEY } from './i18n.js';
 import { toggleVoiceInput } from './voice.js';
-import {
-  DEFAULT_VOICE_CALL_STATE, VOICE_CALL_KEY,
-  buildVoiceBridgeDirective, buildVoiceHandoffPlan,
-  isRemoteAddress, normalizeVoiceCallState, parseVoiceCommand, resolveVoiceLocale,
-} from './voice-call.js';
-import {
-  ensureMicServeRunning, spawnInProcessBridge, startAgyVoiceOn, stopAgyVoice, stopMicServeProcess,
-} from './voice-call-bridge.js';
+import { DEFAULT_VOICE_CALL_STATE, VOICE_CALL_KEY, buildVoiceBridgeDirective, buildVoiceHandoffPlan, isRemoteAddress, normalizeVoiceCallState, parseVoiceCommand, resolveVoiceLocale } from './voice-call.js';
+import { ensureMicServeRunning, isAgyVoiceStoppedNow, spawnInProcessBridge, startAgyVoiceOn, stopAgyVoice, stopMicServeProcess } from './voice-call-bridge.js';
 
 let activeCallOpSeq = 0;
+let liveConfirmedOwner = '';
 
 const resolveCallLocale = (deps) =>
   deps?.locale || resolveVoiceLocale(deps?.shared?.(LOCALE_KEY), deps?.systemLocale);
@@ -23,14 +18,20 @@ const liveTermsOf = (deps) => {
 
 export const endVoiceCall = (view, cx, deps = {}) => {
   if (deps.checking?.()) return;
-  activeCallOpSeq += 1;
+  const opSeq = ++activeCallOpSeq;
   const prev = normalizeVoiceCallState(deps.shared?.(VOICE_CALL_KEY));
   const plan = buildVoiceHandoffPlan(prev, null, 'generic', { action: 'end-call' });
+  liveConfirmedOwner = '';
   deps.setShared?.(VOICE_CALL_KEY, plan.nextState);
   cx?.notify?.();
   if (plan.op === 'noop') return;
   cx.spawn(async (ncx) => {
-    if (plan.stopOwnerAddress && deps.hc) await stopAgyVoice(deps.hc, plan.stopOwnerAddress);
+    if (opSeq !== activeCallOpSeq) return;
+    if (plan.stopOwnerAddress && deps.hc) {
+      const cur = normalizeVoiceCallState(deps.shared?.(VOICE_CALL_KEY));
+      if (!cur.active || cur.voiceOwnerAddress !== plan.stopOwnerAddress) await stopAgyVoice(deps.hc, plan.stopOwnerAddress);
+    }
+    if (opSeq !== activeCallOpSeq) return;
     if (plan.stopMicServe) await stopMicServeProcess(deps);
     deps.notify?.({ title: '음성 통화 종료', body: `${prev.targetName || prev.voiceOwnerAddress} 통화를 종료했습니다.`, level: 'info' });
     ncx.notify();
@@ -58,110 +59,114 @@ const executeCallPlan = (plan, view, target, cx, deps) => {
     return;
   }
   const opSeq = ++activeCallOpSeq;
+  const prevSnap = normalizeVoiceCallState(deps.shared?.(VOICE_CALL_KEY));
   const callLocale = resolveCallLocale(deps);
-  deps.setShared?.(VOICE_CALL_KEY, plan.nextState);
   cx?.notify?.();
   cx.spawn(async (ncx) => {
     let ownerAddr = plan.startOwnerAddress || plan.nextState.voiceOwnerAddress;
     let micServePid = plan.nextState.micServePid || 0;
     let usedBridge = Boolean(plan.strategy?.needsBridge);
+    let spawnedHere = '', committed = false, restartedVoice = false;
+    const isCurrent = () => opSeq === activeCallOpSeq;
+    const stopOwnedIfUnused = async (addr) => {
+      if (!addr || !deps.hc || liveConfirmedOwner === addr) return;
+      const cur = normalizeVoiceCallState(deps.shared?.(VOICE_CALL_KEY));
+      if (!cur.active || cur.voiceOwnerAddress !== addr) await stopAgyVoice(deps.hc, addr);
+    };
     try {
       if (plan.stopOwnerAddress && deps.hc) {
+        if (!isCurrent()) return;
+        if (liveConfirmedOwner === plan.stopOwnerAddress) liveConfirmedOwner = '';
         await stopAgyVoice(deps.hc, plan.stopOwnerAddress);
-        if (opSeq !== activeCallOpSeq) return;
+        if (!isCurrent()) return;
         if (ncx.sleep) await ncx.sleep(180);
       }
-      if (plan.stopMicServe) {
-        await stopMicServeProcess(deps);
-        micServePid = 0;
-      }
-      if (opSeq !== activeCallOpSeq) return;
+      if (plan.stopMicServe) { await stopMicServeProcess(deps); micServePid = 0; }
+      if (!isCurrent()) return;
       if (plan.ensureMicServe) {
         const ms = await ensureMicServeRunning(plan.nextState.micServeAddr, deps);
-        if (opSeq !== activeCallOpSeq) return;
+        if (!isCurrent()) return;
         if (!ms.ok) deps.notify?.({ title: 'agy mic-serve 시작 실패', body: '로컬 agy CLI가 설치되어 있는지 확인하세요.', level: 'error' });
         else micServePid = ms.pid;
       }
-      let spawnedHere = '';
       if (plan.spawnBridge && deps.hc) {
         ownerAddr = await spawnInProcessBridge(ncx, deps);
         if (ownerAddr) spawnedHere = ownerAddr;
-        if (opSeq !== activeCallOpSeq) {
-          if (spawnedHere) await deps.hc(['kill', spawnedHere]).catch(() => null);
-          return;
-        }
+        if (!isCurrent()) return;
         if (!ownerAddr) {
-          deps.setShared?.(VOICE_CALL_KEY, { ...DEFAULT_VOICE_CALL_STATE, lastError: 'AGY 브리지 실행 실패' });
+          deps.setShared?.(VOICE_CALL_KEY, prevSnap.active && !plan.stopOwnerAddress ? { ...prevSnap, lastError: 'AGY 브리지 실행 실패' } : { ...DEFAULT_VOICE_CALL_STATE, lastError: 'AGY 브리지 실행 실패' });
           deps.notify?.({ title: '음성 브리지 실행 실패', body: '로컬 AGY(--no-server) 세션을 시작하지 못했습니다.', level: 'error' });
-          ncx.notify();
           return;
         }
       }
       if (plan.bridgeDirective && ownerAddr && deps.hc) {
-        await sendWithForceRetry(deps.hc, ownerAddr, plan.bridgeDirective, { force: true }).catch(() => null);
-        if (opSeq !== activeCallOpSeq) {
-          if (spawnedHere) await deps.hc(['kill', spawnedHere]).catch(() => null);
+        const dirRes = await sendWithForceRetry(deps.hc, ownerAddr, plan.bridgeDirective, { force: true }).catch(() => ({ code: 1 }));
+        if (!isCurrent()) return;
+        if (dirRes?.code !== 0) {
+          const keepLive = prevSnap.active && !plan.stopOwnerAddress && prevSnap.voiceOwnerAddress === ownerAddr;
+          deps.setShared?.(VOICE_CALL_KEY, keepLive ? { ...prevSnap, lastError: dirRes?.stderr || '브리지 지시문 전송 실패' } : { ...DEFAULT_VOICE_CALL_STATE, lastError: dirRes?.stderr || '브리지 지시문 전송 실패' });
+          deps.notify?.({ title: '음성 브리지 전환 실패', body: (dirRes?.stderr || '브리지 세션에 대상 전환을 전달하지 못했습니다.').trim(), level: 'error' });
           return;
         }
         if (ncx.sleep) await ncx.sleep(200);
       }
-      if (plan.op !== 'retarget-bridge' && ownerAddr && deps.hc) {
-        let started = await startAgyVoiceOn(ncx, deps, ownerAddr);
-        if (opSeq !== activeCallOpSeq) {
-          if (started.ok) await stopAgyVoice(deps.hc, ownerAddr);
-          if (spawnedHere) await deps.hc(['kill', spawnedHere]).catch(() => null);
-          return;
-        }
+      if (!isCurrent()) return;
+      const alreadyConfirmed = plan.op === 'retarget-bridge' && (liveConfirmedOwner === ownerAddr || (prevSnap.active && prevSnap.voiceOwnerAddress === ownerAddr));
+      const needStart = ownerAddr && deps.hc && (!alreadyConfirmed || await isAgyVoiceStoppedNow(deps, ownerAddr));
+      if (!isCurrent()) return;
+      if (needStart) {
+        restartedVoice = true;
+        let started = await startAgyVoiceOn(ncx, deps, ownerAddr, { isBridge: Boolean(spawnedHere), isCurrent });
+        if (!isCurrent()) { if (started.ok) await stopOwnedIfUnused(ownerAddr); return; }
         if (!started.ok && started.needsBridge) {
           const bridgeAddr = await spawnInProcessBridge(ncx, deps);
           if (bridgeAddr) spawnedHere = bridgeAddr;
-          if (opSeq !== activeCallOpSeq) {
-            if (bridgeAddr) await deps.hc(['kill', bridgeAddr]).catch(() => null);
-            return;
-          }
+          if (!isCurrent()) return;
           if (bridgeAddr) {
-            ownerAddr = bridgeAddr;
-            usedBridge = true;
+            ownerAddr = bridgeAddr; usedBridge = true;
             const recentTurns = target?.address ? (view?.transcripts?.get?.(target.address)?.turns || []) : [];
             const dir = buildVoiceBridgeDirective(target, { doriInfo: deps.shared?.(DORI_INFO_KEY) || null, recentTurns, locale: callLocale });
-            await sendWithForceRetry(deps.hc, ownerAddr, dir, { force: true }).catch(() => null);
-            if (ncx.sleep) await ncx.sleep(200);
-            if (opSeq !== activeCallOpSeq) {
-              await deps.hc(['kill', bridgeAddr]).catch(() => null);
-              return;
-            }
-            started = await startAgyVoiceOn(ncx, deps, ownerAddr);
-            if (opSeq !== activeCallOpSeq) {
-              if (started.ok) await stopAgyVoice(deps.hc, ownerAddr);
-              await deps.hc(['kill', bridgeAddr]).catch(() => null);
-              return;
+            const brDir = await sendWithForceRetry(deps.hc, ownerAddr, dir, { force: true }).catch(() => ({ code: 1 }));
+            if (!isCurrent()) return;
+            if (brDir?.code !== 0) { started = { ok: false, needsBridge: false, err: brDir?.stderr || '브리지 지시문 전송 실패' }; }
+            else {
+              if (ncx.sleep) await ncx.sleep(200);
+              if (!isCurrent()) return;
+              started = await startAgyVoiceOn(ncx, deps, ownerAddr, { isBridge: true, isCurrent });
+              if (!isCurrent()) { if (started.ok) await stopOwnedIfUnused(ownerAddr); return; }
             }
           }
         }
         if (!started.ok) {
+          liveConfirmedOwner = '';
           deps.setShared?.(VOICE_CALL_KEY, { ...DEFAULT_VOICE_CALL_STATE, lastError: started.err });
           deps.notify?.({ title: '음성 통화 시작 실패', body: started.err || '/voice live 전송 실패', level: 'error' });
-          ncx.notify();
           return;
         }
       }
-      if (opSeq !== activeCallOpSeq) return;
-      const latest = normalizeVoiceCallState(deps.shared?.(VOICE_CALL_KEY));
+      if (!isCurrent()) return;
+      committed = true;
+      liveConfirmedOwner = ownerAddr || '';
       deps.setShared?.(VOICE_CALL_KEY, {
-        ...latest,
+        ...plan.nextState,
         active: true,
-        mode: usedBridge ? 'bridge-live' : latest.mode,
+        muted: restartedVoice ? false : plan.nextState.muted,
+        mode: usedBridge ? 'bridge-live' : plan.nextState.mode,
         voiceOwnerAddress: ownerAddr,
-        bridgeAddress: usedBridge ? ownerAddr : latest.bridgeAddress,
+        bridgeAddress: usedBridge ? ownerAddr : plan.nextState.bridgeAddress,
         micServePid,
       });
       const modeDesc = usedBridge
         ? `제미나이 브리지(${ownerAddr})로 ${target.name || target.address} 통화 연결됨`
         : (plan.ensureMicServe ? `원격 Live(mic-serve) 연결됨 · ${target.name || target.address}` : `AGY Live 통화 연결됨 · ${target.name || target.address}`);
-      if (plan.op !== 'retarget-bridge') {
-        deps.notify?.({ title: '음성 통화 모드 활성', body: modeDesc, level: 'info' });
-      }
+      if (plan.op !== 'retarget-bridge') deps.notify?.({ title: '음성 통화 모드 활성', body: modeDesc, level: 'info' });
     } finally {
+      if (spawnedHere && !committed && deps.hc) {
+        const cur = normalizeVoiceCallState(deps.shared?.(VOICE_CALL_KEY));
+        if (liveConfirmedOwner !== spawnedHere && (!cur.active || (cur.voiceOwnerAddress !== spawnedHere && cur.bridgeAddress !== spawnedHere))) {
+          await deps.hc(['kill', spawnedHere]).catch(() => null);
+        }
+      }
       if (view && target?.address && !target.isDori && !target.isRoom) {
         view.forceRefreshUntil = Date.now() + 6000;
         view.refreshTranscript?.(ncx, target.address, false);
@@ -173,23 +178,14 @@ const executeCallPlan = (plan, view, target, cx, deps) => {
 
 export const startOrToggleCallMode = (view, target, provider, cx, deps = {}) => {
   if (deps.checking?.()) return;
-  const prev = normalizeVoiceCallState(deps.shared?.(VOICE_CALL_KEY));
-  const recentTurns = target?.address ? (view?.transcripts?.get?.(target.address)?.turns || []) : [];
+  const prev = normalizeVoiceCallState(deps.shared?.(VOICE_CALL_KEY)), recentTurns = target?.address ? (view?.transcripts?.get?.(target.address)?.turns || []) : [];
   const screenVoice = deps.screenVoice ?? (target?.address ? (view?.nativeData?.get?.(target.address)?.voiceState || null) : null);
-  const plan = buildVoiceHandoffPlan(prev, target, provider, {
-    action: 'toggle-call',
-    liveTerminals: liveTermsOf(deps),
-    doriInfo: deps.shared?.(DORI_INFO_KEY) || null,
-    recentTurns,
-    screenVoice,
-    remoteMicServe: deps.remoteMicServe,
-    forceRestart: Boolean(deps.forceRestart),
-    locale: resolveCallLocale(deps),
-  });
+  const plan = buildVoiceHandoffPlan(prev, target, provider, { action: 'toggle-call', liveTerminals: liveTermsOf(deps), doriInfo: deps.shared?.(DORI_INFO_KEY) || null, recentTurns, screenVoice, remoteMicServe: deps.remoteMicServe, forceRestart: Boolean(deps.forceRestart), locale: resolveCallLocale(deps) });
   if (plan.op === 'hangup' && !prev.active && plan.stopOwnerAddress) {
-    deps.setShared?.(VOICE_CALL_KEY, plan.nextState);
-    cx?.notify?.();
+    const opSeq = ++activeCallOpSeq; liveConfirmedOwner = '';
+    deps.setShared?.(VOICE_CALL_KEY, plan.nextState); cx?.notify?.();
     cx.spawn(async (ncx) => {
+      if (opSeq !== activeCallOpSeq) return;
       if (deps.hc) await stopAgyVoice(deps.hc, plan.stopOwnerAddress);
       deps.notify?.({ title: '음성 통화 종료', body: `${target?.name || plan.stopOwnerAddress} 네이티브 Live 음성을 종료했습니다.`, level: 'info' });
       ncx.notify();
@@ -204,13 +200,7 @@ export const syncVoiceCallOnTargetSwitch = (view, target, provider, cx, deps = {
   const prev = normalizeVoiceCallState(deps.shared?.(VOICE_CALL_KEY));
   if (!prev.active || !prev.autoFollow || prev.targetAddress === target.address) return false;
   const recentTurns = view?.transcripts?.get?.(target.address)?.turns || [];
-  const plan = buildVoiceHandoffPlan(prev, target, provider, {
-    action: 'switch',
-    liveTerminals: liveTermsOf(deps),
-    doriInfo: deps.shared?.(DORI_INFO_KEY) || null,
-    recentTurns,
-    locale: resolveCallLocale(deps),
-  });
+  const plan = buildVoiceHandoffPlan(prev, target, provider, { action: 'switch', liveTerminals: liveTermsOf(deps), doriInfo: deps.shared?.(DORI_INFO_KEY) || null, recentTurns, locale: resolveCallLocale(deps) });
   executeCallPlan(plan, view, target, cx, deps);
   return true;
 };

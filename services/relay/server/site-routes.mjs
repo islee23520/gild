@@ -107,6 +107,8 @@ export const resolvePublicBaseUrl = (req, configuredBase = '') => {
   return `${proto}://${host}`;
 };
 
+const STRICT_APK_VERSION_RE = /^v?\d{1,9}\.\d{1,9}\.\d{1,9}(?:\+\d{1,9})?$/;
+
 export const resolveApkInfo = async (dataDir = '') => {
   const candidates = [
     process.env.HERDR_APK_PATH || '',
@@ -116,7 +118,17 @@ export const resolveApkInfo = async (dataDir = '') => {
     try {
       const st = await fs.stat(p);
       if (st.isFile() && st.size > 1024) {
-        return { available: true, path: p, size: st.size, version: process.env.HERDR_APK_VERSION || `v${APP_VERSION}` };
+        const envVer = String(process.env.HERDR_APK_VERSION || '').trim();
+        let metaVer = '';
+        try {
+          const metaRaw = await fs.readFile(path.join(path.dirname(p), 'gild-android.json'), 'utf8');
+          const meta = JSON.parse(metaRaw);
+          const rawMeta = meta && typeof meta.version === 'string' ? meta.version.trim() : '';
+          if (STRICT_APK_VERSION_RE.test(rawMeta)) metaVer = rawMeta;
+        } catch {}
+        const validEnv = STRICT_APK_VERSION_RE.test(envVer) ? envVer : '';
+        const version = validEnv || metaVer || `v${APP_VERSION}`;
+        return { available: true, path: p, size: st.size, version };
       }
     } catch {}
   }
@@ -209,7 +221,7 @@ export async function handleSiteRequest(req, res, pathname, { dataDir = '', base
       'content-disposition': 'attachment; filename="gild-android.apk"',
       'content-length': String(buf.length),
       'x-content-sha256': sha256,
-      'cache-control': 'public, max-age=300',
+      'cache-control': 'no-store, no-cache, must-revalidate',
     });
     res.end(req.method === 'HEAD' ? '' : buf);
     return true;

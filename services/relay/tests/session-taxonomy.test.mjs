@@ -218,4 +218,22 @@ test('createHcBridge retains machine IDs in listMachines and passes them into li
   assert.equal(spRevFolded.find((t) => t.address === 't-rb').isSubAgent, false);
   assert.equal(spRevFolded.find((t) => t.address === 't-pa').isSubAgent, false, 'paneId-attached architect-1234 matches desktop hasSpace predicate');
   assert.equal(spRevFolded.find((t) => t.address === 'windows/t2r9').isSubAgent, true, 'subagent template codex-reviewer classifies custom-named lane as subagent');
+
+  // Truncated 6-hex generated subagent names like codex-imple-4378bf / codex-x-abc123 stay subagents while ordinary user names stay root
+  const genFolded = foldTerminalsAndWorkspaces([
+    { address: 't1px', name: 'codex-imple-4378bf', provider: 'codex', where: '', cwd: 'demo/work', parent: null, isAgent: true, labels: {} },
+    { address: 't1py', name: 'claude-debug-1a2b3c', provider: 'claude', where: '', cwd: 'demo/work', parent: null, isAgent: true, labels: {} },
+    { address: 't1p1', name: 'codex-x-abc123', provider: 'codex', where: '', cwd: 'demo/work', parent: null, isAgent: true, labels: {} },
+    { address: 't1ok', name: 'codex-main', provider: 'codex', where: 'gild / 1', cwd: 'demo/gild', parent: null, isAgent: true, labels: {} },
+    { address: 't1dt', name: 'codex-debug-tools', provider: 'codex', where: 'gild / 2', cwd: 'demo/gild', parent: null, isAgent: true, labels: {} },
+    { address: 't1an', name: 'claude-audit-notes', provider: 'claude', where: 'gild / 3', cwd: 'demo/gild', parent: null, isAgent: true, labels: {} },
+    { address: 't1ar', name: 'codex-architect', provider: 'codex', where: 'gild / 4', cwd: 'demo/gild', parent: null, isAgent: true, labels: {} },
+  ]);
+  assert.equal(genFolded.find((t) => t.address === 't1px').isSubAgent, true);
+  assert.equal(genFolded.find((t) => t.address === 't1py').isSubAgent, true);
+  assert.equal(genFolded.find((t) => t.address === 't1p1').isSubAgent, true);
+  assert.equal(genFolded.find((t) => t.address === 't1ok').isSubAgent, false);
+  assert.equal(genFolded.find((t) => t.address === 't1dt').isSubAgent, false);
+  assert.equal(genFolded.find((t) => t.address === 't1an').isSubAgent, false);
+  assert.equal(genFolded.find((t) => t.address === 't1ar').isSubAgent, false);
 });

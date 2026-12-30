@@ -115,17 +115,17 @@ Widget buildDrawerFooter(
   HerdrPalette p,
   HerdrAppController c, {
   VoidCallback? onTap,
+  bool? tight,
+  List<TerminalSession>? rootSessions,
 }) {
-  final agents = c.rootSessions.where((s) => s.isAgent && !s.isDori).toList();
+  final roots = rootSessions ?? c.rootSessions;
+  final agents = roots.where((s) => s.isAgent && !s.isDori).toList();
   final workingCount = agents.where((s) => s.status == 'working').length;
   final blockedCount = agents.where((s) => s.status == 'blocked').length;
   final machineCount = c.machines.isNotEmpty ? c.machines.length : 1;
   final aggStatus = blockedCount > 0 ? 'blocked' : (workingCount > 0 ? 'working' : 'done');
 
-  return LayoutBuilder(
-    builder: (context, constraints) {
-      final tight = constraints.maxWidth < 215;
-      return InkWell(
+  Widget buildRow(bool isTight) => InkWell(
         key: const Key('drawer-machines-footer'),
         onTap: onTap,
         child: Container(
@@ -148,7 +148,7 @@ Widget buildDrawerFooter(
               const SizedBox(width: 5),
               Expanded(
                 child: Text(
-                  tight ? '머신 $machineCount · ${agents.length}' : '머신 $machineCount · 에이전트 ${agents.length}',
+                  isTight ? '머신 $machineCount · ${agents.length}' : '머신 $machineCount · 에이전트 ${agents.length}',
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
                   style: TextStyle(color: p.muted, fontSize: 11, fontWeight: FontWeight.w500),
@@ -157,7 +157,7 @@ Widget buildDrawerFooter(
               if (workingCount > 0) ...[
                 const SizedBox(width: 6),
                 Text(
-                  tight ? '$workingCount 활성' : '$workingCount 응답 중',
+                  isTight ? '$workingCount 활성' : '$workingCount 응답 중',
                   style: TextStyle(color: p.yellow, fontSize: 10.5, fontWeight: FontWeight.w600),
                 ),
               ],
@@ -172,6 +172,7 @@ Widget buildDrawerFooter(
           ),
         ),
       );
-    },
-  );
+
+  if (tight != null) return buildRow(tight);
+  return LayoutBuilder(builder: (_, constraints) => buildRow(constraints.maxWidth < 215));
 }

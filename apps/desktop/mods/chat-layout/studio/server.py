@@ -3,6 +3,7 @@ import argparse, base64, http.server, json, os, pathlib, secrets, shutil
 import socketserver, subprocess, sys, tempfile, threading, time, urllib.parse
 
 STUDIO_DIR = pathlib.Path(__file__).resolve().parent
+UNOPENED_STARTUP_TIMEOUT_S = 15.0
 sys.path.insert(0, str(STUDIO_DIR))
 from studio_assets import detect_mode, ensure_three_assets, extract_video_keyframes, find_chromium, serve_file_with_range
 
@@ -26,6 +27,7 @@ def build_handler(ctx):
             if u.path == "/":
                 if (qs.get("token") or [""])[0] != ctx["token"]:
                     self.send_error(403); return
+                ctx["opened"] = True
                 page = {"audio": "audio.html", "model3d": "model.html"}.get(ctx["mode"], "media.html")
                 html = (STUDIO_DIR / page).read_text(encoding="utf-8")
                 cfg = {
@@ -73,39 +75,53 @@ def build_handler(ctx):
             if (qs.get("token") or [""])[0] != ctx["token"]:
                 self.send_error(403); return
             if u.path == "/api/close":
-                self._json(200, {"ok": True})
-                ctx["done"].set(); return
+                with ctx["lock"]:
+                    if ctx["status"] is not None:
+                        self._json(409, {"error": f"already {ctx['status']}"}); return
+                    ctx["status"] = "closed"
+                try:
+                    self._json(200, {"ok": True})
+                finally:
+                    ctx["done"].set()
+                return
             if u.path == "/api/submit":
                 ln = int(self.headers.get("Content-Length") or "0")
                 if ln > 32 * 1024 * 1024:
                     self._json(413, {"error": "payload too large"}); return
                 data = json.loads(self.rfile.read(ln).decode("utf-8"))
-                paths = []
-                out_dir = pathlib.Path(ctx["app_home"]) / "data" / "chat-layout" / "review-marks"
-                out_dir.mkdir(parents=True, exist_ok=True)
-                stem = "".join(c if c.isalnum() or c in "-_" else "_" for c in pathlib.Path(ctx["source"]).stem)[:48] or "media"
-                stamp = time.strftime("%Y%m%d-%H%M%S") + "-" + secrets.token_hex(3)
-                if data.get("png"):
-                    p_img = out_dir / f"{stem}-{stamp}-review.png"
-                    p_img.write_bytes(base64.b64decode(data["png"]))
-                    paths.append(str(p_img))
-                if data.get("mask"):
-                    p_msk = out_dir / f"{stem}-{stamp}-review.mask.png"
-                    p_msk.write_bytes(base64.b64decode(data["mask"]))
-                    paths.append(str(p_msk))
-                ctx["result"] = {
-                    "mode": ctx["mode"], "source": ctx["source"], "paths": paths,
-                    "time": str(data.get("time") or ""),
-                    "rangeStart": data.get("rangeStart"), "rangeEnd": data.get("rangeEnd"),
-                    "keyframe": str(data.get("keyframe") or ""),
-                    "actionTag": str(data.get("actionTag") or ""),
-                    "bone": data.get("bone"), "clip": str(data.get("clip") or ""),
-                    "surfaceMode": str(data.get("surfaceMode") or ""),
-                    "skeleton": bool(data.get("skeleton")),
-                    "note": str(data.get("note") or "")[:2000],
-                }
-                self._json(200, {"ok": True, "paths": paths})
-                ctx["done"].set(); return
+                with ctx["lock"]:
+                    if ctx["status"] is not None:
+                        self._json(409, {"error": f"already {ctx['status']}"}); return
+                    paths = []
+                    out_dir = pathlib.Path(ctx["app_home"]) / "data" / "chat-layout" / "review-marks"
+                    out_dir.mkdir(parents=True, exist_ok=True)
+                    stem = "".join(c if c.isalnum() or c in "-_" else "_" for c in pathlib.Path(ctx["source"]).stem)[:48] or "media"
+                    stamp = time.strftime("%Y%m%d-%H%M%S") + "-" + secrets.token_hex(3)
+                    if data.get("png"):
+                        p_img = out_dir / f"{stem}-{stamp}-review.png"
+                        p_img.write_bytes(base64.b64decode(data["png"]))
+                        paths.append(str(p_img))
+                    if data.get("mask"):
+                        p_msk = out_dir / f"{stem}-{stamp}-review.mask.png"
+                        p_msk.write_bytes(base64.b64decode(data["mask"]))
+                        paths.append(str(p_msk))
+                    ctx["result"] = {
+                        "mode": ctx["mode"], "source": ctx["source"], "paths": paths,
+                        "time": str(data.get("time") or ""),
+                        "rangeStart": data.get("rangeStart"), "rangeEnd": data.get("rangeEnd"),
+                        "keyframe": str(data.get("keyframe") or ""),
+                        "actionTag": str(data.get("actionTag") or ""),
+                        "bone": data.get("bone"), "clip": str(data.get("clip") or ""),
+                        "surfaceMode": str(data.get("surfaceMode") or ""),
+                        "skeleton": bool(data.get("skeleton")),
+                        "note": str(data.get("note") or "")[:2000],
+                    }
+                    ctx["status"] = "submitted"
+                try:
+                    self._json(200, {"ok": True, "paths": paths})
+                finally:
+                    ctx["done"].set()
+                return
             self.send_error(404)
     return Handler
 
@@ -123,7 +139,8 @@ def main():
         sys.stderr.write(f"Media file not found: {fpath}\n"); return 2
     mode = detect_mode(fpath, args.mode)
     ctx = {"file": fpath, "source": args.source or fpath, "mode": mode, "app_home": args.app_home,
-           "token": secrets.token_urlsafe(18), "done": threading.Event(), "result": None}
+           "token": secrets.token_urlsafe(18), "done": threading.Event(), "result": None, "opened": False,
+           "status": None, "lock": threading.Lock()}
     srv = socketserver.ThreadingTCPServer(("127.0.0.1", 0), build_handler(ctx))
     srv.daemon_threads = True
     port = srv.server_address[1]
@@ -136,6 +153,8 @@ def main():
             ctx["done"].wait(timeout=300)
         else:
             br = find_chromium()
+            started = time.monotonic()
+            launcher_exited_early = False
             if br:
                 prof = tempfile.mkdtemp(prefix="gild-studio-")
                 proc = subprocess.Popen(
@@ -144,18 +163,32 @@ def main():
                     stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
                 )
                 while not ctx["done"].wait(0.25):
-                    if proc.poll() is not None: break
+                    elapsed = time.monotonic() - started
+                    if elapsed > 900 or (not ctx["opened"] and elapsed > UNOPENED_STARTUP_TIMEOUT_S):
+                        break
+                    exited = proc.poll() is not None
+                    if exited and not launcher_exited_early:
+                        if not ctx["opened"] or elapsed <= 3.0:
+                            launcher_exited_early = True
+                        else:
+                            break
             else:
                 if sys.platform == "darwin": subprocess.Popen(["open", url])
                 elif os.name == "nt": os.startfile(url)
                 else: subprocess.Popen(["xdg-open", url], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-                ctx["done"].wait(timeout=900)
+                while not ctx["done"].wait(0.25):
+                    elapsed = time.monotonic() - started
+                    if (not ctx["opened"] and elapsed > UNOPENED_STARTUP_TIMEOUT_S) or elapsed > 900: break
     finally:
         srv.shutdown(); srv.server_close()
         if proc and proc.poll() is None:
-            try: proc.terminate(); proc.wait(timeout=2)
-            except Exception: pass
-        if prof: shutil.rmtree(prof, ignore_errors=True)
+            try:
+                proc.terminate(); proc.wait(timeout=2)
+            except Exception:
+                try: proc.kill(); proc.wait(timeout=2)
+                except Exception: pass
+        if prof and (proc is None or proc.poll() is not None):
+            shutil.rmtree(prof, ignore_errors=True)
     if ctx["result"]:
         print(json.dumps(ctx["result"], ensure_ascii=False))
     return 0

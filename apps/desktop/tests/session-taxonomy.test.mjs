@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import test from 'node:test';
 import { buildChannelItems, filterNavigableAgents } from '../mods/chat-layout/lib/channels.js';
-import { buildHerdrSpacesModel } from '../mods/chat-layout/lib/sidebar-herdr-model.js';
+import { buildHerdrAgentsModel, buildHerdrSpacesModel } from '../mods/chat-layout/lib/sidebar-herdr-model.js';
 import { resolveSidebarModelsMemo } from '../mods/chat-layout/lib/sidebar-render-cache.js';
 import { isDetachedSubagentTerminal, isInternalHiddenTerminal } from '../mods/chat-layout/lib/unassigned-hc.js';
 
@@ -618,4 +618,357 @@ test('desktop taxonomy covers gild.role precedence, primary immunity from hidden
   assert.equal((navCtrlSrc.match(/buildChannelItems\([^\n]*hiddenAddrs/g) || []).length >= 3, true, 'nav-controller must pass hiddenAddrs to all buildChannelItems call sites');
   assert.equal(navCtrlSrc.includes('pinnedAddrs'), true, 'nav-controller must thread pinnedAddrs into buildChannelItems');
   assert.equal(isDetachedSubagentTerminal({ address: 'windows/t2r9', name: 'blind-critic-b-untangled', template: 'codex-reviewer', where: 'seoul-dengoku / 캐릭터 만들기', state: 'live' }), true, 'subagent template must classify custom-named lane as subagent');
+  // Truncated 6-hex generated subagent names like codex-imple-4378bf / codex-x-abc123 MUST stay hidden from BOTH Spaces & Priority; ordinary user names MUST stay visible
+  assert.equal(isDetachedSubagentTerminal({ address: 't1px', name: 'codex-imple-4378bf', agent: 'codex', cwd: 'demo/work', state: 'live', status: 'working' }), true);
+  assert.equal(isDetachedSubagentTerminal({ address: 't1py', name: 'claude-audit-9f102a', agent: 'claude', cwd: 'demo/work', state: 'live', status: 'working' }), true);
+  assert.equal(isDetachedSubagentTerminal({ address: 't1p1', name: 'codex-x-abc123', agent: 'codex', cwd: 'demo/work', state: 'live', status: 'working' }), true);
+  assert.equal(isDetachedSubagentTerminal({ address: 't1pz', name: 'codex-main', agent: 'codex', where: 'main / 1', state: 'live' }), false);
+  assert.equal(isDetachedSubagentTerminal({ address: 't1dt', name: 'codex-debug-tools', agent: 'codex', where: 'tools / 1', state: 'live' }), false);
+  assert.equal(isDetachedSubagentTerminal({ address: 't1an', name: 'claude-audit-notes', agent: 'claude', where: 'notes / 1', state: 'live' }), false);
+  assert.equal(isDetachedSubagentTerminal({ address: 't1ar', name: 'codex-architect', agent: 'codex', where: 'arch / 1', state: 'live' }), false);
+  assert.equal(isDetachedSubagentTerminal({ address: 't1hx', name: 'codex-imple-4378bfX', agent: 'codex', where: 'x / 1', state: 'live' }), false);
+
+  const spSubList = [{ id: 'sp-sub', name: 'gild', machine: null, active: true }];
+  const spSubPanes = [
+    { pane: 'p1', space: 'sp-sub', terminal: 't1m1', cwd: 'demo/gild', program: { name: 'antigravity', agent: true } },
+    { pane: 'p2', space: 'sp-sub', terminal: 't1px', cwd: 'demo/gild', program: { name: 'codex', agent: true } },
+    { pane: 'p3', space: 'sp-sub', terminal: 't1blank', cwd: 'demo/gild', program: { name: 'codex', agent: true } },
+    { pane: 'p4', space: 'sp-sub', terminal: 't1prim', cwd: 'demo/gild', program: { name: 'codex', agent: true } },
+  ];
+  const spSubAgents = [
+    { address: 't1m1', space: 'sp-sub', space_name: 'gild', pane: 'p1', status: 'working', program: { name: 'antigravity', agent: true } },
+    // No live terminal for t1px: MUST be hidden in BOTH Spaces & Priority!
+    { address: 't1px', space: 'sp-sub', space_name: 'gild', pane: 'p2', pane_name: 'codex-imple-4378bf', status: 'working', program: { name: 'codex', agent: true } },
+    // Live terminal with blank name + agent pane_name: MUST be hidden in BOTH Spaces & Priority!
+    { address: 't1blank', space: 'sp-sub', space_name: 'gild', pane: 'p3', pane_name: 'codex-imple-4378bf', status: 'working', program: { name: 'codex', agent: true } },
+    // Explicit isPrimaryAgent on agent record with no live terminal: MUST stay visible in BOTH Spaces & Priority!
+    { address: 't1prim', space: 'sp-sub', space_name: 'gild', pane: 'p4', pane_name: 'codex-imple-4378bf', isPrimaryAgent: true, status: 'working', program: { name: 'codex', agent: true } },
+  ];
+  const spSubLive = [
+    { address: 't1m1', state: 'live', agent: 'antigravity', cwd: 'demo/gild', where: 'gild / 1', status: 'working' },
+    { address: 't1blank', state: 'live', agent: 'codex', name: '', cwd: 'demo/gild', where: 'gild / 2', status: 'working' },
+  ];
+  const spSubPaneMap = new Map(spSubPanes.map((p) => [p.pane, p]));
+  const spModelNoLive = buildHerdrSpacesModel({
+    machineList: [], spaceList: spSubList, allPanes: spSubPanes, liveTerminals: [],
+    allAgents: spSubAgents, hiddenAddrs: new Set(),
+  });
+  assert.deepEqual((spModelNoLive.groups[0]?.spaces?.[0]?.agents || []).map((a) => a.address).sort(), ['t1m1', 't1prim'], 'Spaces without liveTerminals hides subagent and preserves agent.isPrimaryAgent');
+  const agModelNoLive = buildHerdrAgentsModel({
+    chatAgents: spSubAgents, allAgents: spSubAgents, liveTerminals: [], paneMap: spSubPaneMap,
+    hiddenAddrs: new Set(), machineList: [],
+  });
+  assert.deepEqual((agModelNoLive.groups || []).flatMap((g) => (g.items || []).map((i) => i.address)).sort(), ['t1m1', 't1prim'], 'Priority without liveTerminals matches Spaces exactly');
+
+  const spModelWithLive = buildHerdrSpacesModel({
+    machineList: [], spaceList: spSubList, allPanes: spSubPanes, liveTerminals: spSubLive,
+    allAgents: spSubAgents, hiddenAddrs: new Set(),
+  });
+  assert.deepEqual((spModelWithLive.groups[0]?.spaces?.[0]?.agents || []).map((a) => a.address).sort(), ['t1m1', 't1prim'], 'Spaces with blank-name live terminal hides t1blank and preserves t1prim');
+  const agModelWithLive = buildHerdrAgentsModel({
+    chatAgents: spSubAgents, allAgents: spSubAgents, liveTerminals: spSubLive, paneMap: spSubPaneMap,
+    hiddenAddrs: new Set(), machineList: [],
+  });
+  assert.deepEqual((agModelWithLive.groups || []).flatMap((g) => (g.items || []).map((i) => i.address)).sort(), ['t1m1', 't1prim'], 'Priority with blank-name live terminal matches Spaces exactly');
+
+  // Production resolveSidebarModelsMemo() (through filterNavigableAgents) MUST ALSO preserve pane-backed primary t1prim during partial live snapshots!
+  const prodPartialLive = resolveSidebarModelsMemo(null, {
+    activeTab: 'priority', machineList: [], spaceList: spSubList, allPanes: spSubPanes,
+    liveTerminals: spSubLive, allAgents: spSubAgents, paneMap: spSubPaneMap,
+    hiddenAddrs: new Set(), spaceOrder: [], archivedSet: new Set(), pins: [], pinOverrides: null, query: '', changedMap: {}, now: 5000,
+  });
+  assert.deepEqual((prodPartialLive.agentsModel.groups || []).flatMap((g) => (g.items || []).map((i) => i.address)).sort(), ['t1m1', 't1prim'], 'Production resolveSidebarModelsMemo with partial liveTerminals must preserve pane-backed primary t1prim and hide t1blank/t1px');
+
+  // Agent with live parent + isPrimaryAgent ONLY on agent object (not on terminal) MUST NOT be re-nested in Priority
+  // EVEN THROUGH production resolveSidebarModelsMemo()!
+  const nestedPrimLive = [
+    { address: 't1m1', state: 'live', agent: 'antigravity', cwd: 'demo/gild', where: 'gild / 1', status: 'working' },
+    { address: 't1childprim', state: 'live', parent: 't1m1', agent: 'codex', name: {}, template: {}, cwd: 'demo/gild', where: 'gild / 2', status: 'working' },
+  ];
+  const nestedPrimAgents = [
+    { address: 't1m1', space: 'sp-sub', space_name: 'gild', pane: 'p1', status: 'working', program: { name: 'antigravity', agent: true } },
+    { address: 't1childprim', space: 'sp-sub', space_name: 'gild', pane: 'p4', pane_name: 'codex-main', isPrimaryAgent: true, status: 'working', program: { name: 'codex', agent: true } },
+  ];
+  const agPrimModel = buildHerdrAgentsModel({
+    chatAgents: nestedPrimAgents, allAgents: nestedPrimAgents, liveTerminals: nestedPrimLive, paneMap: spSubPaneMap,
+    hiddenAddrs: new Set(), machineList: [],
+  });
+  assert.deepEqual((agPrimModel.groups || []).flatMap((g) => (g.items || []).map((i) => i.address)).sort(), ['t1childprim', 't1m1'], 'Explicit agent.isPrimaryAgent with live parent must stay top-level in Priority');
+
+  const primMemoView = {};
+  const prodPrim = resolveSidebarModelsMemo(primMemoView, {
+    activeTab: 'priority', machineList: [], spaceList: spSubList, allPanes: spSubPanes,
+    liveTerminals: nestedPrimLive, allAgents: nestedPrimAgents, paneMap: spSubPaneMap,
+    hiddenAddrs: new Set(), spaceOrder: [], archivedSet: new Set(), pins: [], pinOverrides: null, query: '', changedMap: {}, now: 5000,
+  });
+  assert.deepEqual((prodPrim.agentsModel.groups || []).flatMap((g) => (g.items || []).map((i) => i.address)).sort(), ['t1childprim', 't1m1'], 'Production resolveSidebarModelsMemo must preserve explicit agent.isPrimaryAgent with live parent in Priority');
+
+  // Flipping isPrimaryAgent off on the agent object must bust warm memo and fold t1childprim under t1m1!
+  const prodDemoted = resolveSidebarModelsMemo(primMemoView, {
+    activeTab: 'priority', machineList: [], spaceList: spSubList, allPanes: spSubPanes,
+    liveTerminals: nestedPrimLive,
+    allAgents: nestedPrimAgents.map((a) => (a.address === 't1childprim' ? { ...a, isPrimaryAgent: false } : a)),
+    paneMap: spSubPaneMap,
+    hiddenAddrs: new Set(), spaceOrder: [], archivedSet: new Set(), pins: [], pinOverrides: null, query: '', changedMap: {}, now: 5100,
+  });
+  assert.deepEqual((prodDemoted.agentsModel.groups || []).flatMap((g) => (g.items || []).map((i) => i.address)).sort(), ['t1m1'], 'Flipping agent.isPrimaryAgent off must bust resolveSidebarModelsMemo cache');
+
+  // Non-string object fields on tm.name/tm.template must not stringify to "[object Object]" and mask real agent pane_name
+  const { mergeClassifyMeta } = await import('../mods/chat-layout/lib/channels.js');
+  const mergedObj = mergeClassifyMeta(
+    { address: 't-obj', pane_name: 'codex-imple-4378bf', template: 'worker' },
+    { address: 't-obj', name: { bad: true }, template: { bad: true } },
+    null,
+  );
+  assert.equal(mergedObj.name, 'codex-imple-4378bf');
+  assert.equal(mergedObj.template, 'worker');
+
+  // Full buildChannelItems (without tabsOnly): agent/pane-only isPrimaryAgent must NOT duplicate as child,
+  // and agent/pane-only gild.hidden must NOT resurrect as child of t1!
+  const chSpace = { id: 'sp-ch', name: 'gild', tabs: [{ id: 'tb1', index: 1, active: true }, { id: 'tb2', index: 2 }, { id: 'tb3', index: 3 }] };
+  const chPanes = [
+    { pane: 'p1', space: 'sp-ch', tab: 'tb1', terminal: 't1', cwd: 'demo/gild', program: { name: 'AGY', agent: true } },
+    { pane: 'p2', space: 'sp-ch', tab: 'tb2', terminal: 't2', cwd: 'demo/gild', isPrimaryAgent: true, program: { name: 'codex', agent: true } },
+    { pane: 'p3', space: 'sp-ch', tab: 'tb3', terminal: 't3', cwd: 'demo/gild', labels: { 'gild.hidden': true }, program: { name: 'codex', agent: true } },
+  ];
+  const chAgents = [
+    { address: 't1', space: 'sp-ch', tab: 'tb1', pane: 'p1', status: 'working', program: { name: 'AGY', agent: true } },
+    { address: 't2', space: 'sp-ch', tab: 'tb2', pane: 'p2', status: 'working', program: { name: 'codex', agent: true } },
+    { address: 't3', space: 'sp-ch', tab: 'tb3', pane: 'p3', status: 'working', program: { name: 'codex', agent: true } },
+  ];
+  const chLive = [
+    { address: 't1', state: 'live', parent: null, agent: 'antigravity', cwd: 'demo/gild' },
+    { address: 't2', state: 'live', parent: 't1', agent: 'codex', cwd: 'demo/gild' },
+    { address: 't3', state: 'live', parent: 't1', agent: 'codex', cwd: 'demo/gild' },
+  ];
+  const chRes = buildChannelItems(chSpace, chPanes, chAgents, chLive);
+  assert.deepEqual(chRes.tabItems.map((x) => x.address).sort(), ['t1', 't2']);
+  assert.deepEqual(chRes.subItems.map((x) => x.address), [], 'pane-only primary t2 must not duplicate in subItems and pane-only hidden t3 must not resurrect in subItems');
+
+  // Agent-only live metadata without a pane + orphan descendant hidden only on a pane MUST NOT leak into subItems!
+  const chSpace2 = { id: 'sp-ch2', name: 'gild', tabs: [{ id: 'tb1', index: 1, active: true }, { id: 'tb2', index: 2 }, { id: 'tb3', index: 3 }] };
+  const chPanes2 = [
+    { pane: 'p1', space: 'sp-ch2', tab: 'tb1', terminal: 't1', cwd: 'demo/gild', program: { name: 'AGY', agent: true } },
+    { pane: 'p2', space: 'sp-ch2', tab: 'tb2', terminal: 't-orph', cwd: 'demo/gild', program: { name: 'codex', agent: true } },
+    { pane: 'p3', space: 'sp-ch2', tab: 'tb3', terminal: 't-orph-hid', cwd: 'demo/gild', labels: { 'gild.hidden': true }, program: { name: 'codex', agent: true } },
+  ];
+  const chAgents2 = [
+    { address: 't1', space: 'sp-ch2', tab: 'tb1', pane: 'p1', status: 'working', program: { name: 'AGY', agent: true } },
+    { address: 't-agent-only-prim', labels: { 'gild.role': 'primary' }, status: 'working', program: { name: 'codex', agent: true } },
+    { address: 't-agent-only-hid', labels: { 'gild.hidden': true }, status: 'working', program: { name: 'codex', agent: true } },
+  ];
+  const chLive2 = [
+    { address: 't1', state: 'live', parent: null, agent: 'antigravity', cwd: 'demo/gild' },
+    { address: 't-agent-only-prim', state: 'live', parent: 't1', agent: 'codex', cwd: 'demo/gild' },
+    { address: 't-agent-only-hid', state: 'live', parent: 't1', agent: 'codex', cwd: 'demo/gild' },
+    { address: 't-orph', state: 'live', parent: 'dead-p', agent: 'codex', cwd: 'demo/gild' },
+    { address: 't-orph-hid', state: 'live', parent: 't-orph', agent: 'codex', cwd: 'demo/gild' },
+  ];
+  const chRes2 = buildChannelItems(chSpace2, chPanes2, chAgents2, chLive2);
+  assert.deepEqual(chRes2.subItems.map((x) => x.address), ['t-orph'], 'agent-only primary/hidden live children and pane-hidden orphan descendants must never leak into subItems');
+
+  // Duplicate pane terminal refs dedupe cleanly, padded addresses trim consistently, and hidden pane-only roots do not poison CWD uniqueness!
+  const chSpace3 = { id: 'sp-ch3', name: 'gild', tabs: [{ id: 'tb1', index: 1, active: true }, { id: 'tb2', index: 2 }, { id: 'tb3', index: 3 }] };
+  const chPanes3 = [
+    { pane: 'p1', space: 'sp-ch3', tab: 'tb1', terminal: 't1', cwd: 'demo/uniq', program: { name: 'AGY', agent: true } },
+    { pane: 'p1-dup', space: 'sp-ch3', tab: 'tb2', terminal: ' t1 ', cwd: 'demo/uniq', program: { name: 'AGY', agent: true } },
+    { pane: 'p-hid-offline', space: 'sp-ch3', tab: 'tb3', terminal: 't-hid-off', cwd: 'demo/uniq', labels: { 'gild.hidden': true }, program: { name: 'codex', agent: true } },
+  ];
+  const chAgents3 = [
+    { address: 't1', space: 'sp-ch3', tab: 'tb1', pane: 'p1', status: 'working', program: { name: 'AGY', agent: true } },
+    { address: ' t-pad-hid ', labels: { 'gild.hidden': true }, status: 'working', program: { name: 'codex', agent: true } },
+  ];
+  const chLive3 = [
+    { address: 't1', state: 'live', parent: null, agent: 'antigravity', cwd: 'demo/uniq' },
+    { address: 't-pad-hid', state: 'live', parent: 't1', agent: 'codex', cwd: 'demo/uniq' },
+    { address: 't-det-sub', state: 'live', parent: null, name: 'codex-imple-4378bf', agent: 'codex', cwd: 'demo/uniq' },
+  ];
+  const chRes3 = buildChannelItems(chSpace3, chPanes3, chAgents3, chLive3);
+  assert.deepEqual(chRes3.tabItems.map((x) => x.address), ['t1'], 'duplicate panes referencing t1 must dedupe to single tabItem');
+  assert.deepEqual(chRes3.subItems.map((x) => x.address), ['t-det-sub'], 'padded hidden agent must merge & stay hidden while hidden offline pane must not block CWD folding of t-det-sub');
+
+  // Padded-first duplicate pane + paired offline hidden pane with ordinary agent + padded hidden live terminal in Spaces!
+  const chPanes4 = [
+    { pane: 'p1-pad', space: 'sp-ch3', tab: 'tb1', terminal: ' t1 ', cwd: 'demo/uniq2', program: { name: 'AGY', agent: true } },
+    { pane: 'p1-clean', space: 'sp-ch3', tab: 'tb2', terminal: 't1', cwd: 'demo/uniq2', program: { name: 'AGY', agent: true } },
+    { pane: 'p-hid-pair', space: 'sp-ch3', tab: 'tb3', terminal: 't-hid-pair', cwd: 'demo/uniq2', labels: { 'gild.hidden': true }, program: { name: 'codex', agent: true } },
+  ];
+  const chAgents4 = [
+    { address: 't1', space: 'sp-ch3', tab: 'tb1', pane: 'p1-pad', status: 'working', program: { name: 'AGY', agent: true } },
+    { address: 't-hid-pair', space: 'sp-ch3', tab: 'tb3', pane: 'p-hid-pair', status: 'working', program: { name: 'codex', agent: true } },
+  ];
+  const chLive4 = [
+    { address: 't1', state: 'live', parent: null, agent: 'antigravity', cwd: 'demo/uniq2' },
+    { address: 't-det-sub2', state: 'live', parent: null, name: 'codex-imple-4378bf', agent: 'codex', cwd: 'demo/uniq2' },
+  ];
+  const chRes4 = buildChannelItems(chSpace3, chPanes4, chAgents4, chLive4);
+  assert.deepEqual(chRes4.tabItems.map((x) => x.address), ['t1'], 'padded-first pane must canonicalize item.address to trimmed t1');
+  assert.deepEqual(chRes4.subItems.map((x) => x.address), ['t-det-sub2'], 'paired offline agent of hidden pane must not poison CWD uniqueness');
+
+  const spPaddedHidden = buildHerdrSpacesModel({
+    machineList: [],
+    spaceList: [{ id: 'sp-pad', name: 'gild', machine: null, active: true }],
+    allPanes: [{ pane: 'p1', space: 'sp-pad', terminal: 't1', cwd: 'demo/gild', program: { name: 'codex', agent: true } }],
+    liveTerminals: [{ address: ' t1 ', state: 'live', agent: 'codex', labels: { 'gild.hidden': true }, cwd: 'demo/gild' }],
+    allAgents: [{ address: 't1', space: 'sp-pad', space_name: 'gild', pane: 'p1', status: 'working', program: { name: 'codex', agent: true } }],
+    hiddenAddrs: new Set(),
+  });
+  assert.equal((spPaddedHidden.groups[0]?.spaces || []).length, 0, 'padded hidden live terminal must match canonical pane/agent and stay hidden in Spaces');
+
+  // Mutating pane.pane_name to a generated subagent name MUST bust warm resolveSidebarModelsMemo cache!
+  const paneNameView = {};
+  const pnLive = [{ address: 't1', state: 'live', agent: 'codex', cwd: 'demo/gild', where: 'gild / 1' }];
+  const pnAgents = [{ address: 't1', space: 'sp-sub', space_name: 'gild', pane: 'p1', status: 'working', program: { name: 'codex', agent: true } }];
+  const pnPane1 = [{ pane: 'p1', space: 'sp-sub', terminal: 't1', pane_name: 'main-codex', cwd: 'demo/gild', program: { name: 'codex', agent: true } }];
+  const pnPane2 = [{ pane: 'p1', space: 'sp-sub', terminal: 't1', pane_name: 'codex-imple-4378bf', cwd: 'demo/gild', program: { name: 'codex', agent: true } }];
+  const warm1 = resolveSidebarModelsMemo(paneNameView, {
+    activeTab: 'priority', machineList: [], spaceList: spSubList, allPanes: pnPane1, liveTerminals: pnLive, allAgents: pnAgents,
+    paneMap: new Map(pnPane1.map((p) => [p.pane, p])), hiddenAddrs: new Set(), spaceOrder: [], archivedSet: new Set(), pins: [], pinOverrides: null, query: '', changedMap: {}, now: 6000,
+  });
+  assert.equal(warm1.agentsModel.totalAgents, 1);
+  const warm2 = resolveSidebarModelsMemo(paneNameView, {
+    activeTab: 'priority', machineList: [], spaceList: spSubList, allPanes: pnPane2, liveTerminals: pnLive, allAgents: pnAgents,
+    paneMap: new Map(pnPane2.map((p) => [p.pane, p])), hiddenAddrs: new Set(), spaceOrder: [], archivedSet: new Set(), pins: [], pinOverrides: null, query: '', changedMap: {}, now: 6100,
+  });
+  assert.equal(warm2.agentsModel.totalAgents, 0, 'pane.pane_name mutation to generated subagent name must bust warm memo');
+
+  // Padded pane/agent address " t1 " paired with live "t1" must NOT duplicate as hc:t1 or double-agent in production models,
+  // AND offline detached pane using pane_name must be excluded from buildUniqueCwdRootMap!
+  const padSpace = [{ id: 's', name: 'gild', machine: null, active: true }];
+  const padPanes = [
+    { pane: 'p1', space: 's', terminal: ' t1 ', cwd: 'demo/pad', program: { name: 'AGY', agent: true } },
+    { pane: 'p-off', space: 's', terminal: 't-off-sub', pane_name: 'codex-debug-1a2b3c', cwd: 'demo/pad', program: { name: 'codex', agent: true } },
+  ];
+  const padAgents = [{ address: ' t1 ', space: 's', space_name: 'gild', pane: 'p1', status: 'working', program: { name: 'AGY', agent: true } }];
+  const padLive = [
+    { address: 't1', state: 'live', agent: 'antigravity', cwd: 'demo/pad', where: 'gild / 1' },
+    { address: 't-det-pad', state: 'live', parent: null, name: 'codex-imple-4378bf', agent: 'codex', cwd: 'demo/pad' },
+  ];
+  const prodPadSpaces = resolveSidebarModelsMemo(null, {
+    activeTab: 'spaces', machineList: [], spaceList: padSpace, allPanes: padPanes, liveTerminals: padLive, allAgents: padAgents,
+    paneMap: new Map(padPanes.map((p) => [p.pane, p])), hiddenAddrs: new Set(), spaceOrder: [], archivedSet: new Set(), pins: [], pinOverrides: null, query: '', changedMap: {}, now: 7000,
+  });
+  assert.deepEqual(prodPadSpaces.spacesModel.groups.flatMap((g) => g.spaces.map((s) => s.id)), ['s'], 'padded pane/agent " t1 " must not emit duplicate hc:t1 in Spaces');
+
+  const prodPadPrio = resolveSidebarModelsMemo(null, {
+    activeTab: 'priority', machineList: [], spaceList: padSpace, allPanes: padPanes, liveTerminals: padLive, allAgents: padAgents,
+    paneMap: new Map(padPanes.map((p) => [p.pane, p])), hiddenAddrs: new Set(), spaceOrder: [], archivedSet: new Set(), pins: [], pinOverrides: null, query: '', changedMap: {}, now: 7000,
+  });
+  const prioPadItems = prodPadPrio.agentsModel.groups.flatMap((g) => g.items);
+  assert.deepEqual(prioPadItems.map((i) => i.address), ['t1'], 'padded agent " t1 " must emit single canonical t1 in Priority');
+  assert.deepEqual(prioPadItems[0].subs.map((s) => s.address), ['t-det-pad'], 'offline detached pane with pane_name must not break unique-CWD child attachment');
+
+  // Hidden padded agent " t1 " must be filtered by hiddenAddrs in Spaces & Priority without leaking hc:t1!
+  const prodPadHid = resolveSidebarModelsMemo(null, {
+    activeTab: 'spaces', machineList: [], spaceList: padSpace, allPanes: padPanes, liveTerminals: padLive, allAgents: padAgents,
+    paneMap: new Map(padPanes.map((p) => [p.pane, p])), hiddenAddrs: new Set(['t1']), spaceOrder: [], archivedSet: new Set(), pins: [], pinOverrides: null, query: '', changedMap: {}, now: 7000,
+  });
+  assert.deepEqual(prodPadHid.spacesModel.groups.flatMap((g) => g.spaces.map((s) => s.id)), [], 'hidden padded pane must not leak hc:t1');
+
+  // Padded hidden live subagent " t2 " and padded hiddenAddrs entry " t1 " must both stay hidden in Priority,
+  // whitespace-only ag.pane_name must not mask p.pane_name in offMeta, and mutating tm.pane_name must bust fastTermSig!
+  const padChildLive = [
+    { address: 't1', state: 'live', agent: 'antigravity', cwd: 'demo/pad2', where: 'gild / 1' },
+    { address: ' t2 ', state: 'live', parent: 't1', agent: 'codex', cwd: 'demo/pad2' },
+  ];
+  const padChildPanes = [
+    { pane: 'p1', space: 's', terminal: 't1', cwd: 'demo/pad2', program: { name: 'AGY', agent: true } },
+    { pane: 'p-ws', space: 's', terminal: 't-ws-sub', pane_name: 'codex-debug-1a2b3c', cwd: 'demo/pad2', program: { name: 'codex', agent: true } },
+  ];
+  const padChildAgents = [
+    { address: 't1', space: 's', space_name: 'gild', pane: 'p1', status: 'working', program: { name: 'AGY', agent: true } },
+    { address: 't-ws-sub', space: 's', space_name: 'gild', pane: 'p-ws', pane_name: '   ', status: 'working', program: { name: 'codex', agent: true } },
+  ];
+  const prodHidSub = resolveSidebarModelsMemo(null, {
+    activeTab: 'priority', machineList: [], spaceList: padSpace, allPanes: padChildPanes, liveTerminals: padChildLive, allAgents: padChildAgents,
+    paneMap: new Map(padChildPanes.map((p) => [p.pane, p])), hiddenAddrs: new Set(['t2']), spaceOrder: [], archivedSet: new Set(), pins: [], pinOverrides: null, query: '', changedMap: {}, now: 8000,
+  });
+  assert.deepEqual(prodHidSub.agentsModel.groups.flatMap((g) => g.items)[0]?.subs || [], [], 'padded hidden live child " t2 " must stay hidden in Priority');
+
+  const prodPadHidEntry = resolveSidebarModelsMemo(null, {
+    activeTab: 'priority', machineList: [], spaceList: padSpace, allPanes: padChildPanes, liveTerminals: padChildLive, allAgents: padChildAgents,
+    paneMap: new Map(padChildPanes.map((p) => [p.pane, p])), hiddenAddrs: new Set([' t1 ']), spaceOrder: [], archivedSet: new Set(), pins: [], pinOverrides: null, query: '', changedMap: {}, now: 8000,
+  });
+  assert.equal(prodPadHidEntry.chatAgents.some((a) => String(a.address).trim() === 't1'), false, 'padded hiddenAddrs entry " t1 " must filter canonical t1');
+
+  const tmPaneNameView = {};
+  const tmPnLive1 = [{ address: 't1', state: 'live', agent: 'codex', pane_name: 'main', cwd: 'demo/gild', where: 'gild / 1' }];
+  const tmPnLive2 = [{ address: 't1', state: 'live', agent: 'codex', pane_name: 'codex-imple-4378bf', cwd: 'demo/gild', where: 'gild / 1' }];
+  const tmPnAgents = [{ address: 't1', space: 's', space_name: 'gild', pane: 'p1', status: 'working', program: { name: 'codex', agent: true } }];
+  const tmPnPanes = [{ pane: 'p1', space: 's', terminal: 't1', cwd: 'demo/gild', program: { name: 'codex', agent: true } }];
+  const tmWarm1 = resolveSidebarModelsMemo(tmPaneNameView, {
+    activeTab: 'priority', machineList: [], spaceList: padSpace, allPanes: tmPnPanes, liveTerminals: tmPnLive1, allAgents: tmPnAgents,
+    paneMap: new Map(tmPnPanes.map((p) => [p.pane, p])), hiddenAddrs: new Set(), spaceOrder: [], archivedSet: new Set(), pins: [], pinOverrides: null, query: '', changedMap: {}, now: 9000,
+  });
+  assert.equal(tmWarm1.agentsModel.totalAgents, 1);
+  const tmWarm2 = resolveSidebarModelsMemo(tmPaneNameView, {
+    activeTab: 'priority', machineList: [], spaceList: padSpace, allPanes: tmPnPanes, liveTerminals: tmPnLive2, allAgents: tmPnAgents,
+    paneMap: new Map(tmPnPanes.map((p) => [p.pane, p])), hiddenAddrs: new Set(), spaceOrder: [], archivedSet: new Set(), pins: [], pinOverrides: null, query: '', changedMap: {}, now: 9100,
+  });
+  assert.equal(tmWarm2.agentsModel.totalAgents, 0, 'tm.pane_name mutation must bust fastTermSig warm memo');
+
+  // Unplaced live terminal whose hidden/subagent metadata lives ONLY on allAgents must NOT reappear as hc:<addr> Space,
+  // AND resolveActiveTarget must reject padded/agent-only/pane-only hidden savedAddr!
+  const unpLive = [
+    { address: 't-unp-hid', state: 'live', agent: 'codex', cwd: 'demo/u' },
+    { address: 't-unp-sub', state: 'live', agent: 'codex', cwd: 'demo/u' },
+    { address: 't-unp-vis', state: 'live', agent: 'codex', cwd: 'demo/u' },
+  ];
+  const unpAgents = [
+    { address: 't-unp-hid', labels: { 'gild.hidden': true }, program: { name: 'codex', agent: true } },
+    { address: 't-unp-sub', pane_name: 'codex-imple-4378bf', program: { name: 'codex', agent: true } },
+    { address: 't-unp-vis', isPrimaryAgent: true, pane_name: 'codex-imple-4378bf', program: { name: 'codex', agent: true } },
+  ];
+  const spUnp = buildHerdrSpacesModel({
+    machineList: [], spaceList: [], allPanes: [], liveTerminals: unpLive, allAgents: unpAgents, hiddenAddrs: new Set(),
+  });
+  assert.deepEqual(spUnp.groups.flatMap((g) => g.spaces.map((s) => s.id)), ['hc:t-unp-vis'], 'agent-only hidden/subagent unplaced terminals must not reappear as unassigned Spaces while explicit primary stays visible');
+
+  const fallbackItem = { address: 't-vis', isAgent: true, tabId: 'tb1' };
+  const resolvedHid = resolveActiveTarget(
+    { id: 'sp1', tabs: [{ id: 'tb1', active: true }] },
+    [fallbackItem],
+    unpAgents,
+    new Map(),
+    ' t-unp-hid ',
+    null,
+    null,
+    null,
+    unpLive,
+    null,
+    { hiddenAddrs: new Set() },
+  );
+  assert.equal(resolvedHid.address, 't-vis', 'resolveActiveTarget must reject padded agent-only hidden savedAddr and fall back to visible item');
+
+  // Duplicate agent records (hidden followed by sparse), null tm.labels clobber attempt, and stale ag.pane ID
+  // must NOT surface hidden/subagent unplaced terminals as hc:<addr> Spaces, AND resolveActiveTarget must reject
+  // hidden items even if present in allItems or pointed to by focusedTerm!
+  const dupLive = [
+    { address: 't-dup-hid', state: 'live', agent: 'codex', cwd: 'demo/d', labels: { 'gild.hidden': null } },
+    { address: 't-stale-pane', state: 'live', agent: 'codex', name: 'codex-debug-1a2b3c', cwd: 'demo/d' },
+  ];
+  const dupAgents = [
+    { address: 't-dup-hid', labels: { 'gild.hidden': true }, program: { name: 'codex', agent: true } },
+    { address: ' t-dup-hid ', program: { name: 'codex', agent: true } },
+    { address: 't-stale-pane', pane: 'stale-pane-id', program: { name: 'codex', agent: true } },
+  ];
+  const spDup = buildHerdrSpacesModel({
+    machineList: [], spaceList: [{ id: 's1', name: 'main', active: true }], allPanes: [], liveTerminals: dupLive, allAgents: dupAgents, hiddenAddrs: new Set(),
+  });
+  assert.deepEqual(spDup.groups.flatMap((g) => g.spaces.map((s) => s.id)), ['s1'], 'duplicate agent records, null tm.labels, and stale ag.pane must not leak hc:<addr> Spaces');
+
+  const resolvedFromAllItems = resolveActiveTarget(
+    { id: 'sp1', tabs: [{ id: 'tb1', active: true }] },
+    [{ address: 't-dup-hid', isAgent: true, tabId: 'tb1' }, fallbackItem],
+    dupAgents,
+    new Map(),
+    't-dup-hid',
+    null,
+    't-dup-hid',
+    null,
+    dupLive,
+    null,
+    { hiddenAddrs: new Set() },
+  );
+  assert.equal(resolvedFromAllItems.address, 't-vis', 'resolveActiveTarget must filter hidden saved/focused items even when already in allItems');
 });

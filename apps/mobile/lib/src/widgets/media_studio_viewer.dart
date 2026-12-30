@@ -2,7 +2,9 @@ import 'dart:convert';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:webview_flutter/webview_flutter.dart';
+import '../api_client.dart';
 import '../app_controller.dart';
+import '../models.dart';
 import '../theme.dart';
 
 final RegExp _kAudioExtRe = RegExp(r'\.(mp3|wav|m4a|aac|ogg|opus|flac|weba)(?:[?#].*)?$', caseSensitive: false);
@@ -107,6 +109,48 @@ String formatMobileStudioDraft(String existingDraft, Map<String, dynamic> data, 
   return lines.where((l) => l.trim().isNotEmpty).join('\n');
 }
 
+/// Immutable origin context captured once when an artifact preview or studio session opens,
+/// ensuring later editor mounts cannot silently bind an old artifact to a newly switched session.
+class StudioOriginSnapshot {
+  const StudioOriginSnapshot({
+    required this.profile,
+    required this.profileKey,
+    required this.address,
+    required this.destMachine,
+    required this.hostId,
+    required this.demoMode,
+  });
+
+  final GatewayProfile profile;
+  final String profileKey;
+  final String address;
+  final String destMachine;
+  final String hostId;
+  final bool demoMode;
+
+  static String hostIdOf(HerdrAppController c) =>
+      c.liveTransport is HttpHerdrTransport ? ((c.liveTransport as HttpHerdrTransport).currentHostId(c.activeProfile) ?? '') : '';
+
+  factory StudioOriginSnapshot.capture(HerdrAppController c) {
+    final p = c.activeProfile;
+    return StudioOriginSnapshot(
+      profile: p,
+      profileKey: '${p.cleanBaseUrl}|${p.token}',
+      address: (c.activeAddress ?? '').trim(),
+      destMachine: (c.activeSession?.machine ?? '').trim(),
+      hostId: hostIdOf(c),
+      demoMode: c.demoMode,
+    );
+  }
+
+  bool matches(HerdrAppController c) =>
+      c.demoMode == demoMode &&
+      '${c.activeProfile.cleanBaseUrl}|${c.activeProfile.token}' == profileKey &&
+      (c.activeAddress ?? '').trim() == address &&
+      (c.activeSession?.machine ?? '').trim() == destMachine &&
+      hostIdOf(c) == hostId;
+}
+
 class MediaStudioViewer extends StatefulWidget {
   const MediaStudioViewer({
     super.key,
@@ -114,7 +158,9 @@ class MediaStudioViewer extends StatefulWidget {
     required this.path,
     required this.title,
     required this.mode,
+    required this.origin,
     this.machine,
+    this.machinePinned = false,
     this.onCompleted,
   });
 
@@ -122,7 +168,9 @@ class MediaStudioViewer extends StatefulWidget {
   final String path;
   final String title;
   final String mode;
+  final StudioOriginSnapshot origin;
   final String? machine;
+  final bool machinePinned;
   final VoidCallback? onCompleted;
 
   @override
@@ -132,25 +180,51 @@ class MediaStudioViewer extends StatefulWidget {
 class _MediaStudioViewerState extends State<MediaStudioViewer> {
   WebViewController? _web;
   bool _loading = true;
+  bool _busy = false;
+  bool _closed = false;
   String? _error;
+  late final StudioOriginSnapshot _origin;
+  late final String _sourceMachine;
 
   bool get _hasNativeWebView => WebViewPlatform.instance != null;
+
+  bool _isOriginCurrent() => _origin.matches(widget.controller);
 
   @override
   void initState() {
     super.initState();
-    if (_hasNativeWebView && !widget.controller.demoMode) {
+    _origin = widget.origin;
+    _sourceMachine = widget.machinePinned
+        ? (widget.machine ?? '').trim()
+        : ((widget.machine ?? '').trim().isNotEmpty ? widget.machine!.trim() : _origin.destMachine);
+    if (_hasNativeWebView && !_origin.demoMode) {
       _bootStudio();
     } else {
       _loading = false;
     }
   }
 
+  Future<void> _ackStudio(String? requestId, {required bool ok, String? error}) async {
+    if (requestId == null || requestId.isEmpty || _web == null || !mounted) return;
+    final js = 'window.__gildStudioAck && window.__gildStudioAck(${jsonEncode(requestId)}, ${ok ? 'true' : 'false'}, ${jsonEncode(error ?? '')});';
+    try {
+      await _web!.runJavaScript(js).timeout(const Duration(seconds: 3));
+    } catch (_) {}
+  }
+
   Future<void> _bootStudio() async {
+    if (!_isOriginCurrent()) {
+      if (mounted) setState(() { _loading = false; _error = '활성 세션 또는 연결이 변경되었습니다'; });
+      return;
+    }
     final c = widget.controller;
-    final profile = c.activeProfile;
+    final profile = _origin.profile;
     final ticket = await c.refreshMediaTicket();
-    final effMachine = (widget.machine ?? '').trim().isNotEmpty ? widget.machine!.trim() : (c.activeSession?.machine ?? '');
+    if (!mounted || !_isOriginCurrent()) {
+      if (mounted) setState(() { _loading = false; _error = '스튜디오 준비 중 활성 세션 또는 연결이 변경되었습니다'; });
+      return;
+    }
+    final effMachine = _sourceMachine;
     final qp = <String, String>{
       'path': widget.path,
       'mode': widget.mode,
@@ -160,57 +234,116 @@ class _MediaStudioViewerState extends State<MediaStudioViewer> {
     final uri = Uri.parse('${profile.cleanBaseUrl}/api/studio').replace(queryParameters: qp);
     final tok = profile.token.trim();
     final headers = tok.isNotEmpty ? {'Authorization': 'Bearer $tok'} : const <String, String>{};
-    if (!mounted) return;
+    final allowedOrigin = '${uri.scheme}://${uri.authority}';
     final ctrl = WebViewController()
       ..setJavaScriptMode(JavaScriptMode.unrestricted)
       ..setBackgroundColor(const Color(0xFF0F1218))
       ..addJavaScriptChannel('GildStudio', onMessageReceived: (msg) => _handleStudioMessage(msg.message))
       ..setNavigationDelegate(
         NavigationDelegate(
-          onPageFinished: (_) { if (mounted) setState(() => _loading = false); },
+          onNavigationRequest: (req) {
+            final target = Uri.tryParse(req.url);
+            if (target == null) return NavigationDecision.prevent;
+            final sameOrigin = '${target.scheme}://${target.authority}' == allowedOrigin;
+            final allowedPath = target.path.contains('/api/studio') || target.path.contains('/api/media');
+            return (sameOrigin && allowedPath) ? NavigationDecision.navigate : NavigationDecision.prevent;
+          },
+          onPageFinished: (_) { if (mounted && _isOriginCurrent()) setState(() => _loading = false); },
           onWebResourceError: (err) {
-            if (err.isForMainFrame == false || !mounted) return;
+            if (err.isForMainFrame == false || !mounted || !_isOriginCurrent()) return;
             setState(() { _loading = false; _error = err.description; });
           },
         ),
       );
     await ctrl.loadRequest(uri, headers: headers);
-    if (mounted) setState(() => _web = ctrl);
+    if (!mounted || !_isOriginCurrent()) {
+      if (mounted) setState(() { _loading = false; _error = '스튜디오 로드 중 활성 세션 또는 연결이 변경되었습니다'; });
+      return;
+    }
+    setState(() => _web = ctrl);
   }
 
   Future<void> _handleStudioMessage(String raw) async {
+    String? requestId;
     try {
       final decoded = jsonDecode(raw);
       if (decoded is! Map<String, dynamic>) return;
+      requestId = decoded['requestId'] is String ? decoded['requestId'] as String : null;
+      if (_busy || _closed) {
+        await _ackStudio(requestId, ok: false, error: '이미 처리 중입니다');
+        return;
+      }
       if (decoded['type'] == 'close') {
-        widget.onCompleted?.call();
+        if (!_isOriginCurrent()) {
+          await _ackStudio(requestId, ok: false, error: '활성 세션 또는 연결이 변경되었습니다');
+          return;
+        }
+        _busy = true;
+        try {
+          _closed = true;
+          await _ackStudio(requestId, ok: true);
+          if (mounted && _isOriginCurrent()) widget.onCompleted?.call();
+        } finally {
+          _busy = false;
+        }
         return;
       }
       final c = widget.controller;
-      final uploaded = <String>[];
-      final addr = c.activeAddress;
-      if (addr != null && addr.isNotEmpty && !addr.startsWith('dori://')) {
-        final stem = widget.title.replaceAll(RegExp(r'[^A-Za-z0-9._-]+'), '_');
-        final stamp = DateTime.now().millisecondsSinceEpoch;
-        for (final pair in [('png', '$stem-$stamp-review.png'), ('mask', '$stem-$stamp-review.mask.png')]) {
-          final b64 = '${decoded[pair.$1] ?? ''}'.trim();
-          if (b64.isEmpty) continue;
-          try {
-            final up = await c.uploadMediaBase64(addr, pair.$2, b64);
-            if (up != null && up.isNotEmpty) uploaded.add(up);
-          } catch (_) {}
+      if (!_isOriginCurrent()) {
+        if (mounted) {
+          ScaffoldMessenger.maybeOf(context)?.showSnackBar(
+            const SnackBar(content: Text('스튜디오를 연 세션과 현재 활성 세션이 달라 저장하지 않았습니다'), duration: Duration(seconds: 3)),
+          );
         }
+        await _ackStudio(requestId, ok: false, error: '활성 세션 또는 연결이 변경되었습니다');
+        return;
       }
-      final nextDraft = formatMobileStudioDraft(c.currentDraft, decoded, uploadedPaths: uploaded);
-      c.updateDraft(nextDraft);
-      HapticFeedback.mediumImpact();
-      if (mounted) {
+      _busy = true;
+      try {
+        final uploaded = <String>[];
+        final hasUploads = '${decoded['png'] ?? ''}'.trim().isNotEmpty || '${decoded['mask'] ?? ''}'.trim().isNotEmpty;
+        if (hasUploads && !_origin.demoMode) {
+          if (_origin.address.isEmpty || _origin.address.startsWith('dori://')) {
+            throw StateError('활성 에이전트 세션이 없어 스튜디오 이미지를 업로드할 수 없습니다');
+          }
+          final stem = widget.title.replaceAll(RegExp(r'[^A-Za-z0-9._-]+'), '_');
+          final stamp = DateTime.now().millisecondsSinceEpoch;
+          for (final pair in [('png', '$stem-$stamp-review.png'), ('mask', '$stem-$stamp-review.mask.png')]) {
+            final b64 = '${decoded[pair.$1] ?? ''}'.trim();
+            if (b64.isEmpty) continue;
+            if (!mounted || !_isOriginCurrent()) {
+              throw StateError('업로드 중 활성 세션 또는 연결이 변경되었습니다');
+            }
+            final up = await c.uploadMediaBase64(_origin.address, pair.$2, b64);
+            if (up == null || up.trim().isEmpty) {
+              throw StateError('스튜디오 이미지 업로드 실패 (${pair.$2})');
+            }
+            uploaded.add(up.trim());
+          }
+        }
+        if (!mounted || !_isOriginCurrent()) {
+          throw StateError('세션이 변경되어 드래프트를 업데이트하지 않았습니다');
+        }
+        final nextDraft = formatMobileStudioDraft(c.currentDraft, decoded, uploadedPaths: uploaded);
+        c.updateDraft(nextDraft);
+        HapticFeedback.mediumImpact();
         ScaffoldMessenger.maybeOf(context)?.showSnackBar(
           const SnackBar(content: Text('편집 피드백이 컴포저 드래프트에 추가되었습니다'), duration: Duration(seconds: 2)),
         );
+        _closed = true;
+        await _ackStudio(requestId, ok: true);
+        if (mounted && _isOriginCurrent()) widget.onCompleted?.call();
+      } finally {
+        _busy = false;
       }
-      widget.onCompleted?.call();
-    } catch (_) {}
+    } catch (err) {
+      await _ackStudio(requestId, ok: false, error: '$err');
+      if (mounted) {
+        ScaffoldMessenger.maybeOf(context)?.showSnackBar(
+          SnackBar(content: Text('스튜디오 저장 실패: $err'), duration: const Duration(seconds: 3)),
+        );
+      }
+    }
   }
 
   @override

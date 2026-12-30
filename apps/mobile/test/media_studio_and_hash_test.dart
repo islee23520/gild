@@ -63,6 +63,7 @@ void main() {
         home: Scaffold(
           body: MediaStudioViewer(
             controller: c,
+            origin: StudioOriginSnapshot.capture(c),
             path: '/tmp/bgm.mp3',
             title: 'bgm.mp3',
             mode: 'audio',

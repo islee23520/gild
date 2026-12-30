@@ -20,7 +20,7 @@ import { enrichDoriHcTarget } from './lib/dori-hc-sessions.js';
 import { DORI_INFO_KEY, makeDoriTarget } from './lib/dori-state.js';
 import { collectDoriManagedAddresses } from './lib/dori-visibility.js';
 import { updateActiveDraft } from './lib/draft-sync.js';
-import { emitFeedPulse, initChatViewDefaults, openSessionArtifactModal, openSessionArtifactViewer, openSessionImageViewer, releaseChatViewResources, resolveRoomViewContext, syncFeedOnRender, toggleReportsFilter } from './lib/feed-sync.js';
+import { HERDR_SNAP_CACHE, clearHerdrSnapPending, emitFeedPulse, getHerdrSnapSWR, initChatViewDefaults, invalidateHerdrSnap, openSessionArtifactModal, openSessionArtifactViewer, openSessionImageViewer, releaseChatViewResources, resolveRoomViewContext, syncFeedOnRender, toggleReportsFilter } from './lib/feed-sync.js';
 import { confirmSlashSel, moveSlashSel, runSlashInsert, runSlashRefresh, runSlashSend, toggleSlashMenu } from './lib/slash-actions.js';
 import { initImageViewer } from './lib/image-zoom.js';
 import { initLauncherState, hydrateDefaultAgent, hydrateSpaceFolders } from './lib/launcher.js';
@@ -125,7 +125,7 @@ export default class Chat extends View {
   loadSettings(cx) { cx.spawn(async (cx) => { const s = await readSettingsState().catch(() => null); if (s) { this.person = s.person; this.personLoaded = true; syncAppearanceShared(s.person); } cx.notify(); }); }
   saveAppearance(mode, cx) { cx.spawn(async (cx) => { const n = await saveAppearanceCAS(mode); if (n) { this.person = n; this.personLoaded = true; } cx.notify(); }); }
   loadArtifact(cx, artOverride = null, force = false) { runLoadArtifact(this, cx, artOverride, props(), force); }
-  async close() { if (props()?.role === 'right-drawer') clearRightDrawerIfMatches(props()?.overlay, { shared, setShared }); if (props()?.role === 'remote-view') releaseRemoteView(this); stopGilddBridge(this); stopWorkspaceWatcher(this); this.sidebarSearchInput?.release?.(); releaseChatViewResources(this, releasePersonaEditor); }
+  async close() { clearHerdrSnapPending(HERDR_SNAP_CACHE); if (props()?.role === 'right-drawer') clearRightDrawerIfMatches(props()?.overlay, { shared, setShared }); if (props()?.role === 'remote-view') releaseRemoteView(this); stopGilddBridge(this); stopWorkspaceWatcher(this); this.sidebarSearchInput?.release?.(); releaseChatViewResources(this, releasePersonaEditor); }
   isConfirming(key) { return Boolean(this.confirmClose && this.confirmClose.key === key && Date.now() < this.confirmClose.expiresAt); }
   requestClose(key, actionFn, cx) { if (this.isConfirming(key)) { this.confirmClose = null; actionFn(); cx.notify(); return; } this.confirmClose = { key, expiresAt: Date.now() + 4000 }; cx.notify(); if (!checking()) cx.timer.after(4100, (cx) => { if (this.confirmClose?.key === key && Date.now() >= this.confirmClose.expiresAt) { this.confirmClose = null; cx.notify(); } }); }
   focusComposer(cx, force = false) { if (!force && isInteractionLocked(this.answerDrafts, this.ownTarget()?.address)) return; this.ta?.focus(); cx?.timer?.after(60, () => { if (force || !isInteractionLocked(this.answerDrafts, this.ownTarget()?.address)) this.ta?.focus(); }); }
@@ -140,7 +140,7 @@ export default class Chat extends View {
   openMoveTo(cx, target = null) { openMoveDialog(target || this.ownTarget(), cx, { appHome, checking, openOverlay, readTextFile, notify }); } openMenu(kind, targetObj, cx) { openContextMenu(kind, targetObj, cx, { appHome, checking, openOverlay, readTextFile }); }
   openImageViewer(entry, ref) { openSessionImageViewer(entry, ref, this.ownTarget()?.address); } openArtifactViewer(art) { openSessionArtifactViewer(art, this.ownTarget()?.address); } openArtifactModal(art) { openSessionArtifactModal(art, this.ownTarget()?.address); } startArtifactSync(cx) { runStartArtifactSync(this, cx); }
 
-  selectItem(item, openTerminal, cx) { Chat._snap = null; Chat._doriSnap = null; runSafely('selectItem', props()?.role || 'sidebar', cx, () => {
+  selectItem(item, openTerminal, cx) { invalidateHerdrSnap(HERDR_SNAP_CACHE); runSafely('selectItem', props()?.role || 'sidebar', cx, () => {
     setShared(TARGET_KEY, item.address); markExplicitTarget(item.address, setShared);
     if (item.isDori || item.isRoom) { applyTargetView(this, item, cx); return; }
     if (openTerminal) { if (item.isSubAgent) { run('terminal.peek', { terminal: item.address }); return; } setGlobalViewMode('terminal', cx); }
@@ -160,7 +160,7 @@ export default class Chat extends View {
     }
   }); }
 
-  startSyncLoop(cx) { watchHistory(cx); slimOversizedSharedOnce(cx); cx.timer.every(1500, (cx) => runSafely('sync-tick', 'top', cx, () => tickTopSync(this, cx, { visible: appWindow()?.visible }))); }
+  startSyncLoop(cx) { watchHistory(cx); slimOversizedSharedOnce(cx); cx.timer.every(1500, (cx) => runSafely('sync-tick', 'top', cx, () => { const sw = tickTopSync(this, cx, { visible: appWindow()?.visible }); if (sw) syncVoiceCallOnTargetSwitch(this, sw, sw.isDori || sw.isRoom ? 'generic' : detectProvider(sw), cx, voiceCallDeps()); })); }
 
   startFeedLoop(cx) { cx.spawn(async (cx) => {
     for (;;) {
@@ -221,20 +221,18 @@ export default class Chat extends View {
     if (role === 'artifact-viewer' || role === 'artifact-sidebar' || role === 'right-drawer') return role === 'artifact-viewer' ? renderArtifactViewer({ view: this, t }, false) : (role === 'right-drawer' ? renderRightDrawerOverlay({ view: this, t, cx, art: shared(ARTIFACT_KEY) || null }) : renderRightSidebar({ view: this, t, cx, art: shared(ARTIFACT_KEY) || null }));
     if (role === 'slash-picker' || role === 'launcher') return role === 'slash-picker' ? renderSlashOverlay({ view: this, t }) : renderLauncherOverlay({ view: this, t, cx });
     if (role === 'machines' || role === 'persona-editor') return role === 'machines' ? renderMachinesOverlay({ view: this, t, readTextFile }) : renderPersonaEditorOverlay({ view: this, t });
-    if (role === 'top') { const nowT = Date.now(); if (!Chat._ltMemo || (nowT - Chat._ltMemo.at) >= 400) { const lt = layout(); Chat._ltMemo = { at: nowT, sbH: Boolean(findNode(lt, 'sidebar')?.hidden), artH: Boolean(findNode(lt, 'artifact-pane')?.hidden) }; } return renderTopBar({ view: this, t, sidebarHidden: Chat._ltMemo.sbH, artifactHidden: Chat._ltMemo.artH }); }
-    markRenderStage(role, 'collect-herdr'); const nowS = Date.now();
-    if (!Chat._snap || (nowS - Chat._snap.at) >= 450) { const allA = agents(), allP = panes(), pCnt = new Map(); for (const p of allP) if (p.tab) pCnt.set(p.tab, (pCnt.get(p.tab) || 0) + 1); const allSp = spaces(), liveT = terminals().filter((tm) => tm.state === 'live'), mList = (Chat._snap?.machineList && (nowS - (Chat._snap.mAt || 0)) < 4000) ? Chat._snap.machineList : machines(); Chat._snap = { at: nowS, mAt: (Chat._snap?.machineList && (nowS - (Chat._snap.mAt || 0)) < 4000) ? Chat._snap.mAt : nowS, machineList: mList, allAgents: allA, allPanes: allP, paneCountByTab: pCnt, allSpaces: allSp, liveTerminals: liveT, paneMap: new Map(allP.map((p) => [p.pane, p])), channel: allSp.find((s) => s.active) || allSp[0] || null }; }
-    const { allAgents, allPanes, paneCountByTab, allSpaces, liveTerminals, paneMap, channel, machineList } = Chat._snap;
-    if (!Chat._doriSnap || (nowS - Chat._doriSnap.at) >= 1200) { const di = shared(DORI_INFO_KEY); Chat._doriSnap = { at: nowS, doriInfo: di, doriHcData: di?.detected ? (shared(DORI_HC_KEY) || null) : null }; }
-    const { doriInfo, doriHcData } = Chat._doriSnap, hiddenAddrs = collectDoriManagedAddresses({ doriInfo, hcData: doriHcData, liveTerminals, machineList }), savedTarget = shared(TARGET_KEY);
+    if (role === 'top') { const nowT = Date.now(); if (!Chat._ltMemo || (nowT - Chat._ltMemo.at) >= 1000) { const lt = layout(); Chat._ltMemo = { at: nowT, sbH: Boolean(findNode(lt, 'sidebar')?.hidden), artH: Boolean(findNode(lt, 'artifact-pane')?.hidden) }; } return renderTopBar({ view: this, t, cx, sidebarHidden: Chat._ltMemo.sbH, artifactHidden: Chat._ltMemo.artH }); }
+    markRenderStage(role, 'collect-herdr');
+    const { snap, doriInfo, doriHcData, hiddenAddrs } = getHerdrSnapSWR(HERDR_SNAP_CACHE, cx, { agents, panes, spaces, terminals, machines, shared, doriInfoKey: DORI_INFO_KEY, doriHcKey: DORI_HC_KEY, collectHidden: collectDoriManagedAddresses });
+    const { allAgents, allPanes, paneCountByTab, allSpaces, liveTerminals, paneMap, channel, machineList } = snap, savedTarget = shared(TARGET_KEY);
     const { tabItems, subItems, allItems } = role === 'sidebar' ? { tabItems: [], subItems: [], allItems: [] } : buildChannelItems(channel, allPanes, allAgents, liveTerminals, { machineList, hiddenAddrs });
     markRenderStage(role, 'resolve-target');
     const isSideFeed = role === 'side-panel-feed', sideHit = isSideFeed ? resolveSidePanelFeedTarget({ shared, allSpaces, allPanes, allAgents, liveTerminals, doriInfo, doriHcData, makeDoriTarget, resolveRoomForAddr: (a) => resolveRoomForAddr(a, allPanes, allAgents, liveTerminals), enrichDoriHcTarget }) : null;
     if (isSideFeed && !sideHit?.target) return v_flex().id('side-feed-empty').size_full().bg(t.background);
     const activeTarget = isSideFeed ? sideHit.target : enrichDoriHcTarget(resolveActiveTarget(channel, allItems, allAgents, paneMap, savedTarget, doriInfo, focused()?.terminal, makeDoriTarget, liveTerminals, (a) => resolveRoomForAddr(a, allPanes, allAgents, liveTerminals, allSpaces, doriHcData, doriInfo), { preferSaved: isExplicitTargetFresh(shared(TARGET_SET_AT_KEY), savedTarget), hiddenAddrs }), doriHcData, liveTerminals, doriInfo?.machine || null);
     const effChan = isSideFeed ? (sideHit.channel || channel) : channel, effTabItems = isSideFeed ? (sideHit.tabItems || tabItems) : tabItems, effSubItems = isSideFeed ? (sideHit.subItems || subItems) : subItems;
-    const lfNeed = !role || role === 'feed' || role === 'thread'; if (lfNeed && (!this._lfMemo || (Date.now() - this._lfMemo.at) >= 450)) { const lTree = layout(); this._lfMemo = { at: Date.now(), sbH: Boolean(findNode(lTree, 'sidebar')?.hidden), artH: !isRightPanelOpen({ shared, layout: () => lTree }) }; }
-    const liteCtx = { view: this, cx, t, channel: effChan, allSpaces, allAgents, allPanes, paneMap, paneCountByTab, liveTerminals, machineList, hiddenAddrs, tabItems: effTabItems, subItems: effSubItems, activeTarget, doriInfo, doriHcData, sidebarHidden: lfNeed ? Boolean(this._lfMemo?.sbH) : false, artifactHidden: (!role || role === 'feed') ? Boolean(this._lfMemo?.artH) : false };
+    const lfNeed = !role || role === 'feed' || role === 'thread'; if (lfNeed && (!this._lfMemo || (Date.now() - this._lfMemo.at) >= 1000)) { const lTree = layout(); this._lfMemo = { at: Date.now(), sbH: Boolean(findNode(lTree, 'sidebar')?.hidden), artH: !isRightPanelOpen({ shared, layout: () => lTree }) }; }
+    const liteCtx = { view: this, cx, t, snapRef: snap, channel: effChan, allSpaces, allAgents, allPanes, paneMap, paneCountByTab, liveTerminals, machineList, hiddenAddrs, tabItems: effTabItems, subItems: effSubItems, activeTarget, doriInfo, doriHcData, sidebarHidden: lfNeed ? Boolean(this._lfMemo?.sbH) : false, artifactHidden: (!role || role === 'feed') ? Boolean(this._lfMemo?.artH) : false };
     if (role === 'sidebar') { markRenderStage(role, 'render-sidebar'); return renderSidebar(liteCtx); } if (role === 'thread') return renderThreadBar(liteCtx); if (role === 'pane') return renderPaneHeader(liteCtx);
     if (role === 'statusbar') return renderStatusInspector({ ...liteCtx, target: activeTarget, provider: activeTarget?.isDori || activeTarget?.isRoom ? 'generic' : detectProvider(activeTarget), isTerminalBar: true });
     markRenderStage(role, 'room-ctx'); const roomCtx = resolveRoomViewContext({ view: this, channel: effChan, activeTarget, allSpaces, allPanes, allAgents, liveTerminals, tabItems: effTabItems, doriHcData, doriInfo });

@@ -12,6 +12,7 @@ import '../terminal_viewport.dart';
 import '../theme.dart';
 import '../viewport_layout.dart';
 import 'keybar_settings_sheet.dart';
+import 'terminal_direct_input.dart';
 import 'terminal_graphics_overlay.dart';
 import 'terminal_keybar.dart';
 import 'terminal_selection_overlay.dart';
@@ -22,11 +23,19 @@ import 'terminal_selection_overlay.dart';
 /// - One-tap `폰 폭 (Reflow)` mode sends real PTY resize (`TIOCSWINSZ`) for native mobile-width reflow.
 /// - Korean-IME-safe single-line input bar + sticky-modifier Ovis KeyBar.
 class NativeTerminalView extends StatefulWidget {
-  const NativeTerminalView({super.key, required this.controller, this.viewport, this.overrideAddress, this.embedded = false});
+  const NativeTerminalView({
+    super.key,
+    required this.controller,
+    this.viewport,
+    this.overrideAddress,
+    this.embedded = false,
+    this.paused = false,
+  });
   final HerdrAppController controller;
   final ViewportSpec? viewport;
   final String? overrideAddress;
   final bool embedded;
+  final bool paused;
 
   @override
   State<NativeTerminalView> createState() => _NativeTerminalViewState();
@@ -38,8 +47,11 @@ class _NativeTerminalViewState extends State<NativeTerminalView> {
   late final TerminalController _termCtrl;
   late final PtySocketClient _pty;
   final GlobalKey<TerminalViewState> _termViewKey = GlobalKey<TerminalViewState>();
-  final FocusNode _focusNode = FocusNode();
+  final GlobalKey<TerminalDirectInputState> _directInputKey = GlobalKey<TerminalDirectInputState>();
+  final FocusNode _focusNode = FocusNode(canRequestFocus: false, skipTraversal: true);
+  final FocusNode _directFocus = FocusNode();
   final FocusNode _imeFocus = FocusNode();
+  final ValueNotifier<String> _composingText = ValueNotifier<String>('');
   final TextEditingController _imeCtrl = TextEditingController();
   final ScrollController _vScroll = ScrollController();
   final TransformationController _zoomCtrl = TransformationController();
@@ -47,6 +59,18 @@ class _NativeTerminalViewState extends State<NativeTerminalView> {
   final Map<int, Offset> _pointers = {};
   final TerminalGraphicsParser _gfxParser = TerminalGraphicsParser();
   final List<TerminalInlineImage> _inlineImages = [];
+
+  static const int _kMaxPendingPtyChunks = 64;
+  static const int _kMaxPendingPtyChars = 1024;
+  final List<String> _pendingPtyInput = <String>[];
+  int _pendingPtyInputChars = 0;
+  bool _pendingPtyOverflowed = false;
+  int _ptyConnGen = 0;
+  String _pendingPtyAddr = '';
+  int _pendingPtyGen = 0;
+  String _attachedProfileKey = '';
+  bool _attachedLivePty = false;
+  bool _connectingManual = false;
 
   String _attachedAddr = '', _lastFallback = '';
   PtyLinkState _linkState = PtyLinkState.disconnected;
@@ -74,7 +98,8 @@ class _NativeTerminalViewState extends State<NativeTerminalView> {
   @override
   void initState() {
     super.initState();
-    _imeOpen = !widget.embedded;
+    _directInput = !widget.embedded;
+    _imeOpen = false;
     _zoomFontSize = widget.controller.terminalFontSize;
     _fitWidth = widget.controller.terminalFitWidth;
     _fitZoomScale = widget.controller.terminalFitZoom;
@@ -82,7 +107,7 @@ class _NativeTerminalViewState extends State<NativeTerminalView> {
       _zoomCtrl.value = Matrix4.diagonal3Values(_fitZoomScale, _fitZoomScale, 1.0);
     }
     _termCtrl = TerminalController()..addListener(_onSelectionChanged);
-    _terminal = Terminal(maxLines: 5000)..onOutput = _onTerminalOutput;
+    _terminal = Terminal(maxLines: 5000)..onOutput = _dispatchTerminalInput;
     _vScroll.addListener(_onVScroll);
     widget.controller.channels.chrome.addListener(_syncSession);
     widget.controller.channels.feed.addListener(_syncDisplayPrefs);
@@ -127,10 +152,26 @@ class _NativeTerminalViewState extends State<NativeTerminalView> {
       onState: (st, err) {
         if (!mounted) return;
         setState(() => _linkState = st);
-        if (st == PtyLinkState.live && !_fitWidth) {
-          _lastSentCols = 0;
-          _lastSentRows = 0;
-          _applyMobileReflow();
+        if (st == PtyLinkState.connecting) {
+          if (_connectingManual) {
+            _connectingManual = false;
+          } else if (_attachedLivePty) {
+            // Automatic retry backoff started a new attempt -> invalidate stale paste/input controls,
+            // while preserving _pendingPtyOverflowed until genuine PtyLinkState.live.
+            _ptyConnGen += 1;
+            _resetInputControls(resetOverflow: false);
+          }
+        } else if (st == PtyLinkState.live) {
+          _connectingManual = false;
+          _flushPendingPtyInput();
+          if (!_fitWidth) {
+            _lastSentCols = 0;
+            _lastSentRows = 0;
+            _applyMobileReflow();
+          }
+        } else if (st == PtyLinkState.disconnected || st == PtyLinkState.error) {
+          _connectingManual = false;
+          _clearPendingPtyInput(resetOverflow: false);
         }
       },
     );
@@ -146,6 +187,9 @@ class _NativeTerminalViewState extends State<NativeTerminalView> {
       widget.controller.channels.chrome.addListener(_syncSession);
       widget.controller.channels.feed.addListener(_syncDisplayPrefs);
     }
+    if (widget.paused && !oldWidget.paused && _imeFocus.hasFocus) {
+      _imeFocus.unfocus();
+    }
     _syncDisplayPrefs();
     _syncSession();
   }
@@ -156,7 +200,7 @@ class _NativeTerminalViewState extends State<NativeTerminalView> {
     widget.controller.channels.feed.removeListener(_syncDisplayPrefs);
     _termCtrl.removeListener(_onSelectionChanged);
     _badgeTimer?.cancel(); _resizeDebounce?.cancel(); _pty.dispose(); _termCtrl.dispose();
-    _focusNode.dispose(); _imeFocus.dispose(); _imeCtrl.dispose();
+    _focusNode.dispose(); _directFocus.dispose(); _imeFocus.dispose(); _composingText.dispose(); _imeCtrl.dispose();
     _vScroll.dispose(); _zoomCtrl.dispose();
     super.dispose();
   }
@@ -187,7 +231,7 @@ class _NativeTerminalViewState extends State<NativeTerminalView> {
       _lastSentRows = _desktopRows;
       setState(() { _cols = _desktopCols; _rows = _desktopRows; });
       _terminal.resize(_desktopCols, _desktopRows);
-      if (_linkState == PtyLinkState.live) _pty.sendResize(_desktopCols, _desktopRows);
+      if (_linkState == PtyLinkState.live && _isAttachmentCurrent()) _pty.sendResize(_desktopCols, _desktopRows);
     }
   }
 
@@ -209,7 +253,108 @@ class _NativeTerminalViewState extends State<NativeTerminalView> {
     if (up != _scrolledUp) setState(() => _scrolledUp = up);
   }
 
-  void _resetInputControls() { _imeCtrl.clear(); _ctrlArmed = false; _ctrlLocked = false; _altArmed = false; _selectionMode = false; }
+  void _clearPendingPtyInput({bool resetOverflow = true}) {
+    _pendingPtyInput.clear();
+    _pendingPtyInputChars = 0;
+    if (resetOverflow) _pendingPtyOverflowed = false;
+    _pendingPtyAddr = '';
+    _pendingPtyGen = 0;
+  }
+
+  void _enqueuePendingPtyInput(String data) {
+    if (data.isEmpty || _attachedAddr.isEmpty) return;
+    if (_pendingPtyAddr != _attachedAddr || _pendingPtyGen != _ptyConnGen) {
+      _clearPendingPtyInput(resetOverflow: false);
+      _pendingPtyAddr = _attachedAddr;
+      _pendingPtyGen = _ptyConnGen;
+    }
+    if (_pendingPtyOverflowed) return;
+    if (_pendingPtyInput.length >= _kMaxPendingPtyChunks ||
+        _pendingPtyInputChars + data.length > _kMaxPendingPtyChars) {
+      // Abort the pending buffer rather than executing a silently truncated command on connect.
+      _pendingPtyInput.clear();
+      _pendingPtyInputChars = 0;
+      _pendingPtyOverflowed = true;
+      if (mounted) {
+        ScaffoldMessenger.maybeOf(context)
+          ?..hideCurrentSnackBar()
+          ..showSnackBar(const SnackBar(
+            content: Text('터미널 연결 대기 입력 버퍼를 초과했습니다. 연결 완료 후 다시 입력하세요.'),
+            duration: Duration(seconds: 2),
+          ));
+      }
+      return;
+    }
+    _pendingPtyInput.add(data);
+    _pendingPtyInputChars += data.length;
+  }
+
+  bool _isAttachmentCurrent() {
+    final c = widget.controller;
+    return _attachedAddr.isNotEmpty &&
+        _attachedAddr == _targetAddress &&
+        _attachedProfileKey.isNotEmpty &&
+        _profileIdentityOf(c, _attachedAddr) == _attachedProfileKey;
+  }
+
+  void _flushPendingPtyInput() {
+    if (_pendingPtyOverflowed || _pendingPtyInput.isEmpty) {
+      _clearPendingPtyInput();
+      return;
+    }
+    if (_pendingPtyAddr != _attachedAddr ||
+        _pendingPtyGen != _ptyConnGen ||
+        !_isAttachmentCurrent()) {
+      _clearPendingPtyInput();
+      return;
+    }
+    final queued = List<String>.from(_pendingPtyInput);
+    _clearPendingPtyInput();
+    for (final chunk in queued) {
+      _pty.sendInput(chunk);
+    }
+  }
+
+  String _profileIdentityOf(HerdrAppController c, [String? addr]) {
+    final http = c.liveTransport is HttpHerdrTransport ? c.liveTransport as HttpHerdrTransport : null;
+    final hostId = http?.currentHostId(c.activeProfile) ?? '';
+    final effAddr = (addr ?? _targetAddress).trim();
+    var machine = '';
+    if (effAddr.isNotEmpty) {
+      for (final t in c.terminals) {
+        if (t.address == effAddr) {
+          machine = (t.machine ?? '').trim();
+          break;
+        }
+      }
+      if (machine.isEmpty && effAddr == (c.activeAddress ?? '').trim()) {
+        machine = (c.activeSession?.machine ?? '').trim();
+      }
+    }
+    return '${c.activeProfile.cleanBaseUrl}|${c.activeProfile.token}|$hostId|$machine';
+  }
+
+  bool _canLivePtyFor(HerdrAppController c, String addr) =>
+      !c.demoMode && c.liveTransport is HttpHerdrTransport && addr.isNotEmpty && !addr.startsWith('dori://');
+
+  void _connectPtyForAddress(String addr, {required bool resetOverflow}) {
+    final c = widget.controller;
+    if (!_canLivePtyFor(c, addr)) return;
+    _ptyConnGen += 1;
+    _connectingManual = true;
+    _attachedLivePty = true;
+    _resetInputControls(resetOverflow: resetOverflow);
+    _attachedProfileKey = _profileIdentityOf(c, addr);
+    final http = c.liveTransport as HttpHerdrTransport;
+    _pty.connect(
+      c.activeProfile,
+      addr,
+      requireE2ee: http.isE2eeRequired(c.activeProfile),
+      hostId: http.currentHostId(c.activeProfile),
+    );
+  }
+
+  void _resetInputControls({bool resetOverflow = true}) { _clearPendingPtyInput(resetOverflow: resetOverflow); _imeCtrl.clear(); _directInputKey.currentState?.resetBuffer(); _ctrlArmed = false; _ctrlLocked = false; _altArmed = false; _selectionMode = false; }
 
   void _onSelectionChanged() {
     final hasSel = _termCtrl.selection != null;
@@ -259,10 +404,12 @@ class _NativeTerminalViewState extends State<NativeTerminalView> {
     _writeParsedChunk(merged);
   }
 
-  void _writeParsedChunk(String rawChunk, {bool notifyUi = true}) {
+  void _writeParsedChunk(String rawChunk, {bool notifyUi = true, bool allowQueryReplies = true}) {
     final res = _gfxParser.feed(rawChunk);
-    for (final reply in res.queryReplies) {
-      if (_linkState == PtyLinkState.live) _pty.sendInput(reply);
+    if (allowQueryReplies && _linkState == PtyLinkState.live && _isAttachmentCurrent()) {
+      for (final reply in res.queryReplies) {
+        _pty.sendInput(reply);
+      }
     }
     var gfxChanged = false;
     if (res.clearedScreen && _inlineImages.isNotEmpty) {
@@ -345,40 +492,48 @@ class _NativeTerminalViewState extends State<NativeTerminalView> {
 
   void _syncSession() {
     final c = widget.controller, addr = _targetAddress;
-    final canLivePty = !c.demoMode && c.liveTransport is HttpHerdrTransport && addr.isNotEmpty && !addr.startsWith('dori://');
+    final profileKey = _profileIdentityOf(c, addr);
+    final targetChanged = addr != _attachedAddr || profileKey != _attachedProfileKey;
+    final canLivePty = _canLivePtyFor(c, addr);
     final sameRaw = c.turnsAddress == addr ? c.rawScreen : '';
     if (!canLivePty) {
+      if (_attachedLivePty || _linkState != PtyLinkState.disconnected) {
+        _attachedLivePty = false;
+        _ptyConnGen += 1;
+        _pendingPtyBuf.clear();
+        _ptyFlushScheduled = false;
+        _pty.disconnect();
+        _resetInputControls(resetOverflow: targetChanged);
+      }
       final raw = sameRaw.trim().isEmpty ? '(터미널 화면 출력이 비어 있습니다)' : sameRaw;
-      if (addr != _attachedAddr || raw != _lastFallback) {
-        if (addr != _attachedAddr) _resetInputControls();
-        _attachedAddr = addr; _lastFallback = raw;
+      if (targetChanged || raw != _lastFallback) {
+        if (targetChanged) _resetInputControls(resetOverflow: true);
+        _attachedAddr = addr; _attachedProfileKey = profileKey; _lastFallback = raw;
         _gfxParser.reset();
         _inlineImages.clear();
         _terminal.write('\x1b[2J\x1b[H');
-        _writeParsedChunk(raw.replaceAll('\r\n', '\n').replaceAll('\n', '\r\n'), notifyUi: false);
+        _writeParsedChunk(raw.replaceAll('\r\n', '\n').replaceAll('\n', '\r\n'), notifyUi: false, allowQueryReplies: false);
       }
       return;
     }
-    if (addr != _attachedAddr) {
-      _resetInputControls();
+    if (!_attachedLivePty || targetChanged) {
+      if (_attachedLivePty || _linkState != PtyLinkState.disconnected) {
+        _attachedLivePty = false;
+        _ptyConnGen += 1;
+        _pty.disconnect();
+      }
       _termCtrl.clearSelection();
       _gfxParser.reset();
       _inlineImages.clear();
-      _attachedAddr = addr; _lastFallback = ''; _receivedPty = false;
+      _attachedAddr = addr; _attachedProfileKey = profileKey; _lastFallback = ''; _receivedPty = false;
       _pendingPtyBuf.clear(); _ptyFlushScheduled = false;
       _lastSentCols = 0; _lastSentRows = 0;
       _fitZoomScale = widget.controller.terminalFitZoom;
       _zoomCtrl.value = (_fitWidth && _fitZoomScale > 1.01) ? Matrix4.diagonal3Values(_fitZoomScale, _fitZoomScale, 1.0) : Matrix4.identity();
       _terminal.write('\x1b[2J\x1b[H');
       final seed = sameRaw.trim();
-      if (seed.isNotEmpty) _writeParsedChunk(seed.replaceAll('\r\n', '\n').replaceAll('\n', '\r\n'), notifyUi: false);
-      final http = c.liveTransport is HttpHerdrTransport ? c.liveTransport as HttpHerdrTransport : null;
-      _pty.connect(
-        c.activeProfile,
-        addr,
-        requireE2ee: http?.isE2eeRequired(c.activeProfile),
-        hostId: http?.currentHostId(c.activeProfile),
-      );
+      if (seed.isNotEmpty) _writeParsedChunk(seed.replaceAll('\r\n', '\n').replaceAll('\n', '\r\n'), notifyUi: false, allowQueryReplies: false);
+      _connectPtyForAddress(addr, resetOverflow: targetChanged);
     }
   }
 
@@ -388,9 +543,9 @@ class _NativeTerminalViewState extends State<NativeTerminalView> {
       _fitZoomScale = 1.0;
     }
     if (_fitWidth) return;
-    if (_directInput && !widthChanged) return;
+    if ((_directInput || _imeOpen) && !widthChanged) return;
     _resizeDebounce?.cancel();
-    _resizeDebounce = Timer(Duration(milliseconds: _directInput ? 320 : 120), () {
+    _resizeDebounce = Timer(Duration(milliseconds: (_directInput || _imeOpen) ? 320 : 120), () {
       if (mounted && !_fitWidth) _applyMobileReflow();
     });
   }
@@ -404,29 +559,96 @@ class _NativeTerminalViewState extends State<NativeTerminalView> {
       setState(() { _cols = grid.cols; _rows = grid.rows; });
       _terminal.resize(grid.cols, grid.rows);
     }
-    if (_linkState == PtyLinkState.live) _pty.sendResize(grid.cols, grid.rows);
+    if (_linkState == PtyLinkState.live && _isAttachmentCurrent()) _pty.sendResize(grid.cols, grid.rows);
   }
 
-  void _onTerminalOutput(String data) {
-    if (data.isEmpty) return;
-    _lastInputMs = DateTime.now().millisecondsSinceEpoch;
+  void _disarmOneShotStickyModifiers() {
+    if ((_ctrlArmed && !_ctrlLocked) || _altArmed) {
+      setState(() {
+        _ctrlArmed = false;
+        _altArmed = false;
+      });
+    }
+  }
+
+  String _consumeStickyModifiers(String data) {
     final out = applyStickyModifiers(data, ctrl: _ctrlArmed || _ctrlLocked, alt: _altArmed);
-    if ((_ctrlArmed && !_ctrlLocked) || _altArmed) setState(() { _ctrlArmed = false; _altArmed = false; });
-    if (!widget.controller.demoMode && _linkState == PtyLinkState.live) { _pty.sendInput(out); return; }
+    _disarmOneShotStickyModifiers();
+    return out;
+  }
+
+  void _emitRawTerminalOutput(String out) {
+    if (out.isEmpty) return;
+    _lastInputMs = DateTime.now().millisecondsSinceEpoch;
+    final c = widget.controller;
+    if (!c.demoMode) {
+      if (!_isAttachmentCurrent()) {
+        return;
+      }
+      if (_linkState == PtyLinkState.live) {
+        _pty.sendInput(out);
+        return;
+      }
+      if (_pendingPtyOverflowed) {
+        return;
+      }
+      if (_linkState == PtyLinkState.connecting && _attachedAddr.isNotEmpty) {
+        _enqueuePendingPtyInput(out);
+        return;
+      }
+    }
     final hcKey = resolveHcKeyForTerminalSeq(out);
-    if (hcKey != null) { widget.controller.sendKeys([hcKey]); return; }
+    if (hcKey != null) {
+      if (!_isAttachmentCurrent() || _attachedAddr.startsWith('dori://')) return;
+      final targetAddr = _attachedAddr;
+      c.sendKeysTo(targetAddr, [hcKey], profile: c.activeProfile).then((ok) {
+        if (ok && targetAddr == c.activeAddress) c.refreshActiveChat();
+      }).catchError((_) {});
+      return;
+    }
     if (isControlOrEscapeSeq(out)) return;
   }
 
-  void _submitImeText(String text) {
-    final activeAddr = _targetAddress;
-    if (_attachedAddr.isNotEmpty && activeAddr.isNotEmpty && _attachedAddr != activeAddr) return;
-    if (text.isEmpty) { _onTerminalOutput('\r'); return; }
-    if (!widget.controller.demoMode && _linkState == PtyLinkState.live) { _onTerminalOutput('$text\r'); return; }
-    widget.controller.sendMessage(text, _attachedAddr.isNotEmpty ? _attachedAddr : activeAddr);
+  void _dispatchTerminalInput(String data, {bool applySticky = true}) {
+    if (data.isEmpty) return;
+    final out = applySticky ? _consumeStickyModifiers(data) : data;
+    if (out.isEmpty) return;
+    final direct = _directInput ? _directInputKey.currentState : null;
+    if (direct != null) {
+      direct.dispatchSequence(out);
+      return;
+    }
+    _emitRawTerminalOutput(out);
   }
 
-  Future<void> _pasteClipboard() async { final txt = (await Clipboard.getData('text/plain'))?.text ?? ''; if (txt.isNotEmpty) _onTerminalOutput(txt); }
+  void _submitImeText(String text) {
+    if (!_isAttachmentCurrent()) return;
+    if (!widget.controller.demoMode && _pendingPtyOverflowed) return;
+    if (text.isEmpty) { _dispatchTerminalInput('\r'); return; }
+    if (!widget.controller.demoMode && (_linkState == PtyLinkState.live || _linkState == PtyLinkState.connecting)) {
+      _dispatchTerminalInput('$text\r');
+      return;
+    }
+    _disarmOneShotStickyModifiers();
+    widget.controller.sendMessage(text, _attachedAddr);
+  }
+
+  Future<void> _pasteClipboard() async {
+    if (!_isAttachmentCurrent()) return;
+    final originAddr = _attachedAddr;
+    final originProfile = _profileIdentityOf(widget.controller, originAddr);
+    final originGen = _ptyConnGen;
+    final txt = (await Clipboard.getData('text/plain'))?.text ?? '';
+    if (!mounted || txt.isEmpty) return;
+    if (!_isAttachmentCurrent() ||
+        _profileIdentityOf(widget.controller, originAddr) != originProfile ||
+        _attachedAddr != originAddr ||
+        _ptyConnGen != originGen) {
+      return;
+    }
+    _disarmOneShotStickyModifiers();
+    _dispatchTerminalInput(txt, applySticky: false);
+  }
 
   void _toggleDirectInput() {
     final next = !_directInput;
@@ -438,12 +660,10 @@ class _NativeTerminalViewState extends State<NativeTerminalView> {
       _imeFocus.unfocus();
       WidgetsBinding.instance.addPostFrameCallback((_) {
         if (!mounted || !_directInput) return;
-        _focusNode.requestFocus();
-        _termViewKey.currentState?.requestKeyboard();
+        _directInputKey.currentState?.requestKeyboard();
       });
     } else {
-      _termViewKey.currentState?.closeKeyboard();
-      _focusNode.unfocus();
+      _directInputKey.currentState?.closeKeyboard();
       SystemChannels.textInput.invokeMethod('TextInput.hide');
     }
   }
@@ -458,7 +678,7 @@ class _NativeTerminalViewState extends State<NativeTerminalView> {
       _imeFocus.unfocus();
       SystemChannels.textInput.invokeMethod('TextInput.hide');
     } else {
-      _termViewKey.currentState?.closeKeyboard();
+      _directInputKey.currentState?.closeKeyboard();
       _focusNode.unfocus();
       WidgetsBinding.instance.addPostFrameCallback((_) { if (mounted) _imeFocus.requestFocus(); });
     }
@@ -502,7 +722,7 @@ class _NativeTerminalViewState extends State<NativeTerminalView> {
     }
     if (_pointers.length != 1) return;
     final dy = e.position.dy - prev.dy;
-    if (!_draggingSelectionHandle && !_selectionMode && dy.abs() > 0.5 && _terminal.isUsingAltBuffer && _linkState == PtyLinkState.live) {
+    if (!_draggingSelectionHandle && !_selectionMode && dy.abs() > 0.5 && _terminal.isUsingAltBuffer && _linkState == PtyLinkState.live && _isAttachmentCurrent()) {
       final steps = _lineAcc.consume(dy, (_fitWidth ? _fitBaseFont : _zoomFontSize) * 1.24);
       if (steps != 0) {
         final seq = encodeSgrWheel(steps > 0 ? -1 : 1, col: 1, row: 1);
@@ -525,7 +745,17 @@ class _NativeTerminalViewState extends State<NativeTerminalView> {
     final p = HerdrPalette.of(context);
     final isLive = _linkState == PtyLinkState.live;
 
-    return Column(children: [
+    return TerminalDirectInput(
+      key: _directInputKey,
+      enabled: _directInput,
+      paused: widget.paused,
+      autofocus: !widget.embedded,
+      focusNode: _directFocus,
+      keyboardAppearance: Theme.of(context).brightness,
+      composingNotifier: _composingText,
+      consumeStickyModifiers: _consumeStickyModifiers,
+      onOutput: _emitRawTerminalOutput,
+      child: Column(children: [
       Expanded(
         child: Container(
           key: const Key('native-terminal-screen'),
@@ -569,20 +799,28 @@ class _NativeTerminalViewState extends State<NativeTerminalView> {
                         theme: _resolveTermTheme(p),
                         textStyle: _resolveTermStyle(activeFont),
                         padding: const EdgeInsets.fromLTRB(8, 6, 8, 6),
-                        keyboardType: TextInputType.emailAddress,
+                        keyboardType: TextInputType.text,
                         autofocus: false,
                         autoResize: false,
-                        hardwareKeyboardOnly: !_directInput,
-                        deleteDetection: true,
+                        hardwareKeyboardOnly: true,
+                        deleteDetection: false,
                         onTapUp: (_, _) {
                           if (_termCtrl.selection != null) {
                             _termCtrl.clearSelection();
                             return;
                           }
-                          if (_directInput) {
-                            _focusNode.requestFocus();
-                            _termViewKey.currentState?.requestKeyboard();
+                          if (_imeOpen) {
+                            _imeFocus.requestFocus();
+                            return;
                           }
+                          if (!_directInput) {
+                            setState(() => _directInput = true);
+                            WidgetsBinding.instance.addPostFrameCallback((_) {
+                              if (mounted && _directInput) _directInputKey.currentState?.requestKeyboard();
+                            });
+                            return;
+                          }
+                          _directInputKey.currentState?.requestKeyboard();
                         },
                       ),
                     ),
@@ -667,16 +905,13 @@ class _NativeTerminalViewState extends State<NativeTerminalView> {
                       customBorder: const CircleBorder(),
                       onTap: () {
                         final a = _targetAddress;
-                        if (a.isNotEmpty) {
-                          final http = widget.controller.liveTransport is HttpHerdrTransport
-                              ? widget.controller.liveTransport as HttpHerdrTransport
-                              : null;
-                          _pty.connect(
-                            widget.controller.activeProfile,
-                            a,
-                            requireE2ee: http?.isE2eeRequired(widget.controller.activeProfile),
-                            hostId: http?.currentHostId(widget.controller.activeProfile),
-                          );
+                        final c = widget.controller;
+                        if (_canLivePtyFor(c, a)) {
+                          final profileKey = _profileIdentityOf(c, a);
+                          final targetChanged = a != _attachedAddr || profileKey != _attachedProfileKey;
+                          _attachedAddr = a;
+                          _attachedProfileKey = profileKey;
+                          _connectPtyForAddress(a, resetOverflow: targetChanged);
                         }
                       },
                       child: Container(
@@ -754,11 +989,40 @@ class _NativeTerminalViewState extends State<NativeTerminalView> {
           }),
         ),
       ),
+      ValueListenableBuilder<String>(
+        valueListenable: _composingText,
+        builder: (_, comp, _) {
+          if (comp.isEmpty) return const SizedBox.shrink();
+          return Container(
+            key: const Key('terminal-direct-composing-pill'),
+            width: double.infinity,
+            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
+            decoration: BoxDecoration(
+              color: p.raised,
+              border: Border(top: BorderSide(color: p.accent.withValues(alpha: 0.45))),
+            ),
+            child: Row(
+              children: [
+                Icon(Icons.keyboard_rounded, size: 13, color: p.accent),
+                const SizedBox(width: 6),
+                Expanded(
+                  child: Text(
+                    comp,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(color: p.fg, fontSize: 13, fontFamily: 'monospace', fontWeight: FontWeight.w600),
+                  ),
+                ),
+              ],
+            ),
+          );
+        },
+      ),
       if (_imeOpen)
         TerminalImeInputBar(
           controller: _imeCtrl,
           focusNode: _imeFocus,
-          autofocus: false,
+          autofocus: true,
           onSubmit: _submitImeText,
           onClose: _toggleIme,
         ),
@@ -776,9 +1040,11 @@ class _NativeTerminalViewState extends State<NativeTerminalView> {
         onToggleCtrl: () => setState(() { if (_ctrlLocked) { _ctrlLocked = false; _ctrlArmed = false; } else { _ctrlArmed = !_ctrlArmed; } }),
         onLockCtrl: () => setState(() { _ctrlLocked = !_ctrlLocked; _ctrlArmed = _ctrlLocked; }),
         onToggleAlt: () => setState(() => _altArmed = !_altArmed),
-        onKey: _onTerminalOutput, onPaste: _pasteClipboard,
+        onKey: (seq) => _dispatchTerminalInput(seq),
+        onPaste: _pasteClipboard,
         onToggleDirectInput: _toggleDirectInput, onToggleKeyboard: _toggleIme,
       ),
-    ]);
+    ]),
+    );
   }
 }

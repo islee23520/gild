@@ -7,6 +7,7 @@ import { INSPECTOR_DATA_KEY, SIDEBAR_PANEL_KEY } from '../lib/channels.js';
 import { alpha, ctxColor, quotaColor, semanticTokens } from '../lib/format.js';
 import { openRightPanel } from '../lib/right-drawer.js';
 import { syncMeasuredWidth } from '../lib/sidebar-groups.js';
+import { resolveSharedRevMemo } from '../lib/sidebar-render-cache.js';
 import {
   compactModelLabel, estimateChipWidth, filterStatuslineQuotas, fitStatusChips,
   formatQuotaLabel, resolveComplementaryStatuslinePrefs, sanitizeStatusText,
@@ -46,7 +47,7 @@ export const renderStatusInspector = (ctx) => {
         .child(div().flex_1().min_w(0))
         .child(div().min_w(0).truncate().text_size(9.5).text_color(t.dim).child('@이름 또는 To 바로 개별 세션 통신')));
   }
-  const rawInsp = (!nativeState && target?.address) ? shared(INSPECTOR_DATA_KEY) : null;
+  const rawInsp = (!nativeState && target?.address) ? resolveSharedRevMemo(view, `insp-data:${target.address}`, () => shared(INSPECTOR_DATA_KEY), null, 1000) : null;
   const sharedInsp = rawInsp?.address === target?.address ? rawInsp : null;
   const effState = nativeState || sharedInsp;
   const effProvider = effState?.provider || provider;

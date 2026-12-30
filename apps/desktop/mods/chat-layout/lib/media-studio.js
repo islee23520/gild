@@ -1,4 +1,5 @@
 import { stageMediaFileLocally } from './audio-player.js';
+import { emitComposerInsert } from './composer-insert.js';
 import { formatStudioReviewDraft, mediaKindOf } from './media-kinds.js';
 import { execPythonProbe } from './py-transport.js';
 
@@ -53,8 +54,30 @@ export const applyStudioReviewToComposer = (view, result, addr, cx, {
   if (!result) return false;
   const paths = Array.isArray(result.paths) ? result.paths.filter(Boolean) : [];
   const activeAddr = shared(targetKey);
-  if (!view?.ta || !addr || addr !== activeAddr || view.lastAddr !== addr
-      || (view.attachments?.length || 0) + paths.length > maxAttachments) {
+  if (!addr || addr !== activeAddr) {
+    notify?.({
+      level: 'warning',
+      title: '리뷰가 드래프트 밖에 저장됨',
+      body: paths.length ? paths.join('\n') : formatStudioReviewDraft('', result),
+    });
+    return false;
+  }
+  // When launched from an overlay/sidebar view (e.g. image-viewer or artifact-sidebar),
+  // hand off both draft text and annotated PNG attachments to the active feed composer.
+  if (!view?.ta || view.lastAddr !== addr) {
+    const snippet = formatStudioReviewDraft('', result);
+    if (paths.length <= maxAttachments && emitComposerInsert(setShared, addr, snippet, { sharedFn: shared, attachments: paths })) {
+      cx?.notify?.();
+      return true;
+    }
+    notify?.({
+      level: 'warning',
+      title: '리뷰가 드래프트 밖에 저장됨',
+      body: paths.length ? paths.join('\n') : snippet,
+    });
+    return false;
+  }
+  if ((view.attachments?.length || 0) + paths.length > maxAttachments) {
     notify?.({
       level: 'warning',
       title: '리뷰가 드래프트 밖에 저장됨',

@@ -1,7 +1,7 @@
 import { sendWithForceRetry } from './answer-dispatch.js';
 import { slashed, stripAnsi } from './format.js';
 import {
-  DEFAULT_MIC_SERVE_ADDR, buildVoiceBridgeSpawnArgs, hasAgyInProcessVoiceError, parseAgyVoiceState,
+  DEFAULT_MIC_SERVE_ADDR, buildVoiceBridgeSpawnArgs, hasAgyInProcessVoiceError, hasAgyVoiceStopped, parseAgyVoiceState,
 } from './voice-call.js';
 
 const AGY_TURN_CANCEL_RE = /esc\s+to\s+cancel/i;
@@ -70,24 +70,54 @@ export const stopAgyVoice = async (hcFn, addr, opts = {}) => {
   return { ok: true, usedEsc };
 };
 
+const BRIDGE_READY_RE = /●\s*READY|\?\s*for\s+shortcuts|\bctx\s+\d+%|antigravity|gemini/i;
+
 export const spawnInProcessBridge = async (ncx, deps) => {
   const sp = await deps.hc(buildVoiceBridgeSpawnArgs(isWinHost(deps.appHome))).catch(() => null);
   const addr = parseSpawnedAddr(sp?.stdout);
   if (!addr) return '';
-  for (let i = 0; i < 12; i += 1) {
-    if (ncx?.sleep) await ncx.sleep(350);
-    const rd = await deps.hc(['read', addr, '--lines', '10']).catch(() => null);
-    if (rd?.code === 0 && /antigravity|gemini|ready|›|>/i.test(String(rd.stdout || ''))) break;
+  for (let i = 0; i < 20; i += 1) {
+    if (ncx?.sleep) await ncx.sleep(400);
+    const rd = await deps.hc(['read', addr, '--lines', '15']).catch(() => null);
+    if (rd?.code === 0 && BRIDGE_READY_RE.test(String(rd.stdout || ''))) {
+      if (ncx?.sleep) await ncx.sleep(500);
+      break;
+    }
   }
   return addr;
 };
 
-export const startAgyVoiceOn = async (ncx, deps, addr) => {
-  const res = await sendWithForceRetry(deps.hc, addr, '/voice live', { force: true })
-    .catch((err) => ({ code: 1, stderr: String(err?.message || err) }));
-  if (res?.code !== 0) return { ok: false, needsBridge: false, err: (res?.stderr || res?.stdout || '/voice live 전송 실패').trim() };
-  if (ncx?.sleep) await ncx.sleep(850);
-  const rd = await deps.hc(['read', addr, '--lines', '15']).catch(() => null);
-  if (hasAgyInProcessVoiceError(rd?.stdout)) return { ok: false, needsBridge: true, err: 'live voice needs the in-process language server' };
-  return { ok: true, needsBridge: false, err: '' };
+export const isAgyVoiceStoppedNow = async (deps, addr) => {
+  if (!deps?.hc || !addr) return false;
+  const rd = await deps.hc(['read', addr, '--lines', '20']).catch(() => null);
+  return Boolean(rd?.code === 0 && hasAgyVoiceStopped(rd.stdout));
+};
+
+export const startAgyVoiceOn = async (ncx, deps, addr, opts = {}) => {
+  const alive = typeof opts.isCurrent === 'function' ? opts.isCurrent : () => true;
+  const attempt = async () => {
+    if (!alive()) return { ok: false, cancelled: true, needsBridge: false, err: '' };
+    const res = await sendWithForceRetry(deps.hc, addr, '/voice live', { force: true })
+      .catch((err) => ({ code: 1, stderr: String(err?.message || err) }));
+    if (!alive()) return { ok: false, cancelled: true, needsBridge: false, err: '' };
+    if (res?.code !== 0) return { ok: false, needsBridge: false, err: (res?.stderr || res?.stdout || '/voice live 전송 실패').trim() };
+    for (let poll = 0; poll < 2; poll += 1) {
+      if (ncx?.sleep) await ncx.sleep(poll === 0 ? 750 : 600);
+      if (!alive()) return { ok: false, cancelled: true, needsBridge: false, err: '' };
+      const rd = await deps.hc(['read', addr, '--lines', '20']).catch(() => null);
+      if (!alive()) return { ok: false, cancelled: true, needsBridge: false, err: '' };
+      if (rd?.code !== 0) return { ok: false, needsBridge: false, err: 'AGY 터미널 상태를 읽을 수 없습니다' };
+      if (hasAgyInProcessVoiceError(rd.stdout)) return { ok: false, needsBridge: !opts.isBridge, err: 'Live mode isn\'t available in this session' };
+      if (parseAgyVoiceState(rd.stdout) === 'live') return { ok: true, needsBridge: false, err: '' };
+      if (hasAgyVoiceStopped(rd.stdout)) return { ok: false, needsBridge: false, err: 'AGY 음성 통화가 즉시 종료되었습니다' };
+    }
+    return { ok: false, needsBridge: false, err: 'AGY Live 음성 활성화를 확인하지 못했습니다' };
+  };
+  let out = await attempt();
+  if (!out.ok && !out.cancelled && opts.isBridge && !out.needsBridge && /not available|isn't available/i.test(out.err)) {
+    if (ncx?.sleep) await ncx.sleep(1600);
+    if (!alive()) return { ok: false, cancelled: true, needsBridge: false, err: '' };
+    out = await attempt();
+  }
+  return out;
 };

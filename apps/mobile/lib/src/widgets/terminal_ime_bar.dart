@@ -33,6 +33,10 @@ class TerminalImeInputBar extends StatelessWidget {
               controller: controller,
               focusNode: focusNode,
               autofocus: autofocus,
+              autocorrect: false,
+              enableSuggestions: false,
+              enableIMEPersonalizedLearning: false,
+              spellCheckConfiguration: const SpellCheckConfiguration.disabled(),
               textInputAction: TextInputAction.send,
               style: TextStyle(color: p.fg, fontSize: 13, fontFamily: 'monospace'),
               decoration: InputDecoration(

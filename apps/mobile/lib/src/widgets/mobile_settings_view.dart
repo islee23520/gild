@@ -53,12 +53,14 @@ class _MobileSettingsViewState extends State<MobileSettingsView> {
       _savingGeminiKey = true;
       _geminiKeyFeedback = null;
     });
-    await widget.controller.setGeminiApiKey(raw);
+    final ok = await widget.controller.setGeminiApiKey(raw);
     _geminiKeyCtrl.clear();
     if (!mounted) return;
     setState(() {
       _savingGeminiKey = false;
-      _geminiKeyFeedback = '이 기기의 보안 저장소에 안전하게 저장했습니다.';
+      _geminiKeyFeedback = ok
+          ? '이 기기의 보안 저장소에 안전하게 저장했습니다.'
+          : '현재 세션에 적용되었으나 OS 보안 저장소 기록에 실패했습니다. 앱 재시작 시 다시 입력해 주세요.';
     });
   }
 

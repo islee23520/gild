@@ -91,10 +91,7 @@ export const applyTargetView = (view, item, cx) => {
   if (view.nativeData?.has?.(item.address)) publishSessionArtifacts(item, view.nativeData.get(item.address), { loading: false, guardCurrent: false });
   else if (shared(ARTIFACT_LIST_KEY)?.address !== item.address) publishSessionArtifacts(item, null, { loading: detectProvider(item) !== 'generic', guardCurrent: false });
   const vm = getGlobalViewMode();
-  if (item.isAgent === false && !item.paneId) {
-    if (item.address) run('terminal.peek', { terminal: item.address });
-    return;
-  }
+  if (item.isAgent === false && !item.paneId) { if (item.address) run('terminal.peek', { terminal: item.address }); return; }
   if (wantsTerminalView(item, vm)) {
     if (item.isAgent !== false && hasOpenFeedArtifact(shared(FEED_ARTIFACT_KEY), item.address)) { showFeedPane(); return; }
     if (shared(FEED_ARTIFACT_KEY)?.path) setShared(FEED_ARTIFACT_KEY, null);
@@ -173,7 +170,9 @@ export const tickTopSync = (view, cx, { visible }) => {
   const depthOpen = hasOpenFeedArtifact(shared(FEED_ARTIFACT_KEY), target.address);
   const wantTerm = !depthOpen && wantsTerminalView(target, vm), wantSplit = !depthOpen && wantsSplitChatTerminal(target, vm);
   const modeMismatch = wantSplit ? (!feedVis || !threadVis) : (wantTerm ? (feedVis || !threadVis) : (!feedVis || threadVis));
+  const voiceSwitched = target.address !== view.lastVoiceSyncAddr; if (voiceSwitched) view.lastVoiceSyncAddr = target.address;
   if (switched || modeMismatch) { view.lastAutoSyncAddr = target.address; if (modeMismatch) applyTargetView(view, target, cx); }
+  return voiceSwitched ? target : null;
 };
 
 export const ensureTurnImages = (view, cx, turns, address, cwdHint = null) => {

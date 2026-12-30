@@ -88,6 +88,8 @@ class PtySocketClient {
   String? _lastAddress;
   String? _lastHostId;
   bool? _lastObserve;
+  E2eeSessionCipher? _lastExplicitCipher;
+  bool? _lastExplicitRequireE2ee;
 
   Future<void> connect(
     GatewayProfile profile,
@@ -104,8 +106,14 @@ class PtySocketClient {
     _lastAddress = address;
     _lastHostId = hostId ?? this.hostId;
     _lastObserve = observe ?? this.observe;
+    _lastExplicitCipher = e2eeCipher;
+    _lastExplicitRequireE2ee = requireE2ee;
     final gen = ++_gen;
     _fatalPolicyError = false;
+    _activeCipher = null;
+    _activeRequireE2ee = false;
+    _pendingInputBuf = '';
+    _inputFlushScheduled = false;
     _closeSocketOnly();
     onState(PtyLinkState.connecting, null);
 
@@ -273,8 +281,12 @@ class PtySocketClient {
     if (_disposed || gen != _gen) return;
     _gen++;
     _fatalPolicyError = true;
-    onState(PtyLinkState.error, '$err');
+    _activeCipher = null;
+    _activeRequireE2ee = false;
+    _pendingInputBuf = '';
+    _inputFlushScheduled = false;
     _closeSocketOnly();
+    onState(PtyLinkState.error, '$err');
   }
 
   void _handleControl(String raw) {
@@ -299,8 +311,8 @@ class PtySocketClient {
       connect(
         _lastProfile!,
         _lastAddress!,
-        e2eeCipher: _activeCipher,
-        requireE2ee: _activeRequireE2ee,
+        e2eeCipher: _lastExplicitCipher,
+        requireE2ee: _lastExplicitRequireE2ee,
         observe: _lastObserve,
         hostId: _lastHostId,
       );
@@ -308,6 +320,7 @@ class PtySocketClient {
   }
 
   void sendControl(Map<String, dynamic> payload) {
+    if (_disposed || _fatalPolicyError) return;
     final ws = _ws;
     if (ws == null || ws.readyState != WebSocket.open) return;
     final cipher = _activeCipher;
@@ -349,7 +362,7 @@ class PtySocketClient {
   Future<void> sendInputAndFlush(String data) async {
     if (data.isEmpty) return;
     final ws = _ws;
-    if (_disposed || ws == null || ws.readyState != WebSocket.open) {
+    if (_disposed || _fatalPolicyError || ws == null || ws.readyState != WebSocket.open) {
       throw StateError('터미널 PTY 연결이 종료되었습니다.');
     }
     if (!_activeRequireE2ee && _activeCipher == null) {
@@ -392,7 +405,7 @@ class PtySocketClient {
   }
 
   void sendInput(String data) {
-    if (data.isEmpty) return;
+    if (data.isEmpty || _disposed || _fatalPolicyError) return;
     final ws = _ws;
     if (ws == null || ws.readyState != WebSocket.open) return;
     if (!_activeRequireE2ee && _activeCipher == null) {
@@ -404,10 +417,11 @@ class PtySocketClient {
     _inputFlushScheduled = true;
     final gen = _gen;
     _sendChain = _sendChain.then((_) async {
+      if (_disposed || gen != _gen) return;
       _inputFlushScheduled = false;
       final batch = _pendingInputBuf;
       _pendingInputBuf = '';
-      if (batch.isEmpty || _disposed || gen != _gen || ws.readyState != WebSocket.open) return;
+      if (batch.isEmpty || ws.readyState != WebSocket.open) return;
       final cipher = _activeCipher;
       if (cipher == null) {
         onState(
@@ -429,8 +443,8 @@ class PtySocketClient {
         ws.add(jsonEncode(<String, dynamic>{'type': 'e2ee_frame', 'e2ee': env.toJson()}));
       }
     }).catchError((Object err) {
-      _inputFlushScheduled = false;
       if (!_disposed && gen == _gen) {
+        _inputFlushScheduled = false;
         onState(PtyLinkState.error, '$err');
       }
     });
@@ -471,9 +485,25 @@ class PtySocketClient {
     _ws = null;
   }
 
+  void disconnect() {
+    _gen++;
+    _lastProfile = null;
+    _lastAddress = null;
+    _lastExplicitCipher = null;
+    _lastExplicitRequireE2ee = null;
+    _activeCipher = null;
+    _activeRequireE2ee = false;
+    _pendingInputBuf = '';
+    _inputFlushScheduled = false;
+    _closeSocketOnly();
+    if (!_disposed) onState(PtyLinkState.disconnected, null);
+  }
+
   void dispose() {
     _disposed = true;
     _gen++;
+    _pendingInputBuf = '';
+    _inputFlushScheduled = false;
     _closeSocketOnly();
   }
 }

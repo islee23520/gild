@@ -244,8 +244,10 @@ test('diff panel refreshes in place, quotes into the composer, and drops stale b
   assert.equal(shared(COMPOSER_INSERT_KEY).addr, 'a1');
   assert.equal(typeof shared(COMPOSER_INSERT_KEY).createdAt, 'number');
   clicks.get('rs-diff-quote')({}, cx);
-  assert.match(shared(COMPOSER_INSERT_KEY).text, /현재 diff \(main\): 2 files \+2 · a\.js/);
-  assert.equal(shared(COMPOSER_INSERT_KEY).addr, 'a1');
+  const queued = shared(COMPOSER_INSERT_KEY);
+  const latest = Array.isArray(queued) ? queued[queued.length - 1] : queued;
+  assert.match(latest.text, /현재 diff \(main\): 2 files \+2 · a\.js/);
+  assert.equal(latest.addr, 'a1');
 
   const slow = deferred();
   host.probes.probeWorkspaceDiff = () => slow.promise;

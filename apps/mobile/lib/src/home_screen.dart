@@ -55,7 +55,7 @@ class _HerdrHomeScreenState extends State<HerdrHomeScreen> with WidgetsBindingOb
   final ValueNotifier<double> _padSidebarWidth = ValueNotifier<double>(kPadSidebarDefaultWidth);
   bool? _lastPhoneFormFactor;
   ViewportSpec? _lastViewportSpec;
-  int _metricsRev = 0;
+  bool _drawerOpen = false;
 
   @override
   void initState() {
@@ -176,11 +176,25 @@ class _HerdrHomeScreenState extends State<HerdrHomeScreen> with WidgetsBindingOb
     // active SSE and E2EE sessions alive without reconnect drops.
   }
 
-  @override
-  void didChangeMetrics() {
-    super.didChangeMetrics();
-    if (!mounted) return;
-    setState(() => _metricsRev += 1);
+  void _handleDrawerChanged(bool isOpened) {
+    if (isOpened) {
+      FocusManager.instance.primaryFocus?.unfocus();
+      SystemChannels.textInput.invokeMethod('TextInput.hide');
+    }
+    if (_drawerOpen != isOpened && mounted) {
+      setState(() => _drawerOpen = isOpened);
+    }
+  }
+
+  void _handleDrawerSessionSelected(String addr) {
+    final nextTab = addr.startsWith('dori://') ? MobileShellTab.direct : MobileShellTab.thread;
+    if (_mobileTab != nextTab) _setMobileTabAnimated(nextTab);
+  }
+
+  void _openMobileDrawer() {
+    FocusManager.instance.primaryFocus?.unfocus();
+    SystemChannels.textInput.invokeMethod('TextInput.hide');
+    _scaffoldKey.currentState?.openDrawer();
   }
 
   void _syncViewportTransition(ViewportSpec vp) {
@@ -424,7 +438,7 @@ class _HerdrHomeScreenState extends State<HerdrHomeScreen> with WidgetsBindingOb
           child: wrapSessionTransition(
             RepaintBoundary(
               key: ValueKey('session-term-${c.activeAddress}'),
-              child: NativeTerminalView(controller: c, viewport: vp),
+              child: NativeTerminalView(controller: c, viewport: vp, paused: _drawerOpen),
             ),
           ),
         ),
@@ -502,11 +516,27 @@ class _HerdrHomeScreenState extends State<HerdrHomeScreen> with WidgetsBindingOb
     _syncViewportTransition(vp);
     final isPad = vp.isPad, isWideDesktop = vp.isWideDesktop;
     final showPadInspector = (isWideDesktop && !_padWideInspectorDismissed) || (isPad && !isWideDesktop && _padInspectorOpen);
-    assert(_metricsRev >= 0);
+
+    final mobileDrawer = isPad
+        ? null
+        : _MobileSessionsDrawerHost(
+            controller: c,
+            onSessionSelected: _handleDrawerSessionSelected,
+          );
+    final padRightInspectorWidth = showPadInspector ? (isWideDesktop ? 336.0 : 300.0) : 34.0;
+    final padSidebarHost = (isPad && _padSidebarOpen)
+        ? _PadPermanentSidebarHost(
+            controller: c,
+            widthNotifier: _padSidebarWidth,
+            screenWidth: vp.width,
+            rightInspectorWidth: padRightInspectorWidth,
+          )
+        : null;
 
     return ListenableBuilder(
       listenable: Listenable.merge([ch.feed, ch.inspector, ch.chrome]),
-      builder: (context, _) {
+      child: mobileDrawer,
+      builder: (context, drawerChild) {
         final canInAppBack = _nextBackAction(isPad) != BackAction.none;
         final session = c.activeSession;
         if (session != null && !session.isDori) _lastNonDoriAddress = session.address;
@@ -552,7 +582,7 @@ class _HerdrHomeScreenState extends State<HerdrHomeScreen> with WidgetsBindingOb
               if (st?.isDrawerOpen == true) {
                 st?.closeDrawer();
               } else {
-                st?.openDrawer();
+                _openMobileDrawer();
               }
             }
           },
@@ -570,25 +600,14 @@ class _HerdrHomeScreenState extends State<HerdrHomeScreen> with WidgetsBindingOb
             behavior: HitTestBehavior.translucent,
             onTap: () {
               final inTerm = !isPad && _mobileTab == MobileShellTab.thread && canTerminal && c.activeViewMode == ChatViewMode.terminal;
-              if (!inTerm) FocusManager.instance.primaryFocus?.unfocus();
+              if (!inTerm && !_drawerOpen) FocusManager.instance.primaryFocus?.unfocus();
             },
             child: Stack(
               children: [
                 Scaffold(
               key: _scaffoldKey,
-              drawer: isPad
-                  ? null
-                  : ValueListenableBuilder<int>(
-                      valueListenable: ch.chrome,
-                      builder: (_, _, _) => SessionsDrawer(
-                        controller: c,
-                        isPermanent: false,
-                        onSessionSelected: (addr) {
-                          final nextTab = addr.startsWith('dori://') ? MobileShellTab.direct : MobileShellTab.thread;
-                          if (_mobileTab != nextTab) _setMobileTabAnimated(nextTab);
-                        },
-                      ),
-                    ),
+              onDrawerChanged: isPad ? null : _handleDrawerChanged,
+              drawer: drawerChild,
               drawerEnableOpenDragGesture: !isPad && !(canTerminal && c.activeViewMode == ChatViewMode.terminal),
               appBar: vp.hideAppBar
                   ? null
@@ -644,7 +663,7 @@ class _HerdrHomeScreenState extends State<HerdrHomeScreen> with WidgetsBindingOb
                         key: const Key('mobile-open-sidebar-btn'),
                         tooltip: '좌측 사이드바 열기',
                         icon: Icon(Icons.menu_rounded, size: vp.isCompactHeight ? 20 : 22),
-                        onPressed: () => _scaffoldKey.currentState?.openDrawer(),
+                        onPressed: _openMobileDrawer,
                       ),
                 titleSpacing: !isPad ? 0 : (vp.isCover ? 10 : 14),
                 title: ValueListenableBuilder<int>(
@@ -735,17 +754,7 @@ class _HerdrHomeScreenState extends State<HerdrHomeScreen> with WidgetsBindingOb
                           return Stack(
                             children: [
                               Row(children: [
-                                if (_padSidebarOpen)
-                                  ValueListenableBuilder<int>(
-                                    valueListenable: ch.chrome,
-                                    builder: (_, _, _) => SessionsDrawer(
-                                      controller: c,
-                                      isPermanent: true,
-                                      widthNotifier: _padSidebarWidth,
-                                      screenWidth: bodyWidth,
-                                      rightInspectorWidth: rightInspectorWidth,
-                                    ),
-                                  ),
+                                ?padSidebarHost,
                                 Expanded(child: _buildPadThreadCanvas(c, isWideDesktop)),
                                 if (showPadInspector)
                                   ValueListenableBuilder<int>(
@@ -858,6 +867,60 @@ class _HerdrHomeScreenState extends State<HerdrHomeScreen> with WidgetsBindingOb
           ),
         );
       },
+    );
+  }
+}
+
+/// Isolated host for the tablet permanent left sidebar so streaming chat (`ch.feed`)
+/// and inspector (`ch.inspector`) ticks never rebuild `SessionsDrawer`.
+class _PadPermanentSidebarHost extends StatelessWidget {
+  const _PadPermanentSidebarHost({
+    required this.controller,
+    required this.widthNotifier,
+    required this.screenWidth,
+    required this.rightInspectorWidth,
+  });
+
+  final HerdrAppController controller;
+  final ValueNotifier<double> widthNotifier;
+  final double screenWidth;
+  final double rightInspectorWidth;
+
+  @override
+  Widget build(BuildContext context) {
+    return ValueListenableBuilder<int>(
+      valueListenable: controller.channels.chrome,
+      builder: (_, _, _) => SessionsDrawer(
+        controller: controller,
+        isPermanent: true,
+        widthNotifier: widthNotifier,
+        screenWidth: screenWidth,
+        rightInspectorWidth: rightInspectorWidth,
+      ),
+    );
+  }
+}
+
+/// Isolated host for the phone left drawer so streaming chat (`ch.feed`) and
+/// inspector (`ch.inspector`) ticks never rebuild `SessionsDrawer` mid-slide.
+class _MobileSessionsDrawerHost extends StatelessWidget {
+  const _MobileSessionsDrawerHost({
+    required this.controller,
+    required this.onSessionSelected,
+  });
+
+  final HerdrAppController controller;
+  final ValueChanged<String> onSessionSelected;
+
+  @override
+  Widget build(BuildContext context) {
+    return ValueListenableBuilder<int>(
+      valueListenable: controller.channels.chrome,
+      builder: (_, _, _) => SessionsDrawer(
+        controller: controller,
+        isPermanent: false,
+        onSessionSelected: onSessionSelected,
+      ),
     );
   }
 }

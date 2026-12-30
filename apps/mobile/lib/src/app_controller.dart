@@ -27,7 +27,36 @@ import 'theme.dart';
 import 'ui_channels.dart';
 import 'viewport_layout.dart';
 
-const String kAppVersion = '0.2.61';
+const String kAppVersion = '0.2.71';
+const int kAppBuildNumber = 84;
+
+final RegExp _kStrictAppVersionRe = RegExp(r'^v?(\d{1,9})\.(\d{1,9})\.(\d{1,9})(?:\+(\d{1,9}))?$');
+
+/// Compares a candidate app version (e.g. `v0.2.71`, `0.2.71+85`, `v0.2.72+86`)
+/// against [currentVersion] + [currentBuild]. Strictly validates case-sensitive
+/// `^v?\d{1,9}\.\d{1,9}\.\d{1,9}(?:\+\d{1,9})?$` without overflow or exceptions.
+bool isNewerAppVersion(
+  String candidate, {
+  String currentVersion = kAppVersion,
+  int currentBuild = kAppBuildNumber,
+}) {
+  final mCand = _kStrictAppVersionRe.firstMatch(candidate.trim());
+  final mCur = _kStrictAppVersionRe.firstMatch(currentVersion.trim());
+  if (mCand == null || mCur == null) return false;
+
+  final candSemver = [int.tryParse(mCand.group(1)!), int.tryParse(mCand.group(2)!), int.tryParse(mCand.group(3)!)];
+  final curSemver = [int.tryParse(mCur.group(1)!), int.tryParse(mCur.group(2)!), int.tryParse(mCur.group(3)!)];
+  if (candSemver.any((n) => n == null) || curSemver.any((n) => n == null)) return false;
+  if (candSemver.every((n) => n == 0)) return false;
+
+  for (var i = 0; i < 3; i++) {
+    if (candSemver[i]! != curSemver[i]!) return candSemver[i]! > curSemver[i]!;
+  }
+  final candBuild = mCand.group(4) != null ? int.tryParse(mCand.group(4)!) : null;
+  final curBuild = mCur.group(4) != null ? (int.tryParse(mCur.group(4)!) ?? currentBuild) : currentBuild;
+  if (candBuild != null) return candBuild > curBuild;
+  return false;
+}
 const String _kGildRelayEnv = String.fromEnvironment('GILD_DEFAULT_RELAY_URL', defaultValue: '');
 const String _kLegacyRelayEnv = String.fromEnvironment('GONOW_DEFAULT_RELAY_URL', defaultValue: 'http://127.0.0.1:4178');
 const String kDefaultRelayUrl = _kGildRelayEnv != '' ? _kGildRelayEnv : _kLegacyRelayEnv;
@@ -106,7 +135,7 @@ class HerdrAppController extends ChangeNotifier {
   }
 
   Future<bool> setGeminiApiKey(String raw) async {
-    final clean = raw.trim();
+    final clean = raw.trim().replaceAll(RegExp(r'^["\x27]+|["\x27]+$'), '').trim();
     if (clean.isEmpty) {
       await clearGeminiApiKey();
       return true;
@@ -194,18 +223,16 @@ class HerdrAppController extends ChangeNotifier {
   int _fleetHistoryReqSeq = 0;
 
   bool get hasAppUpdate {
-    final latest = latestApkVersion.replaceFirst(RegExp(r'^v'), '').trim();
-    if (!apkAvailable || latest.isEmpty || latest == kAppVersion) return false;
-    List<int> parse(String s) => s.split('.').map((p) => int.tryParse(p) ?? 0).toList();
-    final a = parse(latest), b = parse(kAppVersion);
-    for (var i = 0; i < 3; i++) {
-      final av = i < a.length ? a[i] : 0, bv = i < b.length ? b[i] : 0;
-      if (av != bv) return av > bv;
-    }
-    return false;
+    if (!apkAvailable) return false;
+    return isNewerAppVersion(latestApkVersion);
   }
 
-  String get apkDownloadUrl => '${activeProfile.cleanBaseUrl}/download/gild-android.apk';
+  String get apkDownloadUrl {
+    final v = latestApkVersion.trim();
+    return v.isEmpty
+        ? '${activeProfile.cleanBaseUrl}/download/gild-android.apk'
+        : '${activeProfile.cleanBaseUrl}/download/gild-android.apk?v=${Uri.encodeQueryComponent(v)}';
+  }
 
   Future<void> refreshHealth() async {
     if (_disposed || activeProfile.cleanBaseUrl.isEmpty) return;
@@ -311,9 +338,10 @@ class HerdrAppController extends ChangeNotifier {
     return null;
   }
 
-  String buildImageApiPath(String filePath, String? machine) {
-    final effMachine =
-        (machine != null && machine.trim().isNotEmpty) ? machine.trim() : activeSession?.machine;
+  String buildImageApiPath(String filePath, String? machine, {bool machinePinned = false}) {
+    final effMachine = machinePinned
+        ? ((machine != null && machine.trim().isNotEmpty) ? machine.trim() : null)
+        : ((machine != null && machine.trim().isNotEmpty) ? machine.trim() : activeSession?.machine);
     final qp = Uri(queryParameters: {
       'path': filePath,
       if (effMachine != null && effMachine.isNotEmpty) 'machine': effMachine,
@@ -423,7 +451,10 @@ class HerdrAppController extends ChangeNotifier {
   Future<SavedLocalState?> loadSavedPrefs() async {
     if (_localPrefsLoaded) return null;
     final savedKey = await loadSecureGeminiApiKey(store: _secureStore);
-    if (savedKey.isNotEmpty) _geminiApiKey = savedKey;
+    if (savedKey.isNotEmpty) {
+      _geminiApiKey = savedKey;
+      channels.bump(channels.chrome);
+    }
     try {
       final sp = await SharedPreferences.getInstance();
       final decoded = DoriInboxState.decodePrefs(sp.getString(kDoriInboxPolicyPrefsKey));
@@ -2042,7 +2073,14 @@ class HerdrAppController extends ChangeNotifier {
   }
   Future<void> updateConfigField(String key, dynamic value) async { if (activeAddress == null) return; await dispatchConfigField(_transport, activeProfile, activeAddress!, key, value); await refreshActiveChat(); await refreshSidePanels(); }
 
-  Future<String> readArtifactPreview(String path, {String? machine}) => fetchArtifactContent(_transport, activeProfile, path: path, machine: machine ?? activeSession?.machine);
+  Future<String> readArtifactPreview(String path, {String? machine, bool machinePinned = false}) => fetchArtifactContent(
+        _transport,
+        activeProfile,
+        path: path,
+        machine: machinePinned
+            ? ((machine != null && machine.trim().isNotEmpty) ? machine.trim() : null)
+            : (machine ?? activeSession?.machine),
+      );
   Future<Map<String, dynamic>> fetchMachinesStatus({bool force = false}) => _transport.getJson(activeProfile, force ? '/api/machines/status?force=1' : '/api/machines/status');
   Future<Map<String, dynamic>> fetchRemoteViewInfo({String? machine, bool force = false}) {
     final qp = Uri(queryParameters: {
@@ -2188,8 +2226,21 @@ class HerdrAppController extends ChangeNotifier {
   Future<bool> submitArtifactReview({required String action, required String artifactName, required String artifactPath, String comment = ''}) async {
     final addr = activeAddress;
     if (addr == null || addr.startsWith('dori://')) return false;
-    final res = await dispatchArtifactReview(_transport, activeProfile, address: addr, action: action, artifactName: artifactName, artifactPath: artifactPath, comment: comment);
-    await refreshActiveChat(force: true); return res['ok'] == true;
+    final startProfile = activeProfile;
+    final startProfileKey = '${startProfile.cleanBaseUrl}|${startProfile.token}';
+    String hostIdNow() => _liveTransport is HttpHerdrTransport ? (_liveTransport.currentHostId(activeProfile) ?? '') : '';
+    final startHostId = hostIdNow();
+    final startMachine = activeSession?.machine ?? '';
+    final startDemo = demoMode;
+    final res = await dispatchArtifactReview(_transport, startProfile, address: addr, action: action, artifactName: artifactName, artifactPath: artifactPath, comment: comment);
+    if (activeAddress == addr &&
+        '${activeProfile.cleanBaseUrl}|${activeProfile.token}' == startProfileKey &&
+        hostIdNow() == startHostId &&
+        (activeSession?.machine ?? '') == startMachine &&
+        demoMode == startDemo) {
+      await refreshActiveChat(force: true);
+    }
+    return res['ok'] == true;
   }
   Future<bool> closeSession(String address, {String mode = 'tab'}) async {
     if (address.isEmpty || address.startsWith('dori://')) return false;

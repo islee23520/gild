@@ -223,7 +223,8 @@ class _SessionsDrawerState extends State<SessionsDrawer> {
     final c = widget.controller;
     final q = _search.trim().toLowerCase();
     final archivedKeys = c.sidebarState.archivedKeys;
-    final roots = c.rootSessions.where((t) {
+    final allRoots = c.rootSessions;
+    final roots = allRoots.where((t) {
       if (q.isEmpty) return true;
       return t.effectiveName.toLowerCase().contains(q) ||
           t.name.toLowerCase().contains(q) ||
@@ -264,7 +265,7 @@ class _SessionsDrawerState extends State<SessionsDrawer> {
     }
     if (visibleOrder.isNotEmpty) c.recordRenderedSessionOrder(visibleOrder);
     final blockedRoots = visibleAgents.where((s) => s.status == 'blocked').toList();
-    final scrubTargets = buildPadScrubTargets(c);
+    final scrubTargets = widget.isPermanent ? buildPadScrubTargets(c) : const <TerminalSession>[];
 
     void pick(String addr) {
       c.selectSession(addr);
@@ -282,206 +283,94 @@ class _SessionsDrawerState extends State<SessionsDrawer> {
       if (nextIdx != base || curIdx < 0) pick(scrubTargets[nextIdx].address);
     }
 
-    final content = SafeArea(
-      child: Column(
-        children: [
-          Padding(
-            padding: const EdgeInsets.fromLTRB(12, 10, 10, 6),
-            child: Row(
-              children: [
-                Expanded(
-                  child: InkWell(
-                    onTap: () => showConnectionSheet(context, c),
-                    borderRadius: BorderRadius.circular(8),
-                    child: Padding(
-                      padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 6),
-                      child: Row(
-                        children: [
-                          Container(width: 6, height: 6, decoration: BoxDecoration(color: c.demoMode ? p.yellow : p.green, shape: BoxShape.circle)),
-                          const SizedBox(width: 8),
-                          Expanded(
-                            child: Text(
-                              c.demoMode ? '데모 모드 · 게이트웨이 연결' : c.activeProfile.name,
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                              style: TextStyle(color: p.fg, fontSize: 13, fontWeight: FontWeight.w700, letterSpacing: -0.15),
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
-                  ),
-                ),
-                IconButton(
-                  tooltip: '머신 · 메시 연결 상태',
-                  style: IconButton.styleFrom(
-                    minimumSize: const Size(32, 32),
-                    padding: EdgeInsets.zero,
-                    tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                  ),
-                  onPressed: () => openMachinesStatusPage(context, c),
-                  icon: Icon(Icons.hub_outlined, size: 17, color: p.dim),
-                ),
-                IconButton(
-                  tooltip: '새 에이전트 실행',
-                  style: IconButton.styleFrom(
-                    minimumSize: const Size(32, 32),
-                    padding: EdgeInsets.zero,
-                    tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                  ),
-                  onPressed: () => showLaunchSessionSheet(context, c),
-                  icon: Icon(Icons.edit_square, size: 17, color: p.muted),
-                ),
-              ],
-            ),
+    Widget buildContent(double drawerWidth) {
+      final compact = drawerWidth < 210;
+      final tightFooter = drawerWidth < 215;
+
+      final segTabsBar = Listener(
+        onPointerSignal: stepWheel,
+        child: Container(
+          margin: const EdgeInsets.only(bottom: 8),
+          padding: const EdgeInsets.all(2),
+          decoration: BoxDecoration(
+            color: p.surface,
+            borderRadius: BorderRadius.circular(8),
+            border: Border.all(color: p.hairline),
           ),
-          Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
-            child: TextField(
-              onChanged: (v) => setState(() => _search = v),
-              style: TextStyle(color: p.fg, fontSize: 12.5),
-              decoration: InputDecoration(
-                hintText: '스페이스 · 에이전트 검색...',
-                hintStyle: TextStyle(color: p.dim, fontSize: 12),
-                prefixIcon: Icon(Icons.search_rounded, size: 16, color: p.dim),
-                isDense: true,
-                filled: true,
-                fillColor: p.surface,
-                enabledBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(8), borderSide: BorderSide(color: p.hairline)),
-                focusedBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(8), borderSide: BorderSide(color: p.dim)),
-                border: OutlineInputBorder(borderRadius: BorderRadius.circular(8), borderSide: BorderSide(color: p.hairline)),
+          child: Row(
+            children: [
+              Expanded(
+                child: _drawerSegTab(
+                  p,
+                  key: const Key('drawer-tab-spaces'),
+                  label: 'Spaces',
+                  count: totalSpaces,
+                  active: _drawerTab == 'spaces',
+                  onTap: () => setState(() => _drawerTab = 'spaces'),
+                ),
               ),
-            ),
-          ),
-          Expanded(
-            child: ListView(
-              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
-              children: [
-                if (c.doriInfo != null) ...[
-                  _buildDoriRow(p, c, () => pick(c.doriInfo!.address)),
-                  const SizedBox(height: 8),
-                ],
-                if (blockedRoots.isNotEmpty) ...[
-                  _buildNeedsYouSection(p, c, blockedRoots, pick),
-                  const SizedBox(height: 8),
-                ],
-                Listener(
-                  onPointerSignal: stepWheel,
-                  child: Container(
-                    margin: const EdgeInsets.only(bottom: 8),
-                    padding: const EdgeInsets.all(2),
-                    decoration: BoxDecoration(
-                      color: p.surface,
-                      borderRadius: BorderRadius.circular(8),
-                      border: Border.all(color: p.hairline),
-                    ),
-                    child: Row(
-                      children: [
-                        Expanded(
-                          child: _drawerSegTab(
-                            p,
-                            key: const Key('drawer-tab-spaces'),
-                            label: 'Spaces',
-                            count: totalSpaces,
-                            active: _drawerTab == 'spaces',
-                            onTap: () => setState(() => _drawerTab = 'spaces'),
-                          ),
-                        ),
-                        const SizedBox(width: 2),
-                        Expanded(
-                          child: _drawerSegTab(
-                            p,
-                            key: const Key('drawer-tab-priority'),
-                            label: '우선순위',
-                            count: priorityAgents.isNotEmpty ? priorityAgents.length : null,
-                            alertCount: blockedRoots.length,
-                            active: _drawerTab == 'priority',
-                            onTap: () => setState(() => _drawerTab = 'priority'),
-                          ),
-                        ),
-                        const SizedBox(width: 2),
-                        Expanded(
-                          child: _drawerSegTab(
-                            p,
-                            key: const Key('drawer-tab-sessions'),
-                            label: '세션',
-                            count: c.fleetSessionHistory.isNotEmpty ? c.fleetSessionHistory.length : null,
-                            active: _drawerTab == 'sessions',
-                            onTap: () {
-                              setState(() => _drawerTab = 'sessions');
-                              c.loadAllMachineSessionHistory();
-                            },
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
+              const SizedBox(width: 2),
+              Expanded(
+                child: _drawerSegTab(
+                  p,
+                  key: const Key('drawer-tab-priority'),
+                  label: '우선순위',
+                  count: priorityAgents.isNotEmpty ? priorityAgents.length : null,
+                  alertCount: blockedRoots.length,
+                  active: _drawerTab == 'priority',
+                  onTap: () => setState(() => _drawerTab = 'priority'),
                 ),
-                if (_drawerTab == 'spaces') ...[
-                  _sectionRow(
-                    p,
-                    title: '스페이스',
-                    count: totalSpaces,
-                    trailing: doneRoots.isNotEmpty
-                        ? InkWell(
-                            onTap: () => c.archiveCompletedSessions(doneRoots),
-                            borderRadius: BorderRadius.circular(5),
-                            child: Padding(
-                              padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 2),
-                              child: Text('완료 정리', style: TextStyle(color: p.muted, fontSize: 10.5)),
-                            ),
-                          )
-                        : null,
-                  ),
-                  if (unifiedWorkspaces.isEmpty)
-                    Padding(padding: const EdgeInsets.only(left: 8, bottom: 8), child: Text('열린 스페이스 없음', style: TextStyle(color: p.dim, fontSize: 11.5)))
-                  else
-                    for (final ws in unifiedWorkspaces)
-                      _buildSpaceRow(p, c, ws, () => pick(ws.primarySession.address), pick),
-                ] else if (_drawerTab == 'priority') ...[
-                  _sectionRow(
-                    p,
-                    title: '우선순위 에이전트',
-                    count: priorityAgents.length,
-                    needsCount: blockedRoots.length,
-                  ),
-                  if (priorityAgents.isEmpty)
-                    Padding(
-                      padding: const EdgeInsets.fromLTRB(8, 6, 8, 8),
-                      child: Text('지금 확인이 필요한 우선순위 에이전트가 없습니다.', style: TextStyle(color: p.dim, fontSize: 11.5)),
-                    )
-                  else
-                    for (final s in priorityAgents) _buildSpaceSessionRow(p, c, s, false, () => pick(s.address)),
-                  if (idleAgents.isNotEmpty) ...[
-                    InkWell(
-                      key: const Key('drawer-priority-idle-toggle'),
-                      onTap: () => setState(() {
-                        if (!_folded.remove('priority:idle')) _folded.add('priority:idle');
-                      }),
-                      borderRadius: BorderRadius.circular(6),
-                      child: Padding(
-                        padding: const EdgeInsets.fromLTRB(6, 10, 6, 4),
-                        child: Row(children: [
-                          Icon(_folded.contains('priority:idle') ? Icons.expand_more : Icons.chevron_right, size: 15, color: p.dim),
-                          const SizedBox(width: 4),
-                          Text('대기 중 (${idleAgents.length})', style: TextStyle(color: p.dim, fontSize: 10.5, fontWeight: FontWeight.w700)),
-                        ]),
-                      ),
-                    ),
-                    if (_folded.contains('priority:idle'))
-                      for (final s in idleAgents) _buildSpaceSessionRow(p, c, s, false, () => pick(s.address)),
-                  ],
-                ] else ...[
-                  AllMachineSessionsTab(
-                    controller: c,
-                    query: _search,
-                    compact: true,
-                    shrinkWrap: true,
-                    onSessionOpened: (_) {
-                      if (!widget.isPermanent && Navigator.of(context).canPop()) Navigator.of(context).pop();
-                    },
-                  ),
-                  if (c.sidebarState.archived.any((e) => !e.key.startsWith('fleet:'))) ...[
+              ),
+              const SizedBox(width: 2),
+              Expanded(
+                child: _drawerSegTab(
+                  p,
+                  key: const Key('drawer-tab-sessions'),
+                  label: '세션',
+                  count: c.fleetSessionHistory.isNotEmpty ? c.fleetSessionHistory.length : null,
+                  active: _drawerTab == 'sessions',
+                  onTap: () {
+                    setState(() => _drawerTab = 'sessions');
+                    c.loadAllMachineSessionHistory();
+                  },
+                ),
+              ),
+            ],
+          ),
+        ),
+      );
+
+      final topHeaderBuilders = <WidgetBuilder>[];
+      if (c.doriInfo != null) {
+        topHeaderBuilders.add((_) => Padding(
+              key: const ValueKey('drawer-item-dori'),
+              padding: const EdgeInsets.only(bottom: 8),
+              child: _buildDoriRow(p, c, compact, () => pick(c.doriInfo!.address)),
+            ));
+      }
+      if (blockedRoots.isNotEmpty) {
+        topHeaderBuilders.add((_) => _buildNeedsYouHeader(p, blockedRoots.length));
+        for (var i = 0; i < blockedRoots.length; i++) {
+          final s = blockedRoots[i];
+          final isLast = i == blockedRoots.length - 1;
+          topHeaderBuilders.add((_) => Padding(
+                key: ValueKey('drawer-item-needs-${s.address}'),
+                padding: EdgeInsets.only(bottom: isLast ? 8 : 0),
+                child: _buildNeedsYouRow(p, c, s, compact, () => pick(s.address)),
+              ));
+        }
+      }
+      topHeaderBuilders.add((_) => KeyedSubtree(key: const ValueKey('drawer-item-segtabs'), child: segTabsBar));
+
+      Widget buildListArea() {
+        if (_drawerTab == 'sessions') {
+          final otherArchived = c.sidebarState.archived.where((e) => !e.key.startsWith('fleet:')).toList();
+          final otherArchivedFooter = otherArchived.isEmpty
+              ? null
+              : Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
                     InkWell(
                       key: const Key('drawer-other-archived-toggle'),
                       onTap: () => setState(() => _archivedOpen = !_archivedOpen),
@@ -492,14 +381,14 @@ class _SessionsDrawerState extends State<SessionsDrawer> {
                           Icon(_archivedOpen ? Icons.expand_more : Icons.chevron_right, size: 15, color: p.dim),
                           const SizedBox(width: 4),
                           Text(
-                            '보관된 스페이스 (${c.sidebarState.archived.where((e) => !e.key.startsWith('fleet:')).length})',
+                            '보관된 스페이스 (${otherArchived.length})',
                             style: TextStyle(color: p.dim, fontSize: 10.5, fontWeight: FontWeight.w800),
                           ),
                         ]),
                       ),
                     ),
                     if (_archivedOpen)
-                      for (final e in c.sidebarState.archived.reversed.where((e) => !e.key.startsWith('fleet:')))
+                      for (final e in otherArchived.reversed)
                         ListTile(
                           dense: true,
                           visualDensity: VisualDensity.compact,
@@ -509,39 +398,211 @@ class _SessionsDrawerState extends State<SessionsDrawer> {
                           trailing: IconButton(tooltip: '복원', icon: Icon(Icons.restore_rounded, size: 15, color: p.muted), onPressed: () => c.unarchiveSidebarKey(e.key)),
                         ),
                   ],
-                ],
-              ],
-            ),
-          ),
-          Listener(
-            onPointerSignal: stepWheel,
-            child: buildDrawerFooter(p, c, onTap: () => openMachinesStatusPage(context, c)),
-          ),
-        ],
-      ),
-    );
+                );
+          return AllMachineSessionsTab(
+            controller: c,
+            query: _search,
+            compact: true,
+            shrinkWrap: false,
+            veryNarrow: compact,
+            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+            leadingHeaderBuilders: topHeaderBuilders,
+            trailingFooter: otherArchivedFooter,
+            onSessionOpened: (_) {
+              if (!widget.isPermanent && Navigator.of(context).canPop()) Navigator.of(context).pop();
+            },
+          );
+        }
 
-    if (!widget.isPermanent) return Drawer(width: 305, child: content);
-    Widget wrapPermanent(double effectiveWidth, Widget? child) => Container(
+        final itemBuilders = <WidgetBuilder>[...topHeaderBuilders];
+
+        if (_drawerTab == 'spaces') {
+          itemBuilders.add((_) => _sectionRow(
+                p,
+                title: '스페이스',
+                count: totalSpaces,
+                trailing: doneRoots.isNotEmpty
+                    ? InkWell(
+                        onTap: () => c.archiveCompletedSessions(doneRoots),
+                        borderRadius: BorderRadius.circular(5),
+                        child: Padding(
+                          padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 2),
+                          child: Text('완료 정리', style: TextStyle(color: p.muted, fontSize: 10.5)),
+                        ),
+                      )
+                    : null,
+              ));
+          if (unifiedWorkspaces.isEmpty) {
+            itemBuilders.add((_) => Padding(
+                  padding: const EdgeInsets.only(left: 8, bottom: 8),
+                  child: Text('열린 스페이스 없음', style: TextStyle(color: p.dim, fontSize: 11.5)),
+                ));
+          } else {
+            for (final ws in unifiedWorkspaces) {
+              _appendSpaceRowBuilders(itemBuilders, p, c, ws, compact, () => pick(ws.primarySession.address), pick);
+            }
+          }
+        } else {
+          itemBuilders.add((_) => _sectionRow(
+                p,
+                title: '우선순위 에이전트',
+                count: priorityAgents.length,
+                needsCount: blockedRoots.length,
+              ));
+          if (priorityAgents.isEmpty) {
+            itemBuilders.add((_) => Padding(
+                  padding: const EdgeInsets.fromLTRB(8, 6, 8, 8),
+                  child: Text('지금 확인이 필요한 우선순위 에이전트가 없습니다.', style: TextStyle(color: p.dim, fontSize: 11.5)),
+                ));
+          } else {
+            for (final s in priorityAgents) {
+              itemBuilders.add((_) => _buildSpaceSessionRow(p, c, s, compact, () => pick(s.address)));
+            }
+          }
+          if (idleAgents.isNotEmpty) {
+            itemBuilders.add((_) => InkWell(
+                  key: const Key('drawer-priority-idle-toggle'),
+                  onTap: () => setState(() {
+                    if (!_folded.remove('priority:idle')) _folded.add('priority:idle');
+                  }),
+                  borderRadius: BorderRadius.circular(6),
+                  child: Padding(
+                    padding: const EdgeInsets.fromLTRB(6, 10, 6, 4),
+                    child: Row(children: [
+                      Icon(_folded.contains('priority:idle') ? Icons.expand_more : Icons.chevron_right, size: 15, color: p.dim),
+                      const SizedBox(width: 4),
+                      Text('대기 중 (${idleAgents.length})', style: TextStyle(color: p.dim, fontSize: 10.5, fontWeight: FontWeight.w700)),
+                    ]),
+                  ),
+                ));
+            if (_folded.contains('priority:idle')) {
+              for (final s in idleAgents) {
+                itemBuilders.add((_) => _buildSpaceSessionRow(p, c, s, compact, () => pick(s.address)));
+              }
+            }
+          }
+        }
+
+        return ListView.builder(
+          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+          keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
+          itemCount: itemBuilders.length,
+          itemBuilder: (ctx, idx) => itemBuilders[idx](ctx),
+        );
+      }
+
+      return SafeArea(
+        child: Column(
+          children: [
+            Padding(
+              padding: const EdgeInsets.fromLTRB(12, 10, 10, 6),
+              child: Row(
+                children: [
+                  Expanded(
+                    child: InkWell(
+                      onTap: () => showConnectionSheet(context, c),
+                      borderRadius: BorderRadius.circular(8),
+                      child: Padding(
+                        padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 6),
+                        child: Row(
+                          children: [
+                            Container(width: 6, height: 6, decoration: BoxDecoration(color: c.demoMode ? p.yellow : p.green, shape: BoxShape.circle)),
+                            const SizedBox(width: 8),
+                            Expanded(
+                              child: Text(
+                                c.demoMode ? '데모 모드 · 게이트웨이 연결' : c.activeProfile.name,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: TextStyle(color: p.fg, fontSize: 13, fontWeight: FontWeight.w700, letterSpacing: -0.15),
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ),
+                  ),
+                  IconButton(
+                    tooltip: '머신 · 메시 연결 상태',
+                    style: IconButton.styleFrom(
+                      minimumSize: const Size(32, 32),
+                      padding: EdgeInsets.zero,
+                      tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                    ),
+                    onPressed: () => openMachinesStatusPage(context, c),
+                    icon: Icon(Icons.hub_outlined, size: 17, color: p.dim),
+                  ),
+                  IconButton(
+                    tooltip: '새 에이전트 실행',
+                    style: IconButton.styleFrom(
+                      minimumSize: const Size(32, 32),
+                      padding: EdgeInsets.zero,
+                      tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                    ),
+                    onPressed: () => showLaunchSessionSheet(context, c),
+                    icon: Icon(Icons.edit_square, size: 17, color: p.muted),
+                  ),
+                ],
+              ),
+            ),
+            Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
+              child: TextField(
+                onChanged: (v) => setState(() => _search = v),
+                style: TextStyle(color: p.fg, fontSize: 12.5),
+                decoration: InputDecoration(
+                  hintText: '스페이스 · 에이전트 검색...',
+                  hintStyle: TextStyle(color: p.dim, fontSize: 12),
+                  prefixIcon: Icon(Icons.search_rounded, size: 16, color: p.dim),
+                  isDense: true,
+                  filled: true,
+                  fillColor: p.surface,
+                  enabledBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(8), borderSide: BorderSide(color: p.hairline)),
+                  focusedBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(8), borderSide: BorderSide(color: p.dim)),
+                  border: OutlineInputBorder(borderRadius: BorderRadius.circular(8), borderSide: BorderSide(color: p.hairline)),
+                ),
+              ),
+            ),
+            Expanded(child: buildListArea()),
+            Listener(
+              onPointerSignal: stepWheel,
+              child: buildDrawerFooter(
+                p,
+                c,
+                tight: tightFooter,
+                rootSessions: allRoots,
+                onTap: () => openMachinesStatusPage(context, c),
+              ),
+            ),
+          ],
+        ),
+      );
+    }
+
+    if (!widget.isPermanent) {
+      return Drawer(
+        width: 305,
+        child: RepaintBoundary(child: buildContent(305.0)),
+      );
+    }
+    Widget wrapPermanent(double effectiveWidth) => Container(
           key: const Key('pad-sessions-sidebar'),
           width: effectiveWidth,
           decoration: BoxDecoration(color: p.chrome, border: Border(right: BorderSide(color: p.hairline))),
-          child: child,
+          child: buildContent(effectiveWidth),
         );
     final notifier = widget.widthNotifier;
     if (notifier == null) {
-      return wrapPermanent(clampPreferredPadSidebarWidth(widget.width), content);
+      return wrapPermanent(clampPreferredPadSidebarWidth(widget.width));
     }
     return ValueListenableBuilder<double>(
       valueListenable: notifier,
-      child: content,
-      builder: (context, preferred, child) {
+      builder: (context, preferred, _) {
         final effectiveWidth = computeEffectivePadSidebarWidth(
           preferredWidth: preferred,
           screenWidth: widget.screenWidth ?? MediaQuery.sizeOf(context).width,
           rightInspectorWidth: widget.rightInspectorWidth,
         );
-        return wrapPermanent(effectiveWidth, child);
+        return wrapPermanent(effectiveWidth);
       },
     );
   }
@@ -591,47 +652,36 @@ class _SessionsDrawerState extends State<SessionsDrawer> {
         ),
       );
 
-  Widget _buildNeedsYouSection(
-    HerdrPalette p,
-    HerdrAppController c,
-    List<TerminalSession> blocked,
-    void Function(String addr) onPick,
-  ) {
-    return Column(
+  Widget _buildNeedsYouHeader(HerdrPalette p, int count) {
+    return Padding(
       key: const Key('drawer-needs-you-section'),
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        Padding(
-          padding: const EdgeInsets.fromLTRB(6, 2, 4, 4),
-          child: Row(
-            children: [
-              Expanded(
-                child: Text(
-                  'NEEDS YOU',
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: TextStyle(
-                    color: p.dim,
-                    fontSize: 10.5,
-                    fontWeight: FontWeight.w700,
-                    letterSpacing: 0.6,
-                  ),
-                ),
+      padding: const EdgeInsets.fromLTRB(6, 2, 4, 4),
+      child: Row(
+        children: [
+          Expanded(
+            child: Text(
+              'NEEDS YOU',
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: TextStyle(
+                color: p.dim,
+                fontSize: 10.5,
+                fontWeight: FontWeight.w700,
+                letterSpacing: 0.6,
               ),
-              Container(
-                key: const Key('drawer-needs-you-badge'),
-                padding: const EdgeInsets.symmetric(horizontal: 5.5, vertical: 1),
-                decoration: BoxDecoration(color: p.red, borderRadius: BorderRadius.circular(999)),
-                child: Text(
-                  '${blocked.length}',
-                  style: const TextStyle(color: Colors.white, fontSize: 10, fontWeight: FontWeight.w700),
-                ),
-              ),
-            ],
+            ),
           ),
-        ),
-        for (final s in blocked) _buildNeedsYouRow(p, c, s, () => onPick(s.address)),
-      ],
+          Container(
+            key: const Key('drawer-needs-you-badge'),
+            padding: const EdgeInsets.symmetric(horizontal: 5.5, vertical: 1),
+            decoration: BoxDecoration(color: p.red, borderRadius: BorderRadius.circular(999)),
+            child: Text(
+              '$count',
+              style: const TextStyle(color: Colors.white, fontSize: 10, fontWeight: FontWeight.w700),
+            ),
+          ),
+        ],
+      ),
     );
   }
 
@@ -639,6 +689,7 @@ class _SessionsDrawerState extends State<SessionsDrawer> {
     HerdrPalette p,
     HerdrAppController c,
     TerminalSession s,
+    bool compact,
     VoidCallback onTap,
   ) {
     final selected = c.activeAddress == s.address;
@@ -646,115 +697,105 @@ class _SessionsDrawerState extends State<SessionsDrawer> {
     final detail = resolveMobileAgentDetail(s);
     final title = s.effectiveTitle.trim().isNotEmpty ? s.effectiveTitle.trim() : '승인 대기';
     final sub = detail.isNotEmpty && detail != title ? detail : (ws.isNotEmpty ? '#$ws' : s.effectiveName);
-    return LayoutBuilder(
-      builder: (context, constraints) {
-        final compact = constraints.maxWidth < 205;
-        return InkWell(
-          key: Key('drawer-needs-you-${s.address}'),
-          onTap: onTap,
+    return InkWell(
+      key: Key('drawer-needs-you-${s.address}'),
+      onTap: onTap,
+      borderRadius: BorderRadius.circular(8),
+      child: Container(
+        margin: const EdgeInsets.symmetric(vertical: 1),
+        padding: EdgeInsets.symmetric(horizontal: compact ? 6 : 8, vertical: 6),
+        decoration: BoxDecoration(
+          color: selected ? p.tonalWash : Colors.transparent,
           borderRadius: BorderRadius.circular(8),
-          child: Container(
-            margin: const EdgeInsets.symmetric(vertical: 1),
-            padding: EdgeInsets.symmetric(horizontal: compact ? 6 : 8, vertical: 6),
-            decoration: BoxDecoration(
-              color: selected ? p.tonalWash : Colors.transparent,
-              borderRadius: BorderRadius.circular(8),
-            ),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              mainAxisSize: MainAxisSize.min,
+        ),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Row(
               children: [
-                Row(
-                  children: [
-                    Container(
-                      width: 6,
-                      height: 6,
-                      decoration: BoxDecoration(color: p.yellow, shape: BoxShape.circle),
-                    ),
-                    const SizedBox(width: 7),
-                    Expanded(
-                      child: Text(
-                        title,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: TextStyle(color: p.fg, fontSize: 12, fontWeight: FontWeight.w600),
-                      ),
-                    ),
-                    if (!compact && ws.isNotEmpty) ...[
-                      const SizedBox(width: 6),
-                      Flexible(
-                        flex: 0,
-                        child: Text(
-                          '#$ws',
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: TextStyle(color: p.dim, fontSize: 10.5, fontWeight: FontWeight.w500),
-                        ),
-                      ),
-                    ],
-                  ],
+                Container(
+                  width: 6,
+                  height: 6,
+                  decoration: BoxDecoration(color: p.yellow, shape: BoxShape.circle),
                 ),
-                if (sub.isNotEmpty) ...[
-                  const SizedBox(height: 2),
-                  Padding(
-                    padding: const EdgeInsets.only(left: 13),
+                const SizedBox(width: 7),
+                Expanded(
+                  child: Text(
+                    title,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(color: p.fg, fontSize: 12, fontWeight: FontWeight.w600),
+                  ),
+                ),
+                if (!compact && ws.isNotEmpty) ...[
+                  const SizedBox(width: 6),
+                  Flexible(
+                    flex: 0,
                     child: Text(
-                      sub,
+                      '#$ws',
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
-                      style: TextStyle(color: p.dim, fontSize: 11),
+                      style: TextStyle(color: p.dim, fontSize: 10.5, fontWeight: FontWeight.w500),
                     ),
                   ),
                 ],
               ],
             ),
-          ),
-        );
-      },
+            if (sub.isNotEmpty) ...[
+              const SizedBox(height: 2),
+              Padding(
+                padding: const EdgeInsets.only(left: 13),
+                child: Text(
+                  sub,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(color: p.dim, fontSize: 11),
+                ),
+              ),
+            ],
+          ],
+        ),
+      ),
     );
   }
 
-  Widget _buildDoriRow(HerdrPalette p, HerdrAppController c, VoidCallback onTap) {
+  Widget _buildDoriRow(HerdrPalette p, HerdrAppController c, bool compact, VoidCallback onTap) {
     final dori = c.doriInfo!;
     final selected = c.activeAddress == dori.address;
-    return LayoutBuilder(
-      builder: (context, constraints) {
-        final compact = constraints.maxWidth < 205;
-        final trailingText = compact
-            ? (dori.hcCount > 0 ? '${dori.hcCount}' : 'Hub')
-            : (dori.hcCount > 0 ? 'Hub · ${dori.hcCount}' : 'Hub');
-        return InkWell(
-          onTap: onTap,
+    final trailingText = compact
+        ? (dori.hcCount > 0 ? '${dori.hcCount}' : 'Hub')
+        : (dori.hcCount > 0 ? 'Hub · ${dori.hcCount}' : 'Hub');
+    return InkWell(
+      onTap: onTap,
+      borderRadius: BorderRadius.circular(8),
+      child: Container(
+        padding: EdgeInsets.symmetric(horizontal: compact ? 6 : 8, vertical: 7),
+        decoration: BoxDecoration(
+          color: selected ? p.tonalWash : Colors.transparent,
           borderRadius: BorderRadius.circular(8),
-          child: Container(
-            padding: EdgeInsets.symmetric(horizontal: compact ? 6 : 8, vertical: 7),
-            decoration: BoxDecoration(
-              color: selected ? p.tonalWash : Colors.transparent,
-              borderRadius: BorderRadius.circular(8),
+        ),
+        child: Row(
+          children: [
+            DoriAvatarBadge(controller: c, size: 22, showStatusDot: true),
+            SizedBox(width: compact ? 6 : 9),
+            Expanded(
+              child: Text(
+                dori.label,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(color: p.fg, fontSize: 13, fontWeight: FontWeight.w600),
+              ),
             ),
-            child: Row(
-              children: [
-                DoriAvatarBadge(controller: c, size: 22, showStatusDot: true),
-                SizedBox(width: compact ? 6 : 9),
-                Expanded(
-                  child: Text(
-                    dori.label,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: TextStyle(color: p.fg, fontSize: 13, fontWeight: FontWeight.w600),
-                  ),
-                ),
-                const SizedBox(width: 6),
-                Text(
-                  trailingText,
-                  maxLines: 1,
-                  style: TextStyle(color: p.dim, fontSize: 11, fontWeight: FontWeight.w500),
-                ),
-              ],
+            const SizedBox(width: 6),
+            Text(
+              trailingText,
+              maxLines: 1,
+              style: TextStyle(color: p.dim, fontSize: 11, fontWeight: FontWeight.w500),
             ),
-          ),
-        );
-      },
+          ],
+        ),
+      ),
     );
   }
 
@@ -775,10 +816,20 @@ class _SessionsDrawerState extends State<SessionsDrawer> {
         ),
       );
 
-  Widget _buildSpaceRow(
+  Widget _wrapTreeChild(HerdrPalette p, Widget child, {Key? key, bool isLast = false}) => Container(
+        key: key,
+        margin: EdgeInsets.only(left: 16, right: 2, bottom: isLast ? 2 : 0),
+        padding: const EdgeInsets.only(left: 8),
+        decoration: BoxDecoration(border: Border(left: BorderSide(color: p.hairline))),
+        child: child,
+      );
+
+  void _appendSpaceRowBuilders(
+    List<WidgetBuilder> out,
     HerdrPalette p,
     HerdrAppController c,
     UnifiedMobileWorkspace sp,
+    bool compact,
     VoidCallback onTap,
     void Function(String addr) onPick,
   ) {
@@ -798,167 +849,179 @@ class _SessionsDrawerState extends State<SessionsDrawer> {
             ? p.yellow
             : (sp.hasWorking || sp.agentSessions.any((s) => s.status == 'done') ? p.green : null));
 
-    return LayoutBuilder(
-      builder: (context, constraints) {
-        final compact = constraints.maxWidth < 210;
-        final auxLabel = treeExpanded
-            ? ''
-            : (compact
-                ? (shellCount > 0 ? '$shellCount' : (sp.agentSessions.length > 1 ? '${sp.agentSessions.length}' : ''))
-                : (isShellOnly ? '셸 $shellCount' : (sp.groupMachine.isEmpty && sp.agentSessions.length > 1 ? '${sp.agentSessions.length}' : '')));
-        return Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            InkWell(
-              key: Key('drawer-space-${sp.name}'),
-              onTap: onTap,
-              onLongPress: () => showSessionActionsSheet(context, c, sp.primarySession),
+    final auxLabel = treeExpanded
+        ? ''
+        : (compact
+            ? (shellCount > 0 ? '$shellCount' : (sp.agentSessions.length > 1 ? '${sp.agentSessions.length}' : ''))
+            : (isShellOnly ? '셸 $shellCount' : (sp.groupMachine.isEmpty && sp.agentSessions.length > 1 ? '${sp.agentSessions.length}' : '')));
+
+    out.add((_) => InkWell(
+          key: Key('drawer-space-${sp.name}'),
+          onTap: onTap,
+          onLongPress: () => showSessionActionsSheet(context, c, sp.primarySession),
+          borderRadius: BorderRadius.circular(8),
+          child: Container(
+            margin: const EdgeInsets.symmetric(vertical: 1),
+            padding: EdgeInsets.symmetric(horizontal: compact ? 6 : 8, vertical: 6.5),
+            decoration: BoxDecoration(
+              color: selected && !treeExpanded ? p.activeSessionFill : (selected ? p.tonalWash.withValues(alpha: 0.55) : Colors.transparent),
               borderRadius: BorderRadius.circular(8),
-              child: Container(
-                margin: const EdgeInsets.symmetric(vertical: 1),
-                padding: EdgeInsets.symmetric(horizontal: compact ? 6 : 8, vertical: 6.5),
-                decoration: BoxDecoration(
-                  color: selected && !treeExpanded ? p.activeSessionFill : (selected ? p.tonalWash.withValues(alpha: 0.55) : Colors.transparent),
-                  borderRadius: BorderRadius.circular(8),
-                  border: selected && !treeExpanded ? Border.all(color: p.activeSessionBorder) : null,
+              border: selected && !treeExpanded ? Border.all(color: p.activeSessionBorder) : null,
+            ),
+            child: Row(
+              children: [
+                if (hasTreeChildren)
+                  InkWell(
+                    key: Key('drawer-space-fold-${sp.name}'),
+                    onTap: () => setState(() {
+                      if (!_folded.remove(treeKey)) _folded.add(treeKey);
+                    }),
+                    borderRadius: BorderRadius.circular(4),
+                    child: Padding(
+                      padding: const EdgeInsets.only(right: 2),
+                      child: Icon(treeExpanded ? Icons.expand_more : Icons.chevron_right, size: 13, color: p.dim),
+                    ),
+                  ),
+                SizedBox(
+                  width: 15,
+                  child: Text(
+                    isShellOnly ? '>_' : '#',
+                    textAlign: TextAlign.center,
+                    style: TextStyle(
+                      color: selected ? p.muted : p.dim,
+                      fontSize: isShellOnly ? 10.5 : 13,
+                      fontFamily: isShellOnly ? 'monospace' : null,
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
                 ),
+                SizedBox(width: compact ? 4 : 6),
+                Expanded(
+                  child: Text(
+                    sp.name,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(
+                      color: selected ? p.fg : (isShellOnly ? p.muted : p.fg.withValues(alpha: 0.92)),
+                      fontSize: 12.5,
+                      fontWeight: selected ? FontWeight.w600 : FontWeight.w500,
+                    ),
+                  ),
+                ),
+                if (sp.groupMachine.isNotEmpty && !compact) ...[
+                  const SizedBox(width: 5),
+                  ConstrainedBox(
+                    constraints: const BoxConstraints(maxWidth: 68),
+                    child: Text(
+                      sp.groupMachine,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(color: p.dim, fontSize: 9.5, fontWeight: FontWeight.w500),
+                    ),
+                  ),
+                ],
+                if (auxLabel.isNotEmpty) ...[
+                  SizedBox(width: compact ? 4 : 6),
+                  Text(auxLabel, maxLines: 1, style: TextStyle(color: p.dim, fontSize: 10.5, fontWeight: FontWeight.w500)),
+                ],
+                if (dotColor != null) ...[
+                  SizedBox(width: compact ? 4 : 6),
+                  Container(width: 6, height: 6, decoration: BoxDecoration(color: dotColor, shape: BoxShape.circle)),
+                ],
+                const SizedBox(width: 2),
+                Tooltip(
+                  message: '${sp.name}에서 새 세션 열기',
+                  child: InkWell(
+                    onTap: () => showLaunchSessionSheet(context, c, initialMachine: sp.primaryMachine, hasInitialMachine: true, initialCwd: sp.cwd, initialWorkspace: sp.name),
+                    borderRadius: BorderRadius.circular(4),
+                    child: Padding(padding: const EdgeInsets.all(2), child: Icon(Icons.add_rounded, size: 14, color: p.dim)),
+                  ),
+                ),
+                if (!compact) ...[
+                  const SizedBox(width: 1),
+                  Tooltip(
+                    message: '세션 작업 (아카이브 · 닫기)',
+                    child: InkWell(
+                      key: Key('drawer-space-more-${sp.name}'),
+                      onTap: () => showSessionActionsSheet(context, c, sp.primarySession),
+                      borderRadius: BorderRadius.circular(4),
+                      child: Padding(padding: const EdgeInsets.all(2), child: Icon(Icons.more_horiz_rounded, size: 14, color: p.dim)),
+                    ),
+                  ),
+                ],
+              ],
+            ),
+          ),
+        ));
+
+    if (!treeExpanded) return;
+
+    final hasAuxToggle = sp.auxShells.isNotEmpty && sp.agentSessions.isNotEmpty;
+    for (var i = 0; i < sp.agentSessions.length; i++) {
+      final s = sp.agentSessions[i];
+      final isLast = !hasAuxToggle && i == sp.agentSessions.length - 1;
+      out.add((_) => _wrapTreeChild(
+            p,
+            _buildSpaceSessionRow(p, c, s, compact, () => onPick(s.address), showMachine: sp.perRowMachine),
+            key: ValueKey('drawer-tree-agent-${sp.key}-${s.address}'),
+            isLast: isLast,
+          ));
+    }
+    if (sp.auxShells.isNotEmpty && sp.agentSessions.isEmpty) {
+      for (var i = 0; i < sp.auxShells.length; i++) {
+        final s = sp.auxShells[i];
+        out.add((_) => _wrapTreeChild(
+              p,
+              _buildSpaceSessionRow(p, c, s, compact, () => onPick(s.address), showMachine: sp.perRowMachine),
+              key: ValueKey('drawer-tree-shell-${sp.key}-${s.address}'),
+              isLast: i == sp.auxShells.length - 1,
+            ));
+      }
+    }
+    if (hasAuxToggle) {
+      out.add((_) => _wrapTreeChild(
+            p,
+            InkWell(
+              key: Key('drawer-space-aux-${sp.name}'),
+              onTap: () => setState(() {
+                if (!_folded.remove(auxKey)) _folded.add(auxKey);
+              }),
+              borderRadius: BorderRadius.circular(6),
+              child: Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 4),
                 child: Row(
                   children: [
-                    if (hasTreeChildren)
-                      InkWell(
-                        key: Key('drawer-space-fold-${sp.name}'),
-                        onTap: () => setState(() {
-                          if (!_folded.remove(treeKey)) _folded.add(treeKey);
-                        }),
-                        borderRadius: BorderRadius.circular(4),
-                        child: Padding(
-                          padding: const EdgeInsets.only(right: 2),
-                          child: Icon(treeExpanded ? Icons.expand_more : Icons.chevron_right, size: 13, color: p.dim),
-                        ),
-                      ),
-                    SizedBox(
-                      width: 15,
-                      child: Text(
-                        isShellOnly ? '>_' : '#',
-                        textAlign: TextAlign.center,
-                        style: TextStyle(
-                          color: selected ? p.muted : p.dim,
-                          fontSize: isShellOnly ? 10.5 : 13,
-                          fontFamily: isShellOnly ? 'monospace' : null,
-                          fontWeight: FontWeight.w600,
-                        ),
-                      ),
-                    ),
-                    SizedBox(width: compact ? 4 : 6),
+                    Icon(auxOpen ? Icons.expand_more : Icons.chevron_right, size: 12, color: p.dim),
+                    const SizedBox(width: 4),
+                    Text('>_', style: TextStyle(color: p.dim, fontSize: 9.5, fontFamily: 'monospace')),
+                    const SizedBox(width: 5),
                     Expanded(
                       child: Text(
-                        sp.name,
+                        '보조 셸 ${sp.auxShells.length}${sp.auxMachineHint.isNotEmpty ? ' · ${sp.auxMachineHint}' : ''}',
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
-                        style: TextStyle(
-                          color: selected ? p.fg : (isShellOnly ? p.muted : p.fg.withValues(alpha: 0.92)),
-                          fontSize: 12.5,
-                          fontWeight: selected ? FontWeight.w600 : FontWeight.w500,
-                        ),
+                        style: TextStyle(color: p.dim, fontSize: 10.5),
                       ),
                     ),
-                    if (sp.groupMachine.isNotEmpty && !compact) ...[
-                      const SizedBox(width: 5),
-                      ConstrainedBox(
-                        constraints: const BoxConstraints(maxWidth: 68),
-                        child: Text(
-                          sp.groupMachine,
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: TextStyle(color: p.dim, fontSize: 9.5, fontWeight: FontWeight.w500),
-                        ),
-                      ),
-                    ],
-                    if (auxLabel.isNotEmpty) ...[
-                      SizedBox(width: compact ? 4 : 6),
-                      Text(auxLabel, maxLines: 1, style: TextStyle(color: p.dim, fontSize: 10.5, fontWeight: FontWeight.w500)),
-                    ],
-                    if (dotColor != null) ...[
-                      SizedBox(width: compact ? 4 : 6),
-                      Container(width: 6, height: 6, decoration: BoxDecoration(color: dotColor, shape: BoxShape.circle)),
-                    ],
-                    const SizedBox(width: 2),
-                    Tooltip(
-                      message: '${sp.name}에서 새 세션 열기',
-                      child: InkWell(
-                        onTap: () => showLaunchSessionSheet(context, c, initialMachine: sp.primaryMachine, hasInitialMachine: true, initialCwd: sp.cwd, initialWorkspace: sp.name),
-                        borderRadius: BorderRadius.circular(4),
-                        child: Padding(padding: const EdgeInsets.all(2), child: Icon(Icons.add_rounded, size: 14, color: p.dim)),
-                      ),
-                    ),
-                    if (!compact) ...[
-                      const SizedBox(width: 1),
-                      Tooltip(
-                        message: '세션 작업 (아카이브 · 닫기)',
-                        child: InkWell(
-                          key: Key('drawer-space-more-${sp.name}'),
-                          onTap: () => showSessionActionsSheet(context, c, sp.primarySession),
-                          borderRadius: BorderRadius.circular(4),
-                          child: Padding(padding: const EdgeInsets.all(2), child: Icon(Icons.more_horiz_rounded, size: 14, color: p.dim)),
-                        ),
-                      ),
-                    ],
                   ],
                 ),
               ),
             ),
-            if (treeExpanded)
-              Container(
-                margin: const EdgeInsets.only(left: 16, right: 2, bottom: 2),
-                padding: const EdgeInsets.only(left: 8),
-                decoration: BoxDecoration(border: Border(left: BorderSide(color: p.hairline))),
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    for (final s in sp.agentSessions)
-                      _buildSpaceSessionRow(p, c, s, compact, () => onPick(s.address), showMachine: sp.perRowMachine),
-                    if (sp.auxShells.isNotEmpty && sp.agentSessions.isEmpty)
-                      for (final s in sp.auxShells)
-                        _buildSpaceSessionRow(p, c, s, compact, () => onPick(s.address), showMachine: sp.perRowMachine),
-                    if (sp.auxShells.isNotEmpty && sp.agentSessions.isNotEmpty) ...[
-                      InkWell(
-                        key: Key('drawer-space-aux-${sp.name}'),
-                        onTap: () => setState(() {
-                          if (!_folded.remove(auxKey)) _folded.add(auxKey);
-                        }),
-                        borderRadius: BorderRadius.circular(6),
-                        child: Padding(
-                          padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 4),
-                          child: Row(
-                            children: [
-                              Icon(auxOpen ? Icons.expand_more : Icons.chevron_right, size: 12, color: p.dim),
-                              const SizedBox(width: 4),
-                              Text('>_', style: TextStyle(color: p.dim, fontSize: 9.5, fontFamily: 'monospace')),
-                              const SizedBox(width: 5),
-                              Expanded(
-                                child: Text(
-                                  '보조 셸 ${sp.auxShells.length}${sp.auxMachineHint.isNotEmpty ? ' · ${sp.auxMachineHint}' : ''}',
-                                  maxLines: 1,
-                                  overflow: TextOverflow.ellipsis,
-                                  style: TextStyle(color: p.dim, fontSize: 10.5),
-                                ),
-                              ),
-                            ],
-                          ),
-                        ),
-                      ),
-                      if (auxOpen)
-                        for (final s in sp.auxShells)
-                          _buildSpaceSessionRow(p, c, s, compact, () => onPick(s.address), showMachine: true),
-                    ],
-                  ],
-                ),
-              ),
-          ],
-        );
-      },
-    );
+            key: ValueKey('drawer-tree-aux-hdr-${sp.key}'),
+            isLast: !auxOpen,
+          ));
+      if (auxOpen) {
+        for (var i = 0; i < sp.auxShells.length; i++) {
+          final s = sp.auxShells[i];
+          out.add((_) => _wrapTreeChild(
+                p,
+                _buildSpaceSessionRow(p, c, s, compact, () => onPick(s.address), showMachine: true),
+                key: ValueKey('drawer-tree-aux-${sp.key}-${s.address}'),
+                isLast: i == sp.auxShells.length - 1,
+              ));
+        }
+      }
+    }
   }
 
   Widget _buildSpaceSessionRow(

@@ -6,7 +6,7 @@ import 'models.dart';
 
 const String kDefaultGeminiLiveModel = 'models/gemini-2.5-flash-native-audio-preview-12-2025';
 const String kGeminiLiveWsEndpoint =
-    'wss://generativelanguage.googleapis.com/ws/google.ai.generativelanguage.v1beta.BidiGenerateContent';
+    'wss://generativelanguage.googleapis.com/ws/google.ai.generativelanguage.v1beta.GenerativeService.BidiGenerateContent';
 
 typedef VoiceToolCallHandler = Future<Map<String, dynamic>> Function(
   String name,
@@ -98,7 +98,6 @@ Map<String, dynamic> buildDirectGeminiSetupPayload({
             {
               'name': 'read_session_status',
               'description': 'Read recent status and output summary of the active agent or Direct Bot session.',
-              'parameters': {'type': 'OBJECT', 'properties': <String, dynamic>{}},
             },
             {
               'name': 'send_to_session',
@@ -311,6 +310,7 @@ class DirectGeminiLiveTransport implements VoiceLiveTransport {
 
   WebSocket? _ws;
   StreamSubscription<dynamic>? _sub;
+  Completer<void>? _setupCompleter;
   int _gen = 0;
   bool _setupComplete = false;
   bool _muted = false;
@@ -328,6 +328,25 @@ class DirectGeminiLiveTransport implements VoiceLiveTransport {
     } catch (_) {}
   }
 
+  Future<void> _closeActiveSocket() async {
+    _setupComplete = false;
+    final pending = _setupCompleter;
+    _setupCompleter = null;
+    if (pending != null && !pending.isCompleted) {
+      pending.complete();
+    }
+    final sub = _sub;
+    final ws = _ws;
+    _sub = null;
+    _ws = null;
+    try {
+      await sub?.cancel();
+    } catch (_) {}
+    try {
+      await ws?.close();
+    } catch (_) {}
+  }
+
   @override
   Future<void> connect(
     GatewayProfile profile, {
@@ -339,7 +358,9 @@ class DirectGeminiLiveTransport implements VoiceLiveTransport {
     required void Function(Map<String, dynamic> event) onEvent,
     required void Function(String? reason) onClosed,
   }) async {
-    await close();
+    final gen = ++_gen;
+    await _closeActiveSocket();
+    if (gen != _gen) return;
     final apiKey = _apiKeyProvider().trim();
     if (apiKey.isEmpty) {
       onEvent(const {
@@ -350,11 +371,12 @@ class DirectGeminiLiveTransport implements VoiceLiveTransport {
       return;
     }
 
-    final gen = ++_gen;
     _setupComplete = false;
     _muted = false;
     _targetAddress = address.trim();
     _lang = normalizeVoiceLiveLang(lang);
+    final setupCompleter = Completer<void>();
+    _setupCompleter = setupCompleter;
 
     late final WebSocket ws;
     try {
@@ -363,10 +385,12 @@ class DirectGeminiLiveTransport implements VoiceLiveTransport {
         headers: {'x-goog-api-key': apiKey},
       );
     } catch (err) {
+      if (identical(_setupCompleter, setupCompleter)) _setupCompleter = null;
       if (gen != _gen) return;
       throw Exception(_sanitizeError(err, apiKey));
     }
     if (gen != _gen) {
+      if (!setupCompleter.isCompleted) setupCompleter.complete();
       unawaited(ws.close());
       return;
     }
@@ -379,8 +403,17 @@ class DirectGeminiLiveTransport implements VoiceLiveTransport {
       closedNotified = true;
       _ws = null;
       _sub = null;
+      final wasReady = _setupComplete;
       _setupComplete = false;
-      onClosed(reason == null ? null : _sanitizeError(reason, apiKey));
+      final clean = reason == null ? null : _sanitizeError(reason, apiKey);
+      if (!wasReady && !setupCompleter.isCompleted) {
+        if (identical(_setupCompleter, setupCompleter)) _setupCompleter = null;
+        setupCompleter.completeError(
+          Exception(clean != null && clean.isNotEmpty ? clean : 'Gemini Live 초기화 연결이 종료되었습니다'),
+        );
+        return;
+      }
+      onClosed(clean);
     }
 
     _sub = ws.listen(
@@ -392,7 +425,12 @@ class DirectGeminiLiveTransport implements VoiceLiveTransport {
         notifyClosed(_sanitizeError(err, apiKey));
       },
       onDone: () {
-        notifyClosed(ws.closeReason);
+        final reason = (ws.closeReason ?? '').trim();
+        final code = ws.closeCode;
+        final detail = reason.isNotEmpty
+            ? (code != null ? '$reason ($code)' : reason)
+            : (code != null ? '연결 종료 ($code)' : null);
+        notifyClosed(detail);
       },
       cancelOnError: true,
     );
@@ -403,6 +441,17 @@ class DirectGeminiLiveTransport implements VoiceLiveTransport {
       address: _targetAddress,
       lang: _lang,
     ));
+
+    try {
+      await setupCompleter.future.timeout(const Duration(seconds: 10));
+    } on TimeoutException {
+      if (gen == _gen) {
+        await close();
+        throw Exception('Gemini Live 초기화 응답 시간 초과');
+      }
+    } finally {
+      if (identical(_setupCompleter, setupCompleter)) _setupCompleter = null;
+    }
   }
 
   Future<void> _handleServerFrame(
@@ -431,6 +480,11 @@ class DirectGeminiLiveTransport implements VoiceLiveTransport {
 
     if (msg.containsKey('setupComplete')) {
       _setupComplete = true;
+      final pending = _setupCompleter;
+      _setupCompleter = null;
+      if (pending != null && !pending.isCompleted) {
+        pending.complete();
+      }
       onEvent({
         'type': 'ready',
         'mode': 'gemini',
@@ -585,16 +639,6 @@ class DirectGeminiLiveTransport implements VoiceLiveTransport {
   @override
   Future<void> close() async {
     _gen++;
-    _setupComplete = false;
-    final sub = _sub;
-    final ws = _ws;
-    _sub = null;
-    _ws = null;
-    try {
-      await sub?.cancel();
-    } catch (_) {}
-    try {
-      await ws?.close();
-    } catch (_) {}
+    await _closeActiveSocket();
   }
 }

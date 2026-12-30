@@ -1,7 +1,8 @@
-import { checking, closeOverlay, layout, openOverlay, run, setShared, shared } from 'herdr';
+import { checking, closeOverlay, layout, notify, openOverlay, run, setShared, shared } from 'herdr';
 import { isRealReviewSession } from './artifact-review.js';
 import { publishSessionArtifacts } from './artifact-sync.js';
 import { ARTIFACT_KEY, COMPOSER_INSERT_KEY, DORI_ACTION_KEY, DORI_FEED_KEY, DORI_HC_KEY, FEED_ARTIFACT_KEY, REFRESH_PULSE_KEY, SIDEBAR_PANEL_KEY, shouldTriggerTargetSync } from './channels.js';
+import { appendAttachments, MAX_ATTACHMENTS } from './composer-actions.js';
 import { consumeComposerInsert } from './composer-insert.js';
 import { DORI_INFO_KEY } from './dori-state.js';
 import { applyPendingDoriAction } from './dori-threads.js';
@@ -12,6 +13,8 @@ import { collectProjectSessions } from './project-room.js';
 import { openRightPanel } from './right-drawer.js';
 import { SESSION_DUTIES_KEY } from './session-duty.js';
 import { SUB_VIEW_KEY } from './subagent-feed.js';
+import { syncVoiceCallOnTargetSwitch } from './voice-call-actions.js';
+import { voiceCallDeps } from '../ui/voice-call-bar.js';
 import { detectProvider } from '../providers/index.js';
 
 export const initChatViewDefaults = (view, propsObj, ScrollHandle) => Object.assign(view, {
@@ -26,6 +29,53 @@ export const initChatViewDefaults = (view, propsObj, ScrollHandle) => Object.ass
   personaMentionManualOpen: false, personaMentionDismissedAt: null, personaMentionSel: 0, personaMentionTop: 0, roomFilter: 'all', roomFilterPersonaAddr: '', roomDefaultTargetAddr: '', roomReplyTarget: null, roomNeedRecipientHint: false, roomSentBySpace: new Map(),
   fileManualOpen: false, fileSel: 0, fileTop: 0, fileDismissedAt: null, copiedId: null, activeSel: null, voiceState: 'idle', voiceBackend: null,
 });
+
+export const HERDR_SNAP_CACHE = {};
+export const clearHerdrSnapPending = (cache = HERDR_SNAP_CACHE) => { if (cache) { cache._snapPending = false; cache._snapPendingAt = 0; } };
+export const invalidateHerdrSnap = (cache = HERDR_SNAP_CACHE) => {
+  if (!cache) return;
+  cache._snapGen = (cache._snapGen || 0) + 1;
+  if (cache._snap) cache._snap.at = 0;
+  if (cache._doriSnap) cache._doriSnap.at = 0;
+};
+
+const emptyHerdrSnap = () => ({ at: 0, mAt: 0, machineList: [], allAgents: [], allPanes: [], paneCountByTab: new Map(), allSpaces: [], liveTerminals: [], paneMap: new Map(), channel: null });
+
+export const getHerdrSnapSWR = (cache, cx, { agents, panes, spaces, terminals, machines, shared: readShared, doriInfoKey, doriHcKey, collectHidden }) => {
+  const now = Date.now(), c = cache || HERDR_SNAP_CACHE;
+  const buildSnap = (ts) => {
+    const allA = agents(), allP = panes(), pCnt = new Map();
+    for (const p of allP) if (p.tab) pCnt.set(p.tab, (pCnt.get(p.tab) || 0) + 1);
+    const allSp = spaces(), liveT = terminals().filter((tm) => tm.state === 'live');
+    const mFresh = c._snap?.machineList?.length && (ts - (c._snap.mAt || 0)) < 8000;
+    const mList = mFresh ? c._snap.machineList : machines();
+    c._snap = { at: ts, mAt: mFresh ? c._snap.mAt : ts, machineList: mList, allAgents: allA, allPanes: allP, paneCountByTab: pCnt, allSpaces: allSp, liveTerminals: liveT, paneMap: new Map(allP.map((p) => [p.pane, p])), channel: allSp.find((s) => s.active) || allSp[0] || null };
+  };
+  const buildDori = (ts) => { const di = readShared(doriInfoKey); c._doriSnap = { at: ts, doriInfo: di, doriHcData: di?.detected ? (readShared(doriHcKey) || null) : null }; };
+  if (!c._snap) { if (checking() || !cx?.timer?.after) buildSnap(now); else c._snap = emptyHerdrSnap(); }
+  if (!c._doriSnap) { if (checking() || !cx?.timer?.after) buildDori(now); else c._doriSnap = { at: 0, doriInfo: null, doriHcData: null }; }
+  if (c._snapPending && (now - (c._snapPendingAt || 0)) >= 5000) { c._snapPending = false; c._snapPendingAt = 0; }
+  const snapStale = !c._snap.at || (now - c._snap.at) >= 850, doriStale = !c._doriSnap.at || (now - c._doriSnap.at) >= 3000;
+  if ((snapStale || doriStale) && !c._snapPending && !checking() && cx?.timer?.after) {
+    const runGen = c._snapGen || 0;
+    c._snapPending = true; c._snapPendingAt = now;
+    try {
+      cx.timer.after(0, (ncx) => {
+        try {
+          const t = Date.now(), staleGen = (c._snapGen || 0) !== runGen;
+          if (snapStale) { buildSnap(staleGen ? 0 : t); }
+          if (doriStale) { buildDori(staleGen ? 0 : t); }
+        } catch {} finally { c._snapPending = false; c._snapPendingAt = 0; }
+        ncx?.notify?.();
+      });
+    } catch { c._snapPending = false; c._snapPendingAt = 0; }
+  }
+  const { doriInfo, doriHcData } = c._doriSnap, { liveTerminals, machineList } = c._snap;
+  if (c._hidMemo?.snap !== c._snap || c._hidMemo?.dori !== c._doriSnap) {
+    c._hidMemo = { snap: c._snap, dori: c._doriSnap, val: collectHidden({ doriInfo, hcData: doriHcData, liveTerminals, machineList }) };
+  }
+  return { snap: c._snap, doriInfo, doriHcData, hiddenAddrs: c._hidMemo.val };
+};
 
 export const resolveRoomViewContext = ({ view = null, channel, activeTarget, allSpaces = [], allPanes, allAgents, liveTerminals, tabItems = null, doriHcData = undefined, doriInfo = undefined, personaStore = undefined, dutyMap = undefined }) => {
   const now = Date.now();
@@ -64,7 +114,7 @@ export const resolveRoomViewContext = ({ view = null, channel, activeTarget, all
 };
 
 export const applyPendingComposerInsert = (view, cx, activeTarget, req, opts = {}) =>
-  consumeComposerInsert(view, cx, activeTarget, req, { setSharedFn: setShared, updateDraftFn: updateActiveDraft, ...opts });
+  consumeComposerInsert(view, cx, activeTarget, req, { sharedFn: shared, setSharedFn: setShared, updateDraftFn: updateActiveDraft, appendAttachmentsFn: appendAttachments, maxAttachments: MAX_ATTACHMENTS, notifyFn: notify, ...opts });
 
 export const openConfigPanel = (cx = null) => {
   openRightPanel('config', { shared, setShared, run, openOverlay, closeOverlay, layout });
@@ -178,10 +228,10 @@ export const syncFeedOnRender = (view, cx, activeTarget) => {
       if (sv?.filterSubId) setShared(SUB_VIEW_KEY, { ...sv, filterSubId: '', targetAddr: activeTarget.address });
     }
   }
-  if (!isSide) applyPendingComposerInsert(view, cx, activeTarget, shared(COMPOSER_INSERT_KEY));
   view.lastRenderedAddr = activeTarget.address;
   view.lastAddr = activeTarget.address;
   view.lastPulseSeq = d.nextPulseSeq;
+  if (!isSide) applyPendingComposerInsert(view, cx, activeTarget, shared(COMPOSER_INSERT_KEY));
   if (d.switched) {
     view.stickToBottom = true;
     view.hasUnseenBelow = false;
@@ -203,6 +253,7 @@ export const syncFeedOnRender = (view, cx, activeTarget) => {
         view.refreshSlash(cx2, activeTarget, false);
       }
     }
+    if (d.switched && !isSide) syncVoiceCallOnTargetSwitch(view, activeTarget, activeTarget.isDori || activeTarget.isRoom ? 'generic' : detectProvider(activeTarget), cx2, voiceCallDeps());
     if (d.focus && !isSide) view.focusComposer(cx2);
     view.scrollToBottom(cx2, true);
   };

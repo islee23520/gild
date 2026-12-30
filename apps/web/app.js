@@ -611,7 +611,8 @@
     }
     if (h.apkAvailable) {
       if (apkBtn) {
-        apkBtn.setAttribute('href', '/download/gild-android.apk');
+        const verQ = h.apkVersion ? `?v=${encodeURIComponent(String(h.apkVersion))}` : '';
+        apkBtn.setAttribute('href', `/download/gild-android.apk${verQ}`);
         apkBtn.removeAttribute('aria-disabled');
         apkBtn.classList.remove('is-disabled');
       }

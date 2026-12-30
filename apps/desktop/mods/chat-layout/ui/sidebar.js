@@ -56,7 +56,7 @@ const trackAgentChanges = (view, list) => {
   const now = Date.now();
   for (const a of list) {
     const norm = a.status === 'done' ? 'idle' : (a.status || 'idle');
-    if (map[a.address]?.s !== norm) map[a.address] = { s: norm, at: now };
+    if (map[a.address]?.s !== norm) { map[a.address] = { s: norm, at: now }; view._changedRev = (view._changedRev || 0) + 1; }
   }
   return map;
 };
@@ -99,7 +99,7 @@ export const renderSidebar = (ctx) => {
   markRenderStage('sidebar', 'sb:models');
   const sbModels = resolveSidebarModelsMemo(view, {
     activeTab, machineList, spaceList, allPanes, liveTerminals, allAgents, paneMap,
-    hiddenAddrs: hiddenDoriAddrs, spaceOrder, archivedSet, pins, pinOverrides: view.pinOverrides, query, changedMap, collapsedMap: col, now,
+    hiddenAddrs: hiddenDoriAddrs, spaceOrder, archivedSet, pins, pinOverrides: view.pinOverrides, query, changedMap, changedRev: view._changedRev || 0, snapRef: ctx.snapRef || null, collapsedMap: col, now,
   });
   const { chatAgents, spacesModel, agentsModel, visibleOrder, visibleWorkspaceOrder, pinnedAddrs } = sbModels;
   markRenderStage('sidebar', 'sb:body');

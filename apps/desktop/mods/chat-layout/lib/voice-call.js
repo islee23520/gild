@@ -67,25 +67,46 @@ export const parseVoiceCommand = (rawText) => {
   return null;
 };
 
-const AGY_LIVE_VOICE_RE = /\b(?:voice\s+live|live\s+voice|gemini\s+live|f6\s+to\s+(?:stop|end|mute))\b|(?:●\s*Live\s+\d+:\d+\s*·\s*(?:listening|speaking|muted)|f6\s+mute\s*·\s*esc\s+hang\s+up)|(?:🎙|🎤)\s*(?:live|listening|speaking|started\s+voice\s+chat)/i;
+const AGY_LIVE_VOICE_RE = /(?:●\s*Live\s+\d+:\d+\s*·\s*(?:listening|speaking|muted)|f6\s+mute\s*·\s*esc\s+hang\s+up|(?:(?:🎙\uFE0F?|🎤)\s*)?started\s+voice\s+chat|(?:🎙\uFE0F?|🎤)\s*(?:live|listening|speaking)\b|\bf6\s+to\s+(?:stop|end|mute)\b|\bgemini\s+live\b)/i;
+const AGY_STOPPED_VOICE_RE = /(?:(?:🎙\uFE0F?|🎤)\s*)?stopped\s+voice\s+chat|\blive\s+mode\s+(?:isn['’]t\s+available|is\s+not\s+on)\b/i;
 const AGY_DICTATE_RE = /\b(?:dictating|voice\s+dictat\w*|f5\s+to\s+stop|recording\s+prompt)\b/i;
-const AGY_IN_PROCESS_ERR_RE = /live\s+voice\s+needs\s+the\s+in-process\s+language\s+server/i;
+const AGY_IN_PROCESS_ERR_RE = /live\s+voice\s+needs\s+the\s+in-process\s+language\s+server|live\s+mode\s+isn['’]t\s+available\s+in\s+this\s+session/i;
 
 export const hasAgyInProcessVoiceError = (rawScreen) => {
   if (!rawScreen) return false;
-  const tail = stripAnsi(rawScreen).replace(/\r\n/g, '\n').split('\n').slice(-20).join('\n');
-  return AGY_IN_PROCESS_ERR_RE.test(tail);
+  const lines = stripAnsi(rawScreen).replace(/\r\n/g, '\n').split('\n').slice(-20);
+  for (let i = lines.length - 1; i >= 0; i -= 1) {
+    const ln = lines[i];
+    if (AGY_IN_PROCESS_ERR_RE.test(ln)) return true;
+    if (AGY_LIVE_VOICE_RE.test(ln)) return false;
+  }
+  return false;
 };
 
 export const buildVoiceBridgeSpawnArgs = (isWin = false) => (isWin
   ? ['run', '--bg', '--name', 'voice-bridge', '--json', '--', 'cmd.exe', '/c', 'agy --no-server']
   : ['run', '--bg', '--name', 'voice-bridge', '--json', '--', 'sh', '-c', 'export PATH="$HOME/.local/bin:/opt/homebrew/bin:/usr/local/bin:$PATH"; exec agy --no-server']);
 
+export const hasAgyVoiceStopped = (rawScreen) => {
+  if (!rawScreen) return false;
+  const lines = stripAnsi(rawScreen).replace(/\r\n/g, '\n').split('\n').slice(-20);
+  for (let i = lines.length - 1; i >= 0; i -= 1) {
+    const ln = lines[i];
+    if (AGY_STOPPED_VOICE_RE.test(ln) || AGY_IN_PROCESS_ERR_RE.test(ln)) return true;
+    if (AGY_LIVE_VOICE_RE.test(ln)) return false;
+  }
+  return false;
+};
+
 export const parseAgyVoiceState = (rawScreen) => {
   if (!rawScreen) return null;
-  const tail = stripAnsi(rawScreen).replace(/\r\n/g, '\n').split('\n').slice(-20).join('\n');
-  if (AGY_LIVE_VOICE_RE.test(tail)) return 'live';
-  if (AGY_DICTATE_RE.test(tail)) return 'dictating';
+  const lines = stripAnsi(rawScreen).replace(/\r\n/g, '\n').split('\n').slice(-20);
+  for (let i = lines.length - 1; i >= 0; i -= 1) {
+    const ln = lines[i];
+    if (AGY_STOPPED_VOICE_RE.test(ln) || AGY_IN_PROCESS_ERR_RE.test(ln)) return null;
+    if (AGY_LIVE_VOICE_RE.test(ln)) return 'live';
+    if (AGY_DICTATE_RE.test(ln)) return 'dictating';
+  }
   return null;
 };
 

@@ -3,7 +3,8 @@ import { h_flex } from 'gpui-base';
 import { agents, focused, machines, panes, run, setShared, shared, spaces, terminals } from 'herdr';
 import { DORI_FEED_KEY, DORI_HC_KEY, TARGET_KEY, buildChannelItems, resolveTargetItem } from '../lib/channels.js';
 import { DORI_INFO_KEY, isDoriAddress, makeDoriTarget } from '../lib/dori-state.js';
-import { emitFeedPulse } from '../lib/feed-sync.js';
+import { collectDoriManagedAddresses } from '../lib/dori-visibility.js';
+import { HERDR_SNAP_CACHE, emitFeedPulse, getHerdrSnapSWR } from '../lib/feed-sync.js';
 import { alpha } from '../lib/format.js';
 import { TOP_QUICK_ENTRIES_KEY } from '../lib/nav-order.js';
 import { PINNED_KEY, buildTopQuickEntries, resolvePinnedRows } from '../lib/pins.js';
@@ -33,26 +34,24 @@ const activateTopEntry = (view, entry, cx) => {
   emitFeedPulse(entry.live?.address || '', { focus: true });
 };
 
-export const renderTopQuickStrip = ({ view, t, stopDrag }) => {
-  const spaceList = spaces(), allPanes = panes(), allAgents = agents();
-  const liveTerminals = terminals().filter((tm) => tm.state === 'live');
-  const dori = shared(DORI_INFO_KEY);
+export const renderTopQuickStrip = ({ view, t, cx, stopDrag }) => {
+  const { snap, doriInfo: dori, doriHcData } = getHerdrSnapSWR(HERDR_SNAP_CACHE, cx, { agents, panes, spaces, terminals, machines, shared, doriInfoKey: DORI_INFO_KEY, doriHcKey: DORI_HC_KEY, collectHidden: collectDoriManagedAddresses });
+  const { allSpaces: spaceList, allPanes, allAgents, liveTerminals, machineList, channel } = snap;
   const doriTarget = dori?.detected ? makeDoriTarget(dori) : null;
   const savedTarget = shared(TARGET_KEY);
-  const channel = spaceList.find((s) => s.active);
   const { allItems } = buildChannelItems(channel, allPanes, allAgents, liveTerminals);
   const activeTarget = isDoriAddress(savedTarget) && doriTarget
     ? doriTarget
     : resolveTargetItem(channel, allItems, savedTarget, focused()?.terminal);
   const doriSelected = Boolean(activeTarget?.isDori);
   const machineGroups = groupSessionsByMachine({
-    machineList: machines(),
+    machineList,
     spaceList,
     allPanes,
     allAgents,
     liveTerminals,
     doriInfo: dori,
-    doriHcData: shared(DORI_HC_KEY) || shared(DORI_FEED_KEY)?.hc || null,
+    doriHcData: doriHcData || shared(DORI_FEED_KEY)?.hc || null,
   });
   const pinnedRows = resolvePinnedRows(shared(PINNED_KEY) || [], { machineGroups, doriTarget });
   const entries = buildTopQuickEntries({ doriTarget, pinnedRows, machineGroups, activeTarget, doriSelected });

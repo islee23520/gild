@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import '../app_controller.dart';
 import '../gateway_rpc.dart';
+import '../models.dart';
 import '../theme.dart';
 import '../ui_regions.dart';
 
@@ -45,6 +46,11 @@ class AllMachineSessionsTab extends StatefulWidget {
     this.machineFilter,
     this.compact = false,
     this.shrinkWrap = false,
+    this.veryNarrow,
+    this.padding,
+    this.leadingHeader,
+    this.leadingHeaderBuilders,
+    this.trailingFooter,
     this.onSessionOpened,
   });
 
@@ -53,6 +59,11 @@ class AllMachineSessionsTab extends StatefulWidget {
   final String? machineFilter;
   final bool compact;
   final bool shrinkWrap;
+  final bool? veryNarrow;
+  final EdgeInsetsGeometry? padding;
+  final Widget? leadingHeader;
+  final List<WidgetBuilder>? leadingHeaderBuilders;
+  final Widget? trailingFooter;
   final ValueChanged<String>? onSessionOpened;
 
   @override
@@ -244,10 +255,9 @@ class _AllMachineSessionsTabState extends State<AllMachineSessionsTab> {
     return sp.isNotEmpty ? sp : '기본 워크스페이스';
   }
 
-  bool _isLiveItem(HerdrAppController c, Map<String, dynamic> it) {
+  bool _isLiveItem(Set<String> liveAddrs, Map<String, dynamic> it) {
     final liveAddr = '${it['liveAddress'] ?? ''}'.trim();
-    if (liveAddr.isEmpty) return false;
-    return locateSessionByAddress(liveAddr, c.doriInfo, c.terminals) != null;
+    return liveAddr.isNotEmpty && liveAddrs.contains(liveAddr);
   }
 
   List<_WorkspaceSessionGroup> _groupByWorkspace(List<Map<String, dynamic>> items, {String keyPrefix = ''}) {
@@ -566,6 +576,19 @@ class _AllMachineSessionsTabState extends State<AllMachineSessionsTab> {
         final activeCount = activeItems.length;
         final loading = c.fleetSessionHistoryLoading;
         final error = c.fleetSessionHistoryError;
+        final liveAddrs = <String>{
+          if (c.doriInfo != null) c.doriInfo!.address,
+        };
+        final visitedNodes = Set<TerminalSession>.identity();
+        final stack = <TerminalSession>[...c.terminals];
+        while (stack.isNotEmpty) {
+          final node = stack.removeLast();
+          if (!visitedNodes.add(node)) continue;
+          liveAddrs.add(node.address);
+          if (node.children.isNotEmpty) {
+            stack.addAll(node.children);
+          }
+        }
 
         final headerBar = Padding(
           padding: EdgeInsets.fromLTRB(widget.compact ? 4 : 14, widget.compact ? 2 : 6, widget.compact ? 2 : 12, 4),
@@ -630,138 +653,212 @@ class _AllMachineSessionsTabState extends State<AllMachineSessionsTab> {
           ),
         );
 
-        final bodyChildren = <Widget>[
-          if (loading && groups.isEmpty && archivedItems.isEmpty)
-            Padding(
-              padding: const EdgeInsets.symmetric(vertical: 28, horizontal: 12),
-              child: Center(
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2, color: p.muted)),
-                    const SizedBox(height: 10),
-                    Text('전체 머신 세션 불러오는 중…', style: TextStyle(color: p.dim, fontSize: 11.5)),
-                  ],
-                ),
-              ),
-            )
-          else if (error.isNotEmpty && groups.isEmpty && archivedItems.isEmpty)
-            Padding(
-              padding: const EdgeInsets.symmetric(vertical: 20, horizontal: 12),
-              child: Center(
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Text('세션 목록을 불러오지 못했습니다', style: TextStyle(color: p.red, fontSize: 12, fontWeight: FontWeight.w600)),
-                    const SizedBox(height: 4),
-                    Text(error, maxLines: 2, overflow: TextOverflow.ellipsis, textAlign: TextAlign.center, style: TextStyle(color: p.dim, fontSize: 11)),
-                    const SizedBox(height: 8),
-                    TextButton.icon(
-                      onPressed: _refresh,
-                      icon: const Icon(Icons.refresh_rounded, size: 14),
-                      label: const Text('다시 시도', style: TextStyle(fontSize: 11.5)),
+        Widget buildVirtualList(bool veryNarrow) {
+          final builders = <WidgetBuilder>[];
+          final hasExternalHeader = widget.leadingHeader != null || (widget.leadingHeaderBuilders?.isNotEmpty ?? false);
+          if (widget.leadingHeaderBuilders != null && widget.leadingHeaderBuilders!.isNotEmpty) {
+            builders.addAll(widget.leadingHeaderBuilders!);
+          } else if (widget.leadingHeader != null) {
+            builders.add((_) => widget.leadingHeader!);
+          }
+          if (hasExternalHeader || widget.shrinkWrap) {
+            builders.add((_) => headerBar);
+            if (activeCount > 0 || archivedItems.isNotEmpty) {
+              builders.add((_) => _buildGroupModeBar(p));
+            }
+            if (_selectMode) {
+              builders.add((_) => _buildBatchBar(p, activeItems, archivedItems));
+            }
+          }
+
+          if (loading && groups.isEmpty && archivedItems.isEmpty) {
+            builders.add((_) => Padding(
+                  padding: const EdgeInsets.symmetric(vertical: 28, horizontal: 12),
+                  child: Center(
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2, color: p.muted)),
+                        const SizedBox(height: 10),
+                        Text('전체 머신 세션 불러오는 중…', style: TextStyle(color: p.dim, fontSize: 11.5)),
+                      ],
                     ),
-                  ],
-                ),
-              ),
-            )
-          else if (groups.isEmpty && archivedItems.isEmpty)
-            Padding(
-              padding: const EdgeInsets.symmetric(vertical: 24, horizontal: 12),
-              child: Center(
-                child: Text(
-                  widget.query.trim().isNotEmpty ? '검색 조건에 맞는 세션이 없습니다' : '표시할 세션 기록이 없습니다',
-                  style: TextStyle(color: p.dim, fontSize: 12),
-                ),
-              ),
-            )
-          else ...[
-            if (activeItems.isEmpty)
-              Padding(
-                padding: const EdgeInsets.symmetric(vertical: 16, horizontal: 12),
-                child: Center(
-                  child: Text('활성 세션이 없습니다', style: TextStyle(color: p.dim, fontSize: 11.5)),
-                ),
-              )
-            else if (_groupMode == _SessionGroupMode.machine)
-              for (final grp in groups) ...[
-                _buildMachineHeader(p, grp),
-                if (!_folded.contains(grp.key))
-                  if (grp.workspaces.length == 1 && grp.workspaces.first.label == '기본 워크스페이스')
-                    for (final it in grp.items) _buildSessionRow(p, c, grp.key, it, showMachine: false, showSpace: false)
-                  else
-                    for (final ws in grp.workspaces) ...[
-                      _buildWorkspaceHeader(p, ws, nested: true),
-                      if (!_folded.contains('ws:${ws.key}'))
-                        for (final it in ws.items)
-                          _buildSessionRow(p, c, grp.key, it, showMachine: false, showSpace: false, indent: 10),
-                    ],
-              ]
-            else if (_groupMode == _SessionGroupMode.workspace)
-              for (final ws in workspaceGroups) ...[
-                _buildWorkspaceHeader(p, ws, nested: false),
-                if (!_folded.contains('ws:${ws.key}'))
-                  for (final it in ws.items)
-                    _buildSessionRow(
+                  ),
+                ));
+          } else if (error.isNotEmpty && groups.isEmpty && archivedItems.isEmpty) {
+            builders.add((_) => Padding(
+                  padding: const EdgeInsets.symmetric(vertical: 20, horizontal: 12),
+                  child: Center(
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Text('세션 목록을 불러오지 못했습니다', style: TextStyle(color: p.red, fontSize: 12, fontWeight: FontWeight.w600)),
+                        const SizedBox(height: 4),
+                        Text(error, maxLines: 2, overflow: TextOverflow.ellipsis, textAlign: TextAlign.center, style: TextStyle(color: p.dim, fontSize: 11)),
+                        const SizedBox(height: 8),
+                        TextButton.icon(
+                          onPressed: _refresh,
+                          icon: const Icon(Icons.refresh_rounded, size: 14),
+                          label: const Text('다시 시도', style: TextStyle(fontSize: 11.5)),
+                        ),
+                      ],
+                    ),
+                  ),
+                ));
+          } else if (groups.isEmpty && archivedItems.isEmpty) {
+            builders.add((_) => Padding(
+                  padding: const EdgeInsets.symmetric(vertical: 24, horizontal: 12),
+                  child: Center(
+                    child: Text(
+                      widget.query.trim().isNotEmpty ? '검색 조건에 맞는 세션이 없습니다' : '표시할 세션 기록이 없습니다',
+                      style: TextStyle(color: p.dim, fontSize: 12),
+                    ),
+                  ),
+                ));
+          } else {
+            if (activeItems.isEmpty) {
+              builders.add((_) => Padding(
+                    padding: const EdgeInsets.symmetric(vertical: 16, horizontal: 12),
+                    child: Center(
+                      child: Text('활성 세션이 없습니다', style: TextStyle(color: p.dim, fontSize: 11.5)),
+                    ),
+                  ));
+            } else if (_groupMode == _SessionGroupMode.machine) {
+              for (final grp in groups) {
+                builders.add((_) => _buildMachineHeader(p, grp));
+                if (!_folded.contains(grp.key)) {
+                  if (grp.workspaces.length == 1 && grp.workspaces.first.label == '기본 워크스페이스') {
+                    for (final it in grp.items) {
+                      builders.add((_) => _buildSessionRow(
+                            p,
+                            c,
+                            liveAddrs,
+                            grp.key,
+                            it,
+                            veryNarrow: veryNarrow,
+                            showMachine: false,
+                            showSpace: false,
+                          ));
+                    }
+                  } else {
+                    for (final ws in grp.workspaces) {
+                      builders.add((_) => _buildWorkspaceHeader(p, ws, nested: true));
+                      if (!_folded.contains('ws:${ws.key}')) {
+                        for (final it in ws.items) {
+                          builders.add((_) => _buildSessionRow(
+                                p,
+                                c,
+                                liveAddrs,
+                                grp.key,
+                                it,
+                                veryNarrow: veryNarrow,
+                                showMachine: false,
+                                showSpace: false,
+                                indent: 10,
+                              ));
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            } else if (_groupMode == _SessionGroupMode.workspace) {
+              for (final ws in workspaceGroups) {
+                builders.add((_) => _buildWorkspaceHeader(p, ws, nested: false));
+                if (!_folded.contains('ws:${ws.key}')) {
+                  for (final it in ws.items) {
+                    final mKey = _machineKeyOf(it);
+                    final mLabel = part.machineLabels[mKey] ?? '';
+                    builders.add((_) => _buildSessionRow(
+                          p,
+                          c,
+                          liveAddrs,
+                          mKey,
+                          it,
+                          veryNarrow: veryNarrow,
+                          showMachine: true,
+                          machineLabel: mLabel,
+                          showSpace: false,
+                        ));
+                  }
+                }
+              }
+            } else {
+              for (final it in activeItems) {
+                final mKey = _machineKeyOf(it);
+                final mLabel = part.machineLabels[mKey] ?? '';
+                builders.add((_) => _buildSessionRow(
                       p,
                       c,
-                      _machineKeyOf(it),
+                      liveAddrs,
+                      mKey,
                       it,
+                      veryNarrow: veryNarrow,
                       showMachine: true,
-                      machineLabel: part.machineLabels[_machineKeyOf(it)] ?? '',
-                      showSpace: false,
-                    ),
-              ]
-            else
-              for (final it in activeItems)
-                _buildSessionRow(
-                  p,
-                  c,
-                  _machineKeyOf(it),
-                  it,
-                  showMachine: true,
-                  machineLabel: part.machineLabels[_machineKeyOf(it)] ?? '',
-                  showSpace: true,
-                ),
-            if (archivedItems.isNotEmpty) ...[
-              _buildArchivedHeader(p, archivedItems.length),
-              if (_archivedOpen)
-                for (final it in archivedItems) _buildArchivedSessionRow(p, c, it),
-            ],
-          ],
-        ];
+                      machineLabel: mLabel,
+                      showSpace: true,
+                    ));
+              }
+            }
+            if (archivedItems.isNotEmpty) {
+              builders.add((_) => _buildArchivedHeader(p, archivedItems.length));
+              if (_archivedOpen) {
+                for (final it in archivedItems) {
+                  builders.add((_) => _buildArchivedSessionRow(p, c, it));
+                }
+              }
+            }
+          }
 
-        final controls = <Widget>[
-          headerBar,
-          if (activeCount > 0 || archivedItems.isNotEmpty) _buildGroupModeBar(p),
-          if (_selectMode) _buildBatchBar(p, activeItems, archivedItems),
-        ];
+          if (widget.trailingFooter != null) {
+            builders.add((_) => widget.trailingFooter!);
+          }
 
-        if (widget.shrinkWrap) {
+          if (widget.shrinkWrap) {
+            return ListView.builder(
+              key: const Key('all-machine-sessions-tab'),
+              shrinkWrap: true,
+              physics: const NeverScrollableScrollPhysics(),
+              padding: widget.padding ?? EdgeInsets.zero,
+              itemCount: builders.length,
+              itemBuilder: (ctx, i) => builders[i](ctx),
+            );
+          }
+
+          if (hasExternalHeader) {
+            return ListView.builder(
+              key: const Key('all-machine-sessions-tab'),
+              padding: widget.padding ?? const EdgeInsets.only(bottom: 18),
+              keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
+              itemCount: builders.length,
+              itemBuilder: (ctx, i) => builders[i](ctx),
+            );
+          }
+
           return Column(
             key: const Key('all-machine-sessions-tab'),
             crossAxisAlignment: CrossAxisAlignment.stretch,
-            mainAxisSize: MainAxisSize.min,
             children: [
-              ...controls,
-              ...bodyChildren,
+              headerBar,
+              if (activeCount > 0 || archivedItems.isNotEmpty) _buildGroupModeBar(p),
+              if (_selectMode) _buildBatchBar(p, activeItems, archivedItems),
+              Expanded(
+                child: ListView.builder(
+                  padding: widget.padding ?? const EdgeInsets.only(bottom: 18),
+                  keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
+                  itemCount: builders.length,
+                  itemBuilder: (ctx, i) => builders[i](ctx),
+                ),
+              ),
             ],
           );
         }
 
-        return Column(
-          key: const Key('all-machine-sessions-tab'),
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            ...controls,
-            Expanded(
-              child: ListView(
-                padding: const EdgeInsets.only(bottom: 18),
-                keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
-                children: bodyChildren,
-              ),
-            ),
-          ],
+        if (widget.veryNarrow != null) {
+          return buildVirtualList(widget.veryNarrow!);
+        }
+        return LayoutBuilder(
+          builder: (_, constraints) => buildVirtualList(constraints.maxWidth < 205),
         );
       },
     );
@@ -1037,8 +1134,10 @@ class _AllMachineSessionsTabState extends State<AllMachineSessionsTab> {
   Widget _buildSessionRow(
     HerdrPalette p,
     HerdrAppController c,
+    Set<String> liveAddrs,
     String machKey,
     Map<String, dynamic> it, {
+    required bool veryNarrow,
     bool showMachine = false,
     String machineLabel = '',
     bool showSpace = true,
@@ -1053,7 +1152,7 @@ class _AllMachineSessionsTabState extends State<AllMachineSessionsTab> {
     final title = rawTitle.isNotEmpty ? rawTitle : '$chip · $shortId';
     final space = _resolveSpaceLabel(it);
     final relTime = _formatRelativeTime(it['time']);
-    final live = _isLiveItem(c, it);
+    final live = _isLiveItem(liveAddrs, it);
     final liveAddr = '${it['liveAddress'] ?? ''}'.trim();
     final selected = live && liveAddr.isNotEmpty && c.activeAddress == liveAddr;
     final keyStr = _itemKey(it);
@@ -1066,130 +1165,125 @@ class _AllMachineSessionsTabState extends State<AllMachineSessionsTab> {
       if (relTime.isNotEmpty) relTime,
     ];
 
-    return LayoutBuilder(
-      builder: (context, constraints) {
-        final veryNarrow = constraints.maxWidth < 205;
-        return Padding(
-          padding: EdgeInsets.fromLTRB((widget.compact ? 0 : 8) + indent, 1, widget.compact ? 0 : 8, 1),
-          child: InkWell(
-            key: Key('fleet-session-$machKey-$id'),
-            onTap: _busyKey != null ? null : () => _onTapItem(it),
-            onLongPress: _busyKey != null ? null : () => _enterSelectWith(archKey),
+    return Padding(
+      padding: EdgeInsets.fromLTRB((widget.compact ? 0 : 8) + indent, 1, widget.compact ? 0 : 8, 1),
+      child: InkWell(
+        key: Key('fleet-session-$machKey-$id'),
+        onTap: _busyKey != null ? null : () => _onTapItem(it),
+        onLongPress: _busyKey != null ? null : () => _enterSelectWith(archKey),
+        borderRadius: BorderRadius.circular(8),
+        child: Container(
+          padding: EdgeInsets.symmetric(
+            horizontal: veryNarrow ? 6 : (widget.compact ? 7 : 10),
+            vertical: widget.compact ? 6.5 : 8,
+          ),
+          decoration: BoxDecoration(
+            color: checked ? p.accent.withValues(alpha: 0.14) : (selected ? p.tonalWash : Colors.transparent),
             borderRadius: BorderRadius.circular(8),
-            child: Container(
-              padding: EdgeInsets.symmetric(
-                horizontal: veryNarrow ? 6 : (widget.compact ? 7 : 10),
-                vertical: widget.compact ? 6.5 : 8,
+          ),
+          child: Row(
+            crossAxisAlignment: CrossAxisAlignment.center,
+            children: [
+              if (_selectMode) ...[
+                _buildCheckBox(p, checked: checked),
+                SizedBox(width: veryNarrow ? 6 : 8),
+              ],
+              Container(
+                padding: EdgeInsets.symmetric(horizontal: veryNarrow ? 4 : 5.5, vertical: 2),
+                decoration: BoxDecoration(
+                  color: chipTone.withValues(alpha: 0.14),
+                  borderRadius: BorderRadius.circular(5),
+                  border: Border.all(color: chipTone.withValues(alpha: 0.3)),
+                ),
+                child: Text(
+                  chip,
+                  style: TextStyle(
+                    color: chipTone,
+                    fontSize: 9.5,
+                    fontWeight: FontWeight.w800,
+                    letterSpacing: 0.2,
+                  ),
+                ),
               ),
-              decoration: BoxDecoration(
-                color: checked ? p.accent.withValues(alpha: 0.14) : (selected ? p.tonalWash : Colors.transparent),
-                borderRadius: BorderRadius.circular(8),
-              ),
-              child: Row(
-                crossAxisAlignment: CrossAxisAlignment.center,
-                children: [
-                  if (_selectMode) ...[
-                    _buildCheckBox(p, checked: checked),
-                    SizedBox(width: veryNarrow ? 6 : 8),
-                  ],
-                  Container(
-                    padding: EdgeInsets.symmetric(horizontal: veryNarrow ? 4 : 5.5, vertical: 2),
-                    decoration: BoxDecoration(
-                      color: chipTone.withValues(alpha: 0.14),
-                      borderRadius: BorderRadius.circular(5),
-                      border: Border.all(color: chipTone.withValues(alpha: 0.3)),
-                    ),
-                    child: Text(
-                      chip,
+              SizedBox(width: veryNarrow ? 6 : 8),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Text(
+                      title,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
                       style: TextStyle(
-                        color: chipTone,
-                        fontSize: 9.5,
-                        fontWeight: FontWeight.w800,
-                        letterSpacing: 0.2,
+                        color: p.fg,
+                        fontSize: widget.compact ? 12 : 13,
+                        fontWeight: selected ? FontWeight.w700 : FontWeight.w600,
                       ),
                     ),
-                  ),
-                  SizedBox(width: veryNarrow ? 6 : 8),
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        Text(
-                          title,
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: TextStyle(
-                            color: p.fg,
-                            fontSize: widget.compact ? 12 : 13,
-                            fontWeight: selected ? FontWeight.w700 : FontWeight.w600,
-                          ),
-                        ),
-                        if (subParts.isNotEmpty) ...[
-                          const SizedBox(height: 2),
-                          Text(
-                            subParts.join(' · '),
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: TextStyle(
-                              color: p.dim,
-                              fontSize: 10.5,
-                              fontWeight: FontWeight.w500,
-                              fontFeatures: const [FontFeature.tabularFigures()],
-                            ),
-                          ),
-                        ],
-                      ],
-                    ),
-                  ),
-                  const SizedBox(width: 6),
-                  if (busy)
-                    SizedBox(
-                      width: 14,
-                      height: 14,
-                      child: CircularProgressIndicator(strokeWidth: 1.8, color: p.fg),
-                    )
-                  else if (!_selectMode) ...[
-                    Container(
-                      padding: EdgeInsets.symmetric(horizontal: veryNarrow ? 5.5 : 7.5, vertical: 3),
-                      decoration: BoxDecoration(
-                        color: live ? p.green.withValues(alpha: 0.14) : p.tonalWash,
-                        borderRadius: BorderRadius.circular(999),
-                        border: Border.all(
-                          color: live ? p.green.withValues(alpha: 0.42) : p.hairline,
-                        ),
-                      ),
-                      child: Text(
-                        live ? '열림' : '연결',
+                    if (subParts.isNotEmpty) ...[
+                      const SizedBox(height: 2),
+                      Text(
+                        subParts.join(' · '),
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
                         style: TextStyle(
-                          color: live ? p.green : p.fg,
-                          fontSize: 10,
-                          fontWeight: FontWeight.w700,
-                        ),
-                      ),
-                    ),
-                    if (!veryNarrow) ...[
-                      const SizedBox(width: 4),
-                      Tooltip(
-                        message: '아카이브',
-                        child: InkWell(
-                          key: Key('fleet-session-archive-$machKey-$id'),
-                          onTap: () => _onToggleArchive(it),
-                          borderRadius: BorderRadius.circular(6),
-                          child: Padding(
-                            padding: const EdgeInsets.all(4),
-                            child: Icon(Icons.archive_outlined, size: 14.5, color: p.dim),
-                          ),
+                          color: p.dim,
+                          fontSize: 10.5,
+                          fontWeight: FontWeight.w500,
+                          fontFeatures: const [FontFeature.tabularFigures()],
                         ),
                       ),
                     ],
                   ],
-                ],
+                ),
               ),
-            ),
+              const SizedBox(width: 6),
+              if (busy)
+                SizedBox(
+                  width: 14,
+                  height: 14,
+                  child: CircularProgressIndicator(strokeWidth: 1.8, color: p.fg),
+                )
+              else if (!_selectMode) ...[
+                Container(
+                  padding: EdgeInsets.symmetric(horizontal: veryNarrow ? 5.5 : 7.5, vertical: 3),
+                  decoration: BoxDecoration(
+                    color: live ? p.green.withValues(alpha: 0.14) : p.tonalWash,
+                    borderRadius: BorderRadius.circular(999),
+                    border: Border.all(
+                      color: live ? p.green.withValues(alpha: 0.42) : p.hairline,
+                    ),
+                  ),
+                  child: Text(
+                    live ? '열림' : '연결',
+                    style: TextStyle(
+                      color: live ? p.green : p.fg,
+                      fontSize: 10,
+                      fontWeight: FontWeight.w700,
+                    ),
+                  ),
+                ),
+                if (!veryNarrow) ...[
+                  const SizedBox(width: 4),
+                  Tooltip(
+                    message: '아카이브',
+                    child: InkWell(
+                      key: Key('fleet-session-archive-$machKey-$id'),
+                      onTap: () => _onToggleArchive(it),
+                      borderRadius: BorderRadius.circular(6),
+                      child: Padding(
+                        padding: const EdgeInsets.all(4),
+                        child: Icon(Icons.archive_outlined, size: 14.5, color: p.dim),
+                      ),
+                    ),
+                  ),
+                ],
+              ],
+            ],
           ),
-        );
-      },
+        ),
+      ),
     );
   }
 }

@@ -5,6 +5,7 @@ import '../media_e2ee_cache.dart';
 import '../theme.dart';
 import '../viewport_layout.dart';
 import 'html_artifact_viewer.dart';
+import 'image_markup_editor.dart';
 import 'markdown_view.dart';
 import 'media_studio_viewer.dart';
 import 'right_inspector_drawer.dart';
@@ -17,38 +18,63 @@ bool _isImageArtifact(Map<String, dynamic> a) {
   return _kImgExtRe.hasMatch(p);
 }
 
-List<Map<String, dynamic>> _buildNavigableArtifacts(
+String artifactIdentityKey(String path, String? machine, {String? fallbackMachine}) {
+  final effMachine = (machine != null && machine.trim().isNotEmpty)
+      ? machine.trim()
+      : (fallbackMachine ?? '').trim();
+  return '$effMachine|${path.trim()}';
+}
+
+List<Map<String, dynamic>> buildNavigableArtifacts(
   HerdrAppController controller, {
   required String currentPath,
   required String currentTitle,
   required String? currentMachine,
   required bool imagesOnly,
+  bool currentMachinePinned = false,
 }) {
+  final fallbackMachine = (controller.activeSession?.machine ?? '').trim();
   final raw = sortArtifactsNewestFirst(controller.inspector?.artifacts ?? const []);
   final filtered = <Map<String, dynamic>>[];
   final seen = <String>{};
   for (final a in raw) {
     final p = (a['path'] ?? '').toString().trim();
-    if (p.isEmpty || seen.contains(p)) continue;
+    if (p.isEmpty) continue;
+    final rawMach = (a['machine'] ?? '').toString().trim();
+    final effMach = rawMach.isNotEmpty ? rawMach : fallbackMachine;
+    final key = artifactIdentityKey(p, effMach);
+    if (seen.contains(key)) continue;
     if (imagesOnly && !_isImageArtifact(a)) continue;
-    seen.add(p);
-    filtered.add(a);
+    seen.add(key);
+    final norm = Map<String, dynamic>.from(a)
+      ..['path'] = p
+      ..['machine'] = effMach
+      ..['machinePinned'] = true;
+    filtered.add(norm);
   }
-  if (currentPath.isNotEmpty && !seen.contains(currentPath)) {
+  final trimmedCurPath = currentPath.trim();
+  final curEffMach = currentMachinePinned
+      ? (currentMachine ?? '').trim()
+      : ((currentMachine ?? '').trim().isNotEmpty ? currentMachine!.trim() : fallbackMachine);
+  final curKey = artifactIdentityKey(trimmedCurPath, curEffMach);
+  if (trimmedCurPath.isNotEmpty && !seen.contains(curKey)) {
     filtered.insert(0, {
-      'path': currentPath,
+      'path': trimmedCurPath,
       'name': currentTitle,
-      'kind': imagesOnly || _kImgExtRe.hasMatch(currentPath)
+      'kind': imagesOnly || _kImgExtRe.hasMatch(trimmedCurPath)
           ? 'image'
-          : (isHtmlArtifactPath(currentPath) ? 'html' : 'markdown'),
-      if (currentMachine != null && currentMachine.isNotEmpty) 'machine': currentMachine,
+          : (isHtmlArtifactPath(trimmedCurPath) ? 'html' : 'markdown'),
+      'machine': curEffMach,
+      'machinePinned': true,
     });
   }
   return filtered;
 }
 
-String _imageUrlFor(HerdrAppController controller, String path, String? machine) {
-  final effMachine = (machine != null && machine.trim().isNotEmpty) ? machine.trim() : controller.activeSession?.machine;
+String _imageUrlFor(HerdrAppController controller, String path, String? machine, {bool machinePinned = false}) {
+  final effMachine = machinePinned
+      ? ((machine != null && machine.trim().isNotEmpty) ? machine.trim() : null)
+      : ((machine != null && machine.trim().isNotEmpty) ? machine.trim() : controller.activeSession?.machine);
   final qp = Uri(queryParameters: {'path': path, if (effMachine != null && effMachine.isNotEmpty) 'machine': effMachine}).query;
   return '${controller.activeProfile.cleanBaseUrl}/api/image?$qp';
 }
@@ -67,14 +93,17 @@ void showImagePreviewDialog(
 }) {
   final p = HerdrPalette.of(context);
   final vp = ViewportSpec.of(context);
-  final items = _buildNavigableArtifacts(
+  final origin = StudioOriginSnapshot.capture(controller);
+  final items = buildNavigableArtifacts(
     controller,
     currentPath: path,
     currentTitle: title,
     currentMachine: machine,
     imagesOnly: true,
   );
-  final startIdx = items.indexWhere((a) => (a['path'] ?? '').toString() == path);
+  final fbMachine = (controller.activeSession?.machine ?? '').trim();
+  final targetKey = artifactIdentityKey(path, machine, fallbackMachine: fbMachine);
+  final startIdx = items.indexWhere((a) => artifactIdentityKey((a['path'] ?? '').toString(), a['machine']?.toString(), fallbackMachine: fbMachine) == targetKey);
   showDialog<void>(
     context: context,
     useSafeArea: vp.isPad,
@@ -82,6 +111,7 @@ void showImagePreviewDialog(
     barrierColor: vp.isPad ? Colors.black54 : Colors.black,
     builder: (ctx) => _AdaptiveImageViewerDialog(
       controller: controller,
+      origin: origin,
       items: items,
       initialIndex: startIdx >= 0 ? startIdx : 0,
       fallbackMachine: machine,
@@ -94,6 +124,7 @@ void showImagePreviewDialog(
 class _AdaptiveImageViewerDialog extends StatefulWidget {
   const _AdaptiveImageViewerDialog({
     required this.controller,
+    required this.origin,
     required this.items,
     required this.initialIndex,
     required this.fallbackMachine,
@@ -102,6 +133,7 @@ class _AdaptiveImageViewerDialog extends StatefulWidget {
   });
 
   final HerdrAppController controller;
+  final StudioOriginSnapshot origin;
   final List<Map<String, dynamic>> items;
   final int initialIndex;
   final String? fallbackMachine;
@@ -118,22 +150,50 @@ class _AdaptiveImageViewerDialogState extends State<_AdaptiveImageViewerDialog> 
   double _scale = 1.0;
   double _swipeDx = 0.0;
 
+  bool _lastOriginValid = true;
+
+  void _onControllerChanged() {
+    final valid = _isOriginCurrent();
+    if (valid != _lastOriginValid && mounted) {
+      setState(() => _lastOriginValid = valid);
+    }
+  }
+
   @override
   void initState() {
     super.initState();
     _index = widget.initialIndex.clamp(0, (widget.items.length - 1).clamp(0, 9999));
+    _lastOriginValid = _isOriginCurrent();
+    widget.controller.addListener(_onControllerChanged);
+  }
+
+  @override
+  void didUpdateWidget(covariant _AdaptiveImageViewerDialog oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.controller != widget.controller) {
+      oldWidget.controller.removeListener(_onControllerChanged);
+      widget.controller.addListener(_onControllerChanged);
+      _lastOriginValid = _isOriginCurrent();
+    }
   }
 
   @override
   void dispose() {
+    widget.controller.removeListener(_onControllerChanged);
     _tx.dispose();
     super.dispose();
   }
 
+  bool _isOriginCurrent() => widget.origin.matches(widget.controller);
+
   Map<String, dynamic> get _cur => widget.items[_index];
   String get _curPath => (_cur['path'] ?? '').toString();
   String get _curTitle => (_cur['name'] ?? _curPath.split(RegExp(r'[/\\]')).last).toString();
-  String? get _curMachine => (_cur['machine'] as String?) ?? widget.fallbackMachine;
+  String? get _curMachine {
+    final m = (_cur['machine'] ?? '').toString().trim();
+    return m.isNotEmpty ? m : null;
+  }
+  bool get _curMachinePinned => _cur['machinePinned'] == true;
 
   void _stepItem(int delta) {
     if (widget.items.length < 2) return;
@@ -174,8 +234,14 @@ class _AdaptiveImageViewerDialogState extends State<_AdaptiveImageViewerDialog> 
 
   Widget _buildImageCanvas(HerdrPalette p) => LayoutBuilder(
         builder: (context, constraints) {
+          if (!_isOriginCurrent()) {
+            return Center(
+              key: const Key('image-viewer-stale-origin'),
+              child: Text('활성 세션 또는 연결이 변경되어 이미지를 표시할 수 없습니다', style: TextStyle(color: p.muted, fontSize: 12.5)),
+            );
+          }
           final vp = Size(constraints.maxWidth, constraints.maxHeight);
-          final url = _imageUrlFor(widget.controller, _curPath, _curMachine);
+          final url = _imageUrlFor(widget.controller, _curPath, _curMachine, machinePinned: _curMachinePinned);
           final headers = _authHeadersFor(widget.controller);
           final canSwipe = widget.items.length > 1 && _scale <= 1.05;
           final inner = InteractiveViewer(
@@ -229,7 +295,7 @@ class _AdaptiveImageViewerDialogState extends State<_AdaptiveImageViewerDialog> 
                           key: ValueKey('img-e2ee-$_curPath'),
                           cache: widget.controller.mediaCache,
                           profile: widget.controller.activeProfile,
-                          pathWithQuery: widget.controller.buildImageApiPath(_curPath, _curMachine),
+                          pathWithQuery: widget.controller.buildImageApiPath(_curPath, _curMachine, machinePinned: _curMachinePinned),
                           fetcher: widget.controller.effectiveMediaFetcher,
                           fit: BoxFit.contain,
                           width: constraints.maxWidth,
@@ -337,11 +403,18 @@ class _AdaptiveImageViewerDialogState extends State<_AdaptiveImageViewerDialog> 
                     IconButton(
                       tooltip: '마크업 · 피드백',
                       onPressed: () {
+                        if (!widget.origin.matches(widget.controller)) {
+                          ScaffoldMessenger.maybeOf(context)?.showSnackBar(
+                            const SnackBar(content: Text('활성 세션이 변경되어 마크업을 열 수 없습니다'), duration: Duration(seconds: 3)),
+                          );
+                          return;
+                        }
                         final path = _curPath;
                         final title = _curTitle;
                         final mach = _curMachine;
+                        final pinned = _curMachinePinned;
                         Navigator.of(context).pop();
-                        showArtifactPreviewSheet(context, widget.controller, p, title, path, mach, openImageMarkup: true);
+                        showArtifactPreviewSheet(context, widget.controller, p, title, path, mach, openImageMarkup: true, machinePinned: pinned, origin: widget.origin);
                       },
                       icon: Icon(Icons.edit_outlined, color: p.accent, size: 17),
                     ),
@@ -404,11 +477,18 @@ class _AdaptiveImageViewerDialogState extends State<_AdaptiveImageViewerDialog> 
                       IconButton(
                         tooltip: '마크업 · 피드백',
                         onPressed: () {
+                          if (!widget.origin.matches(widget.controller)) {
+                            ScaffoldMessenger.maybeOf(context)?.showSnackBar(
+                              const SnackBar(content: Text('활성 세션이 변경되어 마크업을 열 수 없습니다'), duration: Duration(seconds: 3)),
+                            );
+                            return;
+                          }
                           final path = _curPath;
                           final title = _curTitle;
                           final mach = _curMachine;
+                          final pinned = _curMachinePinned;
                           Navigator.of(context).pop();
-                          showArtifactPreviewSheet(context, widget.controller, p, title, path, mach, openImageMarkup: true);
+                          showArtifactPreviewSheet(context, widget.controller, p, title, path, mach, openImageMarkup: true, machinePinned: pinned, origin: widget.origin);
                         },
                         icon: const Icon(Icons.edit_outlined, color: Colors.white, size: 19),
                       ),
@@ -447,15 +527,22 @@ void showArtifactPreviewSheet(
   String? machine, {
   bool requestFeedback = false,
   bool openImageMarkup = false,
+  bool machinePinned = false,
+  StudioOriginSnapshot? origin,
 }) {
-  final items = _buildNavigableArtifacts(
+  final effOrigin = origin ?? StudioOriginSnapshot.capture(controller);
+  final effOpenMarkup = openImageMarkup && effOrigin.matches(controller);
+  final items = buildNavigableArtifacts(
     controller,
     currentPath: path,
     currentTitle: title,
     currentMachine: machine,
     imagesOnly: false,
+    currentMachinePinned: machinePinned,
   );
-  final startIdx = items.indexWhere((a) => (a['path'] ?? '').toString() == path);
+  final fbMachine = (controller.activeSession?.machine ?? '').trim();
+  final targetKey = artifactIdentityKey(path, machine, fallbackMachine: machinePinned ? '' : fbMachine);
+  final startIdx = items.indexWhere((a) => artifactIdentityKey((a['path'] ?? '').toString(), a['machine']?.toString(), fallbackMachine: a['machinePinned'] == true ? '' : fbMachine) == targetKey);
   showModalBottomSheet<void>(
     context: context,
     isScrollControlled: true,
@@ -464,12 +551,13 @@ void showArtifactPreviewSheet(
     shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(14))),
     builder: (ctx) => _ArtifactPreviewSheetBody(
       controller: controller,
+      origin: effOrigin,
       palette: p,
       items: items,
       initialIndex: startIdx >= 0 ? startIdx : 0,
       fallbackMachine: machine,
       requestFeedback: requestFeedback,
-      initialImageMarkup: openImageMarkup,
+      initialImageMarkup: effOpenMarkup,
     ),
   );
 }
@@ -477,6 +565,7 @@ void showArtifactPreviewSheet(
 class _ArtifactPreviewSheetBody extends StatefulWidget {
   const _ArtifactPreviewSheetBody({
     required this.controller,
+    required this.origin,
     required this.palette,
     required this.items,
     required this.initialIndex,
@@ -486,6 +575,7 @@ class _ArtifactPreviewSheetBody extends StatefulWidget {
   });
 
   final HerdrAppController controller;
+  final StudioOriginSnapshot origin;
   final HerdrPalette palette;
   final List<Map<String, dynamic>> items;
   final int initialIndex;
@@ -499,23 +589,63 @@ class _ArtifactPreviewSheetBody extends StatefulWidget {
 
 class _ArtifactPreviewSheetBodyState extends State<_ArtifactPreviewSheetBody> {
   final TextEditingController _commentCtrl = TextEditingController();
+  final Map<String, String> _commentDraftsByKey = <String, String>{};
+  final Map<String, int> _draftRevByKey = <String, int>{};
+  bool _syncingComment = false;
   final TransformationController _imgTx = TransformationController();
   double _imgScale = 1.0;
   late int _index;
   late bool _imageMarkupMode;
   Future<String>? _docFuture;
   double _headerSwipeDx = 0.0;
+  late final StudioOriginSnapshot _origin;
+  bool _lastOriginValid = true;
+
+  bool _isOriginCurrent() => _origin.matches(widget.controller);
+
+  void _onControllerChanged() {
+    final valid = _isOriginCurrent();
+    if (valid != _lastOriginValid && mounted) {
+      setState(() {
+        _lastOriginValid = valid;
+        if (!valid) _imageMarkupMode = false;
+      });
+    }
+  }
 
   @override
   void initState() {
     super.initState();
+    _origin = widget.origin;
     _index = widget.initialIndex.clamp(0, (widget.items.length - 1).clamp(0, 9999));
-    _imageMarkupMode = widget.initialImageMarkup;
+    _lastOriginValid = _isOriginCurrent();
+    _imageMarkupMode = widget.initialImageMarkup && _lastOriginValid;
+    _commentCtrl.addListener(_onCommentChanged);
+    widget.controller.addListener(_onControllerChanged);
     _loadCurrent();
   }
 
   @override
+  void didUpdateWidget(covariant _ArtifactPreviewSheetBody oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.controller != widget.controller) {
+      oldWidget.controller.removeListener(_onControllerChanged);
+      widget.controller.addListener(_onControllerChanged);
+      _lastOriginValid = _isOriginCurrent();
+    }
+  }
+
+  void _onCommentChanged() {
+    if (_syncingComment) return;
+    final k = _curDraftKey;
+    _commentDraftsByKey[k] = _commentCtrl.text;
+    _draftRevByKey[k] = (_draftRevByKey[k] ?? 0) + 1;
+  }
+
+  @override
   void dispose() {
+    widget.controller.removeListener(_onControllerChanged);
+    _commentCtrl.removeListener(_onCommentChanged);
     _commentCtrl.dispose();
     _imgTx.dispose();
     super.dispose();
@@ -538,10 +668,70 @@ class _ArtifactPreviewSheetBodyState extends State<_ArtifactPreviewSheetBody> {
     setState(() => _imgScale = target);
   }
 
+  bool _dismissed = false;
+  bool _submittingReview = false;
+
+  void _closeOwnSheet() {
+    if (_dismissed || !mounted) return;
+    final route = ModalRoute.of(context);
+    if (route == null || !route.isCurrent) return;
+    _dismissed = true;
+    Navigator.of(context).pop();
+  }
+
+  Future<void> _submitReview(String action, {required String comment}) async {
+    if (_submittingReview || _dismissed) return;
+    if (!_isOriginCurrent()) {
+      ScaffoldMessenger.maybeOf(context)?.showSnackBar(
+        const SnackBar(content: Text('열린 세션 또는 연결이 변경되어 리뷰를 전송하지 않았습니다'), duration: Duration(seconds: 3)),
+      );
+      return;
+    }
+    final title = _curTitle;
+    final path = _curPath;
+    final submittedKey = _curDraftKey;
+    final submittedRaw = _commentCtrl.text;
+    final submittedRev = _draftRevByKey[submittedKey] ?? 0;
+    _commentDraftsByKey[submittedKey] = submittedRaw;
+    setState(() => _submittingReview = true);
+    try {
+      final ok = await widget.controller
+          .submitArtifactReview(action: action, artifactName: title, artifactPath: path, comment: comment)
+          .catchError((_) => false);
+      if (!mounted || !_isOriginCurrent()) return;
+      final messenger = ScaffoldMessenger.maybeOf(context);
+      final stillOnKey = _curDraftKey == submittedKey;
+      final unchanged = (_draftRevByKey[submittedKey] ?? 0) == submittedRev &&
+          (stillOnKey ? _commentCtrl.text == submittedRaw : (_commentDraftsByKey[submittedKey] ?? '') == submittedRaw);
+      if (ok && unchanged) {
+        _commentDraftsByKey.remove(submittedKey);
+        if (stillOnKey) {
+          _syncingComment = true;
+          try {
+            _commentCtrl.clear();
+          } finally {
+            _syncingComment = false;
+          }
+          _closeOwnSheet();
+        }
+      }
+      final msg = action == 'approve'
+          ? (ok ? '승인 전송됨: $title' : '승인 전송 실패')
+          : (ok ? (comment.isEmpty ? '수정 요청 전송됨' : '리뷰 의견 전송됨') : '전송 실패');
+      messenger?.showSnackBar(SnackBar(content: Text(msg)));
+    } finally {
+      if (mounted) setState(() => _submittingReview = false);
+    }
+  }
+
   Map<String, dynamic> get _cur => widget.items[_index];
   String get _curPath => (_cur['path'] ?? '').toString();
   String get _curTitle => (_cur['name'] ?? _curPath.split(RegExp(r'[/\\]')).last).toString();
-  String? get _curMachine => (_cur['machine'] as String?) ?? widget.fallbackMachine;
+  String? get _curMachine {
+    final m = (_cur['machine'] ?? '').toString().trim();
+    return m.isNotEmpty ? m : null;
+  }
+  bool get _curMachinePinned => _cur['machinePinned'] == true;
   String get _mediaKind => mediaArtifactKind(_cur);
   bool get _isRichMedia => _mediaKind.isNotEmpty;
   bool get _isImg => !_isRichMedia && _isImageArtifact(_cur);
@@ -550,19 +740,31 @@ class _ArtifactPreviewSheetBodyState extends State<_ArtifactPreviewSheetBody> {
   void _loadCurrent() {
     if (_isImg || _isRichMedia) {
       _docFuture = null;
+    } else if (!_isOriginCurrent()) {
+      _docFuture = Future<String>.value('활성 세션이 변경되어 미리보기를 불러오지 않았습니다.');
     } else {
-      _docFuture = widget.controller.readArtifactPreview(_curPath, machine: _curMachine);
+      _docFuture = widget.controller.readArtifactPreview(_curPath, machine: _curMachine, machinePinned: _curMachinePinned);
     }
   }
+
+  String get _curDraftKey => artifactIdentityKey(_curPath, _curMachine);
 
   void _stepItem(int delta) {
     if (widget.items.length < 2) return;
     HapticFeedback.selectionClick();
+    _commentDraftsByKey[_curDraftKey] = _commentCtrl.text;
     _imgTx.value = Matrix4.identity();
     setState(() {
       _imgScale = 1.0;
       _imageMarkupMode = false;
       _index = (_index + delta + widget.items.length) % widget.items.length;
+      final restored = _commentDraftsByKey[_curDraftKey] ?? '';
+      _syncingComment = true;
+      try {
+        _commentCtrl.value = TextEditingValue(text: restored, selection: TextSelection.collapsed(offset: restored.length));
+      } finally {
+        _syncingComment = false;
+      }
       _loadCurrent();
     });
   }
@@ -571,7 +773,7 @@ class _ArtifactPreviewSheetBodyState extends State<_ArtifactPreviewSheetBody> {
   Widget build(BuildContext context) {
     final p = widget.palette;
     final c = widget.controller;
-    final canReview = !_isImg && !_isRichMedia && c.activeSession != null && !c.activeSession!.isDori;
+    final canReview = !_isImg && !_isRichMedia && _isOriginCurrent() && c.activeSession != null && !c.activeSession!.isDori;
     final multi = widget.items.length > 1;
     final mediaBadge = mediaArtifactBadge(_mediaKind);
 
@@ -617,7 +819,15 @@ class _ArtifactPreviewSheetBodyState extends State<_ArtifactPreviewSheetBody> {
                     const SizedBox(width: 4),
                     TextButton.icon(
                       key: const Key('artifact-sheet-markup-toggle'),
-                      onPressed: () => setState(() => _imageMarkupMode = !_imageMarkupMode),
+                      onPressed: () {
+                      if (!_imageMarkupMode && !_isOriginCurrent()) {
+                        ScaffoldMessenger.maybeOf(context)?.showSnackBar(
+                          const SnackBar(content: Text('활성 세션이 변경되어 마크업을 열 수 없습니다'), duration: Duration(seconds: 3)),
+                        );
+                        return;
+                      }
+                      setState(() => _imageMarkupMode = !_imageMarkupMode);
+                    },
                       icon: Icon(_imageMarkupMode ? Icons.image_outlined : Icons.edit_outlined, size: 14, color: p.accent),
                       label: Text(_imageMarkupMode ? '원본' : '마크업', style: TextStyle(color: p.accent, fontSize: 11.5, fontWeight: FontWeight.w700)),
                     ),
@@ -665,21 +875,34 @@ class _ArtifactPreviewSheetBodyState extends State<_ArtifactPreviewSheetBody> {
                       icon: Icon(Icons.chevron_right_rounded, color: p.fg, size: 20),
                     ),
                   ],
-                  IconButton(onPressed: () => Navigator.of(context).pop(), icon: Icon(Icons.close_rounded, color: p.muted, size: 18)),
+                  IconButton(onPressed: _closeOwnSheet, icon: Icon(Icons.close_rounded, color: p.muted, size: 18)),
                 ]),
               ),
             ),
             Divider(height: 1, color: p.border),
             Expanded(
-              child: (_isRichMedia || (_isImg && _imageMarkupMode))
-                  ? MediaStudioViewer(
-                      key: ValueKey('sheet-studio-$_curPath-$_mediaKind-$_imageMarkupMode'),
+              child: (_isImg && _imageMarkupMode)
+                  ? NativeImageMarkupEditor(
+                      key: ValueKey('sheet-native-markup-$_curMachinePinned-$_curMachine-$_curPath'),
                       controller: c,
                       path: _curPath,
                       title: _curTitle,
-                      mode: _isRichMedia ? _mediaKind : 'image',
                       machine: _curMachine,
-                      onCompleted: () { if (mounted) Navigator.of(context).pop(); },
+                      machinePinned: _curMachinePinned,
+                      origin: _origin,
+                      onCompleted: _closeOwnSheet,
+                    )
+                  : _isRichMedia
+                  ? MediaStudioViewer(
+                      key: ValueKey('sheet-studio-$_curMachinePinned-$_curMachine-$_curPath-$_mediaKind-$_imageMarkupMode'),
+                      controller: c,
+                      path: _curPath,
+                      title: _curTitle,
+                      mode: _mediaKind,
+                      machine: _curMachine,
+                      machinePinned: _curMachinePinned,
+                      origin: _origin,
+                      onCompleted: _closeOwnSheet,
                     )
                   : (_isImg
                   ? LayoutBuilder(
@@ -709,7 +932,12 @@ class _ArtifactPreviewSheetBodyState extends State<_ArtifactPreviewSheetBody> {
                                 child: SizedBox(
                                   width: box.maxWidth,
                                   height: box.maxHeight,
-                                  child: c.demoMode
+                                  child: !_isOriginCurrent()
+                                      ? Center(
+                                          key: const Key('sheet-image-stale-origin'),
+                                          child: Text('활성 세션 또는 연결이 변경되어 미리보기를 표시할 수 없습니다', style: TextStyle(color: p.muted, fontSize: 12.5)),
+                                        )
+                                      : (c.demoMode
                                       ? Center(
                                           child: Column(
                                             mainAxisSize: MainAxisSize.min,
@@ -725,7 +953,7 @@ class _ArtifactPreviewSheetBodyState extends State<_ArtifactPreviewSheetBody> {
                                               key: ValueKey('sheet-e2ee-img-$_curPath'),
                                               cache: c.mediaCache,
                                               profile: c.activeProfile,
-                                              pathWithQuery: c.buildImageApiPath(_curPath, _curMachine),
+                                              pathWithQuery: c.buildImageApiPath(_curPath, _curMachine, machinePinned: _curMachinePinned),
                                               fetcher: c.effectiveMediaFetcher,
                                               fit: BoxFit.contain,
                                               width: box.maxWidth,
@@ -736,14 +964,14 @@ class _ArtifactPreviewSheetBodyState extends State<_ArtifactPreviewSheetBody> {
                                               ),
                                             )
                                           : Image.network(
-                                              _imageUrlFor(c, _curPath, _curMachine),
+                                              _imageUrlFor(c, _curPath, _curMachine, machinePinned: _curMachinePinned),
                                               key: ValueKey('sheet-img-$_curPath'),
                                               headers: _authHeadersFor(c),
                                               fit: BoxFit.contain,
                                               width: box.maxWidth,
                                               height: box.maxHeight,
                                               errorBuilder: (_, _, _) => Center(child: Text('이미지를 불러올 수 없습니다', style: TextStyle(color: p.red, fontSize: 12.5))),
-                                            )),
+                                            ))),
                                 ),
                               ),
                             ),
@@ -773,7 +1001,15 @@ class _ArtifactPreviewSheetBodyState extends State<_ArtifactPreviewSheetBody> {
                   : FutureBuilder<String>(
                       key: ValueKey('sheet-doc-$_curPath'),
                       future: _docFuture,
-                      builder: (_, snap) => snap.connectionState == ConnectionState.waiting
+                      builder: (_, snap) => !_isOriginCurrent()
+                          ? Center(
+                              key: const Key('sheet-doc-stale-origin'),
+                              child: Padding(
+                                padding: const EdgeInsets.all(16),
+                                child: Text('활성 세션 또는 연결이 변경되어 미리보기를 표시할 수 없습니다', style: TextStyle(color: p.muted, fontSize: 12.5)),
+                              ),
+                            )
+                          : snap.connectionState == ConnectionState.waiting
                           ? const Center(child: CircularProgressIndicator(strokeWidth: 2))
                           : snap.hasError
                               ? Padding(padding: const EdgeInsets.all(16), child: Text('아티팩트를 불러오지 못했습니다 (오프라인 또는 권한 확인 필요): ${snap.error}', style: TextStyle(color: p.red, fontSize: 12.5)))
@@ -810,23 +1046,17 @@ class _ArtifactPreviewSheetBodyState extends State<_ArtifactPreviewSheetBody> {
                   ),
                   const SizedBox(width: 6),
                   FilledButton(
-                    onPressed: () async {
-                      final ok = await c.submitArtifactReview(action: 'approve', artifactName: _curTitle, artifactPath: _curPath, comment: _commentCtrl.text).catchError((_) => false);
-                      if (!context.mounted) return;
-                      Navigator.of(context).pop();
-                      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(ok ? '승인 전송됨: $_curTitle' : '승인 전송 실패')));
-                    },
+                    onPressed: _submittingReview ? null : () => _submitReview('approve', comment: _commentCtrl.text),
                     child: const Text('승인', style: TextStyle(fontSize: 12)),
                   ),
                   const SizedBox(width: 4),
                   OutlinedButton(
-                    onPressed: () async {
-                      final cmt = _commentCtrl.text.trim();
-                      final ok = await c.submitArtifactReview(action: cmt.isEmpty ? 'reject' : 'comment', artifactName: _curTitle, artifactPath: _curPath, comment: cmt).catchError((_) => false);
-                      if (!context.mounted) return;
-                      Navigator.of(context).pop();
-                      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(ok ? (cmt.isEmpty ? '수정 요청 전송됨' : '리뷰 의견 전송됨') : '전송 실패')));
-                    },
+                    onPressed: _submittingReview
+                        ? null
+                        : () {
+                            final cmt = _commentCtrl.text.trim();
+                            _submitReview(cmt.isEmpty ? 'reject' : 'comment', comment: cmt);
+                          },
                     child: const Text('리뷰', style: TextStyle(fontSize: 12)),
                   ),
                 ]),
