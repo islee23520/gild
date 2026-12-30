@@ -677,8 +677,8 @@ void main() {
     expect(key.currentState!.hasInputConnection, isFalse);
   });
 
-  testWidgets('Phone left sidebar drawer virtualizes single huge workspace (300 agents) + 300 fleet sessions, isolates ch.feed/inspector ticks, and pauses direct keyboard', (tester) async {
-    tester.view.physicalSize = const Size(390, 844);
+  testWidgets('Tablet left sidebar virtualizes single huge workspace (300 agents) + 300 fleet sessions and isolates ch.feed/inspector ticks', (tester) async {
+    tester.view.physicalSize = const Size(1024, 768);
     tester.view.devicePixelRatio = 1.0;
     addTearDown(() {
       tester.view.resetPhysicalSize();
@@ -711,19 +711,14 @@ void main() {
     ));
     await tester.pumpAndSettle();
 
-    // TerminalDirectInput should be active with open keyboard connection before drawer opens.
+    // Permanent tablet left sidebar is visible alongside TerminalDirectInput and virtualizes all 300 expanded children.
     final directState = tester.state<TerminalDirectInputState>(find.byType(TerminalDirectInput));
     expect(directState.hasInputConnection, isTrue);
-
-    // Open left sidebar drawer from Terminal mode -> must pause keyboard & virtualize all 300 expanded children.
-    await tester.tap(find.byKey(const Key('mobile-open-sidebar-btn')));
-    await tester.pumpAndSettle();
     expect(find.byKey(const Key('drawer-tab-spaces')), findsOneWidget);
-    expect(directState.hasInputConnection, isFalse);
     // Virtualized inside single expanded workspace: tail agent #299 is NOT built offscreen!
     expect(find.byKey(const Key('drawer-space-sess-host-a/t299')), findsNothing);
 
-    // ch.feed and ch.inspector bumps MUST NOT rebuild SessionsDrawer while open!
+    // ch.feed and ch.inspector bumps MUST NOT rebuild SessionsDrawer!
     final drawerElem = tester.element(find.byType(SessionsDrawer));
     final beforeWidget = drawerElem.widget;
     c.channels.bump(c.channels.feed);
@@ -739,6 +734,7 @@ void main() {
     // Switch to Sessions tab and populate 300 fleet sessions -> ListView.builder virtualizes offscreen rows!
     await tester.tap(find.byKey(const Key('drawer-tab-sessions')));
     await tester.pumpAndSettle();
+    expect(find.byKey(const Key('all-machine-sessions-tab')), findsOneWidget);
     c.fleetSessionHistory = [
       for (var i = 0; i < 300; i++)
         <String, dynamic>{

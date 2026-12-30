@@ -200,7 +200,7 @@ void main() {
     expect(find.textContaining('TS 100.64.0.11'), findsOneWidget);
   });
 
-  testWidgets('Phone layout opens unified left SessionsDrawer from top-left sidebar button', (tester) async {
+  testWidgets('Phone layout omits redundant top-left sidebar button and drawer while iPad keeps permanent sidebar', (tester) async {
     SharedPreferences.setMockInitialValues(<String, Object>{});
     tester.view.physicalSize = const Size(390, 844);
     tester.view.devicePixelRatio = 1.0;
@@ -218,13 +218,16 @@ void main() {
     );
     await tester.pumpAndSettle();
 
-    final openBtn = find.byKey(const Key('mobile-open-sidebar-btn'));
-    expect(openBtn, findsOneWidget);
-    await tester.tap(openBtn);
-    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('mobile-open-sidebar-btn')), findsNothing);
+    final scaffold = tester.widget<Scaffold>(find.byType(Scaffold).first);
+    expect(scaffold.drawer, isNull);
+    expect(scaffold.drawerEnableOpenDragGesture, isFalse);
 
+    // Tablet/iPad keeps permanent left sidebar + toggle button
+    tester.view.physicalSize = const Size(1024, 768);
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('pad-toggle-sidebar-btn')), findsOneWidget);
     expect(find.byKey(const Key('drawer-tab-spaces')), findsOneWidget);
-    expect(find.byKey(const Key('drawer-tab-agents')), findsNothing);
     expect(find.byKey(const Key('drawer-tab-sessions')), findsOneWidget);
   });
 }
