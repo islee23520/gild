@@ -22,6 +22,14 @@ import {
   createCanvasStore,
   createDemoCanvasDoc,
 } from '../mods/chat-layout/studio/canvas-state.js';
+import {
+  countDeltaOps,
+  formatDeltaCounts,
+  normalizeCanvasDeltaEvent,
+  sendCanvasDeltaToChat,
+  summarizeCanvasDelta,
+} from '../mods/chat-layout/studio/canvas-chat-bridge.js';
+import { formatCanvasDeltaSnippet } from '../mods/chat-layout/lib/canvas-studio.js';
 import { fnv1a32 as desktopFnv1a32 } from '../mods/chat-layout/lib/teammate-avatars.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -250,12 +258,15 @@ test('createCanvasStore handles undo/redo, REV_CONFLICT, modes, port mismatch, a
 });
 
 test('studio canvas files obey <=250 pure LOC, zero external URLs, and strict DESIGN.md palette', () => {
-  const files = ['canvas.html', 'canvas.css', 'canvas-avatars.js', 'canvas-demo.js', 'canvas-layout.js', 'canvas-state.js', 'canvas-render.js', 'canvas-interact.js'];
+  const files = ['canvas.html', 'canvas.css', 'canvas-avatars.js', 'canvas-demo.js', 'canvas-layout.js', 'canvas-state.js', 'canvas-render.js', 'canvas-interact.js', 'canvas-chat-bridge.js'];
   for (const name of files) {
     const txt = fs.readFileSync(path.join(STUDIO_DIR, name), 'utf8');
     if (name.endsWith('.js')) {
       const pure = txt.split(/\r?\n/).map((l) => l.trim()).filter((l) => l && !l.startsWith('//') && !l.startsWith('#') && !l.startsWith('/*') && !l.startsWith('*'));
       assert.ok(pure.length <= 250, `${name} pure LOC ${pure.length} > 250`);
+      if (name === 'canvas-chat-bridge.js') {
+        assert.ok(pure.length <= 180, `${name} pure LOC ${pure.length} > 180`);
+      }
     }
     const urls = (txt.match(/https?:\/\/[^\s"'<>]+/g) || []).filter((u) => u !== 'http://www.w3.org/2000/svg');
     assert.deepEqual(urls, [], `${name} contains external URL(s): ${urls.join(', ')}`);
@@ -263,4 +274,109 @@ test('studio canvas files obey <=250 pure LOC, zero external URLs, and strict DE
     const badHex = (txt.match(/#[0-9a-fA-F]{3,8}\b/g) || []).map((h) => h.toUpperCase()).filter((h) => !DESIGN_TOKENS.has(h));
     assert.deepEqual(badHex, [], `${name} contains off-palette hex token(s): ${badHex.join(', ')}`);
   }
+});
+
+test('canvas-chat-bridge delta formatting, normalization, handoff, and formatCanvasDeltaSnippet', async () => {
+  assert.deepEqual(countDeltaOps(null), { addedNodes: 0, modifiedNodes: 0, removedNodes: 0, addedEdges: 0, removedEdges: 0 });
+  const sampleDelta = { addedNodes: ['n1'], modifiedNodes: ['n2', 'n3'], removedNodes: [], addedEdges: ['e1'], removedEdges: [] };
+  assert.equal(formatDeltaCounts(sampleDelta), '+1 nodes, ~2 nodes, +1 edges');
+  assert.equal(formatDeltaCounts({}), '');
+
+  const line1 = summarizeCanvasDelta({
+    canvasId: 'flow-1',
+    rev: 4,
+    delta: sampleDelta,
+    summary: 'added worker\nwith details',
+  });
+  assert.equal(line1, '[Canvas Delta] flow-1 rev=4 (+1 nodes, ~2 nodes, +1 edges) — added worker with details');
+
+  const lineLong = summarizeCanvasDelta({
+    canvasId: 'flow-1',
+    rev: 5,
+    summary: 'x'.repeat(300),
+  });
+  assert.ok(lineLong.length <= 240);
+  assert.ok(lineLong.startsWith('[Canvas Delta] flow-1 rev=5 — '));
+
+  const lineDoc = summarizeCanvasDelta({
+    canvasId: 'demo',
+    rev: 2,
+    doc: { id: 'demo', rev: 2, nodes: { a: {}, b: {} }, edges: { e1: {} } },
+  });
+  assert.equal(lineDoc, '[Canvas Delta] demo rev=2 nodes=2 edges=1');
+
+  const norm = normalizeCanvasDeltaEvent({
+    canvasId: 'flow-1',
+    baseRev: 3,
+    rev: 4,
+    delta: sampleDelta,
+    source: 'ui',
+    summary: 'updated graph',
+  });
+  assert.equal(norm.type, 'canvas.delta');
+  assert.equal(norm.canvasId, 'flow-1');
+  assert.equal(norm.baseRev, 3);
+  assert.equal(norm.rev, 4);
+  assert.equal(norm.source, 'ui');
+  assert.equal(norm.formatted, '[Canvas Delta] flow-1 rev=4 (+1 nodes, ~2 nodes, +1 edges) — updated graph');
+  assert.ok(Date.parse(norm.at) > 0);
+
+  // Offline local handoff copies clipboard & dispatches CustomEvent
+  const copied = [];
+  const events = [];
+  class FakeCustomEvent {
+    constructor(type, init = {}) {
+      this.type = type;
+      this.detail = init.detail;
+    }
+  }
+  const fakeEnv = {
+    CustomEvent: FakeCustomEvent,
+    navigator: { clipboard: { writeText: async (t) => { copied.push(t); } } },
+    dispatchEvent: (ev) => { events.push(ev); return true; },
+  };
+  const offlineStore = createCanvasStore({ id: 'flow-local', rev: 7, nodes: { a: {} }, edges: {} }, {});
+  const localRes = await sendCanvasDeltaToChat(offlineStore, { summary: 'local check', closeAfterSend: true }, fakeEnv);
+  assert.equal(localRes.ok, true);
+  assert.equal(localRes.delivered, 'local');
+  assert.equal(localRes.formatted, '[Canvas Delta] flow-local rev=7 nodes=1 edges=0 — local check');
+  assert.deepEqual(copied, [localRes.formatted]);
+  assert.equal(events.length, 1);
+  assert.equal(events[0].type, 'gild:canvas-delta');
+  assert.equal(events[0].detail.closeAfterSend, true);
+
+  // Online RPC handoff
+  const rpcCalls = [];
+  const onlineStore = {
+    getState: () => ({ transport: 'http', doc: { id: 'flow-rpc', rev: 9, nodes: {}, edges: {} } }),
+    rpc: async (method, reqPath, body) => { rpcCalls.push({ method, reqPath, body }); return { ok: true }; },
+  };
+  const rpcRes = await sendCanvasDeltaToChat(onlineStore, { delta: sampleDelta, summary: 'rpc push', closeAfterSend: true }, fakeEnv);
+  assert.equal(rpcRes.ok, true);
+  assert.equal(rpcRes.delivered, 'rpc');
+  assert.equal(rpcCalls[0].method, 'POST');
+  assert.equal(rpcCalls[0].reqPath, '/canvas/flow-rpc/send-to-chat');
+  assert.equal(rpcCalls[0].body.summary, 'rpc push');
+  assert.equal(rpcCalls[0].body.closeAfterSend, true);
+  assert.equal(rpcCalls[0].body.formatted, undefined);
+
+  // RPC error falls back cleanly to local delivery
+  const errStore = {
+    getState: () => ({ transport: 'http', doc: { id: 'flow-err', rev: 2, nodes: {}, edges: {} } }),
+    rpc: async () => { throw new Error('network down'); },
+  };
+  const fbRes = await sendCanvasDeltaToChat(errStore, { summary: 'fallback' }, fakeEnv);
+  assert.equal(fbRes.ok, true);
+  assert.equal(fbRes.delivered, 'local');
+
+  // formatCanvasDeltaSnippet handles normalized events & raw studio results without prefix duplication
+  assert.equal(formatCanvasDeltaSnippet(norm), norm.formatted);
+  assert.equal(
+    formatCanvasDeltaSnippet({ canvasId: 'demo', summary: 'updated agent_main', delta: { modifiedNodes: ['agent_main'] } }),
+    '[Canvas Delta] demo (~1 nodes) — updated agent_main',
+  );
+  assert.equal(
+    formatCanvasDeltaSnippet({ canvasId: 'demo', rev: 3, summary: '[Canvas Delta] demo rev=3', delta: { addedNodes: ['n1'] } }),
+    '[Canvas Delta] demo rev=3 (+1 nodes)',
+  );
 });

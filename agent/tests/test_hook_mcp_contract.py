@@ -49,6 +49,10 @@ CANONICAL_MCP_TOOLS: dict[str, frozenset[str]] = {
         "discover", "harness_catalog", "hc_kill", "hc_launch", "hc_send",
         "hc_status", "hc_wait", "probe", "route", "run",
     }),
+    "omo-native_canvas": frozenset({
+        "canvas_list", "canvas_get", "canvas_create",
+        "canvas_patch", "canvas_compile_dag", "canvas_pending_approvals",
+    }),
 }
 
 

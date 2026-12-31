@@ -32,6 +32,94 @@ const resolveCwdParam = (body, url) => {
   return String(url.searchParams.get('cwd') || '').trim();
 };
 
+const MAX_DELTA_FORMATTED_LEN = 240;
+const MAX_DELTA_SUMMARY_LEN = 160;
+const MAX_DELTA_IDS = 64;
+const DELTA_ALLOWED_KEYS = ['addedNodes', 'modifiedNodes', 'removedNodes', 'addedEdges', 'removedEdges'];
+
+const cleanSingleLine = (val) => String(val ?? '').replace(/[\x00-\x1f\x7f]+/g, ' ').replace(/\s+/g, ' ').trim();
+
+const parseSafeRev = (val) => (typeof val === 'number' && Number.isSafeInteger(val) && val >= 0 ? val : null);
+
+const boundText = (text, maxLen) => (
+  text.length <= maxLen ? text : `${text.slice(0, Math.max(0, maxLen - 3))}...`
+);
+
+const sanitizeDelta = (raw) => {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null;
+  const out = {};
+  let hasAny = false;
+  for (const key of DELTA_ALLOWED_KEYS) {
+    if (!Object.prototype.hasOwnProperty.call(raw, key)) continue;
+    const val = raw[key];
+    if (Array.isArray(val)) {
+      out[key] = val.slice(0, MAX_DELTA_IDS).map((item) => boundText(cleanSingleLine(item), 80)).filter(Boolean);
+      hasAny = true;
+    } else if (typeof val === 'number' && Number.isSafeInteger(val) && val >= 0) {
+      out[key] = Math.min(val, MAX_DELTA_IDS);
+      hasAny = true;
+    }
+  }
+  return hasAny ? out : null;
+};
+
+const countDeltaField = (val) => {
+  if (Array.isArray(val)) return val.length;
+  return typeof val === 'number' && Number.isSafeInteger(val) && val > 0 ? val : 0;
+};
+
+const formatCanvasDeltaCounts = (delta) => {
+  if (!delta || typeof delta !== 'object') return '';
+  const parts = [];
+  const addN = countDeltaField(delta.addedNodes);
+  const modN = countDeltaField(delta.modifiedNodes);
+  const remN = countDeltaField(delta.removedNodes);
+  const addE = countDeltaField(delta.addedEdges);
+  const remE = countDeltaField(delta.removedEdges);
+  if (addN) parts.push(`+${addN} nodes`);
+  if (modN) parts.push(`~${modN} nodes`);
+  if (remN) parts.push(`-${remN} nodes`);
+  if (addE) parts.push(`+${addE} edges`);
+  if (remE) parts.push(`-${remE} edges`);
+  return parts.join(', ');
+};
+
+export const buildCanvasDeltaEvent = ({
+  canvasId = 'canvas',
+  baseRev = null,
+  rev = null,
+  patch = null,
+  delta = null,
+  source = 'ui',
+  summary = '',
+} = {}) => {
+  const cid = boundText(cleanSingleLine(canvasId || 'canvas') || 'canvas', 64);
+  const normRev = parseSafeRev(rev);
+  const normBaseRev = parseSafeRev(baseRev);
+  const normDelta = sanitizeDelta(delta);
+  const normPatch = Array.isArray(patch) ? patch : null;
+  const cleanSource = boundText(cleanSingleLine(source || 'ui') || 'ui', 32);
+  const rawSummary = cleanSingleLine(summary);
+  const cleanSummary = boundText(rawSummary.startsWith('[Canvas Delta]') ? '' : rawSummary, MAX_DELTA_SUMMARY_LEN);
+  const revToken = normRev !== null ? String(normRev) : '?';
+  const counts = formatCanvasDeltaCounts(normDelta);
+  let line = `[Canvas Delta] ${cid} rev=${revToken}`;
+  if (counts) line += ` (${counts})`;
+  if (cleanSummary) line += ` — ${cleanSummary}`;
+  return {
+    type: 'canvas.delta',
+    canvasId: cid,
+    baseRev: normBaseRev,
+    rev: normRev,
+    patch: normPatch,
+    delta: normDelta,
+    source: cleanSource,
+    summary: cleanSummary,
+    formatted: boundText(line, MAX_DELTA_FORMATTED_LEN),
+    at: new Date().toISOString(),
+  };
+};
+
 export const createCanvasRouteHandler = ({
   store = null,
   events = null,
@@ -127,8 +215,7 @@ export const createCanvasRouteHandler = ({
             sessionId: out.staged?.sessionId || body.sessionId || 'default',
           });
         } else {
-          bus?.emit({
-            type: 'canvas.delta',
+          bus?.emit(buildCanvasDeltaEvent({
             canvasId: id,
             baseRev: body.baseRev,
             rev: out.canvas?.rev,
@@ -136,7 +223,7 @@ export const createCanvasRouteHandler = ({
             delta: out.delta || null,
             source: body.source || 'ui',
             summary: body.summary || '',
-          });
+          }));
         }
         const { cwd: _dropCwd, ...payload } = out;
         sendJson(res, 200, { ok: true, ...payload }, req);
@@ -153,14 +240,17 @@ export const createCanvasRouteHandler = ({
           cwd: resolveCwdParam(body, url),
         });
         if (String(body.action || '').trim().toLowerCase() === 'confirm') {
-          bus?.emit({
-            type: 'canvas.delta',
+          const evt = buildCanvasDeltaEvent({
             canvasId: id,
+            baseRev: out.resolved?.baseRev ?? null,
             rev: out.canvas?.rev,
+            patch: out.resolved?.patch ?? null,
             delta: out.delta || null,
-            resolved: out.resolved || null,
             source: 'staged',
+            summary: out.resolved?.summary || body.summary || '',
           });
+          if (out.resolved !== undefined) evt.resolved = out.resolved;
+          bus?.emit(evt);
         }
         const { cwd: _dropCwd, ...payload } = out;
         sendJson(res, 200, { ok: true, ...payload }, req);
@@ -172,15 +262,39 @@ export const createCanvasRouteHandler = ({
         const out = parts[1] === 'undo'
           ? await canvasStore.undo({ id, cwd: resolveCwdParam(body, url) })
           : await canvasStore.redo({ id, cwd: resolveCwdParam(body, url) });
-        bus?.emit({
-          type: 'canvas.delta',
+        bus?.emit(buildCanvasDeltaEvent({
           canvasId: id,
+          baseRev: null,
           rev: out.canvas?.rev,
+          patch: null,
           delta: out.delta || null,
           source: parts[1],
-        });
+          summary: body.summary || '',
+        }));
         const { cwd: _dropCwd, ...payload } = out;
         sendJson(res, 200, { ok: true, ...payload }, req);
+        return true;
+      }
+
+      if (parts.length === 2 && parts[1] === 'send-to-chat' && method === 'POST') {
+        const body = await readJsonOrEmpty(req, readBodyJson);
+        const evt = buildCanvasDeltaEvent({
+          canvasId: id,
+          baseRev: body.baseRev,
+          rev: body.rev,
+          patch: null,
+          delta: body.delta,
+          source: 'chat-handoff',
+          summary: body.summary,
+        });
+        bus?.emit(evt);
+        sendJson(res, 200, {
+          ok: true,
+          canvasId: id,
+          summary: evt.summary || evt.formatted,
+          formatted: evt.formatted,
+          delta: evt.delta,
+        }, req);
         return true;
       }
 

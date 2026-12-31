@@ -23,26 +23,40 @@ export const launchCanvasStudio = async ({
   return parseStudioResult(res.stdout);
 };
 
+const countField = (val) => (Array.isArray(val) ? val.length : (Number.isFinite(Number(val)) && Number(val) > 0 ? Math.floor(Number(val)) : 0));
+
 export const formatCanvasDeltaSnippet = (result) => {
   if (!result || typeof result !== 'object') return '';
-  const id = String(result.canvasId || 'canvas').trim();
-  const summary = String(result.summary || '').trim();
+  const preformatted = typeof result.formatted === 'string'
+    ? result.formatted.replace(/[\r\n]+/g, ' ').trim()
+    : '';
+  if (preformatted.startsWith('[Canvas Delta]')) return preformatted;
+
+  const id = String(result.canvasId || 'canvas').trim() || 'canvas';
+  const rev = result.rev;
+  const hasRev = rev !== undefined && rev !== null && String(rev).trim() !== '';
+  const summary = String(result.summary || '').replace(/[\r\n]+/g, ' ').trim();
   const delta = result.delta && typeof result.delta === 'object' ? result.delta : null;
   const counts = [];
   if (delta) {
-    const addN = Array.isArray(delta.addedNodes) ? delta.addedNodes.length : 0;
-    const modN = Array.isArray(delta.modifiedNodes) ? delta.modifiedNodes.length : 0;
-    const remN = Array.isArray(delta.removedNodes) ? delta.removedNodes.length : 0;
-    const addE = Array.isArray(delta.addedEdges) ? delta.addedEdges.length : 0;
-    const remE = Array.isArray(delta.removedEdges) ? delta.removedEdges.length : 0;
+    const addN = countField(delta.addedNodes);
+    const modN = countField(delta.modifiedNodes);
+    const remN = countField(delta.removedNodes);
+    const addE = countField(delta.addedEdges);
+    const remE = countField(delta.removedEdges);
     if (addN) counts.push(`+${addN} nodes`);
     if (modN) counts.push(`~${modN} nodes`);
     if (remN) counts.push(`-${remN} nodes`);
     if (addE) counts.push(`+${addE} edges`);
     if (remE) counts.push(`-${remE} edges`);
   }
-  const head = summary || `[Canvas Delta] ${id}`;
-  return counts.length ? `${head} (${counts.join(', ')})` : head;
+
+  if (summary.startsWith('[Canvas Delta]')) {
+    return counts.length && !summary.includes('(') ? `${summary} (${counts.join(', ')})` : summary;
+  }
+  const head = hasRev ? `[Canvas Delta] ${id} rev=${rev}` : `[Canvas Delta] ${id}`;
+  const withCounts = counts.length ? `${head} (${counts.join(', ')})` : head;
+  return summary ? `${withCounts} — ${summary}` : withCounts;
 };
 
 export const applyCanvasDeltaToComposer = (result, addr, cx, {

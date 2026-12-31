@@ -126,7 +126,7 @@ def detect_mcp_readiness(
         "fap": fap_ok, "relay": hc_ok, "computer": comp_ok,
         "lsp": lsp_ok, "sessions": True, "bsk": bsk_ok, "ast-grep": ast_ok,
         "omo-memory": True, "agents": True, "agents_lite_ready": codex_ok or claude_ok or hc_ok,
-        "visualize": True, "context7": True, "grep_app": True,
+        "visualize": True, "canvas": True, "context7": True, "grep_app": True,
     }
 
 

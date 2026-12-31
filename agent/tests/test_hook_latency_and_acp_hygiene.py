@@ -20,7 +20,7 @@ if str(NATIVE_SCRIPTS) not in sys.path:
 import fabric_subsystems  # noqa: E402
 
 
-def test_four_subsystem_registry_and_12_mcp_configs() -> None:
+def test_four_subsystem_registry_and_13_mcp_configs() -> None:
     sub = fabric_subsystems.audit_subsystems()
     assert sub["ok"] is True, sub
     assert sub["unclassified_scripts"] == []
@@ -30,7 +30,7 @@ def test_four_subsystem_registry_and_12_mcp_configs() -> None:
 
     mcp = fabric_subsystems.audit_mcp_configs()
     assert mcp["ok"] is True, mcp
-    assert mcp["count"] == 12
+    assert mcp["count"] == 13
     assert mcp["issues"] == []
 
 

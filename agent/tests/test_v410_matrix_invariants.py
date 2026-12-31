@@ -37,7 +37,7 @@ REQUIRED_NATIVE_RULE_TOKENS: Final[Tuple[str, ...]] = (
     '"artifactReviewPolicy": "always-proceed"',
     "RequestFeedback: false",
     "ask_question",
-    "12 MCP servers",
+    "13 MCP servers",
     "claim-receipt",
     "SubagentModelTierGuard",
     "omo-hybrid",
@@ -122,7 +122,7 @@ def test_static_customization_token_budget_and_rule_invariants() -> None:
     native_skills = sorted((NATIVE_ROOT / "skills").glob("*/SKILL.md"))
     bundle_skills = sorted((BUNDLE_ROOT / "skills").glob("*/SKILL.md"))
     agents = sorted((NATIVE_ROOT / "agents").glob("*.md"))
-    assert len(native_skills) == 40
+    assert len(native_skills) == 41
     assert len(bundle_skills) == 23
     assert len(agents) == 31
 

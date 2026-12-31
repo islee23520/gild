@@ -42,7 +42,7 @@ def test_mcp_counts_match_manifests_and_docs() -> None:
     native_mcps = _mcp_server_count(NATIVE_ROOT / "mcp_config.json")
     bundle_mcps = _mcp_server_count(BUNDLE_ROOT / "mcp_config.json")
     total_mcps = native_mcps + bundle_mcps
-    assert total_mcps == 12, f"Expected 12 combined MCP servers, got {native_mcps} + {bundle_mcps}"
+    assert total_mcps == 13, f"Expected 13 combined MCP servers, got {native_mcps} + {bundle_mcps}"
 
     native_desc = str(_load_json(NATIVE_ROOT / "plugin.json").get("description") or "")
     assert f"{native_mcps} MCP servers" in native_desc
@@ -73,8 +73,8 @@ def test_live_inventory_counts_and_no_stale_doc_tokens() -> None:
     template_count = len(list((REPO_ROOT / "templates" / "herdr-core").glob("*.md")))
 
     assert agent_count == 31, f"Expected 31 agents, got {agent_count}"
-    assert skill_count == 40, f"Expected 40 skills, got {skill_count}"
-    assert script_count == 151, f"Expected 151 native scripts, got {script_count}"
+    assert skill_count == 41, f"Expected 41 skills, got {skill_count}"
+    assert script_count == 152, f"Expected 152 native scripts, got {script_count}"
     assert hook_count == 5, f"Expected 5 hooks, got {hook_count}"
     assert template_count == 19, f"Expected 19 hc templates, got {template_count}"
 

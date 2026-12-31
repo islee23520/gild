@@ -1,3 +1,4 @@
+import { sendCanvasDeltaToChat } from './canvas-chat-bridge.js';
 import { autoLayoutCanvas, getPortCoords, portsCompatible, snapToGrid } from './canvas-layout.js';
 import { createCanvasRenderer } from './canvas-render.js';
 import { createCanvasStore } from './canvas-state.js';
@@ -116,13 +117,8 @@ export function bootCanvasStudio() {
     store.setToast('데모 워크플로우 실행 시뮬레이션 진행 중');
   };
   const doDelta = async () => {
-    const st = store.getState();
-    const msg = `[Canvas Delta] ${st.doc.id} rev=${st.doc.rev} nodes=${Object.keys(st.doc.nodes || {}).length} edges=${Object.keys(st.doc.edges || {}).length}`;
-    if (st.transport !== 'offline') {
-      try { await store.rpc('POST', `/canvas/${encodeURIComponent(st.doc.id)}/send-to-chat`, { summary: msg }); store.setToast('채팅으로 델타 전송 완료'); return; } catch {}
-    }
-    if (navigator.clipboard?.writeText) navigator.clipboard.writeText(msg).catch(() => {});
-    store.setToast(msg);
+    const res = await sendCanvasDeltaToChat(store, { closeAfterSend: config.mode === 'canvas' });
+    store.setToast(res.delivered === 'rpc' ? '채팅으로 델타 전송 완료' : res.formatted);
   };
   const bind = (ids, fn) => ids.forEach((id) => q(id).addEventListener('click', fn));
   bind(['btn-undo', 'm-undo'], doUndo); bind(['btn-redo', 'm-redo'], doRedo);

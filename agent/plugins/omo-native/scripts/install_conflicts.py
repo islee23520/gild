@@ -21,7 +21,7 @@ import install_tree  # noqa: E402
 
 OUR_PLUGINS: Final[frozenset[str]] = frozenset({"omo-native", "omo-bundle"})
 OUR_MCPS: Final[frozenset[str]] = frozenset({
-    "agents", "computer", "lsp", "sessions", "relay", "visualize", "fap",
+    "agents", "computer", "lsp", "sessions", "relay", "visualize", "canvas", "fap",
     "context7", "grep_app", "bsk", "ast-grep", "omo-memory",
 })
 REMOTE_HOST_MAP: Final[Dict[str, str]] = {"mcp.context7.com": "context7", "mcp.grep.app": "grep_app"}

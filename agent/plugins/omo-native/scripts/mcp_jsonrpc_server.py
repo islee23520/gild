@@ -70,7 +70,7 @@ def _is_cancelled(mid: JsonId, cancelled: Dict[JsonId, bool], cancel_lock: threa
 def _invoke_tool(server_name: str, tname: str, targs: ToolPayload, conv_id: str, handle_call: ToolHandler) -> ToolPayload:
     try:
         is_err, payload = handle_call(tname, targs, conv_id)
-        return {"isError": bool(is_err), "content": [{"type": "text", "text": json.dumps(payload, indent=2, ensure_ascii=False)}]}
+        return {"isError": bool(is_err), "content": [{"type": "text", "text": json.dumps(payload, indent=2, ensure_ascii=False)}], **({"structuredContent": payload} if isinstance(payload, dict) else {})}
     except Exception as exc:  # noqa: BROAD_EXCEPT_OK
         pel.log_event(f"mcp:{server_name}", "mcp_tool_exception", f"{tname}: {type(exc).__name__}: {exc}", exc=exc, extra={"tool": tname})
         sys.stderr.write(f"[{server_name}] tool {tname} raised {type(exc).__name__}: {exc}\n"); sys.stderr.flush()

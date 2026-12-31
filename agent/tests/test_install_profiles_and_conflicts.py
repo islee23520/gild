@@ -94,7 +94,7 @@ def test_lite_install_without_omo_ai_and_minimal_mcps(tmp_path: Path) -> None:
     assert doc["omo_ai_required"] is False
     assert doc["omo_builtins"]["adapter_status"] == "lite_zero_omo"
 
-    # Source repo MCP configs remain 12/12 untouched
+    # Source repo MCP configs remain 13/13 untouched
     assert fabric_subsystems.audit_mcp_configs()["ok"] is True
 
     # With hc + codex present in explicit lite mode, only relay and agents are enabled
@@ -140,7 +140,7 @@ def test_standalone_readiness_fallback_wrappers_and_lite_upgrade(tmp_path: Path)
             "bsk": False,
         },
     )
-    for always_on in ("omo-memory", "sessions", "visualize", "agents", "context7", "grep_app"):
+    for always_on in ("omo-memory", "sessions", "visualize", "canvas", "agents", "context7", "grep_app"):
         assert readiness_absent[always_on] is True
     for missing_opt in ("lsp", "computer", "ast-grep", "bsk", "relay", "fap"):
         assert readiness_absent[missing_opt] is False
@@ -156,7 +156,7 @@ def test_standalone_readiness_fallback_wrappers_and_lite_upgrade(tmp_path: Path)
         (bundle_dst / "mcp_config.json").write_text(src_bundle_mcp, encoding="utf-8")
         nat_res = install_profile.render_installed_mcp_config(str(native_dst), prof, readiness_absent, skip_mcps=["context7"])
         bun_res = install_profile.render_installed_mcp_config(str(bundle_dst), prof, readiness_absent)
-        assert nat_res["enabled"] == ["agents", "computer", "grep_app", "lsp", "sessions", "visualize"]
+        assert nat_res["enabled"] == ["agents", "canvas", "computer", "grep_app", "lsp", "sessions", "visualize"]
         assert sorted(nat_res["skipped"]) == ["context7", "fap", "relay"]
         assert bun_res["enabled"] == ["ast-grep", "bsk", "omo-memory"]
         assert bun_res["skipped"] == []
@@ -212,7 +212,7 @@ def test_standalone_readiness_fallback_wrappers_and_lite_upgrade(tmp_path: Path)
     )
     assert sa_info["profile"] == "standalone"
     assert install_profile.is_lite_profile(str(upg_native)) is False
-    for expected in ("agents", "ast-grep", "bsk", "computer", "context7", "grep_app", "lsp", "omo-memory", "sessions", "visualize"):
+    for expected in ("agents", "ast-grep", "bsk", "canvas", "computer", "context7", "grep_app", "lsp", "omo-memory", "sessions", "visualize"):
         assert expected in sa_info["enabled_mcps"]
 
 

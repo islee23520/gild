@@ -6,7 +6,7 @@
 **Branch:** main
 
 ## OVERVIEW
-100% standalone MIT companion plugin suite (`omo-native` + `omo-bundle`) bringing multi-agent cognitive tiering, 31 subagents (all tracked clean-room MIT), 40 native skills, 23 tracked MIT bundle skills, Rust native multicall hot-path binary (`crates/agy-omo-core`, `v4.9.0`: `pre-tool`, `post-tool`, `stop`, `statusline` with `model.quota_bucket` parity & `conv_dir_readonly`), strict v1 runtime capability routing (`capability_routing.py`), post-compaction context-efficiency epoch guard, read-only `orchestrator_metrics` + `orchestrator_telemetry`, dual Python 3.9/3.14 AST quality gate, unified pre-driver Stop arbiter & Organic Auto-Goal premature-stop enforcement, Hierarchical Nested `AGENTS.md` lazy context injection, advisory `doom_loop_guard.py` & bounded in-process `post_edit_syntax.py`, zero-nag subagent startup diet & slimmed customization token budget, official 3-tier CLI↔GUI bridge, cross-OS fleet debug logging, pure-Python git-backed memory (`memfs`), native-deduplicated cross-platform statusline, and `herdr-core` (`hc`) fleet orchestration natively onto Antigravity (`agy`) — with zero external `omo-ai` dependency.
+100% standalone MIT companion plugin suite (`omo-native` + `omo-bundle`) bringing multi-agent cognitive tiering, 31 subagents (all tracked clean-room MIT), 41 native skills, 23 tracked MIT bundle skills, Rust native multicall hot-path binary (`crates/agy-omo-core`, `v4.9.0`: `pre-tool`, `post-tool`, `stop`, `statusline` with `model.quota_bucket` parity & `conv_dir_readonly`), strict v1 runtime capability routing (`capability_routing.py`), post-compaction context-efficiency epoch guard, read-only `orchestrator_metrics` + `orchestrator_telemetry`, dual Python 3.9/3.14 AST quality gate, unified pre-driver Stop arbiter & Organic Auto-Goal premature-stop enforcement, Hierarchical Nested `AGENTS.md` lazy context injection, advisory `doom_loop_guard.py` & bounded in-process `post_edit_syntax.py`, zero-nag subagent startup diet & slimmed customization token budget, official 3-tier CLI↔GUI bridge, cross-OS fleet debug logging, pure-Python git-backed memory (`memfs`), native-deduplicated cross-platform statusline, and `herdr-core` (`hc`) fleet orchestration natively onto Antigravity (`agy`) — with zero external `omo-ai` dependency.
 
 ## CORE THESIS (NORTH STAR)
 - **Thin Native Fabric, Standalone MIT OSS Stack**: `agy-omo-plugins` enhances Antigravity's native harness without becoming a fourth orchestration silo or requiring proprietary runtimes.
@@ -14,7 +14,7 @@
   - `agy` lifecycle hooks, guardrails & Rust multicall hot path (`crates/agy-omo-core`, `SubagentModelTierGuard`, `auto_goal_enforcer.py`, `nested_agents_md.py`, `doom_loop_guard.py`, `post_edit_syntax.py`, normalized edit-error recovery & outcome-aware `agent-lsp` disk-writer receipts, `disabled_harnesses`, ToS sanitization, `claim-receipt` Stop gate)
   - Single-source path & runtime resolution (`omo_paths.py`, byte-identically mirrored into `omo-bundle` for `python3 -I` isolation) and OD-3 unified config precedence (`~/.omo/agy-omo.jsonc` write authority > optional read-only `~/.omo/omo.jsonc` legacy fallback > tracked MIT `default_model_chains.json`)
   - Cross-OS `hc` / `omo-native_relay` orchestration spine, pure-Python git-backed `omo-memory` & `sessions`, and cross-platform `statusline/`
-  - Clean-room MIT tracked agents (`31` in `plugins/omo-native/agents/`) and skills (`40` native + `23` in `plugins/omo-bundle/skills/`), directly on disk for Antigravity static discovery
+  - Clean-room MIT tracked agents (`31` in `plugins/omo-native/agents/`) and skills (`41` native + `23` in `plugins/omo-bundle/skills/`), directly on disk for Antigravity static discovery
 - **Integrates Standalone MIT OSS Engines (Opt-In / On-Demand)**:
   - **LSP**: `blackwell-systems/agent-lsp` (`v0.30.1`, MIT Go static binary) via `lsp_mcp.py` + `lsp_installer.py` (`agy-omo lsp install|doctor`)
   - **Desktop**: `trycua/cua` Driver (`cua-driver-rs-v0.88.0`, MIT Driver only) + `AGY_DESKTOP_MCP_BIN` override via `computer_use_mcp.py` + `engine_installer.py` (`agy-omo desktop install|doctor`)
@@ -30,7 +30,7 @@ agy-omo-plugins/
 ├── install.sh / install.ps1    # Zero-prereq standalone bootstrap wrappers
 ├── crates/agy-omo-core/        # Rust multicall hot-path binary (v4.6.0: pre-tool, post-tool, stop, statusline + model.quota_bucket; unsafe_code="forbid")
 ├── plugins/
-│   ├── omo-native/             # 31 agents, 40 skills, 5 hooks, 9 MCPs, 151 scripts + default_model_chains.json
+│   ├── omo-native/             # 31 agents, 41 skills, 5 hooks, 10 MCPs, 152 scripts + default_model_chains.json
 │   └── omo-bundle/             # 23 tracked MIT skills, 3 MCPs (bsk, ast-grep, omo-memory), 18 scripts (hookless)
 ├── statusline/                 # Live quota bar, model.quota_bucket native dedupe, GOAL badge, TUI cockpit & Claude bridge (24 .py + 1 .sh)
 ├── templates/herdr-core/       # 19 persistent `hc` agent templates (agy/codex/claude/grok)

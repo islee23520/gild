@@ -54,6 +54,15 @@
         "${PLUGIN_ROOT}/scripts/visualize_mcp.py"
       ]
     },
+    "canvas": {
+      "command": "python3",
+      "args": [
+        "-X",
+        "utf8",
+        "-I",
+        "${PLUGIN_ROOT}/scripts/canvas_mcp.py"
+      ]
+    },
     "fap": {
       "command": "python3",
       "args": [
