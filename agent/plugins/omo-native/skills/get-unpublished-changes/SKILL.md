@@ -13,7 +13,7 @@ Inventory every piece of unpushed or uncommitted local work across git worktrees
 Run the bundled short CLI wrapper via `run_command`:
 
 ```sh
-agy-omo unpublished --cwd .
+gild unpublished --cwd .
 ```
 
 ## What It Inspects

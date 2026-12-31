@@ -131,7 +131,7 @@ export const loadHarnessesStatus = (view, cx, { exec, checking } = {}, force = f
   if (force) cx?.notify?.();
   const runTask = async (nextCx) => {
     try {
-      const res = await exec('agy-omo', ['harnesses', 'status', '--fleet', '--json', ...(force ? ['--refresh'] : [])], { timeout: 25000 });
+      const res = await exec('gild', ['harnesses', 'status', '--fleet', '--json', ...(force ? ['--refresh'] : [])], { timeout: 25000 });
       const parsed = parseJsonFromStdout(res?.stdout);
       if (parsed && Array.isArray(parsed.machines) && (res?.code === 0 || parsed.machines.length > 0)) {
         const partial = res?.code !== 0 || parsed.ok === false;
@@ -143,7 +143,7 @@ export const loadHarnessesStatus = (view, cx, { exec, checking } = {}, force = f
         }, Date.now());
         view.harnessesError = partial ? '일부 머신 상태 조회 실패로 부분 결과만 표시합니다.' : '';
       } else {
-        view.harnessesError = String(res?.stderr || res?.stdout || 'agy-omo harnesses 상태 조회 실패').trim().slice(0, 180);
+        view.harnessesError = String(res?.stderr || res?.stdout || 'gild harnesses 상태 조회 실패').trim().slice(0, 180);
       }
     } catch (err) {
       view.harnessesError = String(err?.message || err).slice(0, 180);
@@ -236,7 +236,7 @@ export const runHarnessAction = async (action, tool, machine, { exec, notify } =
   }
   const verb = act === 'install' ? '설치' : '업데이트';
   try {
-    const res = await exec?.('agy-omo', ['harnesses', act, t, ...(norm !== 'local' ? ['--on', norm] : []), '--json'], { timeout: 90000 });
+    const res = await exec?.('gild', ['harnesses', act, t, ...(norm !== 'local' ? ['--on', norm] : []), '--json'], { timeout: 90000 });
     const parsed = parseJsonFromStdout(res?.stdout);
     const ok = res?.code === 0 && (parsed ? parsed.ok !== false : true);
     const error = ok ? '' : String(res?.stderr || res?.stdout || `${t} ${verb} 실패`).trim().slice(0, 220);

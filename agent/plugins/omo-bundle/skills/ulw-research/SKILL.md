@@ -15,7 +15,7 @@ Before fanning out:
 
 ## 2. Parallel Multi-Track Investigation
 Dispatch independent read-only tracks in parallel across complementary sources:
-- **Codebase & Local Evidence**: `explore` subagents, `omo-bundle_ast-grep`, `omo-native_lsp`, `agy-omo query` (data-first: inspect real logs, metrics, datasets before theorizing).
+- **Codebase & Local Evidence**: `explore` subagents, `omo-bundle_ast-grep`, `omo-native_lsp`, `gild query` (data-first: inspect real logs, metrics, datasets before theorizing).
 - **Official Library & API Docs**: `librarian` + `omo-native_context7` (`resolve-library-id`, `query-docs`) + `omo-native_grep_app` (`searchGitHub`).
 - **Live Web & Public APIs**: native `research` / `search_web` + `web-reader` skill (official REST/JSON endpoints, papers, release notes, issue trackers; ToS-compliant only, never bypass paywalls or WAFs).
 - **Heavy Media / PDFs / Screenshots**: isolate in `multimodal-looker` to keep the main synthesis context clean.

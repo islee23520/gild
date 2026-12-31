@@ -20,7 +20,7 @@ Use only access and automation permitted by the target service and the user's au
 
 ### Layer 1 — Structured Public APIs & Media Extractors (`run_command`)
 Prefer official machine-readable public endpoints before launching a browser:
-- **GitHub**: Follow `github` skill (`agy-omo gh <subcommand>` or `agy-omo gh api rest <METHOD> <PATH>`) instead of scraping HTML.
+- **GitHub**: Follow `github` skill (`gild gh <subcommand>` or `gild gh api rest <METHOD> <PATH>`) instead of scraping HTML.
 - **Reddit**: Append `.json` to public post/subreddit URLs (with a standard descriptive `User-Agent`).
 - **Hacker News / arXiv / Wikipedia / RSS**: Query official Firebase JSON (`hacker-news.firebaseio.com`), arXiv Atom XML (`export.arxiv.org`), Wikipedia REST (`/api/rest_v1/page/summary/...`), or RSS/Atom feeds.
 - **Video / Audio Metadata & Subtitles**: Run `yt-dlp --dump-json` or `yt-dlp --write-auto-sub --skip-download` for public video captions/transcripts.

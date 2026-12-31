@@ -5,7 +5,7 @@ description: "List, add (--project or global), acknowledge, or drop standing hum
 
 # `/agreements` — Standing Working Agreements
 
-Manage `system/agreements.md` via `omo-bundle_omo-memory` or `agy-omo memory agreements`:
+Manage `system/agreements.md` via `omo-bundle_omo-memory` or `gild memory agreements`:
 
 - `/agreements` or `/agreements list`: `omo_memory(command="agreements", agreements_action="list")`.
 - `/agreements add [--project] <text>`: `omo_memory(command="agreements", agreements_action="add", text=..., applies="project"|"global", reason=...)`.

@@ -12,7 +12,7 @@
 
 ## 2. 상세 계획 & Goal 등록 (`ulw-plan` + `/goal` + `ulw-loop`)
 
-1. 환경에 맞게 네이티브 `/goal`과 함께 `agy-omo loop create-goals --session "<conversationId>"`로 지속 목표를 등록한다(이미 같은 실행의 goal이 있으면 중복 생성 금지; `.omo/ulw-loop/` 상태 파일 수동 편집 금지, CLI/SDK만 사용).
+1. 환경에 맞게 네이티브 `/goal`과 함께 `gild loop create-goals --session "<conversationId>"`로 지속 목표를 등록한다(이미 같은 실행의 goal이 있으면 중복 생성 금지; `.omo/ulw-loop/` 상태 파일 수동 편집 금지, CLI/SDK만 사용).
 2. 작업 규모를 `LIGHT` 또는 `HEAVY`로 분류하고 이유를 적는다:
    - **HEAVY**: 보안·인증·권한·RLS, DB 마이그레이션, 동시성/캐시, 신규 외부 연동/계층, 경계 간 대규모 리팩터링, 다중 화면 UI/UX 개편, 엄격한 리뷰 요구. 중간에 위험이 보이면 상향만 허용한다.
 3. `.omo/plans/<plan-name>.md`에 `ulw-plan` 수준(실제로는 바로 실행 가능한 결정-완료 계획)으로 작성한다:

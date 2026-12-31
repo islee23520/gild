@@ -7,5 +7,5 @@ description: "Bust OmO's memfs projection cache so the next turn recompiles syst
 
 Use this skill when the user invokes `/recompile`:
 
-1. Call `omo_memory_admin(action="recompile")` (or run `agy-omo memory recompile`).
+1. Call `omo_memory_admin(action="recompile")` (or run `gild memory recompile`).
 2. Confirm that the projection cache nonce was updated and that the next turn will recompile `<self>`/`<memory>`/`<external_projection>` directly from `HEAD`.

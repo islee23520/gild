@@ -10,10 +10,10 @@ Follow the first matching case below:
 1. **PreInvocation Already Applied (`[omo-native /orchestrator instant-applied]` in context)**:
    - Confirm the applied `mode`, `direct` / `planner`+`executor`, `strategy`, `floor`, and `hc` fleet sync status in 1 concise line without calling extra tools.
 2. **Arguments Provided** (e.g., `/orchestrator omo-neon`, `/orchestrator omo-helium`, `/orchestrator omo-orch`, `/orchestrator omo-orch-helium`, `/orchestrator neon-direct`, `/orchestrator carbon-max`, `/orchestrator carbon-neon`, `/orchestrator neon-guide`, `/orchestrator strategy omo-hybrid`, `/orchestrator status`, `/orchestrator reset`):
-   - Run `agy-omo orch <args>` via `run_command` (fallback if `agy-omo` is not on PATH: `python3 -X utf8 -I ~/.gemini/config/plugins/omo-native/scripts/orchestrator_ctl.py <args>`).
+   - Run `gild orch <args>` via `run_command` (fallback if `gild` is not on PATH: `python3 -X utf8 -I ~/.gemini/config/plugins/omo-native/scripts/orchestrator_ctl.py <args>`).
    - Report the updated Mode, Model(s), Strategy, Reasoning Floor, and `hc` fleet sync result concisely.
 3. **No Arguments (`/orchestrator` alone)**:
-   - If `[omo-native /orchestrator interactive-panel]` is not already in context, run `agy-omo orch status --json` via `run_command` first to inspect the active `sessionMode`, `directModel`, `orchestrator`, `strategy`, and `reasoningFloor`.
+   - If `[omo-native /orchestrator interactive-panel]` is not already in context, run `gild orch status --json` via `run_command` first to inspect the active `sessionMode`, `directModel`, `orchestrator`, `strategy`, and `reasoningFloor`.
    - Call `ask_question` with a single-select menu:
      - `(Recommended) omo-neon — Direct Gemini Neon (High) + omo-hybrid hc Codex + Neon floor (Carbon reserved strictly for frontier roles)`
      - `omo-helium — Direct Gemini Neon (High) + omo-hybrid hc Codex + Helium floor (unlocks Gemini Helium XHigh/High/Medium for parallel execution, QA, writing, quick, explore, librarian)`
@@ -25,7 +25,7 @@ Follow the first matching case below:
      - `neon-guide — Gemini Neon (High) + Gemini Helium (High)`
      - `claude-pure — Claude Opus 5.5 (High) + Claude Sonnet 5.5 (High) (3P Claude 100%)`
      - `라우팅 전략 전환 (omo-hybrid / agy-native-first / hc-cross-harness)`
-   - Execute `agy-omo orch <choice>` via `run_command` and confirm the applied settings and fleet sync count.
+   - Execute `gild orch <choice>` via `run_command` and confirm the applied settings and fleet sync count.
 
 ## Presets & Shorthands
 
@@ -70,4 +70,4 @@ Grounded in official Antigravity benchmark releases (Nov–Dec 2026):
 - **`agy-native-first`**: Routes default categories on native `agy` (`invoke_subagent` / `swarm` / `run_workflow`), honoring explicit Codex overrides in `agy-omo.jsonc`.
 - **`hc-cross-harness`**: Routes all external categories to interactive `hc` lanes (`codex` / `claude`) per `default_model_chains.json` and user overrides in `~/.omo/omo.jsonc`.
 - **Live Config Hot-Reload (`hook_pre_invoke.py`)**: Tracks `lastConfigDigest` (`~/.omo/agy-omo.jsonc`, `~/.omo/omo.jsonc`, `settings.json`) and injects a refreshed `[omo-native agy-model-policy]` + `[omo-native dispatch]` block on the next turn whenever config or plugin files change.
-- **Startup Model-Mode Advisor**: `SessionStart` uses `dori_handshake.py` to suppress interactive `ask_question` nags in `DORI_LANE`, `agy acp`, `fap-drivers`, subagent, and `-p` runs. In interactive sessions on 2-phase `Orchestrator` or below-Neon direct models, `[omo-native model-mode-advisor]` prompts via `ask_question` to switch to `(Recommended) omo-neon`, `omo-orch`, `carbon-max`, or silence with `agy-omo orch ack-orchestrator`.
+- **Startup Model-Mode Advisor**: `SessionStart` uses `dori_handshake.py` to suppress interactive `ask_question` nags in `DORI_LANE`, `agy acp`, `fap-drivers`, subagent, and `-p` runs. In interactive sessions on 2-phase `Orchestrator` or below-Neon direct models, `[omo-native model-mode-advisor]` prompts via `ask_question` to switch to `(Recommended) omo-neon`, `omo-orch`, `carbon-max`, or silence with `gild orch ack-orchestrator`.

@@ -1,6 +1,6 @@
 ---
 name: ultrawork
-description: "Maximum-rigor autonomous mode (ulw/ultrawork): parallel specialists, durable Goal Loop (agy-omo loop), claim-receipt verification, and gate review."
+description: "Maximum-rigor autonomous mode (ulw/ultrawork): parallel specialists, durable Goal Loop (gild loop), claim-receipt verification, and gate review."
 ---
 <!-- clean-room: agy-omo-plugins v4.0.0 MIT -->
 
@@ -9,9 +9,9 @@ description: "Maximum-rigor autonomous mode (ulw/ultrawork): parallel specialist
 When `ulw` / `ultrawork` mode is active, drive the task to verified, end-to-end completion without cutting corners, guessing, or stopping prematurely on partial progress.
 
 ## 1. Register Durable Goal State Immediately
-- Pair Antigravity's native `/goal` + `auto-goal` hook with durable `.omo/ulw-loop/<session>/` checkpoints via `agy-omo loop`:
+- Pair Antigravity's native `/goal` + `auto-goal` hook with durable `.omo/ulw-loop/<session>/` checkpoints via `gild loop`:
   ```bash
-  agy-omo loop create-goals --session "<conversationId>" --goal "<concise outcome & acceptance checks>"
+  gild loop create-goals --session "<conversationId>" --goal "<concise outcome & acceptance checks>"
   ```
 - Maintain live progress in `update_steps` so every wave and verification step stays visible.
 - Do **not** self-activate `ulw-plan` on a bare `ulw` prompt unless the user explicitly asks for a plan first; inspect the codebase and execute directly with clean decomposition.
@@ -32,7 +32,7 @@ Every completion claim MUST be backed by observed tool output captured **after**
 3. For substantive changes, run **one** independent skeptical `gate-reviewer` (`review-work` skill) to audit the final diff and QA evidence; fix every real issue before closing.
 4. Checkpoint the Goal Loop only once every acceptance criterion is verified on disk:
    ```bash
-   agy-omo loop checkpoint --session "<conversationId>" --status complete --summary "<observed verification>"
+   gild loop checkpoint --session "<conversationId>" --status complete --summary "<observed verification>"
    ```
 
 ## 4. Boundaries

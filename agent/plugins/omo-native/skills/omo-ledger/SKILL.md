@@ -5,23 +5,23 @@ description: "Read, bind, and append .omo/ workspace ledgers (boulder.json, ulw-
 
 # omo-ledger (`.omo/` Ledger & Boulder Integration)
 
-Use `agy-omo ledger` and `agy-omo loop` (`omo_ledger.py` / `ulw_loop.py`) to inspect and continue existing `.omo/` state without corrupting OmO schemas.
+Use `gild ledger` and `gild loop` (`omo_ledger.py` / `ulw_loop.py`) to inspect and continue existing `.omo/` state without corrupting OmO schemas.
 
 ## 1. Inspect Existing OmO Work (Read-Only)
 
 ```sh
 # Inspect .omo/boulder.json (v1 & v2) and live plan checkbox counts
-agy-omo ledger boulder-status
+gild ledger boulder-status
 
 # Stream the tail of .omo/ulw-execute/ledger.jsonl (optionally filtered by --plan)
-agy-omo ledger execute-tail --limit 20
+gild ledger execute-tail --limit 20
 
 # List all .omo/ulw-loop/ sessions (both goals.json and wave-ledger formats)
-agy-omo ledger loop-sessions
+gild ledger loop-sessions
 
 # Inspect a specific OmO ulw-loop session's goals & ledger tail
-agy-omo loop status --session <session-id>
-agy-omo ledger loop-tail --session <session-id> --limit 20
+gild loop status --session <session-id>
+gild ledger loop-tail --session <session-id> --limit 20
 ```
 
 ## 2. Bind / Resume Boulder in `agy`
@@ -30,18 +30,18 @@ agy-omo ledger loop-tail --session <session-id> --limit 20
 
 ```sh
 # Bind current agy conversation to a boulder work (preserves existing senpi: entries)
-agy-omo ledger boulder-bind \
+gild ledger boulder-bind \
   --work-id <work_id> --session "agy:<conversationId>"
 
 # Unbind when handing off or pausing
-agy-omo ledger boulder-unbind \
+gild ledger boulder-unbind \
   --work-id <work_id> --session "agy:<conversationId>"
 ```
 
 ## 3. Record `ulw-execute` Evidence
 
 ```sh
-agy-omo ledger execute-append \
+gild ledger execute-append \
   --event task-completed \
   --plan .omo/plans/<plan>.md \
   --task "<task-id>" \

@@ -13,7 +13,7 @@ Read the built-in `run-workflow` skill before writing custom workflow scripts if
 
 ## 1. Automatic Execution & Hybrid Modes (Default)
 
-Write a JSON graph spec with a unique `key`, optional `kind` (`"dag" | "swarm" | "hybrid"`), optional `budget` (`{"max_tokens": ..., "max_seconds": ...}`), and `nodes`, then run `agy-omo dag run --file graph.json` once. Each node supports `mode`:
+Write a JSON graph spec with a unique `key`, optional `kind` (`"dag" | "swarm" | "hybrid"`), optional `budget` (`{"max_tokens": ..., "max_seconds": ...}`), and `nodes`, then run `gild dag run --file graph.json` once. Each node supports `mode`:
 - `"agent"` *(default)*: native `run_workflow` subagent with `workspace: "inherit" | "branch" | "share"`.
 - `"hc_lane"`: interactive `hc` Codex/Claude cross-harness worker/reviewer via `omo-native_agents.run`.
 - `"swarm_group"`: coordinated swarm slice with `#channel`, optional `members` (`1..16`), and optional `verifier: true` (`@verifier` peer gate).
@@ -33,7 +33,7 @@ If already executing the coordinator's provided `ScriptPath`, call `run_workflow
 }
 ```
 
-Inspect live state anytime with `agy-omo dag status --key hybrid-audit`, post board events with `agy-omo dag board --key hybrid-audit --sender coordinator --channel #ui --text "..."`, or dynamically fork a node with `agy-omo dag fork --key hybrid-audit --source ui --id ui-mobile`.
+Inspect live state anytime with `gild dag status --key hybrid-audit`, post board events with `gild dag board --key hybrid-audit --sender coordinator --channel #ui --text "..."`, or dynamically fork a node with `gild dag fork --key hybrid-audit --source ui --id ui-mobile`.
 
 ### Active-Model Optimization & Disabled-Harness Rule (Mandatory)
 
@@ -64,11 +64,11 @@ Import `DagCache` from `~/.gemini/config/plugins/omo-native/scripts/dag_store.py
 - **Retry & saved library**:
 
 ```sh
-agy-omo dag save --name nightly-audit --script .omo/dags/nightly.py --description "Audit and verify repo"
-agy-omo dag list
-agy-omo dag invalidate --key docs-refresh --failed-only
-agy-omo dag board --key hybrid-audit --sender verifier --channel #verify --kind verifier --text "API contract verified"
-agy-omo dag fork --key hybrid-audit --source ui --id ui-mobile --channel #mobile
+gild dag save --name nightly-audit --script .omo/dags/nightly.py --description "Audit and verify repo"
+gild dag list
+gild dag invalidate --key docs-refresh --failed-only
+gild dag board --key hybrid-audit --sender verifier --channel #verify --kind verifier --text "API contract verified"
+gild dag fork --key hybrid-audit --source ui --id ui-mobile --channel #mobile
 ```
 
 ## 3. Diamond & Hybrid Pattern in `run_workflow`

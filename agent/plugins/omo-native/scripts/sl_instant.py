@@ -96,12 +96,12 @@ def _interactive_panel(conv_id: str, roots: List[str], mods: Tuple[object, ...])
 
 
 def _find_agy_omo() -> Optional[str]:
-    for nm in ("agy-omo", "agy-omo.cmd"):
+    for nm in ("gild", "gild.cmd"):
         found = shutil.which(nm)
         if found:
             return found
     home = os.path.expanduser("~")
-    for nm in (("agy-omo.cmd", "agy-omo") if os.name == "nt" else ("agy-omo",)):
+    for nm in (("gild.cmd", "gild") if os.name == "nt" else ("gild",)):
         cand = os.path.join(home, ".local", "bin", nm)
         if os.path.isfile(cand) and (os.name == "nt" or os.access(cand, os.X_OK)):
             return cand
@@ -123,13 +123,13 @@ def _apply_instant(cmd_name: str, rest: str, conv_id: str, cwd: str, roots: List
         if os.environ.get("HC_TERMINAL_ID") and hc_bin and not os.environ.get("PYTEST_CURRENT_TEST", "").strip():
             agy_bin = _find_agy_omo()
             if not agy_bin:
-                return "[omo-native /sl instant-error] `agy-omo` launcher not found; run `install.py --install-cli` or `statusline_ctl.py dash`."
+                return "[omo-native /sl instant-error] `gild` launcher not found; run `agent/install.py --install-cli` or `statusline_ctl.py dash`."
             dash_args = [t for t in tail if t in ("graph", "pipeline", "settings")]
             cmd = ["hc", "run", "--bg", "--name", "sl-cockpit", agy_bin, "sl", "dash", *dash_args]
             kw: Dict[str, Union[bool, int]] = {"creationflags": getattr(subprocess, "CREATE_NO_WINDOW", 0x08000000) | getattr(subprocess, "CREATE_NEW_PROCESS_GROUP", 0x00000200)} if os.name == "nt" else {"start_new_session": True}
             subprocess.Popen(cmd, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, close_fds=True, **kw)
             return "[omo-native /sl instant-applied] Launched live TUI cockpit in a background `hc` pane (`sl-cockpit`). Confirm in 1 line."
-        return "[omo-native /sl instant-applied] Run `agy-omo sl dash` in a terminal (or `hc` session) to open the TUI cockpit."
+        return "[omo-native /sl instant-applied] Run `gild sl dash` in a terminal (or `hc` session) to open the TUI cockpit."
     if head == "focus":
         tgt = " ".join(tail).strip()
         if not tgt or tgt.lower() in ("clear", "off", "none"):

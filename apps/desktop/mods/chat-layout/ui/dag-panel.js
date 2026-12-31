@@ -228,7 +228,7 @@ export const renderDagPanel = (view, insp, t, query, cx, { probeDags, invalidate
             .child(div().flex_1().min_w(0).truncate().text_size(11).font_semibold().text_color(t.foreground).child(item.name))
             .when(item.nodeCount > 0, (x) => x.child(badge(`${item.nodeCount} nodes`, t, false)))
             .child(miniBtn(`dag-lib-run-${idx}`, h_flex().gap(3).items_center().child(uiIcon('corner-up-right', 10, t.accent)).child('실행 인용'), true, t, (_ev, ncx) => {
-              quoteToChat(insp, item.scriptPath ? `run_workflow로 ${item.name} (${item.scriptPath}) 실행해줘` : `agy-omo dag로 ${item.name} 워크플로 실행해줘`);
+              quoteToChat(insp, item.scriptPath ? `run_workflow로 ${item.name} (${item.scriptPath}) 실행해줘` : `gild dag로 ${item.name} 워크플로 실행해줘`);
               ncx.notify();
             })))
           .when(Boolean(item.description), (x) => x.child(div().text_size(10).text_color(t.muted).child(item.description)))

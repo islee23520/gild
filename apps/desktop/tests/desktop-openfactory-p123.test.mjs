@@ -298,7 +298,7 @@ test('harnesses-client sanitizes semver, checks unrounded ETA pace, validates lo
     notify: (msg, lvl) => toasts.push([lvl, msg]),
   });
   assert.equal(actRes.ok, true);
-  assert.deepEqual(actCalls[0], ['agy-omo', ['harnesses', 'update', 'agy', '--on', 'node-b', '--json']]);
+  assert.deepEqual(actCalls[0], ['gild', ['harnesses', 'update', 'agy', '--on', 'node-b', '--json']]);
 });
 
 test('agent-radar classifies 4 buckets, sorts by idle time, formats idle labels, and fails closed on contextless handoff', async () => {

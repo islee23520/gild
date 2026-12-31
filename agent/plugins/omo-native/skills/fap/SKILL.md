@@ -1,6 +1,6 @@
 ---
 name: fap
-description: "Run POSIX background coding-agent threads locally or across hc via FAP (fap-drivers) and omo-native_fap MCP / agy-omo fap with optional omo-skills."
+description: "Run POSIX background coding-agent threads locally or across hc via FAP (fap-drivers) and omo-native_fap MCP / gild fap with optional omo-skills."
 ---
 
 # FAP (`For Agent Protocol`) & `fap-drivers`
@@ -10,15 +10,15 @@ FAP ([`islee23520/fap`](https://github.com/islee23520/fap), upstream [`sisyphusl
 ## Platform & Runtime Requirements
 
 - **POSIX (`macOS` / `Linux`) + `bun >= 1.5.0` required locally**: upstream `fap-drivers` relies on POSIX runtime primitives (`openat-ffi.ts`, `exec-harness.ts`).
-- **Windows behavior**: `fap_installer` (`agy-omo fap install`) refuses local installation on Windows, and `omo-native_fap` MCP serves the `fap_status` fallback pointing to `omo-native_relay` over `hc` (to run threads on connected POSIX fleet hosts) or native `agy` `invoke_subagent` / `swarm`.
+- **Windows behavior**: `fap_installer` (`gild fap install`) refuses local installation on Windows, and `omo-native_fap` MCP serves the `fap_status` fallback pointing to `omo-native_relay` over `hc` (to run threads on connected POSIX fleet hosts) or native `agy` `invoke_subagent` / `swarm`.
 
 ## Three Ways to Use FAP in `agy-omo-plugins`
 
-1. **SDK-First Typed Bun Interface (`scripts/sdk.ts` & `agy-omo fap eval`)**:
+1. **SDK-First Typed Bun Interface (`scripts/sdk.ts` & `gild fap eval`)**:
    - Upstream `scripts/sdk.ts` exposes the SDK-first `sdk` namespace alongside `op_list()`, `harness`, `eventLine`, `LEVELS`, and `PRESETS`, plus backward-compatible top-level `connect`, `brief`, `REPORT_SCHEMA`, and `parseReport`.
-   - `agy-omo fap eval` pre-imports `connect`, `brief`, `REPORT_SCHEMA`, and `parseReport`; import `scripts/sdk.ts` directly when using `op_list()`, `harness`, `eventLine`, `LEVELS`, `PRESETS`, `scripts/hc.ts`, or `scripts/borrow.ts`:
+   - `gild fap eval` pre-imports `connect`, `brief`, `REPORT_SCHEMA`, and `parseReport`; import `scripts/sdk.ts` directly when using `op_list()`, `harness`, `eventLine`, `LEVELS`, `PRESETS`, `scripts/hc.ts`, or `scripts/borrow.ts`:
    ```sh
-   agy-omo fap eval <<'EOF'
+   gild fap eval <<'EOF'
    const fap = connect();
    const made = await fap.thread_create({
      harness: "codex",
@@ -42,14 +42,14 @@ FAP ([`islee23520/fap`](https://github.com/islee23520/fap), upstream [`sisyphusl
    - Exposes `fap-drivers` as stdio MCP tools (`harnesses`, `models`, `fleet`, `devices`, `thread_create`, `thread_send`, `thread_read`, `thread_interrupt`, `thread_close`, `thread_list`, `thread_rename`, `thread_retract`, `thread_set_model`, `thread_set_reasoning`, `thread_config_get`, `thread_config_set`, `lane_*`, `writes_handoff`, `request_answer`, `sessions`, `install`, `account_login`, `account_logout`, `entity_cancel`).
    - If `bun`, `fap-drivers`, or a POSIX OS is missing, falls back cleanly to `fap_status` with platform/install guidance (and `omo-native_relay` over `hc` on Windows).
 
-3. **Short CLI (`agy-omo fap`)**:
+3. **Short CLI (`gild fap`)**:
    ```sh
-   agy-omo fap status              # check bun, fap-drivers root, links, defaults.json
-   agy-omo fap install             # clone sisyphuslabs/fap-drivers & link skill dirs (POSIX only)
-   agy-omo fap update              # git pull --ff-only
-   agy-omo fap harnesses           # list available local drivers and probe reasons
-   agy-omo fap fleet               # inspect threads across machines
-   agy-omo fap thread list
+   gild fap status              # check bun, fap-drivers root, links, defaults.json
+   gild fap install             # clone sisyphuslabs/fap-drivers & link skill dirs (POSIX only)
+   gild fap update              # git pull --ff-only
+   gild fap harnesses           # list available local drivers and probe reasons
+   gild fap fleet               # inspect threads across machines
+   gild fap thread list
    ```
 
 ## Cross-Machine Threads Over Doriterm / `hc` Mesh
@@ -62,7 +62,7 @@ const far = fap.device("<machine-name>"); // any connected hc mesh machine
 const made = await far.thread_create({ harness: "codex", prompt: "Reply with: pong" });
 ```
 
-Install `fap-drivers` on remote POSIX peers with `agy-omo fap install` (or `fap.device("<name>").install()`).
+Install `fap-drivers` on remote POSIX peers with `gild fap install` (or `fap.device("<name>").install()`).
 
 ## `agy-omo.jsonc` Policy Reminder
 
@@ -72,17 +72,17 @@ Install `fap-drivers` on remote POSIX peers with `agy-omo fap install` (or `fap.
 
 ## Optional External POSIX Handover (`omo-skills`)
 
-`omo-skills` is an **optional external POSIX handover** for non-OmO `fap-drivers` child threads. Manage it via `agy-omo omo-skills <status|install|update|sync|uninstall>` (clones `sisyphuslabs/omo-skills`, runs upstream `install.sh`, and safely wires `~/.config/fap-drivers/defaults.json` strictly within its 4-key schema; fails closed on Windows):
+`omo-skills` is an **optional external POSIX handover** for non-OmO `fap-drivers` child threads. Manage it via `gild omo-skills <status|install|update|sync|uninstall>` (clones `sisyphuslabs/omo-skills`, runs upstream `install.sh`, and safely wires `~/.config/fap-drivers/defaults.json` strictly within its 4-key schema; fails closed on Windows):
 
 ```sh
-agy-omo omo-skills status
-agy-omo omo-skills install
-agy-omo omo-skills sync
+gild omo-skills status
+gild omo-skills install
+gild omo-skills sync
 ```
 
 For project-scoped memory repos (`<slug>-<8hex>/repo`), `child_fabric.run_fap_child` passes `OMO_MEMORY_DIR` automatically when invoking FAP threads (`omo` and `omo-compatible` threads are skipped automatically by `fap-drivers`).
 
-**NEVER** bridge raw `FAP_DRIVERS_SKILL_ROOTS` or `FAP_DRIVERS_MEMORY_ROOT` into `agy` — doing so bypasses `agy-omo`'s ToS sanitization and `RepoWriteLock` protections.
+**NEVER** bridge raw `FAP_DRIVERS_SKILL_ROOTS` or `FAP_DRIVERS_MEMORY_ROOT` into `agy` — doing so bypasses `gild`'s ToS sanitization and `RepoWriteLock` protections.
 
 ## Discipline
 

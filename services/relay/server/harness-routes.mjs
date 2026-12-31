@@ -1,7 +1,7 @@
 import { defaultExec } from './hc-bridge.mjs';
 
 const HC_BIN = process.env.HERDR_HC_BIN || 'hc';
-const AGY_OMO_BIN = process.env.GILD_AGY_OMO_BIN || 'agy-omo';
+const GILD_CLI_BIN = process.env.GILD_CLI_BIN || process.env.GILD_AGY_OMO_BIN || 'gild';
 const ALLOWED_TOOLS = new Set(['agy', 'codex', 'claude', 'omo', 'grok']);
 const MACHINE_NAME_RE = /^[A-Za-z0-9._-]{1,64}$/;
 const SAFE_LOGIN_ARG_RE = /^(?:login|auth|--device-auth|--browser|--no-browser|--headless)$/;
@@ -271,7 +271,7 @@ export const createHarnessRouteHandler = ({
       '--json',
       ...(refresh ? ['--refresh'] : []),
     ];
-    const res = await execFn(AGY_OMO_BIN, args, { timeout: 25_000 }).catch((err) => ({
+    const res = await execFn(GILD_CLI_BIN, args, { timeout: 25_000 }).catch((err) => ({
       code: 1,
       stdout: '',
       stderr: String(err?.message || err),
@@ -289,14 +289,14 @@ export const createHarnessRouteHandler = ({
       statusCache.set(cacheKey, { payload: normalized, at: now });
       return { status: 200, body: normalized };
     }
-    const errText = String(res?.stderr || res?.stdout || 'agy-omo harnesses status failed').trim().slice(0, 300);
+    const errText = String(res?.stderr || res?.stdout || 'gild harnesses status failed').trim().slice(0, 300);
     return {
       status: 200,
       body: {
         ok: false,
         schemaVersion: 1,
         checkedAt: Math.floor(now / 1000),
-        error: errText || 'agy-omo harnesses CLI를 찾지 못했습니다 (agy-omo-plugins v4.9.0 이상 필요).',
+        error: errText || 'gild harnesses CLI를 찾지 못했습니다 (gild/agent v5.0.0 이상 설치 필요).',
         machines: [],
       },
     };
@@ -403,7 +403,7 @@ export const createHarnessRouteHandler = ({
       const args = action === 'install'
         ? ['harnesses', 'install', tool, ...(machine !== 'local' ? ['--on', machine] : []), '--json']
         : ['harnesses', 'update', tool, ...(machine !== 'local' ? ['--on', machine] : []), '--json'];
-      const out = await execFn(AGY_OMO_BIN, args, { timeout: 90_000 }).catch((e) => ({
+      const out = await execFn(GILD_CLI_BIN, args, { timeout: 90_000 }).catch((e) => ({
         code: 1,
         stdout: '',
         stderr: String(e?.message || e),

@@ -1,42 +1,42 @@
 ---
 name: data-scientist
-description: "Analyze CSV, JSON, NDJSON, Parquet, and SQLite datasets via agy-omo query (DuckDB), Polars, and Matplotlib for profiling, joins, and plots."
+description: "Analyze CSV, JSON, NDJSON, Parquet, and SQLite datasets via gild query (DuckDB), Polars, and Matplotlib for profiling, joins, and plots."
 ---
 <!-- clean-room: agy-omo-plugins v4.0.0 MIT -->
 
-# Data Scientist (`agy-omo query` + DuckDB / Polars / Python)
+# Data Scientist (`gild query` + DuckDB / Polars / Python)
 
-Perform fast, reproducible, verifiable data analysis on local tabular and semi-structured files using `agy-omo query` (backed by local `duckdb` or automatic `uv run --with duckdb`) and Python (`polars`, `duckdb`, `matplotlib`).
+Perform fast, reproducible, verifiable data analysis on local tabular and semi-structured files using `gild query` (backed by local `duckdb` or automatic `uv run --with duckdb`) and Python (`polars`, `duckdb`, `matplotlib`).
 
 ## 1. Environment Check
 
 Check available local engines before writing analysis scripts:
 
 ```bash
-agy-omo query --doctor
+gild query --doctor
 ```
 
 - `backend: "duckdb"` uses the native `duckdb` CLI directly.
 - `backend: "uv-duckdb"` executes via `uv run --with duckdb` with zero global pip pollution.
 - If neither is installed, follow the platform install hint printed by `--doctor` (`brew install duckdb`, `winget install DuckDB.cli`, or `uv`).
 
-## 2. Fast SQL Exploration with `agy-omo query`
+## 2. Fast SQL Exploration with `gild query`
 
-When a data file is passed as the first argument, `agy-omo query` automatically binds it as a temporary view named `data` (works on `.csv`, `.tsv`, `.parquet`, `.json`, `.ndjson`):
+When a data file is passed as the first argument, `gild query` automatically binds it as a temporary view named `data` (works on `.csv`, `.tsv`, `.parquet`, `.json`, `.ndjson`):
 
 ```bash
 # Quick preview (first 20 rows)
-agy-omo query metrics.parquet
+gild query metrics.parquet
 
 # Schema & summary statistics
-agy-omo query events.csv "SUMMARIZE SELECT * FROM data;"
+gild query events.csv "SUMMARIZE SELECT * FROM data;"
 
 # Grouped aggregation in JSON or CSV format
-agy-omo query --format json sales.parquet \
+gild query --format json sales.parquet \
   "SELECT region, COUNT(*) AS n, ROUND(SUM(amount), 2) AS total FROM data GROUP BY 1 ORDER BY total DESC;"
 
 # Run a multi-table SQL file directly
-agy-omo query analysis.sql --format table
+gild query analysis.sql --format table
 ```
 
 ## 3. Multi-Step Analysis & Plotting (`uv run`)

@@ -46,7 +46,7 @@ def cleanup_legacy_bundle(machine: str, os_kind: str, is_lite: bool = False) -> 
     """Run fail-closed remote cleanup of legacy bundle/native links, manifests, dupes, and retired templates."""
     bundle_expr = "None" if is_lite else "os.path.join(plugins, 'omo-bundle')"
     script = (
-        "import json, os, sys; home = os.path.expanduser('~'); plugins = os.path.join(home, '.gemini', 'config', 'plugins')\n"
+        "import json, os, sys; home = os.path.expanduser('~'); plugins = os.path.join(home, '.gemini', 'config', 'plugins'); [os.unlink(p) for p in (os.path.join(home, '.local', 'bin', n) for n in ('agy-omo', 'agy-omo.cmd')) if os.path.lexists(p)]\n"
         "sys.path.insert(0, os.path.join(plugins, 'omo-native', 'scripts')); import install_tree\n"
         "tmpl = os.path.join(os.environ.get('APPDATA') or os.path.join(home, 'AppData', 'Roaming'), 'herdr-core', 'templates') if os.name == 'nt' else os.path.join(home, '.config', 'herdr-core', 'templates')\n"
         f"print(json.dumps(install_tree.cleanup_local_legacy_bundle({bundle_expr}, templates_dst=tmpl, native_dst=os.path.join(plugins, 'omo-native'), agy_cli_dir=os.path.join(home, '.gemini', 'antigravity-cli')), ensure_ascii=False))\n"
@@ -58,7 +58,7 @@ def render_remote_profile_mcps(machine: str, os_kind: str, profile: str) -> Json
     """Execute `install_profile.apply_post_copy_profile` on the remote target host and return its receipt."""
     eff_profile = "lite" if profile == "lite" else "standalone"
     script = (
-        "import json, os, sys; home = os.path.expanduser('~'); plugins = os.path.join(home, '.gemini', 'config', 'plugins')\n"
+        "import json, os, sys; home = os.path.expanduser('~'); plugins = os.path.join(home, '.gemini', 'config', 'plugins'); [os.unlink(p) for p in (os.path.join(home, '.local', 'bin', n) for n in ('agy-omo', 'agy-omo.cmd')) if os.path.lexists(p)]\n"
         "sys.path.insert(0, os.path.join(plugins, 'omo-native', 'scripts')); import install_profile\n"
         f"res = install_profile.apply_post_copy_profile(plugins, {eff_profile!r}, is_win=(os.name == 'nt')); res['ok'] = True; res['home'] = os.path.realpath(home)\n"
         "print(json.dumps(res, ensure_ascii=False))\n"
@@ -136,8 +136,8 @@ def deploy_cli_shim_and_statusline(
     sl_extras = [(fn, _resolve_statusline_bytes(fn, source_repo_dir=source_repo_dir)) for fn in install_tree.STATUSLINE_HELPER_FILES]
     is_win = os_kind == "windows"
     shim_body = ('@echo off\r\npython -X utf8 -I "%USERPROFILE%\\.gemini\\config\\plugins\\omo-native\\scripts\\agy_omo.py" %*\r\n' if is_win else '#!/usr/bin/env sh\nexec python3 -X utf8 -I "$HOME/.gemini/config/plugins/omo-native/scripts/agy_omo.py" "$@"\n').encode("utf-8")
-    for srel in ((".local/bin/gild.cmd", ".local/bin/agy-omo.cmd") if is_win else (".local/bin/gild", ".local/bin/agy-omo")): remote_write(name, srel, shim_body)
-    chmod_targets = ['"$HOME/.local/bin/gild"', '"$HOME/.local/bin/agy-omo"', '"$HOME/.gemini/config/plugins/omo-native/scripts/agy_omo.py"']
+    remote_write(name, ".local/bin/gild.cmd" if is_win else ".local/bin/gild", shim_body)
+    chmod_targets = ['"$HOME/.local/bin/gild"', '"$HOME/.gemini/config/plugins/omo-native/scripts/agy_omo.py"']
     if is_win and sl_py_bytes is None and remote_read(name, ".gemini/antigravity-cli/statusline.py") is None:
         return None
     for fname, blob in sl_extras:

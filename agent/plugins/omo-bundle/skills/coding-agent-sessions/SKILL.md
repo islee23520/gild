@@ -4,9 +4,9 @@ description: "Find, search, and read past coding-agent sessions/transcripts acro
 ---
 <!-- clean-room: agy-omo-plugins v4.0.0 MIT -->
 
-# Coding-Agent Sessions (`omo-native_sessions` + `agy-omo sessions`)
+# Coding-Agent Sessions (`omo-native_sessions` + `gild sessions`)
 
-Inspect local session history and transcripts across the 6 core coding-agent harnesses using the standalone MIT `omo-native_sessions` MCP server and its matching `agy-omo sessions` CLI. Pair with Antigravity's native `conversations` view when inspecting active `agy` threads.
+Inspect local session history and transcripts across the 6 core coding-agent harnesses using the standalone MIT `omo-native_sessions` MCP server and its matching `gild sessions` CLI. Pair with Antigravity's native `conversations` view when inspecting active `agy` threads.
 
 ## Supported Core Harnesses (6 Sources)
 
@@ -29,17 +29,17 @@ All responses are read-only and secret-redacted automatically before leaving the
 4. **`sessions_get(sessionId, source?)`**: Retrieve full metadata and transcript path for a specific session ID.
 5. **`transcript_read(sessionId?, source?, path?, fromEnd?, offset?, maxBytes?)`**: Read a multibyte-safe UTF-8 slice of a transcript (`fromEnd: true` reads the tail first; `maxBytes` defaults to `32768`, max `262144`).
 
-## CLI Parity (`agy-omo sessions`)
+## CLI Parity (`gild sessions`)
 
 The CLI emits identical redacted JSON payloads when operating from shell commands:
 
 ```bash
-agy-omo sessions sources
-agy-omo sessions list --source agy --cwd my-repo --limit 15
-agy-omo sessions search "migration rollback" --limit 10
-agy-omo sessions get <session-id> --source codex
-agy-omo sessions transcript <session-id> --source agy --from-end --max-bytes 32768
-agy-omo sessions transcript <session-id> --from-start --offset 0 --max-bytes 16384
+gild sessions sources
+gild sessions list --source agy --cwd my-repo --limit 15
+gild sessions search "migration rollback" --limit 10
+gild sessions get <session-id> --source codex
+gild sessions transcript <session-id> --source agy --from-end --max-bytes 32768
+gild sessions transcript <session-id> --from-start --offset 0 --max-bytes 16384
 ```
 
 ## Recovery Workflow

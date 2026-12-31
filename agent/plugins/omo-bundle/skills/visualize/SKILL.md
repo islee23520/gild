@@ -11,7 +11,7 @@ Create clear, self-contained HTML visuals (charts, comparisons, diagrams, dashbo
 
 ## Native Antigravity Loop
 
-1. **Compute real data first (`data-scientist`)**: Query the source via `agy-omo query` (DuckDB), SQLite, or Python so every figure traces directly back to data. Never invent vanity numbers.
+1. **Compute real data first (`data-scientist`)**: Query the source via `gild query` (DuckDB), SQLite, or Python so every figure traces directly back to data. Never invent vanity numbers.
 2. **Consult runtime-discovered design capabilities (when present locally)**:
    - Before coding non-trivial dashboards, decks, or brand visuals, check any local `skill_catalog` or `design_audit` MCP surfaced at runtime for project-specific design contracts, rubrics, or guidelines.
 3. **Build one self-contained HTML page**:

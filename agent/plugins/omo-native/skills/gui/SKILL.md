@@ -14,5 +14,5 @@ Connects Antigravity CLI (`agy`) sessions to the Antigravity Desktop GUI App, We
 ## Execution Protocol
 
 1. **Instant Execution (`[omo-native /gui instant-applied]`)**: Arguments like `/gui status`, `/gui connect`, `/gui restart`, `/gui hub`, `/gui sync-meta`, `/gui link`, or `/gui handoff` are already applied by `PreInvocation`. Confirm concisely in 1–2 lines without extra tool calls.
-2. **Fallback CLI Execution**: Run `agy-omo gui <status|connect|disconnect|restart|pair|unpair|settings|sync-meta|link|fleet|hub|handoff|app> [flags]` via `run_command`.
-3. **Interactive Panel (`[omo-native /gui interactive-panel]` or bare `/gui`)**: Call `ask_question` with the live host status and recommended option, then execute the selected `agy-omo gui <choice>` action.
+2. **Fallback CLI Execution**: Run `gild gui <status|connect|disconnect|restart|pair|unpair|settings|sync-meta|link|fleet|hub|handoff|app> [flags]` via `run_command`.
+3. **Interactive Panel (`[omo-native /gui interactive-panel]` or bare `/gui`)**: Call `ask_question` with the live host status and recommended option, then execute the selected `gild gui <choice>` action.

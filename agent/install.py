@@ -121,16 +121,19 @@ def install_statusline(
 
 
 def install_cli_shim(home: Optional[str] = None) -> str:
-    """Install the `gild` primary CLI launcher and `agy-omo` compat shim into `<home>/.local/bin`."""
+    """Install the `gild` CLI launcher into `<home>/.local/bin` and remove any legacy `agy-omo` shim."""
     bin_dir = os.path.join(home or HOME, ".local", "bin")
     os.makedirs(bin_dir, exist_ok=True)
-    names = ("gild.cmd", "agy-omo.cmd") if IS_WIN else ("gild", "agy-omo")
+    name = "gild.cmd" if IS_WIN else "gild"
     body = '@echo off\r\npython -X utf8 -I "%USERPROFILE%\\.gemini\\config\\plugins\\omo-native\\scripts\\agy_omo.py" %*\r\n' if IS_WIN else '#!/usr/bin/env sh\nexec python3 -X utf8 -I "$HOME/.gemini/config/plugins/omo-native/scripts/agy_omo.py" "$@"\n'
-    dst = ""
-    for name in names:
-        dst = os.path.join(bin_dir, name)
-        with open(dst, "w", encoding="utf-8") as f: f.write(body)
-        if not IS_WIN: os.chmod(dst, 0o755)
+    dst = os.path.join(bin_dir, name)
+    with open(dst, "w", encoding="utf-8") as f: f.write(body)
+    if not IS_WIN: os.chmod(dst, 0o755)
+    for legacy in ("agy-omo", "agy-omo.cmd"):
+        lp = os.path.join(bin_dir, legacy)
+        if os.path.lexists(lp):
+            try: os.unlink(lp)
+            except OSError: pass
     return dst
 
 

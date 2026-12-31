@@ -1,6 +1,6 @@
 ---
 name: lsp-setup
-description: "Install and troubleshoot omo-native_lsp via pinned MIT agent-lsp (agy-omo lsp install|doctor) and language servers (pyright, gopls, rust-analyzer)."
+description: "Install and troubleshoot omo-native_lsp via pinned MIT agent-lsp (gild lsp install|doctor) and language servers (pyright, gopls, rust-analyzer)."
 ---
 <!-- clean-room: agy-omo-plugins v4.0.0 MIT -->
 
@@ -13,7 +13,7 @@ Configure semantic code intelligence (diagnostics, go-to-definition, references,
 Run the diagnostic report first:
 
 ```bash
-agy-omo lsp doctor
+gild lsp doctor
 ```
 
 This reports:
@@ -26,9 +26,9 @@ This reports:
 If `agent-lsp` is missing or outdated, install the pinned release directly:
 
 ```bash
-agy-omo lsp install
+gild lsp install
 # Force re-install or upgrade if needed:
-agy-omo lsp install --force
+gild lsp install --force
 ```
 
 - Downloads the official MIT `blackwell-systems/agent-lsp` release archive, verifies its pinned SHA-256 checksum, and installs atomically (with safe rename-aside on Windows if an older server is running).
@@ -55,5 +55,5 @@ agy-omo lsp install --force
 
 ## 5. Verify Live MCP Tools
 After installing `agent-lsp` or a language server:
-1. Re-run `agy-omo lsp doctor` and confirm both `installed: true` and the target server path are non-null.
+1. Re-run `gild lsp doctor` and confirm both `installed: true` and the target server path are non-null.
 2. Reconnect MCP if needed (`/mcp` in `agy`), then test `omo-native_lsp` `status` and `diagnostics` on a real source file in the repository.

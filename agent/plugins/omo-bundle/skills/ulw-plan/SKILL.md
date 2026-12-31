@@ -13,7 +13,7 @@ Produce **one** crisp, decision-complete implementation plan under `.omo/plans/<
 ## 1. Explore First — Never Plan in the Dark
 Before asking the user questions or writing a plan:
 1. Inspect the repository directly (`read_file`, `rg`, `omo-bundle_ast-grep`, `omo-native_lsp`, or parallel read-only `explore` / `librarian` subagents) to map real files, symbols, existing helpers, tests, and constraints.
-2. Check `.omo/` directly (`agy-omo ledger scan`) for prior plans or active work so you never duplicate or conflict with ongoing tracks.
+2. Check `.omo/` directly (`gild ledger scan`) for prior plans or active work so you never duplicate or conflict with ongoing tracks.
 3. Never ask the user questions that can be answered by reading the repo.
 
 ## 2. Resolve Ambiguities via Interactive `ask_question` Interview

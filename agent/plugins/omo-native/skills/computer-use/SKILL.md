@@ -30,14 +30,14 @@ When no backend is present, `omo-native_computer` serves an honest `computer_sta
 
 ```sh
 # Install pinned MIT trycua/cua cua-driver (SHA-256 verified)
-agy-omo desktop install
+gild desktop install
 
 # Inspect binary resolution, version, and OS permission readiness
-agy-omo desktop doctor
+gild desktop doctor
 ```
 
 Platform notes:
-- **macOS (`darwin-arm64` / `darwin-x64`)**: Accessibility (AX) and Screen Recording require `/Applications/CuaDriver.app` from the matching `trycua/cua` `cua-driver-rs-v0.88.0` release. After installing `CuaDriver.app`, grant TCC permissions via `cua-driver permissions grant`. `agy-omo desktop doctor` reports `macos_app_present` and marks `ready: false` until `CuaDriver.app` is present.
+- **macOS (`darwin-arm64` / `darwin-x64`)**: Accessibility (AX) and Screen Recording require `/Applications/CuaDriver.app` from the matching `trycua/cua` `cua-driver-rs-v0.88.0` release. After installing `CuaDriver.app`, grant TCC permissions via `cua-driver permissions grant`. `gild desktop doctor` reports `macos_app_present` and marks `ready: false` until `CuaDriver.app` is present.
 - **Windows (`win32-x64` / `win32-arm64`)**: Uses built-in Windows UI Automation (UIA). Interacting with elevated (Administrator) windows requires matching privilege level.
 - **Linux (`linux-x64` / `linux-arm64`)**: Uses AT-SPI (`at-spi2-core`) with native Wayland (`xdg-desktop-portal` RemoteDesktop) or X11 (`DISPLAY`). Ensure an active graphical session (`WAYLAND_DISPLAY` or `DISPLAY`) is attached.
 

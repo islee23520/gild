@@ -180,7 +180,7 @@ def format_session_model_advisor(cwd: Optional[str] = None, is_win: bool = False
     eff_rank = hp.model_cognitive_rank(settings_model or pol["direct_model"])
     if not (pol["session_mode"] == "orchestrator" or settings_model.lower().startswith("orchestrator") or (pol["session_mode"] == "direct" and eff_rank is not None and eff_rank < 2)):
         return None
-    orch_cmd = r'python -X utf8 -I "%USERPROFILE%\.gemini\config\plugins\omo-native\scripts\orchestrator_ctl.py"' if is_win else ("agy-omo orch" if shutil.which("agy-omo") else "python3 -I ~/.gemini/config/plugins/omo-native/scripts/orchestrator_ctl.py")
+    orch_cmd = r'python -X utf8 -I "%USERPROFILE%\.gemini\config\plugins\omo-native\scripts\orchestrator_ctl.py"' if is_win else ("gild orch" if shutil.which("gild") else "python3 -I ~/.gemini/config/plugins/omo-native/scripts/orchestrator_ctl.py")
     cur_desc = f"`{settings_model or 'Orchestrator (2-phase)'}` (session_mode=`{pol['session_mode']}`, executor=`{pair['executor']}`)"
     return (
         f"[omo-native model-mode-advisor] Current Antigravity model setting {cur_desc} uses 2-phase Orchestrator turn splitting "

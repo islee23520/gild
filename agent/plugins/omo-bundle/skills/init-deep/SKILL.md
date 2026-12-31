@@ -1,6 +1,6 @@
 ---
 name: init-deep
-description: "Generate and maintain hierarchical AGENTS.md indexes across a repo with agy-omo init-deep drift tracking and lazy nested AGENTS.md injection."
+description: "Generate and maintain hierarchical AGENTS.md indexes across a repo with gild init-deep drift tracking and lazy nested AGENTS.md injection."
 ---
 <!-- clean-room: agy-omo-plugins v4.0.0 MIT -->
 
@@ -13,7 +13,7 @@ Create and maintain a concise, accurate, hierarchical `AGENTS.md` map of a repos
 Check current coverage and git drift before generating or updating files:
 
 ```bash
-agy-omo init-deep status --root .
+gild init-deep status --root .
 ```
 
 - Respect the user's mode preference:
@@ -49,5 +49,5 @@ Keep root `AGENTS.md` compact (`~60–140` lines) and child `AGENTS.md` even tig
 Once all `AGENTS.md` files are written and verified accurate against the repository, record the snapshot so startup drift detection resets cleanly:
 
 ```bash
-agy-omo init-deep record-snapshot --root . --mode <committed|local>
+gild init-deep record-snapshot --root . --mode <committed|local>
 ```

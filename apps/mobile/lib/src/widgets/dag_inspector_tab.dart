@@ -222,7 +222,7 @@ class _DagInspectorTabState extends State<DagInspectorTab> {
                   Text('${item['name'] ?? ''}', style: TextStyle(color: p.fg, fontSize: 12.5, fontWeight: FontWeight.w700)),
                   if ('${item['description'] ?? ''}'.isNotEmpty) Text('${item['description']}', style: TextStyle(color: p.muted, fontSize: 11)),
                 ])),
-                TextButton(onPressed: () { widget.controller.quoteIntoComposer('agy-omo dag로 ${item['name']} 워크플로 실행해줘'); widget.onCloseDrawer(); }, child: const Text('▶ 실행 인용', style: TextStyle(fontSize: 11))),
+                TextButton(onPressed: () { widget.controller.quoteIntoComposer('gild dag로 ${item['name']} 워크플로 실행해줘'); widget.onCloseDrawer(); }, child: const Text('▶ 실행 인용', style: TextStyle(fontSize: 11))),
               ])),
           ],
         ]),

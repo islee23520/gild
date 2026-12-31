@@ -6,7 +6,7 @@ description: "Local git discipline: atomic commits (no Co-Authored-By), branchin
 
 # Local Git Discipline
 
-Follow safe, auditable, non-destructive local git practices. For GitHub PRs, Actions checks, issues, and releases, use the `github` skill (`agy-omo gh`).
+Follow safe, auditable, non-destructive local git practices. For GitHub PRs, Actions checks, issues, and releases, use the `github` skill (`gild gh`).
 
 ## 1. Non-Negotiable Safety Rules
 - **Never add `Co-Authored-By` trailers** to commit messages unless the user explicitly asks for them.

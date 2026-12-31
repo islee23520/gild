@@ -47,7 +47,7 @@ Chains resolve from user overrides in `~/.omo/omo.jsonc` / `~/.omo/agy-omo.jsonc
 | Need | How to Invoke |
 |---|---|
 | **Subagent inside `ulw` / `ulw-execute` / `review-work`** | `invoke_subagent(TypeName="codex-worker" \| "codex-reviewer" \| "claude-worker" \| "claude-architect" \| "claude-reviewer", Workspace="branch")` |
-| **Inspect host-resolved routing & `hc templates --json`** | `omo-native_agents` `discover` / `route` (or `agy-omo doctor`) |
+| **Inspect host-resolved routing & `hc templates --json`** | `omo-native_agents` `discover` / `route` (or `gild doctor`) |
 | **Interactive `hc` child lane (preferred when `hc` is installed)** | `omo-native_agents` `run(category="deep-low", prompt=..., cwd=..., fallback="cross")` (auto `hc-lane`) or `hc_launch` + `hc_wait` + `hc_send` + `hc_kill` |
 
 ## 4. Discovery & Sandboxing

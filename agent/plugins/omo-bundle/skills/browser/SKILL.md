@@ -14,7 +14,7 @@ Use only site-permitted automation within the user's authorization:
 - **Stop at access denials, WAF/anti-bot gates, paywalls, and rate limits.** Hand off login, OTP, MFA, CAPTCHA, or payment confirmation to the user via `bsk_assist` (`request_help`).
 - **No WAF/CAPTCHA bypass or cloak/fingerprint evasion.** Never use automated CAPTCHA solving, fingerprint spoofing, identity rotation, or proxy circumvention, and never delegate those actions to another agent or `hc` worker.
 - **No credential, cookie, or token extraction.** Never run script evaluation to read passwords, session cookies, localStorage auth tokens, or recovery codes, and never clear cookies, cache, or site data in the user's browser profile.
-- **Never silently substitute a headless browser** when a task requires the user's signed-in attached browser tabs. If `bsk` is missing or not ready, run `agy-omo browser doctor` and give the user the single next setup step.
+- **Never silently substitute a headless browser** when a task requires the user's signed-in attached browser tabs. If `bsk` is missing or not ready, run `gild browser doctor` and give the user the single next setup step.
 
 ## Choose the Right Surface
 
@@ -29,7 +29,7 @@ Use only site-permitted automation within the user's authorization:
 Verify local BrowserSkill readiness:
 
 ```bash
-agy-omo browser doctor
+gild browser doctor
 ```
 
 If `bsk` is not yet installed, install the official MIT `Tencent/BrowserSkill` CLI directly:
@@ -43,7 +43,7 @@ If `bsk` is not yet installed, install the official MIT `Tencent/BrowserSkill` C
   irm https://raw.githubusercontent.com/Tencent/BrowserSkill/main/install.ps1 | iex
   ```
 
-After installing, pair the browser extension with your Chrome, Edge, or Firefox profile and re-run `agy-omo browser doctor` to confirm `ready`.
+After installing, pair the browser extension with your Chrome, Edge, or Firefox profile and re-run `gild browser doctor` to confirm `ready`.
 
 ## 2. Attached Browser Control via `omo-bundle_bsk` MCP (11 Tools)
 

@@ -479,7 +479,7 @@ class _MobileSettingsViewState extends State<MobileSettingsView> {
           ),
         ),
         section(
-          'AI CLI 계정 · 로그인 · 업데이트 (agy-omo)',
+          'AI CLI 계정 · 로그인 · 업데이트 (gild)',
           HarnessAccountsCard(controller: c),
         ),
         section(

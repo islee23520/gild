@@ -8,7 +8,7 @@ const List<String> _kHarnessOrder = ['agy', 'codex', 'claude', 'omo', 'grok'];
 
 /// Per-machine AI CLI login / installation / update status panel (schemaVersion: 1).
 /// Consumes Relay `/api/harnesses/status`, `/api/harnesses/login`, and `/api/harnesses/action`
-/// backed by `agy-omo harnesses` (`agy-omo-plugins v4.9.0+`).
+/// backed by `gild harnesses` (`gild/agent v5.0+`).
 class HarnessAccountsCard extends StatefulWidget {
   const HarnessAccountsCard({super.key, required this.controller});
   final HerdrAppController controller;
@@ -222,7 +222,7 @@ class _HarnessAccountsCardState extends State<HarnessAccountsCard> {
         if (_machines.isEmpty && !_loading) ...[
           const SizedBox(height: 6),
           Text(
-            '조회된 머신 CLI 상태가 없습니다. 새로고침을 눌러 agy-omo harnesses 상태를 확인하세요.',
+            '조회된 머신 CLI 상태가 없습니다. 새로고침을 눌러 gild harnesses 상태를 확인하세요.',
             style: TextStyle(color: p.dim, fontSize: 11.5),
           ),
         ],

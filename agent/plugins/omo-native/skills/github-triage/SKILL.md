@@ -1,15 +1,15 @@
 ---
 name: github-triage
-description: "Triage GitHub issues and failing CI runs via standalone MIT agy-omo gh, deduplicating root causes into actionable reproduction summaries."
+description: "Triage GitHub issues and failing CI runs via standalone MIT gild gh, deduplicating root causes into actionable reproduction summaries."
 ---
 
 # GitHub Triage
 
-Triage open issues, PR failures, and Actions workflow errors systematically via the standalone MIT `github` skill (`agy-omo gh`).
+Triage open issues, PR failures, and Actions workflow errors systematically via the standalone MIT `github` skill (`gild gh`).
 
 ## Workflow
-1. **Query Live State via `agy-omo gh` (`github` skill)**:
-   - Use short typed commands (`agy-omo gh issue list -R o/n --state open`, `agy-omo gh run list -R o/n --limit 10`, `agy-omo gh run view <id> -R o/n --log-failed`, or `agy-omo gh api rest GET repos/o/n/issues`) following `plugins/omo-bundle/skills/github/SKILL.md` (`agy-omo gh` automatically redacts tokens and avoids interactive pagers).
+1. **Query Live State via `gild gh` (`github` skill)**:
+   - Use short typed commands (`gild gh issue list -R o/n --state open`, `gild gh run list -R o/n --limit 10`, `gild gh run view <id> -R o/n --log-failed`, or `gild gh api rest GET repos/o/n/issues`) following `plugins/omo-bundle/skills/github/SKILL.md` (`gild gh` automatically redacts tokens and avoids interactive pagers).
    - List open issues, labels, recent Actions runs, and fetch failed-job logs directly.
 2. **Reproduce & Deduplicate Locally**:
    - Search existing issues/commits (`git log -S`, `omo-bundle_ast-grep`) to separate duplicates, regressions, and environment-only flakes.
