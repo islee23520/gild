@@ -28,7 +28,7 @@ export const createLocalSseRegistry = () => {
   return { register, disconnectByDevice };
 };
 
-export const handleSseEvents = (req, res, bridge, { deviceControl = null, authUser = null, deviceId = '', authDeviceId = '', relayHub = null, localSseRegistry = null } = {}) => {
+export const handleSseEvents = (req, res, bridge, { deviceControl = null, authUser = null, deviceId = '', authDeviceId = '', relayHub = null, localSseRegistry = null, canvasEvents = null } = {}) => {
   res.writeHead(200, { ...buildCorsHeaders(req), 'content-type': 'text/event-stream', 'cache-control': 'no-cache', connection: 'keep-alive' });
   if (typeof res.flushHeaders === 'function') res.flushHeaders();
   let running = false, timer = null, lastSig = '', lastKeepalive = Date.now(), stopped = false;
@@ -38,6 +38,12 @@ export const handleSseEvents = (req, res, bridge, { deviceControl = null, authUs
   const unsubDc = deviceControl && authUser?.login ? deviceControl.subscribe(authUser.login, controlDevId, (evt) => {
     if (!res.writableEnded && !res.destroyed) res.write(`data: ${JSON.stringify(evt)}\n\n`);
   }) : null;
+  const unsubCanvas = canvasEvents?.subscribe ? canvasEvents.subscribe((evt) => {
+    const type = String(evt?.type || '');
+    if (!stopped && !res.writableEnded && !res.destroyed && type.startsWith('canvas.')) {
+      res.write(`event: ${type}\ndata: ${JSON.stringify(evt)}\n\n`);
+    }
+  }) : null;
   let unregisterHub = () => {};
   let unregisterLocal = () => {};
   const stop = () => {
@@ -45,6 +51,7 @@ export const handleSseEvents = (req, res, bridge, { deviceControl = null, authUs
     stopped = true;
     if (timer) { clearInterval(timer); timer = null; }
     if (unsubDc) unsubDc();
+    if (unsubCanvas) unsubCanvas();
     unregisterHub();
     unregisterLocal();
   };

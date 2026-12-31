@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import '../app_controller.dart';
 import '../inspector_models.dart';
 import '../theme.dart';
+import 'canvas_studio_screen.dart';
 import 'git_graph_painter.dart';
 import 'noodle_pipeline_view.dart';
 
@@ -138,6 +139,11 @@ class _DagInspectorTabState extends State<DagInspectorTab> {
           ChoiceChip(label: Text('보드·멤버 (${boardTail.length + swarmMembers.length})', style: const TextStyle(fontSize: 11)), selected: _subTab == 'board', onSelected: (_) => setState(() => _subTab = 'board')),
           ChoiceChip(label: Text('라이브러리 (${lib.length})', style: const TextStyle(fontSize: 11)), selected: _subTab == 'library', onSelected: (_) => setState(() => _subTab = 'library')),
           ActionChip(label: const Text('⚡ 새 DAG', style: TextStyle(fontSize: 10.5)), onPressed: () { widget.controller.quoteIntoComposer('mass-ulw DAG 워크플로로 병렬 실행해줘:'); widget.onCloseDrawer(); }),
+          ActionChip(
+            key: const Key('dag-open-canvas'),
+            label: const Text('캔버스', style: TextStyle(fontSize: 10.5)),
+            onPressed: () => Navigator.of(context).push(CanvasStudioScreen.route(widget.controller)),
+          ),
           IconButton(visualDensity: VisualDensity.compact, tooltip: '새로고침', onPressed: () { widget.controller.refreshSidePanels(); _loadFactoryWorkflows(); }, icon: const Icon(Icons.refresh_rounded, size: 17)),
         ]),
       ),

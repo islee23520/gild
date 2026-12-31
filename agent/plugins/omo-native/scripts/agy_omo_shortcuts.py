@@ -35,6 +35,7 @@ PY_SCRIPT_MAP: Final[Dict[str, str]] = {
     "ulw": "ulw_loop.py",
     "ledger": "omo_ledger.py",
     "dag": "dag_store.py",
+    "canvas": "canvas_cli.py",
     "palace": "palace_diff_render.py",
     "reload": "hot_reload_lanes.py",
     "fleet": "deploy_hc_fleet.py",

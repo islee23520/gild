@@ -1,0 +1,218 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%230C261E' stroke='%2334D399' stroke-width='2'/%3E%3Ctext x='16' y='21' text-anchor='middle' fill='%2334D399' font-family='monospace' font-size='16' font-weight='700'%3EG%3C/text%3E%3C/svg%3E">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self' data: blob:; style-src 'self' 'unsafe-inline'; script-src 'self'; img-src 'self' data: blob:; connect-src 'self';">
+<title>Gild Canvas Studio — OmO DAG × AGY Swarm</title>
+<link rel="stylesheet" href="./canvas.css">
+</head>
+<body>
+<div class="app-shell" id="canvas-app">
+  <header class="topbar">
+    <div class="brand">
+      <div class="brand-mark" aria-hidden="true">G</div>
+      <div class="brand-copy">
+        <div class="brand-row">
+          <h1 id="canvas-title">Gild Canvas Studio</h1>
+          <span class="chip neutral mono" id="rev-pill">rev 1</span>
+          <span class="chip em mono" id="conn-pill">OFFLINE</span>
+        </div>
+        <p id="canvas-subtitle">OmO DAG · AGY Swarm · 오너 승인 통합 오프라인 캔버스</p>
+      </div>
+    </div>
+
+    <nav class="mode-tabs" role="tablist" aria-label="캔버스 시각화 모드">
+      <button type="button" class="mode-tab" role="tab" data-mode="hybrid" aria-selected="true">Hybrid</button>
+      <button type="button" class="mode-tab" role="tab" data-mode="dag" aria-selected="false">OmO DAG</button>
+      <button type="button" class="mode-tab" role="tab" data-mode="swarm" aria-selected="false">AGY Swarm</button>
+    </nav>
+
+    <div class="toolbar desktop-only" role="toolbar" aria-label="캔버스 주요 작업">
+      <button type="button" class="btn" id="btn-undo" title="실행 취소 (Cmd/Ctrl+Z)" aria-label="실행 취소">
+        <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><path d="M5 4L2 7l3 3"/><path d="M2 7h7.5a3.5 3.5 0 0 1 0 7H7"/></svg>
+        <span>Undo</span>
+      </button>
+      <button type="button" class="btn" id="btn-redo" title="다시 실행 (Cmd/Ctrl+Shift+Z)" aria-label="다시 실행">
+        <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><path d="M11 4l3 3-3 3"/><path d="M14 7H6.5a3.5 3.5 0 0 0 0 7H9"/></svg>
+        <span>Redo</span>
+      </button>
+      <button type="button" class="btn" id="btn-layout" title="좌→우 자동 정렬" aria-label="자동 정렬">
+        <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><rect x="1.5" y="2.5" width="4" height="4" rx="1"/><rect x="1.5" y="9.5" width="4" height="4" rx="1"/><rect x="10.5" y="6" width="4" height="4" rx="1"/><path d="M5.5 4.5h2.5v3.5h2.5M5.5 11.5h2.5V8"/></svg>
+        <span>Auto-Layout</span>
+      </button>
+      <button type="button" class="btn" id="btn-delta" title="변경 요약을 채팅으로 전송">
+        <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><path d="M2 3h12v8H6l-4 3V3z"/></svg>
+        <span>Chat Delta</span>
+      </button>
+      <button type="button" class="btn" id="btn-zoom-reset" title="줌 초기화">100%</button>
+      <button type="button" class="btn" id="btn-play" aria-pressed="true">
+        <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M5.5 3.5v9M10.5 3.5v9"/></svg>
+        <span id="lbl-play">Pause</span>
+      </button>
+      <button type="button" class="btn btn-primary" id="btn-run">
+        <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M4.5 3l8 5-8 5V3z"/></svg>
+        <span>Run</span>
+      </button>
+    </div>
+  </header>
+
+  <section class="decision-strip" aria-label="승인 게이트 및 실행 텔레메트리">
+    <div class="dock-card" id="approval-header">
+      <div class="dock-head">
+        <h2><span>오너 승인 게이트</span><span class="chip" id="approval-badge">0 PENDING</span></h2>
+        <span class="mono meta-note">pauseReason: awaiting_approval · preventSelfReview: true</span>
+      </div>
+      <div class="approval-grid" id="approval-grid"></div>
+    </div>
+
+    <div class="telemetry">
+      <div class="waffle-wrap">
+        <div class="waffle-head">
+          <span id="waffle-title">워크플로우 진행</span>
+          <span class="mono" id="waffle-pct">0 / 24</span>
+        </div>
+        <div class="waffle-grid" id="waffle-grid" role="img" aria-label="24단계 진행 그리드"></div>
+      </div>
+      <div class="kpi-col mono">
+        <div class="kpi-line"><span>KIND</span><strong class="em" id="kpi-kind">HYBRID</strong></div>
+        <div class="kpi-line"><span>WORKERS</span><strong id="kpi-workers">0 live · 0 zzz</strong></div>
+        <div class="kpi-line"><span>KEPT / TRY</span><strong class="em" id="kpi-kept">0 · #1</strong></div>
+      </div>
+    </div>
+  </section>
+
+  <main class="workspace">
+    <aside class="side-panel" id="side-panel" aria-label="노드 팔레트 및 스웜 보드">
+      <div class="side-head">
+        <h2>Node Palette</h2>
+        <button type="button" class="btn mobile-only" id="btn-close-palette" aria-label="팔레트 닫기">닫기</button>
+      </div>
+      <div class="palette-grid" id="palette-grid" role="group" aria-label="노드 추가 팔레트"></div>
+
+      <div class="board-box">
+        <h3><span>Swarm Board</span><span class="mono" id="board-count">0 posts</span></h3>
+        <div class="board-list" id="board-list"></div>
+      </div>
+    </aside>
+
+    <section class="canvas-frame" aria-label="인터랙티브 워크플로우 캔버스">
+      <div class="canvas-subbar">
+        <p id="mode-summary">Hybrid 모드: 결정적 DAG 웨이브 레일과 AGY /swarm @mention 아크를 함께 관측하고 편집합니다.</p>
+        <div class="subbar-chips">
+          <span class="chip em" id="badge-grammar">SOLID = DAG · ARC = @MENTION</span>
+          <span class="chip neutral mono" id="zoom-label">100%</span>
+        </div>
+      </div>
+
+      <div class="staged-bar" id="staged-bar" role="region" aria-label="음성 프리뷰 Diff 확인 바" hidden>
+        <div class="staged-info">
+          <span class="mono staged-tag">STAGED DIFF</span>
+          <span id="staged-summary">스테이징 패치 미리보기 (정규 파일 0바이트 변경)</span>
+          <span class="diff-badge diff-add" id="diff-add-cnt">+0</span>
+          <span class="diff-badge diff-mod" id="diff-mod-cnt">~0</span>
+          <span class="diff-badge diff-del" id="diff-del-cnt">-0</span>
+        </div>
+        <div class="staged-actions">
+          <button type="button" class="btn" id="btn-diff-cancel">취소 (Esc)</button>
+          <button type="button" class="btn btn-primary" id="btn-diff-confirm">확정 적용 (Enter)</button>
+        </div>
+      </div>
+
+      <div class="stage-wrap" id="stage-wrap">
+        <svg class="pipeline-svg" id="pipeline-svg" data-gestalt-domain-medium="true" role="application" aria-label="Gild 워크플로우 그래프 스테이지">
+          <defs>
+            <marker id="arr-base" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+              <path d="M 1 1.5 L 8.5 5 L 1 8.5" fill="none" stroke="var(--border-strong)" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
+            </marker>
+            <marker id="arr-live" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+              <path d="M 1 1.5 L 8.5 5 L 1 8.5" fill="none" stroke="var(--emerald)" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"/>
+            </marker>
+            <marker id="arr-amber" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+              <path d="M 1 1.5 L 8.5 5 L 1 8.5" fill="none" stroke="var(--amber)" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
+            </marker>
+            <marker id="arr-dash" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+              <path d="M 1 1.5 L 8.5 5 L 1 8.5" fill="none" stroke="var(--ink-muted)" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/>
+            </marker>
+            <marker id="arr-danger" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+              <path d="M 1 1.5 L 8.5 5 L 1 8.5" fill="none" stroke="var(--danger)" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
+            </marker>
+          </defs>
+          <g id="canvas-viewport">
+            <g id="layer-headers"></g>
+            <g id="layer-clusters"></g>
+            <g id="layer-edges-dag"></g>
+            <g id="layer-edges-swarm"></g>
+            <g id="layer-packets"></g>
+            <g id="layer-wire-preview"></g>
+            <g id="layer-nodes"></g>
+          </g>
+        </svg>
+      </div>
+    </section>
+  </main>
+
+  <footer class="inspector" id="inspector" aria-label="선택된 노드 편집 인스펙터">
+    <div class="insp-head">
+      <div class="insp-av" id="insp-av-box">
+        <span class="insp-initial" id="insp-initial">Y</span>
+        <img id="insp-img" width="40" height="40" alt="선택된 캐릭터 아바타">
+      </div>
+      <div class="insp-title-wrap">
+        <strong id="insp-heading">You · Owner</strong>
+        <span class="mono" id="insp-meta">trigger · owner</span>
+      </div>
+      <button type="button" class="btn btn-danger" id="btn-delete" aria-label="선택 항목 삭제">삭제</button>
+    </div>
+
+    <form class="insp-form" id="insp-form" autocomplete="off">
+      <label class="field"><span>제목</span><input type="text" id="fld-label" name="label" maxlength="80"></label>
+      <label class="field"><span>역할/카테고리</span><input type="text" id="fld-category" name="category" maxlength="40"></label>
+      <label class="field"><span>캐릭터</span><select id="fld-teammate" name="teammateId"></select></label>
+      <label class="field"><span>모드</span>
+        <select id="fld-mode" name="mode">
+          <option value="default">default</option>
+          <option value="branch">branch</option>
+          <option value="join">join</option>
+          <option value="loop">loop</option>
+          <option value="approval_gate">approval_gate</option>
+        </select>
+      </label>
+      <label class="field field-wide"><span>프롬프트 / 설명</span><input type="text" id="fld-prompt" name="prompt" maxlength="1000" placeholder="노드 실행 지시 또는 요약"></label>
+    </form>
+  </footer>
+
+  <nav class="mobile-dock mobile-only" aria-label="모바일 한손 작업 독">
+    <button type="button" class="dock-btn" id="m-add" aria-label="노드 추가">
+      <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M8 3v10M3 8h10"/></svg>
+      <span>추가</span>
+    </button>
+    <button type="button" class="dock-btn" id="m-layout" aria-label="자동 정렬">
+      <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><rect x="1.5" y="2.5" width="4" height="4" rx="1"/><rect x="10.5" y="6" width="4" height="4" rx="1"/><path d="M5.5 4.5h2.5v3.5h2.5"/></svg>
+      <span>정렬</span>
+    </button>
+    <button type="button" class="dock-btn" id="m-undo" aria-label="실행 취소">
+      <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><path d="M5 4L2 7l3 3"/><path d="M2 7h7.5a3.5 3.5 0 0 1 0 7H7"/></svg>
+      <span>취소</span>
+    </button>
+    <button type="button" class="dock-btn" id="m-redo" aria-label="다시 실행">
+      <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><path d="M11 4l3 3-3 3"/><path d="M14 7H6.5a3.5 3.5 0 0 0 0 7H9"/></svg>
+      <span>다시</span>
+    </button>
+    <button type="button" class="dock-btn" id="m-zoom" aria-label="줌 초기화">
+      <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><circle cx="7" cy="7" r="4.5"/><path d="M10.5 10.5L14 14"/></svg>
+      <span>줌</span>
+    </button>
+    <button type="button" class="dock-btn dock-primary" id="m-run" aria-label="워크플로우 실행">
+      <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M4.5 3l8 5-8 5V3z"/></svg>
+      <span>실행</span>
+    </button>
+  </nav>
+
+  <div class="toast" id="toast" role="status" aria-live="polite" hidden></div>
+</div>
+<script id="studio-config" type="application/json">__STUDIO_CONFIG__</script>
+<script type="module" src="./canvas-interact.js"></script>
+</body>
+</html>

@@ -13,6 +13,7 @@ import hashlib
 import json
 import os
 import re
+import shutil
 import subprocess
 import sys
 import tarfile
@@ -86,8 +87,52 @@ def _tar_filter(ignore_names: set[str]):
     return _keep
 
 
+def sync_canvas_assets() -> Dict[str, object]:
+    """Sync canonical Canvas Studio files and teammate avatars into relay and mobile bundles."""
+    src_studio = ROOT / "apps/desktop/mods/chat-layout/studio"
+    src_avatars = ROOT / "apps/desktop/mods/chat-layout/avatars"
+    relay_studio = ROOT / "services/relay/studio"
+    relay_avatars = relay_studio / "avatars"
+    mobile_canvas = ROOT / "apps/mobile/assets/canvas"
+
+    canvas_files = [src_studio / "canvas.html", src_studio / "canvas.css", *sorted(src_studio.glob("canvas-*.js"))]
+    missing = [str(p.relative_to(ROOT)) for p in canvas_files if not p.is_file()]
+    if missing:
+        raise FileNotFoundError(f"Missing canonical canvas studio asset(s): {', '.join(missing)}")
+    avatar_files = sorted(p for p in src_avatars.glob("*.png") if p.is_file())
+    if not avatar_files:
+        raise FileNotFoundError(f"No avatar PNG assets found in {src_avatars.relative_to(ROOT)}")
+
+    relay_studio.mkdir(parents=True, exist_ok=True)
+    relay_avatars.mkdir(parents=True, exist_ok=True)
+    mobile_canvas.mkdir(parents=True, exist_ok=True)
+
+    wanted_canvas = {p.name for p in canvas_files}
+    for dst_dir in (relay_studio, mobile_canvas):
+        for stale in dst_dir.glob("canvas-*.js"):
+            if stale.name not in wanted_canvas:
+                stale.unlink()
+        for src in canvas_files:
+            shutil.copy2(src, dst_dir / src.name)
+
+    wanted_avatars = {p.name for p in avatar_files}
+    for stale in relay_avatars.glob("*.png"):
+        if stale.name not in wanted_avatars:
+            stale.unlink()
+    for src in avatar_files:
+        shutil.copy2(src, relay_avatars / src.name)
+
+    return {
+        "ok": True,
+        "relay_studio": sorted(p.name for p in canvas_files),
+        "relay_avatars": sorted(p.name for p in avatar_files),
+        "mobile_canvas": sorted(p.name for p in canvas_files),
+    }
+
+
 def build_release_assets(target: str, vers: Dict[str, str]) -> List[Path]:
     """Build deterministic component tarballs + per-target SHA256SUMS file in `dist/`."""
+    sync_canvas_assets()
     DIST_DIR.mkdir(parents=True, exist_ok=True)
     assets: List[Path] = []
 
@@ -222,6 +267,7 @@ def main(argv: Optional[List[str]] = None) -> int:
     p = argparse.ArgumentParser(description="Component-scoped local release manager for islee23520/gild.")
     sub = p.add_subparsers(dest="cmd", required=True)
     sub.add_parser("status", help="Print current component versions and release tags as JSON.")
+    sub.add_parser("sync-canvas", help="Sync Canvas Studio and avatar assets to relay and mobile bundles.")
 
     pk = sub.add_parser("pack", help="Build deterministic component tarballs + SHA256SUMS into dist/.")
     pk.add_argument("--target", choices=(*TARGETS, "all"), default="all")
@@ -233,6 +279,9 @@ def main(argv: Optional[List[str]] = None) -> int:
     pub.add_argument("--draft", action="store_true")
     args = p.parse_args(argv)
 
+    if args.cmd == "sync-canvas":
+        print(json.dumps(sync_canvas_assets(), indent=2))
+        return 0
     vers = read_versions()
     if args.cmd == "status":
         print(json.dumps({"ok": True, "repo": REPO_SLUG, "versions": vers, "tags": {t: tag_for(t, vers) for t in TARGETS}}, indent=2))

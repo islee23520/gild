@@ -2,6 +2,7 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 import { handleAgentSummon, handleAgentSummonPoll } from './agent-summon.mjs';
 import { handleBrowserRoute } from './browser-routes.mjs';
+import { createCanvasEventBus, createCanvasRouteHandler } from './canvas-routes.mjs';
 import { createFactoryAuditHandler } from './factory-audit.mjs';
 import { createHarnessRouteHandler } from './harness-routes.mjs';
 import { handleRemoteViewViewerRoute } from './rv-viewer-route.mjs';
@@ -53,7 +54,7 @@ const buildPrefsPatch = (b) => {
   return patch;
 };
 
-export const createRouter = ({ bridge, dataDir, authToken = '', githubAuth = null, relayHub = null, deviceControl = null, ticketStore = null, hostTrustStore = null, saasGuard = null, saasStore = null, basePath = process.env.HERDR_BASE_PATH || '', harnessExecFn = null, factoryRepoRoot = process.cwd() }) => {
+export const createRouter = ({ bridge, dataDir, authToken = '', githubAuth = null, relayHub = null, deviceControl = null, ticketStore = null, hostTrustStore = null, saasGuard = null, saasStore = null, basePath = process.env.HERDR_BASE_PATH || '', harnessExecFn = null, factoryRepoRoot = process.cwd(), canvasStore = null, canvasEvents = null, canvasAllowedRoots = null }) => {
   const normBase = String(basePath || '').trim().replace(/\/+$/, '');
   const prefix = normBase ? (normBase.startsWith('/') ? normBase : `/${normBase}`) : '';
   const prefsPath = path.join(dataDir, 'prefs.json');
@@ -85,6 +86,8 @@ export const createRouter = ({ bridge, dataDir, authToken = '', githubAuth = nul
   });
   const handleSessionHandoff = createSessionHandoffHandler({ bridge });
   const handleFactoryAudit = createFactoryAuditHandler({ defaultRepoRoot: factoryRepoRoot, bridge });
+  const canvasEventBus = canvasEvents || canvasStore?.events || createCanvasEventBus();
+  const handleCanvasRoutes = createCanvasRouteHandler({ store: canvasStore, events: canvasEventBus, allowedRoots: canvasAllowedRoots });
   const trustStore = hostTrustStore || createHostTrustStore(dataDir, { saasStore });
   if (relayHub?.attachRevokedStore && dataDir) {
     relayHub.attachRevokedStore(path.join(dataDir, 'revoked-hosts.json'));
@@ -220,6 +223,7 @@ export const createRouter = ({ bridge, dataDir, authToken = '', githubAuth = nul
       if (p.startsWith('/api/e2ee/')) {
         return sendJson(res, 503, { ok: false, code: 'host_offline', error: 'No connected host tunnel' }, req);
       }
+      if (await handleCanvasRoutes({ req, res, url, pathname: p, readBodyJson, sendJson })) return undefined;
       if (p === '/api/state' && req.method === 'GET') {
         const forceSync = url.searchParams.get('forceSync') === '1';
         const machines = await bridge.listMachines(forceSync);
@@ -618,7 +622,7 @@ export const createRouter = ({ bridge, dataDir, authToken = '', githubAuth = nul
       if (p === '/api/events' && req.method === 'GET') {
         const controlDeviceId = String(url.searchParams.get('deviceId') || req.headers['x-gild-device-id'] || req.headers['x-gonow-device-id'] || '').trim();
         const authDeviceId = String(authUser.id || '').trim();
-        return handleSseEvents(req, res, bridge, { deviceControl: dcHub, authUser, deviceId: controlDeviceId, authDeviceId, relayHub, localSseRegistry });
+        return handleSseEvents(req, res, bridge, { deviceControl: dcHub, authUser, deviceId: controlDeviceId, authDeviceId, relayHub, localSseRegistry, canvasEvents: canvasEventBus });
       }
 
       return sendJson(res, 404, { error: 'Not found' });

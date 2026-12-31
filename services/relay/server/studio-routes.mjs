@@ -6,10 +6,22 @@ import { buildCorsHeaders, sendJson } from './auth-routes.mjs';
 import { isUnrealAutomationReportHtml, renderUnrealAutomationReportHtml } from './ue-report-render.mjs';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
-const STUDIO_CANDIDATES = [
-  path.resolve(HERE, '../studio'),
-  path.resolve(HERE, '../../../apps/desktop/mods/chat-layout/studio'),
-];
+const RELAY_STUDIO_DIR = path.resolve(HERE, '../studio');
+const DESKTOP_STUDIO_DIR = path.resolve(HERE, '../../../apps/desktop/mods/chat-layout/studio');
+const RELAY_AVATARS_DIR = path.resolve(HERE, '../studio/avatars');
+const DESKTOP_AVATARS_DIR = path.resolve(HERE, '../../../apps/desktop/mods/chat-layout/avatars');
+
+const getStudioCandidates = (overrideDirs = null) => {
+  if (Array.isArray(overrideDirs) && overrideDirs.length > 0) return overrideDirs;
+  if (process.env.GILD_RELAY_STANDALONE_STUDIO === '1') return [RELAY_STUDIO_DIR];
+  return [RELAY_STUDIO_DIR, DESKTOP_STUDIO_DIR];
+};
+
+const getAvatarCandidates = (overrideDirs = null) => {
+  if (Array.isArray(overrideDirs) && overrideDirs.length > 0) return overrideDirs;
+  if (process.env.GILD_RELAY_STANDALONE_STUDIO === '1') return [RELAY_AVATARS_DIR];
+  return [RELAY_AVATARS_DIR, DESKTOP_AVATARS_DIR];
+};
 const safeDecode = (s) => {
   try { return decodeURIComponent(String(s || '')); } catch { return ''; }
 };
@@ -23,6 +35,7 @@ const safeJsonForHtml = (obj) =>
     .replace(/\u2029/g, '\\u2029');
 
 const HTML_ASSET_CSP = "default-src 'self' data: blob: 'unsafe-inline' 'unsafe-eval'; connect-src 'self' data: blob:; form-action 'none'; base-uri 'none'; frame-ancestors 'none'";
+const CANVAS_STUDIO_CSP = "default-src 'self' data: blob:; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; connect-src 'self'";
 
 const STATIC_MIME = {
   '.js': 'text/javascript; charset=utf-8',
@@ -41,12 +54,34 @@ const detectStudioMode = (filePath, explicit = '') => {
   return 'image';
 };
 
-const resolveStudioDir = async () => {
-  for (const dir of STUDIO_CANDIDATES) {
-    try {
-      const st = await fs.stat(path.join(dir, 'audio.html'));
-      if (st.isFile()) return dir;
-    } catch {}
+const resolveContainedFile = async (dir, relName) => {
+  const filePath = path.join(dir, relName);
+  try {
+    const lst = await fs.lstat(filePath);
+    if (lst.isSymbolicLink() || !lst.isFile()) return '';
+    const [realDir, realFile] = await Promise.all([fs.realpath(dir), fs.realpath(filePath)]);
+    if (realFile !== realDir && realFile.startsWith(`${realDir}${path.sep}`)) return realFile;
+  } catch {}
+  return '';
+};
+
+const resolveStudioFile = async (relName, studioDirs = null) => {
+  for (const dir of getStudioCandidates(studioDirs)) {
+    const filePath = await resolveContainedFile(dir, relName);
+    if (filePath) return { dir, filePath };
+  }
+  return null;
+};
+
+const resolveStudioDir = async (probeFile = 'audio.html', studioDirs = null) => {
+  const hit = await resolveStudioFile(probeFile, studioDirs);
+  return hit ? hit.dir : '';
+};
+
+const resolveAvatarFile = async (name, avatarDirs = null) => {
+  for (const dir of getAvatarCandidates(avatarDirs)) {
+    const filePath = await resolveContainedFile(dir, name);
+    if (filePath) return filePath;
   }
   return '';
 };
@@ -87,18 +122,57 @@ const ensureThreeDir = (studioDir, dataDir) =>
     });
   });
 
-export const handlePublicStudioAssets = async ({ req, res, pathname, dataDir }) => {
+export const handlePublicStudioAssets = async ({ req, res, pathname, dataDir, studioDirs = null, avatarDirs = null }) => {
+  if (pathname.startsWith('/api/studio/avatars/') && req.method === 'GET') {
+    const rawRel = pathname.slice('/api/studio/avatars/'.length);
+    const rel = safeDecode(rawRel);
+    if (
+      !rel ||
+      rawRel.includes('..') ||
+      rawRel.includes('/') ||
+      rawRel.includes('\\') ||
+      rel.includes('..') ||
+      rel.includes('/') ||
+      rel.includes('\\') ||
+      rel.includes('\0') ||
+      !/^[A-Za-z0-9][A-Za-z0-9._-]*\.png$/i.test(rel)
+    ) {
+      sendJson(res, 403, { error: 'Forbidden' });
+      return true;
+    }
+    const avatarPath = await resolveAvatarFile(rel, avatarDirs);
+    if (!avatarPath) {
+      sendJson(res, 404, { error: 'Not found' });
+      return true;
+    }
+    try {
+      const buf = await fs.readFile(avatarPath);
+      res.writeHead(200, {
+        ...buildCorsHeaders(req),
+        'content-type': 'image/png',
+        'x-content-type-options': 'nosniff',
+        'cache-control': 'public, max-age=300',
+      });
+      res.end(buf);
+    } catch {
+      sendJson(res, 404, { error: 'Not found' });
+    }
+    return true;
+  }
+
   if (pathname.startsWith('/api/studio/static/') && req.method === 'GET') {
-    const studioDir = await resolveStudioDir();
-    const rel = safeDecode(pathname.slice('/api/studio/static/'.length));
-    if (!studioDir || !rel || rel.includes('..') || rel.includes('\\') || rel.includes('/')) {
+    const rawRel = pathname.slice('/api/studio/static/'.length);
+    const rel = safeDecode(rawRel);
+    if (!rel || rawRel.includes('..') || rel.includes('..') || rel.includes('\\') || rel.includes('/') || rel.includes('\0')) {
       sendJson(res, 404, { error: 'Not found' }); return true;
     }
     const ext = path.extname(rel).toLowerCase();
     const mime = STATIC_MIME[ext];
     if (!mime) { sendJson(res, 403, { error: 'Forbidden' }); return true; }
+    const hit = await resolveStudioFile(rel, studioDirs);
+    if (!hit) { sendJson(res, 404, { error: 'Not found' }); return true; }
     try {
-      const buf = await fs.readFile(path.join(studioDir, rel));
+      const buf = await fs.readFile(hit.filePath);
       res.writeHead(200, { ...buildCorsHeaders(req), 'content-type': mime, 'x-content-type-options': 'nosniff', 'cache-control': 'public, max-age=300' });
       res.end(buf);
     } catch {
@@ -108,7 +182,7 @@ export const handlePublicStudioAssets = async ({ req, res, pathname, dataDir }) 
   }
 
   if (pathname.startsWith('/api/studio/three/') && req.method === 'GET') {
-    const studioDir = await resolveStudioDir();
+    const studioDir = await resolveStudioDir('studio_assets.py', studioDirs);
     const rel = safeDecode(pathname.slice('/api/studio/three/'.length));
     if (!studioDir || !rel || rel.includes('..') || rel.includes('\\') || !rel.endsWith('.js')) {
       sendJson(res, 404, { error: 'Not found' }); return true;
@@ -127,7 +201,7 @@ export const handlePublicStudioAssets = async ({ req, res, pathname, dataDir }) 
   return false;
 };
 
-export const handleMediaAndStudioRoutes = async ({ req, res, url, pathname, bridge, prefix = '' }) => {
+export const handleMediaAndStudioRoutes = async ({ req, res, url, pathname, bridge, prefix = '', studioDirs = null }) => {
   if (pathname.startsWith('/api/html-asset/') && req.method === 'GET') {
     const rest = pathname.slice('/api/html-asset/'.length);
     const slash = rest.indexOf('/');
@@ -187,8 +261,41 @@ export const handleMediaAndStudioRoutes = async ({ req, res, url, pathname, brid
     return true;
   }
 
+  if (pathname === '/api/studio/canvas' && req.method === 'GET') {
+    const hit = await resolveStudioFile('canvas.html', studioDirs);
+    if (!hit) { sendJson(res, 404, { error: 'Canvas studio assets not installed' }); return true; }
+    const rawHtml = await fs.readFile(hit.filePath, 'utf8');
+    const canvasId = String(url.searchParams.get('id') || url.searchParams.get('canvasId') || '').trim();
+    const cwd = String(url.searchParams.get('cwd') || '').trim();
+    const ticket = String(url.searchParams.get('ticket') || '').trim();
+    const cfg = {
+      apiBase: `${prefix}/api`,
+      eventsUrl: `${prefix}/api/events`,
+      avatarBaseUrl: `${prefix}/api/studio/avatars`,
+      staticBase: `${prefix}/api/studio/static`,
+      canvasId,
+      cwd,
+      token: ticket,
+    };
+    const html = rawHtml
+      .replaceAll('"./canvas.css"', `"${prefix}/api/studio/static/canvas.css"`)
+      .replaceAll("'./canvas.css'", `'${prefix}/api/studio/static/canvas.css'`)
+      .replaceAll('"./canvas-interact.js"', `"${prefix}/api/studio/static/canvas-interact.js"`)
+      .replaceAll("'./canvas-interact.js'", `'${prefix}/api/studio/static/canvas-interact.js'`)
+      .replace('__STUDIO_CONFIG__', safeJsonForHtml(cfg));
+    res.writeHead(200, {
+      ...buildCorsHeaders(req),
+      'content-type': 'text/html; charset=utf-8',
+      'content-security-policy': CANVAS_STUDIO_CSP,
+      'x-content-type-options': 'nosniff',
+      'cache-control': 'no-store',
+    });
+    res.end(html);
+    return true;
+  }
+
   if (pathname === '/api/studio' && req.method === 'GET') {
-    const studioDir = await resolveStudioDir();
+    const studioDir = await resolveStudioDir('audio.html', studioDirs);
     if (!studioDir) { sendJson(res, 404, { error: 'Studio assets not installed' }); return true; }
     const filePath = String(url.searchParams.get('path') || '').trim();
     if (!filePath) { sendJson(res, 400, { error: 'path required' }); return true; }

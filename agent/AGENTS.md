@@ -30,7 +30,7 @@ agy-omo-plugins/
 ├── install.sh / install.ps1    # Zero-prereq standalone bootstrap wrappers
 ├── crates/agy-omo-core/        # Rust multicall hot-path binary (v4.6.0: pre-tool, post-tool, stop, statusline + model.quota_bucket; unsafe_code="forbid")
 ├── plugins/
-│   ├── omo-native/             # 31 agents, 40 skills, 5 hooks, 9 MCPs, 146 scripts + default_model_chains.json
+│   ├── omo-native/             # 31 agents, 40 skills, 5 hooks, 9 MCPs, 151 scripts + default_model_chains.json
 │   └── omo-bundle/             # 23 tracked MIT skills, 3 MCPs (bsk, ast-grep, omo-memory), 18 scripts (hookless)
 ├── statusline/                 # Live quota bar, model.quota_bucket native dedupe, GOAL badge, TUI cockpit & Claude bridge (24 .py + 1 .sh)
 ├── templates/herdr-core/       # 19 persistent `hc` agent templates (agy/codex/claude/grok)

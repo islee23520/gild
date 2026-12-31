@@ -98,7 +98,7 @@ export const maybeRouteViaTenantHub = async ({
   }
 
   const hostId = String(req.headers['x-gild-host'] || req.headers['x-gonow-host'] || url.searchParams.get('hostId') || '').trim();
-  const effDeviceId = String(deviceId || authUser?.id || req.headers['x-gild-device-id'] || req.headers['x-gonow-device-id'] || '').trim();
+  const effDeviceId = String(deviceId || authUser?.id || req.headers['x-gild-device-id'] || req.headers['x-gonow-device-id'] || url.searchParams.get('deviceId') || '').trim();
 
   if (pathName === '/api/e2ee/handshake' && req.method === 'POST') {
     let bodyText = '';

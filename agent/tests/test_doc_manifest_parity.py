@@ -74,7 +74,7 @@ def test_live_inventory_counts_and_no_stale_doc_tokens() -> None:
 
     assert agent_count == 31, f"Expected 31 agents, got {agent_count}"
     assert skill_count == 40, f"Expected 40 skills, got {skill_count}"
-    assert script_count == 146, f"Expected 146 native scripts, got {script_count}"
+    assert script_count == 151, f"Expected 151 native scripts, got {script_count}"
     assert hook_count == 5, f"Expected 5 hooks, got {hook_count}"
     assert template_count == 19, f"Expected 19 hc templates, got {template_count}"
 

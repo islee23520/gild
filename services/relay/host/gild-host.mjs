@@ -7,8 +7,23 @@ import os from 'node:os';
 import path from 'node:path';
 import tls from 'node:tls';
 import { fileURLToPath } from 'node:url';
+import { createCanvasEventBus } from '../server/canvas-store.mjs';
 import { createHcBridge, defaultExec } from '../server/hc-bridge.mjs';
-import { computeSafetyCode, decryptEnvelope, encryptEnvelope, generateE2eeKeyPair, isE2eeEnvelope } from '../server/e2ee.mjs';
+import {
+  computeSafetyCode,
+  createReplayWindow,
+  createSessionIdStore,
+  decryptEnvelope,
+  decryptV2Envelope,
+  deriveV2Keys,
+  E2EE_V2_VERSION,
+  encryptEnvelope,
+  encryptV2Envelope,
+  generateE2eeKeyPair,
+  isE2eeEnvelope,
+  isE2eeV2Envelope,
+  isE2eeV2Handshake,
+} from '../server/e2ee.mjs';
 import { queryTerminalSize, spawnLocalPty } from '../server/pty-ws.mjs';
 import { createRouter } from '../server/routes.mjs';
 import { createWsFrameParser, encodeWsFrame } from '../server/ws-codec.mjs';
@@ -37,12 +52,13 @@ const writeCfg = async (dir, obj) => {
   await fs.writeFile(cfgFile(dir), `${JSON.stringify(obj, null, 2)}\n`, { encoding: 'utf8', mode: 0o600 });
 };
 
-const buildWsUpgrade = (hubUrl, { hostId, hostLabel, token }) => {
+const buildWsUpgrade = (hubUrl, { hostId, hostCoreId = '', hostLabel, token }) => {
   const u = new URL(hubUrl.replace(/\/+$/, ''));
   const isTls = u.protocol === 'https:' || u.protocol === 'wss:';
   const port = Number(u.port) || (isTls ? 443 : 80);
   const basePath = u.pathname.replace(/\/+$/, '');
   const qp = new URLSearchParams({ hostId, label: hostLabel, platform: process.platform });
+  if (hostCoreId) qp.set('hostCoreId', hostCoreId);
   const reqPath = `${basePath}/api/host/ws?${qp.toString()}`;
   const wsKey = crypto.randomBytes(16).toString('base64');
   const rawReq = [
@@ -62,6 +78,7 @@ export const startHostAgent = async ({
   hubUrl,
   token,
   hostId = `host_${crypto.randomBytes(6).toString('hex')}`,
+  hostCoreId = '',
   hostLabel = os.hostname().replace(/\.local$/i, ''),
   bridge = createHcBridge(),
   configDir = DEFAULT_CFG_DIR,
@@ -72,9 +89,21 @@ export const startHostAgent = async ({
   spawnPty = spawnLocalPty,
   onConnected = null,
   autoReconnect = true,
+  canvasStore = null,
+  canvasEvents = null,
+  canvasAllowedRoots = null,
 } = {}) => {
   const e2eeKeys = e2eeKeyPair || await loadOrCreateE2eeKey(configDir);
-  const localRouter = createRouter({ bridge, dataDir, authToken: '' });
+  const effectiveHostCoreId = String(hostCoreId || hostId).trim();
+  const hostCanvasEvents = canvasEvents || canvasStore?.events || createCanvasEventBus();
+  const localRouter = createRouter({
+    bridge,
+    dataDir,
+    authToken: '',
+    canvasStore,
+    canvasEvents: hostCanvasEvents,
+    canvasAllowedRoots,
+  });
   const localServer = http.createServer(localRouter);
   await new Promise((r) => localServer.listen(0, '127.0.0.1', r));
   const localPort = localServer.address().port;
@@ -82,7 +111,42 @@ export const startHostAgent = async ({
   let stopped = false;
   let activeSock = null;
   let reconnectTimer = null;
+  let sseSeq = 0;
   const activePtys = new Map();
+  const activeSseStreams = new Map();
+  const v2Sessions = new Map();
+  const v2SessionsByDevice = new Map();
+  const seenV2SessionIds = createSessionIdStore(256);
+
+  const unsubCanvasEvents = hostCanvasEvents.subscribe((evt) => {
+    const evType = String(evt?.type || '');
+    if (!evType.startsWith('canvas.') || activeSseStreams.size === 0) return;
+    sseSeq += 1;
+    const eventId = `${effectiveHostCoreId}:${sseSeq}`;
+    const serialized = JSON.stringify(evt);
+    for (const [sid, stream] of activeSseStreams.entries()) {
+      if (stream.e2ee) {
+        const sessionId = v2SessionsByDevice.get(stream.deviceId);
+        const sess = sessionId ? v2Sessions.get(sessionId) : null;
+        if (!sess) continue;
+        sess.sendSeq += 1;
+        const env = encryptV2Envelope({
+          key: sess.h2cKey,
+          sessionId: sess.sessionId,
+          hostCoreId: sess.hostCoreId,
+          deviceId: sess.deviceId,
+          dir: 'h2c',
+          seq: sess.sendSeq,
+          kind: 'sse_event',
+          streamId: 'sse',
+          plaintext: serialized,
+        });
+        stream.sendJson({ type: 'sse_event', sid, id: eventId, e2ee: env });
+      } else {
+        stream.sendJson({ type: 'sse_event', sid, id: eventId, event: evType, data: evt });
+      }
+    }
+  });
 
   const killAllPtys = () => {
     for (const [, ch] of activePtys) {
@@ -92,28 +156,142 @@ export const startHostAgent = async ({
     activePtys.clear();
   };
 
+  const handleV2Handshake = (msg) => {
+    try {
+      const hello = msg?.message;
+      if (!isE2eeV2Handshake(hello) || hello.type !== 'e2ee_hello') {
+        return { type: 'e2ee_handshake_res', id: msg.id, status: 403, ok: false, code: 'e2ee_required', error: 'e2ee_hello required' };
+      }
+      const effCoreId = String(hello.hostCoreId || effectiveHostCoreId).trim();
+      const deviceId = String(hello.deviceId || '').trim();
+      if (!deviceId) {
+        return { type: 'e2ee_handshake_res', id: msg.id, status: 400, ok: false, code: 'invalid_device_id', error: 'deviceId required' };
+      }
+      const hostEph = generateE2eeKeyPair();
+      const hostNonce = crypto.randomBytes(16);
+      const keys = deriveV2Keys({
+        hostCoreId: effCoreId,
+        deviceId,
+        clientIdPub: hello.clientIdPub,
+        hostIdPub: e2eeKeys.pub,
+        clientEphPub: hello.clientEphPub,
+        hostEphPub: hostEph.pub,
+        clientNonce: hello.clientNonce,
+        hostNonce,
+        role: 'host',
+        myIdPriv: e2eeKeys.priv,
+        myEphPriv: hostEph.priv,
+      });
+      seenV2SessionIds.claim(keys.sessionId);
+      v2Sessions.set(keys.sessionId, {
+        sessionId: keys.sessionId,
+        deviceId,
+        hostCoreId: effCoreId,
+        c2hKey: keys.c2hKey,
+        h2cKey: keys.h2cKey,
+        recvWin: createReplayWindow(),
+        sendSeq: 0,
+      });
+      v2SessionsByDevice.set(deviceId, keys.sessionId);
+      return {
+        type: 'e2ee_handshake_res',
+        id: msg.id,
+        status: 200,
+        message: {
+          type: 'e2ee_hello_ack',
+          v: E2EE_V2_VERSION,
+          hostCoreId: effCoreId,
+          deviceId,
+          hostIdPub: e2eeKeys.pub,
+          hostEphPub: hostEph.pub,
+          hostNonce: hostNonce.toString('base64url'),
+          sessionId: keys.sessionId,
+          confirmHost: keys.confirmHost,
+        },
+      };
+    } catch (err) {
+      return {
+        type: 'e2ee_handshake_res',
+        id: msg.id,
+        status: 400,
+        ok: false,
+        code: err?.code || 'handshake_failed',
+        error: String(err?.message || err),
+      };
+    }
+  };
+
   const dispatchLocalRpc = async (msg) => {
     let reqMethod = msg.method || 'GET';
     let reqPath = msg.path;
     let reqBody = msg.body || undefined;
     let e2eePeerPub = '';
-    if (isE2eeEnvelope(msg.e2ee)) {
+    let v2Sess = null;
+    let v2StreamId = '';
+
+    if (isE2eeV2Envelope(msg.e2ee)) {
+      v2Sess = v2Sessions.get(msg.e2ee.sid) || null;
+      if (!v2Sess) {
+        return { type: 'rpc_res', id: msg.id, status: 403, code: 'unknown_session' };
+      }
+      let ptBuf;
+      try {
+        ptBuf = decryptV2Envelope({
+          key: v2Sess.c2hKey,
+          sessionId: v2Sess.sessionId,
+          hostCoreId: v2Sess.hostCoreId,
+          deviceId: v2Sess.deviceId,
+          envelope: msg.e2ee,
+          replayWindow: v2Sess.recvWin,
+          expectedDir: 'c2h',
+          expectedKind: 'rpc_req',
+        });
+      } catch (err) {
+        return { type: 'rpc_res', id: msg.id, status: 403, code: err?.code || 'auth_failed' };
+      }
+      const inner = JSON.parse(ptBuf.toString('utf8'));
+      reqMethod = String(inner.method || 'GET').toUpperCase();
+      reqPath = String(inner.path || '/api/state');
+      if (inner.body !== undefined && inner.body !== null) {
+        reqBody = typeof inner.body === 'string' ? inner.body : JSON.stringify(inner.body);
+      } else {
+        reqBody = undefined;
+      }
+      v2StreamId = msg.e2ee.streamId;
+    } else if (isE2eeEnvelope(msg.e2ee)) {
       const inner = JSON.parse(decryptEnvelope({ myPriv: e2eeKeys.priv, hostId, envelope: msg.e2ee, aad: 'rpc_req' }));
       reqMethod = inner.method || 'GET';
       reqPath = inner.path || '/api/state';
       reqBody = inner.body || undefined;
       e2eePeerPub = msg.e2ee.pub;
     }
+
+    const canHaveBody = reqMethod !== 'GET' && reqMethod !== 'HEAD';
     const res = await fetch(`http://127.0.0.1:${localPort}${reqPath}`, {
       method: reqMethod,
-      headers: reqBody ? { 'content-type': 'application/json' } : undefined,
-      body: reqBody || undefined,
+      headers: canHaveBody && reqBody !== undefined ? { 'content-type': 'application/json' } : undefined,
+      body: canHaveBody ? reqBody : undefined,
     });
     const ct = res.headers.get('content-type') || 'application/json; charset=utf-8';
     const isBinary = ct.startsWith('image/') || ct.includes('octet-stream');
     const plainRes = isBinary
       ? { status: res.status, contentType: ct, bodyBase64: Buffer.from(await res.arrayBuffer()).toString('base64') }
       : { status: res.status, contentType: ct, body: await res.text() };
+    if (v2Sess) {
+      v2Sess.sendSeq += 1;
+      const env = encryptV2Envelope({
+        key: v2Sess.h2cKey,
+        sessionId: v2Sess.sessionId,
+        hostCoreId: v2Sess.hostCoreId,
+        deviceId: v2Sess.deviceId,
+        dir: 'h2c',
+        seq: v2Sess.sendSeq,
+        kind: 'rpc_res',
+        streamId: v2StreamId,
+        plaintext: JSON.stringify(plainRes),
+      });
+      return { type: 'rpc_res', id: msg.id, status: 200, contentType: 'application/json; charset=utf-8', e2ee: env };
+    }
     if (e2eePeerPub) {
       const env = encryptEnvelope({
         myPriv: e2eeKeys.priv,
@@ -130,11 +308,12 @@ export const startHostAgent = async ({
 
   const connectOnce = () => {
     if (stopped) return;
-    const { host, port, isTls, rawReq } = buildWsUpgrade(hubUrl, { hostId, hostLabel, token });
+    const { host, port, isTls, rawReq } = buildWsUpgrade(hubUrl, { hostId, hostCoreId: effectiveHostCoreId, hostLabel, token });
     const sock = isTls
       ? tls.connect({ host, port, servername: host }, () => { sock.setNoDelay?.(true); sock.write(rawReq); })
       : net.connect({ host, port }, () => { sock.setNoDelay?.(true); sock.write(rawReq); });
     activeSock = sock;
+    let helloSent = false;
 
     const sendJson = (obj) => {
       if (!sock.destroyed && sock.writable) sock.write(encodeWsFrame(JSON.stringify(obj), 0x1, true));
@@ -147,14 +326,48 @@ export const startHostAgent = async ({
       let msg;
       try { msg = JSON.parse(payload.toString('utf8')); } catch { return; }
       if (msg.type === 'welcome') {
-        (async () => {
-          const verRes = await execFn('hc', ['--version'], { timeout: 4000 }).catch(() => ({ code: 1, stdout: '' }));
-          const hcVerified = verRes?.code === 0 && Boolean(String(verRes?.stdout || '').trim());
-          const hcVersion = String(verRes?.stdout || '').trim().split(/\r?\n/)[0].slice(0, 64);
-          const hostFingerprint = crypto.createHash('sha256').update(`${os.hostname()}|${process.platform}|${os.arch()}|${hostId}`).digest('hex').slice(0, 32);
-          sendJson({ type: 'hello', hostId, hostLabel, platform: process.platform, hcVerified, hcVersion, hostFingerprint, e2eePubKey: e2eeKeys.pub, pairingCode });
-        })();
+        if (!helloSent) {
+          helloSent = true;
+          (async () => {
+            const verRes = await execFn('hc', ['--version'], { timeout: 4000 }).catch(() => ({ code: 1, stdout: '' }));
+            const hcVerified = verRes?.code === 0 && Boolean(String(verRes?.stdout || '').trim());
+            const hcVersion = String(verRes?.stdout || '').trim().split(/\r?\n/)[0].slice(0, 64);
+            const hostFingerprint = crypto.createHash('sha256').update(`${os.hostname()}|${process.platform}|${os.arch()}|${hostId}`).digest('hex').slice(0, 32);
+            sendJson({
+              type: 'hello',
+              hostId,
+              hostCoreId: effectiveHostCoreId,
+              hostLabel,
+              platform: process.platform,
+              hcVerified,
+              hcVersion,
+              hostFingerprint,
+              e2eePubKey: e2eeKeys.pub,
+              e2eeVersion: E2EE_V2_VERSION,
+              pairingCode,
+            });
+          })();
+        }
         onConnected?.(msg);
+      } else if (msg.type === 'e2ee_handshake' && msg.id) {
+        sendJson(handleV2Handshake(msg));
+      } else if (msg.type === 'sse_open' && msg.sid) {
+        activeSseStreams.set(msg.sid, {
+          sid: msg.sid,
+          deviceId: String(msg.deviceId || '').trim(),
+          e2ee: Boolean(msg.e2ee),
+          sendJson,
+        });
+      } else if (msg.type === 'sse_close' && msg.sid) {
+        activeSseStreams.delete(msg.sid);
+      } else if (msg.type === 'device_revoked' && msg.deviceId) {
+        const dev = String(msg.deviceId).trim();
+        const sid = v2SessionsByDevice.get(dev);
+        if (sid) v2Sessions.delete(sid);
+        v2SessionsByDevice.delete(dev);
+        for (const [k, st] of activeSseStreams.entries()) {
+          if (st.deviceId === dev) activeSseStreams.delete(k);
+        }
       } else if (msg.type === 'rpc_req' && msg.id) {
         dispatchLocalRpc(msg).then(sendJson).catch((err) => sendJson({ type: 'rpc_res', id: msg.id, status: 500, body: JSON.stringify({ error: String(err) }) }));
       } else if (msg.type === 'pty_open' && msg.sid && msg.address) {
@@ -198,6 +411,7 @@ export const startHostAgent = async ({
 
     const onDisconnect = () => {
       killAllPtys();
+      activeSseStreams.clear();
       if (!stopped && autoReconnect) {
         reconnectTimer = setTimeout(connectOnce, 2500);
         reconnectTimer.unref?.();
@@ -209,8 +423,12 @@ export const startHostAgent = async ({
 
   connectOnce();
   return {
+    e2eePubKey: e2eeKeys.pub,
+    hostCoreId: effectiveHostCoreId,
     stop: async () => {
       stopped = true;
+      unsubCanvasEvents();
+      activeSseStreams.clear();
       if (reconnectTimer) clearTimeout(reconnectTimer);
       killAllPtys();
       try { activeSock?.destroy(); } catch {}

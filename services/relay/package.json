@@ -12,6 +12,7 @@
     "host/",
     "server/",
     "probes/",
+    "studio/",
     "SAAS_DEPLOY.md"
   ],
   "scripts": {

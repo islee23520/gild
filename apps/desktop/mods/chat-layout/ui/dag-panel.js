@@ -1,7 +1,8 @@
 import { div } from 'gpui-kit';
 import { h_flex, v_flex } from 'gpui-base';
-import { hc, notify, setShared } from 'herdr';
-import { SIDEBAR_PANEL_KEY } from '../lib/channels.js';
+import { appHome, exec, hc, notify, setShared, shared } from 'herdr';
+import { openCanvasStudio } from '../lib/canvas-studio.js';
+import { SIDEBAR_PANEL_KEY, TARGET_KEY } from '../lib/channels.js';
 import { chooseNewerDagSnapshot, resolveDagFocus } from '../lib/dag-focus.js';
 import { filterDagBoardTail, filterDagLibrary, mergeSupersetRuns } from '../lib/dag-layout.js';
 import { alpha, fmtElapsedSec, semanticTokens } from '../lib/format.js';
@@ -173,6 +174,9 @@ export const renderDagPanel = (view, insp, t, query, cx, { probeDags, invalidate
       .when(!insp?.swarm && Boolean(insp?.address && insp?.provider === 'agy'), (e) => e.child(
         miniBtn('dag-sw-start', h_flex().gap(3).items_center().child(uiIcon('sparkles', 10, sem.working)).child('/swarm'), false, t, (_e, ncx) => startSwarmCmd(insp, ncx))
       ))
+      .child(miniBtn('dag-canvas-btn', h_flex().gap(3).items_center().child(uiIcon('git-branch', 10, t.accent)).child('캔버스'), false, t, (_e, ncx) => {
+        openCanvasStudio({ cwd: insp?.cwd || '', canvasId: curRun?.key || '', addr: insp?.address, appHome, exec, shared, setShared, targetKey: TARGET_KEY, notify }, ncx);
+      }))
       .child(miniBtn('dag-new-btn', h_flex().gap(3).items_center().child(uiIcon('sparkles', 10, t.accent)).child('새 DAG'), true, t, (_e, ncx) => {
         quoteToChat(insp, 'mass-ulw DAG 워크플로로 병렬 실행해줘: '); ncx.notify();
       }))

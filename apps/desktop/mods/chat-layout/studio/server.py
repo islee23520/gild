@@ -128,20 +128,34 @@ def build_handler(ctx):
 
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument("--file", required=True)
+    ap.add_argument("--file", default="")
     ap.add_argument("--source", default="")
     ap.add_argument("--mode", default="auto")
+    ap.add_argument("--cwd", default="")
+    ap.add_argument("--canvas-id", default="")
     ap.add_argument("--app-home", required=True)
     ap.add_argument("--no-browser", action="store_true")
     args = ap.parse_args()
-    fpath = os.path.abspath(os.path.expanduser(args.file))
-    if not os.path.isfile(fpath):
-        sys.stderr.write(f"Media file not found: {fpath}\n"); return 2
-    mode = detect_mode(fpath, args.mode)
-    ctx = {"file": fpath, "source": args.source or fpath, "mode": mode, "app_home": args.app_home,
-           "token": secrets.token_urlsafe(18), "done": threading.Event(), "result": None, "opened": False,
-           "status": None, "lock": threading.Lock()}
-    srv = socketserver.ThreadingTCPServer(("127.0.0.1", 0), build_handler(ctx))
+    if args.mode == "canvas":
+        mode = detect_mode("", "canvas")
+        cwd = os.path.abspath(os.path.expanduser(args.cwd or os.getcwd()))
+        ctx = {"mode": mode, "cwd": cwd, "canvas_id": args.canvas_id, "app_home": args.app_home,
+               "token": secrets.token_urlsafe(18), "done": threading.Event(), "result": None, "opened": False,
+               "status": None, "lock": threading.Lock(), "sse_clients": []}
+        from canvas_server_handler import build_canvas_handler
+        handler_cls = build_canvas_handler(ctx, STUDIO_DIR)
+    else:
+        if not args.file:
+            sys.stderr.write("--file is required outside canvas mode\n"); return 2
+        fpath = os.path.abspath(os.path.expanduser(args.file))
+        if not os.path.isfile(fpath):
+            sys.stderr.write(f"Media file not found: {fpath}\n"); return 2
+        mode = detect_mode(fpath, args.mode)
+        ctx = {"file": fpath, "source": args.source or fpath, "mode": mode, "app_home": args.app_home,
+               "token": secrets.token_urlsafe(18), "done": threading.Event(), "result": None, "opened": False,
+               "status": None, "lock": threading.Lock()}
+        handler_cls = build_handler(ctx)
+    srv = socketserver.ThreadingTCPServer(("127.0.0.1", 0), handler_cls)
     srv.daemon_threads = True
     port = srv.server_address[1]
     url = f"http://127.0.0.1:{port}/?token={ctx['token']}"

@@ -22,7 +22,7 @@ MIME_EXTRA = {
 
 
 def detect_mode(path_str, explicit="auto"):
-    if explicit in ("image", "video", "audio", "model3d"):
+    if explicit in ("image", "video", "audio", "model3d", "canvas"):
         return explicit
     ext = pathlib.Path(path_str).suffix.lower()
     if ext in (".mp3", ".wav", ".m4a", ".aac", ".ogg", ".opus", ".flac", ".weba"): return "audio"
