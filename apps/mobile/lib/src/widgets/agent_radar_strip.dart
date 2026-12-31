@@ -21,7 +21,6 @@ const List<_HandoffProviderOption> _kHandoffProviders = [
   _HandoffProviderOption(id: 'codex', label: 'Codex (codex)', subtitle: '코드 구현·디버깅·리뷰'),
   _HandoffProviderOption(id: 'omo', label: 'OmO (omo)', subtitle: '자율 워커 및 서브에이전트'),
   _HandoffProviderOption(id: 'grok', label: 'Grok (grok)', subtitle: '빠른 추론 및 탐색'),
-  _HandoffProviderOption(id: 'gemini', label: 'Gemini (gemini)', subtitle: '대용량 컨텍스트 분석'),
 ];
 
 class AgentRadarStrip extends StatefulWidget {

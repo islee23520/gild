@@ -270,7 +270,10 @@ class _RightInspectorDrawerState extends State<RightInspectorDrawer> {
             _overviewCard(p, '목표 · TODO (${st?.todoDone ?? 0}/${st?.todoTotal ?? 0})', st?.activeTodoPreview.isNotEmpty == true ? '▸ ${st!.activeTodoPreview}' : '활성 Todo 항목 없음', InspectorTab.todos, Icons.checklist_rounded),
             _overviewCard(p, '서브에이전트 & HC 레인 (${st?.subagents.length ?? 0})', st != null && st.subagents.isNotEmpty ? st.subagents.map((s) => '${s['name']}').join(', ') : '활성 서브에이전트 없음', InspectorTab.subagents, Icons.memory_rounded),
             const SizedBox(height: 8),
-            FactoryAuditCard(loadAudit: () => controller.fetchFactoryAudit()),
+            FactoryAuditCard(
+              key: ValueKey('factory-audit-${controller.activeSession?.cwd ?? controller.activeSession?.address ?? ''}'),
+              loadAudit: () => controller.fetchFactoryAudit(),
+            ),
           ],
         );
       case InspectorTab.dag: return DagInspectorTab(controller: controller, onCloseDrawer: closeIfOverlay);

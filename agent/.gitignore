@@ -1,0 +1,18 @@
+__pycache__/
+*.py[cod]
+*$py.class
+.DS_Store
+Thumbs.db
+.linked-omo-skills.json
+.synced-omo-agents.json
+*.bak
+*.bak-*
+.omo/
+
+.ruff_cache/
+node_modules/
+.pytest_cache/
+
+# Native Rust core build artifacts (distributed via ~/.omo/cache/native-core)
+crates/agy-omo-core/target/
+plugins/omo-native/bin/

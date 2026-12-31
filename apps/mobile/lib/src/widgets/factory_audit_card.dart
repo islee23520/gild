@@ -154,7 +154,7 @@ class _FactoryAuditCardState extends State<FactoryAuditCard> {
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     Text(
-                      'OpenFactory Spec Audit',
+                      'Gild Repo Health',
                       style: TextStyle(color: p.fg, fontSize: 12.5, fontWeight: FontWeight.w700),
                     ),
                     if (repoName.isNotEmpty)
@@ -185,7 +185,7 @@ class _FactoryAuditCardState extends State<FactoryAuditCard> {
                 visualDensity: VisualDensity.compact,
                 padding: const EdgeInsets.all(4),
                 constraints: const BoxConstraints(minWidth: 28, minHeight: 28),
-                tooltip: 'OpenFactory 감사 새로고침',
+                tooltip: 'Gild 저장소 헬스 새로고침',
                 onPressed: _loading ? null : _refresh,
                 icon: _loading
                     ? SizedBox(

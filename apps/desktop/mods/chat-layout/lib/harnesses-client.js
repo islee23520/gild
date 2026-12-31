@@ -1,11 +1,11 @@
-export const ALLOWED_HARNESS_TOOLS = Object.freeze(['agy', 'codex', 'claude', 'omo', 'grok', 'gemini']);
+export const ALLOWED_HARNESS_TOOLS = Object.freeze(['agy', 'codex', 'claude', 'omo', 'grok']);
 
 const ALLOWED_SET = new Set(ALLOWED_HARNESS_TOOLS);
 const MACHINE_NAME_RE = /^[A-Za-z0-9._-]{1,64}$/;
 const SAFE_LOGIN_ARG_RE = /^(?:login|auth|--device-auth|--browser|--no-browser|--headless)$/;
 const SEMVER_LIKE_RE = /^v?\d+\.(?:\d+|x)(?:\.(?:\d+|x))?(?:[-+][A-Za-z0-9._-]+)?$/i;
 const PACE_RANK = { safe: 0, warn: 1, critical: 2 };
-const LOCAL_LOGIN = { agy: ['agy', 'login'], codex: ['codex', 'login'], claude: ['claude', 'login'], omo: ['omo', 'login'], grok: ['grok', 'login'], gemini: ['gemini'] };
+const LOCAL_LOGIN = { agy: ['agy', 'login'], codex: ['codex', 'login'], claude: ['claude', 'login'], omo: ['omo', 'login'], grok: ['grok', 'login'] };
 const REMOTE_LOGIN = { ...LOCAL_LOGIN, codex: ['codex', 'login', '--device-auth'], grok: ['grok', 'login', '--device-auth'] };
 
 const parseJsonFromStdout = (raw) => {
@@ -155,7 +155,39 @@ export const loadHarnessesStatus = (view, cx, { exec, checking } = {}, force = f
   return cx?.spawn ? cx.spawn(runTask) : runTask(cx);
 };
 
-export const launchHarnessLogin = async (tool, machine, info = {}, { exec, hc, notify } = {}) => {
+const ANSI_RE = /\x1B(?:\][^\x07\x1B]*(?:\x07|\x1B\\)|\[[0-?]*[ -/]*[@-~]|[@-Z\\-_])/g;
+const AUTH_URL_RE = /https?:\/\/[^\s<>"'`)\]}]+/gi;
+const AUTH_HINT_RE = /(?:oauth|login|auth|device|authorize|verify|signin|accounts\.google|openai\.com|anthropic\.com|claude\.ai|x\.ai|omo\.dev|127\.0\.0\.1|localhost)/i;
+const CODE_RE = /\b(?:code|enter|one-time|verification)[^\n\r]{0,32}?\b([A-Z0-9]{4,5}-[A-Z0-9]{4,5})\b/i;
+const SOLO_CODE_RE = /^\s*([A-Z0-9]{4,5}-[A-Z0-9]{4,5})\s*$/m;
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+
+export const extractLoginPromptInfo = (raw) => {
+  const clean = String(raw || '').replace(/\r\n?/g, '\n').replace(ANSI_RE, '');
+  const urls = [];
+  for (const m of clean.matchAll(AUTH_URL_RE)) {
+    const u = String(m[0] || '').replace(/[.,;:!?]+$/, '');
+    if (/^https?:\/\//i.test(u) && !urls.includes(u)) urls.push(u);
+  }
+  const authUrl = urls.find((u) => AUTH_HINT_RE.test(u)) || urls[0] || '';
+  const cm = clean.match(CODE_RE) || clean.match(SOLO_CODE_RE);
+  return { authUrl, deviceCode: cm ? String(cm[1] || '').toUpperCase() : '' };
+};
+
+export const openExternalLoginUrl = async (url, execFn) => {
+  const clean = String(url || '').trim();
+  if (!/^https?:\/\//i.test(clean) || typeof execFn !== 'function') return false;
+  const plat = String(globalThis.process?.platform || '');
+  const tries = plat === 'win32'
+    ? [['cmd', ['/c', 'start', '', clean]]]
+    : (plat === 'linux' ? [['xdg-open', [clean]], ['open', [clean]]] : [['open', [clean]], ['xdg-open', [clean]]]);
+  for (const [bin, argv] of tries) {
+    try { const r = await execFn(bin, argv, { timeout: 5000 }); if (r?.code === 0) return true; } catch {}
+  }
+  return false;
+};
+
+export const launchHarnessLogin = async (tool, machine, info = {}, { exec, hc, notify, openUrl, copyText, probeAttempts = 6, probeIntervalMs = 450 } = {}) => {
   const t = String(tool || '').trim().toLowerCase();
   const norm = normalizeMachineArg(machine);
   const reqCmd = norm !== 'local' ? (info?.remoteLoginCommand || info?.loginCommand) : info?.loginCommand;
@@ -167,11 +199,28 @@ export const launchHarnessLogin = async (tool, machine, info = {}, { exec, hc, n
   }
   const args = ['run', '--bg', '--name', `login-${t}`, '--json', ...(norm !== 'local' ? ['--on', norm] : []), '--', ...argv];
   try {
-    const res = typeof hc === 'function' ? await hc(args, { timeout: 12000 }) : await exec?.('hc', args, { timeout: 12000 });
+    const runHc = (a, o) => (typeof hc === 'function' ? hc(a, o) : exec?.('hc', a, o));
+    const res = await runHc(args, { timeout: 12000 });
     const ok = res?.code === 0, address = parseSpawnedAddr(res?.stdout);
     const error = ok ? '' : String(res?.stderr || res?.stdout || '로그인 터미널 실행 실패').trim().slice(0, 200);
-    notify?.(ok ? `${t} 로그인 터미널 실행${address ? ` (${address})` : ''}` : `${t} 로그인 실행 실패: ${error}`, ok ? 'info' : 'error');
-    return { ok, tool: t, machine: norm, address, command: argv, ...(ok ? {} : { error }) };
+    let authUrl = '', deviceCode = '', browserOpened = false;
+    if (ok && address && probeAttempts > 0) {
+      for (let i = 0; i < probeAttempts; i += 1) {
+        if (i > 0 && probeIntervalMs > 0) await sleep(probeIntervalMs);
+        try {
+          const rd = await runHc(['read', address], { timeout: 3000 });
+          const found = extractLoginPromptInfo(rd?.stdout || '');
+          if (found.authUrl) { authUrl = found.authUrl; deviceCode = found.deviceCode; break; }
+        } catch { break; }
+      }
+      if (deviceCode) try { await copyText?.(deviceCode); } catch {}
+      if (authUrl) browserOpened = Boolean(await (openUrl ? openUrl(authUrl) : openExternalLoginUrl(authUrl, exec)));
+    }
+    const okMsg = browserOpened
+      ? `${t} 로그인 페이지를 열었습니다${deviceCode ? ` (코드: ${deviceCode})` : ''}`
+      : `${t} 로그인 터미널 실행${address ? ` (${address})` : ''}${deviceCode ? ` · 코드 ${deviceCode}` : ''}`;
+    notify?.(ok ? okMsg : `${t} 로그인 실행 실패: ${error}`, ok ? 'info' : 'error');
+    return { ok, tool: t, machine: norm, address, command: argv, ...(authUrl ? { authUrl } : {}), ...(deviceCode ? { deviceCode } : {}), browserOpened, ...(ok ? {} : { error }) };
   } catch (err) {
     const error = String(err?.message || err).slice(0, 200);
     notify?.(`${t} 로그인 실행 실패: ${error}`, 'error');

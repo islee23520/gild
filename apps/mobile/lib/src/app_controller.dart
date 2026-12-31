@@ -31,8 +31,8 @@ import 'theme.dart';
 import 'ui_channels.dart';
 import 'viewport_layout.dart';
 
-const String kAppVersion = '0.2.81';
-const int kAppBuildNumber = 94;
+const String kAppVersion = '0.2.82';
+const int kAppBuildNumber = 95;
 
 final RegExp _kStrictAppVersionRe = RegExp(r'^v?(\d{1,9})\.(\d{1,9})\.(\d{1,9})(?:\+(\d{1,9}))?$');
 
@@ -2459,7 +2459,7 @@ class HerdrAppController extends ChangeNotifier {
     return res;
   }
 
-  Future<Map<String, dynamic>> fetchFactoryAudit() async {
+  Future<Map<String, dynamic>> fetchFactoryAudit({String? cwd, String? address}) async {
     if (demoMode) {
       return {
         'ok': true,
@@ -2481,7 +2481,14 @@ class HerdrAppController extends ChangeNotifier {
         'deliveryPace': {'available': true, 'days': const [1, 0, 2, 1, 0, 3, 2, 1, 2, 0, 1, 3, 2, 4], 'thisWeek': {'shipped': 13, 'repairs': 3}, 'lastWeek': {'shipped': 9, 'repairs': 2}},
       };
     }
-    return _transport.getJson(activeProfile, '/api/factory/audit');
+    final active = activeSession;
+    final targetCwd = (cwd ?? active?.cwd ?? '').trim();
+    final targetAddr = (address ?? active?.address ?? '').trim();
+    final params = <String>[];
+    if (targetCwd.isNotEmpty) params.add('path=${Uri.encodeQueryComponent(targetCwd)}');
+    if (targetAddr.isNotEmpty) params.add('address=${Uri.encodeQueryComponent(targetAddr)}');
+    final endpoint = params.isEmpty ? '/api/factory/audit' : '/api/factory/audit?${params.join('&')}';
+    return _transport.getJson(activeProfile, endpoint);
   }
 
   Future<Map<String, dynamic>> fetchHarnessesStatus({bool refresh = false}) async {
@@ -2501,7 +2508,6 @@ class HerdrAppController extends ChangeNotifier {
               'claude': {'installed': false, 'version': null, 'latest': null, 'updateAvailable': false, 'authReady': false, 'authMethod': 'none', 'disabled': true, 'usable': false, 'reason': 'disabled in agy-omo.jsonc', 'loginCommand': ['claude', 'login']},
               'omo': {'installed': true, 'version': '5.1.206', 'latest': '5.1.207', 'updateAvailable': true, 'authReady': true, 'authMethod': 'oauth', 'disabled': false, 'usable': true, 'reason': 'ready (optional)', 'loginCommand': ['omo', 'login']},
               'grok': {'installed': true, 'version': '1.0.70', 'latest': '1.0.122', 'updateAvailable': true, 'authReady': false, 'authMethod': 'none', 'disabled': false, 'usable': false, 'reason': 'auth marker missing', 'loginCommand': ['grok', 'login'], 'remoteLoginCommand': ['grok', 'login', '--device-auth']},
-              'gemini': {'installed': true, 'version': '0.74.1', 'latest': '0.74.1', 'updateAvailable': false, 'authReady': false, 'authMethod': 'none', 'disabled': false, 'usable': false, 'reason': 'auth marker missing', 'loginCommand': ['gemini']},
             },
           },
         ],

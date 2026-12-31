@@ -187,7 +187,7 @@ test('fullscreen HUD and side-panel toggle helpers allow toggling panels without
 });
 
 test('harnesses-client sanitizes semver, checks unrounded ETA pace, validates login allowlist, and keeps partial fleet', async () => {
-  assert.deepEqual([...ALLOWED_HARNESS_TOOLS], ['agy', 'codex', 'claude', 'omo', 'grok', 'gemini']);
+  assert.deepEqual([...ALLOWED_HARNESS_TOOLS], ['agy', 'codex', 'claude', 'omo', 'grok']);
   assert.equal(sanitizeSemverVersion('v1.4.2'), '1.4.2');
   assert.equal(sanitizeSemverVersion('2.0.0-beta.1'), '2.0.0-beta.1');
   assert.equal(sanitizeSemverVersion('env: node: No such file or directory'), null);
@@ -260,15 +260,31 @@ test('harnesses-client sanitizes semver, checks unrounded ETA pace, validates lo
   assert.equal(view.harnessesData.machines[0].harnesses.agy.version, '1.0.0');
   assert.ok(notified >= 1);
 
-  // Login & action execution
+  // Login & action execution (auto-extracts authUrl + deviceCode, copies code, opens browser)
   const toasts = [];
   const calls = [];
+  const openedUrls = [];
+  const copiedCodes = [];
   const loginRes = await launchHarnessLogin('codex', 'node-b', {}, {
-    hc: async (args) => { calls.push(args); return { code: 0, stdout: '{"address":"node-b/t9a"}' }; },
+    hc: async (args) => {
+      calls.push(args);
+      if (args[0] === 'read') {
+        return { code: 0, stdout: 'Open \x1b[36mhttps://auth.openai.com/codex/device\x1b[0m and enter code ABCD-1234\n' };
+      }
+      return { code: 0, stdout: '{"address":"node-b/t9a"}' };
+    },
+    openUrl: async (u) => { openedUrls.push(u); return true; },
+    copyText: async (c) => { copiedCodes.push(c); },
     notify: (msg, level) => toasts.push([level, msg]),
+    probeIntervalMs: 0,
   });
   assert.equal(loginRes.ok, true);
   assert.equal(loginRes.address, 'node-b/t9a');
+  assert.equal(loginRes.authUrl, 'https://auth.openai.com/codex/device');
+  assert.equal(loginRes.deviceCode, 'ABCD-1234');
+  assert.equal(loginRes.browserOpened, true);
+  assert.deepEqual(openedUrls, ['https://auth.openai.com/codex/device']);
+  assert.deepEqual(copiedCodes, ['ABCD-1234']);
   assert.deepEqual(calls[0].slice(0, 7), ['run', '--bg', '--name', 'login-codex', '--json', '--on', 'node-b']);
   assert.deepEqual(calls[0].slice(-3), ['codex', 'login', '--device-auth']);
   assert.equal(toasts[0][0], 'info');
@@ -286,7 +302,7 @@ test('harnesses-client sanitizes semver, checks unrounded ETA pace, validates lo
 });
 
 test('agent-radar classifies 4 buckets, sorts by idle time, formats idle labels, and fails closed on contextless handoff', async () => {
-  assert.deepEqual([...ALLOWED_HANDOFF_PROVIDERS], ['agy', 'codex', 'omo', 'grok', 'gemini']);
+  assert.deepEqual([...ALLOWED_HANDOFF_PROVIDERS], ['agy', 'codex', 'omo', 'grok']);
   assert.equal(formatRadarIdle(0), '방금');
   assert.equal(formatRadarIdle(12), '12분 무응답');
   assert.equal(formatRadarIdle(60), '1시간 무응답');
@@ -356,10 +372,10 @@ test('agent-radar classifies 4 buckets, sorts by idle time, formats idle labels,
 
   // Full success toast
   const okToasts = [];
-  const okRes = await handoffDesktopSession({ address: 't-src', workspace: 'demo' }, 'gemini', {
+  const okRes = await handoffDesktopSession({ address: 't-src', workspace: 'demo' }, 'grok', {
     hc: async (args) => {
       if (args[0] === 'read') return { code: 0, stdout: 'recent progress' };
-      if (args[0] === 'run') return { code: 0, stdout: '{"address":"t-gem"}' };
+      if (args[0] === 'run') return { code: 0, stdout: '{"address":"t-grok"}' };
       return { code: 0, stdout: 'ok' };
     },
     notify: (msg, lvl) => okToasts.push([lvl, msg]),

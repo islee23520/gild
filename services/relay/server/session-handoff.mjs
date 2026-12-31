@@ -12,7 +12,7 @@ const MAX_SCREEN_SUMMARY_LINES = 16;
 const ANSI_ESCAPE_RE = /\x1B(?:\][^\x07\x1B]*(?:\x07|\x1B\\)|\[[0-?]*[ -/]*[@-~]|[@-Z\\-_])/g;
 const CTRL_CHAR_RE = /[\x00-\x08\x0B\x0C\x0E-\x1F\x7F]/g;
 
-export const ALLOWED_HANDOFF_PROVIDERS = new Set(['agy', 'codex', 'claude', 'omo', 'grok', 'gemini']);
+export const ALLOWED_HANDOFF_PROVIDERS = new Set(['agy', 'codex', 'claude', 'omo', 'grok']);
 
 export const stripAnsi = (raw) =>
   String(raw || '')

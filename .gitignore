@@ -10,6 +10,11 @@ coverage/
 
 # Rust build artifacts
 core/target/
+agent/crates/agy-omo-core/target/
+
+# Python test/lint caches
+.pytest_cache/
+.ruff_cache/
 
 # Release artifacts & local signing credentials (never commit)
 dist/

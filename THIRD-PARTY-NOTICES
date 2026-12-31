@@ -94,3 +94,12 @@ Built with Rust (MIT / Apache-2.0) and open-source crates including:
 
 ### IBM Plex Sans / IBM Plex Sans KR & JetBrains Mono
 - License: SIL Open Font License 1.1 (OFL-1.1)
+
+---
+
+## Embedded Agent Plugin Suite (`agent/`)
+
+### `agent/` (migrated from `islee23520/agy-omo-plugins`, MIT)
+- Copyright (c) 2026 islee23520
+- License: MIT License (see `agent/LICENSE`)
+- Integrates standalone MIT OSS engines on demand: `blackwell-systems/agent-lsp` (MIT), `trycua/cua` Driver (MIT), `Tencent/BrowserSkill` (MIT), `ast-grep` (MIT), and `gh` / DuckDB.

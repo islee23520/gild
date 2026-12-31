@@ -74,7 +74,7 @@ export const renderOverviewFactoryCard = (view, insp, t, cx, searching = false) 
         })
         .child(uiIcon(open ? 'chevron-down' : 'chevron-right', 11, t.dim))
         .child(uiIcon('shield', 11.5, scoreTone))
-        .child(div().text_size(10.5).font_semibold().text_color(t.muted).child('Factory'))
+        .child(div().text_size(10.5).font_semibold().text_color(t.muted).child('Repo Health'))
         .when(Boolean(sum), (e) => e.child(
           h_flex().h(17).px(5).rounded(4).items_center().bg(alpha(scoreTone, 0.14)).border(1).border_color(alpha(scoreTone, 0.4))
             .text_size(9.5).font_semibold().text_color(scoreTone).child(`${sum.pass}/${sum.total}`)
@@ -85,7 +85,7 @@ export const renderOverviewFactoryCard = (view, insp, t, cx, searching = false) 
         .child(reloadBtn('ov-factory-reload', Boolean(st?.loading), t, (_ev, nextCx) => {
           nextCx?.stop_propagation?.();
           ensureFactoryAuditLoaded(view, insp, nextCx, true, { fs, exec });
-        }, 'Factory 감사 다시 실행'))
+        }, 'Gild 저장소 헬스 다시 검사'))
     )
     .when(Boolean(data?.stations), (e) => e.child(
       h_flex().w_full().gap(4).items_center()

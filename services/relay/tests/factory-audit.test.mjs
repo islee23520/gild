@@ -382,3 +382,64 @@ test('readNoodleFolder parses .noodle/orders.json & .noodle/mise.json into repor
     await fs.rm(dir, { recursive: true, force: true });
   }
 });
+
+test('Gild-native embedded agent + .omo signals pass health rows and bridge session cwd is safely allowlisted', async () => {
+  const defaultRoot = await fs.mkdtemp(path.join(os.tmpdir(), 'gild-health-default-'));
+  const sessionRepo = await fs.mkdtemp(path.join(os.tmpdir(), 'gild-health-session-'));
+  const forbiddenRepo = await fs.mkdtemp(path.join(os.tmpdir(), 'gild-health-forbidden-'));
+  try {
+    await fs.mkdir(path.join(sessionRepo, '.omo', 'plans'), { recursive: true });
+    await fs.mkdir(path.join(sessionRepo, 'agent', 'plugins', 'omo-native', 'agents'), { recursive: true });
+    await fs.mkdir(path.join(sessionRepo, 'agent', 'plugins', 'omo-native', 'scripts'), { recursive: true });
+    await fs.writeFile(path.join(sessionRepo, '.omo', 'plans', 'unified.md'), '# Plan\n');
+    await fs.writeFile(path.join(sessionRepo, 'agent', 'plugins', 'omo-native', 'plugin.json'), '{"version":"5.0.0"}\n');
+    await fs.writeFile(path.join(sessionRepo, 'agent', 'plugins', 'omo-native', 'mcp_config.json'), '{"mcpServers":{}}\n');
+    await fs.writeFile(path.join(sessionRepo, 'agent', 'plugins', 'omo-native', 'agents', 'gate-reviewer.md'), '# Gate Reviewer\n');
+    await fs.writeFile(path.join(sessionRepo, 'agent', 'plugins', 'omo-native', 'scripts', 'plugin_self_update.py'), '# updater\n');
+
+    const bridge = { listTerminals: async () => [{ address: 't-sess', cwd: sessionRepo }] };
+    const handler = createFactoryAuditHandler({
+      defaultRepoRoot: defaultRoot,
+      bridge,
+      execFn: async () => ({ code: 1, stdout: '', stderr: 'no git' }),
+    });
+    const server = http.createServer(async (req, res) => {
+      const url = new URL(req.url || '/', 'http://127.0.0.1');
+      await handler({
+        req,
+        res,
+        url,
+        sendJson: (r, status, body) => {
+          r.writeHead(status, { 'content-type': 'application/json; charset=utf-8' });
+          r.end(JSON.stringify(body));
+        },
+      });
+    });
+    await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
+    const { port } = server.address();
+
+    try {
+      const byPath = await reqJson(port, `/api/factory/audit?path=${encodeURIComponent(sessionRepo)}`);
+      assert.equal(byPath.status, 200);
+      assert.equal(byPath.json.repoName, path.basename(sessionRepo));
+      assert.equal(byPath.json.gild.hasEmbeddedAgent, true);
+      assert.equal(byPath.json.gild.hasGateReviewer, true);
+      for (const id of ['upkeep', 'tools', 'instructions', 'second-review']) {
+        assert.equal(byPath.json.rows.find((r) => r.id === id)?.status, 'pass', `expected ${id} to pass`);
+      }
+
+      const byAddr = await reqJson(port, '/api/factory/audit?address=t-sess');
+      assert.equal(byAddr.status, 200);
+      assert.equal(byAddr.json.repoName, path.basename(sessionRepo));
+
+      const blocked = await reqJson(port, `/api/factory/audit?path=${encodeURIComponent(forbiddenRepo)}`);
+      assert.equal(blocked.status, 400);
+    } finally {
+      await new Promise((resolve) => server.close(resolve));
+    }
+  } finally {
+    await fs.rm(defaultRoot, { recursive: true, force: true });
+    await fs.rm(sessionRepo, { recursive: true, force: true });
+    await fs.rm(forbiddenRepo, { recursive: true, force: true });
+  }
+});

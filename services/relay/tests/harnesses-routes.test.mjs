@@ -68,7 +68,7 @@ test('harnesses routes: status schemaVersion=1, allowlisted login PTY spawn, inj
               harnesses: {
                 agy: { installed: true, version: '1.x', latest: null, updateAvailable: false, authReady: true, authMethod: 'oauth', disabled: false, usable: true, reason: 'ready', loginCommand: ['agy', 'login'], updateCommand: null, installCommand: null },
                 grok: { installed: true, version: '1.0.70', latest: '1.0.122', updateAvailable: true, authReady: false, authMethod: 'none', disabled: false, usable: false, reason: 'auth marker missing', loginCommand: ['grok', 'login'], remoteLoginCommand: ['grok', 'login', '--device-auth'], updateCommand: ['grok', 'update'], installCommand: null },
-                gemini: { installed: false, version: null, latest: null, updateAvailable: false, authReady: false, authMethod: 'none', disabled: false, usable: false, reason: 'not installed', loginCommand: ['gemini'], updateCommand: null, installCommand: 'npm install -g @google/gemini-cli' },
+                codex: { installed: false, version: null, latest: null, updateAvailable: false, authReady: false, authMethod: 'none', disabled: false, usable: false, reason: 'not installed', loginCommand: ['codex', 'login'], updateCommand: null, installCommand: 'npm install -g @openai/codex' },
               },
             },
           ],
@@ -106,7 +106,8 @@ test('harnesses routes: status schemaVersion=1, allowlisted login PTY spawn, inj
     assert.equal(stRef.status, 200);
     assert.equal(execCalls.some((c) => c.includes('--refresh')), true);
 
-    // 3. POST /api/harnesses/login remote grok uses --device-auth allowlisted command
+    // 3. POST /api/harnesses/login remote grok uses --device-auth allowlisted command & extracts authUrl/deviceCode
+    mockBridge.readScreen = async () => 'Visit https://accounts.x.ai/device and enter code XAI7-9921\n';
     const loginRes = await reqJson(port, '/api/harnesses/login', {
       method: 'POST',
       body: { machine: 'node-b', tool: 'grok' },
@@ -114,6 +115,8 @@ test('harnesses routes: status schemaVersion=1, allowlisted login PTY spawn, inj
     assert.equal(loginRes.status, 200);
     assert.equal(loginRes.json.ok, true);
     assert.equal(loginRes.json.address, 'node-b/t91');
+    assert.equal(loginRes.json.authUrl, 'https://accounts.x.ai/device');
+    assert.equal(loginRes.json.deviceCode, 'XAI7-9921');
     assert.deepEqual(loginRes.json.command, ['grok', 'login', '--device-auth']);
     assert.deepEqual(launched[0], { machine: 'node-b', cwd: '', argv: ['grok', 'login', '--device-auth'] });
 
@@ -129,17 +132,22 @@ test('harnesses routes: status schemaVersion=1, allowlisted login PTY spawn, inj
     });
     assert.equal(badTool.status, 400);
 
-    // 5. POST /api/harnesses/action install gemini on node-b
+    // 5. POST /api/harnesses/action install codex on node-b (and reject removed gemini CLI)
     const inst = await reqJson(port, '/api/harnesses/action', {
       method: 'POST',
-      body: { machine: 'node-b', tool: 'gemini', action: 'install' },
+      body: { machine: 'node-b', tool: 'codex', action: 'install' },
     });
     assert.equal(inst.status, 200);
     assert.equal(inst.json.ok, true);
-    assert.equal(execCalls.some((c) => c.includes('install') && c.includes('gemini') && c.includes('--on') && c.includes('node-b')), true);
+    assert.equal(execCalls.some((c) => c.includes('install') && c.includes('codex') && c.includes('--on') && c.includes('node-b')), true);
+    const badGem = await reqJson(port, '/api/harnesses/action', {
+      method: 'POST',
+      body: { machine: 'node-b', tool: 'gemini', action: 'install' },
+    });
+    assert.equal(badGem.status, 400);
   } finally {
     await new Promise((r) => server.close(r));
-    await fs.rm(tmpDir, { recursive: true, force: true });
+    await fs.rm(tmpDir, { recursive: true, force: true, maxRetries: 6, retryDelay: 40 });
   }
 });
 
@@ -296,7 +304,7 @@ test('GET /api/harnesses/status enriches optional quota fields with pace non-des
     assert.equal(harnesses.claude.pace.window7d, null);
   } finally {
     await new Promise((r) => server.close(r));
-    await fs.rm(tmpDir, { recursive: true, force: true });
+    await fs.rm(tmpDir, { recursive: true, force: true, maxRetries: 6, retryDelay: 40 });
   }
 });
 
@@ -359,7 +367,7 @@ test('GET /api/harnesses/status preserves partial fleet machines on non-zero exi
     assert.equal(seenArgs.some((a) => !a.includes('--fleet')), true);
   } finally {
     await new Promise((r) => server.close(r));
-    await fs.rm(tmpDir, { recursive: true, force: true });
+    await fs.rm(tmpDir, { recursive: true, force: true, maxRetries: 6, retryDelay: 40 });
   }
 });
 

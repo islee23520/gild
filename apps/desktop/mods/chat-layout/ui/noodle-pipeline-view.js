@@ -175,10 +175,10 @@ export const renderNoodlePipelineView = ({ view, insp, t, query = '', dagRuns = 
     .when(!model.present, (el) => el.child(
       v_flex().p(12).gap(6).rounded(8).bg(t.surface).border(1).border_color(t.border)
         .child(div().text_size(11).font_semibold().text_color(t.foreground).child('연결된 파이프라인이 없습니다.'))
-        .child(div().text_size(10).text_color(t.muted).child('.noodle/ orders · factory/workflows/*.md · 활성 /swarm 또는 agy-omo dag 실행이 이곳에 자동으로 통합됩니다.'))
+        .child(div().text_size(10).text_color(t.muted).child('활성 /swarm · gild dag · ULW 목표 · Git 워크트리(및 선택적 factory/·.noodle/)가 이곳에 통합됩니다.'))
         .child(h_flex().pt(2).child(miniBtn('nd-empty-quote', h_flex().gap(4).items_center()
           .child(uiIcon('corner-up-right', 10, t.accent)).child('워크플로 실행 인용'), true, t, (_e, ncx) => {
-          quoteToChat(insp, '/swarm 또는 factory/workflows 파이프라인으로 병렬 실행해줘: ');
+          quoteToChat(insp, '/swarm 또는 gild dag 워크플로로 병렬 실행해줘: ');
           ncx.notify();
         })))
     ))

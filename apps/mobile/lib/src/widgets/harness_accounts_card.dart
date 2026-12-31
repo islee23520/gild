@@ -1,8 +1,10 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import '../app_controller.dart';
+import '../github_auth_client.dart';
 import '../theme.dart';
 
-const List<String> _kHarnessOrder = ['agy', 'codex', 'claude', 'omo', 'grok', 'gemini'];
+const List<String> _kHarnessOrder = ['agy', 'codex', 'claude', 'omo', 'grok'];
 
 /// Per-machine AI CLI login / installation / update status panel (schemaVersion: 1).
 /// Consumes Relay `/api/harnesses/status`, `/api/harnesses/login`, and `/api/harnesses/action`
@@ -19,6 +21,8 @@ class _HarnessAccountsCardState extends State<HarnessAccountsCard> {
   bool _loading = false;
   String? _busyKey;
   String? _feedback;
+  String? _lastAuthUrl;
+  String? _lastDeviceCode;
   String? _error;
   List<Map<String, dynamic>> _machines = const [];
 
@@ -61,6 +65,8 @@ class _HarnessAccountsCardState extends State<HarnessAccountsCard> {
     setState(() {
       _busyKey = key;
       _feedback = null;
+      _lastAuthUrl = null;
+      _lastDeviceCode = null;
     });
     try {
       final isRemote = machine != 'local';
@@ -73,12 +79,39 @@ class _HarnessAccountsCardState extends State<HarnessAccountsCard> {
         tool: tool,
         command: cmd,
       );
+      final authUrl = '${res['authUrl'] ?? ''}'.trim();
+      final deviceCode = '${res['deviceCode'] ?? ''}'.trim();
+      var opened = false;
+      if (res['ok'] == true) {
+        if (deviceCode.isNotEmpty) {
+          try {
+            await Clipboard.setData(ClipboardData(text: deviceCode)).timeout(const Duration(seconds: 2));
+          } catch (_) {}
+        }
+        if (authUrl.startsWith('http://') || authUrl.startsWith('https://')) {
+          try {
+            opened = await GithubAuthClient(widget.controller.liveTransport).openExternalUrl(authUrl);
+          } catch (_) {}
+        }
+      }
       if (!mounted) return;
       setState(() {
         _busyKey = null;
-        _feedback = res['ok'] == true
-            ? '$machine · $tool 공식 로그인 터미널을 열었습니다. 완료 후 새로고침하세요.'
-            : '로그인 실행 실패: ${res['error'] ?? '알 수 없는 오류'}';
+        _lastAuthUrl = authUrl.isNotEmpty ? authUrl : null;
+        _lastDeviceCode = deviceCode.isNotEmpty ? deviceCode : null;
+        if (res['ok'] != true) {
+          _feedback = '로그인 실행 실패: ${res['error'] ?? '알 수 없는 오류'}';
+        } else if (opened) {
+          _feedback = deviceCode.isNotEmpty
+              ? '$machine · $tool 로그인 페이지를 열었습니다. 코드($deviceCode)를 클립보드에 복사했습니다.'
+              : '$machine · $tool 공식 로그인 페이지를 열었습니다. 완료 후 새로고침하세요.';
+        } else if (authUrl.isNotEmpty) {
+          _feedback = deviceCode.isNotEmpty
+              ? '$machine · $tool 인증 준비 완료 (코드: $deviceCode 복사됨). 아래 버튼으로 로그인 페이지를 여세요.'
+              : '$machine · $tool 인증 링크가 준비되었습니다. 아래 버튼으로 로그인 페이지를 여세요.';
+        } else {
+          _feedback = '$machine · $tool 공식 로그인 터미널을 열었습니다. 완료 후 새로고침하세요.';
+        }
       });
     } catch (err) {
       if (!mounted) return;
@@ -150,6 +183,37 @@ class _HarnessAccountsCardState extends State<HarnessAccountsCard> {
         if (_feedback != null) ...[
           const SizedBox(height: 6),
           Text(_feedback!, style: TextStyle(color: p.accent, fontSize: 11.5)),
+          if (_lastAuthUrl != null || _lastDeviceCode != null) ...[
+            const SizedBox(height: 6),
+            Wrap(
+              spacing: 8,
+              runSpacing: 6,
+              children: [
+                if (_lastAuthUrl != null)
+                  OutlinedButton.icon(
+                    key: const Key('settings-harnesses-open-login-url-btn'),
+                    style: OutlinedButton.styleFrom(
+                      visualDensity: VisualDensity.compact,
+                      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                    ),
+                    onPressed: () => GithubAuthClient(widget.controller.liveTransport).openExternalUrl(_lastAuthUrl!),
+                    icon: const Icon(Icons.open_in_new_rounded, size: 14),
+                    label: const Text('로그인 페이지 열기', style: TextStyle(fontSize: 11.5)),
+                  ),
+                if (_lastDeviceCode != null)
+                  OutlinedButton.icon(
+                    key: const Key('settings-harnesses-copy-code-btn'),
+                    style: OutlinedButton.styleFrom(
+                      visualDensity: VisualDensity.compact,
+                      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                    ),
+                    onPressed: () => Clipboard.setData(ClipboardData(text: _lastDeviceCode!)),
+                    icon: const Icon(Icons.copy_rounded, size: 14),
+                    label: Text('코드 복사 (${_lastDeviceCode!})', style: const TextStyle(fontSize: 11.5, fontFamily: 'monospace')),
+                  ),
+              ],
+            ),
+          ],
         ],
         if (_error != null) ...[
           const SizedBox(height: 6),

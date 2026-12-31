@@ -10,6 +10,7 @@ Unified open-source monorepo for the **Gild** product family — desktop thin cl
 | Path | Role | Stack |
 |---|---|---|
 | [`core/`](core/) | `gildd` host daemon + 5 crates (`gild-hc`, `gild-crypto`, `gild-probes`, `gild-omarchy`, `gild-dori`) + shared specs (`core/spec/`) | Rust (`rustls`, 0 `openssl-sys`) |
+| [`agent/`](agent/) | Embedded Gild Agent Plugin Suite (migrated from `agy-omo-plugins`, MIT) — Antigravity plugins, 31 subagents, 40+23 skills, 12 MCP servers, `gild` CLI (+ `agy-omo` compat shim), statusline, `hc` fleet deploy, and Rust hot-path core (`agy-omo-core`) | Python 3.8+ stdlib + Rust |
 | [`services/relay/`](services/relay/) | Zero-knowledge E2EE v2 relay server (`gild-relay`), multi-tenant GitHub auth, invite-approval gate, probes, and 3-OS installers | Node.js 22/24 (ESM) + Python 3 stdlib |
 | [`apps/desktop/`](apps/desktop/) | `herdr-app` chat layout mod + optional `gildd` loopback WS thin client + live Omarchy WCAG AA theme | QuickJS / GPUI |
 | [`apps/mobile/`](apps/mobile/) | iOS, iPadOS, and Android client with pure-Dart `gild-e2ee-v2`, chunked `Image.memory` media, encrypted SSE, and dynamic app-icon/Direct Bot sync | Flutter / Dart |
@@ -91,6 +92,7 @@ curl https://<your-app>.fly.dev/api/health
 2. **Generate Pairing Code**: Open **Device Management** in the app to issue a 6-digit pairing code.
 3. **Pair Your PC / Mac**: Run the Gild host daemon (`gildd` or `herdr-core` `hc`) on your machine, pair with the 6-digit code, and verify the **12-char E2EE v2 Safety Code** (`XXXX-XXXX-XXXX`) matches your mobile/desktop client.
 4. **Desktop Layout**: Install `apps/desktop` (`python3 -B apps/desktop/install.py`) for `herdr-app` chat layout across macOS, Linux, and Windows.
+5. **Agent Plugin Suite (`gild` CLI + Antigravity plugins)**: Install `agent/` locally and across your `hc` fleet (`python3 -B agent/install.py --with-hc-templates --with-statusline --install-cli`). Installs both `gild` (primary CLI) and `agy-omo` (compatibility shim).
 
 ---
 

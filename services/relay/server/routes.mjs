@@ -84,7 +84,7 @@ export const createRouter = ({ bridge, dataDir, authToken = '', githubAuth = nul
     ...(harnessExecFn ? { execFn: harnessExecFn } : {}),
   });
   const handleSessionHandoff = createSessionHandoffHandler({ bridge });
-  const handleFactoryAudit = createFactoryAuditHandler({ defaultRepoRoot: factoryRepoRoot });
+  const handleFactoryAudit = createFactoryAuditHandler({ defaultRepoRoot: factoryRepoRoot, bridge });
   const trustStore = hostTrustStore || createHostTrustStore(dataDir, { saasStore });
   if (relayHub?.attachRevokedStore && dataDir) {
     relayHub.attachRevokedStore(path.join(dataDir, 'revoked-hosts.json'));

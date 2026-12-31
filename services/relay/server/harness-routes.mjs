@@ -2,7 +2,7 @@ import { defaultExec } from './hc-bridge.mjs';
 
 const HC_BIN = process.env.HERDR_HC_BIN || 'hc';
 const AGY_OMO_BIN = process.env.GILD_AGY_OMO_BIN || 'agy-omo';
-const ALLOWED_TOOLS = new Set(['agy', 'codex', 'claude', 'omo', 'grok', 'gemini']);
+const ALLOWED_TOOLS = new Set(['agy', 'codex', 'claude', 'omo', 'grok']);
 const MACHINE_NAME_RE = /^[A-Za-z0-9._-]{1,64}$/;
 const SAFE_LOGIN_ARG_RE = /^(?:login|auth|--device-auth|--browser|--no-browser|--headless)$/;
 
@@ -12,7 +12,6 @@ const DEFAULT_LOCAL_LOGIN = {
   claude: ['claude', 'login'],
   omo: ['omo', 'login'],
   grok: ['grok', 'login'],
-  gemini: ['gemini'],
 };
 
 const DEFAULT_REMOTE_LOGIN = {
@@ -21,7 +20,6 @@ const DEFAULT_REMOTE_LOGIN = {
   claude: ['claude', 'login'],
   omo: ['omo', 'login'],
   grok: ['grok', 'login', '--device-auth'],
-  gemini: ['gemini'],
 };
 
 const parseJsonFromStdout = (raw) => {
@@ -205,7 +203,57 @@ export const enrichHarnessQuotaPace = (payload, nowMs = Date.now()) => {
   return { ...payload, machines };
 };
 
-export const createHarnessRouteHandler = ({ bridge = null, execFn = defaultExec, cacheTtlMs = 12_000 } = {}) => {
+const ANSI_RE = /\x1B(?:\][^\x07\x1B]*(?:\x07|\x1B\\)|\[[0-?]*[ -/]*[@-~]|[@-Z\\-_])/g;
+const AUTH_URL_RE = /https?:\/\/[^\s<>"'`)\]}]+/gi;
+const DEVICE_CODE_RE = /\b(?:code|enter|one-time|verification)[^\n\r]{0,32}?\b([A-Z0-9]{4,5}-[A-Z0-9]{4,5})\b/i;
+const STANDALONE_CODE_RE = /^\s*([A-Z0-9]{4,5}-[A-Z0-9]{4,5})\s*$/m;
+const AUTH_URL_HINT_RE = /(?:oauth|login|auth|device|authorize|verify|signin|sign-in|accounts\.google|openai\.com|anthropic\.com|claude\.ai|x\.ai|omo\.dev|127\.0\.0\.1|localhost)/i;
+
+export const extractLoginPromptInfo = (rawScreen) => {
+  const clean = String(rawScreen || '').replace(/\r\n?/g, '\n').replace(ANSI_RE, '');
+  const urls = [];
+  for (const m of clean.matchAll(AUTH_URL_RE)) {
+    const u = String(m[0] || '').replace(/[.,;:!?]+$/, '');
+    if (/^https?:\/\//i.test(u) && !urls.includes(u)) urls.push(u);
+  }
+  const authUrl = urls.find((u) => AUTH_URL_HINT_RE.test(u)) || urls[0] || '';
+  const codeMatch = clean.match(DEVICE_CODE_RE) || clean.match(STANDALONE_CODE_RE);
+  const deviceCode = codeMatch ? String(codeMatch[1] || '').toUpperCase() : '';
+  return { authUrl, deviceCode };
+};
+
+const waitMs = (ms) => new Promise((r) => setTimeout(r, ms));
+
+const probeLoginPrompt = async (address, { execFn, bridge, maxAttempts = 8, intervalMs = 450 } = {}) => {
+  if (!address) return { authUrl: '', deviceCode: '' };
+  for (let i = 0; i < maxAttempts; i += 1) {
+    if (i > 0 && intervalMs > 0) await waitMs(intervalMs);
+    try {
+      let text = '';
+      if (typeof bridge?.readScreen === 'function') {
+        const raw = await bridge.readScreen(address, 80);
+        text = typeof raw === 'string' ? raw : String(raw?.stdout || '');
+      } else {
+        const r = await execFn(HC_BIN, ['read', address], { timeout: 3000 });
+        if (!r || r.code !== 0) return { authUrl: '', deviceCode: '' };
+        text = String(r.stdout || '');
+      }
+      const info = extractLoginPromptInfo(text);
+      if (info.authUrl) return info;
+    } catch {
+      return { authUrl: '', deviceCode: '' };
+    }
+  }
+  return { authUrl: '', deviceCode: '' };
+};
+
+export const createHarnessRouteHandler = ({
+  bridge = null,
+  execFn = defaultExec,
+  cacheTtlMs = 12_000,
+  loginProbeMaxAttempts = 8,
+  loginProbeIntervalMs = 450,
+} = {}) => {
   const statusCache = new Map();
   const clearCache = () => statusCache.clear();
 
@@ -310,12 +358,26 @@ export const createHarnessRouteHandler = ({ bridge = null, execFn = defaultExec,
         stderr = String(out?.stderr || '').trim();
       }
       clearCache();
+      let authUrl = '';
+      let deviceCode = '';
+      if (ok && address && loginProbeMaxAttempts > 0) {
+        const probed = await probeLoginPrompt(address, {
+          execFn,
+          bridge,
+          maxAttempts: loginProbeMaxAttempts,
+          intervalMs: loginProbeIntervalMs,
+        });
+        authUrl = probed.authUrl;
+        deviceCode = probed.deviceCode;
+      }
       sendJson(res, ok ? 200 : 502, {
         ok,
         machine,
         tool,
         address,
         command: argv,
+        ...(authUrl ? { authUrl } : {}),
+        ...(deviceCode ? { deviceCode } : {}),
         ...(ok ? {} : { error: stderr || '로그인 터미널 실행에 실패했습니다.' }),
       });
       return true;

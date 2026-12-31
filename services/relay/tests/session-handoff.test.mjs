@@ -289,7 +289,7 @@ test('POST /api/sessions/handoff falls back to hc execFn when bridge is null', a
   try {
     const res = await reqJson(port, '/api/sessions/handoff', {
       method: 'POST',
-      body: { fromAddress: 't1', targetProvider: 'gemini' },
+      body: { fromAddress: 't1', targetProvider: 'grok' },
     });
     assert.equal(res.status, 200);
     assert.equal(res.json.ok, true);
@@ -297,7 +297,7 @@ test('POST /api/sessions/handoff falls back to hc execFn when bridge is null', a
     assert.equal(res.json.targetMachine, 'local');
     assert.equal(res.json.promptSent, true);
     assert.equal(execCalls.length, 2);
-    assert.equal(execCalls[0].includes('handoff-gemini'), true);
+    assert.equal(execCalls[0].includes('handoff-grok'), true);
     assert.equal(execCalls[1][1], 'send');
   } finally {
     await new Promise((resolve) => server.close(resolve));

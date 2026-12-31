@@ -80,6 +80,14 @@ export const auditDesktopFactory = async (cwd, { fs, exec, nowMs = Date.now() } 
   const testSuite = await findTestSuite(fs, root);
   const answers = openJson?.answers && typeof openJson.answers === 'object' ? openJson.answers : openJson;
   const factory = redactSecretsDeep({ present: hasFactory || Boolean(openJson), factoryJson, roles, workflows, extensions, answers: answers || null });
+  const gild = {
+    hasAutoUpdates: Boolean(await existsFile(['agent/plugins/omo-native/scripts/plugin_self_update.py', 'agent/plugins/omo-native/scripts/tool_updates.py'])),
+    hasEmbeddedMcp: Boolean(await existsFile(['agent/plugins/omo-native/mcp_config.json'])),
+    hasGateReviewer: Boolean(await existsFile(['agent/plugins/omo-native/agents/gate-reviewer.md'])),
+    hasUlwLoop: isDirStat(await safeStat(fs, joinP(root, '.omo/ulw-loop'))),
+    hasDags: isDirStat(await safeStat(fs, joinP(root, '.omo/dags'))),
+    hasPlans: isDirStat(await safeStat(fs, joinP(root, '.omo/plans'))),
+  };
   const anySig = hasGit || factory.present || docs.size > 0 || Boolean(verifyFile) || Boolean(lockfile);
 
   const evalRow = async (spec) => {
@@ -91,12 +99,15 @@ export const auditDesktopFactory = async (cwd, { fs, exec, nowMs = Date.now() } 
         const wf = workflows.find((w) => /upkeep|schedule|maint/i.test(w.name));
         if (wf) return { status: 'pass', evidence: { file: wf.file, reason: 'Upkeep workflow defined' } };
         if (factory.factoryJson?.upkeep || factory.factoryJson?.schedule || factory.answers?.upkeep) return { status: 'pass', evidence: { file: factory.factoryJson ? 'factory/factory.json' : '.openfactory.json', reason: 'Upkeep declared in config' } };
+        if (gild.hasAutoUpdates) return { status: 'pass', evidence: { file: 'agent/plugins/omo-native/scripts/plugin_self_update.py', reason: 'Gild agent auto-update configured' } };
+        if (gild.hasUlwLoop || gild.hasDags) return { status: 'pass', evidence: { file: gild.hasUlwLoop ? '.omo/ulw-loop' : '.omo/dags', reason: 'Gild durable loop/DAG configured' } };
         return { status: anySig ? 'ask' : 'missing', evidence: { file: null, reason: anySig ? 'No upkeep file found' : 'No upkeep config' } };
       }
       case 'tools': {
         if (secretHit) return { status: 'problem', evidence: { file: secretHit.file, reason: `Inline secret (${secretHit.kind}) detected` } };
         const f = await existsFile(['.mcp.json', 'mcp.json', '.cursor/mcp.json', '.vscode/mcp.json', 'factory/tools.json', 'factory/tools.md']);
         if (f) return { status: 'pass', evidence: { file: f, reason: 'Tool config without inline keys' } };
+        if (gild.hasEmbeddedMcp) return { status: 'pass', evidence: { file: 'agent/plugins/omo-native/mcp_config.json', reason: 'Gild MCP config (no inline keys)' } };
         if (extensions.length) return { status: 'pass', evidence: { file: extensions[0].file, reason: 'Factory extensions present' } };
         const doc = findDocMatch(docs, /\bmcp\b|\btools?\b|\bcli\b|\bscripts\/|\bflutter\b|\bnode\b|\bcargo\b/i);
         return doc ? { status: 'pass', evidence: { file: doc, reason: 'Tooling documented (no inline keys)' } } : { status: 'missing', evidence: { file: null, reason: 'No tool config or doc' } };
@@ -110,6 +121,7 @@ export const auditDesktopFactory = async (cwd, { fs, exec, nowMs = Date.now() } 
         const d = ['AGENTS.md', 'CLAUDE.md'].find((x) => docs.has(x));
         if (d) return { status: 'pass', evidence: { file: d, reason: 'Shared instructions present' } };
         if (roles.length) return { status: 'pass', evidence: { file: roles[0].file, reason: `${roles.length} role file(s)` } };
+        if (gild.hasPlans) return { status: 'pass', evidence: { file: '.omo/plans', reason: 'Gild workspace plans present' } };
         return docs.has('README.md') || docs.has('CONTRIBUTING.md') ? { status: 'warn', evidence: { file: docs.has('CONTRIBUTING.md') ? 'CONTRIBUTING.md' : 'README.md', reason: 'Human docs only' } } : { status: 'missing', evidence: { file: null, reason: 'No agent instructions' } };
       }
       case 'safety': {
@@ -131,6 +143,7 @@ export const auditDesktopFactory = async (cwd, { fs, exec, nowMs = Date.now() } 
       case 'second-review': {
         const f = await existsFile(['CODEOWNERS', '.github/CODEOWNERS', '.github/pull_request_template.md']);
         if (f) return { status: 'pass', evidence: { file: f, reason: 'Review config present' } };
+        if (gild.hasGateReviewer) return { status: 'pass', evidence: { file: 'agent/plugins/omo-native/agents/gate-reviewer.md', reason: 'Gild gate-reviewer configured' } };
         const r = roles.find((x) => /review|audit|qa|gate/i.test(x.name));
         if (r) return { status: 'pass', evidence: { file: r.file, reason: 'Reviewer role defined' } };
         const wf = workflows.find((w) => w.steps.some((s) => /review|audit|check|gate/i.test(s.name) || /review|audit|gate/i.test(s.by || '')));
@@ -164,7 +177,7 @@ export const auditDesktopFactory = async (cwd, { fs, exec, nowMs = Date.now() } 
     rows.push({ ...spec, ...res });
   }
   const deliveryPace = await computeDeliveryPace(root, exec, nowMs, hasGit);
-  return { ok: true, schemaVersion: 1, checkedAt: Math.floor(nowMs / 1000), repoName: baseP(root), summary, stations, rows, factory, deliveryPace };
+  return { ok: true, schemaVersion: 1, checkedAt: Math.floor(nowMs / 1000), repoName: baseP(root), summary, stations, rows, gild, factory, deliveryPace };
 };
 
 export const ensureFactoryAuditLoaded = (view, insp, cx, force = false, deps = {}) => {

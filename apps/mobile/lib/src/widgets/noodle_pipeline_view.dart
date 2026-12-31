@@ -337,7 +337,7 @@ class _NoodlePipelineViewState extends State<NoodlePipelineView> {
             _box(
               p,
               child: Text(
-                '표시할 Noodle 주문(.noodle/orders.json), 실시간 Swarm × DAG 실행, 또는 factory/workflows/*.md 파이프라인이 없습니다.',
+                '활성 Swarm × DAG · ULW 파이프라인(및 선택적 .noodle/ · factory/workflows/)이 없습니다.',
                 style: TextStyle(color: p.muted, fontSize: 11.5, height: 1.35),
               ),
             ),

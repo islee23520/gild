@@ -1,4 +1,4 @@
-export const ALLOWED_HANDOFF_PROVIDERS = Object.freeze(['agy', 'codex', 'omo', 'grok', 'gemini']);
+export const ALLOWED_HANDOFF_PROVIDERS = Object.freeze(['agy', 'codex', 'omo', 'grok']);
 
 const ALLOWED_SET = new Set(ALLOWED_HANDOFF_PROVIDERS);
 const MAX_HANDOFF_PROMPT_LEN = 1600;

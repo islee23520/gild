@@ -520,12 +520,37 @@ const findPositiveDocMatch = (docMap, re) => {
   return null;
 };
 
+const readGildSignals = (resolvedRoot) => {
+  const isFile = (rel) => Boolean(safeStat(path.join(resolvedRoot, rel))?.isFile());
+  const isDir = (rel) => Boolean(safeStat(path.join(resolvedRoot, rel))?.isDirectory());
+  const hasPlans = isDir('.omo/plans') && safeReaddir(path.join(resolvedRoot, '.omo/plans')).some((e) => e.isFile() && e.name.endsWith('.md'));
+  const hasDags = isDir('.omo/dags') && safeReaddir(path.join(resolvedRoot, '.omo/dags')).some((e) => !e.name.startsWith('.'));
+  const hasUlwLoop = isDir('.omo/ulw-loop') && safeReaddir(path.join(resolvedRoot, '.omo/ulw-loop')).some((e) => !e.name.startsWith('.'));
+  const hasBoulder = isFile('.omo/boulder.json');
+  const hasEmbeddedAgent = isFile('agent/plugins/omo-native/plugin.json');
+  const hasEmbeddedMcp = isFile('agent/plugins/omo-native/mcp_config.json');
+  const hasGateReviewer = isFile('agent/plugins/omo-native/agents/gate-reviewer.md');
+  const hasAutoUpdates = isFile('agent/plugins/omo-native/scripts/tool_updates.py') || isFile('agent/plugins/omo-native/scripts/plugin_self_update.py');
+  return {
+    omoPresent: Boolean(hasPlans || hasDags || hasUlwLoop || hasBoulder || hasEmbeddedAgent),
+    hasPlans,
+    hasDags,
+    hasUlwLoop,
+    hasBoulder,
+    hasEmbeddedAgent,
+    hasEmbeddedMcp,
+    hasGateReviewer,
+    hasAutoUpdates,
+  };
+};
+
 export const auditRepositoryFactory = async (
   repoRoot,
   { execFn = defaultExec, nowMs = Date.now() } = {},
 ) => {
   const resolvedRoot = path.resolve(repoRoot || process.cwd());
   const factory = readFactoryFolder(resolvedRoot);
+  const gild = readGildSignals(resolvedRoot);
   const hasGit = Boolean(safeStat(path.join(resolvedRoot, '.git')));
 
   const docs = readDocMap(resolvedRoot, [
@@ -601,6 +626,12 @@ export const auditRepositoryFactory = async (
             },
           };
         }
+        if (gild.hasAutoUpdates) {
+          return { status: 'pass', evidence: { file: 'agent/plugins/omo-native/scripts/plugin_self_update.py', reason: 'Gild agent auto-update and CLI maintenance configured' } };
+        }
+        if (gild.hasUlwLoop || gild.hasDags) {
+          return { status: 'pass', evidence: { file: gild.hasUlwLoop ? '.omo/ulw-loop' : '.omo/dags', reason: 'Gild durable loop/DAG maintenance configured' } };
+        }
         if (hasAnyRepoSignal) {
           return { status: 'ask', evidence: { file: null, reason: 'No scheduled upkeep file found; confirm if scheduled externally' } };
         }
@@ -621,6 +652,9 @@ export const auditRepositoryFactory = async (
           if (safeStat(path.join(resolvedRoot, mcpFile))?.isFile()) {
             return { status: 'pass', evidence: { file: mcpFile, reason: 'Connected tool/MCP config present with no inline secrets' } };
           }
+        }
+        if (gild.hasEmbeddedMcp) {
+          return { status: 'pass', evidence: { file: 'agent/plugins/omo-native/mcp_config.json', reason: 'Gild embedded MCP tool config present with no inline secrets' } };
         }
         if (factory.extensions.length > 0) {
           return { status: 'pass', evidence: { file: factory.extensions[0].file, reason: 'Factory extensions present with no inline secrets' } };
@@ -653,6 +687,9 @@ export const auditRepositoryFactory = async (
           if (docs.has(instFile)) {
             return { status: 'pass', evidence: { file: instFile, reason: 'Shared agent instructions file present' } };
           }
+        }
+        if (gild.hasPlans) {
+          return { status: 'pass', evidence: { file: '.omo/plans', reason: 'Gild workspace plan instructions present' } };
         }
         if (factory.roles.length > 0) {
           return { status: 'pass', evidence: { file: factory.roles[0].file, reason: `${factory.roles.length} factory role instruction file(s) present` } };
@@ -727,6 +764,9 @@ export const auditRepositoryFactory = async (
             return { status: 'pass', evidence: { file: revFile, reason: 'Code review ownership/template configured' } };
           }
         }
+        if (gild.hasGateReviewer) {
+          return { status: 'pass', evidence: { file: 'agent/plugins/omo-native/agents/gate-reviewer.md', reason: 'Gild independent cross-model gate-reviewer configured' } };
+        }
         const reviewRole = factory.roles.find((r) => /review|audit|qa|gate/i.test(r.name));
         if (reviewRole) {
           return { status: 'pass', evidence: { file: reviewRole.file, reason: 'Independent reviewer role defined in factory/roles' } };
@@ -743,6 +783,12 @@ export const auditRepositoryFactory = async (
         }
         if (factory.answers?.secondReview || factory.answers?.['second-review']) {
           return { status: 'pass', evidence: { file: '.openfactory.json', reason: 'Second-review policy recorded in .openfactory.json' } };
+        }
+        if (gild.hasAutoUpdates) {
+          return { status: 'pass', evidence: { file: 'agent/plugins/omo-native/scripts/plugin_self_update.py', reason: 'Gild agent auto-update and CLI maintenance configured' } };
+        }
+        if (gild.hasUlwLoop || gild.hasDags) {
+          return { status: 'pass', evidence: { file: gild.hasUlwLoop ? '.omo/ulw-loop' : '.omo/dags', reason: 'Gild durable loop/DAG maintenance configured' } };
         }
         if (hasAnyRepoSignal) {
           return { status: 'ask', evidence: { file: null, reason: 'No on-disk second-review rule found; confirm PR or reviewer gate policy' } };
@@ -770,6 +816,12 @@ export const auditRepositoryFactory = async (
         }
         if (factory.answers?.merge) {
           return { status: 'pass', evidence: { file: '.openfactory.json', reason: 'Merge decision rule recorded in .openfactory.json' } };
+        }
+        if (gild.hasAutoUpdates) {
+          return { status: 'pass', evidence: { file: 'agent/plugins/omo-native/scripts/plugin_self_update.py', reason: 'Gild agent auto-update and CLI maintenance configured' } };
+        }
+        if (gild.hasUlwLoop || gild.hasDags) {
+          return { status: 'pass', evidence: { file: gild.hasUlwLoop ? '.omo/ulw-loop' : '.omo/dags', reason: 'Gild durable loop/DAG maintenance configured' } };
         }
         if (hasAnyRepoSignal) {
           return { status: 'ask', evidence: { file: null, reason: 'No explicit merge or release decision rules found; confirm who approves shipping' } };
@@ -807,6 +859,7 @@ export const auditRepositoryFactory = async (
     repoName: path.basename(resolvedRoot),
     summary,
     rows,
+    gild,
     factory,
     noodle,
     deliveryPace,
@@ -816,10 +869,21 @@ export const auditRepositoryFactory = async (
 const isWithinRoot = (candidate, root) =>
   candidate === root || candidate.startsWith(`${root}${path.sep}`);
 
-const resolveAllowedDirectory = (defaultRepoRoot, requestedPath) => {
+const resolveAllowedDirectory = (defaultRepoRoot, requestedPath, extraRoots = []) => {
   const baseAbs = path.resolve(defaultRepoRoot || process.cwd());
   let allowedRoot = baseAbs;
   try { allowedRoot = fs.realpathSync(baseAbs); } catch {}
+  const allowedRoots = [allowedRoot];
+  for (const extra of extraRoots) {
+    const rawExtra = String(extra || '').trim();
+    if (!rawExtra || rawExtra.includes('\0')) continue;
+    try {
+      const realExtra = fs.realpathSync(path.resolve(rawExtra));
+      if (safeStat(realExtra)?.isDirectory() && !allowedRoots.includes(realExtra)) {
+        allowedRoots.push(realExtra);
+      }
+    } catch {}
+  }
 
   const raw = String(requestedPath || '').trim();
   if (!raw) {
@@ -832,10 +896,6 @@ const resolveAllowedDirectory = (defaultRepoRoot, requestedPath) => {
   }
 
   const candidate = path.isAbsolute(raw) ? path.resolve(raw) : path.resolve(allowedRoot, raw);
-  if (!isWithinRoot(candidate, allowedRoot)) {
-    return { ok: false, error: 'path outside allowed root' };
-  }
-
   const st = safeStat(candidate);
   if (!st || !st.isDirectory()) {
     return { ok: false, error: 'directory not found' };
@@ -845,7 +905,7 @@ const resolveAllowedDirectory = (defaultRepoRoot, requestedPath) => {
   try { realCandidate = fs.realpathSync(candidate); } catch {
     return { ok: false, error: 'directory not accessible' };
   }
-  if (!isWithinRoot(realCandidate, allowedRoot)) {
+  if (!allowedRoots.some((r) => isWithinRoot(realCandidate, r))) {
     return { ok: false, error: 'path outside allowed root' };
   }
 
@@ -854,6 +914,7 @@ const resolveAllowedDirectory = (defaultRepoRoot, requestedPath) => {
 
 export const createFactoryAuditHandler = ({
   defaultRepoRoot = process.cwd(),
+  bridge = null,
   execFn = defaultExec,
 } = {}) => {
   return async (ctxOrReq, maybeRes) => {
@@ -874,8 +935,23 @@ export const createFactoryAuditHandler = ({
       return false;
     }
 
-    const requested = url.searchParams.get('path') || url.searchParams.get('repo') || '';
-    const target = resolveAllowedDirectory(defaultRepoRoot, requested);
+    const extraRoots = [];
+    let requested = url.searchParams.get('path') || url.searchParams.get('repo') || '';
+    const requestedAddr = String(url.searchParams.get('address') || '').trim();
+    if (bridge && typeof bridge.listTerminals === 'function') {
+      try {
+        const terms = await bridge.listTerminals();
+        for (const tm of (Array.isArray(terms) ? terms : [])) {
+          const cwd = String(tm?.cwd || tm?.folder || '').trim();
+          if (cwd) extraRoots.push(cwd);
+          if (!requested && requestedAddr && String(tm?.address || '') === requestedAddr && cwd) {
+            requested = cwd;
+          }
+        }
+      } catch {}
+    }
+
+    const target = resolveAllowedDirectory(defaultRepoRoot, requested, extraRoots);
     if (!target.ok) {
       respond(res, 400, { ok: false, error: target.error });
       return true;

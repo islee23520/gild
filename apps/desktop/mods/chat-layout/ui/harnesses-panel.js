@@ -1,6 +1,6 @@
 import { div } from 'gpui-kit';
 import { h_flex, v_flex } from 'gpui-base';
-import { checking, closeOverlay, exec, notify, props, run } from 'herdr';
+import { checking, clipboard, closeOverlay, exec, notify, props, run } from 'herdr';
 import { alpha, semanticTokens } from '../lib/format.js';
 import {
   ALLOWED_HARNESS_TOOLS, formatQuotaPaceLabel, launchHarnessLogin,
@@ -125,8 +125,10 @@ export const renderHarnessesPanel = ({ view, t, cx }) => {
             .when(!st.needInstall && !st.disabled, (e) => e.child(
               actionBtn(`hrn-lgn-${mName}-${tool}`, st.authed ? '재로그인' : '계정 로그인', 'terminal', st.needLogin ? sem.working : t.accent, busyKey === kLogin, t, (_ev, nextCx) => {
                 runToolAction(kLogin, async () => {
-                  const res = await launchHarnessLogin(tool, mName, entry, { exec, notify });
-                  if (res?.ok && res.address) {
+                  const res = await launchHarnessLogin(tool, mName, entry, {
+                    exec, notify, copyText: (txt) => clipboard?.write?.(txt),
+                  });
+                  if (res?.ok && res.address && !res.browserOpened) {
                     const ov = props()?.overlay;
                     if (ov) closeOverlay(ov);
                     run('terminal.peek', { terminal: res.address });
