@@ -163,7 +163,7 @@ export const renderComposerReviewChips = ({ view, target, t }) => {
     ));
 };
 
-export const renderArtifactApprovalCard = ({ root, view, t, target, pendingPrompt, draft, submitting, cardBtn, ctx }) => {
+export const renderArtifactApprovalCard = ({ root, view, t, target, pendingPrompt, draft, submitting, cardBtn, ctx, artListMaxH = 150 }) => {
   const sem = semanticTokens(t);
   const art = pendingPrompt.artifact || {};
   const list = Array.isArray(pendingPrompt.artifacts) && pendingPrompt.artifacts.length ? pendingPrompt.artifacts : (art.name || art.path ? [art] : []);
@@ -210,10 +210,10 @@ export const renderArtifactApprovalCard = ({ root, view, t, target, pendingPromp
         .child(h_flex().w_full().min_w(0).gap(6).items_center()
           .child(div().flex_1().min_w(0).text_size(10).font_semibold().text_color(t.muted).child('문서를 눌러 순서대로 검토하거나 각 항목의 승인/거절을 선택한 뒤 한 번에 제출하세요'))
           .child(badge(summary.allDecided ? `${summary.decided}/${summary.total} 결정 완료` : `${summary.decided}/${summary.total} 결정`, t, summary.allDecided)))
-        .children(summary.items.slice(0, 8).map((item, idx) => {
+        .child(v_flex().id('art-q-scroll').max_h(artListMaxH).overflow_y_scrollbar().gap(4).children(summary.items.slice(0, 8).map((item, idx) => {
           const ic = item.staged === 'approved' ? 'check' : (item.staged === 'rejected' ? 'x' : 'circle');
           const icCol = item.staged === 'approved' ? sem.done : (item.staged === 'rejected' ? sem.blocked : t.dim);
-          return h_flex().id(`art-q-row-${idx}`).w_full().min_w(0).px(6).py(4).gap(6).items_center().rounded(6)
+          return h_flex().id(`art-q-row-${idx}`).w_full().min_w(0).px(6).py(4).gap(6).items_center().rounded(6).flex_shrink(0)
             .bg(item.staged === 'approved' ? alpha(sem.done, 0.08) : (item.staged === 'rejected' ? alpha(sem.blocked, 0.08) : t.surface))
             .border(1).border_color(alpha(t.border, 0.6))
             .child(h_flex().id(`art-q-open-${idx}`).flex_1().min_w(0).gap(6).items_center().cursor_pointer()
@@ -227,7 +227,7 @@ export const renderArtifactApprovalCard = ({ root, view, t, target, pendingPromp
             .child(miniBtn(`art-q-rej-${idx}`, item.staged === 'rejected' ? '거절됨' : '거절', item.staged === 'rejected' ? 'x' : null, t, item.staged === 'rejected' ? 'rejected' : 'ghost', submitting, (_ev, cx) => {
               cx.stop_propagation(); toggleStagedDecision(target.address, item, 'rejected', { shared, setShared }); cx.notify();
             }));
-        }))
+        })))
     ))
     .child(h_flex().gap(6).items_center().flex_wrap()
       .when(multi && Boolean(summary), (e) => e

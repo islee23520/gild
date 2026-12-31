@@ -5,9 +5,13 @@ import { LIVE_KEYS, dispatchPlan, isWriteInOption, mapKeyEventToHcKey, sendLiveK
 import { getReviewComments, removeReviewCommentsByIds } from '../lib/artifact-review.js';
 import { COMPOSER_INSERT_KEY } from '../lib/channels.js';
 import { buildSubmissionPlan, draftProgress, getPromptStepContext, handleAnswerKey, setDraftCustomText, setDraftStep, toggleDraftOption } from '../lib/answer-state.js';
+import { ANSWER_MODES, computeAnswerCardCaps, resolveAnswerCardMode, setAnswerCardMode, shouldRenderComposer, syncAnswerCardOnScroll } from '../lib/answer-card-layout.js';
 import { alpha, semanticTokens } from '../lib/format.js';
+import { renderAnswerPeekBar } from './answer-card-peek.js';
 import { badge, dot, uiIcon } from './primitives.js';
 import { renderArtifactApprovalCard } from './review-comments-bar.js';
+
+export { shouldRenderComposer, syncAnswerCardOnScroll };
 
 export const initAnswerInput = (view, cx, { InputState, getTarget }) => {
   view.answerInputFocused = false;
@@ -83,7 +87,13 @@ export const renderAnswerCard = (ctx) => {
   }
 
   const stripeColor = liveMode ? t.accent : ((isArtApproval || isChoice) ? sem.working : sem.blocked);
-  const root = v_flex().id('answer-card').relative().w_full().max_w(800).self_center().mx(20).mt(4).mb(2).pl(13).pr(11).py(11).gap(7).rounded(10).overflow_hidden()
+  const sig = draft?.sig || String(pendingPrompt.title || '');
+  const cardMode = resolveAnswerCardMode(draft, view, sig);
+  if (cardMode !== ANSWER_MODES.EXPANDED) {
+    return renderAnswerPeekBar({ view, t, target, pendingPrompt, draft, cardMode, prog, step, questions, stripeColor });
+  }
+  const caps = computeAnswerCardCaps(view.feedHeight);
+  const root = v_flex().id('answer-card').relative().w_full().max_w(800).self_center().mx(20).mt(4).mb(10).pl(13).pr(11).py(9).gap(5).rounded(10).overflow_hidden()
     .when(Boolean(view.answerFocus), (e) => e.track_focus(view.answerFocus))
     .on_mouse_down('left', () => view.answerFocus?.focus?.())
     .on_key_down((e, cx) => {
@@ -135,7 +145,13 @@ export const renderAnswerCard = (ctx) => {
       .when(locked && !liveMode, (e) => e.child(cardBtn('ans-unlock', '잠금 해제', t, false, submitting, (_e, cx) => {
         draft.locked = false; draft.dismissedSig = null; cx.notify();
       }, 'lock')))
-      .when(!target.isDori, (e) => e.child(cardBtn('ans-open-term', '터미널 보기', t, false, false, (_e, cx) => view.setViewMode('terminal', cx), 'terminal'))));
+      .when(!target.isDori, (e) => e.child(cardBtn('ans-open-term', '터미널 보기', t, false, false, (_e, cx) => view.setViewMode('terminal', cx), 'terminal')))
+      .child(cardBtn('ans-to-composer', '채팅', t, 'ghost', false, (_e, cx) => {
+        cx.stop_propagation(); setAnswerCardMode(draft, ANSWER_MODES.COMPOSER, { auto: false, view, sig }); view.focusComposer?.(cx, true); cx.notify();
+      }, 'message'))
+      .child(cardBtn('ans-collapse', '접기', t, 'ghost', false, (_e, cx) => {
+        cx.stop_propagation(); setAnswerCardMode(draft, ANSWER_MODES.PEEK, { auto: false, view, sig }); cx.notify();
+      }, 'chevron-down')));
 
   if (liveMode) {
     return root
@@ -148,18 +164,18 @@ export const renderAnswerCard = (ctx) => {
   }
 
   if (isArtApproval) {
-    return renderArtifactApprovalCard({ root, view, t, target, pendingPrompt, draft, submitting, cardBtn, ctx });
+    return renderArtifactApprovalCard({ root, view, t, target, pendingPrompt, draft, submitting, cardBtn, ctx, artListMaxH: caps.artListMaxH });
   }
 
   const renderOptList = (opts, multi, qIdx) =>
-    v_flex().id(`ans-opts-scroll-${qIdx}`).max_h(260).overflow_y_scrollbar().gap(4).children(opts.map((opt, idx) => {
+    v_flex().id(`ans-opts-scroll-${qIdx}`).max_h(caps.optionsMaxH).overflow_y_scrollbar().gap(4).children(opts.map((opt, idx) => {
       const picked = selList.includes(opt.index), focusedOpt = idx === cursor, writeIn = isWriteInOption(opt);
       const marker = multi
         ? uiIcon(picked ? 'circle-check' : 'circle', 12, picked ? t.accent : t.muted)
         : (picked
             ? h_flex().h(18).px(5).rounded(4).items_center().justify_center().bg(alpha(t.accent, 0.18)).child(uiIcon('check', 10, t.accent))
             : badge(String(opt.index), t, opt.recommended));
-      return v_flex().id(`ans-opt-${qIdx}-${idx}`).px(10).py(7).gap(5).rounded(6).cursor_pointer().flex_shrink(0)
+      return v_flex().id(`ans-opt-${qIdx}-${idx}`).px(10).py(5.5).gap(4).rounded(6).cursor_pointer().flex_shrink(0)
         .bg(picked ? t.selected : (focusedOpt ? alpha(t.accent, 0.12) : t.surface))
         .border(1).border_color(focusedOpt ? t.accent : (picked ? alpha(t.accent, 0.65) : (opt.recommended ? alpha(t.accent, 0.4) : t.border)))
         .hover((st) => st.bg(t.selected).border_color(t.accent))

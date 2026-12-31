@@ -4,6 +4,7 @@ import '../agent_summon.dart';
 import '../workspace_guests.dart';
 import 'guest_speaker_bar.dart';
 import '../app_controller.dart';
+import '../composer_layout.dart';
 import '../composer_tokens.dart';
 import '../input_keys.dart';
 import '../teammate_avatars.dart';
@@ -36,6 +37,8 @@ class _ComposerBarState extends State<ComposerBar> {
   bool _showFiles = false;
   bool _showSessions = false;
   bool _hasNonEmptyText = false;
+  bool _expandedEditor = false;
+  bool _wasSlimDraft = true;
   String? _lastSessionStatus;
   bool _wasComposing = false;
   bool _composingCommittedThisFrame = false;
@@ -162,7 +165,7 @@ class _ComposerBarState extends State<ComposerBar> {
     final txt = _textCtrl.text.trim();
     if (txt.isEmpty || widget.controller.sending) return;
     HapticFeedback.lightImpact();
-    setState(() { _showSlash = false; _showFiles = false; _showSessions = false; });
+    setState(() { _showSlash = false; _showFiles = false; _showSessions = false; _expandedEditor = false; _wasSlimDraft = true; });
     final low = txt.toLowerCase();
     if (low == '/resume') {
       _textCtrl.clear(); widget.controller.updateDraft('');
@@ -276,12 +279,16 @@ class _ComposerBarState extends State<ComposerBar> {
     final hasHash = !hasSlash && matchComposerToken(val, '#', off) != null;
     final hasAt = !hasSlash && !hasHash && matchComposerToken(val, '@', off) != null;
     final nonEmpty = val.trim().isNotEmpty;
-    if (hasSlash != _showSlash || hasAt != _showFiles || hasHash != _showSessions || nonEmpty != _hasNonEmptyText) {
+    final slimDraft = !val.contains('\n') && val.length < kMobileSlimComposerMaxLen;
+    final clearExpanded = val.isEmpty && _expandedEditor;
+    if (hasSlash != _showSlash || hasAt != _showFiles || hasHash != _showSessions || nonEmpty != _hasNonEmptyText || slimDraft != _wasSlimDraft || clearExpanded) {
       setState(() {
         _showSlash = hasSlash;
         _showFiles = hasAt;
         _showSessions = hasHash;
         _hasNonEmptyText = nonEmpty;
+        _wasSlimDraft = slimDraft;
+        if (clearExpanded) _expandedEditor = false;
       });
     }
   }
@@ -419,6 +426,12 @@ class _ComposerBarState extends State<ComposerBar> {
     final vp = widget.viewport ?? ViewportSpec.of(context);
     final isCover = vp.singleRowComposer;
     final coverTyping = isCover && vp.keyboardVisible;
+    final effectiveMaxLines = resolveMobileComposerMaxLines(
+      isCover: isCover,
+      isCompactLandscape: vp.isCompactLandscape,
+      keyboardVisible: vp.keyboardVisible,
+      expandedEditor: _expandedEditor,
+    );
 
     final inputFocus = Focus(
       onKeyEvent: (_, event) {
@@ -455,8 +468,8 @@ class _ComposerBarState extends State<ComposerBar> {
         key: const Key('chat-composer-input'),
         controller: _textCtrl,
         focusNode: _inputFocusNode,
-        minLines: 1,
-        maxLines: vp.composerMaxLines,
+        minLines: _expandedEditor && !isCover ? 3 : 1,
+        maxLines: effectiveMaxLines,
         keyboardType: TextInputType.multiline,
         textInputAction: c.enterToSend ? TextInputAction.send : TextInputAction.newline,
         onSubmitted: c.enterToSend
@@ -473,8 +486,9 @@ class _ComposerBarState extends State<ComposerBar> {
               : (isCover
                   ? '$recipientName에게 메시지 입력'
                   : (session.isDori
-                      ? '$recipientName에게 바로 말 걸기…'
-                      : '$channelHint 메시지 · @$doriHandle')),
+                      ? '$recipientName에게 말 걸기…'
+                      : '$channelHint 메시지 입력…')),
+          hintMaxLines: 1,
           hintStyle: TextStyle(color: p.dim, fontSize: vp.compactComposer ? 12.5 : 13.5),
           isDense: true,
           border: InputBorder.none,
@@ -540,7 +554,9 @@ class _ComposerBarState extends State<ComposerBar> {
     final actionButton = canStopRunning ? stopButton : sendButton;
 
     return Container(
-      padding: isCover ? const EdgeInsets.fromLTRB(6, 3, 6, 4) : const EdgeInsets.fromLTRB(12, 6, 12, 10),
+      padding: isCover
+          ? const EdgeInsets.fromLTRB(6, 3, 6, 4)
+          : (vp.keyboardVisible ? const EdgeInsets.fromLTRB(10, 4, 10, 6) : const EdgeInsets.fromLTRB(12, 5, 12, 8)),
       decoration: BoxDecoration(
         color: tok.canvasBg,
         border: Border(top: BorderSide(color: tok.hairline)),
@@ -724,9 +740,96 @@ class _ComposerBarState extends State<ComposerBar> {
               listenable: widget.voiceCall ?? ValueNotifier<int>(0),
               builder: (context, _) {
                 final callActive = widget.voiceCall?.active == true;
+                final slimMode = shouldUseSlimMobileComposer(
+                  text: _textCtrl.text,
+                  expandedEditor: _expandedEditor,
+                  callActive: callActive,
+                  menuOpen: _showSlash || _showFiles || _showSessions,
+                  isCover: isCover,
+                );
                 final callBorderColor = callActive
                     ? ((widget.voiceCall?.muted == true ? p.red : p.green).withValues(alpha: 0.72))
                     : (_inputFocusNode.hasFocus ? p.accent.withValues(alpha: 0.72) : p.border);
+                final expandToggleBtn = Tooltip(
+                  message: _expandedEditor ? '입력창 축소' : '긴 글 입력창 확장',
+                  child: InkWell(
+                    key: const Key('composer-expand-btn'),
+                    onTap: () {
+                      HapticFeedback.selectionClick();
+                      setState(() => _expandedEditor = !_expandedEditor);
+                      _inputFocusNode.requestFocus();
+                    },
+                    borderRadius: BorderRadius.circular(8),
+                    child: SizedBox(
+                      width: 28,
+                      height: 28,
+                      child: Icon(
+                        _expandedEditor ? Icons.close_fullscreen_rounded : Icons.open_in_full_rounded,
+                        size: 14,
+                        color: _expandedEditor ? p.accent : tok.controlInk,
+                      ),
+                    ),
+                  ),
+                );
+                if (slimMode) {
+                  final slimTelemetry = rightTelemetry.isNotEmpty ? rightTelemetry : leftTelemetry;
+                  return Container(
+                    key: const Key('slim-single-row-composer'),
+                    padding: const EdgeInsets.fromLTRB(6, 4, 6, 4),
+                    decoration: BoxDecoration(
+                      color: tok.surfaceBg,
+                      borderRadius: BorderRadius.circular(16),
+                      border: Border.all(color: callBorderColor, width: 1.0),
+                      boxShadow: p.isDark
+                          ? [BoxShadow(color: Colors.black.withValues(alpha: 0.24), blurRadius: 12, offset: const Offset(0, 4))]
+                          : null,
+                    ),
+                    child: Row(
+                      crossAxisAlignment: CrossAxisAlignment.center,
+                      children: [
+                        InkWell(
+                          key: const Key('composer-plus-btn'),
+                          onTap: () => _openQuickActionsSheet(p, c, session?.isDori == true),
+                          borderRadius: BorderRadius.circular(8),
+                          child: SizedBox(
+                            width: 30,
+                            height: 30,
+                            child: Icon(Icons.add_rounded, size: 19, color: tok.controlInk),
+                          ),
+                        ),
+                        const SizedBox(width: 4),
+                        Expanded(child: inputFocus),
+                        if (!_hasNonEmptyText && !vp.isPad && slimTelemetry.isNotEmpty) ...[
+                          const SizedBox(width: 4),
+                          Container(
+                            padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                            decoration: BoxDecoration(color: p.quietWash, borderRadius: BorderRadius.circular(999)),
+                            child: Text(
+                              slimTelemetry,
+                              key: const Key('composer-inline-context'),
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: TextStyle(
+                                color: p.muted,
+                                fontSize: 10,
+                                fontWeight: FontWeight.w600,
+                                fontFeatures: const [FontFeature.tabularFigures()],
+                              ),
+                            ),
+                          ),
+                        ],
+                        const SizedBox(width: 2),
+                        expandToggleBtn,
+                        if (widget.voiceCall != null) ...[
+                          const SizedBox(width: 2),
+                          VoiceCallToggleChip(voiceCall: widget.voiceCall!),
+                        ],
+                        const SizedBox(width: 5),
+                        actionButton,
+                      ],
+                    ),
+                  );
+                }
                 return Container(
                   decoration: BoxDecoration(
                     color: tok.surfaceBg,
@@ -741,11 +844,11 @@ class _ComposerBarState extends State<ComposerBar> {
                     children: [
                       if (widget.voiceCall != null) ComposerVoiceStatusStrip(call: widget.voiceCall!),
                       Padding(
-                        padding: EdgeInsets.fromLTRB(14, vp.compactComposer ? 7 : 10, 14, vp.compactComposer ? 5 : 7),
+                        padding: EdgeInsets.fromLTRB(14, vp.compactComposer ? 7 : 9, 14, vp.compactComposer ? 5 : 6),
                         child: inputFocus,
                       ),
                   Container(
-                    padding: const EdgeInsets.fromLTRB(7, 5, 7, 6),
+                    padding: const EdgeInsets.fromLTRB(7, 4, 7, 5),
                     decoration: BoxDecoration(
                       border: Border(top: BorderSide(color: tok.hairline.withValues(alpha: 0.7))),
                     ),
@@ -838,6 +941,7 @@ class _ComposerBarState extends State<ComposerBar> {
                                     )
                                   : const SizedBox.shrink(),
                             ),
+                            expandToggleBtn,
                             if (widget.voiceCall != null) ...[
                               const SizedBox(width: 4),
                               VoiceCallToggleChip(voiceCall: widget.voiceCall!),

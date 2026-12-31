@@ -78,7 +78,7 @@ class ViewportSpec {
   bool get singleRowComposer => isCover;
   bool get compactTopToggle => isCover || width < 350;
   bool get compactComposer => isCompactHeight;
-  int get composerMaxLines => isCover ? 2 : (isCompactLandscape ? 3 : 6);
+  int get composerMaxLines => isCover ? 2 : (isCompactLandscape ? 3 : (keyboardVisible ? 3 : 4));
   bool get compactKeyBar => isCompactHeight;
 
   double get flexTopHeight {

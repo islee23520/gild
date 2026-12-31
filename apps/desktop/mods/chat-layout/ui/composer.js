@@ -1,10 +1,10 @@
-import { canPreview, openPreview } from './preview.js';
 import * as fs from 'fs/promises';
 import { div, image } from 'gpui-kit';
 import { Textarea, h_flex, v_flex } from 'gpui-base';
-import { appHome, checking, exec, hc, notify, readTextFile, setShared, shared } from 'herdr';
-import { handlePasteAction, pasteClipboardImage } from '../lib/clipboard.js';
-import { appendAttachments, pickAndAttachFiles } from '../lib/composer-actions.js';
+import { appHome, checking, exec, hc, notify, setShared, shared } from 'herdr';
+import { handlePasteAction } from '../lib/clipboard.js';
+import { appendAttachments } from '../lib/composer-actions.js';
+import { composerNeedsLayoutNotify, isSlimComposerMode, syncComposerAutoGrow } from '../lib/composer-layout.js';
 import { formatComposerTelemetry } from '../lib/crafted-telemetry.js';
 import { openLauncherOverlay } from './launcher.js';
 import { formatDoriSourceLabel } from '../lib/dori-state.js';
@@ -14,7 +14,8 @@ import { handleComposerMenuKey } from '../lib/file-mention-actions.js';
 import { alpha, semanticTokens, statusColor } from '../lib/format.js';
 import { copyTextToClipboard } from '../lib/message-copy.js';
 import { startOrToggleCallMode, triggerSmartVoiceDictate } from '../lib/voice-call-actions.js';
-import { renderVoiceCallControls, voiceCallDeps } from './voice-call-bar.js';
+import { voiceCallDeps } from './voice-call-bar.js';
+import { renderComposerFullToolbar, renderComposerSlimRow } from './composer-controls.js';
 import { renderDoriReplyBanner } from './dori-bar.js';
 import { renderGuestReplyBanner } from './guest-speaker-bar.js';
 import { renderDoriHcTargetBanner } from './dori-hc-header.js';
@@ -32,6 +33,8 @@ import { resolveSharedRevMemo } from '../lib/sidebar-render-cache.js';
 import { renderComposerMagicStrip } from './rainbow-text.js';
 import { renderPlanStrip } from './plan-strip.js';
 import { renderSlashMenu } from './slash-menu.js';
+
+export { composerNeedsLayoutNotify, syncComposerAutoGrow };
 
 const pasteDeps = (target) => ({
   appHome, checking, exec, fs, notify, shared, appendAttachments, getTargetAddress: () => target?.address || '',
@@ -96,6 +99,42 @@ export const renderComposer = (ctx) => {
         }))
     : null;
 
+  const slimMode = isSlimComposerMode({
+    draft: view.draft,
+    attachmentsCount: view.attachments.length,
+    composerExpanded: Boolean(view.composerExpanded),
+    anyMenu,
+  });
+  const telemetryText = slimMode ? '' : String(formatComposerTelemetry(ctx.nativeState) || '');
+  const inputBox = div().id('composer-box').w_full().min_w(0).overflow_hidden()
+    .key_context(composerContextName(view, hasMenuItems))
+    .on_action('chat_layout_send', (_e, cx) => view.send(cx))
+    .on_action('chat_layout_blur', () => view.ta?.blur())
+    .on_action('chat_layout_paste', (_e, cx) => handlePasteAction(view, cx, pasteDeps(target)))
+    .on_action('chat_layout_voice_toggle', (_e, cx) => triggerSmartVoiceDictate(view, target, provider, cx, voiceCallDeps()))
+    .on_action('chat_layout_voice_call', (_e, cx) => startOrToggleCallMode(view, target, provider, cx, voiceCallDeps()))
+    .on_action('chat_layout_move_to', (_e, cx) => view.openMoveTo(cx))
+    .on_action('chat_layout_slash_up', (_e, cx) => handleComposerMenuKey('up', ctx, cx))
+    .on_action('chat_layout_slash_down', (_e, cx) => handleComposerMenuKey('down', ctx, cx))
+    .on_action('chat_layout_slash_tab', (_e, cx) => handleComposerMenuKey('tab', ctx, cx))
+    .on_action('chat_layout_slash_enter', (_e, cx) => handleComposerMenuKey('enter', ctx, cx))
+    .on_action('chat_layout_slash_esc', (_e, cx) => handleComposerMenuKey('esc', ctx, cx))
+    .on_action('chat_layout_agent_prev', (_e, cx) => view.stepAgent(cx, -1)).on_action('chat_layout_agent_next', (_e, cx) => view.stepAgent(cx, 1))
+    .on_action('chat_layout_tab_prev', (_e, cx) => view.stepTab(cx, -1)).on_action('chat_layout_tab_next', (_e, cx) => view.stepTab(cx, 1))
+    .on_action('chat_layout_space_prev', (_e, cx) => view.stepSpace(cx, -1)).on_action('chat_layout_space_next', (_e, cx) => view.stepSpace(cx, 1))
+    .on_action('chat_layout_tab_1', (_e, cx) => view.selectTabNum(cx, 1)).on_action('chat_layout_tab_2', (_e, cx) => view.selectTabNum(cx, 2)).on_action('chat_layout_tab_3', (_e, cx) => view.selectTabNum(cx, 3))
+    .on_action('chat_layout_tab_4', (_e, cx) => view.selectTabNum(cx, 4)).on_action('chat_layout_tab_5', (_e, cx) => view.selectTabNum(cx, 5)).on_action('chat_layout_tab_6', (_e, cx) => view.selectTabNum(cx, 6))
+    .on_action('chat_layout_tab_7', (_e, cx) => view.selectTabNum(cx, 7)).on_action('chat_layout_tab_8', (_e, cx) => view.selectTabNum(cx, 8)).on_action('chat_layout_tab_9', (_e, cx) => view.selectTabNum(cx, 9))
+    .on_action('chat_layout_space_1', (_e, cx) => view.selectSpaceNum(cx, 1)).on_action('chat_layout_space_2', (_e, cx) => view.selectSpaceNum(cx, 2)).on_action('chat_layout_space_3', (_e, cx) => view.selectSpaceNum(cx, 3))
+    .on_action('chat_layout_space_4', (_e, cx) => view.selectSpaceNum(cx, 4)).on_action('chat_layout_space_5', (_e, cx) => view.selectSpaceNum(cx, 5)).on_action('chat_layout_space_6', (_e, cx) => view.selectSpaceNum(cx, 6))
+    .on_action('chat_layout_space_7', (_e, cx) => view.selectSpaceNum(cx, 7)).on_action('chat_layout_space_8', (_e, cx) => view.selectSpaceNum(cx, 8)).on_action('chat_layout_space_9', (_e, cx) => view.selectSpaceNum(cx, 9))
+    .on_action('chat_layout_toggle_thread', (_e, cx) => view.toggleChatTerminal(cx))
+    .on_action('chat_layout_cycle_mode', (_e, cx) => { if (target?.address && !target.isDori && !target.isRoom) { hc(['keys', target.address, 'shift-tab']).catch(() => {}); cx.notify(); } })
+    .on_action('chat_layout_resume', () => openLauncherOverlay(target && !target.isRoom ? target : channel, { mode: 'resume', activeAddress: target && !target.isRoom ? (target.address || '') : '', activeProvider: provider || '' }))
+    .on_action('chat_layout_latest', (_e, cx) => { view.scrollToBottom(cx, true); cx.notify(); })
+    .on_action('chat_layout_new_chat', () => openLauncherOverlay(channel))
+    .child(Textarea.new(view.ta).w_full().min_w(0).px(slimMode ? 6 : 14).pt(slimMode ? 5 : 10).pb(slimMode ? 5 : 6).text_size(13.5).text_color(t.foreground).bg('#00000000'));
+
   return v_flex().w_full().min_w(0)
     .when(Boolean(view.activeSel?.text), (e) => e.child(
       h_flex().id('selection-copy-bar').mx(18).mt(4).mb(2).px(10).py(5).gap(8).items_center().rounded(8)
@@ -153,8 +192,8 @@ export const renderComposer = (ctx) => {
     .when(Boolean(target?.isRoom), (e) => withChild(e, renderRoomComposerBar(ctx)))
     .when(Boolean(target?.address && !target.isDori && !target.isRoom), (e) => withChild(e, renderGuestReplyBanner(ctx)))
     .child(
-      v_flex().w_full().min_w(0).items_center().px(20).pb(14).pt(anyMenu ? 0 : 6).child(
-      v_flex().id('composer-drop').w_full().max_w(800).min_w(0).overflow_hidden().rounded(14)
+      v_flex().w_full().min_w(0).items_center().px(20).pb(slimMode ? 10 : 12).pt(anyMenu ? 0 : 4).child(
+      v_flex().id('composer-drop').w_full().max_w(800).min_w(0).overflow_hidden().rounded(slimMode ? 12 : 14)
         .border(1).border_color(view.inputFocused ? alpha(t.accent, 0.72) : alpha(t.border, 0.92)).bg(t.surface)
         .on_drop((e, cx) => { if (e?.paths?.length) { cx.stop_propagation(); appendAttachments(view, e.paths, cx); } })
         .when(!anyMenu && !target?.isDori && !target?.isRoom, (el) => withChild(el, renderPlanStrip(ctx)))
@@ -177,75 +216,14 @@ export const renderComposer = (ctx) => {
         .when(true, (e) => withChild(e, renderComposerReviewChips({ view, target, t })))
         .when(true, (e) => withChild(e, renderQuoteReplyBanner({ view, target, t })))
         .when(Boolean(attachmentChips), (e) => e.child(attachmentChips))
-        .child(
-          div().id('composer-box').w_full().min_w(0).overflow_hidden()
-            .key_context(composerContextName(view, hasMenuItems))
-            .on_action('chat_layout_send', (_e, cx) => view.send(cx))
-            .on_action('chat_layout_blur', () => view.ta?.blur())
-            .on_action('chat_layout_paste', (_e, cx) => handlePasteAction(view, cx, pasteDeps(target)))
-            .on_action('chat_layout_voice_toggle', (_e, cx) => triggerSmartVoiceDictate(view, target, provider, cx, voiceCallDeps()))
-            .on_action('chat_layout_voice_call', (_e, cx) => startOrToggleCallMode(view, target, provider, cx, voiceCallDeps()))
-            .on_action('chat_layout_move_to', (_e, cx) => view.openMoveTo(cx))
-            .on_action('chat_layout_slash_up', (_e, cx) => handleComposerMenuKey('up', ctx, cx))
-            .on_action('chat_layout_slash_down', (_e, cx) => handleComposerMenuKey('down', ctx, cx))
-            .on_action('chat_layout_slash_tab', (_e, cx) => handleComposerMenuKey('tab', ctx, cx))
-            .on_action('chat_layout_slash_enter', (_e, cx) => handleComposerMenuKey('enter', ctx, cx))
-            .on_action('chat_layout_slash_esc', (_e, cx) => handleComposerMenuKey('esc', ctx, cx))
-            .on_action('chat_layout_agent_prev', (_e, cx) => view.stepAgent(cx, -1)).on_action('chat_layout_agent_next', (_e, cx) => view.stepAgent(cx, 1))
-            .on_action('chat_layout_tab_prev', (_e, cx) => view.stepTab(cx, -1)).on_action('chat_layout_tab_next', (_e, cx) => view.stepTab(cx, 1))
-            .on_action('chat_layout_space_prev', (_e, cx) => view.stepSpace(cx, -1)).on_action('chat_layout_space_next', (_e, cx) => view.stepSpace(cx, 1))
-            .on_action('chat_layout_tab_1', (_e, cx) => view.selectTabNum(cx, 1)).on_action('chat_layout_tab_2', (_e, cx) => view.selectTabNum(cx, 2)).on_action('chat_layout_tab_3', (_e, cx) => view.selectTabNum(cx, 3))
-            .on_action('chat_layout_tab_4', (_e, cx) => view.selectTabNum(cx, 4)).on_action('chat_layout_tab_5', (_e, cx) => view.selectTabNum(cx, 5)).on_action('chat_layout_tab_6', (_e, cx) => view.selectTabNum(cx, 6))
-            .on_action('chat_layout_tab_7', (_e, cx) => view.selectTabNum(cx, 7)).on_action('chat_layout_tab_8', (_e, cx) => view.selectTabNum(cx, 8)).on_action('chat_layout_tab_9', (_e, cx) => view.selectTabNum(cx, 9))
-            .on_action('chat_layout_space_1', (_e, cx) => view.selectSpaceNum(cx, 1)).on_action('chat_layout_space_2', (_e, cx) => view.selectSpaceNum(cx, 2)).on_action('chat_layout_space_3', (_e, cx) => view.selectSpaceNum(cx, 3))
-            .on_action('chat_layout_space_4', (_e, cx) => view.selectSpaceNum(cx, 4)).on_action('chat_layout_space_5', (_e, cx) => view.selectSpaceNum(cx, 5)).on_action('chat_layout_space_6', (_e, cx) => view.selectSpaceNum(cx, 6))
-            .on_action('chat_layout_space_7', (_e, cx) => view.selectSpaceNum(cx, 7)).on_action('chat_layout_space_8', (_e, cx) => view.selectSpaceNum(cx, 8)).on_action('chat_layout_space_9', (_e, cx) => view.selectSpaceNum(cx, 9))
-            .on_action('chat_layout_toggle_thread', (_e, cx) => view.toggleChatTerminal(cx))
-            .on_action('chat_layout_cycle_mode', (_e, cx) => { if (target?.address && !target.isDori && !target.isRoom) { hc(['keys', target.address, 'shift-tab']).catch(() => {}); cx.notify(); } })
-            .on_action('chat_layout_resume', () => openLauncherOverlay(target && !target.isRoom ? target : channel, { mode: 'resume', activeAddress: target && !target.isRoom ? (target.address || '') : '', activeProvider: provider || '' }))
-            .on_action('chat_layout_latest', (_e, cx) => { view.scrollToBottom(cx, true); cx.notify(); })
-            .on_action('chat_layout_new_chat', () => openLauncherOverlay(channel))
-            .child(Textarea.new(view.ta).w_full().min_w(0).px(14).pt(11).pb(6).text_size(13.5).text_color(t.foreground).bg('#00000000'))
-        )
-        .child(
-          h_flex().w_full().min_w(0).overflow_hidden().px(10).pt(5).pb(7).items_center().gap(3).border_t(1).border_color(alpha(t.border, 0.35))
-            .child(h_flex().id('attach-btn').tooltip('파일 첨부').size(26).flex_shrink(0).rounded(6).items_center().justify_center().cursor_pointer()
-              .bg('#00000000').hover((st) => st.bg(t.hover))
-              .on_click((_e, cx) => pickAndAttachFiles(view, cx))
-              .child(uiIcon('plus', 14, t.muted)))
-            .child(h_flex().id('paste-img-btn').tooltip('클립보드 이미지 붙여넣기 (Ctrl+V)').size(26).flex_shrink(0).rounded(6).items_center().justify_center().cursor_pointer()
-              .bg('#00000000').hover((st) => st.bg(t.hover)).on_click((_e, cx) => pasteClipboardImage(view, cx, pasteDeps(target)))
-              .child(uiIcon('image', 13.5, t.muted)))
-            .when(canPreview(), (e) => e.child(
-              h_flex().id('open-preview').tooltip('미디어/문서 미리보기').size(26).flex_shrink(0).rounded(6).items_center().justify_center().cursor_pointer()
-                .bg('#00000000').hover((st) => st.bg(t.hover)).on_click((_e, cx) => openPreview(view, cx)).child(uiIcon('eye', 13.5, t.muted))
-            ))
-            .when(Boolean(ctx.nativeState?.cycleMode && target?.address && !target.isDori && !target.isRoom), (e) => e.child(
-              h_flex().id('composer-mode-cycle').tooltip('실행 모드 전환 (Shift+Tab)').h(24).px(8).ml(2).gap(4).rounded(99).flex_shrink(0).items_center().cursor_pointer()
-                .bg(alpha(t.accent, 0.1)).border(1).border_color(alpha(t.accent, 0.28)).hover((st) => st.bg(alpha(t.accent, 0.18)))
-                .text_size(10).font_semibold().text_color(t.accent)
-                .on_click((_ev, cx) => { cx.stop_propagation(); hc(['keys', target.address, 'shift-tab']).catch(() => {}); cx.notify(); })
-                .child(div().size(5).rounded(99).bg(t.accent))
-                .child(String(ctx.nativeState.cycleMode))
-            ))
-            .child(div().flex_1())
-            .when((view.feedWidth || 640) >= 480, (e) => e
-              .child(div().id('composer-telemetry').flex_shrink(0).max_w(210).px(7).py(2).rounded(99).bg(alpha(t.foreground, 0.04)).truncate().text_size(10).font_medium().text_color(t.muted).child(String(formatComposerTelemetry(ctx.nativeState) || '')))
-              .child(div().w(1).h(12).mx(5).flex_shrink(0).bg(alpha(t.border, 0.5))))
-            .when(true, (e) => withChild(e, renderVoiceCallControls(ctx)))
-            .child(canStopAgent
-              ? h_flex().id('stop-agent-btn').tooltip('에이전트 실행 중단 (Esc)').size(30).ml(4).flex_shrink(0).rounded(9).items_center().justify_center().cursor_pointer()
-                  .bg(alpha(sem.blocked, 0.16)).border(1).border_color(alpha(sem.blocked, 0.45))
-                  .hover((st) => st.bg(alpha(sem.blocked, 0.26)).border_color(sem.blocked))
-                  .on_mouse_down('left', (_e, cx) => cx.stop_propagation()).on_click(stopAgent)
-                  .child(uiIcon('square', 11, sem.blocked))
-              : h_flex().id('send-btn').tooltip(sendTooltip).size(30).ml(4).flex_shrink(0).rounded(9).items_center().justify_center().cursor_pointer()
-                  .bg(canSend ? t.foreground : alpha(t.foreground, sem.dark ? 0.08 : 0.07))
-                  .when(canSend, (e) => e.hover((st) => st.opacity(0.88)))
-                  .on_mouse_down('left', (_e, cx) => { cx.stop_propagation(); view.send(cx); })
-                  .on_click((_e, cx) => { cx.stop_propagation(); view.send(cx); })
-                  .child(view.sending ? uiSpinner(12, canSend ? t.background : t.dim) : uiIcon('arrow-up', 14, canSend ? t.background : t.dim)))
-        )
+        .when(slimMode, (e) => e.child(renderComposerSlimRow({
+          ctx, view, t, sem, inputEl: inputBox, canStopAgent, canSend, sendTooltip, stopAgent,
+        })))
+        .when(!slimMode, (e) => e
+          .child(inputBox)
+          .child(renderComposerFullToolbar({
+            ctx, view, t, target, sem, pasteDeps, telemetryText, canStopAgent, canSend, sendTooltip, stopAgent,
+          })))
       )
     );
 };

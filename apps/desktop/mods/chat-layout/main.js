@@ -52,11 +52,11 @@ import { VOICE_CALL_KEY } from './lib/voice-call.js';
 import { startOrToggleCallMode, syncVoiceCallOnTargetSwitch, triggerSmartVoiceDictate } from './lib/voice-call-actions.js';
 import { renderActiveCallBanner, voiceCallDeps } from './ui/voice-call-bar.js';
 import { detectProvider, probeSlashCommands } from './providers/index.js';
-import { renderComposer } from './ui/composer.js';
+import { composerNeedsLayoutNotify, renderComposer, syncComposerAutoGrow } from './ui/composer.js';
 import { initKeySettings } from './ui/keys-settings.js';
 import { initArtifactSidebar, renderRightSidebar } from './ui/right-sidebar.js';
 import { renderRightDrawerOverlay } from './ui/right-drawer-overlay.js';
-import { initAnswerInput, renderAnswerCard } from './ui/answer-card.js';
+import { initAnswerInput, renderAnswerCard, shouldRenderComposer, syncAnswerCardOnScroll } from './ui/answer-card.js';
 import { renderDoriSourceBar } from './ui/dori-bar.js';
 import { renderFeedHeader, renderFeedTitleBar } from './ui/feedbar.js';
 import { renderGuestSpeakerBar } from './ui/guest-speaker-bar.js';
@@ -100,15 +100,15 @@ export default class Chat extends View {
     const own = () => this.ownTarget();
     this.answerFocus = cx.focus_handle(); this.depthFocus = cx.focus_handle(); this.artifactSidebarFocus = cx.focus_handle(); initAnswerInput(this, cx, { InputState, getTarget: own }); initBrowserInputs(this, InputState);
     this.ta = TextareaState.new({ placeholder: '메시지 입력…   @ 파일   / · $ 스킬/명령어' });
-    this.ta.set_auto_grow(1, 5); this.ta.set_soft_wrap(true);
+    this.ta.set_auto_grow(1, 4); this.ta.set_soft_wrap(true);
     this.ta.on('change', (_e, cx) => {
       if (this.syncingDraft) return;
       const prev = this.draft || '', next = this.ta.value(), addr = this.lastAddr || own()?.address || '';
-      this.draft = next; this._draftDirty = true; if (addr) this.draftsByAddr?.set?.(addr, next); resetComposerDraftMentions(this);
+      this.draft = next; this._draftDirty = true; if (addr) this.draftsByAddr?.set?.(addr, next); resetComposerDraftMentions(this); if (!next && this.composerExpanded) { this.composerExpanded = false; syncComposerAutoGrow(this); }
       const cur = resolveCursorOffset(this.ta, next), hasTrigger = /(?:^|\s)[/@$#]/.test(next) || /(?:^|\s)[/@$#]/.test(prev) || this.slashManualOpen || this.fileManualOpen || this.personaMentionManualOpen;
       if (hasTrigger) { const tgt = own(); if (detectSlashQuery(next, false, null, cur).open) this.refreshSlash(cx, tgt, false); else if (!tgt?.isRoom && !tgt?.isDori && detectFileMention(next, false, null, cur).open) refreshFileCatalog(this, cx, tgt, activeSpace()?.folder || '', false); }
       if (!this._draftFlushArmed && cx?.timer?.after) { this._draftFlushArmed = true; cx.timer.after(300, () => { this._draftFlushArmed = false; if (this._draftDirty) updateActiveDraft(this, this.lastAddr || own()?.address || '', this.draft, { setShared }); }); }
-      if (hasTrigger || Boolean(prev.trim()) !== Boolean(next.trim())) cx.notify();
+      if (hasTrigger || composerNeedsLayoutNotify(prev, next)) cx.notify();
     });
     this.ta.on('focus', (_e, cx) => { this.inputFocused = true; this.scrollToBottom(cx, true); syncComposerShortcuts(this, cx, shared, { isMac: appWindow()?.platform === 'macos' }); cx.notify(); });
     this.ta.on('blur', (_e, cx) => { this.inputFocused = false; cx.notify(); });
@@ -130,7 +130,7 @@ export default class Chat extends View {
   isConfirming(key) { return Boolean(this.confirmClose && this.confirmClose.key === key && Date.now() < this.confirmClose.expiresAt); }
   requestClose(key, actionFn, cx) { if (this.isConfirming(key)) { this.confirmClose = null; actionFn(); cx.notify(); return; } this.confirmClose = { key, expiresAt: Date.now() + 4000 }; cx.notify(); if (!checking()) cx.timer.after(4100, (cx) => { if (this.confirmClose?.key === key && Date.now() >= this.confirmClose.expiresAt) { this.confirmClose = null; cx.notify(); } }); }
   focusComposer(cx, force = false) { if (!force && isInteractionLocked(this.answerDrafts, this.ownTarget()?.address)) return; this.ta?.focus(); cx?.timer?.after(60, () => { if (force || !isInteractionLocked(this.answerDrafts, this.ownTarget()?.address)) this.ta?.focus(); }); }
-  scrollToBottom(cx, force = false) { if (!force && isInteractionLocked(this.answerDrafts, this.lastAddr)) { this.hasUnseenBelow = true; return; } if (!shouldFollowBottom(this.stickToBottom, force)) { this.hasUnseenBelow = true; return; } this.stickToBottom = true; this.hasUnseenBelow = false; const snap = () => { if (this.bottomIndex >= 0) this.scroll.scroll_to_item(this.bottomIndex); }; snap(); cx?.timer?.after(30, snap); cx?.timer?.after(140, snap); cx?.timer?.after(350, snap); }
+  scrollToBottom(cx, force = false) { if (!force && isInteractionLocked(this.answerDrafts, this.lastAddr)) { this.hasUnseenBelow = true; return; } if (!shouldFollowBottom(this.stickToBottom, force)) { this.hasUnseenBelow = true; return; } this.stickToBottom = true; this.hasUnseenBelow = false; syncAnswerCardOnScroll(this.answerDrafts?.get?.(this.lastAddr), { stickToBottom: true, inputFocused: this.answerInputFocused, view: this }); const snap = () => { if (this.bottomIndex >= 0) this.scroll.scroll_to_item(this.bottomIndex); }; snap(); cx?.timer?.after(30, snap); cx?.timer?.after(140, snap); cx?.timer?.after(350, snap); }
   refreshNative(cx, target, forceScroll = false, force = false) { runNativeRefresh(this, cx, target, forceScroll, force); }
   refreshTranscript(cx, address, forceScroll = false) { runTranscriptRefresh(this, cx, address, forceScroll); }
   refreshSlash(cx, target, force = false) { runSlashRefresh(this, cx, target, force); }
@@ -210,7 +210,7 @@ export default class Chat extends View {
   send(cx) { runSafely('send', 'feed', cx, () => {
     const target = this.ownTarget(), allSp = spaces(), sp = (target?.spaceId && allSp.find((s) => s.id === target.spaceId)) || activeSpace();
     const rc = resolveRoomViewContext({ channel: sp, activeTarget: target, allSpaces: allSp, allPanes: panes(), allAgents: agents(), liveTerminals: terminals().filter((tm) => tm.state === 'live') });
-    runSendMessage(this, target, cx, { ...rc, refreshRoom: (nCx, force) => runRoomRefresh(this, nCx, rc.roomSessions, force) });
+    runSendMessage(this, target, cx, { ...rc, refreshRoom: (nCx, force) => runRoomRefresh(this, nCx, rc.roomSessions, force) }); if (this.composerExpanded) { this.composerExpanded = false; syncComposerAutoGrow(this); }
   }); }
 
   render(cx) { this._renderCx = cx; const role = props()?.role, baseT = theme(), nowT = Date.now(), tm = Chat._themeMemo; const t = (tm && tm.base === baseT && (nowT - tm.at) < 800) ? tm.val : (Chat._themeMemo = { at: nowT, base: baseT, val: applyGlassTheme(resolveActiveTheme(baseT, shared(GILDD_THEME_KEY)), shared(GLASS_MODE_KEY) ?? (layout()?.window_blur ? 'medium' : 'off')) }).val; return safeRender(this, role, t, () => this.renderRole(cx, role, t), cx); }
@@ -247,17 +247,17 @@ export default class Chat extends View {
     const feedCtx = { ...baseCtx, ...menus, voiceCall: vcVal, paneId: isSideFeed ? 'side-panel' : 'feed', target: activeTarget, provider, nativeState, transcript, usingNativeTurns, roomSent: activeTarget?.isRoom ? (this.roomSentBySpace.get(roomSentKey(activeTarget)) || []) : [], turns: usingNativeTurns ? nativeState.turns : (transcript?.turns || []), targetMachine: resolveTargetMachine(activeTarget), canSend: Boolean((this.draft.trim() || this.attachments.some((a) => !a.pending)) && !this.attachments.some((a) => a.pending) && activeTarget && !this.sending), pendingPrompt: resolveActivePrompt(this.answerDrafts, activeTarget?.address, livePrompt, activeTarget?.status) };
     const doriSubBar = !isSideFeed && activeTarget?.isDori ? renderDoriSourceBar(feedCtx) : null, callBanner = !isSideFeed ? renderActiveCallBanner(feedCtx) : null, depthArt = !isSideFeed ? (renderFeedMainPanel({ ...feedCtx, cx }) || renderFeedArtifactDepth({ ...feedCtx, cx })) : null;
     markRenderStage(role, 'build-feed'); const feedChildren = depthArt ? [] : buildFeedChildren(feedCtx);
-    markRenderStage(role, 'render-composer'); const composerEl = depthArt ? null : renderComposer(feedCtx);
+    markRenderStage(role, 'render-composer'); const composerEl = (depthArt || !shouldRenderComposer(feedCtx.pendingPrompt, this.answerDrafts?.get?.(activeTarget?.address), this)) ? null : renderComposer(feedCtx);
     markRenderStage(role, 'render-inspector'); const inspEl = renderStatusInspector(feedCtx) || div();
     markRenderStage(role, 'render-header'); const hdrEl = isSideFeed ? null : (renderFeedHeader(feedCtx) || div()), titleEl = !isSideFeed && !activeTarget?.isDori ? renderFeedTitleBar(feedCtx) : null, guestBarEl = !isSideFeed && !activeTarget?.isDori && !activeTarget?.isRoom ? renderGuestSpeakerBar({ ...feedCtx, allSpaces }) : null, ansEl = (!depthArt && feedCtx.pendingPrompt) ? renderAnswerCard(feedCtx) : null;
     const sideDrag = !isSideFeed ? getSidePanelDrag({ shared }) : null, sideDropEl = sideDrag ? renderFeedSideDropOverlay({ view: this, drag: sideDrag, t, onDock: (d, nCx) => dockTabToSidePanel(d, { view: this, layout, run, shared, setShared, openOverlay, closeOverlay, cx: nCx, currentMainAddr: activeTarget?.address || '', roomSessions: roomCtx.roomSessions, onSelectMain: (alt) => this.selectItem(alt, false, nCx) }), onCancel: (nCx) => cancelTabDrag(this, { layout, run, shared, setShared, cx: nCx }) }) : null;
     markRenderStage(role, 'assemble-root');
     return renderFeedRootShell({
       view: this, isSideFeed, t, hdrEl, titleEl, guestBarEl, callBanner, doriSubBar, depthArt, feedChildren, ansEl, composerEl, inspEl, sideDropEl, topHidden: Boolean(snap.topHidden), onToggleSidebar: (nCx) => { toggleFullscreenPanel('sidebar'); nCx?.notify?.(); }, onToggleRightPanel: (nCx) => { toggleFullscreenPanel('artifact-pane'); nCx?.notify?.(); },
-      onResize: (sz, nCx) => syncMeasuredWidth(this, 'feedWidth', sz?.width, settings()?.zoom, nCx), onDrop: (e, nCx) => { if (e?.paths?.length) appendAttachments(this, e.paths, nCx); },
+      onResize: (sz, nCx) => { syncMeasuredWidth(this, 'feedWidth', sz?.width, settings()?.zoom, nCx); if (syncMeasuredWidth(this, 'feedHeight', sz?.height, settings()?.zoom, nCx)) syncComposerAutoGrow(this); }, onDrop: (e, nCx) => { if (e?.paths?.length) appendAttachments(this, e.paths, nCx); },
       onMouseMove: (ev, nCx) => { if (!isSideFeed) updateTabDragMove(this, ev, { layout, run, shared, setShared, cx: nCx }); }, onMouseUp: (_e, nCx) => { clearDrag(this, nCx); if (!isSideFeed) cancelTabDrag(this, { layout, run, shared, setShared, cx: nCx }); },
       onScrollSize: (s, nCx) => { const room = Math.round(s.height / (settings()?.zoom || 1)); if (room !== this.videoRoom) { this.videoRoom = room; nCx.notify(); } },
-      onWheel: (e, nCx) => { const off = this.scroll?.offset?.(), vp = this.scroll?.viewport_size?.(), cs = this.scroll?.content_size?.(), next = nextStickyAfterWheel(this.stickToBottom, e.delta.y, off?.y ?? 0, vp?.height ?? 0, cs?.height ?? 0); if (next !== this.stickToBottom) { this.stickToBottom = next; if (next) this.hasUnseenBelow = false; nCx.notify(); } },
+      onWheel: (e, nCx) => { const off = this.scroll?.offset?.(), vp = this.scroll?.viewport_size?.(), cs = this.scroll?.content_size?.(), next = nextStickyAfterWheel(this.stickToBottom, e.delta.y, off?.y ?? 0, vp?.height ?? 0, cs?.height ?? 0); if (next !== this.stickToBottom) { this.stickToBottom = next; if (next) this.hasUnseenBelow = false; syncAnswerCardOnScroll(this.answerDrafts?.get?.(activeTarget?.address), { stickToBottom: next, inputFocused: this.answerInputFocused, view: this }); nCx.notify(); } },
     });
   }
 }

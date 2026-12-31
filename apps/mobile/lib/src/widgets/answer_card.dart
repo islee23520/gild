@@ -1,9 +1,11 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import '../answer_card_layout.dart';
 import '../app_controller.dart';
 import '../models.dart';
 import '../pty_answer_sender.dart';
 import '../theme.dart';
+import '../viewport_layout.dart';
 import 'artifact_preview_sheet.dart';
 
 class NeedsAnswerCard extends StatefulWidget {
@@ -308,31 +310,166 @@ class _NeedsAnswerCardState extends State<NeedsAnswerCard> {
       elevation: 0,
     );
 
+    final mq = MediaQuery.of(context);
+    final vp = ViewportSpec.of(context);
+    final displayMode = widget.controller.answerCardDisplayMode;
+    final caps = computeMobileAnswerCardCaps(
+      viewportHeight: vp.height,
+      bottomInset: mq.viewInsets.bottom,
+      isCover: vp.isCover,
+      keyboardVisible: vp.keyboardVisible,
+      showingWriteIn: _showWriteIn,
+    );
+
+    if (displayMode != AnswerCardDisplayMode.expanded) {
+      final isComposerMode = displayMode == AnswerCardDisplayMode.composer;
+      final isArt = prompt.kind == 'artifact-approval';
+      final summary = formatMobileAnswerPeekSummary(
+        prompt: prompt,
+        step: clampedStep,
+        questionCount: questions.length,
+        answeredCount: answeredCount,
+      );
+      return Padding(
+        key: const Key('needs-answer-card'),
+        padding: EdgeInsets.fromLTRB(12, 4, 12, isComposerMode ? 4 : 8),
+        child: Material(
+          key: const Key('needs-answer-peek-bar'),
+          color: p.surface,
+          borderRadius: BorderRadius.circular(10),
+          clipBehavior: Clip.antiAlias,
+          child: InkWell(
+            onTap: () {
+              HapticFeedback.selectionClick();
+              widget.controller.expandAnswerCard();
+            },
+            child: Container(
+              height: 40,
+              decoration: BoxDecoration(
+                borderRadius: BorderRadius.circular(10),
+                border: Border.all(color: p.hairline),
+              ),
+              child: Stack(
+                children: [
+                  Positioned(
+                    left: 0,
+                    top: 0,
+                    bottom: 0,
+                    width: 2,
+                    child: ColoredBox(color: p.yellow),
+                  ),
+                  Padding(
+                    padding: const EdgeInsets.fromLTRB(12, 0, 8, 0),
+                    child: Row(
+                      children: [
+                        Container(width: 6, height: 6, decoration: BoxDecoration(color: p.yellow, shape: BoxShape.circle)),
+                        const SizedBox(width: 6),
+                        Container(
+                          padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                          decoration: BoxDecoration(
+                            color: (isArt ? p.accent : p.yellow).withValues(alpha: 0.16),
+                            borderRadius: BorderRadius.circular(5),
+                          ),
+                          child: Text(
+                            isArt ? '승인 대기' : '응답 대기',
+                            style: TextStyle(color: isArt ? p.accent : p.yellow, fontSize: 10, fontWeight: FontWeight.w700),
+                          ),
+                        ),
+                        const SizedBox(width: 7),
+                        Expanded(
+                          child: Text(
+                            summary,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: TextStyle(color: p.fg, fontSize: 12, fontWeight: FontWeight.w600),
+                          ),
+                        ),
+                        if (!isComposerMode) ...[
+                          const SizedBox(width: 4),
+                          InkWell(
+                            key: const Key('answer-peek-composer-btn'),
+                            borderRadius: BorderRadius.circular(6),
+                            onTap: () {
+                              HapticFeedback.selectionClick();
+                              widget.controller.switchAnswerCardToComposer();
+                            },
+                            child: Container(
+                              padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 4),
+                              decoration: BoxDecoration(
+                                color: p.secondaryBtn,
+                                borderRadius: BorderRadius.circular(6),
+                                border: Border.all(color: p.hairline),
+                              ),
+                              child: Text('채팅', style: TextStyle(color: p.fg, fontSize: 11, fontWeight: FontWeight.w600)),
+                            ),
+                          ),
+                        ],
+                        const SizedBox(width: 5),
+                        InkWell(
+                          key: const Key('answer-peek-expand-btn'),
+                          borderRadius: BorderRadius.circular(6),
+                          onTap: () {
+                            HapticFeedback.selectionClick();
+                            widget.controller.expandAnswerCard();
+                          },
+                          child: Container(
+                            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+                            decoration: BoxDecoration(
+                              color: p.monoPrimaryBg,
+                              borderRadius: BorderRadius.circular(6),
+                            ),
+                            child: Row(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                Icon(Icons.keyboard_arrow_up_rounded, size: 13, color: p.monoPrimaryFg),
+                                const SizedBox(width: 2),
+                                Text(
+                                  isComposerMode ? '답변 카드' : '펼치기',
+                                  style: TextStyle(color: p.monoPrimaryFg, fontSize: 11, fontWeight: FontWeight.w700),
+                                ),
+                              ],
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
+      );
+    }
+
     return Padding(
       key: const Key('needs-answer-card'),
-      padding: const EdgeInsets.fromLTRB(12, 4, 12, 6),
-      child: ClipRRect(
-        borderRadius: BorderRadius.circular(10),
-        child: Container(
-          decoration: BoxDecoration(
-            color: p.surface,
-            borderRadius: BorderRadius.circular(10),
-            border: Border.all(color: p.hairline),
-          ),
-          child: Stack(
-            children: [
-              Positioned(
-                left: 0,
-                top: 0,
-                bottom: 0,
-                width: 2,
-                child: ColoredBox(color: p.yellow),
-              ),
-              Padding(
-                padding: const EdgeInsets.fromLTRB(14, 10, 12, 10),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
+      padding: const EdgeInsets.fromLTRB(12, 4, 12, 8),
+      child: ConstrainedBox(
+        constraints: BoxConstraints(maxHeight: caps.cardMaxHeight),
+        child: ClipRRect(
+          borderRadius: BorderRadius.circular(10),
+          child: Container(
+            decoration: BoxDecoration(
+              color: p.surface,
+              borderRadius: BorderRadius.circular(10),
+              border: Border.all(color: p.hairline),
+            ),
+            child: Stack(
+              children: [
+                Positioned(
+                  left: 0,
+                  top: 0,
+                  bottom: 0,
+                  width: 2,
+                  child: ColoredBox(color: p.yellow),
+                ),
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(14, 8, 10, 9),
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
                     Row(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
@@ -363,16 +500,46 @@ class _NeedsAnswerCardState extends State<NeedsAnswerCard> {
                             style: TextStyle(color: p.fg, fontSize: 13, fontWeight: FontWeight.w600, height: 1.4),
                           ),
                         ),
+                        Tooltip(
+                          message: '일반 채팅 입력으로 전환',
+                          child: InkWell(
+                            key: const Key('answer-switch-composer-btn'),
+                            borderRadius: BorderRadius.circular(6),
+                            onTap: () {
+                              HapticFeedback.selectionClick();
+                              widget.controller.switchAnswerCardToComposer();
+                            },
+                            child: Padding(
+                              padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 4),
+                              child: Icon(Icons.chat_bubble_outline_rounded, size: 15, color: p.muted),
+                            ),
+                          ),
+                        ),
+                        Tooltip(
+                          message: '대화 맥락 보기 (접기)',
+                          child: InkWell(
+                            key: const Key('answer-collapse-btn'),
+                            borderRadius: BorderRadius.circular(6),
+                            onTap: () {
+                              HapticFeedback.selectionClick();
+                              widget.controller.collapseAnswerCard(auto: false);
+                            },
+                            child: Padding(
+                              padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 4),
+                              child: Icon(Icons.keyboard_arrow_down_rounded, size: 18, color: p.muted),
+                            ),
+                          ),
+                        ),
                         TextButton(
                           style: TextButton.styleFrom(
-                            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+                            padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 4),
                             minimumSize: const Size(0, 28),
                             tapTargetSize: MaterialTapTargetSize.shrinkWrap,
                           ),
                           onPressed: _submitting ? null : () => _dispatchSteps(const [
                             {'type': 'keys', 'keys': ['esc'], 'retarget': false},
                           ]),
-                          child: Text('Esc', style: TextStyle(color: p.dim, fontSize: 12, fontWeight: FontWeight.w500)),
+                          child: Text('Esc', style: TextStyle(color: p.dim, fontSize: 11.5, fontWeight: FontWeight.w500)),
                         ),
                       ],
                     ),
@@ -418,9 +585,8 @@ class _NeedsAnswerCardState extends State<NeedsAnswerCard> {
                       ),
                     ],
                     if (curOptions.isNotEmpty) ...[
-                      const SizedBox(height: 8),
-                      ConstrainedBox(
-                        constraints: const BoxConstraints(maxHeight: 280),
+                      const SizedBox(height: 6),
+                      Flexible(
                         child: SingleChildScrollView(
                           child: Column(
                             crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -531,7 +697,9 @@ class _NeedsAnswerCardState extends State<NeedsAnswerCard> {
                       ),
                     ] else ...[
                       const SizedBox(height: 8),
-                      Wrap(
+                      Flexible(
+                        child: SingleChildScrollView(
+                          child: Wrap(
                         spacing: 7,
                         runSpacing: 6,
                         children: [
@@ -597,7 +765,13 @@ class _NeedsAnswerCardState extends State<NeedsAnswerCard> {
                                           style: TextStyle(color: p.muted, fontSize: 11),
                                         ),
                                       ),
-                                      ...prompt.artifacts.take(6).map((item) {
+                                      ConstrainedBox(
+                                        constraints: BoxConstraints(maxHeight: caps.artifactListMaxHeight),
+                                        child: SingleChildScrollView(
+                                          child: Column(
+                                            mainAxisSize: MainAxisSize.min,
+                                            children: [
+                                              ...prompt.artifacts.take(6).map((item) {
                                         final iName = '${item['name'] ?? 'artifact'}';
                                         final iPath = '${item['path'] ?? ''}';
                                         final iKey = iPath.isNotEmpty ? iPath : iName;
@@ -647,7 +821,11 @@ class _NeedsAnswerCardState extends State<NeedsAnswerCard> {
                                             ],
                                           ),
                                         );
-                                      }),
+                                              }),
+                                            ],
+                                          ),
+                                        ),
+                                      ),
                                       const SizedBox(height: 4),
                                     ],
                                     Wrap(
@@ -746,6 +924,8 @@ class _NeedsAnswerCardState extends State<NeedsAnswerCard> {
                           ),
                         ],
                       ),
+                        ),
+                      ),
                     ],
                     if (_showWriteIn) ...[
                       const SizedBox(height: 8),
@@ -797,6 +977,7 @@ class _NeedsAnswerCardState extends State<NeedsAnswerCard> {
             ],
           ),
         ),
+      ),
       ),
     );
   }

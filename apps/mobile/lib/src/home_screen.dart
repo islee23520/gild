@@ -604,7 +604,12 @@ class _HerdrHomeScreenState extends State<HerdrHomeScreen> with WidgetsBindingOb
           ),
         ),
         ValueListenableBuilder<int>(valueListenable: ch.feed, builder: (_, _, _) => NeedsAnswerCard(controller: c)),
-        ValueListenableBuilder<int>(valueListenable: ch.composer, builder: (_, _, _) => c.activeViewMode == ChatViewMode.terminal ? const SizedBox.shrink() : ComposerBar(controller: c, voiceCall: _voiceCall)),
+        ValueListenableBuilder<int>(
+          valueListenable: ch.composer,
+          builder: (_, _, _) => (c.activeViewMode == ChatViewMode.terminal || c.shouldHideComposerForAnswerCard)
+              ? const SizedBox.shrink()
+              : ComposerBar(controller: c, voiceCall: _voiceCall),
+        ),
       ],
       ValueListenableBuilder<int>(valueListenable: ch.status, builder: (_, _, _) => UnifiedBottomStatusBar(controller: c, onOpenInspectorTab: (tab) => _openInspector(tab, true, isWideDesktop))),
     ]);
@@ -687,8 +692,13 @@ class _HerdrHomeScreenState extends State<HerdrHomeScreen> with WidgetsBindingOb
             child: Column(
               mainAxisAlignment: MainAxisAlignment.end,
               children: [
-                Flexible(child: SingleChildScrollView(child: ValueListenableBuilder<int>(valueListenable: ch.feed, builder: (_, _, _) => NeedsAnswerCard(controller: c)))),
-                ValueListenableBuilder<int>(valueListenable: ch.composer, builder: (_, _, _) => ComposerBar(controller: c, voiceCall: _voiceCall, viewport: vp)),
+                Flexible(child: ValueListenableBuilder<int>(valueListenable: ch.feed, builder: (_, _, _) => NeedsAnswerCard(controller: c))),
+                ValueListenableBuilder<int>(
+                  valueListenable: ch.composer,
+                  builder: (_, _, _) => c.shouldHideComposerForAnswerCard
+                      ? const SizedBox.shrink()
+                      : ComposerBar(controller: c, voiceCall: _voiceCall, viewport: vp),
+                ),
               ],
             ),
           ),
@@ -697,7 +707,7 @@ class _HerdrHomeScreenState extends State<HerdrHomeScreen> with WidgetsBindingOb
     }
     return Column(children: [
       VoiceCallBanner(call: _voiceCall),
-      if (!(vp.isCover && vp.keyboardVisible))
+      if (!vp.keyboardVisible)
         ValueListenableBuilder<int>(
           valueListenable: ch.status,
           builder: (_, _, _) => MobileQuotaStrip(controller: c, onOpenInspectorTab: (tab) => _openInspector(tab, false, false)),
@@ -708,13 +718,13 @@ class _HerdrHomeScreenState extends State<HerdrHomeScreen> with WidgetsBindingOb
         ),
       ),
       if (!(vp.isCover && vp.keyboardVisible))
-        ConstrainedBox(
-          constraints: BoxConstraints(maxHeight: vp.isCover ? 96 : double.infinity),
-          child: SingleChildScrollView(
-            child: ValueListenableBuilder<int>(valueListenable: ch.feed, builder: (_, _, _) => NeedsAnswerCard(controller: c)),
-          ),
-        ),
-      ValueListenableBuilder<int>(valueListenable: ch.composer, builder: (_, _, _) => ComposerBar(controller: c, voiceCall: _voiceCall, viewport: vp)),
+        ValueListenableBuilder<int>(valueListenable: ch.feed, builder: (_, _, _) => NeedsAnswerCard(controller: c)),
+      ValueListenableBuilder<int>(
+        valueListenable: ch.composer,
+        builder: (_, _, _) => c.shouldHideComposerForAnswerCard
+            ? const SizedBox.shrink()
+            : ComposerBar(controller: c, voiceCall: _voiceCall, viewport: vp),
+      ),
     ]);
   }
 

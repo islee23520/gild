@@ -69,9 +69,17 @@ class _ChatFeedViewState extends State<ChatFeedView> {
     if (!mounted || !_scroll.hasClients) return;
     final nearBottom = _scroll.offset <= 56.0;
     if (nearBottom) {
-      if (!_stickToBottom) setState(() => _stickToBottom = true);
+      if (!_stickToBottom) {
+        setState(() => _stickToBottom = true);
+        widget.controller.onChatFeedScrollContextChanged(readingAboveBottom: false);
+      }
     } else if (_userDragging || _scroll.offset > 56.0) {
-      if (_stickToBottom) setState(() => _stickToBottom = false);
+      if (_stickToBottom) {
+        setState(() => _stickToBottom = false);
+        if (_userDragging) {
+          widget.controller.onChatFeedScrollContextChanged(readingAboveBottom: true);
+        }
+      }
     }
   }
 
@@ -99,7 +107,10 @@ class _ChatFeedViewState extends State<ChatFeedView> {
     } else {
       _scroll.jumpTo(0.0);
     }
-    if (!_stickToBottom) setState(() => _stickToBottom = true);
+    if (!_stickToBottom) {
+      setState(() => _stickToBottom = true);
+      widget.controller.onChatFeedScrollContextChanged(readingAboveBottom: false);
+    }
   }
 
   @override

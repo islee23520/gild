@@ -6,6 +6,7 @@ import 'dart:typed_data';
 import 'package:flutter/material.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'agent_summon.dart';
+import 'answer_card_layout.dart';
 import 'app_updater.dart';
 import 'biometric_lock.dart';
 import 'browser_session_state.dart';
@@ -31,8 +32,8 @@ import 'theme.dart';
 import 'ui_channels.dart';
 import 'viewport_layout.dart';
 
-const String kAppVersion = '0.2.82';
-const int kAppBuildNumber = 95;
+const String kAppVersion = '0.2.83';
+const int kAppBuildNumber = 96;
 
 final RegExp _kStrictAppVersionRe = RegExp(r'^v?(\d{1,9})\.(\d{1,9})\.(\d{1,9})(?:\+(\d{1,9}))?$');
 
@@ -500,6 +501,84 @@ class HerdrAppController extends ChangeNotifier {
   DoriInboxState doriInboxState = const DoriInboxState();
   String doriSourceFilter = 'direct', doriReplyMode = 'discuss', rawScreen = '', selectedArtifactTitle = '', selectedArtifactPath = '', selectedArtifactContent = '', selectedCommitSha = '';
   PendingPrompt? pendingPrompt;
+  AnswerCardDisplayMode _answerCardMode = AnswerCardDisplayMode.expanded;
+  bool _answerCardAutoCollapsed = false;
+  String _answerCardModeSig = '';
+
+  AnswerCardDisplayMode get answerCardDisplayMode {
+    final p = pendingPrompt;
+    if (p == null) {
+      _answerCardMode = AnswerCardDisplayMode.expanded;
+      _answerCardAutoCollapsed = false;
+      _answerCardModeSig = '';
+      return AnswerCardDisplayMode.expanded;
+    }
+    final sig = computePendingPromptLayoutSig(address: activeAddress, prompt: p);
+    if (sig != _answerCardModeSig) {
+      _answerCardModeSig = sig;
+      _answerCardMode = AnswerCardDisplayMode.expanded;
+      _answerCardAutoCollapsed = false;
+    }
+    return _answerCardMode;
+  }
+
+  bool get answerCardAutoCollapsed => _answerCardAutoCollapsed;
+
+  bool get shouldHideComposerForAnswerCard =>
+      pendingPrompt != null && answerCardDisplayMode != AnswerCardDisplayMode.composer;
+
+  void collapseAnswerCard({bool auto = false}) {
+    if (pendingPrompt == null) return;
+    final cur = answerCardDisplayMode;
+    if (cur == AnswerCardDisplayMode.peek && _answerCardAutoCollapsed == auto) return;
+    _answerCardMode = AnswerCardDisplayMode.peek;
+    _answerCardAutoCollapsed = auto;
+    channels.bump(channels.feed);
+    channels.bump(channels.composer);
+    _emit();
+  }
+
+  void expandAnswerCard() {
+    if (pendingPrompt == null) return;
+    final cur = answerCardDisplayMode;
+    if (cur == AnswerCardDisplayMode.expanded && !_answerCardAutoCollapsed) return;
+    _answerCardMode = AnswerCardDisplayMode.expanded;
+    _answerCardAutoCollapsed = false;
+    channels.bump(channels.feed);
+    channels.bump(channels.composer);
+    _emit();
+  }
+
+  void switchAnswerCardToComposer() {
+    if (pendingPrompt == null) return;
+    final cur = answerCardDisplayMode;
+    if (cur == AnswerCardDisplayMode.composer) {
+      requestComposerFocus();
+      return;
+    }
+    _answerCardMode = AnswerCardDisplayMode.composer;
+    _answerCardAutoCollapsed = false;
+    channels.bump(channels.feed);
+    channels.bump(channels.composer);
+    requestComposerFocus();
+    _emit();
+  }
+
+  void onChatFeedScrollContextChanged({required bool readingAboveBottom}) {
+    if (pendingPrompt == null) return;
+    final cur = answerCardDisplayMode;
+    final next = resolveAnswerCardScrollTransition(
+      currentMode: cur,
+      autoCollapsed: _answerCardAutoCollapsed,
+      readingAboveBottom: readingAboveBottom,
+    );
+    if (!next.changed) return;
+    _answerCardMode = next.mode;
+    _answerCardAutoCollapsed = next.autoCollapsed;
+    channels.bump(channels.feed);
+    channels.bump(channels.composer);
+    _emit();
+  }
   NativeInspectorState? inspector;
   GitRepoState gitState = const GitRepoState();
   DagWorkspaceState dagState = const DagWorkspaceState();
@@ -1233,6 +1312,7 @@ class HerdrAppController extends ChangeNotifier {
       chatLoading = false; chatRefreshing = false; turnsAddress = addr;
       if (sig == _lastChatSig && !metaUpdated && !wasLoading && !wasRefreshing) return;
       final threadsChanged = snap.doriThreads.length != doriThreads.length;
+      final promptPresenceChanged = (pendingPrompt != null) != (snap.pendingPrompt != null);
       _lastChatSig = sig;
       _turnsUsingNative = snap.usingNative;
       _turnsConvId = snap.convId;
@@ -1251,7 +1331,7 @@ class HerdrAppController extends ChangeNotifier {
         if (_feedCache.length > 24) _feedCache.remove(_feedCache.keys.first);
       }
       if (metaUpdated) channels.onState();
-      channels.onChat(threadsChanged: threadsChanged);
+      channels.onChat(threadsChanged: threadsChanged || promptPresenceChanged);
       if (wasLoading && mergedTurns.isNotEmpty) requestScrollToBottom(instant: true);
       _emit();
     } catch (_) { if (!_disposed && reqSeq == _chatReqSeq && (chatLoading || chatRefreshing)) { chatLoading = false; chatRefreshing = false; channels.onChat(); _emit(); } }
@@ -2357,7 +2437,7 @@ class HerdrAppController extends ChangeNotifier {
     if (dispatched && !_disposed) {
       if (stillSameContext() && identical(pendingPrompt, startPrompt)) {
         pendingPrompt = null;
-        channels.onChat();
+        channels.onChat(threadsChanged: true);
         _emit();
       }
       if (!demoMode && stillSameContext()) {
