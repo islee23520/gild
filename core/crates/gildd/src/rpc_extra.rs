@@ -6,6 +6,7 @@ use std::path::PathBuf;
 use gild_probes::{git_diff, git_short_log, git_status};
 use serde_json::{json, Value};
 
+use crate::artifact_review::handle_artifact_review;
 use crate::events::now_epoch_ms;
 use crate::file_guard::{read_guarded_artifact, read_guarded_image};
 use crate::remote_view_rpc::{
@@ -13,6 +14,7 @@ use crate::remote_view_rpc::{
     handle_remote_view_pause, handle_remote_view_signal,
 };
 use crate::rpc_data::RpcResponse;
+use crate::rpc_render::{handle_render_markdown, handle_render_prompt};
 use crate::rpc_terminal::{
     handle_device_control, handle_device_control_ack, handle_device_presence_get,
     handle_device_presence_post, parse_json_body, query_param,
@@ -44,7 +46,7 @@ pub(crate) async fn handle_extra_rpc(
         ("GET", "/api/config") => Some(RpcResponse::json(200, &json!({ "ok": true, "config": {} }))),
         ("POST", "/api/config") => Some(RpcResponse::json(200, &json!({ "ok": true }))),
         ("GET", "/api/artifact") => Some(handle_artifact_read(state, query)),
-        ("POST", "/api/artifact/review") => Some(RpcResponse::json(200, &json!({ "ok": true }))),
+        ("POST", "/api/artifact/review") => Some(handle_artifact_review(state, body).await),
         ("POST", "/api/sidebar/archive") => Some(handle_prefs_toggle(state, body, "archived")),
         ("POST", "/api/session/pin") => Some(handle_prefs_toggle(state, body, "pins")),
         ("POST", "/api/session/title") => Some(handle_session_title(state, body)),
@@ -69,6 +71,8 @@ pub(crate) async fn handle_extra_rpc(
         ("POST", "/api/remote-view/input") => Some(handle_remote_view_input(state, body)),
         ("POST", "/api/remote-view/signal") => Some(handle_remote_view_signal(state, body)),
         ("POST", "/api/remote-view/pause") => Some(handle_remote_view_pause(state, body)),
+        ("POST", "/api/render/markdown") => Some(handle_render_markdown(body)),
+        ("POST", "/api/render/prompt") => Some(handle_render_prompt(body)),
         _ => None,
     }
 }

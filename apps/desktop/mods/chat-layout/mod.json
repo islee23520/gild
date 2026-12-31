@@ -1,7 +1,7 @@
 {
   "place": "none",
   "focusable": true,
-  "version": "0.1.106",
+  "version": "0.1.113",
   "capabilities": {
     "network": {
       "hosts": ["127.0.0.1", "localhost"]

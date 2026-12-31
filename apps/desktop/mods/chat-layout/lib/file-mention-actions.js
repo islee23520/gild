@@ -146,7 +146,9 @@ export const buildComposerMenuState = ({
   roomSessions = [], personaMap = null, doriInfo: doriInfoArg = undefined, doriHcData: doriHcArg = undefined,
 }) => {
   if (isComposerMenuIdle(view)) return EMPTY_COMPOSER_MENUS;
-  const nativeCwd = nativeState?.resolvedCwd || '', cursor = resolveCursorOffset(view.ta, view.draft);
+  const nativeCwd = nativeState?.resolvedCwd || '', nowMs = Date.now(), draftStr = String(view.draft || '');
+  const curHit = view._draftCurMemo && view._draftCurMemo.draft === draftStr && (nowMs - view._draftCurMemo.at) < 180;
+  const cursor = curHit ? view._draftCurMemo.val : (view._draftCurMemo = { draft: draftStr, at: nowMs, val: resolveCursorOffset(view.ta, draftStr) }).val;
   const slashKey = slashCacheKey(activeTarget, provider, nativeCwd), fileKey = fileCacheKey(activeTarget, channel?.folder || '', nativeCwd);
   const fileFresh = view.fileCatalog?.getFresh?.(fileKey), slashFresh = view.slashCatalog?.getFresh?.(slashKey);
   const menuSig = `${view.draft || ''}|${cursor}|${activeTarget?.address || ''}|${provider || ''}|${nativeCwd}|${view.slashManualOpen ? 1 : 0}${view.mentionManualOpen ? 1 : 0}${view.fileManualOpen ? 1 : 0}${view.doriMentionManualOpen ? 1 : 0}${view.doriRecipientPickerOpen ? 1 : 0}${view.personaMentionManualOpen ? 1 : 0}|${view.slashDismissedAt || ''}|${view.mentionDismissedAt || ''}|${view.fileDismissedAt || ''}|${view.personaMentionDismissedAt || ''}|${view.doriMentionDismissedAt || ''}|${allAgents?.length || 0}|${liveTerminals?.length || 0}|${spaceList?.length || 0}|${view.fileCatalog?.isLoading?.(fileKey) ? 1 : 0}${view.slashCatalog?.isLoading?.(slashKey) ? 1 : 0}|${Array.isArray(fileFresh) ? fileFresh.length : -1}:${Array.isArray(slashFresh) ? slashFresh.length : -1}`;

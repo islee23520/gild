@@ -1,39 +1,33 @@
 import { div, image } from 'gpui-kit';
-import { Input, InputState, h_flex, v_flex } from 'gpui-base';
-import { appHome, checking, exec, hc, home, notify, readTextFile, run, setShared, settings, shared } from 'herdr';
-import { submitArtifactReview } from '../lib/answer-dispatch.js';
-import { resolveReviewSessionAddr } from '../lib/artifact-review.js';
+import { InputState, h_flex, v_flex } from 'gpui-base';
+import { appHome, checking, exec, home, notify, readTextFile, run, setShared, settings, shared } from 'herdr';
+import { getArtifactReviewStatus, resolveReviewSessionAddr } from '../lib/artifact-review.js';
 import { resolveAdjacentArtifact, sortArtifactsNewestFirst } from '../lib/artifact-state.js';
-import { ARTIFACT_KEY, ARTIFACT_LIST_KEY, COMPOSER_INSERT_KEY, FEED_ARTIFACT_KEY, TARGET_KEY, wantsTerminalView } from '../lib/channels.js';
+import { ARTIFACT_KEY, ARTIFACT_LIST_KEY, FEED_ARTIFACT_KEY, TARGET_KEY, wantsTerminalView } from '../lib/channels.js';
 import { markRenderStage } from '../lib/error-logger.js';
 import { expandArtifactBody, resolveProgressiveArtifactSlice } from '../lib/feed-window.js';
 import { getGlobalViewMode } from '../lib/settings-store.js';
 import { alpha, baseName, fnvHash, semanticTokens } from '../lib/format.js';
-import { ensureHtmlPreview, formatArtifactBodyText, isHtmlArt, openHtmlInBrowser } from '../lib/html-preview.js';
+import { ensureHtmlPreview, formatArtifactBodyText, openHtmlInBrowser } from '../lib/html-preview.js';
 import { copyImageToClipboard } from '../lib/image-clipboard.js';
 import { ImageZoomController, ZOOM_STEP, eventLocalPoint, windowPointMinusOrigin } from '../lib/image-zoom.js';
-import { isImgArt } from '../lib/media.js';
 import { mediaIconName, mediaKindOf } from '../lib/media-kinds.js';
 import { copyArtifactAddress, copyTextToClipboard } from '../lib/message-copy.js';
 import { buildHtmlToolbarItems, ensureArtImgSize, renderHtmlPreviewBody, resolveHtmlArtContext } from './html-viewer-ui.js';
 import { renderMediaArtifactCard } from './media-artifact-ui.js';
 import { openMediaStudio } from './preview.js';
 import { badge, reloadBtn, uiIcon, uiSpinner } from './primitives.js';
+import { dispatchViewerReview, queueCurrentViewerComment, renderArtifactReviewBar } from './review-comments-bar.js';
+import { handleReviewQueueDepthKey, openReviewArtifactInDepth, renderReviewQueueBar, resolvePendingReviewArtifacts } from './review-queue-bar.js';
 import { renderMarkdownBlocks } from './table-view.js';
 
 const uiScale = () => { const z = Number(settings()?.zoom); return z > 0 && Number.isFinite(z) ? z : 1; };
 
 const ensureDepthReviewInput = (view) => {
   if (view.artifactReviewInput) return view.artifactReviewInput;
-  const inp = InputState.new({ placeholder: '수정 요청·리뷰 의견 입력 후 Enter…' });
-  inp.on('submit', (_ev, nextCx) => {
-    const ctx = view._artReviewCtx, comment = String(inp.value() || '').trim();
-    if (!ctx?.session || !comment) return;
-    submitArtifactReview(ctx.session, ctx.name, 'review', view, nextCx, {
-      hc, run, notify, setShared, insertKey: COMPOSER_INSERT_KEY, comment, artPath: ctx.path, checkScreenMenu: true,
-      onDone: (ok) => { if (ok) { inp.set_value(''); view.artReviewOpen = false; view.depthFocus?.focus?.(); } },
-    });
-  });
+  const inp = InputState.new({ placeholder: '리뷰 코멘트 입력 후 Enter로 누적 (선택 구간 자동 인용)…' });
+  inp.on('change', () => { view._artReviewDraftRev = (view._artReviewDraftRev || 0) + 1; });
+  inp.on('submit', (_ev, nextCx) => { const c = view._artReviewCtx; if (c?.session) queueCurrentViewerComment(view, c, nextCx); });
   return (view.artifactReviewInput = inp);
 };
 
@@ -81,22 +75,23 @@ export const renderFeedArtifactDepth = (ctx) => {
 
   const nowDepth = Date.now(), dMemo = (view._depthListMemo && (nowDepth - view._depthListMemo.at) < 800) ? view._depthListMemo : (() => { const lb = shared(ARTIFACT_LIST_KEY) || {}; return (view._depthListMemo = { at: nowDepth, listBundle: lb, listItems: sortArtifactsNewestFirst(Array.isArray(lb.items) ? lb.items : []) }); })();
   const { listBundle, listItems } = dMemo;
-  const curArtIdx = listItems.findIndex((it) => it.path === path), hasMultiArts = listItems.length > 1;
-  const reviewSession = resolveReviewSessionAddr(art.session ? art : (curArtIdx >= 0 ? listItems[curArtIdx] : null), listBundle, target?.address || shared(TARGET_KEY));
+  const reviewQueue = resolvePendingReviewArtifacts(art, ctx.pendingPrompt, listItems);
+  const inMultiReview = reviewQueue.length >= 2 && reviewQueue.some((it) => it.path === path || it.name === name);
+  const navItems = inMultiReview ? reviewQueue : listItems;
+  const curArtIdx = navItems.findIndex((it) => it.path === path), hasMultiArts = navItems.length > 1;
+  const reviewSession = resolveReviewSessionAddr(art.session ? art : (curArtIdx >= 0 ? navItems[curArtIdx] : null), listBundle, target?.address || shared(TARGET_KEY));
   const stepArtifact = (delta, nextCx) => {
+    if (inMultiReview) {
+      const next = reviewQueue[(reviewQueue.findIndex((it) => it.path === path) + (delta > 0 ? 1 : -1) + reviewQueue.length) % reviewQueue.length];
+      if (next?.path) openReviewArtifactInDepth({ view, item: next, reviewQueue, session: reviewSession, machine: artMachine, ownerAddr: art.ownerAddr || target?.address || '', cx: nextCx });
+      return;
+    }
     const { next } = resolveAdjacentArtifact(listItems, path, delta);
     if (!next?.path) return;
-    const nextMach = next.machine ?? listBundle.machine ?? artMachine ?? null, nextKind = mediaKindOf(next), nextImg = nextKind === 'image';
-    const nextRich = nextKind === 'audio' || nextKind === 'video' || nextKind === 'model3d';
-    const k = nextMach ? 'remote' : 'local', imgKey = `${k}|${nextMach || ''}|${next.path}`;
-    const nextCached = nextImg ? view.imgCache?.get?.(imgKey) : null;
-    const nextRef = {
-      path: next.path, name: next.name || baseName(next.path), kind: next.kind || (nextKind === 'doc' ? '' : nextKind),
-      session: next.session || listBundle.address || reviewSession || '', machine: nextMach,
-      rel: nextCached?.status === 'ready' ? nextCached.rel : '', ownerAddr: art.ownerAddr || target?.address || '', seq: Date.now(), pinned: true,
-    };
-    view.artReviewOpen = false;
-    setShared(ARTIFACT_KEY, nextRef); setShared(FEED_ARTIFACT_KEY, nextRef);
+    const nextMach = next.machine ?? listBundle.machine ?? artMachine ?? null, nextKind = mediaKindOf(next), nextImg = nextKind === 'image', nextRich = nextKind === 'audio' || nextKind === 'video' || nextKind === 'model3d';
+    const k = nextMach ? 'remote' : 'local', imgKey = `${k}|${nextMach || ''}|${next.path}`, nextCached = nextImg ? view.imgCache?.get?.(imgKey) : null;
+    const nextRef = { path: next.path, name: next.name || baseName(next.path), kind: next.kind || (nextKind === 'doc' ? '' : nextKind), session: next.session || listBundle.address || reviewSession || '', machine: nextMach, rel: nextCached?.status === 'ready' ? nextCached.rel : '', ownerAddr: art.ownerAddr || target?.address || '', seq: Date.now(), pinned: true };
+    view.artReviewOpen = false; setShared(ARTIFACT_KEY, nextRef); setShared(FEED_ARTIFACT_KEY, nextRef);
     if (nextImg) view.imgCache?.ensure?.(nextCx, { key: imgKey, src: next.path, label: nextRef.name, kind: k, machine: nextMach, explicit: true });
     else if (!nextRich) view.loadArtifact?.(nextCx, nextRef, false);
     view.depthFocus?.focus?.(); nextCx?.notify?.();
@@ -106,22 +101,15 @@ export const renderFeedArtifactDepth = (ctx) => {
   if (art.openReview && view._artReviewOpenedFor !== `${path}|${art.seq || 0}`) { view._artReviewOpenedFor = `${path}|${art.seq || 0}`; view.artReviewOpen = true; }
   view._artReviewCtx = canApprove ? { session: reviewSession, name, path } : null;
   if (canApprove && view.artReviewOpen && !view.artifactReviewInput && cx?.timer?.after && !view._depthReviewInitQueued) {
-    view._depthReviewInitQueued = true;
-    cx.timer.after(0, (ncx) => { view._depthReviewInitQueued = false; ensureDepthReviewInput(view); ncx?.notify?.(); });
+    view._depthReviewInitQueued = true; cx.timer.after(0, (ncx) => { view._depthReviewInitQueued = false; ensureDepthReviewInput(view); ncx?.notify?.(); });
   }
   const reviewInput = canApprove && view.artReviewOpen ? (view.artifactReviewInput || null) : null;
+  const curItemMt = art.mtime || (curArtIdx >= 0 ? navItems[curArtIdx]?.mtime : 0) || 0;
+  const reviewStatus = canApprove ? getArtifactReviewStatus(reviewSession, path, shared, curItemMt) : null;
   const onReview = (mode) => (_ev, nextCx) => {
-    if (mode === 'review-toggle') {
-      view.artReviewOpen = !view.artReviewOpen;
-      if (view.artReviewOpen) ensureDepthReviewInput(view).focus?.(); else view.depthFocus?.focus?.();
-      nextCx.notify(); return;
-    }
-    const comment = mode === 'review' ? String(view.artifactReviewInput?.value?.() || '').trim() : '';
-    if (mode === 'review' && !comment) { ensureDepthReviewInput(view).focus?.(); return; }
-    submitArtifactReview(reviewSession, name, mode, view, nextCx, {
-      hc, run, notify, setShared, insertKey: COMPOSER_INSERT_KEY, comment, artPath: path, checkScreenMenu: true,
-      onDone: (ok) => { if (ok && mode === 'review') { view.artifactReviewInput?.set_value?.(''); view.artReviewOpen = false; view.depthFocus?.focus?.(); } },
-    });
+    if (mode === 'review-toggle') { view.artReviewOpen = !view.artReviewOpen; if (view.artReviewOpen) ensureDepthReviewInput(view).focus?.(); else view.depthFocus?.focus?.(); nextCx.notify(); return; }
+    if (mode === 'review') ensureDepthReviewInput(view);
+    dispatchViewerReview({ view, session: reviewSession, name, path, mode, cx: nextCx, mtime: curItemMt, onAfterClose: () => view.depthFocus?.focus?.() });
   };
 
   const imgKind = artMachine ? 'remote' : 'local';
@@ -156,6 +144,11 @@ export const renderFeedArtifactDepth = (ctx) => {
         closeFeedArtifactDepth(view, nextCx, target); return;
       }
       if (view.artReviewOpen || m.platform || m.control || m.alt) return;
+      if (inMultiReview && handleReviewQueueDepthKey({
+        ch, k, view, session: reviewSession, currentItem: navItems[curArtIdx] || { path, name, mtime: curItemMt },
+        reviewQueue, target, targetMachine: artMachine, ownerAddr: art.ownerAddr || target?.address || '',
+        onCloseDepth: (ncx) => closeFeedArtifactDepth(view, ncx || nextCx, target), cx: nextCx,
+      })) { nextCx.stop_propagation(); return; }
       if (hasMultiArts && (k === 'left' || k === 'arrowleft' || k === 'up' || k === 'arrowup' || ch === '[')) { nextCx.stop_propagation(); stepArtifact(-1, nextCx); return; }
       if (hasMultiArts && (k === 'right' || k === 'arrowright' || k === 'down' || k === 'arrowdown' || ch === ']')) { nextCx.stop_propagation(); stepArtifact(1, nextCx); return; }
       if (imgMode && zoomCtrl.handleKey(ev.key_char ?? ev.key)) { nextCx.stop_propagation(); nextCx.notify(); }
@@ -172,7 +165,7 @@ export const renderFeedArtifactDepth = (ctx) => {
         .child(depthBtn('feed-art-back', 'chevron-left', compact ? '' : (backToTerm ? '터미널' : '대화'), false, t, (_e, nextCx) => closeFeedArtifactDepth(view, nextCx, target), t.foreground, backToTerm ? '터미널로 돌아가기 (Esc)' : '대화로 돌아가기 (Esc)'))
         .when(hasMultiArts, (e) => e
           .child(depthBtn('feed-art-prev', 'chevron-left', '', false, t, (_ev, nextCx) => stepArtifact(-1, nextCx), t.muted, '이전 아티팩트 (←)'))
-          .child(div().flex_shrink(0).px(2).text_size(9.5).font_semibold().text_color(t.muted).child(`${curArtIdx >= 0 ? curArtIdx + 1 : 1}/${listItems.length}`))
+          .child(div().flex_shrink(0).px(2).text_size(9.5).font_semibold().text_color(t.muted).child(`${curArtIdx >= 0 ? curArtIdx + 1 : 1}/${navItems.length}`))
           .child(depthBtn('feed-art-next', 'chevron-right', '', false, t, (_ev, nextCx) => stepArtifact(1, nextCx), t.muted, '다음 아티팩트 (→)')))
         .child(uiIcon(artIcon, 13, (imgMode || htmlMode) ? t.accent : t.muted))
         .child(v_flex().flex_1().min_w(0).gap(1)
@@ -182,9 +175,9 @@ export const renderFeedArtifactDepth = (ctx) => {
           .child(div().id('feed-art-path-sub').min_w(0).truncate().text_size(9.5).text_color(sem.subtleText).cursor_pointer()
             .hover((s) => s.text_color(t.accent)).on_click((_e, nextCx) => copyArtifactAddress(view, cpId, path, nextCx, notify)).child(path)))
         .children(htmlTools)
-        .when(canApprove, (e) => e.child(depthBtn('feed-art-approve', 'check', compact ? '' : '승인', true, t, onReview('approve'), null, '승인')))
+        .when(canApprove && !inMultiReview, (e) => e.child(depthBtn('feed-art-approve', 'check', compact ? '' : (reviewStatus === 'approved' ? '승인됨' : '승인'), reviewStatus === 'approved', t, onReview('approve'), reviewStatus === 'approved' ? sem.done : null, '승인')))
         .when(canApprove, (e) => e.child(depthBtn('feed-art-review', 'pencil', compact ? '' : '리뷰', Boolean(view.artReviewOpen), t, onReview('review-toggle'), null, '리뷰')))
-        .when(canApprove, (e) => e.child(depthBtn('feed-art-reject', 'x', compact ? '' : '거절', false, t, onReview('reject'), sem.blocked, '거절')))
+        .when(canApprove && !inMultiReview, (e) => e.child(depthBtn('feed-art-reject', 'x', compact ? '' : (reviewStatus === 'rejected' ? '거절됨' : '거절'), reviewStatus === 'rejected', t, onReview('reject'), sem.blocked, '거절')))
         .when(showHtmlRender && htmlEntry?.status === 'ready', (e) => e
           .child(depthBtn('feed-art-hzm', 'minus', '', false, t, (_ev, nextCx) => { view.viewerZoom = Math.max(0.25, Math.round((htmlZoom - 0.25) * 100) / 100); nextCx.notify(); }, t.muted, '축소'))
           .child(div().flex_shrink(0).px(3).text_size(9.5).font_semibold().text_color(t.muted).child(`${Math.round(htmlZoom * 100)}%`))
@@ -207,12 +200,18 @@ export const renderFeedArtifactDepth = (ctx) => {
         })))
         .child(depthBtn('feed-art-close', 'x', '', false, t, (_e, nextCx) => closeFeedArtifactDepth(view, nextCx, target), t.muted, '닫기 (Esc)'))
     )
-    .when(Boolean(reviewInput), (e) => e.child(
-      h_flex().w_full().min_w(0).px(14).py(7).gap(6).items_center().bg(alpha(t.accent, 0.08)).border_b(1).border_color(alpha(t.accent, 0.4))
-        .child(h_flex().flex_1().min_w(0).h(28).px(8).items_center().rounded(6).bg(t.background).border(1).border_color(t.accent)
-          .child(Input.new(reviewInput).w_full().min_w(0).text_size(11.5).text_color(t.foreground).bg('#00000000')))
-        .child(depthBtn('feed-art-review-send', 'arrow-up', '리뷰 전송', true, t, onReview('review')))
-    ))
+    .when(canApprove && inMultiReview, (e) => {
+      const qBar = renderReviewQueueBar({
+        view, t, session: reviewSession, currentArt: { path, name, mtime: curItemMt }, reviewQueue, target,
+        targetMachine: artMachine, ownerAddr: art.ownerAddr || target?.address || '', compact,
+        onCloseDepth: (ncx) => closeFeedArtifactDepth(view, ncx || cx, target),
+      });
+      return qBar ? e.child(qBar) : e;
+    })
+    .when(canApprove, (e) => {
+      const bar = renderArtifactReviewBar({ idPrefix: 'feed-art', view, t, session: reviewSession, name, path, reviewInput, onAfterDone: () => view.depthFocus?.focus?.() });
+      return bar ? e.child(bar) : e;
+    })
     .when(imgMode && Boolean(rel), (e) => e
       .child(
         div().id('feed-art-img-stage').flex_1().w_full().min_w(0).min_h(0).relative().overflow_hidden().bg(t.background)

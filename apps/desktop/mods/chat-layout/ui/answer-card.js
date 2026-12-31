@@ -1,10 +1,13 @@
 import { div } from 'gpui-kit';
 import { Input, h_flex, v_flex } from 'gpui-base';
-import { hc, notify, run } from 'herdr';
-import { LIVE_KEYS, buildArtifactApprovalPlan, dispatchPlan, isWriteInOption, mapKeyEventToHcKey, sendLiveKey } from '../lib/answer-dispatch.js';
+import { hc, notify, run, setShared, shared } from 'herdr';
+import { LIVE_KEYS, dispatchPlan, isWriteInOption, mapKeyEventToHcKey, sendLiveKey, submitArtifactReview } from '../lib/answer-dispatch.js';
+import { getReviewComments, removeReviewCommentsByIds } from '../lib/artifact-review.js';
+import { COMPOSER_INSERT_KEY } from '../lib/channels.js';
 import { buildSubmissionPlan, draftProgress, getPromptStepContext, handleAnswerKey, setDraftCustomText, setDraftStep, toggleDraftOption } from '../lib/answer-state.js';
 import { alpha, semanticTokens } from '../lib/format.js';
 import { badge, dot, uiIcon } from './primitives.js';
+import { renderArtifactApprovalCard } from './review-comments-bar.js';
 
 export const initAnswerInput = (view, cx, { InputState, getTarget }) => {
   view.answerInputFocused = false;
@@ -94,7 +97,21 @@ export const renderAnswerCard = (ctx) => {
       if (!res.handled) return;
       cx.stop_propagation();
       if (res.action === 'submit') { const plan = buildSubmissionPlan(draft); if (plan) dispatchPlan(target, plan, draft, view, cx, deps); }
-      else if (res.action === 'approve') dispatchPlan(target, buildArtifactApprovalPlan(pendingPrompt, 'approve'), draft, view, cx, deps);
+      else if (res.action === 'approve') {
+        const qComments = getReviewComments(target.address, shared);
+        const sentIds = qComments.map((c) => c.id);
+        const submittedSig = draft.sig;
+        const multiPend = (Number(pendingPrompt.pendingCount) || 1) > 1;
+        submitArtifactReview(target.address, pendingPrompt.artifact?.name || '', multiPend ? 'approve-all' : 'approve', view, cx, {
+          hc, run, notify, setShared, insertKey: COMPOSER_INSERT_KEY, artPath: pendingPrompt.artifact?.path || '', comments: qComments, checkScreenMenu: true, approveAll: multiPend, expectedDraftSig: submittedSig,
+          onDone: (ok) => {
+            if (ok) {
+              removeReviewCommentsByIds(target.address, sentIds, { shared, setShared });
+              if (draft.sig === submittedSig) { draft.locked = false; draft.dismissedSig = submittedSig; }
+            }
+          },
+        });
+      }
       else if (res.action === 'send-key') sendLiveKey(target, res.keys, view, cx, deps);
       else if (res.action === 'dismiss') { draft.locked = false; draft.dismissedSig = draft.sig; cx.notify(); }
       else cx.notify();
@@ -104,7 +121,7 @@ export const renderAnswerCard = (ctx) => {
     .child(div().absolute().top(0).bottom(0).left(0).w(2).bg(stripeColor))
     .child(h_flex().gap(6).items_center().min_w(0).flex_wrap()
       .child(dot(isArtApproval ? 'working' : 'blocked', t))
-      .child(badge(liveMode ? 'LIVE KEYS' : (isArtApproval ? 'REVIEW ARTIFACT' : 'NEEDS ANSWER'), t, liveMode || isArtApproval))
+      .child(badge(liveMode ? 'LIVE KEYS' : (isArtApproval ? (pendingPrompt.tuiMode ? 'AGY /artifact' : 'REVIEW ARTIFACT') : 'NEEDS ANSWER'), t, liveMode || isArtApproval))
       .when(locked && !liveMode, (e) => e.child(
         h_flex().h(18).px(5).gap(3).rounded(4).items_center().flex_shrink(0).bg(alpha(t.accent, 0.18))
           .child(uiIcon('lock', 10, t.accent))
@@ -131,33 +148,7 @@ export const renderAnswerCard = (ctx) => {
   }
 
   if (isArtApproval) {
-    const art = pendingPrompt.artifact || {};
-    return root
-      .when(Boolean(pendingPrompt.contextLines?.length), (e) => e.child(
-        v_flex().px(9).py(6).gap(2).rounded(6).bg(t.raised).border(1).border_color(t.border)
-          .children(pendingPrompt.contextLines.slice(0, 3).map((line) => div().w_full().min_w(0).text_size(10.5).text_color(t.muted).child(line)))
-      ))
-      .child(h_flex().gap(6).items_center().flex_wrap()
-        .when(Boolean(art.path), (e) => e.child(cardBtn('art-review-sb', '사이드바 검토', t, false, submitting, (_e, cx) => {
-          if (draft) draft.locked = true;
-          view.openArtifactViewer({ path: art.path, name: art.name, machine: ctx.targetMachine });
-          cx.notify();
-        }, 'panel-right')))
-        .child(cardBtn('art-approve', submitting ? '전송 중…' : '승인 (Enter)', t, true, submitting, (_e, cx) => {
-          dispatchPlan(target, buildArtifactApprovalPlan(pendingPrompt, 'approve'), draft, view, cx, deps);
-        }, 'check'))
-        .child(cardBtn('art-changes', '피드백', t, false, submitting, (_e, cx) => {
-          if (draft) draft.locked = true;
-          const prefix = `[Feedback] ${art.name || 'artifact'}\n`;
-          if (view.draft?.trim()) { view.send(cx); return; }
-          view.ta?.set_value(prefix); view.draft = prefix; view.focusComposer(cx, true); cx.notify();
-        }, 'pencil'))
-        .child(cardBtn('art-reject', '거절', t, 'ghost', submitting, (_e, cx) => {
-          dispatchPlan(target, buildArtifactApprovalPlan(pendingPrompt, 'reject'), draft, view, cx, deps);
-        }, 'x'))
-        .child(cardBtn('art-hold', '보류 (Esc)', t, 'ghost', submitting, (_e, cx) => {
-          if (draft) { draft.locked = false; draft.dismissedSig = draft.sig; } cx.notify();
-        })));
+    return renderArtifactApprovalCard({ root, view, t, target, pendingPrompt, draft, submitting, cardBtn, ctx });
   }
 
   const renderOptList = (opts, multi, qIdx) =>

@@ -49,7 +49,10 @@ test('checkDesktopUpdate detects newer version from relay health and auto-applie
   assert.equal(res.latestVersion, '0.1.11');
   assert.equal(store.get(UPDATE_STATE_KEY)?.updated, true);
   assert.equal(store.get(UPDATE_STATE_KEY)?.currentVersion, '0.1.11');
-  assert.deepEqual(runs[0], ['layout.switch', { name: 'chat' }]);
+  assert.deepEqual(runs.slice(0, 2), [
+    ['layout.switch', { name: 'terminals' }],
+    ['layout.switch', { name: 'chat' }],
+  ]);
   assert.ok(execCalls.some(([b]) => b === 'bash'));
 
   // Manual apply via repoDir uses git pull + python3 install.py

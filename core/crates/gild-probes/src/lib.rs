@@ -3,6 +3,7 @@
 mod ansi;
 mod footer;
 mod git;
+pub mod markdown;
 mod sqlite;
 mod tailer;
 mod timestamp;
@@ -17,6 +18,7 @@ use thiserror::Error;
 pub use ansi::strip_ansi;
 pub use footer::{extract_fallback_turns, parse_screen_footer, ScreenFooter};
 pub use git::{git_diff, git_short_log, git_status, GitCommitSummary, GitRepoStatus};
+pub use markdown::{parse_rendered_blocks, parse_rendered_blocks_with_max_tables, RenderedBlock};
 pub use sqlite::probe_sqlite_readonly;
 pub use tailer::{FileCursor, JsonlTailer};
 pub use transcript::{probe_jsonl_with_fallback, reduce_jsonl_lines};

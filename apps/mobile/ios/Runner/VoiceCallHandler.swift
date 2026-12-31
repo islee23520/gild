@@ -1,10 +1,12 @@
 import AVFoundation
+import CallKit
 import Flutter
 import Foundation
+import MediaPlayer
 import Speech
 import UIKit
 
-final class VoiceCallHandler: NSObject, AVSpeechSynthesizerDelegate {
+final class VoiceCallHandler: NSObject, AVSpeechSynthesizerDelegate, CXProviderDelegate {
   static let channelName = "herdr_chat_mobile/voice_call"
   private let channel: FlutterMethodChannel
   private let audioEngine = AVAudioEngine()
@@ -14,10 +16,28 @@ final class VoiceCallHandler: NSObject, AVSpeechSynthesizerDelegate {
   private var recognitionTask: SFSpeechRecognitionTask?
   private var silenceTimer: Timer?
   private var latestTranscript = ""
-  private var speakerOn = true
+  private var speakerOn = false
   private var muted = false
   private var voiceFocus = true
+  private var inCallSession = false
   private var bgTaskId: UIBackgroundTaskIdentifier = .invalid
+
+  private let callController = CXCallController()
+  private lazy var callProvider: CXProvider = {
+    let config = CXProviderConfiguration()
+    config.supportsVideo = false
+    config.maximumCallGroups = 1
+    config.maximumCallsPerCallGroup = 1
+    config.supportedHandleTypes = [.generic]
+    config.includesCallsInRecents = false
+    let p = CXProvider(configuration: config)
+    p.setDelegate(self, queue: .main)
+    return p
+  }()
+  private var activeCallUuid: UUID?
+  private var endingCallUuid: UUID?
+  private var activeCallLabel = "Gild"
+  private var remoteCommandsRegistered = false
 
   private var liveEngine: AVAudioEngine?
   private var playerNode: AVAudioPlayerNode?
@@ -31,6 +51,7 @@ final class VoiceCallHandler: NSObject, AVSpeechSynthesizerDelegate {
     self.channel = FlutterMethodChannel(name: Self.channelName, binaryMessenger: messenger)
     super.init()
     self.synthesizer.delegate = self
+    self.synthesizer.usesApplicationAudioSession = true
     self.channel.setMethodCallHandler { [weak self] call, result in
       self?.handle(call, result: result)
     }
@@ -50,7 +71,64 @@ final class VoiceCallHandler: NSObject, AVSpeechSynthesizerDelegate {
 
   deinit {
     NotificationCenter.default.removeObserver(self)
+    unregisterRemoteCommands()
+    endCallKitCall()
+    updateProximitySensor(active: false)
     endBackgroundTaskIfNeeded()
+  }
+
+  private func registerRemoteCommands() {
+    if remoteCommandsRegistered { return }
+    remoteCommandsRegistered = true
+    let center = MPRemoteCommandCenter.shared()
+    center.stopCommand.isEnabled = true
+    center.stopCommand.addTarget(self, action: #selector(handleRemoteHangupCommand(_:)))
+    center.pauseCommand.isEnabled = true
+    center.pauseCommand.addTarget(self, action: #selector(handleRemoteHangupCommand(_:)))
+    center.togglePlayPauseCommand.isEnabled = true
+    center.togglePlayPauseCommand.addTarget(self, action: #selector(handleRemoteHangupCommand(_:)))
+  }
+
+  private func unregisterRemoteCommands() {
+    if !remoteCommandsRegistered { return }
+    remoteCommandsRegistered = false
+    let center = MPRemoteCommandCenter.shared()
+    center.stopCommand.removeTarget(self)
+    center.stopCommand.isEnabled = false
+    center.pauseCommand.removeTarget(self)
+    center.pauseCommand.isEnabled = false
+    center.togglePlayPauseCommand.removeTarget(self)
+    center.togglePlayPauseCommand.isEnabled = false
+  }
+
+  @objc private func handleRemoteHangupCommand(_ event: MPRemoteCommandEvent) -> MPRemoteCommandHandlerStatus {
+    guard inCallSession || liveActive || activeCallUuid != nil else { return .noActionableNowPlayingItem }
+    handleExternalHangup(reason: "bluetooth_remote_command")
+    return .success
+  }
+
+  private func handleExternalHangup(reason: String) {
+    DispatchQueue.main.async { [weak self] in
+      guard let self = self else { return }
+      let wasActive = self.inCallSession || self.liveActive || self.activeCallUuid != nil
+      self.beginBackgroundTaskIfNeeded()
+      self.inCallSession = false
+      self.stopLiveAudio(deactivateSession: false)
+      self.stopListening()
+      self.synthesizer.stopSpeaking(at: .immediate)
+      self.muted = false
+      self.speakerOn = false
+      self.unregisterRemoteCommands()
+      self.endCallKitCall()
+      self.updateProximitySensor(active: false)
+      try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation)
+      if wasActive {
+        self.channel.invokeMethod("onHangupFromNotification", arguments: ["reason": reason])
+      }
+      DispatchQueue.main.asyncAfter(deadline: .now() + 2.0) { [weak self] in
+        self?.endBackgroundTaskIfNeeded()
+      }
+    }
   }
 
   private func beginBackgroundTaskIfNeeded() {
@@ -64,6 +142,136 @@ final class VoiceCallHandler: NSObject, AVSpeechSynthesizerDelegate {
     if bgTaskId != .invalid {
       UIApplication.shared.endBackgroundTask(bgTaskId)
       bgTaskId = .invalid
+    }
+  }
+
+  private func updateProximitySensor(active: Bool) {
+    DispatchQueue.main.async { [weak self] in
+      guard let self = self else { return }
+      UIDevice.current.isProximityMonitoringEnabled = active && !self.speakerOn
+    }
+  }
+
+  private func startCallKitCall(label: String) {
+    let clean = label.trimmingCharacters(in: .whitespacesAndNewlines)
+    activeCallLabel = clean.isEmpty ? "Gild" : clean
+    registerRemoteCommands()
+    if let existing = activeCallUuid {
+      let upd = CXCallUpdate()
+      upd.localizedCallerName = activeCallLabel
+      upd.hasVideo = false
+      upd.supportsHolding = false
+      upd.supportsDTMF = false
+      upd.supportsGrouping = false
+      upd.supportsUngrouping = false
+      callProvider.reportCall(with: existing, updated: upd)
+      return
+    }
+    let uuid = UUID()
+    activeCallUuid = uuid
+    endingCallUuid = nil
+    let handle = CXHandle(type: .generic, value: activeCallLabel)
+    let action = CXStartCallAction(call: uuid, handle: handle)
+    action.isVideo = false
+    action.contactIdentifier = activeCallLabel
+    let tx = CXTransaction(action: action)
+    callController.request(tx) { [weak self] error in
+      DispatchQueue.main.async {
+        guard let self = self else { return }
+        if error != nil {
+          if self.activeCallUuid == uuid { self.activeCallUuid = nil }
+          self.configureAudioSession(preferredSampleRate: Double(self.liveOutputRate))
+          return
+        }
+        let upd = CXCallUpdate()
+        upd.remoteHandle = handle
+        upd.localizedCallerName = self.activeCallLabel
+        upd.hasVideo = false
+        upd.supportsHolding = false
+        upd.supportsDTMF = false
+        upd.supportsGrouping = false
+        upd.supportsUngrouping = false
+        self.callProvider.reportCall(with: uuid, updated: upd)
+        self.callProvider.reportOutgoingCall(with: uuid, startedConnectingAt: Date())
+        self.callProvider.reportOutgoingCall(with: uuid, connectedAt: Date())
+      }
+    }
+  }
+
+  private func endCallKitCall() {
+    guard let uuid = activeCallUuid else { return }
+    activeCallUuid = nil
+    endingCallUuid = uuid
+    let action = CXEndCallAction(call: uuid)
+    callController.request(CXTransaction(action: action)) { [weak self] error in
+      if error != nil {
+        self?.callProvider.reportCall(with: uuid, endedAt: Date(), reason: .remoteEnded)
+      }
+    }
+  }
+
+  func providerDidReset(_ provider: CXProvider) {
+    let wasActive = activeCallUuid != nil || inCallSession || liveActive
+    activeCallUuid = nil
+    endingCallUuid = nil
+    inCallSession = false
+    unregisterRemoteCommands()
+    stopLiveAudio(deactivateSession: true)
+    stopListening()
+    synthesizer.stopSpeaking(at: .immediate)
+    updateProximitySensor(active: false)
+    if wasActive {
+      DispatchQueue.main.async { [weak self] in
+        self?.channel.invokeMethod("onHangupFromNotification", arguments: ["reason": "callkit_reset"])
+      }
+    }
+  }
+
+  func provider(_ provider: CXProvider, perform action: CXStartCallAction) {
+    configureAudioSession(preferredSampleRate: Double(liveOutputRate))
+    action.fulfill()
+  }
+
+  func provider(_ provider: CXProvider, perform action: CXEndCallAction) {
+    let wasAppInitiated = (endingCallUuid == action.callUUID)
+    if wasAppInitiated {
+      endingCallUuid = nil
+      action.fulfill()
+      return
+    }
+    let wasActive = (activeCallUuid == action.callUUID) || inCallSession || liveActive
+    if activeCallUuid == action.callUUID {
+      activeCallUuid = nil
+    }
+    action.fulfill()
+    if wasActive {
+      handleExternalHangup(reason: "callkit_end")
+    }
+  }
+
+  func provider(_ provider: CXProvider, perform action: CXSetMutedCallAction) {
+    muted = action.isMuted
+    if liveActive && muted {
+      liveAccumLock.lock()
+      livePcmAccum.removeAll(keepingCapacity: true)
+      liveAccumLock.unlock()
+    } else if !liveActive && muted {
+      stopListening()
+    }
+    action.fulfill()
+  }
+
+  func provider(_ provider: CXProvider, didActivate audioSession: AVAudioSession) {
+    applyAudioRoute(on: audioSession, preferredSampleRate: Double(liveOutputRate))
+    if liveActive, let engine = liveEngine, !engine.isRunning {
+      try? engine.start()
+      playerNode?.play()
+    }
+  }
+
+  func provider(_ provider: CXProvider, didDeactivate audioSession: AVAudioSession) {
+    if liveActive, let engine = liveEngine, engine.isRunning {
+      engine.pause()
     }
   }
 
@@ -108,6 +316,8 @@ final class VoiceCallHandler: NSObject, AVSpeechSynthesizerDelegate {
       let locale = (args?["locale"] as? String) ?? "ko-KR"
       DispatchQueue.main.async { [weak self] in
         guard let self = self else { result(false); return }
+        self.inCallSession = true
+        self.updateProximitySensor(active: true)
         if self.muted { result(true); return }
         result(self.startListening(locale: locale))
       }
@@ -121,6 +331,8 @@ final class VoiceCallHandler: NSObject, AVSpeechSynthesizerDelegate {
       let locale = (args?["locale"] as? String) ?? "ko-KR"
       DispatchQueue.main.async { [weak self] in
         guard let self = self else { result(false); return }
+        self.inCallSession = true
+        self.updateProximitySensor(active: true)
         result(self.speak(text: text, locale: locale))
       }
     case "stopSpeaking":
@@ -129,10 +341,12 @@ final class VoiceCallHandler: NSObject, AVSpeechSynthesizerDelegate {
         result(nil)
       }
     case "setSpeaker":
-      let enabled = (args?["enabled"] as? Bool) ?? true
+      let enabled = (args?["enabled"] as? Bool) ?? false
       DispatchQueue.main.async { [weak self] in
-        self?.speakerOn = enabled
-        self?.configureAudioSession()
+        guard let self = self else { result(enabled); return }
+        self.speakerOn = enabled
+        self.configureAudioSession(preferredSampleRate: self.liveActive ? Double(self.liveOutputRate) : nil)
+        self.updateProximitySensor(active: self.liveActive || self.inCallSession)
         result(enabled)
       }
     case "setMuted":
@@ -154,10 +368,12 @@ final class VoiceCallHandler: NSObject, AVSpeechSynthesizerDelegate {
     case "startLiveAudio":
       let inputRate = (args?["inputRate"] as? Int) ?? 16000
       let outputRate = (args?["outputRate"] as? Int) ?? 24000
+      let sessionLabel = (args?["sessionLabel"] as? String) ?? "Gild"
       if let vf = args?["voiceFocus"] as? Bool { self.voiceFocus = vf }
       DispatchQueue.main.async { [weak self] in
         guard let self = self else { result(false); return }
-        result(self.startLiveAudio(inputRate: inputRate, outputRate: outputRate))
+        let ok = self.startLiveAudio(inputRate: inputRate, outputRate: outputRate, sessionLabel: sessionLabel)
+        result(ok)
       }
     case "setVoiceFocus":
       let enabled = (args?["enabled"] as? Bool) ?? true
@@ -165,8 +381,27 @@ final class VoiceCallHandler: NSObject, AVSpeechSynthesizerDelegate {
         self?.voiceFocus = enabled
         result(enabled)
       }
+    case "startCallSession":
+      let sessionLabel = (args?["sessionLabel"] as? String) ?? "Gild"
+      DispatchQueue.main.async { [weak self] in
+        guard let self = self else { result(false); return }
+        self.inCallSession = true
+        self.beginBackgroundTaskIfNeeded()
+        self.configureAudioSession(preferredSampleRate: nil)
+        self.startCallKitCall(label: sessionLabel)
+        self.updateProximitySensor(active: true)
+        result(true)
+      }
     case "updateCallNotification":
-      result(nil)
+      let sessionLabel = (args?["sessionLabel"] as? String) ?? ""
+      DispatchQueue.main.async { [weak self] in
+        guard let self = self, !sessionLabel.isEmpty, self.activeCallUuid != nil else {
+          result(nil)
+          return
+        }
+        self.startCallKitCall(label: sessionLabel)
+        result(nil)
+      }
     case "showMicModePicker":
       DispatchQueue.main.async {
         if #available(iOS 15.0, *) {
@@ -195,10 +430,16 @@ final class VoiceCallHandler: NSObject, AVSpeechSynthesizerDelegate {
       }
     case "endSession":
       DispatchQueue.main.async { [weak self] in
+        self?.inCallSession = false
         self?.stopLiveAudio(deactivateSession: false)
         self?.stopListening()
         self?.synthesizer.stopSpeaking(at: .immediate)
         self?.muted = false
+        self?.speakerOn = false
+        self?.unregisterRemoteCommands()
+        self?.endCallKitCall()
+        self?.updateProximitySensor(active: false)
+        self?.endBackgroundTaskIfNeeded()
         try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation)
         result(nil)
       }
@@ -225,9 +466,10 @@ final class VoiceCallHandler: NSObject, AVSpeechSynthesizerDelegate {
     }
   }
 
-  private func configureAudioSession(preferredSampleRate: Double? = nil) {
-    let session = AVAudioSession.sharedInstance()
-    var opts: AVAudioSession.CategoryOptions = [.allowBluetooth, .allowBluetoothA2DP]
+  private func applyAudioRoute(on session: AVAudioSession, preferredSampleRate: Double? = nil) {
+    // Route as a genuine phone call (Receiver earpiece / Bluetooth HFP / wired headset).
+    // Never default to loudspeaker or A2DP media output unless user explicitly toggles speakerOn.
+    var opts: AVAudioSession.CategoryOptions = [.allowBluetooth]
     if speakerOn { opts.insert(.defaultToSpeaker) }
     try? session.setCategory(.playAndRecord, mode: .voiceChat, options: opts)
     if let rate = preferredSampleRate, rate > 0 {
@@ -235,10 +477,18 @@ final class VoiceCallHandler: NSObject, AVSpeechSynthesizerDelegate {
       try? session.setPreferredIOBufferDuration(0.02)
     }
     try? session.setActive(true, options: .notifyOthersOnDeactivation)
-    try? session.overrideOutputAudioPort(speakerOn ? .speaker : .none)
+    if speakerOn {
+      try? session.overrideOutputAudioPort(.speaker)
+    } else {
+      try? session.overrideOutputAudioPort(.none)
+    }
   }
 
-  private func startLiveAudio(inputRate: Int, outputRate: Int) -> Bool {
+  private func configureAudioSession(preferredSampleRate: Double? = nil) {
+    applyAudioRoute(on: AVAudioSession.sharedInstance(), preferredSampleRate: preferredSampleRate)
+  }
+
+  private func startLiveAudio(inputRate: Int, outputRate: Int, sessionLabel: String = "Gild") -> Bool {
     stopListening()
     synthesizer.stopSpeaking(at: .immediate)
     stopLiveAudio(deactivateSession: false)
@@ -246,7 +496,12 @@ final class VoiceCallHandler: NSObject, AVSpeechSynthesizerDelegate {
     let inRate = inputRate > 0 ? inputRate : 16000
     let outRate = outputRate > 0 ? outputRate : 24000
     liveOutputRate = outRate
+    inCallSession = true
     configureAudioSession(preferredSampleRate: Double(outRate))
+    if sessionLabel != "목소리 등록" {
+      startCallKitCall(label: sessionLabel)
+    }
+    updateProximitySensor(active: true)
 
     let engine = AVAudioEngine()
     let player = AVAudioPlayerNode()
@@ -455,6 +710,9 @@ final class VoiceCallHandler: NSObject, AVSpeechSynthesizerDelegate {
     liveEngine = nil
     livePlayFormat = nil
     if deactivateSession {
+      inCallSession = false
+      endCallKitCall()
+      updateProximitySensor(active: false)
       endBackgroundTaskIfNeeded()
       try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation)
     }

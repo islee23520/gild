@@ -13,7 +13,7 @@ export const markExplicitTarget = (addr, setSharedFn) => {
 };
 export const isExplicitTargetFresh = (meta, addr, now = Date.now()) =>
   Boolean(addr && meta?.addr === addr && (now - (Number(meta.at) || 0)) < 2500);
-export const APPEARANCE_KEY = 'chat-layout.appearance', VIEW_MODE_KEY = 'chat-layout.view-mode', ARTIFACT_KEY = 'chat-layout.artifact', FEED_ARTIFACT_KEY = 'chat-layout:feed-artifact', FEED_MAIN_VIEW_KEY = 'chat-layout:feed-main-view', BROWSER_STATE_KEY = 'chat-layout:browser-state';
+export const APPEARANCE_KEY = 'chat-layout.appearance', VIEW_MODE_KEY = 'chat-layout.view-mode', ARTIFACT_KEY = 'chat-layout.artifact', FEED_ARTIFACT_KEY = 'chat-layout:feed-artifact', FEED_MAIN_VIEW_KEY = 'chat-layout:feed-main-view', BROWSER_STATE_KEY = 'chat-layout:browser-state', RV_KEY_LOCK_KEY = 'chat-layout:rv-key-lock';
 export const ARTIFACT_LIST_KEY = 'chat-layout.artifact-list', SIDEBAR_PANEL_KEY = 'chat-layout:side-panel', INSPECTOR_DATA_KEY = 'chat-layout:inspector-data', REFRESH_PULSE_KEY = 'chat-layout:refresh-pulse';
 export const DEFAULT_AGENT_KEY = 'chat-layout.default-agent', VERBOSE_KEY = 'chat-layout.verbose', NOTIFICATIONS_KEY = 'chat-layout.notifications', SOUNDS_KEY = 'chat-layout.sounds';
 export const DORI_FEED_KEY = 'chat-layout.dori-feed', DORI_FEED_REV_KEY = 'chat-layout.dori-feed-rev', DORI_HC_KEY = 'chat-layout.dori-hc', DORI_ACTION_KEY = 'chat-layout.dori-action', DORI_HC_SENT_KEY = 'chat-layout.dori-hc-sent';
@@ -71,7 +71,7 @@ const normAddr = (v) => String(v || '').trim(), normSet = (s) => (s ? new Set([.
 export const describeAgent = (a, paneMap) => {
   const p = paneMap.get(a.pane), name = a.pane_name || a.program?.name || 'Agent', addr = normAddr(a.address);
   const sameTab = a.tab_name && a.program?.name && a.tab_name.toLowerCase() === a.program.name.toLowerCase();
-  const tabLabel = a.tab_name && !sameTab ? a.tab_name : `tab #${a.tab_index}`, rawTitle = (a.title || '').trim();
+  const tabLabel = a.tab_name && !sameTab ? a.tab_name : `tab #${a.tab_index ?? 1}`, rawTitle = (a.title || '').trim();
   const title = rawTitle && rawTitle.toLowerCase() !== (a.program?.name || '').toLowerCase() && rawTitle.toLowerCase() !== (a.tab_name || '').toLowerCase() ? rawTitle : null;
   return {
     address: addr, machine: addr.includes('/') ? addr.split('/')[0] : null,

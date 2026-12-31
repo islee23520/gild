@@ -26,8 +26,8 @@ def read_agy(home):
         field("Orchestrator", "planner", "Planner", "select", str(orch.get("planner") or ""), sub_models),
         field("Orchestrator", "executor", "Executor", "select", str(orch.get("executor") or ""), sub_models),
         field("TUI Config", "agentMode", "Agent Mode", "select", str(s.get("agentMode") or "accept-edits"), ["accept-edits", "plan", "ask", "auto"]),
-        field("TUI Config", "toolPermission", "Tool Permission", "select", str(s.get("toolPermission") or "ask"), ["always-proceed", "ask"]),
-        field("TUI Config", "artifactReviewPolicy", "Artifact Review", "select", str(s.get("artifactReviewPolicy") or "agent-decides"), ["agent-decides", "always-review", "never"]),
+        field("TUI Config", "toolPermission", "Tool Permission", "select", str(s.get("toolPermission") or "request-review"), dedup([s.get("toolPermission"), "request-review", "proceed-in-sandbox", "always-proceed", "strict"])),
+        field("TUI Config", "artifactReviewPolicy", "Artifact Review", "select", str(s.get("artifactReviewPolicy") or "asks-for-review"), dedup([s.get("artifactReviewPolicy"), "asks-for-review", "agent-decides", "always-proceed"])),
         field("TUI Config", "queuedMessages", "Queued Messages", "select", str(s.get("queuedMessages") or "send-immediately"), ["send-immediately", "queue"]),
         field("TUI Config", "allowNonWorkspaceAccess", "Non-Workspace Access", "toggle", bool(s.get("allowNonWorkspaceAccess", False))),
     ]

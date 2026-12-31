@@ -1,6 +1,6 @@
 import { div } from 'gpui-kit';
 import { h_flex, v_flex } from 'gpui-base';
-import { closeOverlay, hc, layout, notify, openOverlay, run, setShared, settings, shared } from 'herdr';
+import { checking, closeOverlay, hc, layout, notify, openOverlay, run, setShared, settings, shared } from 'herdr';
 import { sendLiveKey } from '../lib/answer-dispatch.js';
 import { publishSessionArtifacts } from '../lib/artifact-sync.js';
 import { INSPECTOR_DATA_KEY, SIDEBAR_PANEL_KEY } from '../lib/channels.js';
@@ -8,7 +8,7 @@ import { alpha, ctxColor, quotaColor, semanticTokens } from '../lib/format.js';
 import { formatActiveModeBadge } from '../lib/keyword-highlight.js';
 import { openRightPanel } from '../lib/right-drawer.js';
 import { syncMeasuredWidth } from '../lib/sidebar-groups.js';
-import { resolveSharedRevMemo } from '../lib/sidebar-render-cache.js';
+import { getSharedInspectorSWR, prepareInspectorMeta } from '../lib/render-swr.js';
 import {
   compactModelLabel, estimateChipWidth, filterStatuslineQuotas, fitStatusChips,
   formatQuotaLabel, resolveComplementaryStatuslinePrefs, sanitizeStatusText,
@@ -48,7 +48,7 @@ export const renderStatusInspector = (ctx) => {
         .child(div().flex_1().min_w(0))
         .child(div().min_w(0).truncate().text_size(9.5).text_color(t.dim).child('@이름 또는 To 바로 개별 세션 통신')));
   }
-  const rawInsp = (!nativeState && target?.address) ? resolveSharedRevMemo(view, `insp-data:${target.address}`, () => shared(INSPECTOR_DATA_KEY), null, 1000) : null;
+  const rawInsp = (!nativeState && target?.address) ? getSharedInspectorSWR(view, target.address, ctx.cx, () => shared(INSPECTOR_DATA_KEY), { checking }) : null;
   const sharedInsp = rawInsp?.address === target?.address ? rawInsp : null;
   const effState = nativeState || sharedInsp;
   const effProvider = effState?.provider || provider;
@@ -64,11 +64,8 @@ export const renderStatusInspector = (ctx) => {
     keywords: [], ulwArmed: false, mem: null, goal: null, plan: null, dags: [], todos: [],
     todoDone: 0, todoTotal: 0, liveSubagents: [], hcLanes: [], recentSubagents: [], artifacts: [], activeTodoPreview: '',
   };
-  const prefs = resolveComplementaryStatuslinePrefs(st.statuslinePrefs, { isTerminalBar, model: st.model, overrideDedupe: view.statusDedupeOverride ?? null });
-  const visibleQuotas = filterStatuslineQuotas(st.quotas || [], prefs);
+  const { prefs, visibleQuotas, cleanModel, cleanMode } = prepareInspectorMeta(view, st, { isTerminalBar, overrideDedupe: view.statusDedupeOverride ?? null, resolvePrefs: resolveComplementaryStatuslinePrefs, filterQuotas: filterStatuslineQuotas, sanitizeText: sanitizeStatusText });
   const interactive = Boolean(target.address && !target.isDori);
-  const cleanModel = sanitizeStatusText(st.model);
-  const cleanMode = sanitizeStatusText(st.cycleMode);
   const items = [];
 
   if (cleanModel) {

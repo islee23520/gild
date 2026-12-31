@@ -1,6 +1,6 @@
 import { div } from 'gpui-kit';
 import { h_flex } from 'gpui-base';
-import { agents, focused, machines, panes, run, setShared, shared, spaces, terminals } from 'herdr';
+import { agents, checking, focused, machines, panes, run, setShared, shared, spaces, terminals } from 'herdr';
 import { DORI_FEED_KEY, DORI_HC_KEY, TARGET_KEY, buildChannelItems, resolveTargetItem } from '../lib/channels.js';
 import { DORI_INFO_KEY, isDoriAddress, makeDoriTarget } from '../lib/dori-state.js';
 import { collectDoriManagedAddresses } from '../lib/dori-visibility.js';
@@ -8,6 +8,7 @@ import { HERDR_SNAP_CACHE, emitFeedPulse, getHerdrSnapSWR } from '../lib/feed-sy
 import { alpha } from '../lib/format.js';
 import { TOP_QUICK_ENTRIES_KEY } from '../lib/nav-order.js';
 import { PINNED_KEY, buildTopQuickEntries, resolvePinnedRows } from '../lib/pins.js';
+import { getTopQuickStripSWR } from '../lib/render-swr.js';
 import { groupSessionsByMachine } from '../lib/sidebar-groups.js';
 import { stepFocusByWheel } from '../lib/sidebar-scrub.js';
 import { botAvatar, dot } from './primitives.js';
@@ -35,31 +36,15 @@ const activateTopEntry = (view, entry, cx) => {
 };
 
 export const renderTopQuickStrip = ({ view, t, cx, stopDrag }) => {
-  const { snap, doriInfo: dori, doriHcData } = getHerdrSnapSWR(HERDR_SNAP_CACHE, cx, { agents, panes, spaces, terminals, machines, shared, doriInfoKey: DORI_INFO_KEY, doriHcKey: DORI_HC_KEY, collectHidden: collectDoriManagedAddresses });
-  const { allSpaces: spaceList, allPanes, allAgents, liveTerminals, machineList, channel } = snap;
-  const doriTarget = dori?.detected ? makeDoriTarget(dori) : null;
-  const savedTarget = shared(TARGET_KEY);
-  const { allItems } = buildChannelItems(channel, allPanes, allAgents, liveTerminals);
-  const activeTarget = isDoriAddress(savedTarget) && doriTarget
-    ? doriTarget
-    : resolveTargetItem(channel, allItems, savedTarget, focused()?.terminal);
-  const doriSelected = Boolean(activeTarget?.isDori);
-  const machineGroups = groupSessionsByMachine({
-    machineList,
-    spaceList,
-    allPanes,
-    allAgents,
-    liveTerminals,
-    doriInfo: dori,
-    doriHcData: doriHcData || shared(DORI_FEED_KEY)?.hc || null,
+  const entries = getTopQuickStripSWR(view, cx, {
+    getHerdrSnapSWR, herdrSnapCache: HERDR_SNAP_CACHE,
+    agents, panes, spaces, terminals, machines, shared, setShared, focused,
+    doriInfoKey: DORI_INFO_KEY, doriHcKey: DORI_HC_KEY, doriFeedKey: DORI_FEED_KEY,
+    targetKey: TARGET_KEY, pinnedKey: PINNED_KEY, topQuickEntriesKey: TOP_QUICK_ENTRIES_KEY,
+    collectHidden: collectDoriManagedAddresses, buildChannelItems, makeDoriTarget,
+    isDoriAddress, resolveTargetItem, groupSessionsByMachine, resolvePinnedRows,
+    buildTopQuickEntries, checking,
   });
-  const pinnedRows = resolvePinnedRows(shared(PINNED_KEY) || [], { machineGroups, doriTarget });
-  const entries = buildTopQuickEntries({ doriTarget, pinnedRows, machineGroups, activeTarget, doriSelected });
-  const quickSig = entries.map((e) => `${e.id}:${e.kind}:${e.target?.address || e.primaryItem?.address || e.live?.address || e.live?.id || ''}`).join('\n');
-  if (view && view._lastTopQuickSig !== quickSig) {
-    view._lastTopQuickSig = quickSig;
-    setShared(TOP_QUICK_ENTRIES_KEY, entries);
-  }
   if (entries.length === 0) return null;
 
   const activeEntryId = entries.find((x) => x.active)?.id || '';

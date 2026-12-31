@@ -95,9 +95,22 @@ def merge_keys(keys_path: Path, patch_path: Path) -> None:
         data = {}
     if not isinstance(data, dict):
         raise SystemExit(f"Expected JSON object in {keys_path}")
-    if keys_path.exists() and data.get("layout:chat") == patch["layout:chat"]:
+    patch_chat = patch.get("layout:chat")
+    if not isinstance(patch_chat, dict):
         return
-    data["layout:chat"] = patch["layout:chat"]
+    existing = data.get("layout:chat")
+    if not isinstance(existing, dict):
+        data["layout:chat"] = dict(patch_chat)
+        changed = True
+    else:
+        existing_cmds = set(existing.values())
+        changed = False
+        for k, cmd in patch_chat.items():
+            if k not in existing and cmd not in existing_cmds:
+                existing[k] = cmd
+                changed = True
+    if not changed and keys_path.exists():
+        return
     with keys_path.open("w", encoding="utf-8") as fh:
         json.dump(data, fh, indent=2)
         fh.write("\n")
@@ -159,10 +172,71 @@ def sync_mod_tree_inplace(src_dir: Path, dst_dir: Path) -> int:
     return len(src_files)
 
 
+def _preserve_chat_layout_prefs(src_path: Path, dst_path: Path) -> None:
+    if not dst_path.is_file():
+        shutil.copy2(src_path, dst_path)
+        return
+    try:
+        old = json.loads(dst_path.read_text(encoding="utf-8"))
+        new = json.loads(src_path.read_text(encoding="utf-8"))
+        if not isinstance(old, dict) or not isinstance(new, dict):
+            raise ValueError("non-dict")
+        for k in ("theme", "terminal_opacity", "window_blur", "font_size", "ui_font"):
+            if k in old:
+                new[k] = old[k]
+        blur_on = bool(new.get("window_blur"))
+        if blur_on:
+            new["background"] = "#00000000"
+        else:
+            new.pop("background", None)
+        old_sizes: dict[str, object] = {}
+        def _collect(node: object) -> None:
+            if isinstance(node, dict):
+                nid = node.get("id")
+                if nid in ("sidebar", "artifact-pane") and isinstance(node.get("size"), dict):
+                    old_sizes[str(nid)] = node["size"]
+                for ch in node.get("children") or []:
+                    _collect(ch)
+        def _apply(node: object) -> None:
+            if isinstance(node, dict):
+                nid = node.get("id")
+                if isinstance(nid, str) and nid in old_sizes:
+                    node["size"] = old_sizes[nid]
+                content = node.get("content")
+                if isinstance(content, dict) and isinstance(content.get("pane"), dict):
+                    content["pane"]["background"] = "#00000000" if blur_on else "background"
+                for ch in node.get("children") or []:
+                    _apply(ch)
+        _collect(old)
+        _apply(new)
+        dst_path.write_text(json.dumps(new, indent=2) + "\n", encoding="utf-8")
+    except (OSError, ValueError):
+        shutil.copy2(src_path, dst_path)
+
+
+def _heal_chat_layout_state(app_home: Path) -> None:
+    state_path = app_home / "layouts" / ".state" / "chat.json"
+    if not state_path.is_file():
+        return
+    try:
+        st = json.loads(state_path.read_text(encoding="utf-8"))
+        nodes = st.get("nodes") if isinstance(st, dict) else None
+        top_node = nodes.get("top") if isinstance(nodes, dict) else None
+        if isinstance(top_node, dict) and top_node.get("hidden") is True:
+            top_node.pop("hidden", None)
+            if not top_node:
+                nodes.pop("top", None)
+            state_path.write_text(json.dumps(st, indent=2) + "\n", encoding="utf-8")
+    except (OSError, ValueError):
+        pass
+
+
 def install_files(repo_dir: Path, app_home: Path) -> int:
     chat_layout_dst = app_home / "layouts" / "chat.json"
-    shutil.copy2(repo_dir / "layouts" / "chat.json", chat_layout_dst)
-    if (app_home / "themes" / "omarchy.json").is_file():
+    had_existing_layout = chat_layout_dst.is_file()
+    _preserve_chat_layout_prefs(repo_dir / "layouts" / "chat.json", chat_layout_dst)
+    _heal_chat_layout_state(app_home)
+    if not had_existing_layout and (app_home / "themes" / "omarchy.json").is_file():
         try:
             ldata = json.loads(chat_layout_dst.read_text(encoding="utf-8"))
             if isinstance(ldata, dict):

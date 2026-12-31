@@ -133,9 +133,32 @@ test('machines-page and machine-metrics resolve absolute appHome probe path and 
   const mp = fs.readFileSync(new URL('../mods/chat-layout/ui/machines-page.js', import.meta.url), 'utf8');
   const mm = fs.readFileSync(new URL('../mods/chat-layout/ui/machine-metrics.js', import.meta.url), 'utf8');
   assert.match(mp, /resolveMachinesProbePath/);
+  assert.match(mp, /runMachinesProbe/);
   assert.match(mp, /timeout:\s*25000/);
   assert.match(mm, /resolveMachinesProbePath/);
+  assert.match(mm, /runMachinesProbe/);
   assert.match(mm, /timeout:\s*25000/);
+  assert.match(mm, /isWin\s*\?\s*\[\['python',\s*\[\]\],\s*\['py',\s*\['-3'\]\],\s*\['python3',\s*\[\]\]\]/);
+  assert.match(mm, /out\.startsWith\('\{'\)/);
+});
+
+test('mergeMachineStatus recognizes herdr layout=ready and state=connected even when probe is null', () => {
+  const res = mergeMachineStatus({
+    probe: null,
+    herdrMachines: [
+      { name: 'peer-a', layout: 'ready' },
+      { name: 'peer-b', state: 'connected' },
+      { name: 'peer-c', layout: 'loading' },
+      { name: 'peer-d', state: 'unavailable' },
+    ],
+  });
+  const by = Object.fromEntries(res.rows.map((r) => [r.key, r]));
+  assert.equal(by['peer-a'].line, 'connected');
+  assert.equal(by['peer-a'].lineInfo.healthy, true);
+  assert.equal(by['peer-b'].line, 'connected');
+  assert.equal(by['peer-b'].lineInfo.healthy, true);
+  assert.equal(by['peer-c'].line, 'connecting');
+  assert.equal(by['peer-d'].line, 'unreachable');
 });
 
 test('sidebar uses flat # workspace rows with no Machines tab or Chat-mode split clutter', () => {

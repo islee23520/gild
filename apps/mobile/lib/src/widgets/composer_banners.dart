@@ -213,6 +213,83 @@ class ComposerRoutingBanner extends StatelessWidget {
   }
 }
 
+class ComposerReviewCommentsBanner extends StatelessWidget {
+  const ComposerReviewCommentsBanner({
+    super.key,
+    required this.controller,
+    this.compact = false,
+  });
+
+  final HerdrAppController controller;
+  final bool compact;
+
+  @override
+  Widget build(BuildContext context) {
+    return ListenableBuilder(
+      listenable: controller.channels.composer,
+      builder: (context, _) {
+        final comments = controller.currentReviewComments;
+        if (comments.isEmpty) return const SizedBox.shrink();
+        final p = HerdrPalette.of(context);
+        final first = comments.first;
+        return Padding(
+          key: const Key('composer-review-comments-banner'),
+          padding: EdgeInsets.only(bottom: compact ? 4 : 6),
+          child: ClipRRect(
+            borderRadius: BorderRadius.circular(8),
+            child: Container(
+              padding: EdgeInsets.symmetric(horizontal: compact ? 8 : 10, vertical: compact ? 5 : 7),
+              decoration: BoxDecoration(
+                color: p.accent.withValues(alpha: 0.10),
+                border: Border(left: BorderSide(color: p.accent, width: 2.5)),
+              ),
+              child: Row(
+                children: [
+                  Icon(Icons.rate_review_outlined, size: 13, color: p.accent),
+                  const SizedBox(width: 6),
+                  Expanded(
+                    child: Text(
+                      '${comments.length} Comments · 메시지 또는 Proceed 시 첨부',
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(color: p.fg, fontSize: 11, fontWeight: FontWeight.w700),
+                    ),
+                  ),
+                  const SizedBox(width: 6),
+                  InkWell(
+                    key: const Key('composer-review-proceed'),
+                    borderRadius: BorderRadius.circular(6),
+                    onTap: () => controller.submitArtifactReview(
+                      action: 'approve',
+                      artifactName: first.artifactName,
+                      artifactPath: first.artifactPath,
+                    ),
+                    child: Container(
+                      padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 3),
+                      decoration: BoxDecoration(color: p.accent, borderRadius: BorderRadius.circular(6)),
+                      child: const Text('Proceed', style: TextStyle(color: Colors.white, fontSize: 10.5, fontWeight: FontWeight.w700)),
+                    ),
+                  ),
+                  const SizedBox(width: 4),
+                  InkWell(
+                    key: const Key('composer-review-clear'),
+                    borderRadius: BorderRadius.circular(12),
+                    onTap: () => controller.clearReviewComments(),
+                    child: Padding(
+                      padding: const EdgeInsets.all(4),
+                      child: Icon(Icons.close_rounded, size: 15, color: p.dim),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        );
+      },
+    );
+  }
+}
+
 class ComposerQuoteBanner extends StatelessWidget {
   const ComposerQuoteBanner({
     super.key,

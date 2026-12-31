@@ -91,6 +91,25 @@ const SPECIAL_SLASH = new Map([
 const MAX_INLINE_CHARS = 1200;
 const MAX_INLINE_LINES = 16;
 const MAX_MAGIC_BADGES = 8;
+const CACHE_CAP = 128;
+const QUICK_HINT_RE = /[$/]|ulw|ultra|hyper|team|mulw|agy-dag|팀|마법/i;
+const MAGIC_KW_CACHE = new Map();
+const RAINBOW_LINES_CACHE = new Map();
+const EMPTY_KW = Object.freeze([]);
+
+const cacheGet = (map, k) => {
+  if (!map.has(k)) return undefined;
+  const v = map.get(k);
+  map.delete(k);
+  map.set(k, v);
+  return v;
+};
+
+const cacheSet = (map, k, v) => {
+  if (map.size >= CACHE_CAP) map.delete(map.keys().next().value);
+  map.set(k, v);
+  return v;
+};
 
 const TOKEN_RE = /(?:^|(?<=[\s(\[{,;:!?]))(?:\$([a-z][a-z0-9_-]{1,39})|\/([a-z][a-z0-9_-]{1,39})|((?:mass[\s_-]+ulw|ulw[\s_-]+mass|mulw)[\s_-]+loop|mass[\s_-]+ulw|ulw[\s_-]+mass|ulw[\s_-]+(?:loop|plan|exec(?:ute)?|research|cheat)|hyper[\s_-]+plan|team[\s_-]+(?:mode|project|create)|팀\s*(?:모드|프로젝트|워크)|마법\s*프롬(?:프)?트|ulw-loop|ulw-plan|ulw-execute|ulw-research|ulw-cheat|ulwcheat|ultrawork|mass-ulw|mulw|ultrabrain|hyperplan|teammode|teamproject|team_create|agy-dag|ulw))(?=$|[\s)\]},.;:!?]|(?:으로|로|을|를|은|는|이|가|와|과|도|만)(?:$|[\s)\]},.;:!?]))/gi;
 
@@ -122,7 +141,9 @@ const classifyMatch = (m) => {
 
 export const extractMagicKeywords = (text) => {
   const raw = String(text || '');
-  if (!raw || raw.length > 8000) return [];
+  if (!raw || raw.length > 8000 || !QUICK_HINT_RE.test(raw)) return EMPTY_KW;
+  const hit = cacheGet(MAGIC_KW_CACHE, raw);
+  if (hit !== undefined) return hit;
   const seen = new Set();
   const out = [];
   TOKEN_RE.lastIndex = 0;
@@ -135,15 +156,17 @@ export const extractMagicKeywords = (text) => {
     seen.add(key);
     out.push(info);
   }
-  return out;
+  return cacheSet(MAGIC_KW_CACHE, raw, out.length ? out : EMPTY_KW);
 };
 
 export const tokenizeRainbowLines = (text) => {
   const raw = String(text || '');
-  if (!raw || raw.length > MAX_INLINE_CHARS) return null;
-  if (raw.includes('```') || /^\s*\|.*\|\s*$/m.test(raw)) return null;
+  if (!raw || raw.length > MAX_INLINE_CHARS || !QUICK_HINT_RE.test(raw)) return null;
+  const hit = cacheGet(RAINBOW_LINES_CACHE, raw);
+  if (hit !== undefined) return hit;
+  if (raw.includes('```') || /^\s*\|.*\|\s*$/m.test(raw)) return cacheSet(RAINBOW_LINES_CACHE, raw, null);
   const lines = raw.split('\n');
-  if (lines.length > MAX_INLINE_LINES) return null;
+  if (lines.length > MAX_INLINE_LINES) return cacheSet(RAINBOW_LINES_CACHE, raw, null);
   let found = 0;
   const out = lines.map((line) => {
     const segs = [];
@@ -161,7 +184,7 @@ export const tokenizeRainbowLines = (text) => {
     if (last < line.length) segs.push({ type: 'plain', text: line.slice(last) });
     return segs;
   });
-  return found > 0 ? out : null;
+  return cacheSet(RAINBOW_LINES_CACHE, raw, found > 0 ? out : null);
 };
 
 export const rainbowCharPairs = (token, palette, seedOffset = 0) => {

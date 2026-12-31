@@ -2,6 +2,7 @@ import { div } from 'gpui-kit';
 import { h_flex, v_flex } from 'gpui-base';
 import { layout, run, setShared, shared, spaces } from 'herdr';
 import { TARGET_KEY } from '../lib/channels.js';
+import { closeTabItem } from '../lib/composer-actions.js';
 import { dragDirection, finishDrag, hoverDrag, startDrag, computeSpaceMoveTarget } from '../lib/drag-reorder.js';
 import { emitFeedPulse } from '../lib/feed-sync.js';
 import { alpha, semanticTokens } from '../lib/format.js';
@@ -41,41 +42,15 @@ const openHerdrSpace = (view, sp, cx, ws = null) => {
     return;
   }
   if (sp.primaryAgent?.address) {
-    view.selectItem({
-      address: sp.primaryAgent.address,
-      machine: sp.machine,
-      cwd: sp.cwd,
-      spaceId: sp.id,
-      tabId: sp.primaryAgent.tab,
-      paneId: sp.primaryAgent.pane,
-      name: sp.name,
-      spaceName: sp.name,
-      isAgent: true,
-    }, false, cx);
+    view.selectItem({ address: sp.primaryAgent.address, machine: sp.machine, cwd: sp.cwd, spaceId: sp.id, tabId: sp.primaryAgent.tab, paneId: sp.primaryAgent.pane, name: sp.name, spaceName: sp.name, isAgent: true }, false, cx);
     emitFeedPulse(sp.primaryAgent.address, { focus: true });
     return;
   }
   const firstAux = (Array.isArray(ws?.auxShells) && ws.auxShells[0]) || null;
-  if (firstAux?.address) {
-    view.selectItem(firstAux, false, cx);
-    return;
-  }
+  if (firstAux?.address) { view.selectItem(firstAux, false, cx); return; }
   if (Array.isArray(sp.panes) && sp.panes.length > 0) {
     const p = sp.panes.find((x) => x?.terminal) || sp.panes[0];
-    if (p?.terminal) {
-      view.selectItem({
-        address: p.terminal,
-        machine: sp.machine,
-        cwd: p.cwd || sp.cwd,
-        spaceId: sp.id,
-        tabId: p.tab || null,
-        paneId: p.pane || null,
-        name: p.name || sp.name,
-        spaceName: sp.name,
-        isAgent: false,
-      }, false, cx);
-      return;
-    }
+    if (p?.terminal) { view.selectItem({ address: p.terminal, machine: sp.machine, cwd: p.cwd || sp.cwd, spaceId: sp.id, tabId: p.tab || null, paneId: p.pane || null, name: p.name || sp.name, spaceName: sp.name, isAgent: false }, false, cx); return; }
   }
   setShared(TARGET_KEY, null);
   run('space.select', { id: sp.id });
@@ -235,7 +210,7 @@ export const renderHerdrSpacesSection = ({
     );
     for (const sp of unmatchedUnassigned) {
       const isSelected = Boolean(!doriSelected && activeTarget?.address && activeTarget.address === sp.unassignedAddress);
-      const uMach = shortMachineLabel(sp.machine);
+      const uMach = shortMachineLabel(sp.machine), closeKey = `sb-close-${sp.unassignedAddress}`, closing = Boolean(sp.unassignedAddress && view.isConfirming?.(closeKey));
       rows.push(
         h_flex().id(`hsp-row-${sp.id}`).tooltip('미배정 HC 세션 · 클릭해 열기').h(27).mx(6).px(8).gap(5).items_center().min_w(0).overflow_hidden().rounded(7).cursor_pointer()
           .bg(isSelected ? alpha(t.foreground, 0.09) : '#00000000')
@@ -245,6 +220,15 @@ export const renderHerdrSpacesSection = ({
           .child(div().flex_1().min_w(0).truncate().text_size(11.5).text_color(isSelected ? t.foreground : t.muted).child(sp.name))
           .when(Boolean(uMach), (e) => e.child(div().max_w(52).truncate().flex_shrink(0).text_size(9.5).text_color(t.dim).child(uMach)))
           .child(div().flex_shrink(0).text_size(9.5).font_medium().text_color(t.dim).child(sp.isUnassignedAgent ? 'HC' : '도구'))
+          .when(Boolean(sp.unassignedAddress), (e) => e.child(
+            h_flex().id(`hsp-unassigned-close-${sp.unassignedAddress}`).tooltip(closing ? '한 번 더 클릭해 세션 종료' : '미배정 세션 종료')
+              .px(3).py(1).rounded(4).flex_shrink(0).items_center().justify_center().cursor_pointer()
+              .bg(closing ? alpha(sem.blocked, 0.18) : '#00000000').text_color(closing ? sem.blocked : t.dim)
+              .hover((st) => st.bg(alpha(sem.blocked, 0.16)).text_color(sem.blocked))
+              .on_mouse_down('left', (_ev, cx) => cx.stop_propagation()).on_mouse_up('left', (_ev, cx) => cx.stop_propagation())
+              .on_click((_ev, cx) => { cx.stop_propagation(); view.requestClose(closeKey, () => closeTabItem({ address: sp.unassignedAddress, isUnassigned: true }, 1), cx); })
+              .child(closing ? div().text_size(9.5).child('?') : uiIcon('x', 10, t.dim))
+          ))
       );
     }
   }

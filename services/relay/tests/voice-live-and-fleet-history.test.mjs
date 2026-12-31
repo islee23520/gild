@@ -146,7 +146,7 @@ test('voice-live-ws: rejects unauthorized, runs Gemini Live duplex + barge-in + 
     const unauth = await connectRawWs({ port, reqPath: '/api/voice/ws?mode=gemini&address=t1' });
     assert.equal(unauth.status, 401);
 
-    // 2. Mode A: Gemini Live full-duplex + barge-in + tools
+    // 2. Mode A: Gemini Live full-duplex + barge-in + tools + session context grounding
     const ws = await connectRawWs({
       port,
       reqPath: '/api/voice/ws?mode=gemini&address=workstation-a/t7&lang=ko-KR',
@@ -158,10 +158,25 @@ test('voice-live-ws: rejects unauthorized, runs Gemini Live duplex + barge-in + 
     assert.equal(readyMsg.type, 'ready');
     assert.equal(readyMsg.mode, 'gemini');
     assert.ok(lastUpstream.url.includes('/ws/google.ai.generativelanguage.v1beta.GenerativeService.BidiGenerateContent?'));
+    const sysPrompt = lastUpstream.sent[0].setup.systemInstruction.parts[0].text;
+    assert.match(sysPrompt, /SESSION GROUNDING/);
+    assert.match(sysPrompt, /CONTINUOUS Q&A RESPONSE/);
+    assert.match(sysPrompt, /Tests green 12\/12/);
     const readStatusTool = lastUpstream.sent[0].setup.tools[0].functionDeclarations.find((d) => d.name === 'read_session_status');
     assert.ok(readStatusTool);
     assert.equal(readStatusTool.parameters, undefined);
     assert.equal(lastUpstream.sent[0].setup.realtimeInputConfig.activityHandling, 'START_OF_ACTIVITY_INTERRUPTS');
+
+    // Client context_update: silent background sync (turnComplete=false) AND proactive Q&A reply notify (turnComplete=true)
+    ws.sendJson({ type: 'context_update', context: 'Agent finished build #42 successfully' });
+    ws.sendJson({ type: 'context_update', context: 'Pending Prompt: 배포 진행할까요?', notify: true });
+    await new Promise((r) => setTimeout(r, 40));
+    const ctxMsg = lastUpstream.sent.find((m) => m.clientContent?.turns?.[0]?.parts?.[0]?.text?.includes('Agent finished build #42'));
+    assert.ok(ctxMsg);
+    assert.equal(ctxMsg.clientContent.turnComplete, false);
+    const notifyMsg = lastUpstream.sent.find((m) => m.clientContent?.turns?.[0]?.parts?.[0]?.text?.includes('배포 진행할까요?'));
+    assert.ok(notifyMsg);
+    assert.equal(notifyMsg.clientContent.turnComplete, true);
 
     // Client PCM16 -> Gemini realtimeInput.audio
     const micPcm = Buffer.from([1, 2, 3, 4, 5, 6, 7, 8]);
@@ -328,6 +343,7 @@ test('voice-live-ws: Korean lock + locale override, real-signature dori:// tools
     await ws.nextFrame();
     const sysText = lastUpstream.sent[0].setup.systemInstruction.parts[0].text;
     assert.match(sysText, /LANGUAGE LOCK \(ko-KR\)/);
+    assert.match(sysText, /최신 상태 정상입니다/);
     assert.equal('languageCode' in (lastUpstream.sent[0].setup.generationConfig.speechConfig || {}), false);
 
     lastUpstream.emitJson({
@@ -341,7 +357,7 @@ test('voice-live-ws: Korean lock + locale override, real-signature dori:// tools
     });
     await ws.nextFrame(); await ws.nextFrame(); await ws.nextFrame();
     await new Promise((r) => setTimeout(r, 40));
-    assert.equal(feedCalls.length, 1);
+    assert.equal(feedCalls.length, 2);
     assert.equal(feedCalls[0].detected, true);
     assert.equal(doriSendCalls.length, 1);
     assert.equal(doriSendCalls[0].info.detected, true);

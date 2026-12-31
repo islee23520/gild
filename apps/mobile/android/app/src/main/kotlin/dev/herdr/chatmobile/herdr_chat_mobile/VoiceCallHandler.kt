@@ -2,10 +2,15 @@ package dev.herdr.chatmobile.herdr_chat_mobile
 
 import android.Manifest
 import android.app.Activity
+import android.bluetooth.BluetoothHeadset
+import android.bluetooth.BluetoothProfile
+import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
+import android.content.IntentFilter
 import android.content.pm.PackageManager
 import android.media.AudioAttributes
+import android.media.AudioDeviceInfo
 import android.media.AudioFocusRequest
 import android.media.AudioFormat
 import android.media.AudioManager
@@ -19,7 +24,9 @@ import android.os.Build
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
+import android.os.PowerManager
 import android.os.Process
+import android.os.SystemClock
 import android.speech.RecognitionListener
 import android.speech.RecognizerIntent
 import android.speech.SpeechRecognizer
@@ -49,18 +56,69 @@ class VoiceCallHandler(
     private val mainHandler = Handler(Looper.getMainLooper())
     private val channel = MethodChannel(messenger, CHANNEL)
     private val audioManager = activity.getSystemService(Context.AUDIO_SERVICE) as? AudioManager
+    private val powerManager = activity.getSystemService(Context.POWER_SERVICE) as? PowerManager
+    private var proximityWakeLock: PowerManager.WakeLock? = null
     private var recognizer: SpeechRecognizer? = null
     private var tts: TextToSpeech? = null
     private var ttsReady = false
     private var pendingSpeak: Pair<String, String>? = null
     private var pendingPermResult: MethodChannel.Result? = null
-    private var speakerOn = true
+    private var speakerOn = false
+    private var inCallAudio = false
     @Volatile
     private var muted = false
     @Volatile
     private var voiceFocus = true
     private var prevAudioMode = AudioManager.MODE_NORMAL
     private var audioFocusReq: AudioFocusRequest? = null
+    private var btReceiverRegistered = false
+    @Volatile
+    private var btScoWasConnected = false
+    @Volatile
+    private var lastRouteChangeByAppMs = 0L
+
+    private val audioFocusListener = AudioManager.OnAudioFocusChangeListener { focusChange ->
+        if (focusChange == AudioManager.AUDIOFOCUS_LOSS && (inCallAudio || liveRunning.get())) {
+            handleExternalHangup("audio_focus_loss")
+        }
+    }
+
+    private val btCallReceiver = object : BroadcastReceiver() {
+        override fun onReceive(context: Context?, intent: Intent?) {
+            if (!inCallAudio && !liveRunning.get()) return
+            when (intent?.action) {
+                AudioManager.ACTION_SCO_AUDIO_STATE_UPDATED -> {
+                    val state = intent.getIntExtra(
+                        AudioManager.EXTRA_SCO_AUDIO_STATE,
+                        AudioManager.SCO_AUDIO_STATE_ERROR,
+                    )
+                    if (state == AudioManager.SCO_AUDIO_STATE_CONNECTED) {
+                        btScoWasConnected = true
+                    } else if (state == AudioManager.SCO_AUDIO_STATE_DISCONNECTED && btScoWasConnected) {
+                        btScoWasConnected = false
+                        val elapsed = SystemClock.elapsedRealtime() - lastRouteChangeByAppMs
+                        // If app did not just toggle speaker and BT SCO dropped mid-call while a BT device
+                        // is still paired/connected, treat it as an external headset HFP hangup (AT+CHUP).
+                        if (!speakerOn && elapsed > 2000L && isBluetoothCommunicationAvailable()) {
+                            handleExternalHangup("bluetooth_sco_hangup")
+                        }
+                    }
+                }
+                BluetoothHeadset.ACTION_AUDIO_STATE_CHANGED -> {
+                    val state = intent.getIntExtra(BluetoothProfile.EXTRA_STATE, -1)
+                    if (state == BluetoothHeadset.STATE_AUDIO_CONNECTED) {
+                        btScoWasConnected = true
+                    } else if (state == BluetoothHeadset.STATE_AUDIO_DISCONNECTED && btScoWasConnected) {
+                        btScoWasConnected = false
+                        val elapsed = SystemClock.elapsedRealtime() - lastRouteChangeByAppMs
+                        if (!speakerOn && elapsed > 2000L && isBluetoothCommunicationAvailable()) {
+                            handleExternalHangup("bluetooth_hfp_hangup")
+                        }
+                    }
+                }
+            }
+        }
+    }
 
     private val liveRunning = AtomicBoolean(false)
     private val playbackEpoch = AtomicLong(0L)
@@ -76,9 +134,66 @@ class VoiceCallHandler(
 
     init {
         channel.setMethodCallHandler(this)
-        VoiceCallForegroundService.onHangupRequested = {
-            mainHandler.post {
-                channel.invokeMethod("onHangupFromNotification", null)
+        VoiceCallForegroundService.onHangupRequested = { reason ->
+            handleExternalHangup(reason)
+        }
+    }
+
+    private fun isBluetoothCommunicationAvailable(): Boolean {
+        val am = audioManager ?: return false
+        return try {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                am.availableCommunicationDevices.any {
+                    it.type == AudioDeviceInfo.TYPE_BLUETOOTH_SCO ||
+                        it.type == AudioDeviceInfo.TYPE_BLE_HEADSET
+                }
+            } else {
+                am.getDevices(AudioManager.GET_DEVICES_OUTPUTS)
+                    .any { it.type == AudioDeviceInfo.TYPE_BLUETOOTH_SCO }
+            }
+        } catch (_: Exception) {
+            false
+        }
+    }
+
+    private fun registerBtReceiver() {
+        if (btReceiverRegistered) return
+        try {
+            val filter = IntentFilter().apply {
+                addAction(AudioManager.ACTION_SCO_AUDIO_STATE_UPDATED)
+                addAction(BluetoothHeadset.ACTION_AUDIO_STATE_CHANGED)
+            }
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                activity.applicationContext.registerReceiver(btCallReceiver, filter, Context.RECEIVER_EXPORTED)
+            } else {
+                @Suppress("DEPRECATION")
+                activity.applicationContext.registerReceiver(btCallReceiver, filter)
+            }
+            btReceiverRegistered = true
+        } catch (_: Exception) {}
+    }
+
+    private fun unregisterBtReceiver() {
+        if (!btReceiverRegistered) return
+        try {
+            activity.applicationContext.unregisterReceiver(btCallReceiver)
+        } catch (_: Exception) {}
+        btReceiverRegistered = false
+        btScoWasConnected = false
+    }
+
+    private fun handleExternalHangup(reason: String) {
+        mainHandler.post {
+            val wasActive = inCallAudio || liveRunning.get()
+            stopLiveAudio(leaveAudio = false)
+            stopStt()
+            try { tts?.stop() } catch (_: Exception) {}
+            muted = false
+            speakerOn = false
+            leaveCallAudio()
+            VoiceCallForegroundService.stop(activity.applicationContext)
+            if (wasActive) {
+                channel.invokeMethod("onHangupFromNotification", mapOf("reason" to reason))
             }
         }
     }
@@ -86,16 +201,89 @@ class VoiceCallHandler(
     private fun hasAudioPermission(): Boolean =
         activity.checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
 
+    private fun hasNotificationPermission(): Boolean =
+        Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU ||
+            activity.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED
+
     fun onRequestPermissionsResult(requestCode: Int, grantResults: IntArray): Boolean {
         if (requestCode != REQ_AUDIO_PERM) return false
-        val granted = grantResults.isNotEmpty() && grantResults[0] == PackageManager.PERMISSION_GRANTED
-        pendingPermResult?.success(granted)
+        pendingPermResult?.success(hasAudioPermission())
         pendingPermResult = null
         return true
     }
 
+    private fun applyCallAudioRoute(am: AudioManager) {
+        lastRouteChangeByAppMs = SystemClock.elapsedRealtime()
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            val devices = try { am.availableCommunicationDevices } catch (_: Exception) { emptyList() }
+            val chosen: AudioDeviceInfo? = if (speakerOn) {
+                devices.firstOrNull { it.type == AudioDeviceInfo.TYPE_BUILTIN_SPEAKER }
+            } else {
+                // Real phone call routing: prefer BT/BLE/wired headset, otherwise built-in earpiece (수화기).
+                devices.firstOrNull {
+                    it.type == AudioDeviceInfo.TYPE_BLUETOOTH_SCO ||
+                        it.type == AudioDeviceInfo.TYPE_BLE_HEADSET ||
+                        it.type == AudioDeviceInfo.TYPE_WIRED_HEADSET ||
+                        it.type == AudioDeviceInfo.TYPE_USB_HEADSET ||
+                        it.type == AudioDeviceInfo.TYPE_WIRED_HEADPHONES
+                } ?: devices.firstOrNull { it.type == AudioDeviceInfo.TYPE_BUILTIN_EARPIECE }
+            }
+            if (chosen != null) {
+                try { am.setCommunicationDevice(chosen) } catch (_: Exception) {}
+            } else if (!speakerOn) {
+                try { am.clearCommunicationDevice() } catch (_: Exception) {}
+            }
+        } else {
+            @Suppress("DEPRECATION")
+            run {
+                if (speakerOn) {
+                    if (am.isBluetoothScoOn) {
+                        am.stopBluetoothSco()
+                        am.isBluetoothScoOn = false
+                    }
+                    am.isSpeakerphoneOn = true
+                } else {
+                    am.isSpeakerphoneOn = false
+                    val hasBt = am.getDevices(AudioManager.GET_DEVICES_OUTPUTS)
+                        .any { it.type == AudioDeviceInfo.TYPE_BLUETOOTH_SCO }
+                    if (hasBt) {
+                        try {
+                            am.startBluetoothSco()
+                            am.isBluetoothScoOn = true
+                        } catch (_: Exception) {}
+                    }
+                }
+            }
+        }
+    }
+
+    private fun updateProximityLock(active: Boolean) {
+        try {
+            if (active && !speakerOn) {
+                if (proximityWakeLock == null) {
+                    val pm = powerManager ?: return
+                    if (pm.isWakeLockLevelSupported(PowerManager.PROXIMITY_SCREEN_OFF_WAKE_LOCK)) {
+                        proximityWakeLock = pm.newWakeLock(
+                            PowerManager.PROXIMITY_SCREEN_OFF_WAKE_LOCK,
+                            "gild:voice_call_proximity",
+                        ).apply { setReferenceCounted(false) }
+                    }
+                }
+                if (proximityWakeLock?.isHeld != true) {
+                    proximityWakeLock?.acquire(4 * 60 * 60 * 1000L)
+                }
+            } else {
+                if (proximityWakeLock?.isHeld == true) {
+                    proximityWakeLock?.release(PowerManager.RELEASE_FLAG_WAIT_FOR_NO_PROXIMITY)
+                }
+            }
+        } catch (_: Exception) {}
+    }
+
     private fun enterCallAudio() {
         try {
+            inCallAudio = true
+            registerBtReceiver()
             audioManager?.let { am ->
                 if (am.mode != AudioManager.MODE_IN_COMMUNICATION) {
                     prevAudioMode = am.mode
@@ -107,30 +295,46 @@ class VoiceCallHandler(
                         .build()
                     val req = AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN_TRANSIENT_EXCLUSIVE)
                         .setAudioAttributes(attrs)
+                        .setOnAudioFocusChangeListener(audioFocusListener, mainHandler)
                         .setAcceptsDelayedFocusGain(false)
                         .build()
                     audioFocusReq = req
                     am.requestAudioFocus(req)
                 }
                 am.mode = AudioManager.MODE_IN_COMMUNICATION
-                @Suppress("DEPRECATION")
-                am.isSpeakerphoneOn = speakerOn
+                applyCallAudioRoute(am)
             }
+            activity.volumeControlStream = AudioManager.STREAM_VOICE_CALL
+            updateProximityLock(active = true)
             activity.window?.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         } catch (_: Exception) {}
     }
 
     private fun leaveCallAudio() {
         try {
+            inCallAudio = false
+            unregisterBtReceiver()
+            updateProximityLock(active = false)
             audioManager?.let { am ->
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
                     audioFocusReq?.let { am.abandonAudioFocusRequest(it) }
                     audioFocusReq = null
                 }
-                @Suppress("DEPRECATION")
-                am.isSpeakerphoneOn = false
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                    try { am.clearCommunicationDevice() } catch (_: Exception) {}
+                } else {
+                    @Suppress("DEPRECATION")
+                    run {
+                        if (am.isBluetoothScoOn) {
+                            am.stopBluetoothSco()
+                            am.isBluetoothScoOn = false
+                        }
+                        am.isSpeakerphoneOn = false
+                    }
+                }
                 am.mode = prevAudioMode
             }
+            activity.volumeControlStream = AudioManager.USE_DEFAULT_STREAM_TYPE
             activity.window?.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         } catch (_: Exception) {}
     }
@@ -138,18 +342,31 @@ class VoiceCallHandler(
     override fun onMethodCall(call: MethodCall, result: MethodChannel.Result) {
         when (call.method) {
             "requestPermission" -> {
-                if (hasAudioPermission()) {
+                val needed = mutableListOf<String>()
+                if (!hasAudioPermission()) needed.add(Manifest.permission.RECORD_AUDIO)
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU && !hasNotificationPermission()) {
+                    needed.add(Manifest.permission.POST_NOTIFICATIONS)
+                }
+                if (needed.isEmpty()) {
                     result.success(true)
                 } else {
                     pendingPermResult?.success(false)
                     pendingPermResult = result
-                    activity.requestPermissions(arrayOf(Manifest.permission.RECORD_AUDIO), REQ_AUDIO_PERM)
+                    activity.requestPermissions(needed.toTypedArray(), REQ_AUDIO_PERM)
+                }
+            }
+            "startCallSession" -> {
+                val sessionLabel = call.argument<String>("sessionLabel") ?: ""
+                mainHandler.post {
+                    enterCallAudio()
+                    VoiceCallForegroundService.start(activity.applicationContext, sessionLabel)
+                    result.success(true)
                 }
             }
             "startListening" -> {
                 val locale = call.argument<String>("locale") ?: "ko-KR"
                 mainHandler.post {
-                    try { activity.window?.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON) } catch (_: Exception) {}
+                    enterCallAudio()
                     result.success(if (muted) true else startStt(locale))
                 }
             }
@@ -169,11 +386,16 @@ class VoiceCallHandler(
                 mainHandler.post { tts?.stop(); result.success(null) }
             }
             "setSpeaker" -> {
-                speakerOn = call.argument<Boolean>("enabled") ?: true
+                speakerOn = call.argument<Boolean>("enabled") ?: false
                 mainHandler.post {
                     try {
-                        @Suppress("DEPRECATION")
-                        audioManager?.isSpeakerphoneOn = speakerOn
+                        audioManager?.let { am ->
+                            if (inCallAudio || liveRunning.get()) {
+                                am.mode = AudioManager.MODE_IN_COMMUNICATION
+                                applyCallAudioRoute(am)
+                            }
+                        }
+                        updateProximityLock(active = inCallAudio || liveRunning.get())
                     } catch (_: Exception) {}
                     result.success(speakerOn)
                 }
@@ -206,7 +428,9 @@ class VoiceCallHandler(
             "updateCallNotification" -> {
                 val sessionLabel = call.argument<String>("sessionLabel") ?: ""
                 mainHandler.post {
-                    if (liveRunning.get()) VoiceCallForegroundService.updateLabel(activity.applicationContext, sessionLabel)
+                    if (liveRunning.get() || inCallAudio) {
+                        VoiceCallForegroundService.updateLabel(activity.applicationContext, sessionLabel)
+                    }
                     result.success(null)
                 }
             }
@@ -240,6 +464,7 @@ class VoiceCallHandler(
                     stopStt()
                     tts?.stop()
                     muted = false
+                    speakerOn = false
                     leaveCallAudio()
                     result.success(null)
                 }
@@ -577,7 +802,15 @@ class VoiceCallHandler(
         val loc = Locale.forLanguageTag(locale)
         engine.language = loc
         engine.setSpeechRate(1.04f)
-        val res = engine.speak(text, TextToSpeech.QUEUE_FLUSH, null, "gonow-${System.currentTimeMillis()}")
+        val attrs = AudioAttributes.Builder()
+            .setUsage(AudioAttributes.USAGE_VOICE_COMMUNICATION)
+            .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
+            .build()
+        engine.setAudioAttributes(attrs)
+        val params = Bundle().apply {
+            putInt(TextToSpeech.Engine.KEY_PARAM_STREAM, AudioManager.STREAM_VOICE_CALL)
+        }
+        val res = engine.speak(text, TextToSpeech.QUEUE_FLUSH, params, "gonow-${System.currentTimeMillis()}")
         return res == TextToSpeech.SUCCESS
     }
 

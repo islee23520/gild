@@ -13,13 +13,13 @@ import { ERRORS_SHARED_KEY } from '../lib/error-logger.js';
 import { renderErrorLogCard } from './error-log-card.js';
 import { botAvatar, uiIcon, userAvatar } from './primitives.js';
 
-export const renderTopAlertsBtn = ({ t, own }) => {
+export const renderTopAlertsBtn = ({ t, own, notifOn: notifProp = undefined, soundOn: soundProp = undefined, errCount: errProp = undefined }) => {
   const sem = semanticTokens(t);
-  const notifOn = isNotificationsOn();
-  const soundOn = isSoundsOn();
+  const notifOn = typeof notifProp === 'boolean' ? notifProp : isNotificationsOn();
+  const soundOn = typeof soundProp === 'boolean' ? soundProp : isSoundsOn();
   const anyOn = notifOn || soundOn;
   const mutedAll = !notifOn && !soundOn;
-  const errCount = Number(shared(ERRORS_SHARED_KEY)?.errorCount) || 0;
+  const errCount = typeof errProp === 'number' ? errProp : (Number(shared(ERRORS_SHARED_KEY)?.errorCount) || 0);
   const tip = `알림 · 진단 설정 (팝업 ${notifOn ? 'ON' : 'OFF'} · 소리 ${soundOn ? 'ON' : 'OFF'}${mutedAll ? ' · 음소거' : ''}${errCount > 0 ? ` · 에러 ${errCount}건` : ''})`;
   const btn = h_flex().id('top-alerts-btn').tooltip(tip)
     .relative().size(26).flex_shrink(0).items_center().justify_center().rounded(6).cursor_pointer()

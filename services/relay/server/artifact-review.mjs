@@ -1,3 +1,5 @@
+import { buildAgyPickerKeys, detectAgyArtifactTui } from './artifact-tui.mjs';
+
 const MAX_ARCHIVED = 200;
 const KINDS = new Set(['space', 'workspace', 'item']);
 
@@ -64,29 +66,194 @@ const ART_MENU_RE = /(?:review|approve|proceed|reject|changes\s+requested)[\s\S]
 
 export const hasArtifactApprovalMenu = (rawScreen) => ART_MENU_RE.test(String(rawScreen || '').slice(-1400));
 
-export const buildArtifactReviewText = ({ action = 'approve', artifactName = '', artifactPath = '', comment = '' }) => {
-  const target = artifactName || (artifactPath ? artifactPath.split(/[\\/]/).pop() : 'artifact');
-  const note = String(comment || '').trim();
-  if (action === 'approve') return note ? `Approved ${target}: ${note}` : `Approved ${target}. Please proceed.`;
-  if (action === 'reject') return note ? `Rejected ${target}: ${note}` : `Changes requested on ${target}. Please revise before proceeding.`;
-  return note ? `Review feedback on ${target}: ${note}` : `Please review ${target}.`;
+const formatCommentsBlock = (comments = []) => {
+  const list = (Array.isArray(comments) ? comments : []).filter((c) => c && String(c.text || '').trim());
+  if (!list.length) return '';
+  return list.map((c, idx) => {
+    const art = String(c.name || c.artifactName || (c.path ? String(c.path).split(/[\\/]/).pop() : '') || 'artifact').trim();
+    const sec = String(c.section || '').replace(/\s+/g, ' ').trim();
+    const hdr = sec ? `[${art} · "${sec}"]` : `[${art}]`;
+    return `${idx + 1}. ${hdr} ${String(c.text).trim()}`;
+  }).join('\n');
 };
 
-export const handleArtifactReview = async ({ body, bridge }) => {
+export const buildArtifactReviewText = ({ action = 'approve', artifactName = '', artifactPath = '', comment = '', comments = [] }) => {
+  const target = artifactName || (artifactPath ? artifactPath.split(/[\\/]/).pop() : 'artifact');
+  const note = String(comment || '').trim();
+  const block = formatCommentsBlock(comments);
+  const combined = [block, note].filter(Boolean).join('\n');
+  const sep = block ? '\n' : ' ';
+  if (action === 'approve-all') return combined ? `[Approved All] ${target}\n${combined}` : `Approved all artifacts (${target}). Please proceed.`;
+  if (action === 'approve') return combined ? `Approved ${target}:${sep}${combined}` : `Approved ${target}. Please proceed.`;
+  if (action === 'reject-all') return combined ? `[Rejected All] ${target}\n${combined}` : `Rejected all artifacts (${target}). Please revise before proceeding.`;
+  if (action === 'reject') return combined ? `Rejected ${target}:${sep}${combined}` : `Changes requested on ${target}. Please revise before proceeding.`;
+  return combined ? `Review feedback on ${target}:${sep}${combined}` : `Please review ${target}.`;
+};
+
+const sleepMs = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+
+const sendKeysSeq = async (bridge, addr, keys, sleepFn = sleepMs) => {
+  if (!keys.length) return { code: 0, stdout: '', stderr: '' };
+  if (keys.length > 1 && keys[keys.length - 1] === 'esc') {
+    const pre = await bridge.sendKeys(addr, keys.slice(0, -1));
+    if (pre?.code !== 0) return pre;
+    await sleepFn(45);
+    return bridge.sendKeys(addr, ['esc']);
+  }
+  return bridge.sendKeys(addr, keys);
+};
+
+const waitPicker = async (bridge, addr, sleepFn, tries = 4, stepMs = 55) => {
+  let latest = null;
+  for (let i = 0; i < tries; i += 1) {
+    await sleepFn(stepMs);
+    latest = detectAgyArtifactTui(await bridge.readScreen(addr, 40).catch(() => ''));
+    if (latest?.mode === 'picker') return latest;
+  }
+  return latest;
+};
+
+const inflightReviews = new Set();
+
+const normBase = (s) => String(s || '').trim().split(/[\\/]/).pop().toLowerCase();
+
+const normalizeBatchDecisions = (raw) => (Array.isArray(raw) ? raw : [])
+  .filter((d) => d && (d.name || d.artifactName || d.path || d.artifactPath) && ['approve', 'approved', 'reject', 'rejected'].includes(String(d.decision || '').trim()))
+  .map((d) => {
+    const path = String(d.path || d.artifactPath || '').trim();
+    const name = String(d.name || d.artifactName || (path ? path.split(/[\\/]/).pop() : '') || 'artifact').trim() || 'artifact';
+    const decision = String(d.decision).startsWith('reject') ? 'rejected' : 'approved';
+    return { path, name, decision };
+  });
+
+export const buildBatchReviewText = (decisions, comments = []) => {
+  const block = formatCommentsBlock(comments);
+  if (decisions.length === 1) {
+    return buildArtifactReviewText({
+      action: decisions[0].decision === 'rejected' ? 'reject' : 'approve',
+      artifactName: decisions[0].name,
+      artifactPath: decisions[0].path,
+      comments,
+    });
+  }
+  const allApp = decisions.every((d) => d.decision === 'approved');
+  const allRej = decisions.every((d) => d.decision === 'rejected');
+  if (allApp) {
+    const head = `[Approved All] ${decisions.map((d) => d.name).join(', ')}`;
+    return block ? `${head}\n${block}` : head;
+  }
+  if (allRej) {
+    const head = `[Rejected All] ${decisions.map((d) => d.name).join(', ')}`;
+    return block ? `${head}\n${block}` : head;
+  }
+  const lines = decisions.map((d) => `- [${d.decision === 'rejected' ? 'Rejected' : 'Approved'}] ${d.name}`);
+  const head = `[Artifact Review Summary (${decisions.length})]\n${lines.join('\n')}`;
+  return block ? `${head}\n\n[Artifact Review Comments]\n${block}` : head;
+};
+
+export const handleArtifactReview = async ({ body, bridge, sleepFn = sleepMs }) => {
   const addr = String(body?.address || '').trim();
   if (!addr || addr.startsWith('dori://')) return { status: 400, payload: { error: 'valid agent address required' } };
-  const action = ['approve', 'reject', 'comment'].includes(body?.action) ? body.action : 'comment';
-  const comment = String(body?.comment || '').trim();
-  if (action === 'approve' && !comment && bridge.readScreen && bridge.sendKeys) {
-    const scr = await bridge.readScreen(addr, 40).catch(() => '');
-    if (hasArtifactApprovalMenu(scr)) {
-      const k = await bridge.sendKeys(addr, ['1', 'enter']);
-      return { status: k.code === 0 ? 200 : 502, payload: { ok: k.code === 0, via: 'tui-menu', stdout: k.stdout, stderr: k.stderr } };
-    }
+  const batchDecisions = normalizeBatchDecisions(body?.decisions);
+  const rawAction = String(body?.action || (batchDecisions.length ? 'batch' : 'comment')).trim();
+  const explicitApproveAll = body?.approveAll === true;
+  if (explicitApproveAll && rawAction !== 'approve' && rawAction !== 'approve-all') {
+    return { status: 400, payload: { ok: false, code: 'contradictory_action', error: 'approveAll is only valid with approve action' } };
   }
-  const text = buildArtifactReviewText({ action, artifactName: String(body?.artifactName || ''), artifactPath: String(body?.artifactPath || ''), comment });
-  const out = await bridge.sendText(addr, text, true);
-  return { status: out.code === 0 ? 200 : 502, payload: { ok: out.code === 0, via: 'chat', text, stdout: out.stdout, stderr: out.stderr } };
+  const approveAll = Boolean(explicitApproveAll || rawAction === 'approve-all');
+  const action = ['approve', 'approve-all', 'reject', 'reject-all', 'comment', 'review', 'batch'].includes(rawAction)
+    ? (rawAction === 'review' ? 'comment' : (approveAll && rawAction === 'approve' ? 'approve-all' : rawAction))
+    : 'comment';
+  if (inflightReviews.has(addr)) {
+    return { status: 409, payload: { ok: false, code: 'review_in_flight', error: 'artifact review already in progress for this session' } };
+  }
+  const artifactName = String(body?.artifactName || '');
+  const artifactPath = String(body?.artifactPath || '');
+  const comment = String(body?.comment || '').trim();
+  const comments = Array.isArray(body?.comments) ? body.comments : [];
+  const hasNotes = Boolean(comment || comments.some((c) => c && String(c.text || '').trim()));
+  const text = batchDecisions.length
+    ? buildBatchReviewText(batchDecisions, comments)
+    : buildArtifactReviewText({ action, artifactName, artifactPath, comment, comments });
+
+  inflightReviews.add(addr);
+  try {
+    if (bridge.readScreen && bridge.sendKeys) {
+      const scr = await bridge.readScreen(addr, 40).catch(() => '');
+      let tui = detectAgyArtifactTui(scr);
+      if (tui?.mode === 'detail') {
+        await bridge.sendKeys(addr, ['esc']).catch(() => null);
+        tui = (await waitPicker(bridge, addr, sleepFn, 4, 55)) || tui;
+      }
+      const wantsPicker = batchDecisions.length > 0 || ['approve', 'approve-all', 'reject', 'reject-all'].includes(action);
+      if (tui?.mode === 'banner' && wantsPicker) {
+        await bridge.sendKeys(addr, ['ctrl+r']).catch(() => null);
+        const opened = await waitPicker(bridge, addr, sleepFn, 4, 60);
+        if (opened?.mode === 'picker') tui = opened;
+      }
+      if (tui?.mode === 'picker' && batchDecisions.length > 0) {
+        const allApp = batchDecisions.every((d) => d.decision === 'approved');
+        const allRej = batchDecisions.every((d) => d.decision === 'rejected');
+        const coversAll = tui.pendingCount > 0 && batchDecisions.length >= tui.pendingCount
+          && (tui.items || []).filter((it) => it.status === 'pending').every((it) => batchDecisions.some((d) => normBase(d.name) === normBase(it.name)));
+        let k = null;
+        if ((allApp || allRej) && coversAll) {
+          k = await sendKeysSeq(bridge, addr, [allRej ? 'shift+r' : 'shift+a', 'esc'], sleepFn);
+        } else {
+          let marked = 0;
+          for (const item of batchDecisions) {
+            if (marked > 0) { await sleepFn(45); tui = detectAgyArtifactTui(await bridge.readScreen(addr, 40).catch(() => '')); }
+            if (tui?.mode !== 'picker') break;
+            const matches = (tui.items || []).map((it, idx) => ({ it, idx })).filter(({ it }) => normBase(it.name) === normBase(item.name));
+            if (matches.length !== 1) {
+              await bridge.sendKeys(addr, ['esc']).catch(() => null);
+              return { status: 409, payload: { ok: false, code: 'artifact_target_mismatch', error: `artifact ${item.name} not uniquely matched in /artifact picker` } };
+            }
+            if (matches[0].it.status === item.decision || matches[0].it.status !== 'pending') continue;
+            const cur = Number.isInteger(tui.cursorIndex) ? tui.cursorIndex : 0;
+            const delta = matches[0].idx - cur;
+            const nav = delta > 0 ? Array.from({ length: delta }, () => 'down') : (delta < 0 ? Array.from({ length: -delta }, () => 'up') : []);
+            k = await sendKeysSeq(bridge, addr, [...nav, item.decision === 'rejected' ? 'n' : 'y'], sleepFn);
+            if (k.code !== 0) return { status: 502, payload: { ok: false, via: 'agy-tui', stdout: k.stdout, stderr: k.stderr } };
+            marked += 1;
+          }
+          await sleepFn(45);
+          k = await sendKeysSeq(bridge, addr, ['esc'], sleepFn);
+        }
+        if (k?.code !== 0) return { status: 502, payload: { ok: false, via: 'agy-tui', stdout: k?.stdout, stderr: k?.stderr } };
+        if (hasNotes) {
+          await sleepFn(100);
+          const cBlock = formatCommentsBlock(comments);
+          const noteText = cBlock ? `[Artifact Review Comments (${comments.length})]\n${cBlock}${comment ? `\n${comment}` : ''}` : text;
+          const out = await bridge.sendText(addr, noteText, true);
+          return { status: out.code === 0 ? 200 : 502, payload: { ok: out.code === 0, via: 'agy-tui+chat', text: noteText, stdout: out.stdout, stderr: out.stderr } };
+        }
+        return { status: 200, payload: { ok: true, via: 'agy-tui', count: batchDecisions.length } };
+      }
+      if (tui?.mode === 'picker') {
+        const keys = buildAgyPickerKeys(tui, { action, artifactName, approveAll });
+        if (!keys) {
+          return { status: 409, payload: { ok: false, code: 'artifact_target_mismatch', error: 'artifact not uniquely matched in /artifact picker' } };
+        }
+        const k = await sendKeysSeq(bridge, addr, keys, sleepFn);
+        if (k.code !== 0) return { status: 502, payload: { ok: false, via: 'agy-tui', stdout: k.stdout, stderr: k.stderr } };
+        if (hasNotes || action === 'comment') {
+          await sleepFn(220);
+          const out = await bridge.sendText(addr, text, true);
+          return { status: out.code === 0 ? 200 : 502, payload: { ok: out.code === 0, via: 'agy-tui+chat', text, stdout: out.stdout, stderr: out.stderr } };
+        }
+        return { status: 200, payload: { ok: true, via: 'agy-tui', keys, stdout: k.stdout, stderr: k.stderr } };
+      }
+      if (action === 'approve' && !hasNotes && hasArtifactApprovalMenu(scr)) {
+        const k = await bridge.sendKeys(addr, ['1', 'enter']);
+        return { status: k.code === 0 ? 200 : 502, payload: { ok: k.code === 0, via: 'tui-menu', stdout: k.stdout, stderr: k.stderr } };
+      }
+    }
+    const out = await bridge.sendText(addr, text, true);
+    return { status: out.code === 0 ? 200 : 502, payload: { ok: out.code === 0, via: 'chat', text, stdout: out.stdout, stderr: out.stderr } };
+  } finally {
+    inflightReviews.delete(addr);
+  }
 };
 
 export const applySessionPinAction = (prevPins = [], body = {}) => {

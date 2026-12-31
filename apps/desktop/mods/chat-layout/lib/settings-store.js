@@ -45,8 +45,8 @@ const cachedPref = (k, ttl, readFn) => {
 const setPrefCache = (k, val) => { _prefCache[k] = { at: Date.now(), val }; };
 
 export const isVerboseOn = () => cachedPref('verbose', 1500, () => resolveVerboseMode(shared(VERBOSE_KEY)));
-export const isNotificationsOn = () => shared(NOTIFICATIONS_KEY) !== false;
-export const isSoundsOn = () => shared(SOUNDS_KEY) !== false;
+export const isNotificationsOn = () => cachedPref('notif', 1500, () => shared(NOTIFICATIONS_KEY) !== false);
+export const isSoundsOn = () => cachedPref('sounds', 1500, () => shared(SOUNDS_KEY) !== false);
 export const getGlassMode = () => normalizeGlassMode(shared(GLASS_MODE_KEY), layout?.()?.window_blur ? 'medium' : 'off');
 export const getLocalePref = () => cachedPref('locale', 1500, () => normalizeLocale(shared(LOCALE_KEY)));
 export const tStr = (key, vars = null) => tr(key, vars, getLocalePref());
@@ -88,6 +88,7 @@ export const hydrateChatPrefs = async () => {
     setShared(VERBOSE_KEY, parsed.verbose);
   }
   if (typeof parsed.notificationsEnabled === 'boolean' && typeof shared(NOTIFICATIONS_KEY) !== 'boolean') {
+    setPrefCache('notif', parsed.notificationsEnabled);
     setShared(NOTIFICATIONS_KEY, parsed.notificationsEnabled);
   }
   if ((parsed.viewMode === 'chat' || parsed.viewMode === 'split' || parsed.viewMode === 'terminal') && typeof shared(VIEW_MODE_KEY) !== 'string') {
@@ -99,10 +100,9 @@ export const hydrateChatPrefs = async () => {
     setShared(GLASS_MODE_KEY, nextGlass);
     if (typeof layout === 'function' && typeof run === 'function') {
       const curTree = layout();
-      const wantBlur = nextGlass !== 'off';
-      if (curTree && Boolean(curTree.window_blur) !== wantBlur) {
-        const patched = patchLayoutTreeForGlass(curTree, nextGlass);
-        if (patched) run('layout.set', { layout: patched });
+      const patched = patchLayoutTreeForGlass(curTree, nextGlass);
+      if (curTree && patched && JSON.stringify(patched) !== JSON.stringify(curTree)) {
+        run('layout.set', { layout: patched });
       }
     }
   }
@@ -110,7 +110,7 @@ export const hydrateChatPrefs = async () => {
     setShared(LOCALE_KEY, normalizeLocale(parsed.locale));
   }
   const st = await readSettingsState().catch(() => null);
-  if (st && !st.broken) setShared(SOUNDS_KEY, st.person?.sounds?.enabled !== false);
+  if (st && !st.broken) { const sOn = st.person?.sounds?.enabled !== false; setPrefCache('sounds', sOn); setShared(SOUNDS_KEY, sOn); }
 };
 
 export const hydrateVerboseMode = hydrateChatPrefs;
@@ -142,6 +142,7 @@ const syncPrefsFlagToFleet = async (key, targetOn) => {
 
 export const setNotificationsMode = (targetOn, cx) => {
   const next = Boolean(targetOn);
+  setPrefCache('notif', next);
   setShared(NOTIFICATIONS_KEY, next);
   cx?.notify?.();
   savePrefsPatch({ notificationsEnabled: next }, cx);
@@ -170,6 +171,7 @@ const syncSoundsToFleet = async (targetOn) => {
 export const setSoundsCAS = (targetOn, cx) => {
   if (checking()) return;
   const nextVal = Boolean(targetOn);
+  setPrefCache('sounds', nextVal);
   setShared(SOUNDS_KEY, nextVal);
   cx?.notify?.();
   cx?.spawn?.(async (nextCx) => {
@@ -215,7 +217,9 @@ export const readSettingsState = async () => {
 export const syncAppearanceShared = (person) => {
   const mode = person?.appearance ?? null;
   setShared(APPEARANCE_KEY, mode === 'light' || mode === 'dark' ? mode : 'system');
-  setShared(SOUNDS_KEY, person?.sounds?.enabled !== false);
+  const sOn = person?.sounds?.enabled !== false;
+  setPrefCache('sounds', sOn);
+  setShared(SOUNDS_KEY, sOn);
 };
 
 export const saveAppearanceCAS = async (mode) => {

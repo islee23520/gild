@@ -36,8 +36,9 @@ export const renderNeedsYouSection = ({
       const spaceName = cleanSpaceLabel(a.space_name || '');
       const detail = resolveAgentDetail(a, paneMap, termByAddr);
       const machine = a.address?.includes('/') ? a.address.split('/')[0] : null;
-      const title = spaceName ? `#${spaceName}` : detail;
-      const cue = (spaceName && detail && detail.toLowerCase() !== spaceName.toLowerCase()) ? detail : '승인 · 응답 대기';
+      const hasCustom = Boolean(detail && !/^(?:agy|antigravity|claude(?:-code)?|codex|omo|agent|session)$/i.test(detail));
+      const title = hasCustom ? detail : (spaceName ? `#${spaceName}` : detail);
+      const cue = (hasCustom && spaceName && spaceName.toLowerCase() !== detail.toLowerCase()) ? `#${spaceName} · 승인 대기` : '승인 · 응답 대기';
       const tip = [title, cue, machine || 'local'].filter(Boolean).join(' · ');
       return h_flex().id(`sb-needs-${a.address}`).tooltip(tip).mx(6).mt(1).px(8).py(5).gap(7).items_center().min_w(0).overflow_hidden().rounded(7).cursor_pointer()
         .bg(on ? alpha(t.foreground, 0.09) : alpha(sem.blocked, 0.06))

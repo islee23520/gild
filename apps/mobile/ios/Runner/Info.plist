@@ -12,6 +12,8 @@
 	<string>Gild</string>
 	<key>NSMicrophoneUsageDescription</key>
 	<string>Gild 음성 통화 모드를 위해 마이크 접근이 필요합니다.</string>
+	<key>NSFaceIDUsageDescription</key>
+	<string>Gild 대화 내용과 세션 정보를 보호하기 위해 Face ID 생체 인증을 사용합니다.</string>
 	<key>NSSpeechRecognitionUsageDescription</key>
 	<string>Gild 음성 통화 모드에서 음성을 텍스트로 변환하기 위해 음성 인식 권한이 필요합니다.</string>
 	<key>NSAppTransportSecurity</key>

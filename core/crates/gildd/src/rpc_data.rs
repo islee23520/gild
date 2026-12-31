@@ -6,6 +6,7 @@ use gild_crypto::SUITE_V2;
 use gild_probes::{extract_fallback_turns, parse_screen_footer};
 use serde_json::{json, Value};
 
+use crate::artifact_review::detect_agy_artifact_pending_prompt;
 use crate::events::now_epoch_ms;
 use crate::policy::is_control_plane_path;
 use crate::routes::build_health_json;
@@ -212,7 +213,7 @@ async fn handle_chat(state: &DaemonState, query: &str) -> RpcResponse {
                 "footer": parse_screen_footer(&read.text),
                 "usingNative": false,
                 "rawScreen": read.text,
-                "pendingPrompt": Value::Null,
+                "pendingPrompt": detect_agy_artifact_pending_prompt(&read.text),
                 "ts": now_epoch_ms(),
             }),
         ),

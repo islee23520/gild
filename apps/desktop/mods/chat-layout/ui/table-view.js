@@ -6,6 +6,7 @@ import { alpha, baseName, semanticTokens } from '../lib/format.js';
 import { IMG_EXT_RE, normalizeFilePath } from '../lib/media.js';
 import { mediaKindOf } from '../lib/media-kinds.js';
 import { fitColumnWidths, parseRenderedBlocks } from '../lib/markdown-blocks.js';
+import { getGilddMarkdownBlocks } from '../lib/gildd-render-cache.js';
 import { formatGfmTable } from '../lib/markdown-structure.js';
 import { copyTextToClipboard, handleTextSelectionChange, selectionHighlightColor } from '../lib/message-copy.js';
 import { uiIcon } from './primitives.js';
@@ -239,7 +240,7 @@ export const renderGfmTable = (idPrefix, block, t, selCtx = null) => {
 };
 
 export const renderMarkdownBlocks = (idPrefix, text, t, selCtx = null) => {
-  const blocks = parseRenderedBlocks(text);
+  const blocks = getGilddMarkdownBlocks(text, selCtx) || parseRenderedBlocks(text);
   if (blocks.length === 0) return div();
   if (blocks.length === 1 && blocks[0].type === 'markdown') {
     return div().w_full().max_w_full().min_w(0).overflow_hidden()

@@ -1,5 +1,8 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import { describeAgent } from '../mods/chat-layout/lib/channels.js';
+import { resolveSessionPersona } from '../mods/chat-layout/lib/personas.js';
+import { formatSessionDisplayLabel } from '../mods/chat-layout/lib/session-title.js';
 import {
   EMPTY_COMPOSER_MENUS,
   ROOM_VISIBLE_INIT,
@@ -222,6 +225,60 @@ test('resolveSharedRevMemo, resolveAgentPersonaMemo, and resolveSidebarMachinesM
   const a3 = resolveAgentPersonaMemo(view, item, p3, dMap, resolveFn);
   assert.equal(a3.name, 'Sora');
   assert.equal(resolved, 2);
+
+  // Priority model items store tab name on item.agent.tab_name; ensure resolveAgentPersonaMemo forwards it as tabLabel.
+  let seenTabLabel = '';
+  resolveAgentPersonaMemo(
+    view,
+    { address: 't2', spaceName: 'gild', detail: 'agy', agent: { tab_name: '우측 리사이즈', program: { key: 'agy' } } },
+    p1,
+    dMap,
+    (s) => { seenTabLabel = s.tabLabel; return { displayName: s.tabLabel || s.name }; },
+  );
+  assert.equal(seenTabLabel, '우측 리사이즈');
+
+  // Cross-tab naming parity: custom pane_name + runtime title produce identical display labels in Spaces vs Priority,
+  // and tab_name renames invalidate resolveSidebarModelsMemo immediately within TTL.
+  const space = { id: 'sp-1', name: 'gild', active: true };
+  const pane = { pane: 'p-1', space: 'sp-1', tab: 'tab-1', terminal: 't5', cwd: '/repo/gild' };
+  const agent = {
+    address: 't5', space: 'sp-1', space_name: 'gild', pane: 'p-1', tab: 'tab-1', tab_index: 1,
+    pane_name: 'QA Review', tab_name: '', title: 'Running checks', status: 'working',
+    program: { key: 'agy', name: 'Antigravity', agent: true },
+  };
+  const live = [{ address: 't5', state: 'live', status: 'working', title: 'Running checks', program: agent.program }];
+  const sbView = {};
+  const sbModel1 = resolveSidebarModelsMemo(sbView, {
+    allAgents: [agent], allPanes: [pane], liveTerminals: live, spaceList: [space], machineList: [],
+    pins: [], activeTab: 'priority', now: 1000,
+  });
+  const priItem = sbModel1.agentsModel.groups.flatMap((g) => g.items)[0];
+  const spSess = describeAgent(agent, new Map([['p-1', pane]]));
+  const spPersona = resolveAgentPersonaMemo({}, {
+    address: spSess.address, spaceName: spSess.spaceName, detail: spSess.name, tabLabel: spSess.tabLabel, title: spSess.title, agent: spSess,
+  }, { byAddress: {} }, {}, resolveSessionPersona);
+  const priPersona = resolveAgentPersonaMemo({}, priItem, { byAddress: {} }, {}, resolveSessionPersona);
+  assert.equal(formatSessionDisplayLabel(spSess, spPersona), formatSessionDisplayLabel({ ...agent, name: agent.pane_name, tabLabel: '' }, priPersona));
+  assert.equal(priPersona.displayName, 'QA Review');
+
+  const renamed = { ...agent, tab_name: 'Renamed Tab' };
+  const sbModel2 = resolveSidebarModelsMemo(sbView, {
+    allAgents: [renamed], allPanes: [pane], liveTerminals: live, spaceList: [space], machineList: [],
+    pins: [], activeTab: 'priority', now: 1200,
+  });
+  assert.notEqual(sbModel2, sbModel1);
+  const priItem2 = sbModel2.agentsModel.groups.flatMap((g) => g.items)[0];
+  const priPersona2 = resolveAgentPersonaMemo({}, priItem2, { byAddress: {} }, {}, resolveSessionPersona);
+  assert.equal(priPersona2.displayName, 'Renamed Tab');
+
+  // Missing tab_name AND missing tab_index still match across Spaces and Priority (never 'tab #undefined').
+  const noIdxAgent = { ...agent, tab_index: undefined };
+  const spNoIdx = describeAgent(noIdxAgent, new Map([['p-1', pane]]));
+  assert.equal(spNoIdx.tabLabel, 'tab #1');
+  const spNoIdxPersona = resolveAgentPersonaMemo({}, {
+    address: spNoIdx.address, spaceName: spNoIdx.spaceName, detail: spNoIdx.name, tabLabel: spNoIdx.tabLabel, title: spNoIdx.title, agent: spNoIdx,
+  }, { byAddress: {} }, {}, resolveSessionPersona);
+  assert.equal(formatSessionDisplayLabel(spNoIdx, spNoIdxPersona), 'QA Review');
 
   let mReads = 0;
   const m1 = resolveSidebarMachinesMemo(view, () => { mReads += 1; return [{ name: 'host-a' }]; }, 2000, 1500);

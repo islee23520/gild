@@ -1,4 +1,4 @@
-import concurrent.futures, json, os, re, shutil, subprocess
+import base64, concurrent.futures, json, os, re, shutil, subprocess, sys
 from datetime import datetime, timezone
 
 _METRICS_PY = """import ctypes,json,os,platform,shutil,socket,subprocess,sys,time
@@ -166,13 +166,17 @@ def _aggregate_usage(usage):
     return relay_url, peers, {'received': today_rx, 'sent': today_tx}
 
 
+_METRICS_BOOT = f"import base64;exec(base64.b64decode('{base64.b64encode(_METRICS_PY.encode('utf-8')).decode('ascii')}').decode('utf-8'))"
+
+
 def _probe_one_metrics(hc_bin, machine=None):
-    py = 'python' if os.name == 'nt' else 'python3'
-    if not machine: return _json_cmd([py, '-B', '-X', 'utf8', '-c', _METRICS_PY], 11.0)[0]
+    py = sys.executable or ('python' if os.name == 'nt' else 'python3')
+    if not machine: return _json_cmd([py, '-B', '-X', 'utf8', '-c', _METRICS_BOOT], 11.0)[0]
     if not hc_bin: return None
     is_win = bool(re.search(r'(?:^|[-_.])win(?:dows|\d*|$)', str(machine), re.I))
-    for cand in (('python', 'python3') if is_win else ('python3', 'python')):
-        data, _ = _json_cmd([hc_bin, 'exec', '--on', machine, '--timeout', '11', '--', cand, '-B', '-X', 'utf8', '-c', _METRICS_PY], 12.0)
+    for cand in (('python', 'py', 'python3') if is_win else ('python3', 'python')):
+        pre = ['-3'] if cand == 'py' else []
+        data, _ = _json_cmd([hc_bin, 'exec', '--on', machine, '--timeout', '11', '--', cand, *pre, '-B', '-X', 'utf8', '-c', _METRICS_BOOT], 12.0)
         if isinstance(data, dict): return data
     return None
 

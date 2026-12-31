@@ -55,6 +55,8 @@ class SavedLocalState {
     this.localPrefTouchAt = 0,
     this.enterToSend = false,
     this.showComposerAuxBar = false,
+    this.showVoiceCallOverlay = true,
+    this.biometricLockEnabled = false,
     this.terminalAuxKeyIds = kDefaultAuxKeyIds,
     this.syncHostTheme = false,
     this.onboardingDone = false,
@@ -81,6 +83,8 @@ class SavedLocalState {
   final int localPrefTouchAt;
   final bool enterToSend;
   final bool showComposerAuxBar;
+  final bool showVoiceCallOverlay;
+  final bool biometricLockEnabled;
   final List<String> terminalAuxKeyIds;
   final bool syncHostTheme;
   final bool onboardingDone;
@@ -221,12 +225,14 @@ Future<SavedLocalState?> loadSavedLocalState(
     final localPrefTouchAt = sp.getInt('herdr.localPrefTouchAt') ?? 0;
     final enterToSend = sp.getBool('herdr.enterToSend') ?? false;
     final showComposerAuxBar = sp.getBool('herdr.showComposerAuxBar') ?? false;
+    final showVoiceCallOverlay = sp.getBool('herdr.showVoiceCallOverlay') ?? true;
+    final biometricLockEnabled = sp.getBool('herdr.biometricLockEnabled') ?? false;
     final rawAux = sp.getStringList('herdr.terminalAuxKeyIds');
     final terminalAuxKeyIds = normalizeAuxKeyIds(rawAux);
     final syncHostTheme = sp.getBool('herdr.syncHostTheme') ?? false;
     final onboardingDone = sp.getBool('herdr.onboardingDone') ?? false;
     final appLocale = normalizeAppLocale(sp.getString('herdr.appLocale'));
-    return SavedLocalState(profiles: profiles, activeProfile: active, demoMode: demo, themeMode: theme, themePreset: themePreset, verbose: verbose, mainAgentIcon: mainAgentIcon, hasSavedMainAgentIcon: hasSavedMainAgentIcon, drafts: drafts, mobileDeviceId: deviceId, terminalFontSize: terminalFontSize, chatTextScale: chatTextScale, terminalFitWidth: terminalFitWidth, terminalFitZoom: terminalFitZoom, viewMode: viewMode, alertsEnabled: alertsEnabled, localPrefTouchAt: localPrefTouchAt, enterToSend: enterToSend, showComposerAuxBar: showComposerAuxBar, terminalAuxKeyIds: terminalAuxKeyIds, syncHostTheme: syncHostTheme, onboardingDone: onboardingDone, explicitDemo: explicitDemo, appLocale: appLocale);
+    return SavedLocalState(profiles: profiles, activeProfile: active, demoMode: demo, themeMode: theme, themePreset: themePreset, verbose: verbose, mainAgentIcon: mainAgentIcon, hasSavedMainAgentIcon: hasSavedMainAgentIcon, drafts: drafts, mobileDeviceId: deviceId, terminalFontSize: terminalFontSize, chatTextScale: chatTextScale, terminalFitWidth: terminalFitWidth, terminalFitZoom: terminalFitZoom, viewMode: viewMode, alertsEnabled: alertsEnabled, localPrefTouchAt: localPrefTouchAt, enterToSend: enterToSend, showComposerAuxBar: showComposerAuxBar, showVoiceCallOverlay: showVoiceCallOverlay, biometricLockEnabled: biometricLockEnabled, terminalAuxKeyIds: terminalAuxKeyIds, syncHostTheme: syncHostTheme, onboardingDone: onboardingDone, explicitDemo: explicitDemo, appLocale: appLocale);
   } catch (_) {
     return null;
   }
@@ -251,6 +257,8 @@ Future<void> persistLocalState({
   int localPrefTouchAt = 0,
   bool enterToSend = false,
   bool showComposerAuxBar = false,
+  bool showVoiceCallOverlay = true,
+  bool biometricLockEnabled = false,
   List<String> terminalAuxKeyIds = kDefaultAuxKeyIds,
   bool syncHostTheme = false,
   bool? onboardingDone,
@@ -275,6 +283,8 @@ Future<void> persistLocalState({
     await sp.setBool('herdr.alertsEnabled', alertsEnabled);
     await sp.setBool('herdr.enterToSend', enterToSend);
     await sp.setBool('herdr.showComposerAuxBar', showComposerAuxBar);
+    await sp.setBool('herdr.showVoiceCallOverlay', showVoiceCallOverlay);
+    await sp.setBool('herdr.biometricLockEnabled', biometricLockEnabled);
     await sp.setStringList('herdr.terminalAuxKeyIds', normalizeAuxKeyIds(terminalAuxKeyIds));
     await sp.setBool('herdr.syncHostTheme', syncHostTheme);
     await sp.setString('herdr.appLocale', normalizeAppLocale(appLocale));

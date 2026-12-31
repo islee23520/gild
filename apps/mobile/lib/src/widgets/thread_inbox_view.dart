@@ -9,6 +9,7 @@ import '../teammate_avatars.dart';
 import '../theme.dart';
 import '../ui_regions.dart';
 import 'all_machine_sessions_tab.dart';
+import 'agent_radar_strip.dart';
 import 'dori_avatar_badge.dart';
 import 'inline_github_card.dart';
 import 'machines_status_page.dart';
@@ -372,6 +373,45 @@ class _ThreadInboxViewState extends State<ThreadInboxView> {
                         padding: EdgeInsets.only(bottom: showGestureZone ? 70 : 16),
                         children: [
                           InlineGithubCard(controller: c, compact: isPad),
+                          if (ordered.isNotEmpty)
+                            AgentRadarStrip(
+                              sessions: ordered,
+                              lastActivityByAddr: c.sessionLastActivityAt,
+                              onSelectSession: (s) {
+                                c.selectSession(s.address);
+                                widget.onSelectThread?.call(s);
+                              },
+                              onHandoff: (from, provider, machine) async {
+                                try {
+                                  final res = await c.handoffSession(
+                                    from: from,
+                                    targetProvider: provider,
+                                    targetMachine: machine,
+                                  );
+                                  if (!context.mounted) return;
+                                  if (res['ok'] != true) {
+                                    final err = '${res['error'] ?? '핸드오프에 실패했습니다.'}';
+                                    ScaffoldMessenger.of(context).showSnackBar(
+                                      SnackBar(content: Text(err)),
+                                    );
+                                  } else if (res['promptSent'] != true) {
+                                    final pErr = '${res['promptError'] ?? ''}'.trim();
+                                    ScaffoldMessenger.of(context).showSnackBar(
+                                      SnackBar(
+                                        content: Text(
+                                          '새 세션을 열었지만 핸드오프 프롬프트 전달에 실패했습니다${pErr.isNotEmpty ? ': $pErr' : ''}',
+                                        ),
+                                      ),
+                                    );
+                                  }
+                                } catch (err) {
+                                  if (!context.mounted) return;
+                                  ScaffoldMessenger.of(context).showSnackBar(
+                                    SnackBar(content: Text('핸드오프 오류: $err')),
+                                  );
+                                }
+                              },
+                            ),
                           if (padDirectSession != null) ...[
                             _sectionHeader(p, 'DIRECT BOT', p.green),
                             _threadRow(context, p, padDirectSession, localLabel),

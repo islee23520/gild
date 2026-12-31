@@ -8,7 +8,7 @@ PROBE_DIR="$HOME/.local/share/gild-remote"
 UNIT_DIR="$HOME/.config/systemd/user"
 
 mkdir -p "$BIN_DIR" "$PROBE_DIR" "$UNIT_DIR"
-cp "$RELAY_DIR/probes/remote_view_displays.py" "$RELAY_DIR/probes/remote_view_input.py" "$RELAY_DIR/probes/remote_view_probe.py" "$PROBE_DIR/"
+cp "$RELAY_DIR/probes/remote_view_consent.py" "$RELAY_DIR/probes/remote_view_displays.py" "$RELAY_DIR/probes/remote_view_input.py" "$RELAY_DIR/probes/remote_view_probe.py" "$RELAY_DIR/probes/rv_ime.py" "$RELAY_DIR/probes/rv_input.py" "$RELAY_DIR/probes/rv_display_fit.py" "$PROBE_DIR/"
 install -m 0755 "$SCRIPT_DIR/gild-remote-ctl.sh" "$BIN_DIR/gild-remote-ctl"
 install -m 0644 "$SCRIPT_DIR/gild-remote-host.service" "$UNIT_DIR/gild-remote-host.service"
 

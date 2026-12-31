@@ -7,6 +7,8 @@ import shutil
 import subprocess
 import sys
 
+from remote_view_consent import host_ipc
+
 PLAT = 'win32' if sys.platform.startswith('win') else ('darwin' if sys.platform == 'darwin' else 'linux')
 
 
@@ -16,6 +18,9 @@ def _linux_env():
     rt = env.get('XDG_RUNTIME_DIR') or f'/run/user/{uid}'
     if os.path.isdir(rt):
         env.setdefault('XDG_RUNTIME_DIR', rt)
+        bus = os.path.join(rt, 'bus')
+        if not env.get('DBUS_SESSION_BUS_ADDRESS') and os.path.exists(bus):
+            env['DBUS_SESSION_BUS_ADDRESS'] = f'unix:path={bus}'
         if not env.get('WAYLAND_DISPLAY'):
             socks = sorted(p for p in glob.glob(os.path.join(rt, 'wayland-*')) if not p.endswith('.lock'))
             if socks:
@@ -84,6 +89,9 @@ def _list_displays(env):
                 if out:
                     return out
     elif PLAT == 'darwin':
+        ipc = host_ipc({'cmd': 'displays'}, 1.5)
+        if isinstance(ipc, dict) and ipc.get('ok') and ipc.get('displays'):
+            return ipc['displays']
         try:
             cg = ctypes.CDLL('/System/Library/Frameworks/CoreGraphics.framework/CoreGraphics')
 
@@ -144,6 +152,8 @@ def _has_pil_grab():
 
 def _detect_backends(env):
     if PLAT == 'darwin':
+        if host_ipc({'cmd': 'ping'}, 0.6):
+            return 'gildhost-screencapture', 'gildhost-cgevent'
         return ('screencapture' if shutil.which('screencapture') else 'none'), 'quartz-cgevent'
     if PLAT == 'win32':
         return ('pil-imagegrab' if _has_pil_grab() else ('ffmpeg-gdigrab' if shutil.which('ffmpeg') else 'none')), 'win32-sendinput'

@@ -4,7 +4,7 @@ import re
 
 IMG_EXTS = (".png", ".jpg", ".jpeg", ".gif", ".webp", ".bmp", ".svg")
 RASTER_MIMES = {"image/png", "image/jpeg", "image/gif", "image/webp"}
-ART_SETTLED_RE = re.compile(r"Plan mode is off|Plan approved|User approved|Rejected", re.I)
+ART_SETTLED_RE = re.compile(r"Plan mode is off|Proceeded with|(?:Plan|User|artifacts?|review)\s+(?:approved|rejected|submitted|completed)|Rejected", re.I)
 
 
 def read_tail_lines(p, max_bytes=1048576):
@@ -158,8 +158,11 @@ def reduce_transcript(brain_dir, model_fallback):
                     full_map[fsi] = fobj["content"]
                 if isinstance(fobj.get("tool_calls"), list):
                     full_tc_map[fsi] = fobj["tool_calls"]
-    turns, todos, subagents, art_paths, cur_asst, pending_art = [], None, [], [], None, None
+    turns, todos, subagents, art_paths, cur_asst, pending_arts = [], None, [], [], None, []
     pending_ask, awaiting_ask_answer = None, False
+
+    def push_art(ap, nm, sm):
+        pending_arts[:] = [x for x in pending_arts if x.get("path") != ap] + [{"path": ap, "name": nm, "summary": sm}]
 
     def flush():
         nonlocal cur_asst
@@ -174,7 +177,7 @@ def reduce_transcript(brain_dir, model_fallback):
         media = extract_media(obj)
         if t == "USER_INPUT" and obj.get("source") == "USER_EXPLICIT":
             flush()
-            pending_art = None
+            pending_arts.clear()
             pending_ask, awaiting_ask_answer = None, False
             txt = unwrap_user(obj.get("content") or "")
             if txt or media:
@@ -192,11 +195,11 @@ def reduce_transcript(brain_dir, model_fallback):
                 flush()
                 turns.append({"role": "user", "text": ans, "at": str(obj.get("created_at") or ""), "work": [], "media": []})
                 pending_ask, awaiting_ask_answer = None, False
-                pending_art = None
+                pending_arts.clear()
             elif awaiting_ask_answer and is_ask_settlement(raw_c):
                 pending_ask, awaiting_ask_answer = None, False
-            if pending_art and isinstance(raw_c, str) and ART_SETTLED_RE.search(raw_c):
-                pending_art = None
+            if pending_arts and isinstance(raw_c, str) and ART_SETTLED_RE.search(raw_c):
+                pending_arts.clear()
         elif t == "PLANNER_RESPONSE":
             pending_ask = None
             content = full_map.get(si) if (isinstance(si, int) and si in full_map) else obj.get("content")
@@ -210,7 +213,7 @@ def reduce_transcript(brain_dir, model_fallback):
                 nm, args = str(tc.get("name") or ""), (tc.get("args") if isinstance(tc.get("args"), dict) else {})
                 if nm: cur_asst["work"].append({"name": nm, "summary": tool_summary(args), "status": "done"})
                 if nm == "update_steps": todos = parse_steps(args.get("steps")) or todos
-                elif nm == "exit_plan_mode": pending_art = None
+                elif nm == "exit_plan_mode": pending_arts.clear()
                 elif nm == "ask_question":
                     qs = parse_questions(args.get("questions"))
                     if qs:
@@ -230,19 +233,19 @@ def reduce_transcript(brain_dir, model_fallback):
                     req_fb = bool(meta and (meta.get("RequestFeedback") is True or meta.get("request_feedback") is True or str(meta.get("RequestFeedback") or "").lower() == "true"))
                     art_entry = {"path": ap, "name": os.path.basename(ap), "summary": str((meta or {}).get("Summary") or "").strip()[:240], "requestFeedback": req_fb}
                     if ap and not any(x.get("path") == ap for x in cur_asst["artifacts"]): cur_asst["artifacts"].append(art_entry)
-                    if req_fb and ap: pending_art = {"path": ap, "name": art_entry["name"], "summary": art_entry["summary"]}
+                    if req_fb and ap: push_art(ap, art_entry["name"], art_entry["summary"])
                 elif nm == "notify_user":
                     paths = args.get("PathsToReview") if isinstance(args.get("PathsToReview"), list) else []
                     blocked_u = args.get("BlockedOnUser") is True or str(args.get("BlockedOnUser") or "").lower() == "true"
+                    msg = str(args.get("Message") or "").strip()[:240]
                     for raw_p in paths[:4]:
                         ap = str(raw_p or "").strip('"')
                         if not ap: continue
                         art_paths.append(ap)
+                        bn = os.path.basename(ap)
                         if not any(x.get("path") == ap for x in cur_asst["artifacts"]):
-                            cur_asst["artifacts"].append({"path": ap, "name": os.path.basename(ap), "summary": str(args.get("Message") or "").strip()[:240], "requestFeedback": blocked_u})
-                    if blocked_u and paths and str(paths[0] or "").strip('"'):
-                        ap0 = str(paths[0] or "").strip('"')
-                        pending_art = {"path": ap0, "name": os.path.basename(ap0), "summary": str(args.get("Message") or "").strip()[:240]}
+                            cur_asst["artifacts"].append({"path": ap, "name": bn, "summary": msg, "requestFeedback": blocked_u})
+                        if blocked_u: push_art(ap, bn, msg)
             if isinstance(content, str) and content.strip():
                 cur_asst["text"] = f"{cur_asst['text']}\n\n{content.strip()}".strip() if cur_asst["text"] else content.strip()
                 cur_asst["model"] = str(obj.get("model") or cur_asst["model"])
@@ -253,6 +256,6 @@ def reduce_transcript(brain_dir, model_fallback):
     pending = None
     if pending_ask:
         pending = {"kind": "questions", "source": "agy_transcript", "questions": pending_ask}
-    elif pending_art is not None:
-        pending = {"kind": "artifact-approval", "source": "agy_transcript", "artifact": pending_art}
+    elif pending_arts:
+        pending = {"kind": "artifact-approval", "source": "agy_transcript", "artifact": pending_arts[-1], "artifacts": pending_arts[-8:]}
     return turns[-20:], todos, subagents[-8:], art_paths, pending

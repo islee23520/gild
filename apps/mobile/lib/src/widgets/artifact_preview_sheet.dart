@@ -956,39 +956,80 @@ class _ArtifactPreviewSheetBodyState extends State<_ArtifactPreviewSheetBody> {
             ),
             if (canReview) ...[
               Divider(height: 1, color: p.border),
-              Padding(
-                padding: const EdgeInsets.fromLTRB(12, 8, 12, 12),
-                child: Row(children: [
-                  Expanded(
-                    child: TextField(
-                      controller: _commentCtrl,
-                      style: TextStyle(color: p.fg, fontSize: 12),
-                      decoration: InputDecoration(
-                        hintText: '리뷰 코멘트 입력 (선택)…',
-                        hintStyle: TextStyle(color: p.dim, fontSize: 11.5),
-                        isDense: true,
-                        filled: true,
-                        fillColor: p.bg,
-                        border: OutlineInputBorder(borderRadius: BorderRadius.circular(8), borderSide: BorderSide(color: p.border)),
-                      ),
+              ListenableBuilder(
+                listenable: c.channels.composer,
+                builder: (_, _) {
+                  final queued = c.currentReviewComments;
+                  return Padding(
+                    padding: const EdgeInsets.fromLTRB(12, 8, 12, 12),
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        if (queued.isNotEmpty) ...[
+                          Wrap(
+                            spacing: 6,
+                            runSpacing: 4,
+                            children: [
+                              for (final qc in queued)
+                                InputChip(
+                                  label: Text('${qc.artifactName}: ${qc.text}', maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(color: p.fg, fontSize: 11)),
+                                  onDeleted: () => c.removeReviewComment(qc.id),
+                                  visualDensity: VisualDensity.compact,
+                                  backgroundColor: p.accent.withValues(alpha: 0.12),
+                                ),
+                            ],
+                          ),
+                          const SizedBox(height: 6),
+                        ],
+                        Row(children: [
+                          Expanded(
+                            child: TextField(
+                              controller: _commentCtrl,
+                              style: TextStyle(color: p.fg, fontSize: 12),
+                              decoration: InputDecoration(
+                                hintText: '리뷰 코멘트 입력 (+ 누적 또는 바로 전송)…',
+                                hintStyle: TextStyle(color: p.dim, fontSize: 11.5),
+                                isDense: true,
+                                filled: true,
+                                fillColor: p.bg,
+                                border: OutlineInputBorder(borderRadius: BorderRadius.circular(8), borderSide: BorderSide(color: p.border)),
+                              ),
+                            ),
+                          ),
+                          const SizedBox(width: 5),
+                          IconButton(
+                            key: const Key('sheet-queue-comment'),
+                            tooltip: '코멘트 누적 (N Comments)',
+                            icon: Icon(Icons.add_comment_outlined, size: 18, color: p.accent),
+                            onPressed: _submittingReview
+                                ? null
+                                : () {
+                                    final txt = _commentCtrl.text.trim();
+                                    if (txt.isEmpty) return;
+                                    c.addReviewComment(artifactName: _curTitle, artifactPath: _curPath, text: txt);
+                                    _commentCtrl.clear();
+                                  },
+                          ),
+                          OutlinedButton(
+                            onPressed: _submittingReview ? null : () => _submitReview('approve', comment: _commentCtrl.text),
+                            child: Text(queued.isNotEmpty ? 'Proceed (+${queued.length})' : '승인', style: const TextStyle(fontSize: 12)),
+                          ),
+                          const SizedBox(width: 4),
+                          OutlinedButton(
+                            onPressed: _submittingReview
+                                ? null
+                                : () {
+                                    final cmt = _commentCtrl.text.trim();
+                                    _submitReview(cmt.isEmpty && queued.isEmpty ? 'reject' : 'comment', comment: cmt);
+                                  },
+                            child: Text(queued.isNotEmpty ? '리뷰 (${queued.length})' : '리뷰', style: const TextStyle(fontSize: 12)),
+                          ),
+                        ]),
+                      ],
                     ),
-                  ),
-                  const SizedBox(width: 6),
-                  FilledButton(
-                    onPressed: _submittingReview ? null : () => _submitReview('approve', comment: _commentCtrl.text),
-                    child: const Text('승인', style: TextStyle(fontSize: 12)),
-                  ),
-                  const SizedBox(width: 4),
-                  OutlinedButton(
-                    onPressed: _submittingReview
-                        ? null
-                        : () {
-                            final cmt = _commentCtrl.text.trim();
-                            _submitReview(cmt.isEmpty ? 'reject' : 'comment', comment: cmt);
-                          },
-                    child: const Text('리뷰', style: TextStyle(fontSize: 12)),
-                  ),
-                ]),
+                  );
+                },
               ),
             ],
           ],

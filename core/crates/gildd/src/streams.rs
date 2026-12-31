@@ -109,7 +109,10 @@ pub async fn events_ws(
         Err(resp) => return resp,
     };
     let cursor = query.last_event_id.clone();
-    ws.on_upgrade(move |socket| run_events_ws(state, socket, cursor, e2ee_sid))
+    ws.write_buffer_size(128 * 1024)
+        .max_write_buffer_size(2 * 1024 * 1024)
+        .max_message_size(2 * 1024 * 1024)
+        .on_upgrade(move |socket| run_events_ws(state, socket, cursor, e2ee_sid))
 }
 
 async fn run_events_ws(
@@ -126,10 +129,18 @@ async fn run_events_ws(
         }
     }
     let mut shutdown_rx = state.shutdown_tx.subscribe();
+    let mut ping_tick = tokio::time::interval(Duration::from_secs(20));
+    ping_tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
+    ping_tick.tick().await;
     loop {
         tokio::select! {
             _ = shutdown_rx.changed() => {
                 if *shutdown_rx.borrow() { break; }
+            }
+            _ = ping_tick.tick() => {
+                if socket.send(Message::Ping(Vec::new().into())).await.is_err() {
+                    break;
+                }
             }
             incoming = socket.recv() => {
                 if matches!(incoming, None | Some(Err(_)) | Some(Ok(Message::Close(_)))) {

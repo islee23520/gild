@@ -1,36 +1,56 @@
 import { applyGilddThemeTokens } from './theme-tokens.js';
 
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
 export const DEFAULT_GILDD_URL = 'http://127.0.0.1:8787';
 export const GILDD_THEME_KEY = 'chat-layout.gildd-theme';
 export const GILDD_STATUS_KEY = 'chat-layout.gildd-status';
 
 const LOOPBACK_HOSTS = new Set(['127.0.0.1', 'localhost', '[::1]', '::1']);
 const BACKOFF_STEPS_MS = [5000, 10000, 30000, 60000];
-const NOOP_WS = (reason) => ({ connected: false, fallback: true, reason, isConnected: () => false, done: Promise.resolve(), close: async () => {} });
+const NOOP_WS = (reason        )                => ({ connected: false, fallback: true, reason, isConnected: () => false, done: Promise.resolve(), close: async () => {} });
+const globals = () => globalThis                             ;
+const readEnv = (env           )           => (env && typeof env === 'object' ? env : (globals().process?.env || {}));
 
-const readEnv = (env) => (env && typeof env === 'object' ? env : (globalThis?.process?.env || {}));
-
-export const isGilddEnabled = (env) => {
+export const isGilddEnabled = (env           )          => {
   const raw = readEnv(env).GILDD_ENABLED;
   if (raw == null || raw === '') return true;
   return !['0', 'false', 'off', 'no'].includes(String(raw).trim().toLowerCase());
 };
 
-export const resolveGilddUrl = (baseUrl, env) => {
+export const resolveGilddUrl = (baseUrl         , env           )                => {
   const raw = String(baseUrl || readEnv(env).GILDD_URL || DEFAULT_GILDD_URL).trim();
   const m = /^(https?):\/\/(\[::1\]|[^/:?#]+)(?::(\d+))?(?:\/.*)?$/i.exec(raw);
   if (!m || !LOOPBACK_HOSTS.has(m[2].toLowerCase())) return null;
   return `${m[1].toLowerCase()}://${m[2].toLowerCase()}${m[3] ? `:${m[3]}` : ''}`;
 };
 
-export const toEventsWsUrl = (baseUrl, lastEventId = '') => {
+export const toEventsWsUrl = (baseUrl         , lastEventId                  = '')                => {
   const clean = resolveGilddUrl(baseUrl);
   if (!clean) return null;
   const wsBase = clean.replace(/^http/i, (s) => (s.toLowerCase() === 'https' ? 'wss' : 'ws'));
   return `${wsBase}/api/events/ws${lastEventId ? `?lastEventId=${encodeURIComponent(String(lastEventId))}` : ''}`;
 };
 
-const loadDefaultWsConnect = async () => {
+const loadDefaultWsConnect = async ()                                => {
   try {
     const mod = await import('websocket');
     if (typeof mod?.WebSocket?.connect === 'function') return (url, opts) => mod.WebSocket.connect(url, opts);
@@ -38,33 +58,34 @@ const loadDefaultWsConnect = async () => {
   return null;
 };
 
-const decodeFrameText = (frame) => {
+const decodeFrameText = (frame         )         => {
   if (typeof frame === 'string') return frame;
   if (!(frame instanceof Uint8Array)) return '';
-  if (typeof TextDecoder === 'function') return new TextDecoder('utf-8').decode(frame);
+  const Dec = globals().TextDecoder;
+  if (typeof Dec === 'function') return new Dec('utf-8').decode(frame);
   let out = '';
   for (let i = 0; i < frame.length; i += 1) out += String.fromCharCode(frame[i]);
   return out;
 };
 
-const fetchJson = async (url, fetchFn) => {
-  const fn = fetchFn || (typeof globalThis.fetch === 'function' ? globalThis.fetch : null);
-  if (typeof fn !== 'function') return { ok: false, status: 0, data: null, error: 'fetch_unavailable' };
+const fetchJson = async (url        , fetchFn            , init            = { method: 'GET' }) => {
+  const fn = fetchFn || (typeof globals().fetch === 'function' ? globals().fetch : null);
+  if (typeof fn !== 'function') return { ok: false, status: 0, data: null                                  , error: 'fetch_unavailable' };
   try {
-    const res = await fn(url, { method: 'GET' });
+    const res = await fn(url, init);
     const status = Number(res?.status || 0);
-    if (!res?.ok) return { ok: false, status, data: null, error: `http_${status || 'error'}` };
-    const data = typeof res.json === 'function' ? await res.json() : JSON.parse(await res.text());
-    return { ok: true, status, data, error: null };
+    if (!res?.ok) return { ok: false, status, data: null                                  , error: `http_${status || 'error'}` };
+    const data = (typeof res.json === 'function' ? await res.json() : JSON.parse(await res.text()))                           ;
+    return { ok: true, status, data, error: null                  };
   } catch (err) {
-    return { ok: false, status: 0, data: null, error: String(err?.message || err || 'fetch_failed') };
+    return { ok: false, status: 0, data: null                                  , error: String((err         )?.message || err || 'fetch_failed') };
   }
 };
 
-export const probeGilddCapability = async ({ baseUrl, env, fetchFn } = {}) => {
-  if (!isGilddEnabled(env)) return { available: false, disabled: true, fallback: true, reason: 'disabled', baseUrl: null };
+export const probeGilddCapability = async ({ baseUrl, env, fetchFn }                   = {}) => {
+  if (!isGilddEnabled(env)) return { available: false, disabled: true, fallback: true, reason: 'disabled', baseUrl: null                  };
   const url = resolveGilddUrl(baseUrl, env);
-  if (!url) return { available: false, disabled: false, fallback: true, reason: 'non_loopback_url', baseUrl: null };
+  if (!url) return { available: false, disabled: false, fallback: true, reason: 'non_loopback_url', baseUrl: null                  };
   const res = await fetchJson(`${url}/api/health`, fetchFn);
   if (!res.ok || !res.data || res.data.ok !== true) {
     return { available: false, disabled: false, fallback: true, reason: res.error || 'unhealthy', baseUrl: url };
@@ -74,54 +95,76 @@ export const probeGilddCapability = async ({ baseUrl, env, fetchFn } = {}) => {
     return { available: false, disabled: false, fallback: true, reason: 'incompatible_capabilities', baseUrl: url };
   }
   return {
-    available: true, disabled: false, fallback: false, reason: null, baseUrl: url,
+    available: true, disabled: false, fallback: false, reason: null                 , baseUrl: url,
     version: String(res.data.version || ''), coreId: String(res.data.coreId || ''),
     capabilities: caps, doriDetected: Boolean(res.data.doriDetected),
     hcConnected: Boolean(res.data.hcConnected), requireE2ee: Boolean(res.data.requireE2ee),
   };
 };
 
-export const fetchGilddChat = async (address, { baseUrl, env, fetchFn } = {}) => {
-  if (!isGilddEnabled(env) || !address) return { ok: false, fallback: true, data: null, error: 'disabled_or_empty' };
+export const fetchGilddChat = async (address        , { baseUrl, env, fetchFn }                   = {}) => {
+  if (!isGilddEnabled(env) || !address) return { ok: false, fallback: true, data: null                                  , error: 'disabled_or_empty' };
   const url = resolveGilddUrl(baseUrl, env);
-  if (!url) return { ok: false, fallback: true, data: null, error: 'non_loopback_url' };
+  if (!url) return { ok: false, fallback: true, data: null                                  , error: 'non_loopback_url' };
   const res = await fetchJson(`${url}/api/chat?address=${encodeURIComponent(String(address))}`, fetchFn);
   if (!res.ok || !res.data || typeof res.data !== 'object') return { ok: false, fallback: true, data: null, error: res.error || 'chat_failed' };
-  return { ok: true, fallback: false, data: res.data, error: null };
+  return { ok: true, fallback: false, data: res.data, error: null                  };
 };
 
-export const fetchGilddDori = async ({ baseUrl, env, fetchFn } = {}) => {
-  if (!isGilddEnabled(env)) return { ok: false, fallback: true, data: null, error: 'disabled' };
+export const fetchGilddDori = async ({ baseUrl, env, fetchFn }                   = {}) => {
+  if (!isGilddEnabled(env)) return { ok: false, fallback: true, data: null                                  , error: 'disabled' };
   const url = resolveGilddUrl(baseUrl, env);
-  if (!url) return { ok: false, fallback: true, data: null, error: 'non_loopback_url' };
+  if (!url) return { ok: false, fallback: true, data: null                                  , error: 'non_loopback_url' };
   const res = await fetchJson(`${url}/api/dori`, fetchFn);
   if (!res.ok || !res.data || res.data.ok !== true) return { ok: false, fallback: true, data: null, error: res.error || 'dori_failed' };
-  return { ok: true, fallback: false, data: res.data, error: null };
+  return { ok: true, fallback: false, data: res.data, error: null                  };
 };
 
-export const fetchGilddTheme = async ({ baseUrl, env, fetchFn, apply = true } = {}) => {
-  if (!isGilddEnabled(env)) return { ok: false, fallback: true, tokens: null, error: 'disabled' };
+export const fetchGilddTheme = async ({ baseUrl, env, fetchFn, apply = true }                                         = {}) => {
+  if (!isGilddEnabled(env)) return { ok: false, fallback: true, tokens: null                                  , error: 'disabled' };
   const url = resolveGilddUrl(baseUrl, env);
-  if (!url) return { ok: false, fallback: true, tokens: null, error: 'non_loopback_url' };
+  if (!url) return { ok: false, fallback: true, tokens: null                                  , error: 'non_loopback_url' };
   const res = await fetchJson(`${url}/api/theme`, fetchFn);
   if (!res.ok || !res.data || typeof res.data !== 'object') return { ok: false, fallback: true, tokens: null, error: res.error || 'theme_failed' };
   const applied = apply ? applyGilddThemeTokens(res.data) : { applied: false, tokens: res.data };
-  return { ok: true, fallback: false, applied: applied.applied, tokens: applied.tokens || res.data, error: null };
+  return { ok: true, fallback: false, applied: applied.applied, tokens: applied.tokens || res.data, error: null                  };
+};
+
+const postJson = (url        , body         , fetchFn            ) =>
+  fetchJson(url, fetchFn, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) });
+
+export const renderMarkdownGildd = async (text        , { baseUrl, env, fetchFn, maxTables }                                            = {}) => {
+  if (!isGilddEnabled(env) || !text) return { ok: false, fallback: true, blocks: null                          , elapsedUs: 0, error: 'disabled_or_empty' };
+  const url = resolveGilddUrl(baseUrl, env);
+  if (!url) return { ok: false, fallback: true, blocks: null                          , elapsedUs: 0, error: 'non_loopback_url' };
+  const res = await postJson(`${url}/api/render/markdown`, maxTables != null ? { text: String(text), maxTables } : { text: String(text) }, fetchFn);
+  if (!res.ok || !res.data || res.data.ok !== true || !Array.isArray(res.data.blocks)) return { ok: false, fallback: true, blocks: null                          , elapsedUs: 0, error: res.error || 'render_markdown_failed' };
+  return { ok: true, fallback: false, blocks: res.data.blocks                   , elapsedUs: Number(res.data.elapsedUs || 0), error: null                  };
+};
+
+export const renderPromptGildd = async (payload                     , { baseUrl, env, fetchFn }                   = {}) => {
+  if (!isGilddEnabled(env) || !payload || typeof payload !== 'object') return { ok: false, fallback: true, prompt: null                                  , elapsedUs: 0, error: 'disabled_or_empty' };
+  const url = resolveGilddUrl(baseUrl, env);
+  if (!url) return { ok: false, fallback: true, prompt: null                                  , elapsedUs: 0, error: 'non_loopback_url' };
+  const res = await postJson(`${url}/api/render/prompt`, { status: String(payload.status || ''), rawScreen: String(payload.rawScreen || '') }, fetchFn);
+  if (!res.ok || !res.data || res.data.ok !== true) return { ok: false, fallback: true, prompt: null                                  , elapsedUs: 0, error: res.error || 'render_prompt_failed' };
+  const prompt = res.data.prompt && typeof res.data.prompt === 'object' ? (res.data.prompt                           ) : null;
+  return { ok: true, fallback: false, prompt, elapsedUs: Number(res.data.elapsedUs || 0), error: null                  };
 };
 
 export const connectGilddEventsWs = async ({
   baseUrl, env, wsConnectFn, lastEventId = '', onEvent, onThemeChanged, onDisconnect, onResync, applyTheme = true,
-} = {}) => {
+}                                                                                                = {})                         => {
   if (!isGilddEnabled(env)) return NOOP_WS('disabled');
   const wsUrl = toEventsWsUrl(resolveGilddUrl(baseUrl, env), lastEventId);
   if (!wsUrl) return NOOP_WS('non_loopback_url');
   const connect = typeof wsConnectFn === 'function' ? wsConnectFn : await loadDefaultWsConnect();
   if (typeof connect !== 'function') return NOOP_WS('ws_unavailable');
-  let sock;
+  let sock              ;
   try {
     sock = await connect(wsUrl, {});
   } catch (err) {
-    const reason = String(err?.message || err || 'ws_connect_failed');
+    const reason = String((err         )?.message || err || 'ws_connect_failed');
     try { onDisconnect?.({ reason, fallback: true }); } catch {}
     return NOOP_WS(reason);
   }
@@ -136,8 +179,8 @@ export const connectGilddEventsWs = async ({
         if (frame == null) { reason = 'eof'; break; }
         const raw = decodeFrameText(frame).trim();
         if (!raw) continue;
-        let ev = null;
-        try { ev = JSON.parse(raw); } catch { continue; }
+        let ev                                 = null;
+        try { ev = JSON.parse(raw)                           ; } catch { continue; }
         if (!ev || typeof ev !== 'object') continue;
         if (ev.type === 'theme.changed') {
           const res = applyTheme ? applyGilddThemeTokens(ev) : { applied: false, tokens: ev.tokens || ev };
@@ -148,7 +191,7 @@ export const connectGilddEventsWs = async ({
         try { onEvent?.(ev); } catch {}
       }
     } catch (err) {
-      reason = String(err?.message || err || 'ws_read_error');
+      reason = String((err         )?.message || err || 'ws_read_error');
     } finally {
       active = false;
       try { await sock?.close?.(); } catch {}
@@ -158,14 +201,14 @@ export const connectGilddEventsWs = async ({
   return { connected: true, fallback: false, reason: null, isConnected: () => active, done, close };
 };
 
-export const createGilddClient = ({ baseUrl, env, fetchFn, wsConnectFn, nowFn = () => Date.now() } = {}) => {
+export const createGilddClient = ({ baseUrl, env, fetchFn, wsConnectFn, nowFn = () => Date.now() }                                                                           = {}) => {
   let state = {
     available: false, disabled: !isGilddEnabled(env), fallback: true,
-    baseUrl: resolveGilddUrl(baseUrl, env), version: '', coreId: '',
-    lastEventId: '', failures: 0, nextRetryAt: 0, reason: null,
+    baseUrl: resolveGilddUrl(baseUrl, env), version: '', coreId: '', capabilities: []            ,
+    lastEventId: '', failures: 0, nextRetryAt: 0, reason: null                 ,
   };
-  let wsHandle = null;
-  const markFallback = (reason) => {
+  let wsHandle                       = null;
+  const markFallback = (reason        ) => {
     const step = BACKOFF_STEPS_MS[Math.min(state.failures, BACKOFF_STEPS_MS.length - 1)];
     state = { ...state, available: false, fallback: true, failures: state.failures + 1, nextRetryAt: nowFn() + step, reason };
   };
@@ -177,7 +220,7 @@ export const createGilddClient = ({ baseUrl, env, fetchFn, wsConnectFn, nowFn = 
     else markFallback(res.reason || 'unavailable');
     return state;
   };
-  const connectEvents = async (handlers = {}) => {
+  const connectEvents = async (handlers                     = {}) => {
     await wsHandle?.close?.();
     if (!state.available) return NOOP_WS(state.reason || 'unavailable');
     wsHandle = await connectGilddEventsWs({
@@ -191,18 +234,20 @@ export const createGilddClient = ({ baseUrl, env, fetchFn, wsConnectFn, nowFn = 
     if (!wsHandle.connected) markFallback(wsHandle.reason || 'ws_connect_failed');
     return wsHandle;
   };
-  const guarded = async (fn, fallbackRes) => {
+  const guarded = async                                                   (fn                  , fallbackRes   )                                      => {
     if (!state.available || state.fallback) return { ...fallbackRes, fallback: true, error: state.reason || 'fallback' };
     const res = await fn();
-    if (!res.ok) markFallback(res.error || 'request_failed');
+    if (!res.ok && !/^http_4\d\d$|^disabled_or_empty$/.test(res.error || '')) markFallback(res.error || 'request_failed');
     return res;
   };
   return {
     probe,
     connectEvents,
-    fetchChat: (address) => guarded(() => fetchGilddChat(address, { baseUrl: state.baseUrl, env, fetchFn }), { ok: false, data: null }),
-    fetchDori: () => guarded(() => fetchGilddDori({ baseUrl: state.baseUrl, env, fetchFn }), { ok: false, data: null }),
-    fetchTheme: (apply = true) => guarded(() => fetchGilddTheme({ baseUrl: state.baseUrl, env, fetchFn, apply }), { ok: false, tokens: null }),
+    fetchChat: (address        ) => guarded(() => fetchGilddChat(address, { baseUrl: state.baseUrl, env, fetchFn }), { ok: false, fallback: true, data: null, error: null }),
+    fetchDori: () => guarded(() => fetchGilddDori({ baseUrl: state.baseUrl, env, fetchFn }), { ok: false, fallback: true, data: null, error: null }),
+    fetchTheme: (apply = true) => guarded(() => fetchGilddTheme({ baseUrl: state.baseUrl, env, fetchFn, apply }), { ok: false, fallback: true, tokens: null, error: null }),
+    renderMarkdown: (text        , opts                         ) => guarded(() => renderMarkdownGildd(text, { baseUrl: state.baseUrl, env, fetchFn, maxTables: opts?.maxTables }), { ok: false, fallback: true, blocks: null, elapsedUs: 0, error: null }),
+    renderPrompt: (payload                     ) => guarded(() => renderPromptGildd(payload, { baseUrl: state.baseUrl, env, fetchFn }), { ok: false, fallback: true, prompt: null, elapsedUs: 0, error: null }),
     close: async () => { await wsHandle?.close?.(); wsHandle = null; },
     isAvailable: () => state.available && !state.fallback,
     isFallback: () => state.fallback,

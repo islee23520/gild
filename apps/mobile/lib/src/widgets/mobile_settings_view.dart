@@ -1,5 +1,7 @@
 import 'package:flutter/material.dart';
 import '../app_controller.dart';
+import '../biometric_lock.dart';
+import '../gemini_usage_tracker.dart';
 import '../github_auth_client.dart';
 import '../i18n.dart';
 import '../input_keys.dart';
@@ -7,6 +9,7 @@ import '../keyboard_shortcuts.dart';
 import '../theme.dart';
 import 'connection_sheet.dart';
 import 'dori_avatar_badge.dart';
+import 'harness_accounts_card.dart';
 import 'keybar_settings_sheet.dart';
 import 'machine_metrics_card.dart';
 import 'machines_status_page.dart';
@@ -33,11 +36,15 @@ class _MobileSettingsViewState extends State<MobileSettingsView> {
   final TextEditingController _geminiKeyCtrl = TextEditingController();
   bool _savingGeminiKey = false;
   String? _geminiKeyFeedback;
+  BiometricAvailability? _biometricAvail;
 
   @override
   void initState() {
     super.initState();
     _loadMachineStatus(force: false);
+    widget.controller.checkBiometricAvailability().then((avail) {
+      if (mounted) setState(() => _biometricAvail = avail);
+    });
   }
 
   @override
@@ -472,6 +479,10 @@ class _MobileSettingsViewState extends State<MobileSettingsView> {
           ),
         ),
         section(
+          'AI CLI 계정 · 로그인 · 업데이트 (agy-omo)',
+          HarnessAccountsCard(controller: c),
+        ),
+        section(
           '내 프로필 · 메인 에이전트 아이콘 · 알림',
           Column(
             children: [
@@ -593,36 +604,78 @@ class _MobileSettingsViewState extends State<MobileSettingsView> {
                 onChanged: (_) => c.toggleAlerts(),
               ),
               Divider(height: 12, color: p.border),
+              SwitchListTile(
+                key: const Key('settings-biometric-lock'),
+                contentPadding: EdgeInsets.zero,
+                secondary: Icon(
+                  c.biometricLockEnabled ? Icons.verified_user_rounded : Icons.fingerprint_rounded,
+                  color: c.biometricLockEnabled ? p.green : p.accent,
+                  size: 22,
+                ),
+                title: Text('생체 인식 보안 잠금 (대화·세션 보호)', style: TextStyle(color: p.fg, fontSize: 13, fontWeight: FontWeight.w600)),
+                subtitle: Text(
+                  c.biometricError.isNotEmpty
+                      ? c.biometricError
+                      : (c.biometricLockEnabled
+                          ? '활성화됨 · 앱 실행 및 백그라운드 복귀 시 ${_biometricAvail?.displayLabel ?? '생체 인증'} 필수 (화면 미리보기 차단)'
+                          : '켜면 생체 인증(${_biometricAvail?.displayLabel ?? 'Face ID / 지문'})을 완료해야 대화 내용과 세션 정보를 볼 수 있습니다'),
+                  style: TextStyle(color: c.biometricError.isNotEmpty ? p.yellow : p.muted, fontSize: 11.5),
+                ),
+                value: c.biometricLockEnabled,
+                onChanged: c.biometricAuthenticating ? null : (v) => c.setBiometricLockEnabled(v),
+              ),
+              Divider(height: 12, color: p.border),
               ListTile(
                 contentPadding: EdgeInsets.zero,
                 leading: Icon(
-                  c.hasAppUpdate ? Icons.system_update_rounded : Icons.verified_outlined,
-                  color: c.hasAppUpdate ? p.green : p.muted,
+                  c.updateDownloading
+                      ? Icons.downloading_rounded
+                      : (c.hasAppUpdate ? Icons.system_update_rounded : Icons.verified_outlined),
+                  color: c.hasAppUpdate || c.updateDownloading ? p.green : p.muted,
                   size: 22,
                 ),
                 title: Text(
-                  c.hasAppUpdate ? '새 버전 ${c.latestApkVersion} 사용 가능' : '앱 버전 · 업데이트 확인',
+                  c.updateDownloading
+                      ? '새 버전 ${c.latestUpdateLabel} 다운로드 중 (${(c.updateProgress * 100).round()}%)'
+                      : (c.hasAppUpdate ? '새 버전 ${c.latestUpdateLabel} 사용 가능' : '앱 버전 · 업데이트 확인'),
                   style: TextStyle(color: p.fg, fontSize: 13, fontWeight: FontWeight.w600),
                 ),
                 subtitle: Text(
-                  c.hasAppUpdate ? '탭하면 최신 Gild APK를 바로 다운로드합니다' : '현재 Gild v$kAppVersion · 최신 상태 확인',
-                  style: TextStyle(color: p.muted, fontSize: 11.5),
+                  c.updateError.isNotEmpty
+                      ? c.updateError
+                      : (c.updateNeedsInstallPerm
+                          ? '설정에서 출처 허용 후 돌아오면 자동 설치됩니다'
+                          : (c.hasAppUpdate
+                              ? '탭하면 앱 안에서 최신 버전을 다운로드하고 바로 설치합니다'
+                              : '현재 Gild v$kAppVersion ($kAppBuildNumber) · 자동 업데이트 확인 활성')),
+                  style: TextStyle(color: c.updateError.isNotEmpty ? p.yellow : p.muted, fontSize: 11.5),
                 ),
-                trailing: c.hasAppUpdate
-                    ? FilledButton.tonal(
-                        onPressed: () => GithubAuthClient(c.liveTransport).openExternalUrl(c.apkDownloadUrl),
-                        child: const Text('업데이트', style: TextStyle(fontSize: 12)),
+                trailing: c.updateDownloading
+                    ? SizedBox(
+                        width: 20,
+                        height: 20,
+                        child: CircularProgressIndicator(
+                          value: c.updateProgress > 0 ? c.updateProgress : null,
+                          strokeWidth: 2.2,
+                        ),
                       )
-                    : TextButton(
-                        onPressed: () async {
-                          await c.checkAppUpdate();
-                          if (!context.mounted) return;
-                          ScaffoldMessenger.of(context).showSnackBar(SnackBar(
-                            content: Text(c.hasAppUpdate ? '새 버전 ${c.latestApkVersion}이 있습니다.' : '이미 최신 버전(v$kAppVersion)입니다.'),
-                          ));
-                        },
-                        child: const Text('확인', style: TextStyle(fontSize: 12)),
-                      ),
+                    : (c.hasAppUpdate || c.updateNeedsInstallPerm
+                        ? FilledButton.tonal(
+                            onPressed: c.startAppUpdate,
+                            child: Text(c.updateNeedsInstallPerm ? '설치 재개' : '지금 업데이트', style: const TextStyle(fontSize: 12)),
+                          )
+                        : TextButton(
+                            onPressed: () async {
+                              await c.checkAppUpdate();
+                              if (!context.mounted) return;
+                              ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+                                content: Text(c.hasAppUpdate
+                                    ? '새 버전 ${c.latestUpdateLabel}이 있습니다.'
+                                    : '이미 최신 버전(v$kAppVersion+$kAppBuildNumber)입니다.'),
+                              ));
+                            },
+                            child: const Text('확인', style: TextStyle(fontSize: 12)),
+                          )),
               ),
               Divider(height: 12, color: p.border),
               ListTile(
@@ -657,6 +710,20 @@ class _MobileSettingsViewState extends State<MobileSettingsView> {
                 key: const Key('settings-gemini-voice-section'),
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
+                  SwitchListTile(
+                    key: const Key('settings-voice-call-overlay'),
+                    contentPadding: EdgeInsets.zero,
+                    title: Text('통화 오버레이 · 배너 표시', style: TextStyle(color: p.fg, fontSize: 13, fontWeight: FontWeight.w600)),
+                    subtitle: Text(
+                      c.showVoiceCallOverlay
+                          ? '통화 중 상단 배너와 전체 통화 오버레이를 표시합니다'
+                          : '앱 내 통화 배너·오버레이를 숨깁니다 (입력창 통화 버튼 또는 OS 알림으로 종료)',
+                      style: TextStyle(color: p.muted, fontSize: 11.5),
+                    ),
+                    value: c.showVoiceCallOverlay,
+                    onChanged: c.setShowVoiceCallOverlay,
+                  ),
+                  Divider(height: 14, color: p.border),
                   Row(
                     children: [
                       Icon(
@@ -733,6 +800,127 @@ class _MobileSettingsViewState extends State<MobileSettingsView> {
                       style: TextStyle(color: p.accent, fontSize: 11.5),
                     ),
                   ],
+                  const SizedBox(height: 8),
+                  ListenableBuilder(
+                    listenable: c.geminiUsage,
+                    builder: (context, _) {
+                      final u = c.geminiUsage;
+                      final cur = u.currentCall;
+                      final tot = u.total;
+                      return Container(
+                        key: const Key('settings-gemini-cost-card'),
+                        padding: const EdgeInsets.all(11),
+                        decoration: BoxDecoration(
+                          color: p.bg,
+                          borderRadius: BorderRadius.circular(11),
+                          border: Border.all(color: p.border),
+                        ),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Row(
+                              children: [
+                                Icon(Icons.payments_outlined, size: 16, color: p.accent),
+                                const SizedBox(width: 6),
+                                Expanded(
+                                  child: Text(
+                                    'Gemini API 예상 사용 비용',
+                                    style: TextStyle(color: p.fg, fontSize: 12.5, fontWeight: FontWeight.w700),
+                                  ),
+                                ),
+                                TextButton(
+                                  key: const Key('settings-gemini-cost-reset-btn'),
+                                  style: TextButton.styleFrom(
+                                    visualDensity: VisualDensity.compact,
+                                    padding: const EdgeInsets.symmetric(horizontal: 8),
+                                    minimumSize: Size.zero,
+                                    tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                                  ),
+                                  onPressed: u.totalTokens > 0 || u.currentCallTokens > 0 ? () => u.resetAll() : null,
+                                  child: const Text('초기화', style: TextStyle(fontSize: 11)),
+                                ),
+                              ],
+                            ),
+                            const SizedBox(height: 6),
+                            Row(
+                              children: [
+                                Expanded(
+                                  child: Column(
+                                    crossAxisAlignment: CrossAxisAlignment.start,
+                                    children: [
+                                      Text('현재 통화', style: TextStyle(color: p.dim, fontSize: 10.5)),
+                                      Text(
+                                        formatUsdCost(u.currentCallCostUsd),
+                                        key: const Key('settings-gemini-cost-current'),
+                                        style: TextStyle(color: p.fg, fontSize: 13, fontWeight: FontWeight.w700),
+                                      ),
+                                      Text('${formatCompactTokens(cur.totalTokens)} tok', style: TextStyle(color: p.muted, fontSize: 10)),
+                                    ],
+                                  ),
+                                ),
+                                Expanded(
+                                  child: Column(
+                                    crossAxisAlignment: CrossAxisAlignment.start,
+                                    children: [
+                                      Text('오늘 누적', style: TextStyle(color: p.dim, fontSize: 10.5)),
+                                      Text(
+                                        formatUsdCost(u.todayCostUsd),
+                                        key: const Key('settings-gemini-cost-today'),
+                                        style: TextStyle(color: p.accent, fontSize: 13, fontWeight: FontWeight.w700),
+                                      ),
+                                      Text('${formatCompactTokens(u.todayTokens)} tok', style: TextStyle(color: p.muted, fontSize: 10)),
+                                    ],
+                                  ),
+                                ),
+                                Expanded(
+                                  child: Column(
+                                    crossAxisAlignment: CrossAxisAlignment.start,
+                                    children: [
+                                      Text('기기 전체', style: TextStyle(color: p.dim, fontSize: 10.5)),
+                                      Text(
+                                        formatUsdCost(u.totalCostUsd),
+                                        key: const Key('settings-gemini-cost-total'),
+                                        style: TextStyle(color: p.fg, fontSize: 13, fontWeight: FontWeight.w700),
+                                      ),
+                                      Text('${formatCompactTokens(tot.totalTokens)} tok', style: TextStyle(color: p.muted, fontSize: 10)),
+                                    ],
+                                  ),
+                                ),
+                              ],
+                            ),
+                            const SizedBox(height: 6),
+                            Text(
+                              '누적 토큰: 입력 오디오 ${formatCompactTokens(tot.inputAudio)} · 입력 텍스트 ${formatCompactTokens(tot.inputText)} · 출력 오디오 ${formatCompactTokens(tot.outputAudio)} · 출력 텍스트 ${formatCompactTokens(tot.outputText)}',
+                              style: TextStyle(color: p.muted, fontSize: 10.5, height: 1.35),
+                            ),
+                            const SizedBox(height: 4),
+                            Row(
+                              children: [
+                                Expanded(
+                                  child: Text(
+                                    'Gemini 2.5 Flash Native Audio 유료 기준 (오디오 \$3/\$12 · 텍스트 \$0.50/\$2 per 1M tok)',
+                                    style: TextStyle(color: p.dim, fontSize: 10),
+                                  ),
+                                ),
+                                TextButton.icon(
+                                  key: const Key('settings-gemini-usage-link-btn'),
+                                  style: TextButton.styleFrom(
+                                    visualDensity: VisualDensity.compact,
+                                    padding: const EdgeInsets.symmetric(horizontal: 6),
+                                    minimumSize: Size.zero,
+                                    tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                                  ),
+                                  onPressed: () => GithubAuthClient(c.liveTransport).openExternalUrl(GeminiUsageTracker.kAiStudioUsageUrl),
+                                  icon: const Icon(Icons.open_in_new_rounded, size: 12),
+                                  label: const Text('AI Studio 사용량', style: TextStyle(fontSize: 10.5)),
+                                ),
+                              ],
+                            ),
+                          ],
+                        ),
+                      );
+                    },
+                  ),
                   const SizedBox(height: 8),
                   Text(
                     '활성화 방법: Google AI Studio에서 본인 Gemini API 키를 발급받아 위 입력창에 저장하세요. 키는 이 기기의 OS 보안 저장소(Keychain/Keystore)에만 저장되며 로그·URL·릴레이 서버에 영구 저장되지 않습니다.',

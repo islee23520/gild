@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'package:flutter/foundation.dart' show ValueListenable;
 import 'package:flutter/material.dart';
 import 'package:flutter/scheduler.dart';
 import 'package:flutter/services.dart';
@@ -30,12 +31,14 @@ class NativeTerminalView extends StatefulWidget {
     this.overrideAddress,
     this.embedded = false,
     this.paused = false,
+    this.resizeDeferredCount,
   });
   final HerdrAppController controller;
   final ViewportSpec? viewport;
   final String? overrideAddress;
   final bool embedded;
   final bool paused;
+  final ValueListenable<int>? resizeDeferredCount;
 
   @override
   State<NativeTerminalView> createState() => _NativeTerminalViewState();
@@ -94,6 +97,7 @@ class _NativeTerminalViewState extends State<NativeTerminalView> {
   int _lastPtyFlushMs = 0;
   Timer? _badgeTimer;
   Timer? _resizeDebounce;
+  bool _deferredResizeMajor = false;
 
   @override
   void initState() {
@@ -111,6 +115,7 @@ class _NativeTerminalViewState extends State<NativeTerminalView> {
     _vScroll.addListener(_onVScroll);
     widget.controller.channels.chrome.addListener(_syncSession);
     widget.controller.channels.feed.addListener(_syncDisplayPrefs);
+    widget.resizeDeferredCount?.addListener(_onResizeDeferredChanged);
     _pty = PtySocketClient(
       sessionProvider: (profile) async {
         final live = widget.controller.liveTransport;
@@ -187,6 +192,10 @@ class _NativeTerminalViewState extends State<NativeTerminalView> {
       widget.controller.channels.chrome.addListener(_syncSession);
       widget.controller.channels.feed.addListener(_syncDisplayPrefs);
     }
+    if (oldWidget.resizeDeferredCount != widget.resizeDeferredCount) {
+      oldWidget.resizeDeferredCount?.removeListener(_onResizeDeferredChanged);
+      widget.resizeDeferredCount?.addListener(_onResizeDeferredChanged);
+    }
     if (widget.paused && !oldWidget.paused && _imeFocus.hasFocus) {
       _imeFocus.unfocus();
     }
@@ -198,6 +207,7 @@ class _NativeTerminalViewState extends State<NativeTerminalView> {
   void dispose() {
     widget.controller.channels.chrome.removeListener(_syncSession);
     widget.controller.channels.feed.removeListener(_syncDisplayPrefs);
+    widget.resizeDeferredCount?.removeListener(_onResizeDeferredChanged);
     _termCtrl.removeListener(_onSelectionChanged);
     _badgeTimer?.cancel(); _resizeDebounce?.cancel(); _pty.dispose(); _termCtrl.dispose();
     _focusNode.dispose(); _directFocus.dispose(); _imeFocus.dispose(); _composingText.dispose(); _imeCtrl.dispose();
@@ -537,7 +547,26 @@ class _NativeTerminalViewState extends State<NativeTerminalView> {
     }
   }
 
+  bool get _isResizeDeferred => (widget.resizeDeferredCount?.value ?? 0) > 0;
+
+  void _onResizeDeferredChanged() {
+    if (!mounted) return;
+    if (_isResizeDeferred) {
+      _resizeDebounce?.cancel();
+      return;
+    }
+    // Always reconcile final viewport on release so cumulative <=2pt drags never leave stale PTY grid.
+    final major = _deferredResizeMajor;
+    _deferredResizeMajor = false;
+    _scheduleViewportResize(majorChange: major, widthChanged: true);
+  }
+
   void _scheduleViewportResize({required bool majorChange, required bool widthChanged}) {
+    if (_isResizeDeferred) {
+      _resizeDebounce?.cancel();
+      _deferredResizeMajor = _deferredResizeMajor || majorChange;
+      return;
+    }
     if (_fitWidth && majorChange && _fitZoomScale != 1.0) {
       _zoomCtrl.value = Matrix4.identity();
       _fitZoomScale = 1.0;

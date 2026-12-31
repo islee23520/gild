@@ -170,6 +170,9 @@ Future<Map<String, dynamic>> dispatchArtifactReview(
   required String artifactName,
   required String artifactPath,
   String comment = '',
+  List<Map<String, dynamic>> comments = const [],
+  List<Map<String, dynamic>> decisions = const [],
+  bool approveAll = false,
 }) =>
     t.postJson(p, '/api/artifact/review', {
       'address': address,
@@ -177,6 +180,9 @@ Future<Map<String, dynamic>> dispatchArtifactReview(
       'artifactName': artifactName,
       'artifactPath': artifactPath,
       if (comment.trim().isNotEmpty) 'comment': comment.trim(),
+      if (comments.isNotEmpty) 'comments': comments,
+      if (decisions.isNotEmpty) 'decisions': decisions,
+      if (approveAll) 'approveAll': true,
     });
 
 Future<Map<String, dynamic>> dispatchSessionClose(

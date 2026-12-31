@@ -1,3 +1,5 @@
+import { detectAgyArtifactTui } from './artifact-tui.mjs';
+
 const ANSI_RE = /\x1b\[[0-9;?]*[A-Za-z]/g;
 const NUM_OPT_RE = /^\s*(?:([❯›▸>])\s+|(?:[*●•]\s+))?(\d{1,2})[.)]\s+(.+?)\s*$/;
 const CHECK_OPT_RE = /^\s*(?:([❯›▸>])\s+)?(?:\[([ xX])\]|(☐|☑))\s+(.+?)\s*$/;
@@ -131,21 +133,50 @@ const isActivelyWorkingScreen = (tail) => {
   return !hasInteractiveMenu;
 };
 
+const mergeArtifactLists = (nativePrompt, artTui) => {
+  const out = [];
+  const seen = new Set();
+  const push = (a) => {
+    if (!a || (!a.path && !a.name)) return;
+    const key = String(a.path || a.name).split(/[\\/]/).pop().toLowerCase();
+    if (!key || seen.has(key)) return;
+    seen.add(key);
+    out.push({ path: String(a.path || ''), name: String(a.name || key), summary: String(a.summary || ''), status: String(a.status || 'pending') });
+  };
+  for (const a of Array.isArray(nativePrompt?.artifacts) ? nativePrompt.artifacts : []) push(a);
+  if (nativePrompt?.artifact) push(nativePrompt.artifact);
+  for (const a of Array.isArray(artTui?.items) ? artTui.items : []) {
+    if (a?.status === 'pending' || !a?.status) push(a);
+  }
+  return out;
+};
+
 export const detectPendingPrompt = ({ status, nativePrompt, rawScreen } = {}) => {
   const tail = cleanLines(rawScreen).slice(-28);
   const screenTail = tail.slice(-6);
-  const workingActive = status === 'working' && isActivelyWorkingScreen(tail);
-  if (nativePrompt?.kind === 'artifact-approval' && nativePrompt.artifact?.path) {
+  const artTui = detectAgyArtifactTui(rawScreen);
+  const workingActive = status === 'working' && !artTui && isActivelyWorkingScreen(tail);
+  if ((nativePrompt?.kind === 'artifact-approval' && (nativePrompt.artifact?.path || nativePrompt.artifact?.name || nativePrompt.artifacts?.length)) || artTui) {
     if (workingActive) return null;
-    const art = nativePrompt.artifact;
+    const artifacts = mergeArtifactLists(nativePrompt, artTui);
+    const art = nativePrompt?.artifact || artifacts[0] || { path: '', name: '', summary: '' };
+    const titleName = art.name || 'artifacts';
+    const pendingCount = Math.max(artTui?.pendingCount || 0, artifacts.filter((a) => a.status !== 'approved' && a.status !== 'rejected').length || artifacts.length || 1);
     return {
       kind: 'artifact-approval',
-      title: `아티팩트 승인 대기: ${art.name || 'artifact'}`,
-      contextLines: art.summary ? [art.summary] : [],
-      screenTail,
+      title: pendingCount > 1 ? `아티팩트 ${pendingCount}건 리뷰 대기: ${titleName}` : `아티팩트 승인 대기: ${titleName}`,
+      contextLines: art.summary ? [art.summary] : (artTui?.mode === 'banner' ? ['/artifact 리뷰 대기 중 · 채팅에서 바로 승인/코멘트 가능'] : []),
+      screenTail: artTui?.screenTail || screenTail,
       artifact: art,
+      artifacts,
+      pendingCount,
+      tuiMode: artTui?.mode || null,
+      tuiCursor: artTui?.cursorIndex || 0,
+      tuiHasCursor: Boolean(artTui?.hasCursor),
+      tuiItems: artTui?.items || [],
+      hasScreenMenu: artTui?.mode === 'picker',
       options: [],
-      source: 'native',
+      source: nativePrompt?.kind === 'artifact-approval' ? 'native' : 'screen',
     };
   }
   if (nativePrompt?.questions?.length) {

@@ -1,0 +1,179 @@
+<!doctype html>
+<html lang="ko">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>Gild Remote View</title>
+  <style>
+    :root {
+      color-scheme: dark; --bg: #090b10; --hud: rgba(18,22,31,.84); --line: rgba(255,255,255,.09);
+      --text: #eef2f7; --muted: #9aa4b5; --ok: #10b981; --warn: #f59e0b; --err: #ef4444;
+      --ko-bg: rgba(16,185,129,.16); --ko-bd: rgba(16,185,129,.44); --ko-fg: #6ee7b7;
+      --en-bg: rgba(96,165,250,.15); --en-bd: rgba(96,165,250,.36); --en-fg: #bfdbfe;
+      --on-bg: rgba(99,102,241,.2); --on-bd: rgba(129,140,248,.48); --on-fg: #e0e7ff;
+    }
+    * { box-sizing: border-box; }
+    html, body { margin: 0; width: 100%; height: 100%; overflow: hidden; background: var(--bg); color: var(--text); font: 12px/1.2 ui-sans-serif,-apple-system,BlinkMacSystemFont,"Segoe UI",system-ui,sans-serif; -webkit-font-smoothing: antialiased; }
+    #app { position: relative; width: 100%; height: 100%; display: flex; align-items: center; justify-content: center; background: var(--bg); overflow: hidden; }
+    #stage { width: 100%; height: 100%; display: block; outline: none; object-fit: contain; cursor: default; touch-action: none; user-select: none; background: #06080c; transform-origin: 0 0; will-change: transform; }
+    #stage:focus-visible { box-shadow: inset 0 0 0 2px rgba(99, 102, 241, 0.55); }
+    #hud {
+      position: fixed; top: 10px; left: 50%; z-index: 30; transform: translate(-50%, 0);
+      max-width: calc(100vw - 20px); overflow-x: auto; scrollbar-width: none;
+      display: flex; align-items: center; gap: 6px; padding: 5px 8px;
+      border-radius: 999px; background: var(--hud); border: 1px solid var(--line);
+      backdrop-filter: blur(18px) saturate(140%); -webkit-backdrop-filter: blur(18px) saturate(140%);
+      box-shadow: 0 12px 36px rgba(0, 0, 0, 0.52), 0 1px 0 rgba(255, 255, 255, 0.05) inset;
+      transition: opacity 0.2s ease, transform 0.2s ease;
+    }
+    #hud::-webkit-scrollbar { display: none; }
+    #hud.hud-hidden { opacity: 0; transform: translate(-50%, -14px); pointer-events: none; }
+    .grp { display: flex; align-items: center; gap: 5px; flex: 0 0 auto; }
+    .sep { width: 1px; height: 16px; background: var(--line); flex: 0 0 auto; margin: 0 1px; }
+    .dot { width: 7px; height: 7px; border-radius: 999px; background: var(--warn); flex: 0 0 auto; transition: background 0.2s, box-shadow 0.2s; }
+    .dot[data-state="live"] { background: var(--ok); box-shadow: 0 0 0 3px rgba(16, 185, 129, 0.18); }
+    .dot[data-state="error"] { background: var(--err); box-shadow: 0 0 0 3px rgba(239, 68, 68, 0.18); }
+    #machine-label { font-weight: 600; letter-spacing: -0.01em; max-width: 140px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; padding-right: 2px; }
+    .metrics { display: flex; align-items: center; gap: 6px; color: var(--muted); font-variant-numeric: tabular-nums; font-size: 11px; white-space: nowrap; }
+    .metrics b { color: #d6deeb; font-weight: 500; }
+    button, select {
+      appearance: none; -webkit-appearance: none; border: 1px solid var(--line);
+      background: rgba(255, 255, 255, 0.045); color: #dce3ee; border-radius: 999px; height: 26px; padding: 0 9px;
+      font: inherit; font-weight: 500; white-space: nowrap; cursor: pointer;
+      transition: background 0.15s, border-color 0.15s, color 0.15s;
+    }
+    button:hover, select:hover { background: rgba(255, 255, 255, 0.09); border-color: rgba(255, 255, 255, 0.18); }
+    button:focus-visible, select:focus-visible { outline: 2px solid rgba(129, 140, 248, 0.8); outline-offset: 1px; }
+    button[aria-pressed="true"] { background: var(--on-bg); border-color: var(--on-bd); color: var(--on-fg); }
+    #ime-pill { min-width: 34px; font-weight: 700; letter-spacing: 0.02em; background: var(--en-bg); border-color: var(--en-bd); color: var(--en-fg); }
+    #ime-pill[data-lang="ko"] { background: var(--ko-bg); border-color: var(--ko-bd); color: var(--ko-fg); }
+    #ctrl-btn[aria-pressed="false"] { color: var(--muted); background: rgba(255, 255, 255, 0.025); }
+    select {
+      padding-right: 22px; background-repeat: no-repeat; background-size: 4px 4px;
+      background-image: linear-gradient(45deg, transparent 50%, var(--muted) 50%), linear-gradient(135deg, var(--muted) 50%, transparent 50%);
+      background-position: calc(100% - 11px) 11px, calc(100% - 7px) 11px;
+    }
+    select option { background: #12161f; color: var(--text); }
+    #overlay { position: fixed; inset: 0; z-index: 40; display: flex; align-items: center; justify-content: center; background: radial-gradient(circle at 50% 35%, rgba(18,22,31,.72), rgba(9,11,16,.92)); backdrop-filter: blur(8px); }
+    .is-hidden, #overlay.is-hidden { display: none; }
+    .card { width: min(400px, calc(100vw - 32px)); padding: 24px 22px 20px; text-align: center; border-radius: 16px; background: rgba(18,22,31,.94); border: 1px solid var(--line); box-shadow: 0 24px 60px rgba(0,0,0,.6); }
+    .spinner { width: 28px; height: 28px; margin: 0 auto 14px; border-radius: 999px; border: 2.5px solid rgba(255,255,255,.12); border-top-color: var(--ok); animation: spin .8s linear infinite; }
+    @keyframes spin { to { transform: rotate(360deg); } }
+    @media (prefers-reduced-motion: reduce) {
+      .spinner { animation: none; border-right-color: var(--ok); }
+      #hud, button, select, .dot { transition: none; }
+    }
+    #overlay-title { margin: 0 0 6px; font-size: 15px; font-weight: 600; }
+    #overlay-desc { margin: 0; font-size: 12px; line-height: 1.5; color: var(--muted); }
+    #overlay-hint {
+      margin: 12px 0 0; padding: 9px 11px; border-radius: 10px; font-size: 11px; line-height: 1.45;
+      color: #fde68a; background: rgba(245, 158, 11, 0.1); border: 1px solid rgba(245, 158, 11, 0.28); text-align: left;
+    }
+    #retry-btn, #perm-open-btn { margin-top: 14px; height: 30px; padding: 0 16px; background: var(--on-bg); border-color: var(--on-bd); color: var(--on-fg); }
+    #perm-bar {
+      position: fixed; top: 52px; left: 50%; transform: translateX(-50%); z-index: 34;
+      display: flex; align-items: center; gap: 8px; padding: 6px 10px 6px 12px; border-radius: 999px;
+      background: rgba(30, 24, 12, 0.94); border: 1px solid rgba(245, 158, 11, 0.48); color: #fde68a;
+      font-size: 11.5px; box-shadow: 0 10px 28px rgba(0, 0, 0, 0.5); max-width: calc(100vw - 24px);
+    }
+    #perm-bar button { height: 24px; padding: 0 10px; background: rgba(245, 158, 11, 0.22); border-color: rgba(245, 158, 11, 0.55); color: #fef3c7; }
+    #toast {
+      position: fixed; bottom: 58px; left: 50%; transform: translateX(-50%); z-index: 35;
+      padding: 6px 12px; border-radius: 999px; background: rgba(18, 22, 31, 0.92);
+      border: 1px solid var(--line); color: var(--text); font-size: 11px; pointer-events: none;
+      box-shadow: 0 8px 24px rgba(0, 0, 0, 0.45);
+    }
+    #touch-cursor {
+      position: fixed; z-index: 25; width: 16px; height: 16px; margin: -8px 0 0 -8px;
+      border-radius: 999px; pointer-events: none; border: 2px solid #818cf8;
+      background: rgba(129, 140, 248, 0.28); box-shadow: 0 0 0 2px rgba(0,0,0,0.45);
+    }
+    #mobile-bar {
+      position: fixed; left: 0; right: 0; bottom: 0; z-index: 32;
+      display: flex; align-items: center; gap: 5px; overflow-x: auto; scrollbar-width: none;
+      padding: 6px 8px calc(6px + env(safe-area-inset-bottom, 0px));
+      background: rgba(14, 18, 26, 0.94); border-top: 1px solid var(--line);
+      backdrop-filter: blur(14px); -webkit-backdrop-filter: blur(14px);
+    }
+    #mobile-bar::-webkit-scrollbar { display: none; }
+    #mobile-bar button { flex: 0 0 auto; height: 30px; padding: 0 10px; font-size: 11.5px; }
+    #mobile-input-bar {
+      position: fixed; left: 0; right: 0; bottom: calc(44px + env(safe-area-inset-bottom, 0px)); z-index: 33;
+      display: flex; align-items: center; gap: 6px; padding: 6px 8px;
+      background: rgba(14, 18, 26, 0.97); border-top: 1px solid var(--line);
+      backdrop-filter: blur(14px); -webkit-backdrop-filter: blur(14px);
+    }
+    #mobile-kbd {
+      flex: 1 1 auto; min-width: 0; height: 34px; padding: 0 10px; border-radius: 8px;
+      border: 1px solid var(--line); background: rgba(255, 255, 255, 0.08);
+      color: var(--text); font-size: 16px; outline: none;
+    }
+    #mobile-kbd:focus { border-color: var(--on-bd); }
+    #mobile-input-bar button { flex: 0 0 auto; height: 34px; padding: 0 12px; font-size: 12px; }
+  </style>
+</head>
+<body>
+  <main id="app">
+    <canvas id="stage" tabindex="0" aria-label="원격 화면"></canvas>
+    <header id="hud" role="toolbar" aria-label="원격 뷰어 도구 모음">
+      <div class="grp">
+        <span id="status-dot" class="dot" data-state="connecting" aria-hidden="true"></span>
+        <span id="machine-label">연결 중</span>
+        <span class="metrics" aria-live="polite">
+          <span><b id="stat-fps">0</b> FPS</span>
+          <span><b id="stat-rtt">--</b> ms</span>
+          <span id="stat-enc">--</span>
+          <span id="stat-res">--×--</span>
+        </span>
+      </div>
+      <span class="sep" aria-hidden="true"></span>
+      <div class="grp">
+        <button id="ime-pill" type="button" data-lang="en" title="대상 OS 입력소스 전환" aria-label="대상 입력소스: EN">EN</button>
+        <button id="bind-ime-btn" type="button" aria-pressed="true" title="한영 전환 키를 대상 OS에 직접 전달">대상 입력소스 연결</button>
+        <button id="swap-cmd-btn" type="button" aria-pressed="false" title="Command 와 Ctrl 키 맞바꿈">⌘↔Ctrl</button>
+      </div>
+      <span class="sep" aria-hidden="true"></span>
+      <div class="grp">
+        <button id="ctrl-btn" type="button" aria-pressed="true" title="원격 마우스·키보드 제어 토글">제어 ON</button>
+        <select id="disp-sel" aria-label="디스플레이 선택"><option value="">기본 화면</option></select>
+        <button id="fit-btn" type="button" aria-pressed="false" class="is-hidden" title="호스트 해상도를 현재 창 비율에 맞춤 (종료 시 자동 복원)">화면 맞춤</button>
+        <button id="audio-btn" type="button" aria-pressed="true" class="is-hidden" title="원격 오디오 켜기/끄기">소리 ON</button>
+        <select id="qual-sel" aria-label="화질 선택">
+          <option value="3840:20000">초고화질 (원본)</option>
+          <option value="1920:14000" selected>선명 (FHD)</option>
+          <option value="1280:5000">절약 (HD)</option>
+        </select>
+        <select id="fps-sel" aria-label="프레임레이트 선택"><option value="60" selected>60fps</option><option value="30">30fps</option></select>
+        <button id="clip-btn" type="button" title="클립보드 텍스트 붙여넣기">붙여넣기</button>
+        <button id="fs-btn" type="button" aria-pressed="false" title="전체화면 전환">전체화면</button>
+      </div>
+    </header>
+    <section id="overlay" role="dialog" aria-modal="true" aria-labelledby="overlay-title">
+      <div class="card">
+        <div id="spinner" class="spinner" aria-hidden="true"></div>
+        <h1 id="overlay-title">원격 화면 연결 중…</h1>
+        <p id="overlay-desc">고속 WebCodecs 스트림을 초기화하고 있습니다.</p>
+        <p id="overlay-hint" class="is-hidden"></p>
+        <button id="perm-open-btn" class="is-hidden" type="button">대상 Mac 권한 설정 열기</button>
+        <button id="retry-btn" class="is-hidden" type="button">다시 연결</button>
+      </div>
+    </section>
+    <div id="perm-bar" class="is-hidden" role="alert">
+      <span id="perm-bar-msg">대상 Mac의 손쉬운 사용 권한이 필요합니다.</span>
+      <button id="perm-bar-btn" type="button">권한 설정 열기</button>
+      <button id="perm-bar-close" type="button" aria-label="닫기">×</button>
+    </div>
+    <div id="touch-cursor" class="is-hidden" aria-hidden="true"></div>
+    <div id="mobile-input-bar" class="is-hidden" role="group" aria-label="모바일 텍스트 입력창">
+      <input id="mobile-kbd" type="text" placeholder="입력할 텍스트 (한글/영문)…" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" aria-label="모바일 키보드 입력">
+      <button id="mobile-send" type="button" title="텍스트 전송">전송</button>
+      <button id="mobile-send-enter" type="button" title="텍스트 전송 후 Enter">↵</button>
+      <button id="mobile-kbd-close" type="button" aria-label="입력창 닫기">×</button>
+    </div>
+    <div id="mobile-bar" class="is-hidden" role="toolbar" aria-label="모바일 원격 입력 도구"></div>
+    <div id="toast" class="is-hidden" role="status" aria-live="polite"></div>
+  </main>
+  <!--__RV_CONFIG__-->
+  <script type="module" src="./viewer-app.js"></script>
+</body>
+</html>

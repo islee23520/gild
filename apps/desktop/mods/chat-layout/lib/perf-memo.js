@@ -27,7 +27,7 @@ export const nativeSnapshotSig = (st) => {
     st.provider || '', st.convId || '', st.convTitle || '', st.model || '', st.cycleMode || '', st.agentState || '',
     st.ctxPct ?? '', st.ulwArmed ? 1 : 0, st.todoDone ?? 0, st.todoTotal ?? 0,
     st.activeTodoPreview || '', st.goal?.id || '', st.goal?.done ?? '', st.goal?.total ?? '',
-    turns.length, turnsSig, pp.kind || '', pp.title || '', pp.questions?.length || 0, subs, liveSubs,
+    turns.length, turnsSig, pp.kind || '', pp.title || '', pp.artifact?.path || '', pp.artifacts?.length || 0, pp.questions?.length || 0, subs, liveSubs,
     sw.working ?? '', sw.live ?? '', quotas, arts, dags,
   ].join('|');
 };

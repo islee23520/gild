@@ -15,7 +15,7 @@ class VoiceCallFullOverlay extends StatelessWidget {
     return ListenableBuilder(
       listenable: call,
       builder: (context, _) {
-        if (!call.active || !call.expanded) return const SizedBox.shrink();
+        if (!call.active || !call.expanded || !call.showCallOverlay) return const SizedBox.shrink();
         final accent = call.muted
             ? p.red
             : switch (call.phase) {
@@ -60,6 +60,24 @@ class VoiceCallFullOverlay extends StatelessWidget {
                             Text(call.targetName, maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(color: p.fg, fontSize: 16, fontWeight: FontWeight.w700)),
                             const SizedBox(height: 2),
                             Text('$phaseLabel · ${call.formattedDuration}', style: TextStyle(color: accent, fontSize: 12, fontWeight: FontWeight.w600)),
+                            if (call.isLiveMode && call.sessionContextSynced) ...[
+                              const SizedBox(height: 3),
+                              Text(
+                                '세션 컨텍스트 실시간 연동 중',
+                                key: const Key('voice-call-context-synced-badge'),
+                                style: TextStyle(color: p.green, fontSize: 10.5, fontWeight: FontWeight.w600),
+                              ),
+                            ],
+                            if (call.mode == VoiceCallMode.geminiLive) ...[
+                              const SizedBox(height: 3),
+                              Text(
+                                'Gemini 예상 비용: ${formatUsdCost(call.currentCallCostUsd)} (${formatCompactTokens(call.currentCallTokens)} tok) · 오늘 ${formatUsdCost(call.usageTracker.todayCostUsd)}',
+                                key: const Key('voice-call-cost-chip'),
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: TextStyle(color: p.muted, fontSize: 10.5, fontWeight: FontWeight.w600),
+                              ),
+                            ],
                           ]),
                         ),
                         IconButton(
@@ -190,7 +208,7 @@ class VoiceCallFullOverlay extends StatelessWidget {
                         ),
                         _roundControl(
                           key: const Key('voice-call-speaker-btn'),
-                          icon: call.speakerOn ? Icons.volume_up_rounded : Icons.hearing_rounded,
+                          icon: call.speakerOn ? Icons.volume_up_rounded : Icons.phone_in_talk_rounded,
                           label: call.speakerOn ? '스피커' : '수화기',
                           bg: call.speakerOn ? p.accent.withValues(alpha: 0.2) : p.raised,
                           fg: call.speakerOn ? p.accent : p.fg,

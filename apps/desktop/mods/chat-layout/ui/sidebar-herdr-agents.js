@@ -3,11 +3,13 @@ import { div } from 'gpui-kit';
 import { h_flex, v_flex } from 'gpui-base';
 import { appHome, run, setShared, shared } from 'herdr';
 import { TARGET_KEY } from '../lib/channels.js';
+import { closeTabItem } from '../lib/composer-actions.js';
 import { emitFeedPulse } from '../lib/feed-sync.js';
-import { alpha, semanticTokens } from '../lib/format.js';
+import { alpha, bareAddr, semanticTokens } from '../lib/format.js';
 import { PERSONAS_KEY, PERSONAS_REV_KEY, resolveSessionPersona } from '../lib/personas.js';
 import { PINNED_KEY, makeItemPin, savePins } from '../lib/pins.js';
 import { SESSION_DUTIES_KEY, SESSION_DUTIES_REV_KEY } from '../lib/session-duty.js';
+import { formatSessionDisplayLabel } from '../lib/session-title.js';
 import { isCollapsed, toggleCollapsed } from '../lib/sidebar-groups.js';
 import { formatElapsedShort } from '../lib/sidebar-herdr-model.js';
 import { buildPriorityAgentGroups } from '../lib/sidebar-herdr-model.js';
@@ -61,13 +63,28 @@ const renderSubRow = (sub, activeAddr, t, sem) => {
     .child(renderHerdrStatusGlyph(sub.status, t, sem, false));
 };
 
-export const formatAgentRowMeta = (item, elapsed = '') => {
-  const detailDiffers = Boolean(
-    item?.detail && String(item.detail).toLowerCase() !== String(item.spaceName || '').toLowerCase()
-  );
+const GENERIC_AGENT_LBL_RE = /^(?:agy|antigravity|claude(?:-code)?|codex|omo|agent|session|terminal|shell)$/i;
+
+export const resolveAgentPrimaryLabel = (item, persona = null) => {
+  const ag = item?.agent, progLow = String(ag?.program?.name || '').toLowerCase();
+  const rawTab = String(item?.tabLabel || ag?.tabLabel || ag?.tab_name || '').trim();
+  const customTab = rawTab && !/^(?:\d+|tab\s*#\d+)$/i.test(rawTab) && !GENERIC_AGENT_LBL_RE.test(rawTab) && (!progLow || rawTab.toLowerCase() !== progLow) ? rawTab : '';
+  if (customTab) return customTab;
+  const name = ag?.pane_name || (ag?.tabLabel ? ag?.name : '') || ag?.program?.name || item?.detail || '';
+  const disp = persona ? formatSessionDisplayLabel({ ...(ag || {}), address: item?.address, name, tabLabel: customTab }, persona) : (item?.detail || '');
+  if (disp && !GENERIC_AGENT_LBL_RE.test(disp)) return disp;
+  return item?.spaceName || disp || item?.detail || bareAddr(item?.address) || 'Agent';
+};
+
+export const formatAgentRowMeta = (item, elapsed = '', persona = null) => {
+  const primary = resolveAgentPrimaryLabel(item, persona);
+  const space = String(item?.spaceName || '').trim();
+  const spaceDiffers = Boolean(space && space.toLowerCase() !== primary.toLowerCase());
+  const shortId = bareAddr(item?.address);
   const parts = [];
+  if (spaceDiffers) parts.push(`#${space}`);
   if (item?.machine) parts.push(item.machine);
-  if (detailDiffers) parts.push(item.detail);
+  if (shortId) parts.push(shortId);
   if (elapsed) parts.push(elapsed);
   return parts.join(' · ');
 };
@@ -122,15 +139,18 @@ export const renderHerdrAgentsSection = ({
     for (const item of grp.items) {
       const on = activeAddr === item.address;
       const idleDim = item.status === 'idle' && !on;
-      const primary = item.spaceName;
       const subKey = `herdr-sub:${item.address}`;
       const subsFolded = item.subs.length > 0 && isCollapsed(col, subKey, true);
       const elapsed = formatElapsedShort(item.sinceMs, now);
-      const metaLine = formatAgentRowMeta(item, elapsed);
-      const showPinBtn = item.pinned || !compact;
-      const rowTip = [primary, item.machine || 'local', item.detail !== primary ? item.detail : '', elapsed, item.subs.length ? `서브 ${item.subs.length}` : ''].filter(Boolean).join(' · ');
-      const pane = item.paneId ? paneMap.get(item.paneId) : null;
       const persona = resolveAgentPersonaMemo(view, item, personaStore, dutyMap, resolveSessionPersona);
+      const primary = resolveAgentPrimaryLabel(item, persona);
+      const metaLine = formatAgentRowMeta(item, elapsed, persona);
+      const showPinBtn = item.pinned || !compact;
+      const isUnassigned = Boolean(item.agent?.isUnassigned || (!item.paneId && !item.agent?.tab));
+      const closeKey = `sb-close-${item.address}`, closing = Boolean(view.isConfirming?.(closeKey));
+      const showCloseBtn = isUnassigned || !compact;
+      const rowTip = [primary, item.spaceName && item.spaceName !== primary ? `#${item.spaceName}` : '', item.machine || 'local', elapsed, item.subs.length ? `서브 ${item.subs.length}` : ''].filter(Boolean).join(' · ');
+      const pane = item.paneId ? paneMap.get(item.paneId) : null;
       const pin = makeItemPin({
         address: item.address, name: item.detail, spaceName: item.spaceName,
         machine: item.machine, paneId: item.paneId, spaceId: item.spaceId,
@@ -185,6 +205,15 @@ export const renderHerdrAgentsSection = ({
                 .on_mouse_up('left', (_ev, cx) => cx.stop_propagation())
                 .on_click((_ev, cx) => { cx.stop_propagation(); toggleAgentPin(view, item, pin, cx); })
                 .child(uiIcon('pin', 10.5, item.pinned ? t.accent : t.dim))
+            ))
+            .when(showCloseBtn, (e) => e.child(
+              h_flex().id(`hag-close-${item.address}`).tooltip(closing ? '한 번 더 클릭해 종료' : (isUnassigned ? '미배정 세션 종료' : '탭 닫기'))
+                .px(3).py(1).rounded(4).flex_shrink(0).items_center().justify_center().cursor_pointer()
+                .bg(closing ? alpha(sem.blocked, 0.18) : '#00000000').text_color(closing ? sem.blocked : t.dim)
+                .hover((st) => st.bg(alpha(sem.blocked, 0.16)).text_color(sem.blocked))
+                .on_mouse_down('left', (_ev, cx) => cx.stop_propagation()).on_mouse_up('left', (_ev, cx) => cx.stop_propagation())
+                .on_click((_ev, cx) => { cx.stop_propagation(); view.requestClose(closeKey, () => closeTabItem({ address: item.address, tabId: item.agent?.tab, paneId: item.paneId, isUnassigned }, 1), cx); })
+                .child(closing ? div().text_size(9.5).child('?') : uiIcon('x', 10, t.dim))
             ))
             .child(renderHerdrStatusGlyph(item.status, t, sem, compact)))
       );

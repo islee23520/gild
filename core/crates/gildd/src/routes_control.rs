@@ -23,7 +23,7 @@ pub(crate) fn build_health_json(state: &DaemonState) -> Value {
         "e2eeVersion": SUITE_V2,
         "e2eeSafetyCode": state.e2ee.safety_code(),
         "e2eePubKey": state.e2ee.public_b64url(),
-        "capabilities": ["rpc_v2", "sse_v2", "events_ws_loopback", "pty_credit_v2", "media_chunk_v2"],
+        "capabilities": ["rpc_v2", "sse_v2", "events_ws_loopback", "pty_credit_v2", "media_chunk_v2", "render_offload_v1"],
         "dorifaceStatus": state.doriface_status().as_str(),
         "doriDetected": dori_detected,
         "hcConnected": state.is_hc_connected(),

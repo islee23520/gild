@@ -5,8 +5,10 @@ import { SIDEBAR_PANEL_KEY } from '../lib/channels.js';
 import { chooseNewerDagSnapshot, resolveDagFocus } from '../lib/dag-focus.js';
 import { filterDagBoardTail, filterDagLibrary, mergeSupersetRuns } from '../lib/dag-layout.js';
 import { alpha, fmtElapsedSec, semanticTokens } from '../lib/format.js';
+import { ensureNoodlePipelineLoaded, projectNoodleOrders } from '../lib/noodle-pipeline.js';
 import { isSectionCollapsed, toggleSectionCollapsed } from '../lib/overview-state.js';
 import { DAG_STATUS_META, renderDagGraphView } from './dag-graph-view.js';
+import { renderNoodlePipelineView } from './noodle-pipeline-view.js';
 import { badge, chipBtn, dot, miniBtn, phaseDot, quoteToChat, reloadBtn, uiIcon } from './primitives.js';
 import { renderSwarmDrawer } from './swarm-drawer.js';
 import { ensureWorkerLoaded, renderSwarmWorkerView } from './swarm-worker-view.js';
@@ -123,14 +125,25 @@ export const renderDagPanel = (view, insp, t, query, cx, { probeDags, invalidate
       onBack: (ncx) => { view.swarmSelectedWorker = null; ncx.notify(); },
     });
   }
-  if (cx) ensureWorkspaceDagsLoaded(view, insp, probeDags, cx, false);
+  if (cx) {
+    ensureWorkspaceDagsLoaded(view, insp, probeDags, cx, false);
+    ensureNoodlePipelineLoaded(view, insp, cx, false);
+  }
   const sem = semanticTokens(t);
   const st = view.dagState || (view.dagState = { key: '', loading: false, data: null, error: null, lastAt: 0, selectedRun: '', selectedNode: '', follow: true, lastUserInputAt: 0, seenHintSeq: null, subTab: 'runs', showCompleted: false });
   const rawRuns = st.data?.runs || null, rawSwarm = insp?.swarm || null;
   const rm = view._dagRunsMemo;
-  const runs = (rm && rm.rawRuns === rawRuns && rm.rawSwarm === rawSwarm)
+  const baseRuns = (rm && rm.rawRuns === rawRuns && rm.rawSwarm === rawSwarm)
     ? rm.runs
     : (view._dagRunsMemo = { rawRuns, rawSwarm, runs: mergeSupersetRuns(rawRuns || [], rawSwarm) }).runs;
+  const noodleModel = projectNoodleOrders(view.noodleState?.data || null, {
+    dagRuns: baseRuns,
+    swarm: rawSwarm,
+    gitWorktrees: view.gitState?.data?.worktrees || [],
+    ulwGoals: insp?.goal ? [insp.goal] : [],
+  });
+  const extraRuns = [...(noodleModel.topologyRun ? [noodleModel.topologyRun] : []), ...(noodleModel.workflowRuns || [])];
+  const runs = [...baseRuns, ...extraRuns.filter((r) => !baseRuns.some((b) => b.key === r.key))];
   const library = st.data?.library || [];
   const filteredLibrary = filterDagLibrary(library, query);
   const searching = Boolean(String(query || '').trim());
@@ -150,6 +163,7 @@ export const renderDagPanel = (view, insp, t, query, cx, { probeDags, invalidate
   return v_flex().w_full().min_w(0).p(10).gap(8)
     .child(h_flex().w_full().min_w(0).gap(4).items_center().flex_wrap()
       .child(chipBtn('dag-tab-runs', cnt('그래프', runs.length), subTab === 'runs', t, (_e, ncx) => { st.subTab = 'runs'; ncx.notify(); }))
+      .child(chipBtn('dag-tab-pipeline', cnt('파이프라인', noodleModel.orders.length), subTab === 'pipeline', t, (_e, ncx) => { st.subTab = 'pipeline'; ncx.notify(); }))
       .child(chipBtn('dag-tab-board', cnt('보드', swBoardCount), subTab === 'board', t, (_e, ncx) => { st.subTab = 'board'; ncx.notify(); }))
       .when(Boolean(insp?.swarm || insp?.provider === 'agy'), (e) => e.child(
         chipBtn('dag-tab-threads', cnt('스레드', swThreadCount), subTab === 'threads', t, (_e, ncx) => { st.subTab = 'threads'; ncx.notify(); })
@@ -168,6 +182,17 @@ export const renderDagPanel = (view, insp, t, query, cx, { probeDags, invalidate
         view, insp, t, query, runs, curRun, st, focus, invalidateDag,
         probeDags: (ncx) => ensureWorkspaceDagsLoaded(view, insp, probeDags, ncx, true),
         onOpenWorker: openWorker,
+      })
+    ))
+    .when(subTab === 'pipeline', (e) => e.child(
+      renderNoodlePipelineView({
+        view, insp, t, query, dagRuns: baseRuns, cx,
+        onOpenWorker: openWorker,
+        onJumpGraph: (targetRun, ncx) => {
+          st.subTab = 'runs';
+          if (targetRun?.key) { st.selectedRun = targetRun.key; st.follow = false; }
+          ncx.notify();
+        },
       })
     ))
     .when(subTab === 'board', (e) => {

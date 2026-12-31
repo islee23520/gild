@@ -10,7 +10,7 @@ import { isNonAgentProgram } from './unassigned-hc.js';
 const SIDEBAR_MODEL_TTL_MS = 2500;
 const SIDEBAR_STATE_TTL_MS = 600;
 const SIDEBAR_DORI_FEED_TTL_MS = 1200;
-const COMPOSER_MENU_TTL_MS = 2500;
+const COMPOSER_MENU_TTL_MS = 30000;
 export const ROOM_WARM_INITIAL = 3;
 export const ROOM_WARM_MID = 6;
 export const ROOM_VISIBLE_INIT = 10;
@@ -19,7 +19,7 @@ const fastAgentSig = (list) => {
   let out = `${list.length}:`;
   for (let i = 0; i < list.length; i += 1) {
     const a = list[i];
-    out += `${a?.address || ''},${a?.status || ''},${a?.space || ''},${a?.space_name || ''},${a?.pane || ''},${a?.tab || ''},${a?.branch || ''},${a?.cwd || ''},${a?.title || ''},${a?.pinned ? 1 : 0},${a?.program?.agent ? 1 : 0},${a?.program?.key || ''},${a?.program?.name || ''},${a?.app || ''},${a?.pane_name || ''},${a?.name || ''},${a?.isPrimaryAgent ? 1 : 0},${typeof a?.template === 'string' ? a.template : ''},${a?.labels ? Object.entries(a.labels).map(([k, v]) => `${k}=${v}`).join('/') : ''},${isNonAgentProgram(a) ? 1 : 0};`;
+    out += `${a?.address || ''},${a?.status || ''},${a?.space || ''},${a?.space_name || ''},${a?.pane || ''},${a?.tab || ''},${a?.tab_name || ''},${a?.branch || ''},${a?.cwd || ''},${a?.title || ''},${a?.pinned ? 1 : 0},${a?.program?.agent ? 1 : 0},${a?.program?.key || ''},${a?.program?.name || ''},${a?.app || ''},${a?.pane_name || ''},${a?.name || ''},${a?.isPrimaryAgent ? 1 : 0},${typeof a?.template === 'string' ? a.template : ''},${a?.labels ? Object.entries(a.labels).map(([k, v]) => `${k}=${v}`).join('/') : ''},${isNonAgentProgram(a) ? 1 : 0};`;
   }
   return out;
 };
@@ -27,8 +27,8 @@ const fastAgentSig = (list) => {
 const fastSpaceSig = (list) => {
   let out = `${list.length}:`;
   for (let i = 0; i < list.length; i += 1) {
-    const s = list[i];
-    out += `${s?.id || ''},${s?.name || ''},${s?.active ? 1 : 0},${s?.status || ''};`;
+    const s = list[i], tabs = Array.isArray(s?.tabs) ? s.tabs.map((tb) => `${tb?.id || ''}:${tb?.name || ''}`).join('~') : '';
+    out += `${s?.id || ''},${s?.name || ''},${s?.active ? 1 : 0},${s?.status || ''},${tabs};`;
   }
   return out;
 };
@@ -125,7 +125,7 @@ export const resolveSidebarModelsMemo = (view, params) => {
     let spacesModel, spaceRankMap = null;
     if (activeTab === 'spaces') spacesModel = buildHerdrSpacesModel({ machineList, spaceList, allPanes, liveTerminals, allAgents, hiddenAddrs: normHidden, pinnedAddrs, spaceOrder, archivedSet, query });
     else { const lite = buildLightweightSpaceRank(spaceList, spaceOrder, archivedSet); spaceRankMap = lite.rankMap; spacesModel = { groups: [], totalSpaces: lite.totalSpaces }; }
-    const agentsModel = (activeTab === 'priority' || activeTab === 'agents') ? buildHerdrAgentsModel({ chatAgents, allAgents, liveTerminals, paneMap, pins, pinOverrides, spacesModel, spaceRankMap, hiddenAddrs: normHidden, machineList, query, changedMap, now }) : { groups: [], totalAgents: chatAgents.length, needsCount: chatAgents.filter((a) => a.status === 'blocked').length };
+    const agentsModel = (activeTab === 'priority' || activeTab === 'agents') ? buildHerdrAgentsModel({ chatAgents, allAgents, liveTerminals, paneMap, pins, pinOverrides, spacesModel, spaceList, spaceRankMap, hiddenAddrs: normHidden, machineList, query, changedMap, now }) : { groups: [], totalAgents: chatAgents.length, needsCount: chatAgents.filter((a) => a.status === 'blocked').length };
     const val = { chatAgents, spacesModel, agentsModel, visibleOrder: collectVisibleSidebarAgentOrder({ activeTab, spacesModel, agentsModel, collapsedMap: colMap }), visibleWorkspaceOrder: collectVisibleWorkspaceOrder({ activeTab, spacesModel, agentsModel, collapsedMap: colMap }), pinnedAddrs };
     if (view) view._sbModelsMemo = { sig, snapRef, refs, at: now, pinOvNextExp, val };
     return val;
@@ -205,13 +205,15 @@ export const EMPTY_COMPOSER_MENUS = Object.freeze({
 });
 
 export const isComposerMenuIdle = (view) => Boolean(
-  (!String(view?.draft || '') || !/[/@$#]/.test(String(view?.draft || '')))
-  && !view?.slashManualOpen
+  !view?.slashManualOpen
   && !view?.mentionManualOpen
   && !view?.fileManualOpen
   && !view?.doriMentionManualOpen
   && !view?.doriRecipientPickerOpen
   && !view?.personaMentionManualOpen
+  && ((view?.ta && view.inputFocused === false)
+    || !String(view?.draft || '')
+    || !/[/@$#]/.test(String(view?.draft || '')))
 );
 
 export const resolveSidebarMachinesMemo = (view, readFn, now = Date.now(), ttlMs = 4000) => {
@@ -234,16 +236,16 @@ export const resolveSharedRevMemo = (view, slot, readFn, rev = null, ttlMs = 120
 
 export const resolveAgentPersonaMemo = (view, item, personaStore, dutyMap, resolveFn) => {
   const cache = view ? (view._sbPersonaMemo || (view._sbPersonaMemo = new Map())) : null;
-  const prog = item?.agent?.program;
-  const tabLabel = item?.tabLabel || item?.agent?.tabLabel || '';
-  const title = item?.title || item?.agent?.title || '';
-  const sig = `${item?.address || ''}|${item?.spaceName || ''}|${item?.detail || ''}|${tabLabel}|${title}|${prog?.key || prog?.name || ''}`;
+  const ag = item?.agent, prog = ag?.program, progLow = String(prog?.name || '').toLowerCase();
+  const rawTab = String(item?.tabLabel || ag?.tabLabel || ag?.tab_name || '').trim();
+  const tabLabel = rawTab && !/^tab\s*#(?:\d+|undefined|null)$/i.test(rawTab) && (!progLow || rawTab.toLowerCase() !== progLow) ? rawTab : '';
+  const rawTitle = String(item?.title || ag?.title || '').trim();
+  const title = rawTitle && rawTitle.toLowerCase() !== progLow && rawTitle.toLowerCase() !== rawTab.toLowerCase() ? rawTitle : '';
+  const name = ag?.pane_name || (ag?.tabLabel ? ag?.name : '') || item?.name || prog?.name || item?.detail || '';
+  const sig = `${item?.address || ''}|${item?.spaceName || ''}|${name}|${tabLabel}|${title}|${prog?.key || prog?.name || ''}`;
   const hit = cache?.get(item?.address || '');
   if (hit && hit.sig === sig && hit.store === personaStore && hit.duty === dutyMap) return hit.val;
-  const val = resolveFn(
-    { address: item.address, spaceName: item.spaceName, name: item.detail, tabLabel, title, program: prog },
-    personaStore, null, null, dutyMap,
-  );
+  const val = resolveFn({ address: item.address, spaceName: item.spaceName, name, tabLabel, title, program: prog }, personaStore, null, null, dutyMap);
   if (cache) { if (cache.size > 96) cache.clear(); cache.set(item?.address || '', { sig, store: personaStore, duty: dutyMap, val }); }
   return val;
 };

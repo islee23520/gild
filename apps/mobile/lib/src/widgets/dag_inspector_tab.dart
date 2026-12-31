@@ -3,6 +3,7 @@ import '../app_controller.dart';
 import '../inspector_models.dart';
 import '../theme.dart';
 import 'git_graph_painter.dart';
+import 'noodle_pipeline_view.dart';
 
 class DagWaveConnectorPainter extends CustomPainter {
   const DagWaveConnectorPainter({required this.waveIdx, required this.edges, required this.palette});
@@ -30,9 +31,15 @@ class DagWaveConnectorPainter extends CustomPainter {
 }
 
 class DagInspectorTab extends StatefulWidget {
-  const DagInspectorTab({super.key, required this.controller, required this.onCloseDrawer});
+  const DagInspectorTab({
+    super.key,
+    required this.controller,
+    required this.onCloseDrawer,
+    this.loadAudit,
+  });
   final HerdrAppController controller;
   final VoidCallback onCloseDrawer;
+  final Future<Map<String, dynamic>> Function()? loadAudit;
   @override
   State<DagInspectorTab> createState() => _DagInspectorTabState();
 }
@@ -41,6 +48,49 @@ class _DagInspectorTabState extends State<DagInspectorTab> {
   String _subTab = 'runs', _selectedRun = '', _selectedNode = '';
   bool _autoFollow = true;
   bool _showCompleted = false;
+  List<Map<String, dynamic>> _factoryRuns = const [];
+
+  @override
+  void initState() {
+    super.initState();
+    _loadFactoryWorkflows();
+  }
+
+  Future<void> _loadFactoryWorkflows() async {
+    try {
+      final audit = await (widget.loadAudit ?? widget.controller.fetchFactoryAudit)();
+      if (!mounted) return;
+      final projected = projectFactoryWorkflowRuns(audit);
+      if (projected.isNotEmpty || _factoryRuns.isNotEmpty) {
+        setState(() => _factoryRuns = projected);
+      }
+    } catch (_) {
+      // Optional factory workflow projection should never interrupt live DAG state.
+    }
+  }
+
+  void _syncAuditWorkflows(Map<String, dynamic> audit) {
+    final projected = projectFactoryWorkflowRuns(audit);
+    if (!mounted) return;
+    setState(() => _factoryRuns = projected);
+  }
+
+  void _openWorkflowInGraph(Map<String, dynamic> run) {
+    final key = '${run['key'] ?? ''}';
+    if (key.isEmpty) return;
+    setState(() {
+      if (run['source'] == 'factory' && !_factoryRuns.any((r) => '${r['key']}' == key)) {
+        _factoryRuns = [..._factoryRuns, run];
+      }
+      _autoFollow = false;
+      if (run['status'] != 'running' && run['status'] != 'paused') {
+        _showCompleted = true;
+      }
+      _selectedRun = key;
+      _selectedNode = '';
+      _subTab = 'runs';
+    });
+  }
 
   ({String icon, String label, Color color}) _statusMeta(HerdrPalette p, String st) => switch (st) {
         'running' => (icon: '●', label: 'RUNNING', color: p.yellow),
@@ -54,12 +104,16 @@ class _DagInspectorTabState extends State<DagInspectorTab> {
   @override
   Widget build(BuildContext context) {
     final p = HerdrPalette.of(context), dag = widget.controller.dagState;
-    final runs = dag.runs, lib = dag.library;
+    final liveRuns = dag.runs, lib = dag.library;
+    final liveKeys = liveRuns.map((r) => '${r['key']}').toSet();
+    final factoryRuns = _factoryRuns.where((r) => !liveKeys.contains('${r['key']}')).toList();
+    final runs = [...liveRuns, ...factoryRuns];
     final activeRuns = runs.where((r) => r['status'] == 'running' || r['status'] == 'paused').toList();
     final completedRuns = runs.where((r) => r['status'] != 'running' && r['status'] != 'paused').toList();
+    final fallbackRun = dag.primaryRun ?? (runs.isNotEmpty ? runs.first : null);
     final curRun = _autoFollow
-        ? dag.primaryRun
-        : (runs.where((r) => '${r['key']}' == _selectedRun).firstOrNull ?? dag.primaryRun);
+        ? fallbackRun
+        : (runs.where((r) => '${r['key']}' == _selectedRun).firstOrNull ?? fallbackRun);
     final nodes = curRun != null ? asListVal(curRun['nodes']) : const <Map<String, dynamic>>[];
     final waveGraph = curRun != null ? layoutDagWaves(nodes) : (waves: const <DagWave>[], edges: const <DagEdge>[]);
     final swarmMembers = widget.controller.inspector?.swarmMembers ?? const <Map<String, dynamic>>[];
@@ -80,14 +134,26 @@ class _DagInspectorTabState extends State<DagInspectorTab> {
         padding: const EdgeInsets.fromLTRB(12, 8, 12, 6),
         child: Wrap(spacing: 5, runSpacing: 5, crossAxisAlignment: WrapCrossAlignment.center, children: [
           ChoiceChip(label: Text('그래프 (${runs.length})', style: const TextStyle(fontSize: 11)), selected: _subTab == 'runs', onSelected: (_) => setState(() => _subTab = 'runs')),
+          ChoiceChip(key: const Key('dag-subtab-pipeline'), label: const Text('파이프라인', style: TextStyle(fontSize: 11)), selected: _subTab == 'pipeline', onSelected: (_) => setState(() => _subTab = 'pipeline')),
           ChoiceChip(label: Text('보드·멤버 (${boardTail.length + swarmMembers.length})', style: const TextStyle(fontSize: 11)), selected: _subTab == 'board', onSelected: (_) => setState(() => _subTab = 'board')),
           ChoiceChip(label: Text('라이브러리 (${lib.length})', style: const TextStyle(fontSize: 11)), selected: _subTab == 'library', onSelected: (_) => setState(() => _subTab = 'library')),
           ActionChip(label: const Text('⚡ 새 DAG', style: TextStyle(fontSize: 10.5)), onPressed: () { widget.controller.quoteIntoComposer('mass-ulw DAG 워크플로로 병렬 실행해줘:'); widget.onCloseDrawer(); }),
-          IconButton(visualDensity: VisualDensity.compact, tooltip: '새로고침', onPressed: widget.controller.refreshSidePanels, icon: const Icon(Icons.refresh_rounded, size: 17)),
+          IconButton(visualDensity: VisualDensity.compact, tooltip: '새로고침', onPressed: () { widget.controller.refreshSidePanels(); _loadFactoryWorkflows(); }, icon: const Icon(Icons.refresh_rounded, size: 17)),
         ]),
       ),
       Expanded(
-        child: ListView(padding: const EdgeInsets.fromLTRB(12, 4, 12, 14), children: [
+        child: _subTab == 'pipeline'
+            ? NoodlePipelineView(
+                controller: widget.controller,
+                loadAudit: widget.loadAudit,
+                onSelectWorkflowGraph: _openWorkflowInGraph,
+                onAuditLoaded: _syncAuditWorkflows,
+                onQuoteCommand: (cmd) {
+                  widget.controller.quoteIntoComposer(cmd);
+                  widget.onCloseDrawer();
+                },
+              )
+            : ListView(padding: const EdgeInsets.fromLTRB(12, 4, 12, 14), children: [
           if (_subTab == 'runs' && !_autoFollow && activeRuns.isNotEmpty)
             Padding(
               padding: const EdgeInsets.only(bottom: 8),
@@ -119,12 +185,31 @@ class _DagInspectorTabState extends State<DagInspectorTab> {
             Container(
               padding: const EdgeInsets.all(8),
               decoration: BoxDecoration(color: p.chrome, borderRadius: BorderRadius.circular(8), border: Border.all(color: p.border)),
-              child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-                for (var wIdx = 0; wIdx < waveGraph.waves.length; wIdx++) ...[
-                  if (wIdx > 0) SizedBox(height: 26, width: double.infinity, child: CustomPaint(key: ValueKey('dag-wave-connector-$wIdx'), painter: DagWaveConnectorPainter(waveIdx: wIdx, edges: waveGraph.edges, palette: p))),
-                  _buildHorizontalWaveRow(p, runKey, waveGraph.waves[wIdx], selId),
-                ],
-              ]),
+              child: LayoutBuilder(
+                builder: (context, constraints) {
+                  const minNodeWidth = 96.0;
+                  const gap = 6.0;
+                  var maxCols = 1;
+                  for (final w in waveGraph.waves) {
+                    if (w.nodes.length > maxCols) maxCols = w.nodes.length;
+                  }
+                  final minGraphW = maxCols * minNodeWidth + (maxCols > 1 ? (maxCols - 1) * gap : 0.0);
+                  final availW = constraints.maxWidth.isFinite ? constraints.maxWidth : minGraphW;
+                  final graphW = minGraphW > availW ? minGraphW : availW;
+                  final graphCol = SizedBox(
+                    width: graphW,
+                    child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+                      for (var wIdx = 0; wIdx < waveGraph.waves.length; wIdx++) ...[
+                        if (wIdx > 0) SizedBox(height: 26, width: graphW, child: CustomPaint(key: ValueKey('dag-wave-connector-$wIdx'), painter: DagWaveConnectorPainter(waveIdx: wIdx, edges: waveGraph.edges, palette: p))),
+                        _buildHorizontalWaveRow(p, runKey, waveGraph.waves[wIdx], selId),
+                      ],
+                    ]),
+                  );
+                  return graphW > availW
+                      ? SingleChildScrollView(scrollDirection: Axis.horizontal, child: graphCol)
+                      : graphCol;
+                },
+              ),
             ),
             if (selNode != null) ...[const SizedBox(height: 8), _buildSelectedDetails(p, runKey, selNode)],
           ],
@@ -151,11 +236,10 @@ class _DagInspectorTabState extends State<DagInspectorTab> {
     final act = run['status'] == 'running' ? asMapVal(run['activity']) : const <String, dynamic>{};
     final actLabel = ['${act['phase'] ?? ''}'.trim(), '${act['tool'] ?? ''}'.trim()].where((s) => s.isNotEmpty).join(' · ');
     return _box(p, borderColor: running > 0 ? p.accent : p.border, child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-      Row(children: [
-        _chip('SWARM × DAG', p.accent),
-        if (actLabel.isNotEmpty) ...[const SizedBox(width: 5), _chip(actLabel, p.yellow)],
-        const SizedBox(width: 6),
-        Expanded(child: Text('${run['name'] ?? run['key']}', maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(color: p.fg, fontSize: 12, fontWeight: FontWeight.w700))),
+      Wrap(spacing: 6, runSpacing: 4, crossAxisAlignment: WrapCrossAlignment.center, children: [
+        _chip(run['source'] == 'factory' ? 'FACTORY WORKFLOW' : 'SWARM × DAG', run['source'] == 'factory' ? p.purple : p.accent),
+        if (actLabel.isNotEmpty) _chip(actLabel, p.yellow),
+        Text('${run['name'] ?? run['key']}', maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(color: p.fg, fontSize: 12, fontWeight: FontWeight.w700)),
         if (failed > 0)
           InkWell(key: const Key('dag-invalidate-failed-btn'), onTap: () => widget.controller.invalidateDagRun('${run['key']}'), child: Padding(padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2), child: Text('↻ 실패 캐시 초기화', style: TextStyle(color: p.accent, fontSize: 10.5, fontWeight: FontWeight.w700)))),
       ]),

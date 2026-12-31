@@ -110,3 +110,11 @@ test('ensureSharedBrowserState and publishSharedBrowserState unify state across 
   assert.equal(st2.title, 'Docs');
   assert.equal(st2.readOnly, true);
 });
+
+test('renderFeedMainPanel never calls InputState.new synchronously during render and main.js initializes browser inputs in initFeed', () => {
+  const fmp = fs.readFileSync(path.resolve(process.cwd(), 'mods/chat-layout/ui/feed-main-panel.js'), 'utf8');
+  const mainSrc = fs.readFileSync(path.resolve(process.cwd(), 'mods/chat-layout/main.js'), 'utf8');
+  assert.match(mainSrc, /initFeed\(cx\)[\s\S]*?initBrowserInputs\(this,\s*InputState\)/);
+  assert.doesNotMatch(fmp, /^\s*initBrowserInputs\(view,\s*InputState\);/m);
+  assert.match(fmp, /cx\.timer\.after\(0,[\s\S]*?initBrowserInputs\(view,\s*InputState\)/);
+});

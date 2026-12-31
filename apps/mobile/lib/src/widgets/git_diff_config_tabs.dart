@@ -218,8 +218,9 @@ class ConfigInspectorTab extends StatelessWidget {
             DropdownButtonFormField<String>(
               initialValue: opts.contains('$val') ? '$val' : opts.first,
               isDense: true,
+              isExpanded: true,
               decoration: const InputDecoration(border: OutlineInputBorder()),
-              items: [for (final o in opts) DropdownMenuItem(value: o, child: Text(o, style: const TextStyle(fontSize: 12.5)))],
+              items: [for (final o in opts) DropdownMenuItem(value: o, child: Text(o, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 12.5)))],
               onChanged: (next) {
                 if (next != null) controller.updateConfigField(key, next);
               },

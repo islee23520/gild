@@ -159,7 +159,7 @@ export const attachPtyUpgrade = (server, {
       return relayHub.handleHostUpgrade(req, socket, authUser);
     }
 
-    if (url.pathname === '/api/voice/ws') return undefined;
+    if (url.pathname === '/api/voice/ws' || url.pathname === '/api/remote-view/ws') return undefined;
     if (url.pathname !== '/api/pty/ws') return reject(404, 'Not Found');
     const authUser = await resolveAuthUser(req, url, { allowTicket: true });
     if (!authUser) return reject(401, 'Unauthorized');

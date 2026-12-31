@@ -7,19 +7,16 @@ from agy_subagents import bind_subagent_cid, mark_subagent_messaged, parse_syste
 IMG_EXTS = (".png", ".jpg", ".jpeg", ".gif", ".webp", ".bmp", ".svg")
 RASTER_MIMES = {"image/png", "image/jpeg", "image/gif", "image/webp"}
 STEP_META_RE = re.compile(r"^\s*(?:Created At|Completed At|Duration):")
-ART_SETTLED_RE = re.compile(r"Plan mode is off|Plan approved|User approved|Rejected", re.I)
+ART_SETTLED_RE = re.compile(r"Plan mode is off|Proceeded with|(?:Plan|User|artifact|review)s?\s+(?:approved|rejected|submitted|completed)|Rejected", re.I)
 
 
 def read_tail_lines(p, max_bytes=1048576):
     try:
         sz = os.path.getsize(p)
         with open(p, "rb") as f:
-            if sz > max_bytes:
-                f.seek(sz - max_bytes)
-                f.readline()
+            if sz > max_bytes: f.seek(sz - max_bytes); f.readline()
             return f.read().splitlines()
-    except OSError:
-        return []
+    except OSError: return []
 
 
 def parse_steps(raw):
@@ -81,30 +78,23 @@ def parse_questions(raw):
 
 
 def format_ask_questions(qs):
-    if not qs:
-        return ""
+    if not qs: return ""
     lines = ["**질문**"]
     if len(qs) == 1:
         q = qs[0]
-        if q.get("question"):
-            lines.append(q["question"])
-        for opt in (q.get("options") or []):
-            lines.append(f"- {opt}")
+        if q.get("question"): lines.append(q["question"])
+        lines.extend(f"- {o}" for o in (q.get("options") or []))
     else:
         for i, q in enumerate(qs, 1):
             lines.append(f"{i}. {q.get('question') or ''}".rstrip())
-            for opt in (q.get("options") or []):
-                lines.append(f"   - {opt}")
+            lines.extend(f"   - {o}" for o in (q.get("options") or []))
     return "\n".join(lines).strip()
 
 
 def strip_step_meta(content):
-    if not isinstance(content, str) or not content.strip():
-        return ""
-    lines = content.splitlines()
-    idx = 0
-    while idx < len(lines) and STEP_META_RE.match(lines[idx]):
-        idx += 1
+    if not isinstance(content, str) or not content.strip(): return ""
+    lines, idx = content.splitlines(), 0
+    while idx < len(lines) and STEP_META_RE.match(lines[idx]): idx += 1
     return "\n".join(lines[idx:]).strip()
 
 
@@ -121,32 +111,22 @@ def is_ask_settlement(content):
 def reduce_transcript(brain_dir, model_fallback):
     logs = os.path.join(brain_dir, ".system_generated", "logs") if brain_dir else ""
     tp, tp_full = os.path.join(logs, "transcript.jsonl"), os.path.join(logs, "transcript_full.jsonl")
-    if not (tp and os.path.isfile(tp)):
-        return [], None, [], [], None
+    if not (tp and os.path.isfile(tp)): return [], None, [], [], None
     records, need_full = [], set()
     for raw in read_tail_lines(tp, 1048576):
         s = raw.strip()
-        if not s.startswith(b"{"):
-            continue
-        try:
-            obj = json.loads(s.decode("utf-8", "replace"))
-        except (ValueError, UnicodeDecodeError):
-            continue
-        if not isinstance(obj, dict):
-            continue
+        if not s.startswith(b"{"): continue
+        try: obj = json.loads(s.decode("utf-8", "replace"))
+        except (ValueError, UnicodeDecodeError): continue
+        if not isinstance(obj, dict): continue
         si = obj.get("step_index")
         if isinstance(si, int) and records and isinstance(records[-1].get("step_index"), int) and si <= records[-1]["step_index"]:
             while records and isinstance(records[-1].get("step_index"), int) and records[-1]["step_index"] >= si:
-                if records[-1].get("step_index") == si and records[-1] == obj:
-                    obj = None
-                    break
+                if records[-1].get("step_index") == si and records[-1] == obj: obj = None; break
                 records.pop()
-            if obj is None:
-                continue
+            if obj is None: continue
         records.append(obj)
-        if isinstance(si, int):
-            tf = obj.get("truncated_fields") or []
-            if "content" in tf or "tool_calls" in tf: need_full.add(si)
+        if isinstance(si, int) and any(k in (obj.get("truncated_fields") or []) for k in ("content", "tool_calls")): need_full.add(si)
     full_map, full_tc_map = {}, {}
     if need_full and os.path.isfile(tp_full):
         for raw in read_tail_lines(tp_full, 4194304):
@@ -156,14 +136,13 @@ def reduce_transcript(brain_dir, model_fallback):
             if fsi in need_full:
                 if isinstance(fobj.get("content"), str): full_map[fsi] = fobj["content"]
                 if isinstance(fobj.get("tool_calls"), list): full_tc_map[fsi] = fobj["tool_calls"]
-    turns, todos, subagents, art_paths, cur_asst, pending_art = [], None, [], [], None, None
+    turns, todos, subagents, art_paths, cur_asst, pending_art = [], None, [], [], None, []
     pending_ask, awaiting_ask_answer, cid_map, reported_cids = None, False, {}, set()
 
     def flush():
         nonlocal cur_asst
         if cur_asst and (cur_asst["text"] or cur_asst["work"] or cur_asst["media"]):
-            if len(cur_asst["work"]) > 32:
-                cur_asst["work"] = cur_asst["work"][-32:]
+            cur_asst["work"] = cur_asst["work"][-32:]
             turns.append(cur_asst)
         cur_asst = None
 
@@ -172,7 +151,7 @@ def reduce_transcript(brain_dir, model_fallback):
         media = extract_media(obj)
         if t == "USER_INPUT" and obj.get("source") == "USER_EXPLICIT":
             flush()
-            pending_art = None
+            pending_art = []
             pending_ask, awaiting_ask_answer = None, False
             txt = unwrap_user(obj.get("content") or "")
             if txt or media:
@@ -193,11 +172,11 @@ def reduce_transcript(brain_dir, model_fallback):
                 flush()
                 turns.append({"role": "user", "text": ans, "at": str(obj.get("created_at") or ""), "work": [], "media": []})
                 pending_ask, awaiting_ask_answer = None, False
-                pending_art = None
+                pending_art = []
             elif awaiting_ask_answer and is_ask_settlement(raw_c):
                 pending_ask, awaiting_ask_answer = None, False
             if pending_art and isinstance(raw_c, str) and ART_SETTLED_RE.search(raw_c):
-                pending_art = None
+                pending_art = []
         elif t == "PLANNER_RESPONSE":
             pending_ask = None
             content = full_map.get(si) if (isinstance(si, int) and si in full_map) else obj.get("content")
@@ -211,7 +190,7 @@ def reduce_transcript(brain_dir, model_fallback):
                 nm, args = str(tc.get("name") or ""), (tc.get("args") if isinstance(tc.get("args"), dict) else {})
                 if nm: cur_asst["work"].append({"name": nm, "summary": tool_summary(args), "status": "done"})
                 if nm == "update_steps": todos = parse_steps(args.get("steps")) or todos
-                elif nm == "exit_plan_mode": pending_art = None
+                elif nm == "exit_plan_mode": pending_art = []
                 elif nm == "ask_question":
                     qs = parse_questions(args.get("questions"))
                     if qs:
@@ -229,19 +208,18 @@ def reduce_transcript(brain_dir, model_fallback):
                     req_fb = bool(meta and (meta.get("RequestFeedback") is True or meta.get("request_feedback") is True or str(meta.get("RequestFeedback") or "").lower() == "true"))
                     art_entry = {"path": ap, "name": os.path.basename(ap), "summary": str((meta or {}).get("Summary") or "").strip()[:240], "requestFeedback": req_fb}
                     if ap and not any(x.get("path") == ap for x in cur_asst["artifacts"]): cur_asst["artifacts"].append(art_entry)
-                    if req_fb and ap: pending_art = {"path": ap, "name": art_entry["name"], "summary": art_entry["summary"]}
+                    if req_fb and ap: pending_art = [x for x in pending_art if x["path"] != ap] + [art_entry]
                 elif nm == "notify_user":
                     paths = args.get("PathsToReview") if isinstance(args.get("PathsToReview"), list) else []
                     blocked_u = args.get("BlockedOnUser") is True or str(args.get("BlockedOnUser") or "").lower() == "true"
+                    msg = str(args.get("Message") or "").strip()[:240]
                     for raw_p in paths[:4]:
                         ap = str(raw_p or "").strip('"')
                         if not ap: continue
                         art_paths.append(ap)
-                        if not any(x.get("path") == ap for x in cur_asst["artifacts"]):
-                            cur_asst["artifacts"].append({"path": ap, "name": os.path.basename(ap), "summary": str(args.get("Message") or "").strip()[:240], "requestFeedback": blocked_u})
-                    if blocked_u and paths and str(paths[0] or "").strip('"'):
-                        ap0 = str(paths[0] or "").strip('"')
-                        pending_art = {"path": ap0, "name": os.path.basename(ap0), "summary": str(args.get("Message") or "").strip()[:240]}
+                        ent = {"path": ap, "name": os.path.basename(ap), "summary": msg, "requestFeedback": blocked_u}
+                        if not any(x.get("path") == ap for x in cur_asst["artifacts"]): cur_asst["artifacts"].append(ent)
+                        if blocked_u: pending_art = [x for x in pending_art if x["path"] != ap] + [ent]
             if isinstance(content, str) and content.strip():
                 cur_asst["text"] = f"{cur_asst['text']}\n\n{content.strip()}".strip() if cur_asst["text"] else content.strip()
                 cur_asst["model"] = str(obj.get("model") or cur_asst["model"])
@@ -252,6 +230,6 @@ def reduce_transcript(brain_dir, model_fallback):
     pending = None
     if pending_ask:
         pending = {"kind": "questions", "source": "agy_transcript", "questions": pending_ask}
-    elif pending_art is not None:
-        pending = {"kind": "artifact-approval", "source": "agy_transcript", "artifact": pending_art}
+    elif pending_art:
+        pending = {"kind": "artifact-approval", "source": "agy_transcript", "artifact": pending_art[-1], "artifacts": pending_art[-8:]}
     return turns[-32:], todos, subagents[-16:], art_paths, pending

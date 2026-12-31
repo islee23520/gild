@@ -115,19 +115,80 @@ const matchRelaySessionQuery = (sessions, query) => {
   return bestScore >= 35 ? best : null;
 };
 
-const buildGeminiSetupPayload = ({ model, voiceName, address, lang }) => {
+const stripAnsi = (raw) => String(raw || '').replace(/\x1b\[[0-9;?]*[ -/]*[@-~]/g, '');
+
+const buildInitialRelaySessionContext = async ({ address, bridge }) => {
+  const addr = String(address || '').trim();
+  if (!addr || !bridge || addr.startsWith('room://')) return '';
+  const lines = [`Address: ${addr}`];
+  try {
+    if (addr.startsWith('dori://')) {
+      if (typeof bridge.fetchDoriFeed === 'function') {
+        const resolved = await resolveDoriInfo(bridge, addr);
+        if (resolved.ok) {
+          if (resolved.doriInfo?.label) lines.push(`Session: ${resolved.doriInfo.label}`);
+          const feed = await bridge.fetchDoriFeed(resolved.doriInfo).catch(() => null);
+          if (feed?.turns?.length) {
+            lines.push('Recent Session Turns:');
+            for (const t of feed.turns.slice(-6)) {
+              const txt = stripAnsi(t.text || '').replace(/\s+/g, ' ').trim();
+              if (txt) lines.push(`- [${t.role || 'agent'}] ${txt.slice(0, 320)}`);
+            }
+          }
+        }
+      }
+    } else {
+      const terms = typeof bridge.listTerminals === 'function' ? await bridge.listTerminals().catch(() => []) : [];
+      const meta = (Array.isArray(terms) ? terms : []).find((t) => String(t?.address || '') === addr);
+      if (meta) {
+        if (meta.name) lines.push(`Session: ${meta.name}`);
+        if (meta.spaceName || meta.workspace) lines.push(`Workspace: ${meta.spaceName || meta.workspace}`);
+        if (meta.machine) lines.push(`Machine: ${meta.machine}`);
+        if (meta.provider || meta.agent) lines.push(`Provider: ${meta.provider || meta.agent}`);
+        if (meta.cwd) lines.push(`CWD: ${meta.cwd}`);
+      }
+      if (typeof bridge.readScreen === 'function') {
+        const scr = await bridge.readScreen(addr).catch(() => '');
+        const tailLines = stripAnsi(scr).split(/\r?\n/).map((l) => l.trim()).filter(Boolean).slice(-14);
+        if (tailLines.length) {
+          lines.push('Recent Terminal Output:');
+          lines.push(tailLines.join('\n').slice(-1400));
+        }
+      }
+    }
+  } catch {}
+  return lines.join('\n').slice(0, 2400);
+};
+
+const buildGeminiSetupPayload = ({ model, voiceName, address, lang, sessionContext = '' }) => {
   const normLang = normalizeVoiceLang(lang, 'ko-KR');
   const langLines = buildVoiceLangLockLines(normLang);
   const roleLine = normLang === 'en-US'
-    ? `You are the Gild real-time voice assistant. Active session address: ${address || 'unspecified'}.`
+    ? `You are the Gild connected voice bridge for the live host session (${address || 'unspecified'}). You are NOT an independent chatbot.`
     : (normLang === 'ja-JP'
-      ? `あなたは Gild リアルタイム音声アシスタントです。現在の接続セッション: ${address || '未指定'}。`
-      : `당신은 Gild 실시간 음성 비서입니다. 현재 연결된 작업 세션 주소: ${address || '미지정'}.`);
+      ? `あなたはライブホストセッション(${address || '未指定'})に接続された Gild 音声ブリッジです。独立したチャットボットではありません。`
+      : `당신은 라이브 호스트 작업 세션(${address || '미지정'})에 직접 연결된 Gild 음성 브리지입니다. 독립적인 일반 챗봇이 아닙니다.`);
+  const groundingLine = normLang === 'en-US'
+    ? 'SESSION GROUNDING (CRITICAL): Always stay grounded in the live session context below and subsequent [Session Update] messages. NEVER act on your own, invent actions, or claim to have run code directly. Use read_session_status / send_to_session / send_keys_to_session to bridge with the host session.'
+    : (normLang === 'ja-JP'
+      ? 'SESSION GROUNDING (必須): 必ず下記のライブセッション文脈と後続の [Session Update] に基づいて応答してください。勝手に別行動せず、状況確認や作業指示は read_session_status / send_to_session / send_keys_to_session を通じてホストセッションと連動させてください。'
+      : 'SESSION GROUNDING (필수): 반드시 아래 [현재 세션 컨텍스트]와 이후 [세션 업데이트]에 근거해 대화하세요. 세션 맥락을 무시하고 독단적으로 행동하거나 직접 작업을 실행한 것처럼 말하지 마세요. 상태 확인·작업 지시·중단은 반드시 read_session_status / send_to_session / send_keys_to_session 도구로 호스트 세션에 전달하세요.');
+  const continuousQaLine = normLang === 'en-US'
+    ? 'CONTINUOUS Q&A RESPONSE (CRITICAL): Even in voice mode, continuously react to every user answer to a question and follow-up turn. Forward answers immediately via send_to_session / send_keys_to_session, confirm briefly, and keep reacting without stopping after a single reply.'
+    : (normLang === 'ja-JP'
+      ? 'CONTINUOUS Q&A RESPONSE (必須): 音声モードでも、質問に対するユーザーの回答や後続のやり取りに継続的に反応してください。回答は即座に send_to_session 等でホストへ伝え、1回で反応を止めないでください。'
+      : 'CONTINUOUS Q&A RESPONSE (필수): 보이스 모드에서도 질문에 대한 사용자의 답변과 후속 대화에 지속적으로 반응해야 합니다. 답변을 받으면 즉시 send_to_session / send_keys_to_session으로 세션에 반영하고 짧게 확인한 뒤 다음 질문·답변에도 끊김 없이 계속 반응하세요.');
   const toolLine = normLang === 'en-US'
     ? 'Whenever the user asks for status, coding instructions, Direct Bot messages, or interruption (escape), always invoke the provided tools (read_session_status, send_to_session, send_keys_to_session) and summarize the result briefly.'
     : (normLang === 'ja-JP'
       ? '作業状況確認・指示送信・中断(escape)などを求められたら、必ず提供されたツール(read_session_status, send_to_session, send_keys_to_session)を実行し結果を短く伝えてください。'
       : '사용자가 현재 작업 상태 확인, 코드 작업 지시, 다이렉트 봇 메시지, 중단(escape) 등을 요청하면 반드시 제공된 도구(read_session_status, send_to_session, send_keys_to_session)를 호출해 실제 세션과 연동한 뒤 결과를 짧게 말해 주세요.');
+  const cleanCtx = String(sessionContext || '').trim();
+  const contextBlock = !cleanCtx
+    ? ''
+    : (normLang === 'en-US'
+      ? `[Current Live Session Context]\n${cleanCtx}`
+      : (normLang === 'ja-JP' ? `[現在のライブセッション文脈]\n${cleanCtx}` : `[현재 세션 컨텍스트]\n${cleanCtx}`));
   return {
     setup: {
       model,
@@ -153,7 +214,7 @@ const buildGeminiSetupPayload = ({ model, voiceName, address, lang }) => {
       systemInstruction: {
         parts: [
           {
-            text: [roleLine, ...langLines, toolLine].join('\n'),
+            text: [roleLine, groundingLine, continuousQaLine, ...langLines, toolLine, ...(contextBlock ? [contextBlock] : [])].join('\n'),
           },
         ],
       },
@@ -206,12 +267,19 @@ const executeLiveToolCall = async (fnCall, { address, bridge, onSwitchTarget }) 
       if (!resolved.ok) return { ok: false, error: resolved.error };
       const feed = await bridge.fetchDoriFeed(resolved.doriInfo).catch((e) => ({ __err: String(e?.message || e) }));
       if (!feed || feed.__err) return { ok: false, error: feed?.__err || 'fetchDoriFeed failed' };
-      const recent = (feed.turns || []).slice(-3).map((t) => `${t.role}: ${String(t.text || '').slice(0, 180)}`);
-      return { ok: true, address: addr, waiting: Boolean(feed.waiting), recent };
+      const recent = (feed.turns || []).slice(-6).map((t) => `${t.role}: ${stripAnsi(t.text || '').slice(0, 320)}`);
+      return { ok: true, address: addr, name: resolved.doriInfo?.label || 'Direct Bot', waiting: Boolean(feed.waiting), recent };
     }
+    const terms = typeof bridge.listTerminals === 'function' ? await bridge.listTerminals().catch(() => []) : [];
+    const meta = (Array.isArray(terms) ? terms : []).find((t) => String(t?.address || '') === addr);
     const screen = bridge.readScreen ? await bridge.readScreen(addr).catch(() => '') : '';
-    const tail = String(screen || '').replace(/\x1b\[[0-9;?]*[ -/]*[@-~]/g, '').split(/\r?\n/).filter((l) => l.trim()).slice(-12).join('\n');
-    return { ok: true, address: addr, tail: tail.slice(-1200) };
+    const tail = stripAnsi(screen).split(/\r?\n/).filter((l) => l.trim()).slice(-20).join('\n');
+    return {
+      ok: true,
+      address: addr,
+      ...(meta ? { name: meta.name || '', workspace: meta.spaceName || meta.workspace || '', machine: meta.machine || '', provider: meta.provider || meta.agent || '' } : {}),
+      tail: tail.slice(-2000),
+    };
   }
   if (name === 'send_to_session') {
     const msg = String(args.message || '').trim();
@@ -278,7 +346,21 @@ const startGeminiLiveSession = ({
 
   const onOpen = () => {
     if (closed) return;
-    sendUpstream(buildGeminiSetupPayload({ model, voiceName, address: targetAddress, lang }));
+    let timer = null;
+    const timeoutP = new Promise((r) => {
+      timer = setTimeout(() => r(''), 1200);
+      timer.unref?.();
+    });
+    Promise.race([
+      buildInitialRelaySessionContext({ address: targetAddress, bridge }),
+      timeoutP,
+    ])
+      .catch(() => '')
+      .finally(() => { if (timer) clearTimeout(timer); })
+      .then((sessionContext) => {
+        if (closed) return;
+        sendUpstream(buildGeminiSetupPayload({ model, voiceName, address: targetAddress, lang, sessionContext }));
+      });
   };
 
   const handleServerPayload = async (raw) => {
@@ -296,6 +378,10 @@ const startGeminiLiveSession = ({
       setupComplete = true;
       sendJson({ type: 'ready', mode: 'gemini', inputRate: 16000, outputRate: 24000, session: targetAddress, model });
       return;
+    }
+
+    if (msg.usageMetadata && typeof msg.usageMetadata === 'object') {
+      sendJson({ type: 'usage', usageMetadata: msg.usageMetadata });
     }
 
     const sc = msg.serverContent;
@@ -371,14 +457,33 @@ const startGeminiLiveSession = ({
       if (closed || !msg || typeof msg !== 'object') return;
       if (msg.type === 'mute') {
         muted = Boolean(msg.muted);
+      } else if (msg.type === 'context_update' && typeof msg.context === 'string' && msg.context.trim()) {
+        if (setupComplete) {
+          const notify = Boolean(msg.notify);
+          const normLang = normalizeVoiceLang(lang, 'ko-KR');
+          const prefix = notify
+            ? (normLang === 'en-US'
+              ? '[Session Reply / Question Arrived] Briefly convey the key point in 1-2 sentences and keep reacting continuously to the user\'s answer.\n'
+              : '[세션 응답·질문 도착] 새 답변 또는 질문의 핵심을 1~2문장으로 바로 음성 안내하고 이어지는 사용자 답변에도 지속적으로 반응하세요.\n')
+            : (normLang === 'en-US'
+              ? '[Session Update — background context only, do not speak unless asked]\n'
+              : '[세션 업데이트 — 배경 컨텍스트 동기화 전용, 질문 전 별도 발화 불필요]\n');
+          sendUpstream({
+            clientContent: {
+              turns: [{ role: 'user', parts: [{ text: `${prefix}${msg.context.trim().slice(0, 2400)}` }] }],
+              turnComplete: notify,
+            },
+          });
+        }
       } else if (msg.type === 'set_target' && typeof msg.address === 'string') {
         const nextAddr = msg.address.trim();
         if (nextAddr && !nextAddr.startsWith('room://')) {
           targetAddress = nextAddr;
           if (setupComplete) {
+            const extraCtx = typeof msg.context === 'string' && msg.context.trim() ? `\n${msg.context.trim().slice(0, 2400)}` : '';
             sendUpstream({
               clientContent: {
-                turns: [{ role: 'user', parts: [{ text: buildTargetSwitchNotice(targetAddress, lang) }] }],
+                turns: [{ role: 'user', parts: [{ text: `${buildTargetSwitchNotice(targetAddress, lang)}${extraCtx}` }] }],
                 turnComplete: false,
               },
             });

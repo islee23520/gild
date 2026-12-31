@@ -3,11 +3,13 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'app_controller.dart';
+import 'gemini_usage_tracker.dart';
 import 'i18n.dart';
 import 'models.dart';
 import 'voice_live_socket.dart';
 import 'voice_voiceprint.dart';
 
+export 'gemini_usage_tracker.dart';
 export 'voice_live_socket.dart';
 export 'voice_voiceprint.dart';
 
@@ -181,6 +183,13 @@ class VoiceCallBridge {
   Future<bool> setVoiceFocus(bool enabled) async {
     try { return (await _ch.invokeMethod<bool>('setVoiceFocus', {'enabled': enabled})) ?? enabled; } catch (_) { return enabled; }
   }
+  Future<bool> startCallSession({String sessionLabel = ''}) async {
+    try {
+      return (await _ch.invokeMethod<bool>('startCallSession', {'sessionLabel': sessionLabel})) ?? true;
+    } catch (_) {
+      return true;
+    }
+  }
   Future<void> updateCallNotification(String sessionLabel) async {
     try { await _ch.invokeMethod<void>('updateCallNotification', {'sessionLabel': sessionLabel}); } catch (_) {}
   }
@@ -260,6 +269,10 @@ class MobileVoiceCallController extends ChangeNotifier {
 
   bool get hasGeminiApiKey => _geminiKeyProvider().trim().isNotEmpty;
   bool get canStartVoiceCall => hasGeminiApiKey;
+  bool get showCallOverlay => app.showVoiceCallOverlay;
+  GeminiUsageTracker get usageTracker => app.geminiUsage;
+  double get currentCallCostUsd => app.geminiUsage.currentCallCostUsd;
+  int get currentCallTokens => app.geminiUsage.currentCallTokens;
   String get voiceLang => resolveVoiceBcp47Locale(app.appLocale);
 
   VoiceCallPhase phase = VoiceCallPhase.idle;
@@ -270,13 +283,19 @@ class MobileVoiceCallController extends ChangeNotifier {
   double micLevel = 0.0;
   int inputSampleRate = 16000;
   int outputSampleRate = 24000;
-  bool muted = false, speakerOn = true, expanded = false, showTranscript = false;
+  bool muted = false, speakerOn = false, expanded = false, showTranscript = false;
   DateTime? startedAt;
   final List<VoiceCallTranscriptLine> transcript = [];
   int _seenAgentTurns = 0;
   int _bargeInStreak = 0;
   int _callGen = 0;
   bool _disposed = false;
+  bool _endingCall = false;
+  bool sessionContextSynced = false;
+  String _lastContextSig = '';
+  String _lastPendingPromptSig = '';
+  int _lastNotifiedAgentTurns = 0;
+  DateTime? _lastContextPushAt;
   Timer? _clockTimer, _retryTimer;
 
   bool get active => phase != VoiceCallPhase.idle;
@@ -344,6 +363,67 @@ class MobileVoiceCallController extends ChangeNotifier {
 
   Future<bool> openIosMicModePicker() => _bridge.showMicModePicker();
 
+  String _buildCurrentSessionContext({TerminalSession? overrideSession}) {
+    final sess = overrideSession ?? app.activeSession;
+    final addr = (sess?.address.isNotEmpty == true ? sess!.address : targetAddress).trim();
+    final sameFeed = app.activeAddress == addr;
+    return buildVoiceSessionContextBrief(
+      session: sess,
+      address: addr,
+      fallbackName: targetName,
+      turns: sameFeed ? app.turns : const [],
+      rawScreen: sameFeed ? app.rawScreen : '',
+      pendingPrompt: sameFeed ? app.pendingPrompt : null,
+    );
+  }
+
+  String _computeContextSig() {
+    final s = app.activeSession;
+    final lastTurn = app.turns.isEmpty ? '' : '${app.turns.last.role}:${app.turns.last.text.length}:${app.turns.last.text.hashCode}';
+    final pp = app.pendingPrompt == null ? '' : '${app.pendingPrompt!.kind}:${app.pendingPrompt!.title}';
+    final rawSig = app.turns.isEmpty ? '${app.rawScreen.length}:${app.rawScreen.hashCode}' : '';
+    return '$targetAddress|${s?.status ?? ''}|${app.turns.length}|$lastTurn|$pp|$rawSig';
+  }
+
+  String _pendingPromptSignature() {
+    final pp = app.pendingPrompt;
+    if (pp == null) return '';
+    return '${pp.kind}|${pp.title}|${pp.options.length}|${pp.questions.length}';
+  }
+
+  void _pushLiveContextIfChanged({bool force = false}) {
+    if (_disposed || !active || !isLiveMode || !_live.isConnected) return;
+    if (app.activeAddress != targetAddress) return;
+    final sig = _computeContextSig();
+    if (!force && sig == _lastContextSig) return;
+
+    final ppSig = _pendingPromptSignature();
+    final hasNewPrompt = ppSig.isNotEmpty && ppSig != _lastPendingPromptSig;
+    final completedAgentTurns = app.turns.where((t) => t.role != 'user' && !t.provisional && t.text.trim().isNotEmpty).length;
+    final hasNewAgentAnswer = completedAgentTurns > _lastNotifiedAgentTurns;
+    final shouldNotify = !force && (hasNewPrompt || hasNewAgentAnswer) && phase != VoiceCallPhase.speaking;
+
+    final now = DateTime.now();
+    if (!force && !shouldNotify && _lastContextPushAt != null && now.difference(_lastContextPushAt!).inMilliseconds < 1500) {
+      return;
+    }
+    final ctx = _buildCurrentSessionContext();
+    if (ctx.isEmpty) return;
+    _lastContextSig = sig;
+    _lastPendingPromptSig = ppSig;
+    if (completedAgentTurns >= _lastNotifiedAgentTurns) {
+      _lastNotifiedAgentTurns = completedAgentTurns;
+    }
+    _lastContextPushAt = now;
+    sessionContextSynced = true;
+    _live.sendJson({
+      'type': 'context_update',
+      'address': targetAddress,
+      'context': ctx,
+      if (shouldNotify) 'notify': true,
+    });
+  }
+
   bool _syncActiveTargetIfNeeded() {
     if (_disposed || !active) return false;
     final activeSess = app.activeSession;
@@ -353,12 +433,18 @@ class MobileVoiceCallController extends ChangeNotifier {
     targetAddress = activeSess.address;
     targetName = activeSess.effectiveName;
     _seenAgentTurns = _countAgentTurns(app.turns);
+    _lastContextSig = '';
     if (isLiveMode) {
+      final ctx = _buildCurrentSessionContext(overrideSession: activeSess);
+      _lastContextSig = _computeContextSig();
+      _lastContextPushAt = DateTime.now();
+      sessionContextSynced = ctx.isNotEmpty;
       _live.sendJson({
         'type': 'set_target',
         'address': targetAddress,
         'name': targetName,
         'workspace': activeSess.workspace,
+        if (ctx.isNotEmpty) 'context': ctx,
       });
     }
     unawaited(_bridge.updateCallNotification(targetName));
@@ -371,6 +457,9 @@ class MobileVoiceCallController extends ChangeNotifier {
     if (active && !canStartVoiceCall) {
       unawaited(endCall());
       return;
+    }
+    if (!showCallOverlay && expanded) {
+      expanded = false;
     }
     if (_syncActiveTargetIfNeeded()) return;
     _emit();
@@ -403,12 +492,15 @@ class MobileVoiceCallController extends ChangeNotifier {
   Future<Map<String, dynamic>> _switchToSession(TerminalSession matched) async {
     targetAddress = matched.address;
     targetName = matched.effectiveName;
+    _lastContextSig = '';
     if (isLiveMode) {
+      final initialCtx = _buildCurrentSessionContext(overrideSession: matched);
       _live.sendJson({
         'type': 'set_target',
         'address': matched.address,
         'name': matched.effectiveName,
         'workspace': matched.workspace,
+        if (initialCtx.isNotEmpty) 'context': initialCtx,
       });
     }
     unawaited(_bridge.updateCallNotification(targetName));
@@ -416,6 +508,7 @@ class MobileVoiceCallController extends ChangeNotifier {
     _emit();
     await app.selectSession(matched.address);
     _seenAgentTurns = _countAgentTurns(app.turns);
+    _pushLiveContextIfChanged(force: true);
     _emit();
     return {
       'ok': true,
@@ -423,6 +516,7 @@ class MobileVoiceCallController extends ChangeNotifier {
       'address': matched.address,
       'name': matched.effectiveName,
       'workspace': matched.workspace,
+      'context': _buildCurrentSessionContext(overrideSession: matched),
     };
   }
 
@@ -468,16 +562,54 @@ class MobileVoiceCallController extends ChangeNotifier {
     }
     if (name == 'read_session_status') {
       if (addr.isEmpty) return {'ok': false, 'error': 'no active session'};
+      if (!app.demoMode && app.activeAddress == addr) {
+        try {
+          await app.refreshActiveChat(force: true).timeout(const Duration(milliseconds: 2200));
+        } catch (_) {}
+      }
+      final sess = app.activeSession;
       final recent = app.turns
           .where((t) => t.text.trim().isNotEmpty)
           .toList()
           .reversed
-          .take(3)
+          .take(6)
           .toList()
           .reversed
-          .map((t) => '${t.role}: ${t.text.trim().substring(0, t.text.trim().length > 180 ? 180 : t.text.trim().length)}')
+          .map((t) {
+            final clean = stripAnsiEscapes(t.text).trim();
+            return '${t.role}: ${clean.length > 360 ? '${clean.substring(0, 360)}…' : clean}';
+          })
           .toList();
-      return {'ok': true, 'address': addr, 'name': targetName, 'recent': recent};
+      final pp = app.pendingPrompt;
+      final screenTail = recent.isEmpty && app.rawScreen.trim().isNotEmpty
+          ? stripAnsiEscapes(app.rawScreen)
+              .split(RegExp(r'\r?\n'))
+              .map((l) => l.trim())
+              .where((l) => l.isNotEmpty)
+              .toList()
+              .reversed
+              .take(12)
+              .toList()
+              .reversed
+              .join('\n')
+          : '';
+      return {
+        'ok': true,
+        'address': addr,
+        'name': sess?.effectiveName ?? targetName,
+        'workspace': sess?.workspace ?? '',
+        'machine': sess?.machine ?? '',
+        'provider': sess?.provider ?? '',
+        'status': sess?.status ?? '',
+        if (pp != null)
+          'pendingPrompt': {
+            'kind': pp.kind,
+            'title': pp.title,
+            'options': pp.options.take(6).map((o) => '${o.index}: ${o.label}').toList(),
+          },
+        'recent': recent,
+        if (screenTail.isNotEmpty) 'screenTail': screenTail.length > 1000 ? screenTail.substring(screenTail.length - 1000) : screenTail,
+      };
     }
     if (name == 'send_to_session') {
       final msg = '${args['message'] ?? ''}'.trim();
@@ -550,8 +682,9 @@ class MobileVoiceCallController extends ChangeNotifier {
   }
 
   void setExpanded(bool next) {
-    if (expanded == next) return;
-    expanded = next;
+    final effective = next && showCallOverlay;
+    if (expanded == effective) return;
+    expanded = effective;
     _emit();
   }
 
@@ -608,7 +741,8 @@ class MobileVoiceCallController extends ChangeNotifier {
                     : VoiceCallMode.phoneLoop)));
     startedAt = DateTime.now();
     muted = false;
-    expanded = openFullSheet;
+    speakerOn = false;
+    expanded = openFullSheet && showCallOverlay;
     partialText = '';
     errorText = '';
     activeToolSummary = '';
@@ -617,6 +751,7 @@ class MobileVoiceCallController extends ChangeNotifier {
     outputSampleRate = 24000;
     _bargeInStreak = 0;
     transcript.clear();
+    app.geminiUsage.startNewCall();
     _seenAgentTurns = _countAgentTurns(app.turns);
     _clockTimer?.cancel();
     _clockTimer = Timer.periodic(const Duration(seconds: 1), (_) { if (active) _emit(); });
@@ -636,11 +771,15 @@ class MobileVoiceCallController extends ChangeNotifier {
     }
     await _bridge.setSpeaker(speakerOn);
     if (_disposed || gen != _callGen) return;
+    await _bridge.startCallSession(sessionLabel: targetName);
+    if (_disposed || gen != _callGen) return;
     await _beginListening();
   }
 
   Future<void> _startLiveSession(int gen) async {
     phase = VoiceCallPhase.connecting;
+    sessionContextSynced = false;
+    _lastContextSig = '';
     _emit();
 
     final granted = await _bridge.requestPermission(micOnly: true);
@@ -650,6 +789,13 @@ class MobileVoiceCallController extends ChangeNotifier {
       phase = VoiceCallPhase.listening;
       _emit();
       return;
+    }
+
+    if (!app.demoMode && app.activeAddress == targetAddress && app.turns.isEmpty && app.rawScreen.isEmpty) {
+      try {
+        await app.refreshActiveChat(force: true).timeout(const Duration(milliseconds: 1500));
+      } catch (_) {}
+      if (_disposed || gen != _callGen || !active) return;
     }
 
     await _bridge.setSpeaker(speakerOn);
@@ -674,6 +820,13 @@ class MobileVoiceCallController extends ChangeNotifier {
     _focusGate.reset();
     _live.sendJson({'type': 'voice_focus', 'enabled': voiceFocusEnabled});
 
+    final initialCtx = _buildCurrentSessionContext();
+    _lastContextSig = _computeContextSig();
+    _lastPendingPromptSig = _pendingPromptSignature();
+    _lastNotifiedAgentTurns = app.turns.where((t) => t.role != 'user' && !t.provisional && t.text.trim().isNotEmpty).length;
+    _lastContextPushAt = DateTime.now();
+    sessionContextSynced = initialCtx.isNotEmpty;
+
     try {
       final ticket = mode == VoiceCallMode.hostAgyLive ? await app.refreshMediaTicket() : null;
       if (_disposed || gen != _callGen || !active) return;
@@ -683,6 +836,7 @@ class MobileVoiceCallController extends ChangeNotifier {
         address: targetAddress,
         lang: voiceLang,
         ticket: ticket,
+        sessionContext: initialCtx,
         onAudio: (pcm) => _onLiveAudio(gen, pcm),
         onEvent: (ev) => _onLiveEvent(gen, ev),
         onClosed: (reason) => _onLiveClosed(gen, reason),
@@ -789,27 +943,37 @@ class MobileVoiceCallController extends ChangeNotifier {
   }
 
   Future<void> endCall() async {
-    final wasLive = isLiveMode;
-    _callGen++;
-    _clockTimer?.cancel();
-    _clockTimer = null;
-    _retryTimer?.cancel();
-    _retryTimer = null;
-    phase = VoiceCallPhase.idle;
-    expanded = false;
-    muted = false;
-    partialText = '';
-    errorText = '';
-    activeToolSummary = '';
-    micLevel = 0.0;
-    _bargeInStreak = 0;
-    startedAt = null;
-    _emit();
-    if (wasLive) {
-      await _live.close();
-      await _bridge.stopLiveAudio();
+    if (_endingCall) return;
+    _endingCall = true;
+    try {
+      final wasLive = isLiveMode;
+      _callGen++;
+      _clockTimer?.cancel();
+      _clockTimer = null;
+      _retryTimer?.cancel();
+      _retryTimer = null;
+      phase = VoiceCallPhase.idle;
+      expanded = false;
+      muted = false;
+      partialText = '';
+      errorText = '';
+      activeToolSummary = '';
+      micLevel = 0.0;
+      _bargeInStreak = 0;
+      sessionContextSynced = false;
+      _lastContextSig = '';
+      _lastPendingPromptSig = '';
+      _lastNotifiedAgentTurns = 0;
+      startedAt = null;
+      _emit();
+      if (wasLive) {
+        await _live.close();
+        await _bridge.stopLiveAudio();
+      }
+      await _bridge.endSession();
+    } finally {
+      _endingCall = false;
     }
-    await _bridge.endSession();
   }
 
   Future<void> _beginListening() async {
@@ -891,6 +1055,12 @@ class MobileVoiceCallController extends ChangeNotifier {
           unawaited(app.selectSession(nextAddr));
           _emit();
         }
+      case 'usage':
+        final rawMeta = ev['usageMetadata'];
+        if (rawMeta is Map) {
+          app.geminiUsage.recordUsageMetadata(Map<String, dynamic>.from(rawMeta));
+          _emit();
+        }
       case 'tool_call':
         final name = '${ev['name'] ?? ''}'.trim();
         final summary = '${ev['summary'] ?? ''}'.trim();
@@ -939,8 +1109,10 @@ class MobileVoiceCallController extends ChangeNotifier {
 
   Future<dynamic> _onNativeEvent(MethodCall call) async {
     if (_disposed) return null;
-    if (call.method == 'onHangupFromNotification') {
-      if (active) await endCall();
+    if (call.method == 'onHangupFromNotification' || call.method == 'onExternalEndCall') {
+      if (active || startedAt != null) {
+        await endCall();
+      }
       return null;
     }
     final args = call.arguments is Map ? Map<String, dynamic>.from(call.arguments as Map) : const <String, dynamic>{};
@@ -1083,8 +1255,29 @@ class MobileVoiceCallController extends ChangeNotifier {
   void _onFeedChanged() {
     if (_disposed || !active) return;
     if (_syncActiveTargetIfNeeded()) return;
-    if (mode != VoiceCallMode.phoneLoop) return;
     if (app.activeAddress != targetAddress) return;
+    if (isLiveMode) {
+      _pushLiveContextIfChanged();
+      return;
+    }
+    if (mode != VoiceCallMode.phoneLoop) return;
+    final ppSig = _pendingPromptSignature();
+    if (ppSig.isNotEmpty && ppSig != _lastPendingPromptSig && app.pendingPrompt != null) {
+      _lastPendingPromptSig = ppSig;
+      final pp = app.pendingPrompt!;
+      final qText = pp.questions.isNotEmpty ? pp.questions.first.question : pp.title;
+      final cleanQ = sanitizeTextForSpeech(qText);
+      if (cleanQ.isNotEmpty && cleanQ != lastSpokenReply) {
+        lastSpokenReply = cleanQ;
+        _pushLine('agent', cleanQ);
+        phase = VoiceCallPhase.speaking;
+        _emit();
+        _bridge.speak(cleanQ, locale: voiceLang).then((ok) {
+          if (!ok && active && phase == VoiceCallPhase.speaking) _beginListening();
+        });
+        return;
+      }
+    }
     final count = _countAgentTurns(app.turns);
     if (count > _seenAgentTurns) {
       _seenAgentTurns = count;

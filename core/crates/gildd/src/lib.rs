@@ -1,5 +1,6 @@
 //! `gildd` host daemon library: per-route `TransportAdapter`, SSE ring buffer, E2EE gate, and `doctor`.
 
+pub mod artifact_review;
 pub mod cli;
 pub mod cli_remote_view;
 pub mod doctor;
@@ -22,6 +23,7 @@ pub mod routes;
 pub mod routes_control;
 pub mod rpc_data;
 pub mod rpc_extra;
+pub mod rpc_render;
 pub mod rpc_terminal;
 pub mod runtime;
 pub mod runtime_config;

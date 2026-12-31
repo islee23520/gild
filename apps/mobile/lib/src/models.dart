@@ -369,6 +369,33 @@ class PendingQuestion {
       );
 }
 
+class ArtifactReviewComment {
+  const ArtifactReviewComment({
+    required this.id,
+    required this.artifactName,
+    required this.artifactPath,
+    required this.text,
+    this.section = '',
+    this.createdAtMs = 0,
+  });
+
+  final String id;
+  final String artifactName;
+  final String artifactPath;
+  final String section;
+  final String text;
+  final int createdAtMs;
+
+  Map<String, dynamic> toJson() => {
+        'id': id,
+        'name': artifactName,
+        'artifactName': artifactName,
+        'path': artifactPath,
+        if (section.isNotEmpty) 'section': section,
+        'text': text,
+      };
+}
+
 class PendingPrompt {
   const PendingPrompt({
     required this.kind,
@@ -377,12 +404,20 @@ class PendingPrompt {
     this.options = const [],
     this.questions = const [],
     this.multi = false,
+    this.artifact,
+    this.artifacts = const [],
+    this.tuiMode,
+    this.pendingCount = 0,
   });
   final String kind, title;
   final List<String> contextLines;
   final List<PromptOption> options;
   final List<PendingQuestion> questions;
   final bool multi;
+  final Map<String, dynamic>? artifact;
+  final List<Map<String, dynamic>> artifacts;
+  final String? tuiMode;
+  final int pendingCount;
 
   factory PendingPrompt.fromJson(Map<String, dynamic> j) => PendingPrompt(
         kind: '${j['kind'] ?? 'blocked'}',
@@ -391,6 +426,10 @@ class PendingPrompt {
         options: asListVal(j['options']).map(PromptOption.fromJson).toList(),
         questions: asListVal(j['questions']).map(PendingQuestion.fromJson).toList(),
         multi: j['multi'] == true,
+        artifact: j['artifact'] is Map ? Map<String, dynamic>.from(j['artifact'] as Map) : null,
+        artifacts: asListVal(j['artifacts']),
+        tuiMode: j['tuiMode']?.toString(),
+        pendingCount: (j['pendingCount'] as num?)?.toInt() ?? 0,
       );
 }
 

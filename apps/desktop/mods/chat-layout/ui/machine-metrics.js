@@ -1,8 +1,9 @@
 import { div } from 'gpui-kit';
 import { h_flex, v_flex } from 'gpui-base';
-import { appHome } from 'herdr';
+import { appHome, window as appWindow } from 'herdr';
 import { alpha, semanticTokens } from '../lib/format.js';
 import { formatBytes, formatDiskLabel } from '../lib/machines-status.js';
+import { encodeRemotePyBootstrap } from '../lib/py-transport.js';
 import { badge, reloadBtn, uiIcon, uiSpinner } from './primitives.js';
 
 const clampPct = (v) => Math.max(0, Math.min(100, Number(v) || 0));
@@ -125,6 +126,37 @@ export const resolveMachinesProbePath = (homeFn = appHome) => {
   return base ? `${base}/mods/chat-layout/providers/machines_probe.py` : 'mods/chat-layout/providers/machines_probe.py';
 };
 
+export const runMachinesProbe = async ({ view, absPath, exec, readTextFile, platform = '', timeout = 25000 }) => {
+  const plat = String(platform || appWindow?.()?.platform || '').toLowerCase();
+  const isWin = plat === 'windows' || /^[A-Za-z]:[\\/]/.test(String(absPath || ''));
+  const bins = isWin ? [['python', []], ['py', ['-3']], ['python3', []]] : [['python3', []], ['python', []]];
+  const opts = { timeout };
+  let lastRes = null;
+  const tryRun = async (tailArgs) => {
+    for (const [bin, pre] of bins) {
+      const res = await exec(bin, [...pre, '-B', '-X', 'utf8', ...tailArgs], opts).catch(() => null);
+      if (res) lastRes = res;
+      const out = String(res?.stdout || '').trim();
+      if (res && res.code === 0 && out.startsWith('{')) return { res, out };
+    }
+    return null;
+  };
+  if (absPath) {
+    const hit = await tryRun([absPath]);
+    if (hit) return hit;
+  }
+  let script = view?._machinesProbeSrc || '';
+  if (!script && readTextFile && absPath) {
+    script = await readTextFile(absPath).catch(() => '');
+    if (script && view) view._machinesProbeSrc = script;
+  }
+  if (script) {
+    const hit = await tryRun(['-c', encodeRemotePyBootstrap(script)]);
+    if (hit) return hit;
+  }
+  return { res: lastRes, out: String(lastRes?.stdout || '').trim() };
+};
+
 export const ensureMachineMetricsLoaded = (view, cx, { exec, checking, readTextFile, appHome: homeFn = appHome }, force = false) => {
   if (checking?.() || !exec || !cx) return;
   const age = Date.now() - (Number(view._machinesProbeAt) || 0);
@@ -134,21 +166,8 @@ export const ensureMachineMetricsLoaded = (view, cx, { exec, checking, readTextF
   const absPath = resolveMachinesProbePath(homeFn);
   cx.spawn(async (nextCx) => {
     try {
-      let script = view._machinesProbeSrc || '';
-      if (!script && readTextFile) {
-        script = await readTextFile(absPath).catch(() => '');
-        if (script) view._machinesProbeSrc = script;
-      }
-      const opts = { timeout: 25000 };
-      let res = await (script
-        ? exec('python3', ['-B', '-X', 'utf8', '-c', script], opts).catch(() => null)
-        : exec('python3', ['-B', '-X', 'utf8', absPath], opts).catch(() => null));
-      if (!res || res.code !== 0) {
-        res = await (script
-          ? exec('python', ['-B', '-X', 'utf8', '-c', script], opts).catch(() => null)
-          : exec('python', ['-B', '-X', 'utf8', absPath], opts).catch(() => null));
-      }
-      const parsed = String(res?.stdout || '').trim() ? JSON.parse(res.stdout) : null;
+      const { out } = await runMachinesProbe({ view, absPath, exec, readTextFile, timeout: 25000 });
+      const parsed = out ? JSON.parse(out) : null;
       if (parsed?.ok) view.machinesProbe = parsed;
     } catch {}
     finally {

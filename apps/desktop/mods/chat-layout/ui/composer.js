@@ -26,6 +26,7 @@ import { renderPersonaMentionMenu, renderRoomComposerBar } from './persona-menti
 import { badge, botAvatar, dot, icon, uiIcon, uiSpinner, withChild } from './primitives.js';
 import { setComposerQuote } from '../lib/quote-reply.js';
 import { renderQuoteReplyBanner } from './quote-banner.js';
+import { renderComposerReviewChips } from './review-comments-bar.js';
 import { SHORTCUTS_KEY, composerContextName, formatKeystroke } from '../lib/shortcuts.js';
 import { resolveSharedRevMemo } from '../lib/sidebar-render-cache.js';
 import { renderComposerMagicStrip } from './rainbow-text.js';
@@ -173,6 +174,7 @@ export const renderComposer = (ctx) => {
             .when(!target, (e) => e.child(div().flex_1().min_w(0).truncate().text_size(10.5).text_color(t.dim).child('현재 채널에 활성 터미널 없음')))
         ))
         .when(Boolean(magicStrip), (e) => e.child(magicStrip))
+        .when(true, (e) => withChild(e, renderComposerReviewChips({ view, target, t })))
         .when(true, (e) => withChild(e, renderQuoteReplyBanner({ view, target, t })))
         .when(Boolean(attachmentChips), (e) => e.child(attachmentChips))
         .child(

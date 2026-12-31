@@ -3,7 +3,7 @@ import { mediaPreviewLinks } from '../lib/preview.js';
 import { canPreview, openPreview } from './preview.js';
 import { div } from 'gpui-kit';
 import { h_flex, v_flex } from 'gpui-base';
-import { openOverlay, setShared, shared } from 'herdr';
+import { checking, openOverlay, setShared, shared } from 'herdr';
 import { filterDoriChannelView } from '../lib/dori-threads.js';
 import { resolveDoriDirectTimeline } from '../lib/dori-inline-threads.js';
 import { getDoriSummonTurns } from '../lib/dori-summon.js';
@@ -15,6 +15,7 @@ import { PERSONAS_KEY, resolveSessionPersona } from '../lib/personas.js';
 import { classifyRoomMessage } from '../lib/project-room.js';
 import { openPersonaEditor } from '../lib/room-actions.js';
 import { SESSION_DUTIES_KEY } from '../lib/session-duty.js';
+import { getDoriSummonTurnsSWR } from '../lib/render-swr.js';
 import { resolveSharedRevMemo } from '../lib/sidebar-render-cache.js';
 import { SUB_VIEW_KEY, getMainSubordinatesMemo, getMergedTimelineMemo, resolveSubViewState } from '../lib/subagent-feed.js';
 import { prunePendingSentEntries } from '../lib/transcript.js';
@@ -89,7 +90,7 @@ export const buildFeedChildren = (ctx) => {
     : { items: baseTurns, totalSubReports: 0 };
   markRenderStage('feed', 'bf-turns');
   const localSumLen = view.doriSummonTurns instanceof Map ? (view.doriSummonTurns.get(addr)?.length || 0) : 0;
-  const summonTurns = !target?.isDori ? ((view._doriSumMemo?.addr === addr && view._doriSumMemo?.len === localSumLen && (nowMs - view._doriSumMemo.at) < 6000) ? view._doriSumMemo.val : (view._doriSumMemo = { addr, len: localSumLen, at: nowMs, val: getDoriSummonTurns(view, addr, { shared, doriInfo: ctx.doriInfo }) }).val) : [];
+  const summonTurns = !target?.isDori ? getDoriSummonTurnsSWR(view, addr, localSumLen, ctx.cx, () => getDoriSummonTurns(view, addr, { shared, doriInfo: ctx.doriInfo }), { checking }) : [];
   const feedTurns = summonTurns.length ? mergeSummonTurnsChronologically(merged.items, summonTurns) : merged.items;
   if (subView.filterSubId) {
     const fltSub = subordinates?.byId?.get?.(subView.filterSubId);

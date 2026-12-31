@@ -9,7 +9,7 @@ import tempfile
 import time
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from remote_view_consent import check_human_takeover, consent_meta, load_consent, maybe_notify_connect, record_remote_cursor, save_consent, trigger_os_permission_setup
+from remote_view_consent import check_human_takeover, consent_meta, host_ipc, load_consent, maybe_notify_connect, record_remote_cursor, save_consent, trigger_os_permission_setup
 from remote_view_displays import PLAT, _detect_backends, _linux_env, _list_displays, _pick_display, _run
 from remote_view_input import apply_remote_input
 
@@ -88,11 +88,25 @@ def _capture_frame(display_id, max_w, quality, since_hash, out_file):
         elif cap == 'ffmpeg':
             r = _run(['ffmpeg', '-y', '-loglevel', 'error', '-f', 'x11grab', '-i', env.get('DISPLAY', ':0'), '-frames:v', '1', '-q:v', '5', raw_jpg], 8, env)
             err = '' if r.returncode == 0 else (r.stderr.strip() or 'ffmpeg x11grab failed')
-        elif cap == 'screencapture':
+        elif cap in ('gildhost-screencapture', 'screencapture'):
             did = str(disp.get('id', ''))
-            cmd = ['screencapture', '-x', '-t', 'jpg'] + (['-D', did] if did.isdigit() and int(did) > 0 else []) + [raw_jpg]
-            r = _run(cmd, 8)
-            err = '' if (r.returncode == 0 and os.path.isfile(raw_jpg) and os.path.getsize(raw_jpg) > 0) else (r.stderr.strip() or 'macOS 화면 기록(Screen Recording) 권한이 필요합니다.')
+            ipc_err = ''
+            if cap == 'gildhost-screencapture':
+                ipc = host_ipc({'cmd': 'frame', 'displayId': did if (did.isdigit() and int(did) > 0) else '', 'maxWidth': max_w, 'quality': quality, 'outPath': raw_jpg}, 10.0)
+                if isinstance(ipc, dict) and ipc.get('ok') and os.path.isfile(raw_jpg) and os.path.getsize(raw_jpg) > 0:
+                    if ipc.get('displays'):
+                        displays = ipc['displays']
+                        disp = _pick_display(displays, display_id)
+                else:
+                    ipc_err = (ipc.get('error') if isinstance(ipc, dict) else '') or ''
+            if not (os.path.isfile(raw_jpg) and os.path.getsize(raw_jpg) > 0):
+                cmd = ['screencapture', '-x', '-t', 'jpg'] + (['-D', did] if did.isdigit() and int(did) > 0 else []) + [raw_jpg]
+                r = _run(cmd, 8)
+                if (r.returncode != 0 or not os.path.isfile(raw_jpg)) and 'could not create image' in (r.stderr or '').lower() and shutil.which('caffeinate'):
+                    _run(['caffeinate', '-u', '-t', '2'], 2)
+                    time.sleep(0.18)
+                    r = _run(cmd, 8)
+                err = '' if (r.returncode == 0 and os.path.isfile(raw_jpg) and os.path.getsize(raw_jpg) > 0) else (ipc_err or r.stderr.strip() or "macOS 화면 기록 권한에서 'Gild Remote Host'를 켜 주세요.")
         elif cap == 'pil-imagegrab':
             try:
                 from PIL import Image, ImageGrab
@@ -188,8 +202,8 @@ def main():
             consent['pausedUntilMs'] = 0
             consent['pauseReason'] = ''
             out = {'ok': True, 'action': act, 'platform': PLAT, **consent_meta(save_consent(consent))}
-        elif act in ('trigger-os-permissions', 'open-screen-sharing'):
-            sc = 'sharing' if act == 'open-screen-sharing' else str(payload.get('scope') or 'all')
+        elif act in ('trigger-os-permissions', 'open-screen-sharing', 'install-win-service', 'attach-win-console'):
+            sc = 'service' if act == 'install-win-service' else ('console' if act == 'attach-win-console' else ('sharing' if act == 'open-screen-sharing' else str(payload.get('scope') or 'all')))
             res = trigger_os_permission_setup(sc, env)
             out = {**consent_meta(consent), **res, 'action': act, 'platform': PLAT}
         else:

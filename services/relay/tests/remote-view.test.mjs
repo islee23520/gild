@@ -189,3 +189,35 @@ test('createHcBridge enforces fail-closed consent, control_disabled, and Human T
     await fs.rm(tmpDir, { recursive: true, force: true });
   }
 });
+
+test('Remote host installers ship Gild icons and copy all 4 probe modules', async () => {
+  const base = path.resolve(import.meta.dirname, '../installers/remote-host');
+  const pngStat = await fs.stat(path.join(base, 'assets/gild-remote-host-1024.png'));
+  const icoStat = await fs.stat(path.join(base, 'assets/gild-remote-host.ico'));
+  assert.ok(pngStat.size > 10_000);
+  assert.ok(icoStat.size > 4_000);
+
+  const macBuild = await fs.readFile(path.join(base, 'macos/build-gild-host-app.sh'), 'utf8');
+  assert.ok(macBuild.includes('CFBundleIconFile'));
+  assert.ok(macBuild.includes('GildHost.icns'));
+  assert.ok(macBuild.includes('remote_view_consent.py'));
+
+  const macSwift = await fs.readFile(path.join(base, 'macos/GildRemoteHost.swift'), 'utf8');
+  assert.ok(macSwift.includes('host.sock'));
+  assert.ok(macSwift.includes('makeStatusBarIcon'));
+
+  const winInstall = await fs.readFile(path.join(base, 'windows/install-remote-host.ps1'), 'utf8');
+  assert.ok(winInstall.includes('gild-remote-host.ico'));
+  assert.ok(winInstall.includes('remote_view_consent.py'));
+
+  const winTray = await fs.readFile(path.join(base, 'windows/gild-remote-tray.ps1'), 'utf8');
+  assert.ok(winTray.includes('New-StatusTrayIcon'));
+  assert.ok(winTray.includes('DestroyIcon'));
+  assert.ok(winTray.includes('UTF8Encoding $false'));
+
+  const consentPy = await fs.readFile(path.resolve(import.meta.dirname, '../probes/remote_view_consent.py'), 'utf8');
+  assert.ok(consentPy.includes('utf-8-sig'));
+
+  const linuxInstall = await fs.readFile(path.join(base, 'omarchy/install-remote-host.sh'), 'utf8');
+  assert.ok(linuxInstall.includes('remote_view_consent.py'));
+});

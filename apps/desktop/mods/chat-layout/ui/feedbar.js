@@ -89,12 +89,18 @@ export const renderFeedHeader = (ctx) => {
   for (const s of roomSessions) {
     if (s?.isSubAgent && s.parentAddress) subCounts.set(s.parentAddress, (subCounts.get(s.parentAddress) || 0) + 1);
   }
-  const spaceLabel = String(channel?.name || target?.spaceName || target?.name || 'workspace').replace(/^#+\s*/, '');
+  const targetMatchesChannel = Boolean(!target?.spaceId || !channel?.id || target.spaceId === channel.id);
+  const spaceLabel = String((target && !isRoom && target.spaceName) || channel?.name || target?.name || 'workspace').replace(/^#+\s*/, '');
   const singleSession = mainSessions.length === 1 ? mainSessions[0] : null;
-  const hdrTarget = singleSession || target;
+  const focusedSession = !isRoom
+    ? (mainSessions.find((s) => s.address === target?.address || s.address === target?.parentAddress)
+      || (target?.address ? target : (targetMatchesChannel ? singleSession : null)))
+    : null;
+  const hdrTarget = focusedSession || target || (targetMatchesChannel ? singleSession : null);
   const hdrBreadcrumb = [hdrTarget?.branch || target?.branch || '', resolveTargetMachine(hdrTarget) || 'local'].filter(Boolean).join(' / ');
   const multiAgent = mainSessions.length >= 2, hasAgents = mainSessions.length >= 1;
-  const sideDrag = getSidePanelDrag({ shared }), dragDeps = { layout, run, shared, setShared };
+  const sideDrag = ctx.sideDrag !== undefined ? ctx.sideDrag : resolveSharedRevMemo(view, 'hdr-side-drag', () => getSidePanelDrag({ shared }), null, 250);
+  const dragDeps = { layout, run, shared, setShared };
   const dockFromHeader = (drag, cx) => dockTabToSidePanel(drag, {
     view, ...dragDeps, openOverlay, closeOverlay, cx, currentMainAddr: target?.address || '', roomSessions: mainSessions,
     onSelectMain: (alt) => view.selectItem(alt, false, cx),
@@ -146,9 +152,6 @@ export const renderFeedHeader = (ctx) => {
 
   const crumbPill = hdrBreadcrumb ? div().flex_shrink(0).px(7).py(2).rounded(99).bg(alpha(t.foreground, 0.05)).text_size(10).font_medium().text_color(t.muted).child(hdrBreadcrumb) : null;
   const fallbackClosable = !hasAgents && target && !isRoom && !isDori && !target.isSubAgent && Boolean(target.tabId || target.paneId);
-  const focusedSession = !isRoom
-    ? (mainSessions.find((s) => s.address === target?.address || s.address === target?.parentAddress) || singleSession || null)
-    : null;
   const leftArea = h_flex().flex_1().min_w(0).gap(6).items_center().overflow_hidden()
     .child(
       h_flex().id(`feed-space-title-${pid}`).min_w(0).flex_shrink(0).gap(6).items_center().cursor_pointer()
@@ -217,7 +220,10 @@ export const renderFeedHeader = (ctx) => {
 export const renderFeedTitleBar = (ctx) => {
   const { view, t, target, nativeState, transcript, activePersona, channel } = ctx;
   if (!target || target.isDori || target.isRoom) return null;
-  const title = deriveSessionTitle({ target, nativeState, transcript, persona: activePersona, channel }) || formatSessionDisplayLabel(target, activePersona) || target.name || bareAddr(target.address);
+  const tSig = `${target.address || ''}|${target.title || ''}|${target.name || ''}|${nativeState?.turns?.length || 0}|${transcript?.turns?.length || 0}|${activePersona?.displayName || ''}|${channel?.name || ''}`;
+  const title = (view?._ftTitleMemo?.sig === tSig)
+    ? view._ftTitleMemo.val
+    : ((view ? (view._ftTitleMemo = { sig: tSig, val: deriveSessionTitle({ target, nativeState, transcript, persona: activePersona, channel }) || formatSessionDisplayLabel(target, activePersona) || target.name || bareAddr(target.address) }).val : (deriveSessionTitle({ target, nativeState, transcript, persona: activePersona, channel }) || formatSessionDisplayLabel(target, activePersona) || target.name || bareAddr(target.address))));
   if (!title) return null;
   const pid = ctx.paneId || 'feed';
   const canMove = !target.isSubAgent && Boolean(target.paneId || target.tabId);

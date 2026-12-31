@@ -34,25 +34,33 @@ export const renderMessageMagicStrip = (msgKey, text, t) => {
 };
 
 const splitPlainWords = (str) => String(str || '').split(/(\s+)/).filter((part) => part.length > 0);
+const MAX_INLINE_WORD_CHUNKS = 48;
 
 export const renderRainbowInlineBody = (msgKey, text, t) => {
   const lines = tokenizeRainbowLines(text);
   if (!lines) return null;
   let magicIdx = 0;
-  return v_flex().id(`rainbow-body-${msgKey}`).w_full().min_w(0).gap(3)
-    .children(lines.map((segs) => {
-      if (!segs.length) return div().h(6);
-      const chunks = [];
-      for (const seg of segs) {
-        if (seg.type === 'magic') {
-          chunks.push(renderRainbowWord(seg.text, t, { size: 12.5, pill: true, seed: (magicIdx++) * 2 }));
-        } else {
-          for (const part of splitPlainWords(seg.text)) {
-            if (/^\s+$/.test(part)) continue;
-            chunks.push(div().min_w(0).text_size(12.5).text_color(t.foreground).child(part));
-          }
+  let wordChunks = 0;
+  const rowEls = [];
+  for (const segs of lines) {
+    if (!segs.length) { rowEls.push(div().h(6)); continue; }
+    if (segs.length === 1 && segs[0].type === 'plain') {
+      rowEls.push(div().w_full().min_w(0).text_size(12.5).text_color(t.foreground).child(segs[0].text));
+      continue;
+    }
+    const chunks = [];
+    for (const seg of segs) {
+      if (seg.type === 'magic') {
+        chunks.push(renderRainbowWord(seg.text, t, { size: 12.5, pill: true, seed: (magicIdx++) * 2 }));
+      } else {
+        for (const part of splitPlainWords(seg.text)) {
+          if (/^\s+$/.test(part)) continue;
+          if (++wordChunks > MAX_INLINE_WORD_CHUNKS) return null;
+          chunks.push(div().min_w(0).text_size(12.5).text_color(t.foreground).child(part));
         }
       }
-      return h_flex().w_full().min_w(0).flex_wrap().items_center().gap(4).children(chunks);
-    }));
+    }
+    rowEls.push(h_flex().w_full().min_w(0).flex_wrap().items_center().gap(4).children(chunks));
+  }
+  return v_flex().id(`rainbow-body-${msgKey}`).w_full().min_w(0).gap(3).children(rowEls);
 };

@@ -104,9 +104,14 @@ export const mergeMachineStatus = ({ probe = null, herdrMachines = [], spaces = 
   for (const hm of Array.isArray(herdrMachines) ? herdrMachines : []) {
     const nm = hm?.name ? String(hm.name) : null;
     const row = ensure(nm || '__local__', nm);
-    if (hm?.status === 'ready' && row.line === 'unknown') row.line = 'connected';
-    else if (hm?.status === 'loading' && row.line === 'unknown') row.line = 'connecting';
-    else if (hm?.status === 'unavailable' && row.line === 'unknown') row.line = 'unreachable';
+    const st = String(hm?.status || '').toLowerCase();
+    const lay = String(hm?.layout || '').toLowerCase();
+    const state = String(hm?.state || '').toLowerCase();
+    if (row.line === 'unknown') {
+      if (st === 'ready' || lay === 'ready' || state === 'connected') row.line = 'connected';
+      else if (st === 'loading' || lay === 'loading' || state === 'connecting') row.line = 'connecting';
+      else if (st === 'unavailable' || state === 'unavailable' || state === 'unreachable') row.line = 'unreachable';
+    }
   }
 
   for (const hcM of hcList) {

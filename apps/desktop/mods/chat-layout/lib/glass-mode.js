@@ -43,6 +43,22 @@ export const applyGlassTheme = (t, rawMode) => {
   };
 };
 
+const patchTerminalBlocks = (node, blurOn) => {
+  if (!node || typeof node !== 'object') return;
+  if (node.content && typeof node.content === 'object') {
+    if (node.content.pane && typeof node.content.pane === 'object') {
+      node.content.pane.background = blurOn ? '#00000000' : 'background';
+    }
+    if (node.content.terminal) {
+      if (blurOn) node.background = '#00000000';
+      else delete node.background;
+    }
+  }
+  if (Array.isArray(node.children)) {
+    for (const ch of node.children) patchTerminalBlocks(ch, blurOn);
+  }
+};
+
 export const patchLayoutTreeForGlass = (tree, rawMode) => {
   if (!tree || typeof tree !== 'object') return null;
   const preset = getGlassPreset(rawMode, 'off');
@@ -51,5 +67,58 @@ export const patchLayoutTreeForGlass = (tree, rawMode) => {
   next.terminal_opacity = preset.terminalOpacity;
   if (preset.windowBlur) next.background = '#00000000';
   else delete next.background;
+  patchTerminalBlocks(next, preset.windowBlur);
   return next;
+};
+
+export const buildHerdrThemeFromTokens = (tokens) => {
+  if (!tokens || typeof tokens !== 'object' || !tokens.background) return null;
+  const bg = tokens.background;
+  const fg = tokens.foreground || '#ececee';
+  const ansi = [];
+  for (let i = 0; i < 16; i += 1) {
+    ansi.push(tokens[`ansi${i}`] || (i === 0 ? bg : (i === 7 || i === 15 ? fg : (tokens.accent || fg))));
+  }
+  return {
+    background: bg,
+    foreground: fg,
+    selection: tokens.selected || tokens.border || '#27272a',
+    cursor: tokens.accent || fg,
+    ansi,
+    colors: {
+      canvas: bg,
+      chrome: tokens.chrome || bg,
+      surface: tokens.surface || tokens.raised || bg,
+      popover: tokens.popover || tokens.surface || bg,
+      raised: tokens.raised || tokens.surface || bg,
+      hover: tokens.hover || tokens.border || bg,
+      selected: tokens.selected || tokens.border || bg,
+      border: tokens.border || '#222226',
+      input: tokens.input || tokens.raised || bg,
+      muted: tokens.muted || fg,
+      dim: tokens.dim || tokens.muted || fg,
+      accent: tokens.accent || '#60a5fa',
+      accent_foreground: tokens.accentFg || bg,
+      solid: fg,
+      solid_foreground: bg,
+      working: tokens.working || tokens.yellow || '#fcd34d',
+      blocked: tokens.blocked || tokens.error || '#f87171',
+      done: tokens.done || tokens.green || '#6ee7b7',
+    },
+  };
+};
+
+export const syncTerminalThemeFromTokens = async (tokens, { appHome, writeTextFile, run } = {}) => {
+  const doc = buildHerdrThemeFromTokens(tokens);
+  if (!doc || typeof appHome !== 'function' || typeof writeTextFile !== 'function') return false;
+  const rawName = String(tokens?.name || 'gildd-live').trim().toLowerCase().replace(/[^a-z0-9._-]+/g, '-');
+  const name = rawName && rawName !== 'default' ? rawName : 'gildd-live';
+  const outPath = `${appHome().replace(/[\\/]+$/, '')}/themes/${name}.json`;
+  try {
+    await writeTextFile(outPath, JSON.stringify(doc, null, 2) + '\n');
+    run?.('app.theme', { name });
+    return true;
+  } catch {
+    return false;
+  }
 };

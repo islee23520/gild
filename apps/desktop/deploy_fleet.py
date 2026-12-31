@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import argparse
 import base64
+from concurrent.futures import ThreadPoolExecutor
 import datetime
 import io
 import json
@@ -15,7 +16,7 @@ import sys
 import tarfile
 from pathlib import Path
 
-CHUNK_B64 = 12000
+CHUNK_B64 = 24000
 IGNORE_NAMES = {"__pycache__", ".DS_Store", "gpui-kit.d.ts", "jsconfig.json"}
 IGNORE_EXTS = (".pyc", ".pyo")
 
@@ -78,15 +79,64 @@ try:
             except OSError: pass
     if "main.js" in expected:
         _atomic_copy("main.js", True)
-    shutil.copy2(os.path.join(tmp, "layouts", "chat.json"), os.path.join(app_home, "layouts", "chat.json"))
+    lp_src, lp_dst = os.path.join(tmp, "layouts", "chat.json"), os.path.join(app_home, "layouts", "chat.json")
+    if os.path.isfile(lp_dst):
+        try:
+            old_l, new_l = json.load(open(lp_dst, encoding="utf-8")), json.load(open(lp_src, encoding="utf-8"))
+            for k in ("theme", "terminal_opacity", "window_blur", "font_size", "ui_font"):
+                if k in old_l: new_l[k] = old_l[k]
+            blur_on = bool(new_l.get("window_blur"))
+            if blur_on: new_l["background"] = "#00000000"
+            else: new_l.pop("background", None)
+            sz = {}
+            def _c(n):
+                if isinstance(n, dict):
+                    if n.get("id") in ("sidebar", "artifact-pane") and isinstance(n.get("size"), dict): sz[n["id"]] = n["size"]
+                    for ch in n.get("children") or []: _c(ch)
+            def _a(n):
+                if isinstance(n, dict):
+                    if n.get("id") in sz: n["size"] = sz[n["id"]]
+                    ct = n.get("content")
+                    if isinstance(ct, dict) and isinstance(ct.get("pane"), dict): ct["pane"]["background"] = "#00000000" if blur_on else "background"
+                    for ch in n.get("children") or []: _a(ch)
+            _c(old_l); _a(new_l)
+            open(lp_dst, "w", encoding="utf-8").write(json.dumps(new_l, indent=2) + "\n")
+        except Exception:
+            shutil.copy2(lp_src, lp_dst)
+    else:
+        shutil.copy2(lp_src, lp_dst)
+    st_path = os.path.join(app_home, "layouts", ".state", "chat.json")
+    if os.path.isfile(st_path):
+        try:
+            st_data = json.load(open(st_path, encoding="utf-8"))
+            st_nodes = st_data.get("nodes") if isinstance(st_data, dict) else None
+            st_top = st_nodes.get("top") if isinstance(st_nodes, dict) else None
+            if isinstance(st_top, dict) and st_top.get("hidden") is True:
+                st_top.pop("hidden", None)
+                if not st_top: st_nodes.pop("top", None)
+                open(st_path, "w", encoding="utf-8").write(json.dumps(st_data, indent=2) + "\n")
+        except Exception:
+            pass
     kp, pp = os.path.join(app_home, "keys.json"), os.path.join(tmp, "keys.chat.json")
     if os.path.isfile(pp):
         patch = json.load(open(pp, encoding="utf-8"))
         cur = json.load(open(kp, encoding="utf-8")) if os.path.isfile(kp) else {}
-        if isinstance(cur, dict) and cur.get("layout:chat") != patch.get("layout:chat"):
-            cur["layout:chat"] = patch["layout:chat"]
-            with open(kp, "w", encoding="utf-8") as fh:
-                json.dump(cur, fh, indent=2); fh.write("\n")
+        patch_chat = patch.get("layout:chat")
+        if isinstance(cur, dict) and isinstance(patch_chat, dict):
+            existing = cur.get("layout:chat")
+            if not isinstance(existing, dict):
+                cur["layout:chat"] = dict(patch_chat)
+                k_changed = True
+            else:
+                existing_cmds = set(existing.values())
+                k_changed = False
+                for k_bind, k_cmd in patch_chat.items():
+                    if k_bind not in existing and k_cmd not in existing_cmds:
+                        existing[k_bind] = k_cmd
+                        k_changed = True
+            if k_changed or not os.path.isfile(kp):
+                with open(kp, "w", encoding="utf-8") as fh:
+                    json.dump(cur, fh, indent=2); fh.write("\n")
     themes_dir = os.path.join(tmp, "themes")
     if os.path.isdir(themes_dir):
         for name in sorted(os.listdir(themes_dir)):
@@ -178,7 +228,10 @@ def detect_remote_python(hc_bin: str, host: str) -> list[str] | None:
     is_win = any(tok in host.lower() for tok in ("win",))
     candidates = [["python"], ["py", "-3"], ["python3"]] if is_win else [["python3"], ["python"]]
     for cand in candidates:
-        pr = subprocess.run([hc_bin, "exec", "--on", host, "--", *cand, "-B", "-c", "import sys;print(sys.version_info[0])"], capture_output=True, text=True, timeout=10, check=False)
+        try:
+            pr = subprocess.run([hc_bin, "exec", "--on", host, "--", *cand, "-B", "-c", "import sys;print(sys.version_info[0])"], capture_output=True, text=True, timeout=10, check=False)
+        except subprocess.TimeoutExpired:
+            continue
         if pr.returncode == 0 and pr.stdout.strip().startswith("3"):
             return cand
     return None
@@ -189,15 +242,22 @@ def deploy_remote(hc_bin: str, host: str, b64_bundle: str, stamp: str, reload_ui
     if not py:
         return {"host": host, "ok": False, "error": "python3 not found"}
     tag = f"hcl-deploy-{stamp}.tgz"
-    for i in range(0, len(b64_bundle), CHUNK_B64):
-        chunk = b64_bundle[i:i + CHUNK_B64]
+    chunk_sz = 18000 if any(tok in host.lower() for tok in ("win",)) else 48000
+    for i in range(0, len(b64_bundle), chunk_sz):
+        chunk = b64_bundle[i:i + chunk_sz]
         mode = "wb" if i == 0 else "ab"
         stmt = f"import base64,os,tempfile;open(os.path.join(tempfile.gettempdir(),'{tag}'),'{mode}').write(base64.b64decode('{chunk}'))"
-        pr = subprocess.run([hc_bin, "exec", "--on", host, "--", *py, "-B", "-X", "utf8", "-c", stmt], capture_output=True, text=True, timeout=20, check=False)
+        try:
+            pr = subprocess.run([hc_bin, "exec", "--on", host, "--", *py, "-B", "-X", "utf8", "-c", stmt], capture_output=True, text=True, timeout=20, check=False)
+        except subprocess.TimeoutExpired:
+            return {"host": host, "ok": False, "error": "upload chunk timeout"}
         if pr.returncode != 0:
             return {"host": host, "ok": False, "error": f"upload chunk failed: {(pr.stderr or pr.stdout).strip()[:160]}"}
     runner = f"import os,tempfile;p=os.path.join(tempfile.gettempdir(),'{tag}');import sys;sys.argv=['apply',p,'{'1' if reload_ui else '0'}','{'1' if force_install else '0'}']\n{REMOTE_APPLY_PY}"
-    pr = subprocess.run([hc_bin, "exec", "--on", host, "--", *py, "-B", "-X", "utf8", "-c", runner], capture_output=True, text=True, timeout=45, check=False)
+    try:
+        pr = subprocess.run([hc_bin, "exec", "--on", host, "--", *py, "-B", "-X", "utf8", "-c", runner], capture_output=True, text=True, timeout=45, check=False)
+    except subprocess.TimeoutExpired:
+        return {"host": host, "ok": False, "error": "remote apply timeout"}
     out = (pr.stdout or "").strip().splitlines()
     try:
         parsed = json.loads(out[-1]) if out else {}
@@ -247,8 +307,10 @@ def main(argv: list[str] | None = None) -> int:
     if hc_bin and hosts:
         b64_bundle = base64.b64encode(pack_release_bundle(repo_dir)).decode("ascii")
         stamp = datetime.datetime.now().strftime("%Y%m%d%H%M%S")
-        for host in hosts:
-            results.append(deploy_remote(hc_bin, host, b64_bundle, stamp, not args.no_reload, args.all))
+        with ThreadPoolExecutor(max_workers=min(6, len(hosts))) as pool:
+            futs = [pool.submit(deploy_remote, hc_bin, host, b64_bundle, stamp, not args.no_reload, args.all) for host in hosts]
+            for fut in futs:
+                results.append(fut.result())
 
     ok_all = all(r.get("ok") for r in results)
     summary = {"ok": ok_all, "version": version, "results": results}

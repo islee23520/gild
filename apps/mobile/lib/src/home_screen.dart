@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -11,6 +12,8 @@ import 'ui_regions.dart';
 import 'viewport_layout.dart';
 import 'voice_call_controller.dart';
 import 'widgets/answer_card.dart';
+import 'widgets/app_update_banner.dart';
+import 'widgets/biometric_lock_overlay.dart';
 import 'widgets/bottom_status_bar.dart';
 import 'widgets/browser_panel.dart';
 import 'widgets/chat_feed_view.dart';
@@ -21,7 +24,9 @@ import 'widgets/launch_sheet.dart';
 import 'widgets/mobile_nav_chrome.dart';
 import 'widgets/mobile_settings_view.dart';
 import 'widgets/pad_focus_strip.dart';
+import 'widgets/pad_panel_resize.dart';
 import 'widgets/remote_view_page.dart';
+import 'widgets/remote_view_quick_sheet.dart';
 import 'widgets/right_inspector_drawer.dart';
 import 'widgets/session_actions_sheet.dart';
 import 'widgets/sessions_drawer.dart';
@@ -58,10 +63,14 @@ class _HerdrHomeScreenState extends State<HerdrHomeScreen> with WidgetsBindingOb
   bool _coverFullUiOverride = false;
   bool _padWideInspectorDismissed = true;
   bool _padSidebarWidthTouched = false;
+  bool _padInspectorWidthTouched = false;
   _PadMainViewMode _padMainViewMode = _PadMainViewMode.none;
   String? _padRemoteMachine;
   String _padRemoteLabel = '';
   final ValueNotifier<double> _padSidebarWidth = ValueNotifier<double>(kPadSidebarDefaultWidth);
+  final ValueNotifier<double> _padInspectorWidth = ValueNotifier<double>(kPadInspectorDefaultWidth);
+  final ValueNotifier<PadResizeSide?> _padResizePriority = ValueNotifier<PadResizeSide?>(null);
+  final ValueNotifier<int> _padPanelDragCount = ValueNotifier<int>(0);
   bool? _lastPhoneFormFactor;
   ViewportSpec? _lastViewportSpec;
 
@@ -79,7 +88,13 @@ class _HerdrHomeScreenState extends State<HerdrHomeScreen> with WidgetsBindingOb
     widget.controller.setActiveNavTab(_navTabName(_mobileTab));
     WidgetsBinding.instance.addObserver(this);
     _loadPadSidebarWidth();
+    _loadPadInspectorWidth();
     _bindVoiceTriggerChannel();
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted && widget.controller.isBiometricLocked) {
+        unawaited(widget.controller.unlockWithBiometrics());
+      }
+    });
   }
 
   void _onVoiceSessionSwitched(TerminalSession session) {
@@ -175,11 +190,39 @@ class _HerdrHomeScreenState extends State<HerdrHomeScreen> with WidgetsBindingOb
     setState(() => _padSidebarOpen = false);
   }
 
+  Future<void> _loadPadInspectorWidth() async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      final saved = prefs.getDouble(kPadInspectorWidthPrefsKey);
+      if (!mounted || _padInspectorWidthTouched || saved == null || !saved.isFinite) return;
+      _padInspectorWidth.value = clampPreferredPadInspectorWidth(saved);
+    } catch (_) {}
+  }
+
+  Future<void> _persistPadInspectorWidth(double width) async {
+    _padInspectorWidthTouched = true;
+    final clamped = clampPreferredPadInspectorWidth(width);
+    _padInspectorWidth.value = clamped;
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.setDouble(kPadInspectorWidthPrefsKey, clamped);
+    } catch (_) {}
+  }
+
+  void _autoHidePadInspector() {
+    _padInspectorWidthTouched = true;
+    if (!mounted || _padWideInspectorDismissed) return;
+    setState(() => _padWideInspectorDismissed = true);
+  }
+
   @override
   void dispose() {
     _voiceTriggerChannel.setMethodCallHandler(null);
     if (widget.controller.onRemoteNavigate == _onRemoteNavigate) widget.controller.onRemoteNavigate = null;
     _padSidebarWidth.dispose();
+    _padInspectorWidth.dispose();
+    _padResizePriority.dispose();
+    _padPanelDragCount.dispose();
     _voiceCall.dispose();
     WidgetsBinding.instance.removeObserver(this);
     super.dispose();
@@ -230,9 +273,14 @@ class _HerdrHomeScreenState extends State<HerdrHomeScreen> with WidgetsBindingOb
   void didChangeAppLifecycleState(AppLifecycleState state) {
     if (state == AppLifecycleState.resumed) {
       widget.controller.setAppActive(true);
+      widget.controller.onAppResumedForUpdate();
+      if (widget.controller.isBiometricLocked) {
+        unawaited(widget.controller.unlockWithBiometrics());
+      }
     } else if (state == AppLifecycleState.paused ||
         state == AppLifecycleState.hidden ||
         state == AppLifecycleState.detached) {
+      widget.controller.lockForBiometricPrivacy();
       // Keep active relay/SSE polling alive while a voice call is in progress
       // in the background so tool calls and session switching never stall.
       if (!_voiceCall.active) {
@@ -550,7 +598,7 @@ class _HerdrHomeScreenState extends State<HerdrHomeScreen> with WidgetsBindingOb
             child: ValueListenableBuilder<int>(
               valueListenable: ch.chrome,
               builder: (_, _, _) => c.activeViewMode == ChatViewMode.terminal
-                  ? NativeTerminalView(controller: c)
+                  ? NativeTerminalView(controller: c, resizeDeferredCount: _padPanelDragCount)
                   : ValueListenableBuilder<int>(valueListenable: ch.feed, builder: (_, _, _) => ChatFeedView(controller: c)),
             ),
           ),
@@ -689,14 +737,29 @@ class _HerdrHomeScreenState extends State<HerdrHomeScreen> with WidgetsBindingOb
     final isPad = vp.isPad, isWideDesktop = vp.isWideDesktop;
     final showCoverCardDeck = vp.isCover && !_coverFullUiOverride && !vp.keyboardVisible;
     final showPermanentPadInspector = isWideDesktop && !_padWideInspectorDismissed;
-
-    final padRightInspectorWidth = showPermanentPadInspector ? 336.0 : 0.0;
+    final padBodyWidth = (vp.width - MediaQuery.paddingOf(context).horizontal).clamp(0.0, vp.width);
     final padSidebarHost = (isPad && _padSidebarOpen)
         ? _PadPermanentSidebarHost(
             controller: c,
             widthNotifier: _padSidebarWidth,
-            screenWidth: vp.width,
-            rightInspectorWidth: padRightInspectorWidth,
+            rightWidthNotifier: _padInspectorWidth,
+            priorityNotifier: _padResizePriority,
+            rightInspectorOpen: showPermanentPadInspector,
+            screenWidth: padBodyWidth,
+          )
+        : null;
+    final padInspectorHost = (isPad && showPermanentPadInspector)
+        ? _PadPermanentInspectorHost(
+            controller: c,
+            leftWidthNotifier: _padSidebarWidth,
+            rightWidthNotifier: _padInspectorWidth,
+            priorityNotifier: _padResizePriority,
+            leftSidebarOpen: _padSidebarOpen,
+            screenWidth: padBodyWidth,
+            browserInMainPanel: _padMainViewMode == _PadMainViewMode.browser,
+            onOpenBrowserInMain: _openPadBrowserInMain,
+            onDockBrowserToSide: _closePadMainView,
+            onOpenRemoteViewInMain: _openPadRemoteViewInMain,
           )
         : null;
 
@@ -775,6 +838,13 @@ class _HerdrHomeScreenState extends State<HerdrHomeScreen> with WidgetsBindingOb
                       builder: (_, _, _) => RightInspectorDrawer(
                         controller: c,
                         isPermanent: false,
+                        widthNotifier: _padInspectorWidth,
+                        screenWidth: vp.width,
+                        onWidthCommitted: _persistPadInspectorWidth,
+                        onAutoHide: () {
+                          final st = _scaffoldKey.currentState;
+                          if (st?.isEndDrawerOpen == true) st!.closeEndDrawer();
+                        },
                         browserInMainPanel: _padMainViewMode == _PadMainViewMode.browser,
                         onOpenBrowserInMain: _openPadBrowserInMain,
                         onDockBrowserToSide: _closePadMainView,
@@ -884,6 +954,12 @@ class _HerdrHomeScreenState extends State<HerdrHomeScreen> with WidgetsBindingOb
                         if (session != null && !session.isDori)
                           IconButton(key: const Key('session-actions-more-btn'), tooltip: '세션 메뉴', onPressed: () => showSessionActionsSheet(context, c, session), icon: const Icon(Icons.more_horiz_rounded)),
                         ValueListenableBuilder<int>(valueListenable: ch.chrome, builder: (_, _, _) => TopbarGithubPill(controller: c)),
+                        IconButton(
+                          key: const Key('pad-remote-view-quick-btn'),
+                          tooltip: '원격 화면 빠른 연결',
+                          onPressed: () => showRemoteViewQuickSheet(context, c, onOpenInMain: _openPadRemoteViewInMain),
+                          icon: Icon(Icons.desktop_windows_rounded, size: 19, color: _padMainViewMode == _PadMainViewMode.remoteView ? Theme.of(context).colorScheme.primary : null),
+                        ),
                         IconButton(key: const Key('pad-settings-btn'), tooltip: '설정', onPressed: () => _openPadSettingsSheet(c), icon: const Icon(Icons.settings_outlined, size: 20)),
                         IconButton(key: const Key('open-inspector-drawer-btn'), tooltip: showPermanentPadInspector ? '우측 패널 닫기' : '우측 패널 열기', onPressed: () => _openInspector(c.inspectorTab, true, isWideDesktop), icon: Icon(showPermanentPadInspector ? Icons.view_sidebar_rounded : Icons.view_sidebar_outlined)),
                       ]
@@ -915,6 +991,12 @@ class _HerdrHomeScreenState extends State<HerdrHomeScreen> with WidgetsBindingOb
                             onPressed: () => setState(() => _coverFullUiOverride = false),
                             child: Text('카드', style: TextStyle(color: Theme.of(context).colorScheme.primary, fontSize: 11.5, fontWeight: FontWeight.w700)),
                           ),
+                        IconButton(
+                          key: const Key('mobile-remote-view-quick-btn'),
+                          tooltip: '원격 화면 빠른 연결',
+                          onPressed: () => showRemoteViewQuickSheet(context, c),
+                          icon: const Icon(Icons.desktop_windows_rounded, size: 19),
+                        ),
                         if (_mobileTab == MobileShellTab.inbox || _mobileTab == MobileShellTab.settings || session == null)
                           ValueListenableBuilder<int>(valueListenable: ch.chrome, builder: (_, _, _) => TopbarGithubPill(controller: c))
                         else
@@ -929,49 +1011,77 @@ class _HerdrHomeScreenState extends State<HerdrHomeScreen> with WidgetsBindingOb
                     ? LayoutBuilder(
                         builder: (context, constraints) {
                           final bodyWidth = constraints.maxWidth.isFinite ? constraints.maxWidth : vp.width;
-                          final rightInspectorWidth = showPermanentPadInspector ? 336.0 : 0.0;
+                          final panelWidthListenable = Listenable.merge([
+                            _padSidebarWidth,
+                            _padInspectorWidth,
+                            _padResizePriority,
+                          ]);
                           return Stack(
                             children: [
                               Row(children: [
                                 ?padSidebarHost,
                                 Expanded(child: _buildPadThreadCanvas(c, isWideDesktop, showPermanentPadInspector)),
-                                if (showPermanentPadInspector)
-                                  ValueListenableBuilder<int>(
-                                    valueListenable: ch.inspector,
-                                    builder: (_, _, _) => SizedBox(
-                                      width: rightInspectorWidth,
-                                      child: RightInspectorDrawer(
-                                        controller: c,
-                                        isPermanent: true,
-                                        browserInMainPanel: _padMainViewMode == _PadMainViewMode.browser,
-                                        onOpenBrowserInMain: _openPadBrowserInMain,
-                                        onDockBrowserToSide: _closePadMainView,
-                                        onOpenRemoteViewInMain: _openPadRemoteViewInMain,
-                                      ),
-                                    ),
-                                  ),
+                                ?padInspectorHost,
                               ]),
                               if (_padSidebarOpen)
-                                ValueListenableBuilder<double>(
-                                  valueListenable: _padSidebarWidth,
+                                ListenableBuilder(
+                                  listenable: panelWidthListenable,
                                   child: PadSidebarResizeHandle(
                                     widthNotifier: _padSidebarWidth,
                                     screenWidth: bodyWidth,
-                                    rightInspectorWidth: rightInspectorWidth,
+                                    rightInspectorWidth: 0.0,
+                                    rightInspectorOpen: showPermanentPadInspector,
+                                    rightWidthNotifier: _padInspectorWidth,
+                                    priorityNotifier: _padResizePriority,
+                                    draggingCountNotifier: _padPanelDragCount,
                                     onWidthCommitted: _persistPadSidebarWidth,
                                     onAutoHide: _autoHidePadSidebar,
                                   ),
-                                  builder: (context, preferred, handle) {
-                                    final effectiveWidth = computeEffectivePadSidebarWidth(
-                                      preferredWidth: preferred,
+                                  builder: (context, handle) {
+                                    final widths = computeEffectivePadPanelWidths(
                                       screenWidth: bodyWidth,
-                                      rightInspectorWidth: rightInspectorWidth,
+                                      leftOpen: true,
+                                      rightOpen: showPermanentPadInspector,
+                                      preferredLeft: _padSidebarWidth.value,
+                                      preferredRight: _padInspectorWidth.value,
+                                      prioritySide: _padResizePriority.value,
                                     );
                                     return Positioned(
-                                      left: effectiveWidth - (kPadSidebarResizeHandleWidth / 2),
+                                      left: widths.left - (kPadSidebarResizeHandleWidth / 2),
                                       top: 0,
                                       bottom: 0,
                                       width: kPadSidebarResizeHandleWidth,
+                                      child: handle!,
+                                    );
+                                  },
+                                ),
+                              if (showPermanentPadInspector)
+                                ListenableBuilder(
+                                  listenable: panelWidthListenable,
+                                  child: PadRightInspectorResizeHandle(
+                                    widthNotifier: _padInspectorWidth,
+                                    screenWidth: bodyWidth,
+                                    leftSidebarOpen: _padSidebarOpen,
+                                    leftWidthNotifier: _padSidebarWidth,
+                                    priorityNotifier: _padResizePriority,
+                                    draggingCountNotifier: _padPanelDragCount,
+                                    onWidthCommitted: _persistPadInspectorWidth,
+                                    onAutoHide: _autoHidePadInspector,
+                                  ),
+                                  builder: (context, handle) {
+                                    final widths = computeEffectivePadPanelWidths(
+                                      screenWidth: bodyWidth,
+                                      leftOpen: _padSidebarOpen,
+                                      rightOpen: true,
+                                      preferredLeft: _padSidebarWidth.value,
+                                      preferredRight: _padInspectorWidth.value,
+                                      prioritySide: _padResizePriority.value,
+                                    );
+                                    return Positioned(
+                                      right: widths.right - (kPadInspectorResizeHandleWidth / 2),
+                                      top: 0,
+                                      bottom: 0,
+                                      width: kPadInspectorResizeHandleWidth,
                                       child: handle!,
                                     );
                                   },
@@ -1002,6 +1112,10 @@ class _HerdrHomeScreenState extends State<HerdrHomeScreen> with WidgetsBindingOb
                         child: Column(
                           key: ValueKey('phone-shell-${vp.tier.name}'),
                           children: [
+                          ValueListenableBuilder<int>(
+                            valueListenable: ch.chrome,
+                            builder: (_, _, _) => AppUpdateBanner(controller: c),
+                          ),
                           Expanded(
                             child: ClipRect(
                               key: const Key('mobile-nav-swipe-body'),
@@ -1057,6 +1171,7 @@ class _HerdrHomeScreenState extends State<HerdrHomeScreen> with WidgetsBindingOb
               ),
                 ),
                 VoiceCallFullOverlay(call: _voiceCall),
+                BiometricLockOverlay(controller: c),
               ],
             ),
           ),
@@ -1074,14 +1189,18 @@ class _PadPermanentSidebarHost extends StatelessWidget {
   const _PadPermanentSidebarHost({
     required this.controller,
     required this.widthNotifier,
+    required this.rightWidthNotifier,
+    required this.priorityNotifier,
+    required this.rightInspectorOpen,
     required this.screenWidth,
-    required this.rightInspectorWidth,
   });
 
   final HerdrAppController controller;
   final ValueNotifier<double> widthNotifier;
+  final ValueNotifier<double> rightWidthNotifier;
+  final ValueNotifier<PadResizeSide?> priorityNotifier;
+  final bool rightInspectorOpen;
   final double screenWidth;
-  final double rightInspectorWidth;
 
   @override
   Widget build(BuildContext context) {
@@ -1091,9 +1210,72 @@ class _PadPermanentSidebarHost extends StatelessWidget {
         controller: controller,
         isPermanent: true,
         widthNotifier: widthNotifier,
+        rightWidthNotifier: rightWidthNotifier,
+        priorityNotifier: priorityNotifier,
+        rightInspectorOpen: rightInspectorOpen,
         screenWidth: screenWidth,
-        rightInspectorWidth: rightInspectorWidth,
       ),
+    );
+  }
+}
+
+/// Isolated host for the tablet permanent right inspector so width drags only resize
+/// the outer `SizedBox` without rebuilding `RightInspectorDrawer`, `ChatFeedView`, or PTY.
+class _PadPermanentInspectorHost extends StatelessWidget {
+  const _PadPermanentInspectorHost({
+    required this.controller,
+    required this.leftWidthNotifier,
+    required this.rightWidthNotifier,
+    required this.priorityNotifier,
+    required this.leftSidebarOpen,
+    required this.screenWidth,
+    required this.browserInMainPanel,
+    required this.onOpenBrowserInMain,
+    required this.onDockBrowserToSide,
+    required this.onOpenRemoteViewInMain,
+  });
+
+  final HerdrAppController controller;
+  final ValueNotifier<double> leftWidthNotifier;
+  final ValueNotifier<double> rightWidthNotifier;
+  final ValueNotifier<PadResizeSide?> priorityNotifier;
+  final bool leftSidebarOpen;
+  final double screenWidth;
+  final bool browserInMainPanel;
+  final VoidCallback onOpenBrowserInMain;
+  final VoidCallback onDockBrowserToSide;
+  final void Function(String? machine, String label) onOpenRemoteViewInMain;
+
+  @override
+  Widget build(BuildContext context) {
+    final inspectorBody = ValueListenableBuilder<int>(
+      valueListenable: controller.channels.inspector,
+      builder: (_, _, _) => RightInspectorDrawer(
+        controller: controller,
+        isPermanent: true,
+        browserInMainPanel: browserInMainPanel,
+        onOpenBrowserInMain: onOpenBrowserInMain,
+        onDockBrowserToSide: onDockBrowserToSide,
+        onOpenRemoteViewInMain: onOpenRemoteViewInMain,
+      ),
+    );
+    return ListenableBuilder(
+      listenable: Listenable.merge([leftWidthNotifier, rightWidthNotifier, priorityNotifier]),
+      child: inspectorBody,
+      builder: (_, cachedChild) {
+        final widths = computeEffectivePadPanelWidths(
+          screenWidth: screenWidth,
+          leftOpen: leftSidebarOpen,
+          rightOpen: true,
+          preferredLeft: leftWidthNotifier.value,
+          preferredRight: rightWidthNotifier.value,
+          prioritySide: priorityNotifier.value,
+        );
+        return SizedBox(
+          width: widths.right,
+          child: cachedChild,
+        );
+      },
     );
   }
 }

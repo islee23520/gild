@@ -77,7 +77,7 @@ export const setRightSidebarSidePanel = (tree, spec = null, opts = {}) => {
           children: [
             { id: SIDE_PANEL_TOP_ID, type: 'block', size: { px: 76 }, min: 70, content: { mod: 'chat-layout', props: { role: 'artifact-sidebar' } } },
             mode === 'terminal'
-              ? { id: SIDE_PANEL_TERM_ID, type: 'block', size: { weight: 1 }, min: 160, content: { terminal: addr } }
+              ? { id: SIDE_PANEL_TERM_ID, type: 'block', size: { weight: 1 }, min: 160, ...(tree.window_blur ? { background: '#00000000' } : {}), content: { terminal: addr } }
               : { id: SIDE_PANEL_FEED_ID, type: 'block', size: { weight: 1 }, min: 160, content: { mod: 'chat-layout', props: { role: 'side-panel-feed' } } },
           ],
         };

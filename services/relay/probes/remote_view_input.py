@@ -4,6 +4,8 @@ import shutil
 import subprocess
 import sys
 
+from remote_view_consent import host_ipc
+
 PLAT = 'win32' if sys.platform.startswith('win') else ('darwin' if sys.platform == 'darwin' else 'linux')
 
 
@@ -21,7 +23,9 @@ def _input_linux(kind, ax, ay, btn, cnt, payload, mods, env):
     use_xd = bool(shutil.which('xdotool') and env.get('DISPLAY'))
     if kind in ('move', 'click', 'scroll'):
         if use_hypr:
-            _run_cmd(['hyprctl', 'dispatch', 'movecursor', str(ax), str(ay)], 3, env)
+            r_mv = _run_cmd(['hyprctl', 'eval', f'hl.dispatch(hl.dsp.cursor.move({{x={ax},y={ay}}}))'], 3, env)
+            if r_mv.returncode != 0 or not (r_mv.stdout or '').strip().startswith('ok'):
+                _run_cmd(['hyprctl', 'dispatch', 'movecursor', str(ax), str(ay)], 3, env)
         elif use_xd and not env.get('WAYLAND_DISPLAY'):
             _run_cmd(['xdotool', 'mousemove', str(ax), str(ay)], 3, env)
         elif use_yd:
@@ -88,11 +92,29 @@ def _input_linux(kind, ax, ay, btn, cnt, payload, mods, env):
     return {'ok': False, 'error': f'unknown input kind: {kind}'}
 
 
-def _input_darwin(kind, ax, ay, btn, cnt, payload, mods):
+def _input_darwin(kind, ax, ay, btn, cnt, payload, mods, disp):
+    ipc = host_ipc({'cmd': 'input', 'payload': payload, 'display': disp}, 4.0)
+    if isinstance(ipc, dict) and ipc.get('ok'):
+        return ipc
+    if isinstance(ipc, dict) and ipc.get('code') == 'permission_missing':
+        try:
+            asvc = ctypes.CDLL('/System/Library/Frameworks/ApplicationServices.framework/ApplicationServices')
+            asvc.AXIsProcessTrusted.restype = ctypes.c_bool
+            if not asvc.AXIsProcessTrusted():
+                return ipc
+        except Exception:
+            return ipc
+    asvc = ctypes.CDLL('/System/Library/Frameworks/ApplicationServices.framework/ApplicationServices')
+    asvc.AXIsProcessTrusted.restype = ctypes.c_bool
+    if not asvc.AXIsProcessTrusted():
+        return {'ok': False, 'code': 'permission_missing', 'error': '대상 Mac의 손쉬운 사용(Accessibility) 권한에서 Gild Remote Host를 허용해 주세요.'}
     cg = ctypes.CDLL('/System/Library/Frameworks/CoreGraphics.framework/CoreGraphics')
 
     class CGPoint(ctypes.Structure):
         _fields_ = [('x', ctypes.c_double), ('y', ctypes.c_double)]
+
+    cg.CGWarpMouseCursorPosition.argtypes = [CGPoint]
+    cg.CGWarpMouseCursorPosition.restype = ctypes.c_int32
 
     cg.CGEventCreateMouseEvent.argtypes = [ctypes.c_void_p, ctypes.c_uint32, CGPoint, ctypes.c_uint32]
     cg.CGEventCreateMouseEvent.restype = ctypes.c_void_p
@@ -114,9 +136,11 @@ def _input_darwin(kind, ax, ay, btn, cnt, payload, mods):
 
     pt = CGPoint(float(ax), float(ay))
     if kind == 'move':
+        cg.CGWarpMouseCursorPosition(pt)
         post(cg.CGEventCreateMouseEvent(None, 5, pt, 0))
         return {'ok': True, 'backend': 'quartz-cgevent'}
     if kind == 'click':
+        cg.CGWarpMouseCursorPosition(pt)
         dn, up, mb = {'left': (1, 2, 0), 'right': (3, 4, 1), 'middle': (25, 26, 2)}.get(btn, (1, 2, 0))
         for i in range(1, cnt + 1):
             e1 = cg.CGEventCreateMouseEvent(None, dn, pt, mb)
@@ -224,7 +248,7 @@ def apply_remote_input(payload, disp, env):
     if PLAT == 'linux':
         return _input_linux(kind, ax, ay, btn, cnt, payload, mods, env or {})
     if PLAT == 'darwin':
-        return _input_darwin(kind, ax, ay, btn, cnt, payload, mods)
+        return _input_darwin(kind, ax, ay, btn, cnt, payload, mods, disp)
     if PLAT == 'win32':
         return _input_win32(kind, ax, ay, btn, cnt, payload, mods)
     return {'ok': False, 'error': f'unsupported platform: {PLAT}'}

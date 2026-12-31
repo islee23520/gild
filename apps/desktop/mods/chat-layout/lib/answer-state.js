@@ -3,7 +3,8 @@ import { isWriteInOption, withWriteInOption } from './answer-dispatch.js';
 export const promptSignature = (prompt) => {
   if (!prompt || typeof prompt !== 'object') return '';
   if (prompt.kind === 'artifact-approval') {
-    return `artifact|${prompt.artifact?.path || ''}|${prompt.artifact?.name || ''}`;
+    const names = Array.isArray(prompt.artifacts) ? prompt.artifacts.map((a) => `${a.name || ''}:${a.status || ''}`).join(',') : '';
+    return `artifact|${prompt.artifact?.path || ''}|${prompt.artifact?.name || ''}|${prompt.tuiMode || ''}|${prompt.pendingCount || 0}|${names}`;
   }
   if (prompt.kind === 'questions') {
     const qs = Array.isArray(prompt.questions) && prompt.questions.length

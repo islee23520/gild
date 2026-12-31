@@ -17,6 +17,7 @@
 		97C147011CF9000F007C117D /* LaunchScreen.storyboard in Resources */ = {isa = PBXBuildFile; fileRef = 97C146FF1CF9000F007C117D /* LaunchScreen.storyboard */; };
 		A1B2C3D42EC3CC1100C636F2 /* VoiceCallHandler.swift in Sources */ = {isa = PBXBuildFile; fileRef = A1B2C3D42EC3CC1000C636F2 /* VoiceCallHandler.swift */; };
 		A1B2C3D42EC3CC1300C636F2 /* SecureStoreHandler.swift in Sources */ = {isa = PBXBuildFile; fileRef = A1B2C3D42EC3CC1200C636F2 /* SecureStoreHandler.swift */; };
+		A1B2C3D42EC3CC1700C636F2 /* BiometricLockHandler.swift in Sources */ = {isa = PBXBuildFile; fileRef = A1B2C3D42EC3CC1600C636F2 /* BiometricLockHandler.swift */; };
 		A1B2C3D42EC3CC1500C636F2 /* GildVoiceShortcuts.swift in Sources */ = {isa = PBXBuildFile; fileRef = A1B2C3D42EC3CC1400C636F2 /* GildVoiceShortcuts.swift */; };
 		BBCECEDECA42F16E0C360CE5 /* Pods_Runner.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = EAAD9496649F94F298B85FE8 /* Pods_Runner.framework */; };
 		FD199BE9BFC352C82227BCAF /* Pods_RunnerTests.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = 5CE8E02FDDF5E3FBF2C850BC /* Pods_RunnerTests.framework */; };
@@ -67,6 +68,7 @@
 		97C147021CF9000F007C117D /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = Info.plist; sourceTree = "<group>"; };
 		A1B2C3D42EC3CC1000C636F2 /* VoiceCallHandler.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = VoiceCallHandler.swift; sourceTree = "<group>"; };
 		A1B2C3D42EC3CC1200C636F2 /* SecureStoreHandler.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SecureStoreHandler.swift; sourceTree = "<group>"; };
+		A1B2C3D42EC3CC1600C636F2 /* BiometricLockHandler.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BiometricLockHandler.swift; sourceTree = "<group>"; };
 		A1B2C3D42EC3CC1400C636F2 /* GildVoiceShortcuts.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GildVoiceShortcuts.swift; sourceTree = "<group>"; };
 		AD9C7225D38DC9E535FC7E8B /* Pods-RunnerTests.debug.xcconfig */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = text.xcconfig; name = "Pods-RunnerTests.debug.xcconfig"; path = "Target Support Files/Pods-RunnerTests/Pods-RunnerTests.debug.xcconfig"; sourceTree = "<group>"; };
 		C823F2272E6693CD21344786 /* Pods-RunnerTests.release.xcconfig */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = text.xcconfig; name = "Pods-RunnerTests.release.xcconfig"; path = "Target Support Files/Pods-RunnerTests/Pods-RunnerTests.release.xcconfig"; sourceTree = "<group>"; };
@@ -171,6 +173,7 @@
 				7884E8672EC3CC0400C636F2 /* SceneDelegate.swift */,
 				A1B2C3D42EC3CC1000C636F2 /* VoiceCallHandler.swift */,
 				A1B2C3D42EC3CC1200C636F2 /* SecureStoreHandler.swift */,
+				A1B2C3D42EC3CC1600C636F2 /* BiometricLockHandler.swift */,
 				A1B2C3D42EC3CC1400C636F2 /* GildVoiceShortcuts.swift */,
 				74858FAD1ED2DC5600515810 /* Runner-Bridging-Header.h */,
 			);
@@ -394,6 +397,7 @@
 				7884E8682EC3CC0700C636F2 /* SceneDelegate.swift in Sources */,
 				A1B2C3D42EC3CC1100C636F2 /* VoiceCallHandler.swift in Sources */,
 				A1B2C3D42EC3CC1300C636F2 /* SecureStoreHandler.swift in Sources */,
+				A1B2C3D42EC3CC1700C636F2 /* BiometricLockHandler.swift in Sources */,
 				A1B2C3D42EC3CC1500C636F2 /* GildVoiceShortcuts.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;

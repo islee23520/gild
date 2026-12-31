@@ -7,9 +7,11 @@ import 'artifact_preview_sheet.dart';
 import 'browser_panel.dart';
 import 'dag_inspector_tab.dart';
 import 'dori_slack_hub.dart';
+import 'factory_audit_card.dart';
 import 'git_diff_config_tabs.dart';
 import 'html_artifact_viewer.dart';
 import 'media_studio_viewer.dart';
+import 'pad_panel_resize.dart';
 import 'remote_view_page.dart';
 
 /// Parses `mtime` (epoch seconds or ms) or ISO `updatedAt` into epoch milliseconds for sorting.
@@ -53,6 +55,10 @@ class RightInspectorDrawer extends StatefulWidget {
     super.key,
     required this.controller,
     this.isPermanent = false,
+    this.widthNotifier,
+    this.screenWidth,
+    this.onWidthCommitted,
+    this.onAutoHide,
     this.browserInMainPanel = false,
     this.onOpenBrowserInMain,
     this.onDockBrowserToSide,
@@ -60,6 +66,10 @@ class RightInspectorDrawer extends StatefulWidget {
   });
   final HerdrAppController controller;
   final bool isPermanent;
+  final ValueNotifier<double>? widthNotifier;
+  final double? screenWidth;
+  final ValueChanged<double>? onWidthCommitted;
+  final VoidCallback? onAutoHide;
   final bool browserInMainPanel;
   final VoidCallback? onOpenBrowserInMain;
   final VoidCallback? onDockBrowserToSide;
@@ -159,16 +169,61 @@ class _RightInspectorDrawerState extends State<RightInspectorDrawer> {
             ),
     );
 
-    return isPermanent
-        ? Container(
-            width: double.infinity,
-            decoration: BoxDecoration(
-              color: p.chrome,
-              border: Border(left: BorderSide(color: p.hairline)),
-            ),
-            child: body,
-          )
-        : Drawer(width: 340, child: body);
+    if (isPermanent) {
+      return Container(
+        key: const Key('pad-right-inspector'),
+        width: double.infinity,
+        decoration: BoxDecoration(
+          color: p.chrome,
+          border: Border(left: BorderSide(color: p.hairline)),
+        ),
+        child: body,
+      );
+    }
+
+    final widthNotifier = widget.widthNotifier;
+    if (widthNotifier == null) {
+      return Drawer(
+        key: const Key('pad-right-inspector-drawer'),
+        width: kPadInspectorDefaultWidth,
+        child: body,
+      );
+    }
+
+    return ValueListenableBuilder<double>(
+      valueListenable: widthNotifier,
+      child: body,
+      builder: (context, preferred, cachedBody) {
+        final screenW = widget.screenWidth ?? MediaQuery.sizeOf(context).width;
+        final effectiveWidth = computeEffectivePadInspectorWidth(
+          preferredWidth: preferred,
+          screenWidth: screenW,
+          isOverlayDrawer: true,
+        );
+        return Drawer(
+          key: const Key('pad-right-inspector-drawer'),
+          width: effectiveWidth,
+          child: Stack(
+            children: [
+              cachedBody!,
+              Positioned(
+                left: 0,
+                top: 0,
+                bottom: 0,
+                width: kPadInspectorResizeHandleWidth,
+                child: PadRightInspectorResizeHandle(
+                  widthNotifier: widthNotifier,
+                  screenWidth: screenW,
+                  isOverlayDrawer: true,
+                  onWidthCommitted: widget.onWidthCommitted ?? (_) {},
+                  onAutoHide: widget.onAutoHide ?? closeIfOverlay,
+                ),
+              ),
+            ],
+          ),
+        );
+      },
+    );
   }
 
   Widget _tabBtn(HerdrPalette p, InspectorTab tab, String label, [IconData? icon]) {
@@ -214,6 +269,8 @@ class _RightInspectorDrawerState extends State<RightInspectorDrawer> {
             _overviewCard(p, 'GIT · 워크트리 · PR · 이슈', controller.gitState.isRepo ? '${controller.gitState.branch} · 커밋 ${controller.gitState.commits.length} · 워크트리 ${controller.gitState.worktrees.length} · PR ${controller.gitState.prs.length}' : 'Git 저장소 정보 없음', InspectorTab.git, Icons.account_tree_outlined),
             _overviewCard(p, '목표 · TODO (${st?.todoDone ?? 0}/${st?.todoTotal ?? 0})', st?.activeTodoPreview.isNotEmpty == true ? '▸ ${st!.activeTodoPreview}' : '활성 Todo 항목 없음', InspectorTab.todos, Icons.checklist_rounded),
             _overviewCard(p, '서브에이전트 & HC 레인 (${st?.subagents.length ?? 0})', st != null && st.subagents.isNotEmpty ? st.subagents.map((s) => '${s['name']}').join(', ') : '활성 서브에이전트 없음', InspectorTab.subagents, Icons.memory_rounded),
+            const SizedBox(height: 8),
+            FactoryAuditCard(loadAudit: () => controller.fetchFactoryAudit()),
           ],
         );
       case InspectorTab.dag: return DagInspectorTab(controller: controller, onCloseDrawer: closeIfOverlay);
@@ -294,39 +351,58 @@ class _RightInspectorDrawerState extends State<RightInspectorDrawer> {
       child: ListTile(
         key: ValueKey('inspector-art-$idx-$path'),
         dense: true,
+        visualDensity: VisualDensity.compact,
+        contentPadding: const EdgeInsets.symmetric(horizontal: 6),
+        horizontalTitleGap: 8,
+        minLeadingWidth: 20,
         leading: Icon(
           isRich ? mediaArtifactIcon(mKind) : (isImg ? Icons.image_outlined : (isHtml ? Icons.language_rounded : Icons.description_outlined)),
           color: isRich ? p.accent : p.muted,
           size: 17,
         ),
-        title: Row(
+        title: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          mainAxisSize: MainAxisSize.min,
           children: [
-            Expanded(child: Text(name, maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(color: p.fg, fontSize: 12.5, fontWeight: FontWeight.w600))),
-            if (badgeTxt.isNotEmpty) ...[
-              const SizedBox(width: 6),
-              Container(
-                key: ValueKey(isHtml ? 'inspector-art-html-$idx' : 'inspector-art-media-$idx'),
-                padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 1.5),
-                decoration: BoxDecoration(
-                  color: p.tonalWash,
-                  borderRadius: BorderRadius.circular(4),
-                  border: Border.all(color: p.hairline),
-                ),
-                child: Text(
-                  badgeTxt,
-                  style: TextStyle(color: p.fg, fontSize: 9.5, fontFamily: 'monospace', fontWeight: FontWeight.w700),
-                ),
+            Text(name, maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(color: p.fg, fontSize: 12.5, fontWeight: FontWeight.w600)),
+            if (badgeTxt.isNotEmpty || ts.isNotEmpty) ...[
+              const SizedBox(height: 2),
+              Wrap(
+                spacing: 6,
+                runSpacing: 2,
+                crossAxisAlignment: WrapCrossAlignment.center,
+                children: [
+                  if (badgeTxt.isNotEmpty)
+                    Container(
+                      key: ValueKey(isHtml ? 'inspector-art-html-$idx' : 'inspector-art-media-$idx'),
+                      padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 1),
+                      decoration: BoxDecoration(
+                        color: p.tonalWash,
+                        borderRadius: BorderRadius.circular(4),
+                        border: Border.all(color: p.hairline),
+                      ),
+                      child: Text(
+                        badgeTxt,
+                        style: TextStyle(color: p.fg, fontSize: 9.5, fontFamily: 'monospace', fontWeight: FontWeight.w700),
+                      ),
+                    ),
+                  if (ts.isNotEmpty)
+                    Text(ts, key: ValueKey('inspector-art-ts-$idx'), style: TextStyle(color: p.dim, fontSize: 10.5, fontFamily: 'monospace')),
+                ],
               ),
-            ],
-            if (ts.isNotEmpty) ...[
-              const SizedBox(width: 6),
-              Text(ts, key: ValueKey('inspector-art-ts-$idx'), style: TextStyle(color: p.dim, fontSize: 10.5, fontFamily: 'monospace')),
             ],
           ],
         ),
         subtitle: path.isNotEmpty ? Text(path, maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(color: p.dim, fontSize: 10)) : null,
         trailing: path.isNotEmpty
-            ? IconButton(icon: Icon(Icons.content_copy_rounded, size: 15, color: p.muted), tooltip: '주소 복사', onPressed: () => copyAddr(path))
+            ? IconButton(
+                visualDensity: VisualDensity.compact,
+                constraints: const BoxConstraints(minWidth: 28, minHeight: 28),
+                padding: EdgeInsets.zero,
+                icon: Icon(Icons.content_copy_rounded, size: 15, color: p.muted),
+                tooltip: '주소 복사',
+                onPressed: () => copyAddr(path),
+              )
             : null,
         onTap: () {
           if (path.isEmpty) return;
@@ -417,11 +493,11 @@ class _RightInspectorDrawerState extends State<RightInspectorDrawer> {
       children: [
         Row(
           children: [
-            Text(label, style: TextStyle(color: p.muted, fontSize: 11, fontWeight: FontWeight.w600)),
+            Flexible(child: Text(label, maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(color: p.muted, fontSize: 11, fontWeight: FontWeight.w600))),
             const SizedBox(width: 6),
             Text(value, style: TextStyle(color: color, fontSize: 11.5, fontWeight: FontWeight.w800)),
             const Spacer(),
-            if (trailing.isNotEmpty) Text(trailing, style: TextStyle(color: p.dim, fontSize: 10.5)),
+            if (trailing.isNotEmpty) Flexible(child: Text(trailing, maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(color: p.dim, fontSize: 10.5))),
           ],
         ),
         const SizedBox(height: 3),
@@ -496,9 +572,13 @@ class _RightInspectorDrawerState extends State<RightInspectorDrawer> {
                       children: [
                         Icon(Icons.visibility_outlined, size: 12, color: p.accent),
                         const SizedBox(width: 4),
-                        Text(
-                          m.label.trim().isNotEmpty ? m.label.trim() : (m.name ?? 'This machine'),
-                          style: TextStyle(color: p.fg, fontSize: 11, fontWeight: FontWeight.w600),
+                        Flexible(
+                          child: Text(
+                            m.label.trim().isNotEmpty ? m.label.trim() : (m.name ?? 'This machine'),
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: TextStyle(color: p.fg, fontSize: 11, fontWeight: FontWeight.w600),
+                          ),
                         ),
                       ],
                     ),
@@ -565,7 +645,14 @@ class _RightInspectorDrawerState extends State<RightInspectorDrawer> {
           Row(children: [
             Icon(Icons.hub_outlined, size: 15, color: p.accent),
             const SizedBox(width: 6),
-            Text('런타임 CAPABILITY · 메모리', style: TextStyle(color: p.muted, fontSize: 11, fontWeight: FontWeight.w700)),
+            Expanded(
+              child: Text(
+                '런타임 CAPABILITY · 메모리',
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(color: p.muted, fontSize: 11, fontWeight: FontWeight.w700),
+              ),
+            ),
           ]),
           if (chips.isNotEmpty) ...[
             const SizedBox(height: 8),
@@ -574,7 +661,14 @@ class _RightInspectorDrawerState extends State<RightInspectorDrawer> {
           if (hasMem) ...[
             const SizedBox(height: 8),
             Row(children: [
-              Text('memfs${headSha.isNotEmpty ? ' ${headSha.substring(0, headSha.length > 7 ? 7 : headSha.length)}' : ''}', style: TextStyle(color: p.muted, fontSize: 11, fontWeight: FontWeight.w600)),
+              Flexible(
+                child: Text(
+                  'memfs${headSha.isNotEmpty ? ' ${headSha.substring(0, headSha.length > 7 ? 7 : headSha.length)}' : ''}',
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(color: p.muted, fontSize: 11, fontWeight: FontWeight.w600),
+                ),
+              ),
               if (tokEst > 0) ...[
                 const SizedBox(width: 8),
                 Expanded(child: ClipRRect(

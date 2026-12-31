@@ -5,20 +5,13 @@ import { DORI_FEED_KEY, DORI_FEED_REV_KEY, DORI_HC_KEY, SIDEBAR_STATE_REV_KEY } 
 import { slimDoriAgentRoomForShared, slimDoriHcForShared, slimDoriHcLiteForShared, slimDoriTurnsForShared } from './shared-slim.js';
 
 export const ERRORS_SHARED_KEY = 'chat-layout:errors';
-export const ERROR_LOGGER_VERSION = '0.1.106';
-const MAX_SHARED_ENTRIES = 40;
-const MAX_FILE_LINES = 200;
-const DEDUP_WINDOW_MS = 2000;
-const SLOW_RENDER_WARN_MS = 85;
-const SLOW_RENDER_COOLDOWN_MS = 15000;
-const SHARED_FLUSH_MIN_MS = 3000;
+export const ERROR_LOGGER_VERSION = '0.1.113';
+const MAX_SHARED_ENTRIES = 12, MAX_FILE_LINES = 120, DEDUP_WINDOW_MS = 15000;
+const SLOW_RENDER_WARN_MS = 110, SLOW_RENDER_COOLDOWN_MS = 20000, SHARED_FLUSH_MIN_MS = 5000;
 
 let nextId = 1, lastSig = '', lastTs = 0, lastRepeat = 1, lastSharedFlushAt = 0;
 let dirReady = false, versionSynced = false, doriSlimmed = false, flushing = false, sharedTimerArmed = false;
-const pendingLines = [];
-const pendingShared = [];
-const inFlight = new Map();
-const lastSlowAtByRole = new Map();
+const pendingLines = [], pendingShared = [], inFlight = new Map(), lastSlowAtByRole = new Map(), interruptStreak = new Map();
 
 export const errorLogFilePath = () => {
   const base = typeof appHome === 'function' ? String(appHome() || '').replace(/[\\/]+$/, '') : '';
@@ -65,47 +58,30 @@ const flushQueuedAsync = async (cx = null) => {
     if (pendingShared.length > 0) {
       const wait = SHARED_FLUSH_MIN_MS - (Date.now() - lastSharedFlushAt);
       if (wait <= 0) flushSharedNow();
-      else if (!sharedTimerArmed && cx?.timer?.after) {
-        sharedTimerArmed = true;
-        cx.timer.after(wait, () => { sharedTimerArmed = false; flushSharedNow(); });
-      }
+      else if (!sharedTimerArmed && cx?.timer?.after) { sharedTimerArmed = true; cx.timer.after(wait, () => { sharedTimerArmed = false; flushSharedNow(); }); }
     }
     const fp = errorLogFilePath();
     while (fp && pendingLines.length > 0) {
       const batch = pendingLines.splice(0, pendingLines.length);
-      if (!dirReady) {
-        await fs.mkdir(fp.slice(0, fp.lastIndexOf('/')), { recursive: true }).catch(() => {});
-        dirReady = true;
-      }
+      if (!dirReady) { await fs.mkdir(fp.slice(0, fp.lastIndexOf('/')), { recursive: true }).catch(() => {}); dirReady = true; }
       const prev = await readTextFile(fp).catch(() => null);
       const lines = prev ? String(prev).split('\n').filter(Boolean) : [];
       lines.push(...batch);
       const trimmed = lines.length > MAX_FILE_LINES ? lines.slice(-MAX_FILE_LINES) : lines;
       await writeLogLines(fp, `${trimmed.join('\n')}\n`, prev).catch(() => {});
     }
-  } finally {
-    flushing = false;
-  }
+  } finally { flushing = false; }
 };
 
 const scheduleFlush = (cx) => {
   if (typeof checking === 'function' && checking()) return;
-  const runFlush = (ncx) => {
-    if (ncx?.spawn) ncx.spawn(async (scx) => { await flushQueuedAsync(scx); });
-    else Promise.resolve().then(() => flushQueuedAsync(ncx));
-  };
+  const runFlush = (ncx) => (ncx?.spawn ? ncx.spawn(async (scx) => { await flushQueuedAsync(scx); }) : Promise.resolve().then(() => flushQueuedAsync(ncx)));
   if (cx?.timer?.after) cx.timer.after(0, runFlush);
-  else if (cx?.spawn) cx.spawn(async (scx) => { await flushQueuedAsync(scx); });
-  else Promise.resolve().then(() => flushQueuedAsync(cx));
+  else runFlush(cx);
 };
 
-const topStackFrame = (stack) => String(stack || '')
-  .split('\n').map((s) => s.trim()).find((s) => s && !s.startsWith('Error')) || '';
-
-const emptySharedState = () => ({
-  version: ERROR_LOGGER_VERSION, count: 0, errorCount: 0, warnCount: 0, lastAt: '',
-  logPath: errorLogFilePath(), entries: [],
-});
+const topStackFrame = (stack) => String(stack || '').split('\n').map((s) => s.trim()).find((s) => s && !s.startsWith('Error')) || '';
+const emptySharedState = () => ({ version: ERROR_LOGGER_VERSION, count: 0, errorCount: 0, warnCount: 0, lastAt: '', logPath: errorLogFilePath(), entries: [] });
 
 export const slimOversizedSharedOnce = (cx = null) => {
   if (doriSlimmed || (typeof checking === 'function' && checking())) return;
@@ -146,14 +122,21 @@ const syncVersionOnce = (cx) => {
   if (versionSynced || (typeof checking === 'function' && checking())) return;
   versionSynced = true;
   const run = () => {
-    try {
-      const prev = shared(ERRORS_SHARED_KEY);
-      if (prev && prev.version !== ERROR_LOGGER_VERSION) setShared(ERRORS_SHARED_KEY, emptySharedState());
-    } catch {}
+    let bumped = false;
+    try { const prev = shared(ERRORS_SHARED_KEY); if (!prev || prev.version !== ERROR_LOGGER_VERSION) { bumped = Boolean(prev?.version); setShared(ERRORS_SHARED_KEY, emptySharedState()); } } catch {}
+    const fp = bumped ? errorLogFilePath() : '';
+    if (fp) {
+      const prune = async () => {
+        const raw = await readTextFile(fp).catch(() => null);
+        if (!raw) return;
+        const kept = String(raw).split('\n').filter((l) => l.includes(`"version":"${ERROR_LOGGER_VERSION}"`));
+        if (kept.length !== String(raw).split('\n').filter(Boolean).length) await writeLogLines(fp, kept.length ? `${kept.join('\n')}\n` : '', raw).catch(() => {});
+      };
+      if (cx?.spawn) cx.spawn(prune); else Promise.resolve().then(prune);
+    }
     slimOversizedSharedOnce(null);
   };
-  if (cx?.timer?.after) cx.timer.after(0, run);
-  else Promise.resolve().then(run);
+  if (cx?.timer?.after) cx.timer.after(0, run); else Promise.resolve().then(run);
 };
 
 export const markRenderStage = (role, stage) => {
@@ -171,6 +154,12 @@ const formatStages = (cur, endMs) => {
   return list.join(',');
 };
 
+const normalizeSigMsg = (scope, msg) => (
+  scope === 'interrupted' || scope === 'slow-render'
+    ? String(msg || '').replace(/\(\d+ms ago\)/g, '').replace(/\[[^\]]*\]/g, '').trim()
+    : String(msg || '')
+);
+
 export const recordLayoutError = (err, meta = {}, cx = null) => {
   const msg = String(err?.message || err || 'Unknown error');
   const stack = String(err?.stack || '');
@@ -178,17 +167,17 @@ export const recordLayoutError = (err, meta = {}, cx = null) => {
   const scope = String(meta.scope || 'render');
   const level = String(meta.level || 'error');
   const now = Date.now();
-  const sig = `${scope}|${role}|${msg}|${topStackFrame(stack)}`;
+  const sig = `${scope}|${role}|${normalizeSigMsg(scope, msg)}|${topStackFrame(stack)}`;
   if (sig === lastSig && (now - lastTs) < DEDUP_WINDOW_MS) { lastRepeat += 1; return null; }
   const entry = {
     id: nextId++, version: ERROR_LOGGER_VERSION, ts: new Date(now).toISOString(),
     level, scope, role, address: String(meta.address || ''), machine: String(meta.machine || ''),
-    platform: String(appWindow?.()?.platform || ''), message: msg, repeat: lastRepeat,
-    stack: stack.slice(0, 2000),
+    platform: String(appWindow?.()?.platform || ''), message: msg.slice(0, 420), repeat: lastRepeat,
+    stack: stack.slice(0, 1200),
   };
   lastSig = sig; lastTs = now; lastRepeat = 1;
   pendingLines.push(JSON.stringify(entry));
-  if (meta.fileOnly !== true && level !== 'warn') pendingShared.push(entry);
+  if (meta.fileOnly !== true && level !== 'warn') pendingShared.push({ ...entry, stack: topStackFrame(stack).slice(0, 240) });
   scheduleFlush(cx);
   return entry;
 };
@@ -226,11 +215,13 @@ export const safeRender = (view, role, t, fn, cx = null) => {
   const prev = inFlight.get(r);
   if (prev) {
     inFlight.delete(r);
-    const hungMs = Math.max(0, Date.now() - prev.startedAt);
+    const hungMs = Math.max(0, Date.now() - prev.startedAt), streak = (interruptStreak.get(r) || 0) + 1;
+    interruptStreak.set(r, streak);
     const stInfo = prev.stages?.length ? ` [${prev.stages.join(',')}]` : '';
+    const persistent = streak >= 3;
     recordLayoutError(
       new Error(`QuickJS interrupted in render(${r}) at stage=${prev.stage} (${hungMs}ms ago)${stInfo}`),
-      { scope: 'interrupted', role: r, address: prev.address || addr, level: 'error' },
+      { scope: 'interrupted', role: r, address: prev.address || addr, level: persistent ? 'error' : 'warn', fileOnly: !persistent },
       cx,
     );
   }
@@ -240,6 +231,7 @@ export const safeRender = (view, role, t, fn, cx = null) => {
     const el = fn();
     const cur = inFlight.get(r);
     inFlight.delete(r);
+    interruptStreak.delete(r);
     const endMs = Date.now(), elapsed = endMs - startedAt;
     if (elapsed >= SLOW_RENDER_WARN_MS && !(typeof checking === 'function' && checking())) {
       const prevSlow = lastSlowAtByRole.get(r) || 0;

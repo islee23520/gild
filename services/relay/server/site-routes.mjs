@@ -70,6 +70,7 @@ const HOST_BUNDLE_FILES = [
   'server/session-close.mjs',
   'server/session-history.mjs',
   'server/session-titles.mjs',
+  'server/artifact-tui.mjs',
   'server/artifact-review.mjs',
   'server/auth-routes.mjs',
   'server/security-tickets.mjs',
@@ -109,6 +110,30 @@ export const resolvePublicBaseUrl = (req, configuredBase = '') => {
 
 const STRICT_APK_VERSION_RE = /^v?\d{1,9}\.\d{1,9}\.\d{1,9}(?:\+\d{1,9})?$/;
 
+export const resolveDesktopInfo = async (dataDir = '') => {
+  const candidates = [
+    process.env.HERDR_DESKTOP_TGZ_PATH || '',
+    dataDir ? path.join(dataDir, 'downloads', 'gild-desktop.tgz') : '',
+  ].filter(Boolean);
+  for (const p of candidates) {
+    try {
+      const st = await fs.stat(p);
+      if (st.isFile() && st.size > 1024) {
+        let metaVer = '', metaSha = '';
+        try {
+          const meta = JSON.parse(await fs.readFile(path.join(path.dirname(p), 'gild-desktop.json'), 'utf8'));
+          const rawVer = meta && typeof meta.version === 'string' ? meta.version.trim() : '';
+          if (STRICT_APK_VERSION_RE.test(rawVer)) metaVer = rawVer.replace(/^v/i, '');
+          if (meta && typeof meta.sha256 === 'string' && /^[0-9a-f]{64}$/i.test(meta.sha256.trim())) metaSha = meta.sha256.trim().toLowerCase();
+        } catch {}
+        const version = metaVer || String(process.env.HERDR_DESKTOP_VERSION || '').trim().replace(/^v/i, '') || APP_VERSION;
+        return { available: true, path: p, size: st.size, version, sha256: metaSha };
+      }
+    } catch {}
+  }
+  return { available: false, path: '', size: 0, version: String(process.env.HERDR_DESKTOP_VERSION || '').trim().replace(/^v/i, '') || APP_VERSION, sha256: '' };
+};
+
 export const resolveApkInfo = async (dataDir = '') => {
   const candidates = [
     process.env.HERDR_APK_PATH || '',
@@ -120,19 +145,21 @@ export const resolveApkInfo = async (dataDir = '') => {
       if (st.isFile() && st.size > 1024) {
         const envVer = String(process.env.HERDR_APK_VERSION || '').trim();
         let metaVer = '';
+        let metaSha = '';
         try {
           const metaRaw = await fs.readFile(path.join(path.dirname(p), 'gild-android.json'), 'utf8');
           const meta = JSON.parse(metaRaw);
           const rawMeta = meta && typeof meta.version === 'string' ? meta.version.trim() : '';
           if (STRICT_APK_VERSION_RE.test(rawMeta)) metaVer = rawMeta;
+          if (meta && typeof meta.sha256 === 'string' && /^[0-9a-f]{64}$/i.test(meta.sha256.trim())) metaSha = meta.sha256.trim().toLowerCase();
         } catch {}
         const validEnv = STRICT_APK_VERSION_RE.test(envVer) ? envVer : '';
-        const version = validEnv || metaVer || `v${APP_VERSION}`;
-        return { available: true, path: p, size: st.size, version };
+        const version = metaVer || validEnv || `v${APP_VERSION}`;
+        return { available: true, path: p, size: st.size, version, sha256: metaSha };
       }
     } catch {}
   }
-  return { available: false, path: '', size: 0, version: '' };
+  return { available: false, path: '', size: 0, version: '', sha256: '' };
 };
 
 async function buildHostBundleTgz() {
@@ -205,6 +232,26 @@ export async function handleSiteRequest(req, res, pathname, { dataDir = '', base
       res.end(JSON.stringify({ ok: false, error: err?.message || 'bundle_error' }));
       return true;
     }
+  }
+
+  if (relPath === '/download/gild-desktop.tgz') {
+    const desk = await resolveDesktopInfo(dataDir);
+    if (!desk.available) {
+      res.writeHead(404, { 'content-type': 'application/json; charset=utf-8' });
+      res.end(JSON.stringify({ ok: false, error: 'desktop_not_published' }));
+      return true;
+    }
+    const buf = await fs.readFile(desk.path);
+    const sha256 = crypto.createHash('sha256').update(buf).digest('hex');
+    res.writeHead(200, {
+      'content-type': 'application/gzip',
+      'content-disposition': 'attachment; filename="gild-desktop.tgz"',
+      'content-length': String(buf.length),
+      'x-content-sha256': sha256,
+      'cache-control': 'no-store, no-cache, must-revalidate',
+    });
+    res.end(req.method === 'HEAD' ? '' : buf);
+    return true;
   }
 
   if (relPath === '/download/gild-android.apk') {

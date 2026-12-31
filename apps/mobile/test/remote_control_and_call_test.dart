@@ -6,10 +6,13 @@ import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:herdr_chat_mobile/src/api_client.dart';
 import 'package:herdr_chat_mobile/src/app_controller.dart';
+import 'package:herdr_chat_mobile/src/biometric_lock.dart';
 import 'package:herdr_chat_mobile/src/models.dart';
 import 'package:herdr_chat_mobile/src/secure_store.dart';
 import 'package:herdr_chat_mobile/src/theme.dart';
 import 'package:herdr_chat_mobile/src/voice_call_controller.dart';
+import 'package:herdr_chat_mobile/src/widgets/biometric_lock_overlay.dart';
+import 'package:herdr_chat_mobile/src/widgets/composer_bar.dart';
 import 'package:herdr_chat_mobile/src/widgets/mobile_settings_view.dart';
 import 'package:herdr_chat_mobile/src/widgets/voice_call_overlay.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -34,6 +37,30 @@ class _InMemorySecureStore extends SecureStoreChannel {
   }
 }
 
+class _FakeBiometricLock extends BiometricLockChannel {
+  _FakeBiometricLock() : super(const MethodChannel('test/biometric'));
+  bool available = true;
+  bool nextAuthOk = true;
+  String nextError = '';
+  int authCalls = 0;
+  bool secureScreen = false;
+
+  @override
+  Future<BiometricAvailability> isAvailable() async =>
+      BiometricAvailability(available: available, biometric: available, type: available ? 'faceId' : 'none');
+
+  @override
+  Future<BiometricAuthResult> authenticate({String reason = ''}) async {
+    authCalls += 1;
+    return BiometricAuthResult(ok: nextAuthOk, error: nextAuthOk ? '' : nextError);
+  }
+
+  @override
+  Future<void> setSecureScreen(bool enabled) async {
+    secureScreen = enabled;
+  }
+}
+
 class _MockRemoteTransport extends DemoHerdrTransport {
   final StreamController<Map<String, dynamic>> sseCtrl = StreamController<Map<String, dynamic>>.broadcast();
   final List<Map<String, dynamic>> posted = [];
@@ -55,7 +82,7 @@ class _FakeVoiceBridge extends VoiceCallBridge {
   bool? lastMicOnly;
   bool listening = false;
   bool muted = false;
-  bool speaker = true;
+  bool speaker = false;
   bool ended = false;
   bool liveAudioActive = false;
   int liveInputRate = 0;
@@ -108,6 +135,14 @@ class _FakeVoiceBridge extends VoiceCallBridge {
     stopLiveCount += 1;
   }
   @override
+  Future<bool> startCallSession({String sessionLabel = ''}) async => true;
+  @override
+  Future<void> updateCallNotification(String sessionLabel) async {}
+  @override
+  Future<bool> setVoiceFocus(bool enabled) async => enabled;
+  @override
+  Future<bool> showMicModePicker() async => false;
+  @override
   Future<void> endSession() async {
     listening = false;
     liveAudioActive = false;
@@ -138,11 +173,12 @@ class _FakeVoiceLiveTransport implements VoiceLiveTransport {
     required String address,
     String lang = 'ko-KR',
     String? ticket,
+    String sessionContext = '',
     required void Function(Uint8List pcmBytes) onAudio,
     required void Function(Map<String, dynamic> event) onEvent,
     required void Function(String? reason) onClosed,
   }) async {
-    connections.add({'mode': mode, 'address': address, 'lang': lang});
+    connections.add({'mode': mode, 'address': address, 'lang': lang, 'sessionContext': sessionContext});
     _onAudio = onAudio;
     _onEvent = onEvent;
     _onClosed = onClosed;
@@ -234,6 +270,12 @@ void main() {
     await vc.toggleMute();
     expect(vc.muted, false);
 
+    expect(vc.speakerOn, false);
+    expect(bridge.speaker, false);
+
+    await vc.toggleSpeaker();
+    expect(vc.speakerOn, true);
+    expect(bridge.speaker, true);
     await vc.toggleSpeaker();
     expect(vc.speakerOn, false);
     expect(bridge.speaker, false);
@@ -247,6 +289,26 @@ void main() {
     await vc.endCall();
     expect(vc.active, false);
     expect(bridge.ended, true);
+    vc.dispose();
+    ctrl.dispose();
+  });
+
+  test('new voice call always resets audio route to earpiece (not speakerphone)', () async {
+    final tr = _MockRemoteTransport();
+    final ctrl = HerdrAppController(liveTransport: tr, demoTransport: tr, initialDemoMode: true);
+    await ctrl.init(enablePolling: false);
+
+    final bridge = _FakeVoiceBridge();
+    final vc = MobileVoiceCallController(ctrl, bridge: bridge, geminiKeyProvider: () => 'AIza_test_key_1234');
+    await vc.startCall();
+    await vc.toggleSpeaker();
+    expect(vc.speakerOn, true);
+    await vc.endCall();
+
+    await vc.startCall();
+    expect(vc.speakerOn, false);
+    expect(bridge.speaker, false);
+    await vc.endCall();
     vc.dispose();
     ctrl.dispose();
   });
@@ -345,13 +407,13 @@ void main() {
     expect(vc.activeToolSummary, '');
     expect(vc.phase, VoiceCallPhase.listening);
 
-    // Mid-call session switch -> sends set_target without hanging up
+    // Mid-call session switch -> sends set_target (followed by context_update) without hanging up
     await ctrl.selectSession('workstation-a/t5');
     expect(vc.active, true);
     expect(vc.targetAddress, 'workstation-a/t5');
-    expect(live.sentJson.last['type'], 'set_target');
-    expect(live.sentJson.last['address'], 'workstation-a/t5');
-    expect(live.sentJson.last['name'], 'OmO Worker');
+    final setTargetMsg = live.sentJson.lastWhere((m) => m['type'] == 'set_target');
+    expect(setTargetMsg['address'], 'workstation-a/t5');
+    expect(setTargetMsg['name'], 'OmO Worker');
 
     await vc.endCall();
     expect(vc.active, false);
@@ -631,5 +693,351 @@ void main() {
     await tester.pumpAndSettle();
     expect(ctrl.hasGeminiApiKey, false);
     expect(find.byKey(const Key('composer-voice-call-locked')), findsOneWidget);
+  });
+
+  test('Gemini Live grounds setup in live session context, syncs feed updates & ends on external/BT hangup', () async {
+    final tr = _MockRemoteTransport();
+    final ctrl = HerdrAppController(liveTransport: tr, demoTransport: tr, initialDemoMode: false);
+    await ctrl.init(enablePolling: false);
+
+    // Populate live session turns and a pending prompt before starting call
+    ctrl.turns = const [
+      ChatTurn(role: 'user', text: '결제 API 타임아웃 원인 찾아줘'),
+      ChatTurn(role: 'agent', text: 'Redis 락 해제 누락을 발견했고 테스트를 수정 중입니다.'),
+    ];
+    ctrl.pendingPrompt = const PendingPrompt(
+      kind: 'question',
+      title: '스테이징 배포까지 진행할까요?',
+      options: [PromptOption(index: 1, label: '예, 바로 배포'), PromptOption(index: 2, label: '아니오')],
+    );
+
+    final bridge = _FakeVoiceBridge();
+    final live = _FakeVoiceLiveTransport();
+    final vc = MobileVoiceCallController(
+      ctrl,
+      bridge: bridge,
+      liveTransport: live,
+      geminiKeyProvider: () => 'AIza_grounding_test_key',
+    );
+
+    await vc.startCall();
+    expect(vc.active, true);
+    expect(vc.sessionContextSynced, true);
+    expect(live.connections.length, 1);
+    final initCtx = live.connections.first['sessionContext'] ?? '';
+    expect(initCtx, contains('Redis 락 해제 누락'));
+    expect(initCtx, contains('스테이징 배포까지 진행할까요?'));
+
+    // Verify buildDirectGeminiSetupPayload embeds strict grounding + context
+    final setupPayload = buildDirectGeminiSetupPayload(
+      address: ctrl.activeAddress ?? '',
+      lang: 'ko-KR',
+      sessionContext: initCtx,
+    );
+    final sysText = ((((setupPayload['setup'] as Map)['systemInstruction'] as Map)['parts'] as List).first as Map)['text'] as String;
+    expect(sysText, contains('SESSION GROUNDING'));
+    expect(sysText, contains('CONTINUOUS Q&A RESPONSE'));
+    expect(sysText, contains('Redis 락 해제 누락'));
+
+    // Simulate new host agent answer arriving mid-call -> live context_update pushed with notify=true
+    ctrl.turns = const [
+      ChatTurn(role: 'user', text: '결제 API 타임아웃 원인 찾아줘'),
+      ChatTurn(role: 'agent', text: 'Redis 락 해제 누락을 발견했고 테스트를 수정 중입니다.'),
+      ChatTurn(role: 'agent', text: '단위 테스트 24/24 모두 통과했습니다.'),
+    ];
+    ctrl.channels.bump(ctrl.channels.feed);
+    final ctxUpdates = live.sentJson.where((m) => m['type'] == 'context_update').toList();
+    expect(ctxUpdates.isNotEmpty, true);
+    expect('${ctxUpdates.last['context']}', contains('단위 테스트 24/24'));
+    expect(ctxUpdates.last['notify'], true);
+
+    // External/Bluetooth hangup notification must end the active call automatically
+    await bridge.emit('onHangupFromNotification', {'reason': 'bluetooth_media_button'});
+    expect(vc.active, false);
+    expect(vc.phase, VoiceCallPhase.idle);
+    expect(live.closeCount, 1);
+    expect(bridge.ended, true);
+
+    await tr.sseCtrl.close();
+    vc.dispose();
+    ctrl.dispose();
+  });
+
+  testWidgets('voice call overlay visibility setting toggles banner & full overlay, persists, and keeps call controllable', (tester) async {
+    SharedPreferences.setMockInitialValues({});
+    final sec = _InMemorySecureStore();
+    final tr = _MockRemoteTransport();
+    final ctrl = HerdrAppController(liveTransport: tr, demoTransport: tr, secureStore: sec, initialDemoMode: true);
+    await ctrl.init(enablePolling: false);
+    await ctrl.setGeminiApiKey('AIzaSy_Overlay_9999');
+
+    final bridge = _FakeVoiceBridge();
+    final vc = MobileVoiceCallController(ctrl, bridge: bridge);
+    addTearDown(() async {
+      await vc.endCall();
+      vc.dispose();
+      ctrl.dispose();
+      await tr.sseCtrl.close();
+    });
+
+    await vc.startCall(openFullSheet: true);
+    expect(ctrl.showVoiceCallOverlay, true);
+    expect(vc.expanded, true);
+
+    await tester.pumpWidget(MaterialApp(
+      theme: buildHerdrTheme(Brightness.dark),
+      home: Scaffold(
+        body: Stack(
+          children: [
+            Column(
+              children: [
+                VoiceCallBanner(call: vc),
+                VoiceCallToggleChip(voiceCall: vc),
+                Expanded(child: MobileSettingsView(controller: ctrl)),
+              ],
+            ),
+            VoiceCallFullOverlay(call: vc),
+          ],
+        ),
+      ),
+    ));
+    await tester.pump(const Duration(milliseconds: 150));
+
+    // Default ON: banner & full overlay visible
+    expect(find.byKey(const Key('mobile-voice-call-banner')), findsOneWidget);
+    expect(find.byKey(const Key('voice-call-full-overlay')), findsOneWidget);
+
+    // Collapse full overlay to access settings toggle, then turn overlay OFF
+    vc.setExpanded(false);
+    await tester.pump(const Duration(milliseconds: 150));
+    expect(find.byKey(const Key('voice-call-full-overlay')), findsNothing);
+    expect(find.byKey(const Key('mobile-voice-call-banner')), findsOneWidget);
+
+    await tester.scrollUntilVisible(
+      find.byKey(const Key('settings-voice-call-overlay')),
+      260,
+      scrollable: find.byType(Scrollable).first,
+    );
+    await tester.pump(const Duration(milliseconds: 150));
+    await tester.tap(find.byKey(const Key('settings-voice-call-overlay')));
+    await tester.pump(const Duration(milliseconds: 150));
+
+    // OFF: banner hidden, full overlay blocked, call remains active, persisted to SharedPreferences
+    expect(ctrl.showVoiceCallOverlay, false);
+    expect(vc.active, true);
+    expect(find.byKey(const Key('mobile-voice-call-banner')), findsNothing);
+    vc.setExpanded(true);
+    await tester.pump();
+    expect(vc.expanded, false);
+    expect(find.byKey(const Key('voice-call-full-overlay')), findsNothing);
+
+    final sp = await SharedPreferences.getInstance();
+    expect(sp.getBool('herdr.showVoiceCallOverlay'), false);
+
+    // Tapping VoiceCallToggleChip while active + overlay hidden cleanly ends the call
+    await tester.tap(find.byKey(const Key('composer-voice-call-btn')));
+    await tester.pump(const Duration(milliseconds: 150));
+    expect(vc.active, false);
+    expect(bridge.ended, true);
+
+    // Turning back ON restores preference
+    await tester.tap(find.byKey(const Key('settings-voice-call-overlay')));
+    await tester.pump(const Duration(milliseconds: 150));
+    expect(ctrl.showVoiceCallOverlay, true);
+    expect((await SharedPreferences.getInstance()).getBool('herdr.showVoiceCallOverlay'), true);
+    await vc.endCall();
+    await tester.pump();
+  });
+
+  testWidgets('Gemini API usage/cost tracking + ComposerBar in-call status & hangup (overlay + input bar)', (tester) async {
+    SharedPreferences.setMockInitialValues({});
+    final sec = _InMemorySecureStore();
+    final tr = _MockRemoteTransport();
+    final ctrl = HerdrAppController(liveTransport: tr, demoTransport: tr, secureStore: sec, initialDemoMode: false);
+    await ctrl.init(enablePolling: false);
+    await ctrl.setGeminiApiKey('AIzaSy_CostAndComposer_1234');
+
+    final bridge = _FakeVoiceBridge();
+    final live = _FakeVoiceLiveTransport();
+    final vc = MobileVoiceCallController(ctrl, bridge: bridge, liveTransport: live);
+    addTearDown(() async {
+      await vc.endCall();
+      vc.dispose();
+      ctrl.dispose();
+      await tr.sseCtrl.close();
+    });
+
+    await vc.startCall();
+    expect(vc.active, true);
+    expect(vc.mode, VoiceCallMode.geminiLive);
+
+    // Emit cumulative Gemini usageMetadata frames -> accurate modality-weighted USD cost without double-counting
+    live.emitEvent({
+      'type': 'usage',
+      'usageMetadata': {
+        'promptTokensDetails': [
+          {'modality': 'TEXT', 'tokenCount': 1000},
+          {'modality': 'AUDIO', 'tokenCount': 1000},
+        ],
+        'responseTokensDetails': [
+          {'modality': 'TEXT', 'tokenCount': 500},
+          {'modality': 'AUDIO', 'tokenCount': 1000},
+        ],
+      },
+    });
+    // Expected: (1000*0.5 + 1000*3.0 + 500*2.0 + 1000*12.0) / 1e6 = $0.0165
+    expect(ctrl.geminiUsage.currentCallTokens, 3500);
+    expect(ctrl.geminiUsage.currentCallCostUsd, closeTo(0.0165, 1e-6));
+
+    // Cumulative second frame with +500 input audio -> only delta added
+    live.emitEvent({
+      'type': 'usage',
+      'usageMetadata': {
+        'promptTokensDetails': [
+          {'modality': 'TEXT', 'tokenCount': 1000},
+          {'modality': 'AUDIO', 'tokenCount': 1500},
+        ],
+        'responseTokensDetails': [
+          {'modality': 'TEXT', 'tokenCount': 500},
+          {'modality': 'AUDIO', 'tokenCount': 1000},
+        ],
+      },
+    });
+    expect(ctrl.geminiUsage.currentCallTokens, 4000);
+    expect(ctrl.geminiUsage.currentCallCostUsd, closeTo(0.0180, 1e-6));
+
+    await tester.pumpWidget(MaterialApp(
+      theme: buildHerdrTheme(Brightness.dark),
+      home: Scaffold(
+        body: Column(
+          children: [
+            Expanded(child: MobileSettingsView(controller: ctrl)),
+            ComposerBar(controller: ctrl, voiceCall: vc),
+          ],
+        ),
+      ),
+    ));
+    await tester.pump(const Duration(milliseconds: 150));
+
+    // Composer shows BOTH the composer-side overlay strip AND embedded in-call status + hangup button
+    expect(find.byKey(const Key('composer-voice-call-overlay')), findsOneWidget);
+    expect(find.byKey(const Key('composer-voice-overlay-hangup-btn')), findsOneWidget);
+    expect(find.byKey(const Key('composer-voice-status-bar')), findsOneWidget);
+    expect(find.byKey(const Key('composer-voice-hangup-btn')), findsOneWidget);
+    expect(find.textContaining('\$0.018'), findsWidgets);
+
+    // When overlay display option is turned OFF, composer overlay hides,
+    // while embedded composer in-call status bar + hangup button stay visible!
+    ctrl.setShowVoiceCallOverlay(false);
+    await tester.pump(const Duration(milliseconds: 150));
+    expect(find.byKey(const Key('composer-voice-call-overlay')), findsNothing);
+    expect(find.byKey(const Key('composer-voice-status-bar')), findsOneWidget);
+    expect(find.byKey(const Key('composer-voice-hangup-btn')), findsOneWidget);
+
+    // Tapping hangup inside composer ends the call cleanly
+    await tester.tap(find.byKey(const Key('composer-voice-hangup-btn')));
+    await tester.pump(const Duration(milliseconds: 150));
+    expect(vc.active, false);
+    expect(find.byKey(const Key('composer-voice-status-bar')), findsNothing);
+
+    // Settings displays Gemini API cost card & reset works
+    await tester.scrollUntilVisible(
+      find.byKey(const Key('settings-gemini-cost-card')),
+      260,
+      scrollable: find.byType(Scrollable).first,
+    );
+    await tester.pump(const Duration(milliseconds: 150));
+    expect(find.byKey(const Key('settings-gemini-cost-card')), findsOneWidget);
+    expect(find.byKey(const Key('settings-gemini-cost-today')), findsOneWidget);
+    await tester.tap(find.byKey(const Key('settings-gemini-cost-reset-btn')));
+    await tester.pump(const Duration(milliseconds: 150));
+    expect(ctrl.geminiUsage.totalTokens, 0);
+    expect(ctrl.geminiUsage.totalCostUsd, 0.0);
+    await vc.endCall();
+    await tester.pump();
+  });
+
+  testWidgets('biometric lock shields chat/session content until authenticated, re-locks on background & persists', (tester) async {
+    SharedPreferences.setMockInitialValues({});
+    final sec = _InMemorySecureStore();
+    final bio = _FakeBiometricLock();
+    final tr = _MockRemoteTransport();
+    final ctrl = HerdrAppController(
+      liveTransport: tr,
+      demoTransport: tr,
+      secureStore: sec,
+      biometricLock: bio,
+      initialDemoMode: true,
+    );
+    await ctrl.init(enablePolling: false);
+    addTearDown(() async {
+      ctrl.dispose();
+      await tr.sseCtrl.close();
+    });
+
+    await tester.pumpWidget(MaterialApp(
+      theme: buildHerdrTheme(Brightness.dark),
+      home: Scaffold(
+        body: Stack(
+          children: [
+            MobileSettingsView(controller: ctrl),
+            BiometricLockOverlay(controller: ctrl),
+          ],
+        ),
+      ),
+    ));
+    await tester.pumpAndSettle();
+
+    expect(ctrl.biometricLockEnabled, false);
+    expect(ctrl.isBiometricLocked, false);
+    expect(find.byKey(const Key('biometric-lock-overlay')), findsNothing);
+
+    // Enable biometric lock via Settings -> authenticates, persists, sets FLAG_SECURE
+    await tester.scrollUntilVisible(
+      find.byKey(const Key('settings-biometric-lock')),
+      260,
+      scrollable: find.byType(Scrollable).first,
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('settings-biometric-lock')));
+    await tester.pumpAndSettle();
+    expect(bio.authCalls, 1);
+    expect(ctrl.biometricLockEnabled, true);
+    expect(bio.secureScreen, true);
+    expect((await SharedPreferences.getInstance()).getBool('herdr.biometricLockEnabled'), true);
+
+    // Simulate app moving to background -> immediately covers UI with BiometricLockOverlay
+    ctrl.lockForBiometricPrivacy();
+    await tester.pumpAndSettle();
+    expect(ctrl.isBiometricLocked, true);
+    expect(find.byKey(const Key('biometric-lock-overlay')), findsOneWidget);
+
+    // Failed biometric auth keeps overlay locked and surfaces error
+    bio.nextAuthOk = false;
+    bio.nextError = '지문이 일치하지 않습니다.';
+    await tester.tap(find.byKey(const Key('biometric-unlock-btn')));
+    await tester.pumpAndSettle();
+    expect(ctrl.isBiometricLocked, true);
+    expect(find.byKey(const Key('biometric-lock-error')), findsOneWidget);
+
+    // Successful biometric auth unlocks and removes overlay
+    bio.nextAuthOk = true;
+    await tester.tap(find.byKey(const Key('biometric-unlock-btn')));
+    await tester.pumpAndSettle();
+    expect(ctrl.isBiometricLocked, false);
+    expect(find.byKey(const Key('biometric-lock-overlay')), findsNothing);
+
+    // Fresh app startup with biometricLockEnabled=true starts locked automatically
+    final ctrl2 = HerdrAppController(
+      liveTransport: tr,
+      demoTransport: tr,
+      secureStore: sec,
+      biometricLock: bio,
+      initialDemoMode: true,
+    );
+    await ctrl2.init(enablePolling: false);
+    expect(ctrl2.biometricLockEnabled, true);
+    expect(ctrl2.isBiometricLocked, true);
+    ctrl2.dispose();
   });
 }

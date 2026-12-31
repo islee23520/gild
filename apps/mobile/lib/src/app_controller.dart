@@ -6,11 +6,14 @@ import 'dart:typed_data';
 import 'package:flutter/material.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'agent_summon.dart';
+import 'app_updater.dart';
+import 'biometric_lock.dart';
 import 'browser_session_state.dart';
 import 'dori_inbox_policy.dart';
 import 'workspace_guests.dart';
 import 'api_client.dart';
 import 'gateway_rpc.dart';
+import 'gemini_usage_tracker.dart';
 import 'github_auth_client.dart';
 import 'gonow_attribution.dart';
 import 'i18n.dart';
@@ -28,8 +31,8 @@ import 'theme.dart';
 import 'ui_channels.dart';
 import 'viewport_layout.dart';
 
-const String kAppVersion = '0.2.79';
-const int kAppBuildNumber = 92;
+const String kAppVersion = '0.2.81';
+const int kAppBuildNumber = 94;
 
 final RegExp _kStrictAppVersionRe = RegExp(r'^v?(\d{1,9})\.(\d{1,9})\.(\d{1,9})(?:\+(\d{1,9}))?$');
 
@@ -95,6 +98,7 @@ class HerdrAppController extends ChangeNotifier {
     MediaChunkFetcher? mediaChunkFetcher,
     PtyAnswerDispatcher? ptyAnswerDispatcher,
     SecureStoreChannel? secureStore,
+    BiometricLockChannel? biometricLock,
     Duration sseInitialBackoff = const Duration(seconds: 2),
     bool initialDemoMode = true,
     bool showOnboardingIfFresh = false,
@@ -107,6 +111,7 @@ class HerdrAppController extends ChangeNotifier {
         _mediaChunkFetcher = mediaChunkFetcher,
         _ptyAnswerDispatcher = ptyAnswerDispatcher,
         _secureStore = secureStore ?? const SecureStoreChannel(),
+        _biometricLock = biometricLock ?? const BiometricLockChannel(),
         _showOnboardingIfFresh = showOnboardingIfFresh,
         _showOnboarding = showOnboardingIfFresh,
         demoMode = showOnboardingIfFresh ? false : initialDemoMode {
@@ -126,6 +131,89 @@ class HerdrAppController extends ChangeNotifier {
   final MediaChunkFetcher? _mediaChunkFetcher;
   final PtyAnswerDispatcher? _ptyAnswerDispatcher;
   final SecureStoreChannel _secureStore;
+  final BiometricLockChannel _biometricLock;
+  bool biometricLockEnabled = false;
+  bool biometricUnlocked = true;
+  bool biometricAuthenticating = false;
+  String biometricError = '';
+  bool get isBiometricLocked => biometricLockEnabled && !biometricUnlocked;
+
+  Future<BiometricAvailability> checkBiometricAvailability() => _biometricLock.isAvailable();
+
+  void lockForBiometricPrivacy() {
+    if (!biometricLockEnabled || biometricAuthenticating) return;
+    if (!biometricUnlocked) return;
+    biometricUnlocked = false;
+    biometricError = '';
+    channels.bump(channels.chrome);
+    _emit();
+  }
+
+  Future<bool> unlockWithBiometrics({String? reason}) async {
+    if (!biometricLockEnabled) {
+      biometricUnlocked = true;
+      biometricError = '';
+      return true;
+    }
+    if (biometricAuthenticating) return false;
+    biometricAuthenticating = true;
+    biometricError = '';
+    channels.bump(channels.chrome);
+    _emit();
+    try {
+      final res = await _biometricLock.authenticate(
+        reason: reason ?? '대화 내용과 세션 정보를 보려면 생체 인증이 필요합니다.',
+      );
+      if (res.ok) {
+        biometricUnlocked = true;
+        biometricError = '';
+        return true;
+      }
+      biometricError = res.error.isNotEmpty ? res.error : '생체 인증에 실패했습니다. 다시 시도해 주세요.';
+      return false;
+    } finally {
+      biometricAuthenticating = false;
+      channels.bump(channels.chrome);
+      _emit();
+    }
+  }
+
+  Future<bool> setBiometricLockEnabled(bool enabled) async {
+    if (biometricLockEnabled == enabled) return true;
+    if (biometricAuthenticating) return false;
+    biometricAuthenticating = true;
+    biometricError = '';
+    channels.bump(channels.chrome);
+    _emit();
+    try {
+      if (enabled) {
+        final avail = await _biometricLock.isAvailable();
+        if (!avail.available) {
+          biometricError = '이 기기에 생체 인증 또는 화면 잠금이 설정되어 있지 않습니다.';
+          return false;
+        }
+      }
+      final res = await _biometricLock.authenticate(
+        reason: enabled
+            ? '생체 인식 보안 잠금을 활성화하려면 본인 인증이 필요합니다.'
+            : '생체 인식 보안 잠금을 해제하려면 본인 인증이 필요합니다.',
+      );
+      if (!res.ok) {
+        biometricError = res.error.isNotEmpty ? res.error : '생체 인증이 취소되었습니다.';
+        return false;
+      }
+      biometricLockEnabled = enabled;
+      biometricUnlocked = true;
+      biometricError = '';
+      unawaited(_biometricLock.setSecureScreen(enabled));
+      await _save(saveTokens: false);
+      return true;
+    } finally {
+      biometricAuthenticating = false;
+      channels.bump(channels.chrome);
+      _emit();
+    }
+  }
   late final MobileBrowserSessionState browserSession = MobileBrowserSessionState(this);
   String _geminiApiKey = '';
   bool get hasGeminiApiKey => _geminiApiKey.trim().isNotEmpty;
@@ -157,13 +245,14 @@ class HerdrAppController extends ChangeNotifier {
   }
   late final EncryptedSseClient _sseClient;
   final AgentAlertTracker _alertTracker = AgentAlertTracker();
+  final GeminiUsageTracker geminiUsage = GeminiUsageTracker();
   final UiChannels channels = UiChannels();
   final bool _showOnboardingIfFresh;
   bool _showOnboarding = false;
   bool onboardingDone = false;
   bool get showOnboarding => _showOnboarding;
   bool demoMode, connecting = false, sending = false, verbose = true, doriReplyExternal = true, alertsEnabled = true;
-  bool enterToSend = false, showComposerAuxBar = false, terminalFitWidth = false;
+  bool enterToSend = false, showComposerAuxBar = false, showVoiceCallOverlay = true, terminalFitWidth = false;
   bool syncHostTheme = false;
   HostThemeTokens? latestHostThemeTokens;
   int sseResyncCount = 0;
@@ -224,10 +313,42 @@ class HerdrAppController extends ChangeNotifier {
   int _fleetHistoryFetchedAtMs = 0;
   int _fleetHistoryReqSeq = 0;
 
+  final AppUpdaterBridge _appUpdater = AppUpdaterBridge();
+  String latestApkSha256 = '';
+  String iosTestflightUrl = '';
+  String iosLatestVersion = '';
+  bool updateDownloading = false;
+  double updateProgress = 0.0;
+  String updatePhase = '';
+  String updateError = '';
+  bool updateNeedsInstallPerm = false;
+  bool updateBannerDismissed = false;
+  int _lastAutoUpdateCheckMs = 0;
+
+  bool get _isIosDevice {
+    try { return Platform.isIOS; } catch (_) { return false; }
+  }
+
+  bool get _isAndroidDevice {
+    try { return Platform.isAndroid; } catch (_) { return false; }
+  }
+
+  String get latestUpdateLabel {
+    if (_isIosDevice && iosLatestVersion.isNotEmpty) return iosLatestVersion;
+    return latestApkVersion.isNotEmpty ? latestApkVersion : '최신';
+  }
+
   bool get hasAppUpdate {
+    if (_isIosDevice) {
+      if (iosTestflightUrl.isEmpty || iosLatestVersion.isEmpty) return false;
+      final norm = iosLatestVersion.replaceAllMapped(RegExp(r'\s*\(Build\s+(\d+)\)', caseSensitive: false), (m) => '+${m.group(1)}');
+      return isNewerAppVersion(norm);
+    }
     if (!apkAvailable) return false;
     return isNewerAppVersion(latestApkVersion);
   }
+
+  bool get showUpdateBanner => !demoMode && (updateDownloading || updateNeedsInstallPerm || (hasAppUpdate && !updateBannerDismissed));
 
   String get apkDownloadUrl {
     final v = latestApkVersion.trim();
@@ -236,22 +357,105 @@ class HerdrAppController extends ChangeNotifier {
         : '${activeProfile.cleanBaseUrl}/download/gild-android.apk?v=${Uri.encodeQueryComponent(v)}';
   }
 
+  void dismissUpdateBanner() {
+    updateBannerDismissed = true;
+    channels.bump(channels.chrome);
+    _emit();
+  }
+
+  Future<void> startAppUpdate() async {
+    if (_disposed || updateDownloading) return;
+    updateError = '';
+    if (_isIosDevice && iosTestflightUrl.isNotEmpty) {
+      await GithubAuthClient(liveTransport).openExternalUrl(iosTestflightUrl);
+      return;
+    }
+    if (!apkAvailable) {
+      await checkAppUpdate();
+      if (!apkAvailable) return;
+    }
+    if (!_isAndroidDevice) {
+      await GithubAuthClient(liveTransport).openExternalUrl(apkDownloadUrl);
+      return;
+    }
+    updateDownloading = true;
+    updateProgress = 0.0;
+    updatePhase = 'downloading';
+    updateBannerDismissed = false;
+    channels.bump(channels.chrome);
+    _emit();
+    _appUpdater.setProgressHandler((p) {
+      if (_disposed) return;
+      updateProgress = (p.percent / 100.0).clamp(0.0, 1.0);
+      updatePhase = p.phase;
+      channels.bump(channels.chrome);
+      _emit();
+    });
+    final res = await _appUpdater.downloadAndInstall(
+      url: apkDownloadUrl,
+      expectedSha256: latestApkSha256,
+    );
+    _appUpdater.setProgressHandler(null);
+    if (_disposed) return;
+    updateDownloading = false;
+    if (res.status == 'unsupported') {
+      await GithubAuthClient(liveTransport).openExternalUrl(apkDownloadUrl);
+    } else if (res.ok && res.status == 'needs_permission') {
+      updateNeedsInstallPerm = true;
+      updateError = '';
+    } else if (res.ok) {
+      updateNeedsInstallPerm = false;
+      updateError = '';
+    } else {
+      updateError = res.error.isNotEmpty ? res.error : '업데이트 설치 실패';
+    }
+    channels.bump(channels.chrome);
+    _emit();
+  }
+
+  Future<void> onAppResumedForUpdate() async {
+    if (_disposed || demoMode) return;
+    if (updateNeedsInstallPerm) {
+      final res = await _appUpdater.installPendingUpdate();
+      if (!_disposed && res.ok) {
+        updateNeedsInstallPerm = false;
+        channels.bump(channels.chrome);
+        _emit();
+      }
+    }
+    final now = DateTime.now().millisecondsSinceEpoch;
+    if (now - _lastAutoUpdateCheckMs >= 10 * 60 * 1000) {
+      _lastAutoUpdateCheckMs = now;
+      await checkAppUpdate();
+    }
+  }
+
   Future<void> refreshHealth() async {
     if (_disposed || activeProfile.cleanBaseUrl.isEmpty) return;
     try {
       final h = await fetchHealthRpc(_transport, activeProfile);
       final avail = !demoMode && h['apkAvailable'] == true;
       final ver = demoMode ? '' : '${h['apkVersion'] ?? ''}'.trim();
+      final sha = demoMode ? '' : '${h['apkSha256'] ?? ''}'.trim();
+      final tfUrl = demoMode ? '' : '${h['iosTestflightUrl'] ?? ''}'.trim();
+      final iosVer = demoMode ? '' : '${h['iosVersion'] ?? ''}'.trim();
       final vl = h['voiceLive'];
       final nextGemini = vl is Map && vl['geminiLive'] == true;
       final nextHostStream = vl is Map && vl['hostAgyStream'] == true;
       if (avail != apkAvailable ||
           ver != latestApkVersion ||
+          sha != latestApkSha256 ||
+          tfUrl != iosTestflightUrl ||
+          iosVer != iosLatestVersion ||
           nextGemini != voiceLiveGeminiAvailable ||
           nextHostStream != voiceLiveHostStreamAvailable ||
           !voiceLiveHealthChecked) {
+        if (ver != latestApkVersion) updateBannerDismissed = false;
         apkAvailable = avail;
         latestApkVersion = ver;
+        latestApkSha256 = sha;
+        iosTestflightUrl = tfUrl;
+        iosLatestVersion = iosVer;
         voiceLiveGeminiAvailable = nextGemini;
         voiceLiveHostStreamAvailable = nextHostStream;
         voiceLiveHealthChecked = true;
@@ -267,6 +471,7 @@ class HerdrAppController extends ChangeNotifier {
   ChatViewMode globalViewMode = ChatViewMode.chat;
   final Map<String, String> _drafts = {};
   final Map<String, QuotedReply> _quotes = {};
+  final Map<String, List<ArtifactReviewComment>> _reviewComments = {};
   int _quoteFocusSeq = 0;
   int _composerFocusSeq = 0;
   final Map<String, List<OptimisticTurnEntry>> _pendingSent = {};
@@ -392,6 +597,76 @@ class HerdrAppController extends ChangeNotifier {
   TerminalSession? get activeSession => locateSessionByAddress(activeAddress, doriInfo, terminals);
   String get currentDraft => _drafts[activeAddress ?? ''] ?? '';
   QuotedReply? get currentQuote => _quotes[activeAddress ?? ''];
+  String _reviewScopeKey(String? address) {
+    final addr = (address ?? activeAddress ?? '').trim();
+    if (addr.isEmpty) return '';
+    final hostId = _liveTransport is HttpHerdrTransport ? (_liveTransport.currentHostId(activeProfile) ?? '') : '';
+    return '${activeProfile.cleanBaseUrl}|${activeProfile.token}|$hostId|$demoMode|$addr';
+  }
+
+  List<ArtifactReviewComment> reviewCommentsFor(String? address) {
+    final key = _reviewScopeKey(address);
+    if (key.isEmpty) return const <ArtifactReviewComment>[];
+    return List<ArtifactReviewComment>.unmodifiable(_reviewComments[key] ?? const <ArtifactReviewComment>[]);
+  }
+  List<ArtifactReviewComment> get currentReviewComments => reviewCommentsFor(activeAddress);
+
+  void addReviewComment({
+    required String artifactName,
+    required String artifactPath,
+    required String text,
+    String section = '',
+    String? address,
+  }) {
+    final key = _reviewScopeKey(address);
+    final clean = text.trim();
+    if (key.isEmpty || clean.isEmpty) return;
+    final list = _reviewComments.putIfAbsent(key, () => <ArtifactReviewComment>[]);
+    list.add(ArtifactReviewComment(
+      id: 'mrc-${DateTime.now().microsecondsSinceEpoch}-${list.length}',
+      artifactName: artifactName.trim().isNotEmpty ? artifactName.trim() : 'artifact',
+      artifactPath: artifactPath.trim(),
+      section: section.trim(),
+      text: clean,
+      createdAtMs: DateTime.now().millisecondsSinceEpoch,
+    ));
+    if (list.length > 20) list.removeRange(0, list.length - 20);
+    channels.bump(channels.composer);
+    channels.bump(channels.feed);
+    _emit();
+  }
+
+  void removeReviewComment(String id, {String? address}) {
+    final key = _reviewScopeKey(address);
+    final list = _reviewComments[key];
+    if (list == null) return;
+    list.removeWhere((c) => c.id == id);
+    if (list.isEmpty) _reviewComments.remove(key);
+    channels.bump(channels.composer);
+    channels.bump(channels.feed);
+    _emit();
+  }
+
+  void removeReviewCommentsByIds(Iterable<String> ids, {String? scopeKey}) {
+    final drop = ids.where((e) => e.isNotEmpty).toSet();
+    final key = scopeKey ?? _reviewScopeKey(activeAddress);
+    final list = _reviewComments[key];
+    if (drop.isEmpty || list == null) return;
+    list.removeWhere((c) => drop.contains(c.id));
+    if (list.isEmpty) _reviewComments.remove(key);
+    channels.bump(channels.composer);
+    channels.bump(channels.feed);
+    _emit();
+  }
+
+  void clearReviewComments({String? address}) {
+    final key = _reviewScopeKey(address);
+    if (_reviewComments.remove(key) != null) {
+      channels.bump(channels.composer);
+      channels.bump(channels.feed);
+      _emit();
+    }
+  }
   int get quoteFocusSeq => _quoteFocusSeq;
   int get composerFocusSeq => _composerFocusSeq;
 
@@ -430,6 +705,8 @@ class HerdrAppController extends ChangeNotifier {
       localPrefTouchAt: _localPrefTouchAt,
       enterToSend: enterToSend,
       showComposerAuxBar: showComposerAuxBar,
+      showVoiceCallOverlay: showVoiceCallOverlay,
+      biometricLockEnabled: biometricLockEnabled,
       terminalAuxKeyIds: terminalAuxKeyIds,
       syncHostTheme: syncHostTheme,
       onboardingDone: onboardingDone,
@@ -448,11 +725,13 @@ class HerdrAppController extends ChangeNotifier {
   void setTerminalFitZoom(double scale, {bool persist = true}) { final next = scale.clamp(1.0, 3.5); final changed = (next - terminalFitZoom).abs() >= 0.02; if (changed) { terminalFitZoom = next; channels.bump(channels.feed); } if (persist) _save(saveTokens: false); }
   void setEnterToSend(bool enabled) { if (enterToSend == enabled) return; enterToSend = enabled; _save(saveTokens: false); channels.bump(channels.composer); channels.bump(channels.chrome); _emit(); }
   void setShowComposerAuxBar(bool enabled) { if (showComposerAuxBar == enabled) return; showComposerAuxBar = enabled; _save(saveTokens: false); channels.bump(channels.composer); channels.bump(channels.chrome); _emit(); }
+  void setShowVoiceCallOverlay(bool enabled) { if (showVoiceCallOverlay == enabled) return; showVoiceCallOverlay = enabled; _save(saveTokens: false); channels.bump(channels.composer); channels.bump(channels.chrome); _emit(); }
   void setTerminalAuxKeyIds(List<String> ids) { terminalAuxKeyIds = normalizeAuxKeyIds(ids); _save(saveTokens: false); channels.bump(channels.feed); channels.bump(channels.chrome); _emit(); }
 
   Future<SavedLocalState?> loadSavedPrefs() async {
     if (_localPrefsLoaded) return null;
     final savedKey = await loadSecureGeminiApiKey(store: _secureStore);
+    unawaited(geminiUsage.load());
     if (savedKey.isNotEmpty) {
       _geminiApiKey = savedKey;
       channels.bump(channels.chrome);
@@ -482,7 +761,7 @@ class HerdrAppController extends ChangeNotifier {
         _showOnboarding = false;
       }
       mobileDeviceId = saved.mobileDeviceId;
-      themeMode = saved.themeMode; themePreset = saved.themePreset; appLocale = saved.appLocale; syncHostTheme = saved.syncHostTheme; verbose = saved.verbose; mainAgentIcon = saved.mainAgentIcon; terminalFontSize = saved.terminalFontSize; chatTextScale = saved.chatTextScale; terminalFitWidth = saved.terminalFitWidth; terminalFitZoom = saved.terminalFitZoom; globalViewMode = saved.viewMode == 'terminal' ? ChatViewMode.terminal : ChatViewMode.chat; alertsEnabled = saved.alertsEnabled; _localPrefTouchAt = saved.localPrefTouchAt; enterToSend = saved.enterToSend; showComposerAuxBar = saved.showComposerAuxBar; terminalAuxKeyIds = List<String>.from(saved.terminalAuxKeyIds); _drafts..clear()..addAll(saved.drafts);
+      themeMode = saved.themeMode; themePreset = saved.themePreset; appLocale = saved.appLocale; syncHostTheme = saved.syncHostTheme; verbose = saved.verbose; mainAgentIcon = saved.mainAgentIcon; terminalFontSize = saved.terminalFontSize; chatTextScale = saved.chatTextScale; terminalFitWidth = saved.terminalFitWidth; terminalFitZoom = saved.terminalFitZoom; globalViewMode = saved.viewMode == 'terminal' ? ChatViewMode.terminal : ChatViewMode.chat; alertsEnabled = saved.alertsEnabled; _localPrefTouchAt = saved.localPrefTouchAt; enterToSend = saved.enterToSend; showComposerAuxBar = saved.showComposerAuxBar; showVoiceCallOverlay = saved.showVoiceCallOverlay; biometricLockEnabled = saved.biometricLockEnabled; biometricUnlocked = !saved.biometricLockEnabled; unawaited(_biometricLock.setSecureScreen(saved.biometricLockEnabled)); terminalAuxKeyIds = List<String>.from(saved.terminalAuxKeyIds); _drafts..clear()..addAll(saved.drafts);
       channels.onTheme();
       channels.bumpAll();
       _emit();
@@ -884,6 +1163,7 @@ class HerdrAppController extends ChangeNotifier {
       if (_disposed || reqSeq != _stateReqSeq) return;
       final prevAddr = activeAddress;
       machines = snap.machines; terminals = snap.terminals; doriInfo = snap.doriInfo;
+      _syncSessionRadarActivity(terminals);
       if (doriInfo != null) unawaited(refreshCustomDoriAvatarMeta());
       unawaited(refreshUserAvatarMeta(force: forceSync));
       accountLogin = snap.accountLogin; multiTenant = snap.multiTenant; hostConnected = snap.hostConnected; relayHosts = snap.hosts;
@@ -957,6 +1237,7 @@ class HerdrAppController extends ChangeNotifier {
       _turnsUsingNative = snap.usingNative;
       _turnsConvId = snap.convId;
       turns = mergedTurns; rawScreen = snap.rawScreen; pendingPrompt = snap.pendingPrompt; doriThreads = snap.doriThreads; inspector = snap.inspector;
+      sessionLastActivityAt[addr] = DateTime.now();
       if (mergedTurns.isNotEmpty && !isRawOutputFallback) {
         _feedCache[addr] = _CachedFeedSnapshot(
           turns: mergedTurns,
@@ -1894,7 +2175,17 @@ class HerdrAppController extends ChangeNotifier {
     if (addr == null || rawText.isEmpty || sending) return false;
     if (expectedAddress != null && expectedAddress.isNotEmpty && expectedAddress != addr) return false;
     final activeQuote = rawText.startsWith('/') ? null : _quotes.remove(addr);
-    final text = activeQuote != null ? activeQuote.formatOutbound(rawText) : rawText;
+    final reviewScope = _reviewScopeKey(addr);
+    final queuedComments = (!addr.startsWith('dori://') && !rawText.startsWith('/'))
+        ? (_reviewComments.remove(reviewScope) ?? const <ArtifactReviewComment>[])
+        : const <ArtifactReviewComment>[];
+    final quotedText = activeQuote != null ? activeQuote.formatOutbound(rawText) : rawText;
+    final text = queuedComments.isEmpty
+        ? quotedText
+        : '[Artifact Review Comments (${queuedComments.length})]\n${[
+            for (var i = 0; i < queuedComments.length; i++)
+              '${i + 1}. [${queuedComments[i].artifactName}${queuedComments[i].section.isNotEmpty ? ' · "${queuedComments[i].section}"' : ''}] ${queuedComments[i].text}',
+          ].join('\n')}\n\n$quotedText';
     final th = addr.startsWith('dori://') ? activeDoriReplyThread : null;
     if (addr.startsWith('dori://') && th != null && doriReplyPolicy == DoriReplyPolicy.readOnly && (doriReplyExternal || doriReplyMode == 'external')) {
       return false;
@@ -1923,6 +2214,7 @@ class HerdrAppController extends ChangeNotifier {
       return true;
     } catch (_) {
       if (activeQuote != null) _quotes[addr] = activeQuote;
+      if (queuedComments.isNotEmpty) _reviewComments[reviewScope] = [...queuedComments, ...(_reviewComments[reviewScope] ?? const <ArtifactReviewComment>[])];
       bucket.remove(entry);
       if (turnsAddress == addr) turns = turns.where((t) => !identical(t, entry.turn)).toList();
       _lastChatSig = ''; channels.onChat(); channels.bump(channels.composer); _emit(); rethrow;
@@ -2093,6 +2385,171 @@ class HerdrAppController extends ChangeNotifier {
             : (machine ?? activeSession?.machine),
       );
   Future<Map<String, dynamic>> fetchMachinesStatus({bool force = false}) => _transport.getJson(activeProfile, force ? '/api/machines/status?force=1' : '/api/machines/status');
+
+  final Map<String, DateTime> sessionLastActivityAt = {};
+  final Map<String, String> _sessionRadarSig = {};
+
+  void _syncSessionRadarActivity(List<TerminalSession> list, {DateTime? now}) {
+    final refNow = now ?? DateTime.now();
+    final activeAddrs = <String>{};
+    void visit(TerminalSession s) {
+      final addr = s.address.trim();
+      if (addr.isNotEmpty) {
+        activeAddrs.add(addr);
+        final sig = '${s.status ?? ''}|${s.effectiveTitle}|${s.name}';
+        if (_sessionRadarSig[addr] != sig || !sessionLastActivityAt.containsKey(addr)) {
+          _sessionRadarSig[addr] = sig;
+          sessionLastActivityAt[addr] = refNow;
+        }
+      }
+      for (final c in s.children) {
+        visit(c);
+      }
+    }
+    for (final t in list) {
+      visit(t);
+    }
+    _sessionRadarSig.removeWhere((k, _) => !activeAddrs.contains(k));
+    sessionLastActivityAt.removeWhere((k, _) => !activeAddrs.contains(k));
+  }
+
+  Future<Map<String, dynamic>> fetchAgentRadar({int quietMin = 5}) async {
+    if (demoMode) return {'ok': true, 'quietThresholdMin': quietMin, 'items': const []};
+    return _transport.getJson(activeProfile, '/api/sessions/radar?quietMin=$quietMin');
+  }
+
+  Future<Map<String, dynamic>> handoffSession({
+    required TerminalSession from,
+    required String targetProvider,
+    String? targetMachine,
+    String note = '',
+  }) async {
+    if (demoMode) {
+      return {
+        'ok': true,
+        'fromAddress': from.address,
+        'toAddress': from.address,
+        'targetProvider': targetProvider,
+        'targetMachine': targetMachine ?? from.machine ?? 'local',
+        'promptSent': true,
+      };
+    }
+    final res = await _transport.postJson(activeProfile, '/api/sessions/handoff', {
+      'fromAddress': from.address,
+      'targetProvider': targetProvider,
+      if (targetMachine != null && targetMachine.trim().isNotEmpty) 'targetMachine': targetMachine.trim(),
+      if (note.trim().isNotEmpty) 'note': note.trim(),
+    });
+    final toAddr = '${res['toAddress'] ?? ''}'.trim();
+    final promptSent = res['promptSent'] == true;
+    final promptErr = '${res['promptError'] ?? ''}'.trim();
+    if (res['ok'] == true && toAddr.isNotEmpty) {
+      sessionLastActivityAt[toAddr] = DateTime.now();
+      await refreshStateOnly();
+      await selectSession(toAddr);
+      onRemoteNavigate?.call(
+        tab: 'chat',
+        address: toAddr,
+        viewMode: ChatViewMode.chat,
+        notice: promptSent
+            ? '${from.effectiveName} 세션을 $targetProvider(으)로 핸드오프했습니다.'
+            : '${from.effectiveName} 새 세션($toAddr)을 열었지만 프롬프트 전달에 실패했습니다${promptErr.isNotEmpty ? ': $promptErr' : ''}',
+      );
+    }
+    return res;
+  }
+
+  Future<Map<String, dynamic>> fetchFactoryAudit() async {
+    if (demoMode) {
+      return {
+        'ok': true,
+        'schemaVersion': 1,
+        'repoName': 'demo-workspace',
+        'summary': {'pass': 7, 'warn': 1, 'missing': 0, 'ask': 1, 'problem': 0, 'total': 9},
+        'rows': const [
+          {'id': 'upkeep', 'station': 'find', 'title': 'Scheduled upkeep', 'status': 'ask', 'evidence': {'file': '', 'reason': 'Confirm recurring schedule'}},
+          {'id': 'tools', 'station': 'find', 'title': 'Connected tools (no inline keys)', 'status': 'pass', 'evidence': {'file': 'AGENTS.md', 'reason': 'Tools documented, no inline secrets'}},
+          {'id': 'principles', 'station': 'build', 'title': 'Product/Design/Security principles', 'status': 'pass', 'evidence': {'file': 'AGENTS.md', 'reason': 'Guardrails defined'}},
+          {'id': 'instructions', 'station': 'build', 'title': 'Shared agent instructions', 'status': 'pass', 'evidence': {'file': 'AGENTS.md', 'reason': 'Shared instructions present'}},
+          {'id': 'safety', 'station': 'build', 'title': 'Risky-action safety guardrails', 'status': 'pass', 'evidence': {'file': 'AGENTS.md', 'reason': 'Safety rules present'}},
+          {'id': 'fresh-copy', 'station': 'build', 'title': 'Git + lockfile + verify/CI', 'status': 'pass', 'evidence': {'file': 'scripts/verify-local.sh', 'reason': 'Git + verification script present'}},
+          {'id': 'self-check', 'station': 'check', 'title': 'Automated tests & self-check', 'status': 'pass', 'evidence': {'file': 'test/', 'reason': 'Automated tests present'}},
+          {'id': 'second-review', 'station': 'check', 'title': 'Independent second review', 'status': 'warn', 'evidence': {'file': 'AGENTS.md', 'reason': 'Add explicit second-reviewer gate'}},
+          {'id': 'merge', 'station': 'ship', 'title': 'Merge & release decision rules', 'status': 'pass', 'evidence': {'file': 'AGENTS.md', 'reason': 'Merge policy documented'}},
+        ],
+        'factory': {'present': false, 'roles': const [], 'workflows': const []},
+        'deliveryPace': {'available': true, 'days': const [1, 0, 2, 1, 0, 3, 2, 1, 2, 0, 1, 3, 2, 4], 'thisWeek': {'shipped': 13, 'repairs': 3}, 'lastWeek': {'shipped': 9, 'repairs': 2}},
+      };
+    }
+    return _transport.getJson(activeProfile, '/api/factory/audit');
+  }
+
+  Future<Map<String, dynamic>> fetchHarnessesStatus({bool refresh = false}) async {
+    if (demoMode) {
+      return {
+        'ok': true,
+        'schemaVersion': 1,
+        'checkedAt': DateTime.now().millisecondsSinceEpoch ~/ 1000,
+        'machines': [
+          {
+            'machine': 'local',
+            'os': 'unix',
+            'state': 'connected',
+            'harnesses': {
+              'agy': {'installed': true, 'version': '1.x', 'latest': null, 'updateAvailable': false, 'authReady': true, 'authMethod': 'oauth', 'disabled': false, 'usable': true, 'reason': 'ready', 'loginCommand': ['agy', 'login']},
+              'codex': {'installed': true, 'version': '0.180.0', 'latest': '0.180.0', 'updateAvailable': false, 'authReady': true, 'authMethod': 'oauth', 'disabled': false, 'usable': true, 'reason': 'ready', 'loginCommand': ['codex', 'login']},
+              'claude': {'installed': false, 'version': null, 'latest': null, 'updateAvailable': false, 'authReady': false, 'authMethod': 'none', 'disabled': true, 'usable': false, 'reason': 'disabled in agy-omo.jsonc', 'loginCommand': ['claude', 'login']},
+              'omo': {'installed': true, 'version': '5.1.206', 'latest': '5.1.207', 'updateAvailable': true, 'authReady': true, 'authMethod': 'oauth', 'disabled': false, 'usable': true, 'reason': 'ready (optional)', 'loginCommand': ['omo', 'login']},
+              'grok': {'installed': true, 'version': '1.0.70', 'latest': '1.0.122', 'updateAvailable': true, 'authReady': false, 'authMethod': 'none', 'disabled': false, 'usable': false, 'reason': 'auth marker missing', 'loginCommand': ['grok', 'login'], 'remoteLoginCommand': ['grok', 'login', '--device-auth']},
+              'gemini': {'installed': true, 'version': '0.74.1', 'latest': '0.74.1', 'updateAvailable': false, 'authReady': false, 'authMethod': 'none', 'disabled': false, 'usable': false, 'reason': 'auth marker missing', 'loginCommand': ['gemini']},
+            },
+          },
+        ],
+      };
+    }
+    return _transport.getJson(activeProfile, refresh ? '/api/harnesses/status?refresh=1' : '/api/harnesses/status');
+  }
+
+  Future<Map<String, dynamic>> launchHarnessLogin({
+    required String machine,
+    required String tool,
+    List<String>? command,
+  }) async {
+    if (demoMode) {
+      return {'ok': true, 'machine': machine, 'tool': tool, 'address': activeAddress ?? 't1', 'command': command ?? [tool, 'login']};
+    }
+    final res = await _transport.postJson(activeProfile, '/api/harnesses/login', {
+      'machine': machine,
+      'tool': tool,
+      if (command != null && command.isNotEmpty) 'command': command,
+    });
+    final addr = '${res['address'] ?? ''}'.trim();
+    if (res['ok'] == true && addr.isNotEmpty) {
+      await refreshStateOnly();
+      await selectSession(addr);
+      setViewMode(ChatViewMode.terminal);
+      onRemoteNavigate?.call(
+        tab: 'chat',
+        address: addr,
+        viewMode: ChatViewMode.terminal,
+        notice: '$machine · $tool 로그인 터미널을 열었습니다. 인증을 완료한 뒤 상태를 새로고침하세요.',
+      );
+    }
+    return res;
+  }
+
+  Future<Map<String, dynamic>> runHarnessAction({
+    required String machine,
+    required String tool,
+    required String action,
+  }) async {
+    if (demoMode) return {'ok': true, 'machine': machine, 'tool': tool, 'action': action};
+    return _transport.postJson(activeProfile, '/api/harnesses/action', {
+      'machine': machine,
+      'tool': tool,
+      'action': action,
+    });
+  }
   Future<Map<String, dynamic>> fetchRemoteViewInfo({String? machine, bool force = false}) {
     final qp = Uri(queryParameters: {
       if (machine != null && machine.trim().isNotEmpty) 'machine': machine.trim(),
@@ -2234,7 +2691,15 @@ class HerdrAppController extends ChangeNotifier {
   }
   Future<void> unarchiveSidebarKey(String key) => _syncSidebar(DesktopSidebarState(viewMode: sidebarState.viewMode, archived: sidebarState.archived.where((e) => e.key != key).toList()), {'action': 'unarchive', 'key': key});
   Future<void> archiveCompletedSessions(List<TerminalSession> list) => _syncSidebar(applyLocalArchiveCompleted(sidebarState, list), {'action': 'archiveCompleted', 'entries': [for (final s in list.where((x) => x.status == 'idle' || x.status == 'done' || x.status == null)) {'key': archiveKeyForSession(s), 'kind': 'item', 'id': s.address, 'label': s.workspace.isNotEmpty ? s.workspace : s.effectiveName, 'folder': s.cwd, 'status': 'done'}]});
-  Future<bool> submitArtifactReview({required String action, required String artifactName, required String artifactPath, String comment = ''}) async {
+  Future<bool> submitArtifactReview({
+    required String action,
+    required String artifactName,
+    required String artifactPath,
+    String comment = '',
+    List<ArtifactReviewComment>? comments,
+    List<Map<String, dynamic>> decisions = const [],
+    bool approveAll = false,
+  }) async {
     final addr = activeAddress;
     if (addr == null || addr.startsWith('dori://')) return false;
     final startProfile = activeProfile;
@@ -2243,7 +2708,23 @@ class HerdrAppController extends ChangeNotifier {
     final startHostId = hostIdNow();
     final startMachine = activeSession?.machine ?? '';
     final startDemo = demoMode;
-    final res = await dispatchArtifactReview(_transport, startProfile, address: addr, action: action, artifactName: artifactName, artifactPath: artifactPath, comment: comment);
+    final startScopeKey = _reviewScopeKey(addr);
+    final queued = comments ?? reviewCommentsFor(addr);
+    final submittedIds = [for (final c in queued) c.id];
+    final res = await dispatchArtifactReview(
+      _transport,
+      startProfile,
+      address: addr,
+      action: action,
+      artifactName: artifactName,
+      artifactPath: artifactPath,
+      comment: comment,
+      comments: [for (final c in queued) c.toJson()],
+      decisions: decisions,
+      approveAll: approveAll,
+    );
+    final ok = res['ok'] == true;
+    if (ok && submittedIds.isNotEmpty) removeReviewCommentsByIds(submittedIds, scopeKey: startScopeKey);
     if (activeAddress == addr &&
         '${activeProfile.cleanBaseUrl}|${activeProfile.token}' == startProfileKey &&
         hostIdNow() == startHostId &&
@@ -2251,7 +2732,7 @@ class HerdrAppController extends ChangeNotifier {
         demoMode == startDemo) {
       await refreshActiveChat(force: true);
     }
-    return res['ok'] == true;
+    return ok;
   }
   Future<bool> closeSession(String address, {String mode = 'tab'}) async {
     if (address.isEmpty || address.startsWith('dori://')) return false;
@@ -2675,6 +3156,7 @@ class HerdrAppController extends ChangeNotifier {
     if (_ownsMediaCache) mediaCache.zeroizeAndClear();
     _liveTransport.close();
     browserSession.dispose();
+    geminiUsage.dispose();
     channels.dispose();
     super.dispose();
   }

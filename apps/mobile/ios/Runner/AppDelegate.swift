@@ -8,6 +8,7 @@ import UserNotifications
 @objc class AppDelegate: FlutterAppDelegate, FlutterImplicitEngineDelegate, PHPickerViewControllerDelegate {
   private var voiceCallHandler: VoiceCallHandler?
   private var secureStoreHandler: SecureStoreHandler?
+  private var biometricLockHandler: BiometricLockHandler?
   private var pendingAvatarResult: FlutterResult?
   private static let presetToIconName: [String: String?] = [
     "default": nil,
@@ -50,6 +51,7 @@ import UserNotifications
     let messenger = engineBridge.applicationRegistrar.messenger()
     voiceCallHandler = VoiceCallHandler(messenger: messenger)
     secureStoreHandler = SecureStoreHandler(messenger: messenger)
+    biometricLockHandler = BiometricLockHandler(messenger: messenger)
     VoiceTriggerBus.shared.attach(messenger: messenger)
 
     let launcherChannel = FlutterMethodChannel(

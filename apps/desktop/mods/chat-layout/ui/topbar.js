@@ -1,16 +1,19 @@
 import { div } from 'gpui-kit';
 import { h_flex, v_flex } from 'gpui-base';
-import { closeOverlay, exec, layout, layouts, notify, openOverlay, props, run, setShared, settings, shared, terminals, themes, window as appWindow } from 'herdr';
+import { checking, closeOverlay, exec, layout, layouts, notify, openOverlay, props, run, setShared, settings, shared, terminals, themes, window as appWindow } from 'herdr';
 import { UPDATE_STATE_KEY, applyDesktopUpdate } from '../lib/auto-update.js';
 import { DEFAULT_SIDEBAR_TAB } from '../lib/artifact-state.js';
-import { APPEARANCE_KEY, DORI_FEED_KEY, DORI_HC_KEY, INSPECTOR_DATA_KEY, SIDEBAR_PANEL_KEY } from '../lib/channels.js';
+import { APPEARANCE_KEY, DORI_HC_KEY, FEED_MAIN_VIEW_KEY, INSPECTOR_DATA_KEY, NOTIFICATIONS_KEY, SOUNDS_KEY, findNode } from '../lib/channels.js';
 import { buildDoriHcSessionsState } from '../lib/dori-hc-sessions.js';
+import { ERRORS_SHARED_KEY } from '../lib/error-logger.js';
 import { alpha, semanticTokens } from '../lib/format.js';
 import { computeTopBarChrome } from '../lib/overview-state.js';
+import { getTopBarSnapSWR, invalidateTopBarSnap } from '../lib/render-swr.js';
 import { SIDEBAR_WIDTH_KEY, WINDOW_WIDTH_KEY, isRightPanelOpen, syncRawWindowWidth, toggleRightPanel } from '../lib/right-drawer.js';
-import { deriveSessionTitle, getSessionTitle } from '../lib/session-title.js';
 import { SHORTCUTS_KEY, formatKeystroke } from '../lib/shortcuts.js';
 import { GLASS_PRESETS } from '../lib/glass-mode.js';
+import { GILDD_THEME_KEY } from '../lib/gildd-client.js';
+import { resetGilddThemeTokens } from '../lib/theme-tokens.js';
 import { LOCALE_LABELS, SUPPORTED_LOCALES } from '../lib/i18n.js';
 import { getGlassMode, getLocalePref, setGlassMode, setLocalePref, tStr } from '../lib/settings-store.js';
 import { syncMeasuredWidth } from '../lib/sidebar-groups.js';
@@ -18,21 +21,28 @@ import { SIDEBAR_AUTO_HIDE_PX, SIDEBAR_DEFAULT_PX } from '../lib/sidebar-scrub.j
 import { renderAlertsSettings, renderTopAlertsBtn } from './alerts-settings.js';
 import { renderKeysSettings } from './keys-settings.js';
 import { badge, dot, uiIcon } from './primitives.js';
+import { renderTopRemoteBtn, renderTopRemotePicker } from './topbar-remote-btn.js';
 import { renderTopQuickStrip } from './topbar-strip.js';
 
+const TOP_SNAP_KEYS = {
+  APPEARANCE_KEY, DORI_HC_KEY, INSPECTOR_DATA_KEY, UPDATE_STATE_KEY,
+  WINDOW_WIDTH_KEY, FEED_MAIN_VIEW_KEY, NOTIFICATIONS_KEY, SOUNDS_KEY, ERRORS_SHARED_KEY,
+};
+
 export const renderTopBar = (ctx) => {
-  const { view, t, sidebarHidden, artifactHidden } = ctx;
+  const { view, t } = ctx;
   const sem = semanticTokens(t);
-  const currentTheme = String(settings()?.theme || 'theme'), currentLayout = String(shared('layout') || 'chat'), apMode = shared(APPEARANCE_KEY), insp = shared(INSPECTOR_DATA_KEY);
-  const doriHcCounts = insp?.isDori
-    ? buildDoriHcSessionsState({ hcData: shared(DORI_HC_KEY) || shared(DORI_FEED_KEY)?.hc || null, liveTerminals: terminals().filter((tm) => tm.state === 'live'), doriMachine: insp?.machine || null }).counts
-    : null;
+  const snap = getTopBarSnapSWR(view, ctx.cx, {
+    layout, settings, shared, terminals, appWindow, findNode, isRightPanelOpen,
+    computeTopBarChrome, buildDoriHcSessionsState, keys: TOP_SNAP_KEYS, checking,
+  });
+  const sidebarHidden = ctx.sidebarHidden !== undefined ? Boolean(ctx.sidebarHidden) : snap.sidebarHidden;
+  const { currentTheme, currentLayout, apMode, doriHcCounts, swarmWorking, chrome, panelOpen, upd, rawWinW, rvOpen, notifOn, soundOn, errCount, inspMachine } = snap;
   const sideDotColor = doriHcCounts?.blockedCount > 0
     ? sem.blocked
-    : (((insp?.swarm?.counts?.working || 0) > 0 || (doriHcCounts?.workingCount || 0) > 0) ? sem.working : '');
+    : ((swarmWorking > 0 || (doriHcCounts?.workingCount || 0) > 0) ? sem.working : '');
   const stopDrag = (_e, cx) => cx.stop_propagation();
   const own = (el) => el.on_mouse_down('left', stopDrag).on_mouse_down('right', stopDrag);
-  const chrome = computeTopBarChrome({ win: appWindow(), trafficLights: layout()?.traffic_lights, zoom: settings()?.zoom, basePad: 12 });
   const winBtn = (id, iconName, cmd, tip, isClose = false) =>
     own(h_flex().id(id).tooltip(tip).w(chrome.isWindows ? 32 : 26).h(26).flex_shrink(0).items_center().justify_center()
       .rounded(chrome.isWindows ? 5 : 99).cursor_pointer()
@@ -44,12 +54,7 @@ export const renderTopBar = (ctx) => {
       .on_click(() => run(cmd))
       .child(uiIcon(iconName, 11, t.muted)));
   const quickStrip = sidebarHidden ? renderTopQuickStrip({ view, t, cx: ctx.cx, stopDrag }) : null;
-  const sessionTitle = getSessionTitle(insp?.address, { shared }) || deriveSessionTitle({ target: insp }) || insp?.name || '';
   const topW = view.topWidth || 900, compactTop = topW < 920;
-  const sessionMeta = !compactTop ? [insp?.spaceName ? `#${insp.spaceName}` : '', insp?.branch || ''].filter(Boolean).join(' · ') : '';
-  const panelOpen = isRightPanelOpen({ shared, layout });
-  const upd = shared(UPDATE_STATE_KEY);
-  const rawWinW = Number(view.rawWindowWidth || shared(WINDOW_WIDTH_KEY) || 0);
   const panelDeps = { shared, setShared, run, openOverlay, closeOverlay, layout, windowWidth: rawWinW };
   const topIconBtn = (id, tip, iconName, onClick, active = false) => own(
     h_flex().id(id).tooltip(tip).size(26).flex_shrink(0).items_center().justify_center().rounded(6).cursor_pointer()
@@ -60,7 +65,9 @@ export const renderTopBar = (ctx) => {
   );
   return h_flex().size_full().min_w(0).overflow_hidden().items_center().bg(t.canvas).text_color(t.foreground)
     .on_size_change((sz, cx) => {
+      const prevW = view.topWidth || 0;
       syncMeasuredWidth(view, 'topWidth', sz?.width, settings()?.zoom, cx);
+      if (Math.abs((view.topWidth || 0) - prevW) >= 8) invalidateTopBarSnap(view);
       const sbRaw = sidebarHidden ? 0 : (Number(shared(SIDEBAR_WIDTH_KEY)) || SIDEBAR_DEFAULT_PX);
       const totalRawW = Number(sz?.width) > 0 ? Math.round(Number(sz.width) + sbRaw) : 0;
       syncRawWindowWidth(view, totalRawW, setShared);
@@ -68,6 +75,7 @@ export const renderTopBar = (ctx) => {
     .pl(sidebarHidden ? chrome.padLeft : 12).pr(chrome.padRight).gap(compactTop ? 4 : 6)
     .border_b(1).border_color(t.border)
     .when(sidebarHidden, (el) => el.child(topIconBtn('top-sidebar-btn', tStr('sb.open'), 'panel', () => {
+      invalidateTopBarSnap(view);
       if (Number(shared(SIDEBAR_WIDTH_KEY) || 0) < SIDEBAR_AUTO_HIDE_PX) run('layout.resize', { id: 'sidebar', px: SIDEBAR_DEFAULT_PX });
       run('layout.toggle', { id: 'sidebar' });
     }, true)))
@@ -88,17 +96,18 @@ export const renderTopBar = (ctx) => {
     .when(Boolean(upd?.available || upd?.updating), (el) => el.child(own(
       h_flex().id('top-update-btn').tooltip(upd?.updating ? '업데이트 적용 중…' : `새 버전 v${upd?.latestVersion} 설치 및 리로드`).h(24).px(7).gap(4).flex_shrink(0).items_center().rounded(6).cursor_pointer()
         .bg(sem.okBg).border(1).border_color(sem.okText).text_size(10.5).font_semibold().text_color(sem.okText)
-        .on_click((_e, cx) => { cx.spawn(async () => { await applyDesktopUpdate({ exec, shared, setShared, run, notify, isWin: chrome.isWindows }); cx.notify(); }); })
+        .on_click((_e, cx) => { invalidateTopBarSnap(view); cx.spawn(async () => { await applyDesktopUpdate({ exec, shared, setShared, run, notify, isWin: chrome.isWindows }); cx.notify(); }); })
         .child(upd?.updating ? '업데이트 중…' : `↑ v${upd?.latestVersion}`)
     )))
-    .child(renderTopAlertsBtn({ t, own }))
+    .child(renderTopRemoteBtn({ t, own, compactTop, inspMachine, rvOpen }))
+    .child(renderTopAlertsBtn({ t, own, notifOn, soundOn, errCount }))
     .child(topIconBtn('top-theme-btn', tStr('top.theme', { theme: `${currentTheme}${apMode === 'system' ? ' · auto' : ''}` }), 'sparkles', () => openOverlay({ mod: 'chat-layout', props: { role: 'switcher', tab: 'theme' }, kind: 'popup', width: 320, height: 520 })))
     .child(topIconBtn('top-keys-btn', tStr('top.keys'), 'code', () => openOverlay({ mod: 'chat-layout', props: { role: 'switcher', tab: 'keys' }, kind: 'popup', width: 440, height: 540 })))
     .child(topIconBtn('top-mode-btn', tStr('top.layout', { layout: currentLayout }), 'columns-2', () => openOverlay({ mod: 'chat-layout', props: { role: 'switcher', tab: 'mode' }, kind: 'popup', width: 320, height: 440 })))
     .child(own(h_flex().id('top-right-sidebar-btn').tooltip(panelOpen ? tStr('top.rightClose') : tStr('top.rightOpen')).relative().size(26).flex_shrink(0).items_center().justify_center().rounded(6).cursor_pointer()
       .bg(panelOpen ? alpha(t.foreground, 0.1) : '#00000000')
       .hover((st) => st.bg(alpha(t.foreground, 0.08)))
-      .on_click(() => toggleRightPanel(DEFAULT_SIDEBAR_TAB, panelDeps))
+      .on_click(() => { invalidateTopBarSnap(view); toggleRightPanel(DEFAULT_SIDEBAR_TAB, panelDeps); })
       .child(uiIcon('panel-right', 13, panelOpen ? t.foreground : t.muted))
       .when(Boolean(sideDotColor), (e) => e.child(div().absolute().top(3).right(3).size(6).rounded(99).bg(sideDotColor)))))
     .when(chrome.showWindowButtons, (el) => el.child(
@@ -112,6 +121,7 @@ export const renderTopBar = (ctx) => {
 export const renderSwitcher = (ctx) => {
   const { view, t, feedHidden } = ctx;
   const overlayId = props()?.overlay;
+  if (view.switcherTab === 'remote') return renderTopRemotePicker({ view, t, overlayId });
   const s = settings() || {};
   const currentLayout = String(shared('layout') || 'chat');
   const sharedAp = shared(APPEARANCE_KEY);
@@ -155,6 +165,8 @@ export const renderSwitcher = (ctx) => {
       .border(1).border_color(selected ? t.accent : '#00000000')
       .hover((st) => st.bg(selected ? t.selected : t.hover))
       .on_click((_e, cx) => {
+        setShared(GILDD_THEME_KEY, null);
+        resetGilddThemeTokens();
         run('app.theme', { name: th.name });
         if ((isDarkNow && th.light) || (!isDarkNow && !th.light)) {
           view.saveAppearance(th.light ? 'light' : 'dark', cx);

@@ -1,8 +1,8 @@
 import { div, image } from 'gpui-kit';
-import { Input, InputState, h_flex, v_flex } from 'gpui-base';
+import { InputState, h_flex, v_flex } from 'gpui-base';
 import { appHome, checking, closeOverlay, exec, hc, home, layout, notify, openOverlay, props, readTextFile, run, setShared, shared } from 'herdr';
 import { submitArtifactReview } from '../lib/answer-dispatch.js';
-import { resolveReviewSessionAddr } from '../lib/artifact-review.js';
+import { getArtifactReviewStatus, resolveReviewSessionAddr } from '../lib/artifact-review.js';
 import { handleSidebarArtifactKey, selectSidebarArtifactItem } from '../lib/artifact-sidebar-nav.js';
 import { filterArtifactItems, formatArtifactTimestamp, sortArtifactsNewestFirst } from '../lib/artifact-state.js';
 import { ARTIFACT_KEY, ARTIFACT_LIST_KEY, COMPOSER_INSERT_KEY, FEED_ARTIFACT_KEY, TARGET_KEY } from '../lib/channels.js';
@@ -16,19 +16,16 @@ import { buildHtmlToolbarItems, ensureArtImgSize, renderHtmlPreviewBody, resolve
 import { renderMediaArtifactCard } from './media-artifact-ui.js';
 import { openMediaStudio } from './preview.js';
 import { badge, modalHeader, reloadBtn, uiIcon, uiSpinner } from './primitives.js';
+import { dispatchViewerReview, queueCurrentViewerComment, renderArtifactReviewBar } from './review-comments-bar.js';
 import { renderMarkdownBlocks } from './table-view.js';
 
 const ensureReviewInput = (view) => {
   if (view.artifactReviewInput) return view.artifactReviewInput;
-  const inp = InputState.new({ placeholder: '수정 요청·리뷰 의견 입력 후 Enter…' });
+  const inp = InputState.new({ placeholder: '리뷰 코멘트 입력 후 Enter로 누적 (선택 구간 자동 인용)…' });
+  inp.on('change', () => { view._artReviewDraftRev = (view._artReviewDraftRev || 0) + 1; });
   inp.on('submit', (_ev, nextCx) => {
     const ctx = view._artReviewCtx;
-    const comment = String(inp.value() || '').trim();
-    if (!ctx?.session || !comment) return;
-    submitArtifactReview(ctx.session, ctx.name, 'review', view, nextCx, {
-      hc, run, notify, setShared, insertKey: COMPOSER_INSERT_KEY, comment, artPath: ctx.path, checkScreenMenu: true,
-      onDone: (ok) => { if (ok) { inp.set_value(''); view.artReviewOpen = false; } },
-    });
+    if (ctx?.session) queueCurrentViewerComment(view, ctx, nextCx);
   });
   view.artifactReviewInput = inp;
   return inp;
@@ -49,9 +46,12 @@ export const renderArtifactViewer = (ctx, isSidebar = false) => {
   const sem = semanticTokens(t);
   const p = props() || {};
   const overlayId = p.overlay;
-  const listBundle = isSidebar ? (shared(ARTIFACT_LIST_KEY) || {}) : {};
-  const listItems = Array.isArray(listBundle.items) ? listBundle.items : [];
-  const listMachine = listBundle.machine || null;
+  const nowAv = Date.now(), qKey = `${view.artifactQuery || ''}|${view.artifactKindFilter || 'all'}`;
+  const listMemo = isSidebar ? ((view._avListMemo && (nowAv - view._avListMemo.at) < 500 && view._avListMemo.qKey === qKey) ? view._avListMemo : (() => {
+    const lb = shared(ARTIFACT_LIST_KEY) || {}, items = Array.isArray(lb.items) ? lb.items : [];
+    return (view._avListMemo = { at: nowAv, qKey, lb, items, filtered: items.length > 0 ? sortArtifactsNewestFirst(filterArtifactItems(items, view.artifactQuery, view.artifactKindFilter || 'all')) : [] });
+  })()) : null;
+  const listBundle = listMemo ? listMemo.lb : {}, listItems = listMemo ? listMemo.items : [], listMachine = listBundle.machine || null;
   const stale = isSidebar && Boolean(ctx.art?.session) && Boolean(listBundle.address)
     && ctx.art.session !== listBundle.address && !listItems.some((it) => it.path === ctx.art.path);
   const art = stale
@@ -70,8 +70,14 @@ export const renderArtifactViewer = (ctx, isSidebar = false) => {
   const rel = cached?.status === 'ready' ? cached.rel : (art.rel || '');
   const showZoom = imgMode || (showHtmlRender && htmlEntry?.status === 'ready' && Boolean(htmlEntry.rel));
   const zoom = view.viewerZoom || 1;
-  const bodyText = richMedia ? '' : formatArtifactBodyText(name, view.artifactContent, htmlMode);
-  const bodyCap = isSidebar ? 8000 : 36000;
+  const bMemo = view._avBodyMemo;
+  const bodyText = richMedia ? '' : (bMemo && bMemo.name === name && bMemo.raw === view.artifactContent && bMemo.html === htmlMode ? bMemo.val : (view._avBodyMemo = { name, raw: view.artifactContent, html: htmlMode, val: formatArtifactBodyText(name, view.artifactContent, htmlMode) }).val);
+  let bodyCap = isSidebar ? 8000 : 36000;
+  if (isSidebar && bodyText.length > 2400 && view._avWarmKey !== `${path}|${bodyText.length}`) {
+    bodyCap = 2400;
+    const wk = `${path}|${bodyText.length}`;
+    if (view._avWarmingKey !== wk && cx?.timer?.after) { view._avWarmingKey = wk; cx.timer.after(16, (ncx) => { if (view._avWarmingKey === wk) { view._avWarmKey = wk; ncx?.notify?.(); } }); }
+  }
   const bodyClipped = bodyText.length > bodyCap;
   const renderBodyText = bodyClipped ? `${bodyText.slice(0, bodyCap).trimEnd()}\n\n… *(긴 문서 ${bodyText.length.toLocaleString()}자 중 앞 ${bodyCap.toLocaleString()}자만 표시 · ${isSidebar ? '확대 버튼으로 메인 패널에서' : '복사로'} 전체 확인)*` : bodyText;
   const artIcon = mediaIconName(art);
@@ -98,6 +104,7 @@ export const renderArtifactViewer = (ctx, isSidebar = false) => {
     view._renderCx.timer.after(0, (ncx) => { view._artReviewInitQueued = false; ensureReviewInput(view); ncx?.notify?.(); });
   }
   const reviewInput = canApprove && view.artReviewOpen ? (view.artifactReviewInput || null) : null;
+  const reviewStatus = canApprove ? getArtifactReviewStatus(reviewSession, path, shared, art.mtime || matchedListItem?.mtime || 0) : null;
   const onReview = (mode) => (_ev, nextCx) => {
     if (mode === 'review-toggle') {
       view.artReviewOpen = !view.artReviewOpen;
@@ -105,12 +112,8 @@ export const renderArtifactViewer = (ctx, isSidebar = false) => {
       nextCx.notify();
       return;
     }
-    const comment = mode === 'review' ? String(view.artifactReviewInput?.value?.() || '').trim() : '';
-    if (mode === 'review' && !comment) { ensureReviewInput(view).focus?.(); return; }
-    submitArtifactReview(reviewSession, name, mode, view, nextCx, {
-      hc, run, notify, setShared, insertKey: COMPOSER_INSERT_KEY, comment, artPath: path, checkScreenMenu: true,
-      onDone: (ok) => { if (ok && mode === 'review') { view.artifactReviewInput?.set_value?.(''); view.artReviewOpen = false; } },
-    });
+    if (mode === 'review') ensureReviewInput(view);
+    dispatchViewerReview({ view, session: reviewSession, name, path, mode, cx: nextCx, mtime: art.mtime || matchedListItem?.mtime || 0 });
   };
 
   const htmlTools = htmlMode ? buildHtmlToolbarItems({
@@ -119,9 +122,9 @@ export const renderArtifactViewer = (ctx, isSidebar = false) => {
   const cpBodyId = isSidebar ? 'av-sb-copy-body' : 'av-md-copy-body', bodyCopied = view.copiedId === cpBodyId;
   const actionEls = [
     ...htmlTools,
-    canApprove ? toolBtn(isSidebar ? 'av-sb-approve' : 'av-md-approve', 'check', '승인', true, t, onReview('approve')) : null,
+    canApprove ? toolBtn(isSidebar ? 'av-sb-approve' : 'av-md-approve', 'check', reviewStatus === 'approved' ? '승인됨' : '승인', reviewStatus === 'approved', t, onReview('approve'), reviewStatus === 'approved' ? sem.done : null) : null,
     canApprove ? toolBtn(isSidebar ? 'av-sb-review' : 'av-md-review', 'pencil', '리뷰', Boolean(view.artReviewOpen), t, onReview('review-toggle')) : null,
-    canApprove ? toolBtn(isSidebar ? 'av-sb-reject' : 'av-md-reject', 'x', '거절', false, t, onReview('reject'), sem.blocked) : null,
+    canApprove ? toolBtn(isSidebar ? 'av-sb-reject' : 'av-md-reject', 'x', reviewStatus === 'rejected' ? '거절됨' : '거절', reviewStatus === 'rejected', t, onReview('reject'), sem.blocked) : null,
     imgMode && rel ? toolBtn(isSidebar ? 'av-sb-markup' : 'av-md-markup', 'pencil', isSidebar ? '' : '마크업', false, t, (_e, nextCx) => openMediaStudio(view, nextCx, { path, machine: artMachine, kind: 'image' }), t.accent) : null,
     imgMode && rel ? toolBtn(cpBodyId, bodyCopied ? 'check' : 'image', isSidebar ? '' : (bodyCopied ? '복사됨' : '이미지 복사'), bodyCopied, t, (_e, nextCx) => copyImageToClipboard(view, cpBodyId, { rel, src: path }, nextCx, { appHome, exec, notify, checking }), bodyCopied ? sem.done : t.accent) : null,
     !imgMode && !richMedia && view.artifactContent ? toolBtn(cpBodyId, bodyCopied ? 'check' : 'file-text', isSidebar ? '' : (bodyCopied ? '복사됨' : '내용 복사'), bodyCopied, t, (_e, nextCx) => copyTextToClipboard(view, cpBodyId, String(view.artifactContent || ''), nextCx, { notify, toastTitle: '텍스트 내용 복사됨' }), bodyCopied ? sem.done : t.accent) : null,
@@ -141,11 +144,8 @@ export const renderArtifactViewer = (ctx, isSidebar = false) => {
     }) : null,
   ].filter(Boolean);
 
-  const reviewBar = reviewInput
-    ? h_flex().w_full().min_w(0).px(10).py(6).gap(6).items_center().bg(alpha(t.accent, 0.08)).border_b(1).border_color(alpha(t.accent, 0.4))
-        .child(h_flex().flex_1().min_w(0).h(28).px(8).items_center().rounded(6).bg(t.background).border(1).border_color(t.accent)
-          .child(Input.new(reviewInput).w_full().min_w(0).text_size(11).text_color(t.foreground).bg('#00000000')))
-        .child(toolBtn('av-review-send', 'arrow-up', '리뷰 전송', true, t, onReview('review')))
+  const reviewBar = canApprove
+    ? renderArtifactReviewBar({ idPrefix: isSidebar ? 'av-sb' : 'av-md', view, t, session: reviewSession, name, path, reviewInput })
     : null;
 
   const sidebarHeader = v_flex().w_full().min_w(0).flex_shrink(0).bg(t.chrome).border_b(1).border_color(t.border)
@@ -173,9 +173,7 @@ export const renderArtifactViewer = (ctx, isSidebar = false) => {
   const drawH = Math.max(48, Math.round(nat.h * fitScale * zoom));
   const mdSelCtx = { view, msgKey: mdId, machine: artMachine, availW: boxW };
 
-  const filteredSidebar = isSidebar && listItems.length > 0
-    ? sortArtifactsNewestFirst(filterArtifactItems(listItems, view.artifactQuery, view.artifactKindFilter || 'all'))
-    : [];
+  const filteredSidebar = listMemo ? listMemo.filtered : [];
 
   return v_flex().size_full().bg(t.popover).text_color(t.foreground).overflow_hidden()
     .when(isSidebar && Boolean(view.artifactSidebarFocus), (e) => e.track_focus(view.artifactSidebarFocus)

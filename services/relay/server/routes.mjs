@@ -2,6 +2,10 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 import { handleAgentSummon, handleAgentSummonPoll } from './agent-summon.mjs';
 import { handleBrowserRoute } from './browser-routes.mjs';
+import { createFactoryAuditHandler } from './factory-audit.mjs';
+import { createHarnessRouteHandler } from './harness-routes.mjs';
+import { handleRemoteViewViewerRoute } from './rv-viewer-route.mjs';
+import { createSessionHandoffHandler } from './session-handoff.mjs';
 import { handleWorkspaceGuestsGet, handleWorkspaceGuestsPost } from './workspace-guests.mjs';
 import { handleChatAnswer } from './answer-dispatch.mjs';
 import { handleArtifactReview, handleDoriSummon, handleSessionClose, handleSessionPin, handleSidebarArchive } from './artifact-review.mjs';
@@ -15,7 +19,7 @@ import { createGithubAuth } from './github-auth.mjs';
 import { detectPendingPrompt } from './prompt-detect.mjs';
 import { spawnLocalPty } from './pty-ws.mjs';
 import { extractScreenHint } from './session-history.mjs';
-import { APP_VERSION, handleSiteRequest, resolveApkInfo } from './site-routes.mjs';
+import { APP_VERSION, handleSiteRequest, resolveApkInfo, resolveDesktopInfo } from './site-routes.mjs';
 import { createLocalSseRegistry, handleSseEvents } from './sse-events.mjs';
 import { handleMediaAndStudioRoutes, handlePublicStudioAssets } from './studio-routes.mjs';
 import { maybeRouteViaTenantHub } from './tenant-proxy.mjs';
@@ -49,7 +53,7 @@ const buildPrefsPatch = (b) => {
   return patch;
 };
 
-export const createRouter = ({ bridge, dataDir, authToken = '', githubAuth = null, relayHub = null, deviceControl = null, ticketStore = null, hostTrustStore = null, saasGuard = null, saasStore = null, basePath = process.env.HERDR_BASE_PATH || '' }) => {
+export const createRouter = ({ bridge, dataDir, authToken = '', githubAuth = null, relayHub = null, deviceControl = null, ticketStore = null, hostTrustStore = null, saasGuard = null, saasStore = null, basePath = process.env.HERDR_BASE_PATH || '', harnessExecFn = null, factoryRepoRoot = process.cwd() }) => {
   const normBase = String(basePath || '').trim().replace(/\/+$/, '');
   const prefix = normBase ? (normBase.startsWith('/') ? normBase : `/${normBase}`) : '';
   const prefsPath = path.join(dataDir, 'prefs.json');
@@ -75,6 +79,12 @@ export const createRouter = ({ bridge, dataDir, authToken = '', githubAuth = nul
   const localSec = createLocalSecretManager(dataDir);
   localSec.ensure().catch(() => {});
   const userAvatars = createUserAvatarStore(dataDir);
+  const handleHarnessRoute = createHarnessRouteHandler({
+    bridge,
+    ...(harnessExecFn ? { execFn: harnessExecFn } : {}),
+  });
+  const handleSessionHandoff = createSessionHandoffHandler({ bridge });
+  const handleFactoryAudit = createFactoryAuditHandler({ defaultRepoRoot: factoryRepoRoot });
   const trustStore = hostTrustStore || createHostTrustStore(dataDir, { saasStore });
   if (relayHub?.attachRevokedStore && dataDir) {
     relayHub.attachRevokedStore(path.join(dataDir, 'revoked-hosts.json'));
@@ -92,7 +102,7 @@ export const createRouter = ({ bridge, dataDir, authToken = '', githubAuth = nul
   };
 
   const TICKET_PATHS = new Set(['/api/image', '/api/media', '/api/studio', '/api/dori-avatar', '/api/user-avatar', '/api/events']);
-  const isTicketPath = (pn) => TICKET_PATHS.has(pn) || pn.startsWith('/api/studio/') || pn.startsWith('/api/html-asset/');
+  const isTicketPath = (pn) => TICKET_PATHS.has(pn) || pn.startsWith('/api/studio/') || pn.startsWith('/api/html-asset/') || pn === '/api/remote-view/viewer' || pn.startsWith('/api/remote-view/viewer/');
   const resolveAuthUser = async (req, url) => {
     if (await localSec.verifyLoopbackRequest(req)) {
       const ghOn = await ghAuth.isConfigured();
@@ -140,6 +150,7 @@ export const createRouter = ({ bridge, dataDir, authToken = '', githubAuth = nul
       const user = await resolveAuthUser(req, url);
       const info = await ghAuth.getInfo();
       const apk = await resolveApkInfo(dataDir);
+      const desktop = await resolveDesktopInfo(dataDir);
       const isAdmin = Boolean(user && (ghAuth.isAdmin ? await ghAuth.isAdmin(user.login) : user.isLocalOwner));
       return sendJson(res, 200, {
         ok: true, version: APP_VERSION,
@@ -155,9 +166,13 @@ export const createRouter = ({ bridge, dataDir, authToken = '', githubAuth = nul
         requireE2ee: Boolean(saasGuard?.requireE2ee),
         apkAvailable: apk.available,
         apkVersion: apk.version,
+        apkSha256: apk.sha256 || '',
+        apkSize: apk.size || 0,
         iosTestflightUrl: String(process.env.HERDR_IOS_TESTFLIGHT_URL || '').trim(),
         iosVersion: String(process.env.HERDR_IOS_VERSION || `v${APP_VERSION}`).trim(),
-        desktopVersion: process.env.HERDR_DESKTOP_VERSION || APP_VERSION,
+        desktopVersion: desktop.version,
+        desktopAvailable: desktop.available,
+        desktopSha256: desktop.sha256 || '',
         voiceLive: resolveVoiceLiveCapabilities(process.env),
         accountLogin: user?.login && user.login !== '__local__' ? user.login : '',
       });
@@ -386,6 +401,7 @@ export const createRouter = ({ bridge, dataDir, authToken = '', githubAuth = nul
         return sendJson(res, 200, out);
       }
       if (p.startsWith('/api/browser/') && await handleBrowserRoute({ p, method: req.method, url, readBodyJson: () => readBodyJson(req), sendJson: (st, body) => sendJson(res, st, body) })) return;
+      if (handleRemoteViewViewerRoute({ p, method: req.method, url, req, res, prefix, buildCorsHeaders })) return;
       if (p === '/api/remote-view/info' && req.method === 'GET') {
         const out = bridge.probeRemoteViewInfo
           ? await bridge.probeRemoteViewInfo({ machine: url.searchParams.get('machine') || null, force: url.searchParams.get('force') === '1' })
@@ -589,6 +605,15 @@ export const createRouter = ({ bridge, dataDir, authToken = '', githubAuth = nul
           await trustStore.revokeHost(authUser.login, [target, ...extraIds]);
         }
         return sendJson(res, 200, { ok: true, ...out });
+      }
+      if (p.startsWith('/api/harnesses/')) {
+        if (await handleHarnessRoute({ req, res, url, readBodyJson, sendJson })) return undefined;
+      }
+      if (p === '/api/sessions/radar' || p === '/api/sessions/handoff') {
+        if (await handleSessionHandoff({ req, res, url, readBodyJson, sendJson })) return undefined;
+      }
+      if (p === '/api/factory/audit') {
+        if (await handleFactoryAudit({ req, res, url, sendJson })) return undefined;
       }
       if (p === '/api/events' && req.method === 'GET') {
         const controlDeviceId = String(url.searchParams.get('deviceId') || req.headers['x-gild-device-id'] || req.headers['x-gonow-device-id'] || '').trim();

@@ -2,6 +2,7 @@ import { div } from 'gpui-kit';
 import { h_flex, v_flex } from 'gpui-base';
 import { appHome, checking, exec, notify, readTextFile } from 'herdr';
 import { alpha, semanticTokens } from '../lib/format.js';
+import { resolveMacOsPermProfile } from '../lib/macos-perm-profile.js';
 import { triggerRemoteViewSetup } from '../lib/remote-view.js';
 import { badge, uiIcon, uiSpinner } from './primitives.js';
 
@@ -64,10 +65,11 @@ export const renderRemoteViewGateCard = ({ view, t, onRetry }) => {
   const title = isTakeover
     ? '호스트 사용자가 직접 조작 중입니다 (Human Takeover)'
     : (isPerm ? '대상 머신의 OS 화면 기록 권한이 필요합니다' : '이 머신의 화면 공유 허락이 필요합니다');
-  const platLabel = isMac ? 'macOS' : (isWin ? 'Windows' : 'Omarchy / Linux');
-  const cmd = view.rvSetupCmd || 'gildd remote-view enable';
   const perms = view.rvPerms || {};
   const consent = view.rvConsent || {};
+  const macProf = isMac ? resolveMacOsPermProfile(perms) : null;
+  const platLabel = isMac ? macProf.headerLabel : (isWin ? 'Windows' : 'Omarchy / Linux');
+  const cmd = view.rvSetupCmd || 'gildd remote-view enable';
 
   const trigger = (opts, retryAfter = true) => (_ev, cx) =>
     runRemoteSetupAction(view, cx, opts, (res, nCx) => {
@@ -83,10 +85,17 @@ export const renderRemoteViewGateCard = ({ view, t, onRetry }) => {
     .child(h_flex().gap(6).flex_wrap()
       .child(permChip('화면 공유 동의', Boolean(consent.screenShareEnabled), t, sem))
       .child(permChip('원격 제어 동의', Boolean(consent.remoteControlEnabled), t, sem))
-      .when(isMac && typeof perms.screenRecording === 'boolean', (e) => e.child(permChip('macOS 화면 기록', perms.screenRecording, t, sem)))
-      .when(isMac && typeof perms.accessibility === 'boolean', (e) => e.child(permChip('macOS 손쉬운 사용', perms.accessibility, t, sem))))
+      .when(isMac, (e) => e.children(
+        macProf.items.map((it) => (typeof it.status === 'boolean'
+          ? permChip(it.shortLabel, it.status, t, sem)
+          : badge(`${it.shortLabel} 확인`, t, false)))
+      )))
     .child(div().text_size(11.5).text_color(t.muted).child(
-      view.rvSetupMsg || view.rvSetupHint || view.rvError || '아래 버튼으로 대상 머신의 화면 공유 허용 및 OS 권한 창을 바로 트리거할 수 있습니다.'
+      view.rvSetupMsg || (isMac ? macProf.guideText : (view.rvSetupHint || view.rvError || '아래 버튼으로 대상 머신의 화면 공유 허용 및 OS 권한 창을 바로 트리거할 수 있습니다.'))
+    ))
+    .when(Boolean(isMac && macProf.recoveryNote && macProf.missingItems.length > 0), (e) => e.child(
+      div().px(8).py(5).rounded(6).bg(alpha(sem.working, 0.1)).border(1).border_color(alpha(sem.working, 0.35))
+        .text_size(10.5).text_color(t.muted).child(macProf.recoveryNote)
     ))
     .when(!isTakeover, (e) => e.child(
       h_flex().gap(6).flex_wrap().items_center()
@@ -94,10 +103,13 @@ export const renderRemoteViewGateCard = ({ view, t, onRetry }) => {
           .child(gateBtn('rv-en-share', '화면 공유 바로 허용', 'check', sem.done, true, busy, t, trigger({ action: 'enable-share', triggerOs: isMac }, true)))
           .child(gateBtn('rv-en-ctrl', '공유 + 제어 함께 허용', 'wrench', t.accent, false, busy, t, trigger({ action: 'enable-control', triggerOs: isMac }, true))))
         .when(isMac, (x) => x
-          .child(gateBtn('rv-os-sr', '화면 기록 권한 열기', 'eye', t.accent, isPerm, busy, t, trigger({ action: 'trigger-os-permissions', scope: 'screen' }, false)))
-          .child(gateBtn('rv-os-ax', '손쉬운 사용 권한 열기', 'wrench', t.accent, false, busy, t, trigger({ action: 'trigger-os-permissions', scope: 'accessibility' }, false))))
+          .child(gateBtn('rv-os-next', macProf.nextLabel, 'lock', sem.done, isPerm || macProf.missingItems.length > 0, busy, t, trigger({ action: 'trigger-os-permissions', scope: macProf.nextScope }, false)))
+          .children(macProf.items.map((it) =>
+            gateBtn(`rv-os-${it.id}`, it.shortLabel, it.icon, t.accent, false, busy, t, trigger({ action: 'trigger-os-permissions', scope: it.scope }, false))
+          )))
         .when(isWin, (x) => x
-          .child(gateBtn('rv-os-rdp', 'Windows RDP 설정 열기', 'plug', t.accent, false, busy, t, trigger({ action: 'open-screen-sharing', scope: 'rdp' }, false))))
+          .child(gateBtn('rv-os-svc', 'Windows 상시 서비스 설치 (RDP 불필요)', 'wrench', sem.done, true, busy, t, trigger({ action: 'install-win-service', scope: 'service' }, true)))
+          .child(gateBtn('rv-os-attach', '세션 콘솔 복구 시도', 'plug', t.accent, false, busy, t, trigger({ action: 'attach-win-console', scope: 'console' }, true))))
         .when(!isMac && !isWin, (x) => x
           .child(gateBtn('rv-os-lnx', '원격 입력 서비스 시작', 'wrench', t.accent, false, busy, t, trigger({ action: 'trigger-os-permissions', scope: 'all' }, true))))
     ))

@@ -2,6 +2,7 @@ import { div } from 'gpui-kit';
 import { h_flex, v_flex } from 'gpui-base';
 import { alpha, bareAddr, semanticTokens } from '../lib/format.js';
 import { dot, uiIcon } from './primitives.js';
+import { renderFullscreenEdgeHandles } from './remote-view-bar.js';
 
 const fill = () => div().absolute().top(0).left(0).right(0).bottom(0);
 
@@ -164,23 +165,30 @@ export const renderSidePanelSessionShell = ({ sideTab, liveTerms, allAgents, sid
 
 export const renderFeedRootShell = ({
   view, isSideFeed, t, hdrEl, titleEl, guestBarEl, callBanner, doriSubBar, depthArt,
-  feedChildren, ansEl, composerEl, inspEl, sideDropEl, onResize, onMouseMove, onMouseUp, onDrop, onScrollSize, onWheel,
-}) => v_flex().id(isSideFeed ? 'side-feed-root' : 'feed-root').relative().size_full().bg(t.background).text_color(t.foreground).overflow_hidden()
-  .on_size_change(onResize).on_mouse_move(onMouseMove).on_mouse_up('left', onMouseUp).on_drop(onDrop)
-  .when(Boolean(hdrEl), (el) => el.child(hdrEl)).when(Boolean(titleEl), (el) => el.child(titleEl))
-  .when(Boolean(guestBarEl), (el) => el.child(guestBarEl)).when(Boolean(callBanner), (el) => el.child(callBanner))
-  .when(Boolean(doriSubBar), (el) => el.child(doriSubBar)).when(Boolean(depthArt), (el) => el.child(depthArt))
-  .when(!depthArt, (el) => el
-    .child(v_flex().id(isSideFeed ? 'side-feed-scroll' : 'feed-scroll').track_scroll(view.scroll)
-      .on_size_change(onScrollSize)
-      .flex_1().w_full().min_w(0).min_h(0).items_center().overflow_y_scrollbar()
-      .px(isSideFeed ? 14 : 24).pt(isSideFeed ? 12 : 18).pb(isSideFeed ? 18 : 26).gap(isSideFeed ? 12 : 18)
-      .on_scroll_wheel(onWheel)
-      .children(feedChildren))
-    .when(Boolean(ansEl), (x) => x.child(ansEl))
-    .when(Boolean(composerEl), (x) => x.child(composerEl)))
-  .child(inspEl)
-  .when(Boolean(sideDropEl), (el) => el.child(sideDropEl));
+  feedChildren, ansEl, composerEl, inspEl, sideDropEl, topHidden = false, onToggleSidebar = null, onToggleRightPanel = null, onResize, onMouseMove, onMouseUp, onDrop, onScrollSize, onWheel,
+}) => {
+  const fsMain = Boolean(depthArt && !isSideFeed && view?._mainPanelFull);
+  const edgeHandles = (topHidden && !isSideFeed && !depthArt)
+    ? renderFullscreenEdgeHandles({ t, onToggleSidebar, onToggleRightPanel })
+    : [];
+  return v_flex().id(isSideFeed ? 'side-feed-root' : 'feed-root').relative().size_full().bg(t.background).text_color(t.foreground).overflow_hidden()
+    .on_size_change(onResize).on_mouse_move(onMouseMove).on_mouse_up('left', onMouseUp).on_drop(onDrop)
+    .when(!fsMain && Boolean(hdrEl), (el) => el.child(hdrEl)).when(!fsMain && Boolean(titleEl), (el) => el.child(titleEl))
+    .when(!fsMain && Boolean(guestBarEl), (el) => el.child(guestBarEl)).when(!fsMain && Boolean(callBanner), (el) => el.child(callBanner))
+    .when(!fsMain && Boolean(doriSubBar), (el) => el.child(doriSubBar)).when(Boolean(depthArt), (el) => el.child(depthArt))
+    .when(!depthArt, (el) => el
+      .child(v_flex().id(isSideFeed ? 'side-feed-scroll' : 'feed-scroll').track_scroll(view.scroll)
+        .on_size_change(onScrollSize)
+        .flex_1().w_full().min_w(0).min_h(0).items_center().overflow_y_scrollbar()
+        .px(isSideFeed ? 14 : 24).pt(isSideFeed ? 12 : 18).pb(isSideFeed ? 18 : 26).gap(isSideFeed ? 12 : 18)
+        .on_scroll_wheel(onWheel)
+        .children(feedChildren))
+      .when(Boolean(ansEl), (x) => x.child(ansEl))
+      .when(Boolean(composerEl), (x) => x.child(composerEl)))
+    .when(!fsMain, (el) => el.child(inspEl))
+    .when(edgeHandles.length > 0, (el) => el.children(edgeHandles))
+    .when(Boolean(sideDropEl), (el) => el.child(sideDropEl));
+};
 
 export const renderSidePanelEndedCard = ({ sideTab, t, onUndock }) =>
   v_flex().flex_1().w_full().items_center().justify_center().gap(8).p(16).bg(t.background)

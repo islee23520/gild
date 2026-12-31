@@ -54,6 +54,8 @@ class MainActivity : FlutterActivity() {
     private var pendingAvatarResult: MethodChannel.Result? = null
     private var voiceCallHandler: VoiceCallHandler? = null
     private var secureStoreHandler: SecureStoreHandler? = null
+    private var biometricLockHandler: BiometricLockHandler? = null
+    private var appUpdaterHandler: AppUpdaterHandler? = null
     private var voiceTriggerChannel: MethodChannel? = null
     private var pendingVoiceTrigger: Map<String, Any>? = null
 
@@ -291,6 +293,7 @@ class MainActivity : FlutterActivity() {
     }
 
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+        if (biometricLockHandler?.onActivityResult(requestCode, resultCode, data) == true) return
         if (requestCode == REQ_PICK_AVATAR) {
             val cb = pendingAvatarResult
             pendingAvatarResult = null
@@ -329,6 +332,10 @@ class MainActivity : FlutterActivity() {
     override fun onDestroy() {
         voiceCallHandler?.dispose()
         voiceCallHandler = null
+        biometricLockHandler?.dispose()
+        biometricLockHandler = null
+        appUpdaterHandler?.dispose()
+        appUpdaterHandler = null
         secureStoreHandler = null
         super.onDestroy()
     }
@@ -339,6 +346,10 @@ class MainActivity : FlutterActivity() {
         val messenger = flutterEngine.dartExecutor.binaryMessenger
         voiceCallHandler?.dispose()
         voiceCallHandler = VoiceCallHandler(this, messenger)
+        biometricLockHandler?.dispose()
+        biometricLockHandler = BiometricLockHandler(this, messenger)
+        appUpdaterHandler?.dispose()
+        appUpdaterHandler = AppUpdaterHandler(this, messenger) { deferIconSwitchForExternalUrl = true }
         secureStoreHandler = SecureStoreHandler(applicationContext, messenger)
         voiceTriggerChannel = MethodChannel(messenger, VOICE_TRIGGER_CHANNEL).apply {
             setMethodCallHandler { call, result ->

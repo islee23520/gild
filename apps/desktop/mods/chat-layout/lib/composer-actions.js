@@ -2,6 +2,7 @@ import * as fs from 'fs/promises';
 import { agents, appHome, checking, exec, hc, notify, panes, pickFiles, readTextFile, run, setShared, shared, spaces, terminals } from 'herdr';
 import { handleWorkspaceGuestDispatch } from './guest-dispatch.js';
 import { BLOCKED_SEND_ERR_RE, sendWithForceRetry } from './answer-dispatch.js';
+import { consumeReviewCommentsForSend, restoreReviewComments } from './artifact-review.js';
 import { DORI_FEED_KEY, DORI_HC_SENT_KEY, TARGET_KEY, WORKSPACE_SYNC_KEY, isGuiConfigCommand } from './channels.js';
 export { BLOCKED_SEND_ERR_RE };
 import { sendDoriMessage } from './dori-client.js';
@@ -23,10 +24,14 @@ export const MAX_ATTACHMENTS = 10;
 
 export const closeTabItem = (it, tabPaneCount) => {
   if (!it) return;
-  if (it.isSubAgent) run('terminal.kill', { terminal: it.address });
+  if (it.isSubAgent || it.isUnassigned) run('terminal.kill', { terminal: it.address });
   else if (tabPaneCount <= 1 && it.tabId) run('tab.close', { id: it.tabId, confirmed: true });
   else if (it.paneId) run('pane.close', { pane: it.paneId });
   else run('terminal.kill', { terminal: it.address });
+  if ((it.isUnassigned || (!it.tabId && !it.paneId)) && it.address) {
+    if (shared(TARGET_KEY) === it.address) setShared(TARGET_KEY, null);
+    run('chat-layout.refresh');
+  }
 };
 
 export const appendAttachments = (view, paths, cx) => {
@@ -138,7 +143,8 @@ export const runSendMessage = (view, target, cx, extra = {}) => {
     notify({ title: '전송할 대상 없음', body: '현재 채널에 열려 있는 에이전트가 없습니다.', level: 'warning' });
     return;
   }
-  const { quote: activeQuote, text } = consumeComposerQuote(view, target.address, rawText);
+  const { quote: activeQuote, text: quotedText } = consumeComposerQuote(view, target.address, rawText);
+  const { comments: reviewComments, text } = target.isDori ? { comments: [], text: quotedText } : consumeReviewCommentsForSend(target.address, quotedText, { shared, setShared });
   const directHc = target.isDori && view.doriHcTarget?.address ? view.doriHcTarget : null;
   const doriFeed = target.isDori ? view.transcripts.get(target.address) : null;
   const doriRoom = target.isDori ? (doriFeed?.agentRoom || shared(DORI_FEED_KEY)?.agentRoom || null) : null;
@@ -150,12 +156,9 @@ export const runSendMessage = (view, target, cx, extra = {}) => {
   }
   view.syncingDraft = true;
   try { view.ta.set_value(''); } finally { view.syncingDraft = false; }
-  view.draft = '';
-  view.slashManualOpen = false; view.slashDismissedAt = null;
-  view.mentionManualOpen = false; view.doriMentionManualOpen = false;
-  view.doriRecipientPickerOpen = false; view.doriMentionDismissedAt = null;
-  view.fileManualOpen = false; view.fileDismissedAt = null;
-  view.attachments = [];
+  view.draft = ''; view.slashManualOpen = false; view.slashDismissedAt = null;
+  view.mentionManualOpen = false; view.doriMentionManualOpen = false; view.doriRecipientPickerOpen = false; view.doriMentionDismissedAt = null;
+  view.fileManualOpen = false; view.fileDismissedAt = null; view.attachments = [];
   clearSessionDraft(view, target.address, { setShared });
   if (!files.length && handleVoiceSlashCommand(text, view, target, target.isDori || target.isRoom ? 'generic' : detectProvider(target), cx, { appHome, checking, exec, hc, notify, readTextFile, setShared, shared, terminals })) {
     return;
@@ -214,6 +217,7 @@ export const runSendMessage = (view, target, cx, extra = {}) => {
       }
       if (res.restore) {
         if (activeQuote) setComposerQuote(view, target.address, activeQuote);
+        if (reviewComments.length) restoreReviewComments(target.address, reviewComments, { shared, setShared });
         const curMatches = view._isSidePanel ? view.lastRenderedAddr === target.address : shared(TARGET_KEY) === target.address;
         if (curMatches && !String(view.draft || '').trim()) {
           view.syncingDraft = true;

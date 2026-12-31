@@ -55,20 +55,33 @@ export const formatElapsedShort = (sinceMs, now = Date.now()) => {
 const normAddr = (v) => String(v || '').trim();
 const isHiddenOrSubagentMeta = (agent, tm, pane = null) => { const m = mergeClassifyMeta(agent, tm, pane); return isInternalHiddenTerminal(m) || isDetachedSubagentTerminal(m); };
 
-export const resolveAgentDetail = (agent, paneMap, termByAddr) => {
+const GENERIC_TAB_RE = /^(?:\d+|tab\s*#\d+|sub\s+of\b.*|antigravity|agy|claude(?:-code)?|codex|omo|agent|session|terminal|shell|sh|bash|zsh|fish|pwsh|powershell|cmd)$/i;
+
+const parseWhereTab = (where) => { const s = String(where || '').trim(), idx = s.indexOf(' / '); return idx >= 0 ? s.slice(idx + 3).trim() : ''; };
+
+export const resolveCustomTabLabel = (agent, termByAddr = null, tabNameById = null) => {
+  const tm = agent?.address && termByAddr ? termByAddr.get(agent.address) : null;
+  const progLow = String(agent?.program?.name || agent?.app || tm?.agent || '').trim().toLowerCase();
+  for (const raw of [agent?.tab ? tabNameById?.get(agent.tab) : '', agent?.tab_name, agent?.tabLabel, parseWhereTab(tm?.where || agent?.where)]) {
+    const s = String(raw || '').trim();
+    if (s && !GENERIC_TAB_RE.test(s) && (!progLow || s.toLowerCase() !== progLow)) return s;
+  }
+  return '';
+};
+
+export const resolveAgentDetail = (agent, paneMap, termByAddr, tabNameById = null) => {
   const cleanAgentTitle = (raw) => String(raw || '').replace(/^(?:\[ [!.] \] |[^\p{L}\p{N}\p{Ps}\p{Pi}]+)/u, '').trim();
   const p = agent.pane ? paneMap.get(agent.pane) : null;
   const tm = agent.address ? termByAddr.get(agent.address) : null;
   const progName = String(agent.program?.name || agent.app || tm?.agent || '').trim();
   const progLow = progName.toLowerCase();
+  const customTab = resolveCustomTabLabel(agent, termByAddr, tabNameById);
+  if (customTab) return customTab;
   const rawTitle = cleanAgentTitle(agent.title || p?.title || tm?.title || '');
   const isPath = /^[~/]|^[A-Za-z]:\\/.test(rawTitle);
-  const tabName = String(agent.tab_name || '').trim();
-  const isNumericTab = /^\d+$/.test(tabName);
   if (rawTitle && !isPath && rawTitle.toLowerCase() !== progLow && rawTitle !== agent.address) return rawTitle;
-  if (tabName && !isNumericTab && tabName.toLowerCase() !== progLow) return tabName;
   if (agent.pane_name && String(agent.pane_name).toLowerCase() !== progLow) return String(agent.pane_name).trim();
-  return progName || tabName || agent.address || 'Agent';
+  return progName || String(agent.tab_name || '').trim() || agent.address || 'Agent';
 };
 
 export const buildPriorityAgentGroups = (agentsModel, collapsedMap = null) => {
@@ -190,9 +203,13 @@ export const buildHerdrSpacesModel = ({
 
 export const buildHerdrAgentsModel = ({
   chatAgents = [], allAgents = null, liveTerminals = [], paneMap = new Map(), pins = [], pinOverrides = null,
-  spacesModel = null, spaceRankMap = null, hiddenAddrs = new Set(), machineList = [], query = '', changedMap = {}, now = Date.now(),
+  spacesModel = null, spaceList = [], spaceRankMap = null, hiddenAddrs = new Set(), machineList = [], query = '', changedMap = {}, now = Date.now(),
 }) => {
   const q = String(query || '').trim().toLowerCase(), termByAddr = consolidateMap(liveTerminals, (tm) => normAddr(tm?.address));
+  const tabNameById = new Map();
+  for (const sp of (Array.isArray(spaceList) ? spaceList : [])) {
+    for (const tb of (Array.isArray(sp?.tabs) ? sp.tabs : [])) if (tb?.id && tb?.name) tabNameById.set(tb.id, String(tb.name).trim());
+  }
   const parentIdx = buildParentIndex(liveTerminals, machineList);
   const spaceRank = spaceRankMap instanceof Map ? spaceRankMap : new Map();
   if (!(spaceRankMap instanceof Map) && spacesModel?.groups) {
@@ -229,24 +246,16 @@ export const buildHerdrAgentsModel = ({
     seenRow.add(addr);
     const pinned = pinnedAddrs.has(addr);
     const spaceName = cleanSpaceLabel(a.space_name || '');
-    const detail = resolveAgentDetail(a, paneMap, termByAddr);
+    const tabLabel = resolveCustomTabLabel(a, termByAddr, tabNameById);
+    const detail = resolveAgentDetail(a, paneMap, termByAddr, tabNameById);
     const machine = addr.includes('/') ? addr.split('/')[0] : null;
-    if (q && !`${spaceName} ${detail} ${addr} ${machine || ''}`.toLowerCase().includes(q)) continue;
+    if (q && !`${spaceName} ${tabLabel} ${detail} ${addr} ${machine || ''}`.toLowerCase().includes(q)) continue;
     const subs = subsByParent.get(addr) || [];
     rows.push({
-      agent: a.address === addr ? a : { ...a, address: addr },
-      address: addr,
-      paneId: a.pane,
-      spaceId: a.space,
-      spaceName: spaceName || detail,
-      detail,
-      machine,
-      status: a.status || 'idle',
-      pinned,
-      spRank: spaceRank.has(a.space) ? spaceRank.get(a.space) : 99999,
-      origIdx: i,
-      sinceMs: changedMap[addr]?.at || changedMap[a.address]?.at || 0,
-      subs,
+      agent: a.address === addr ? a : { ...a, address: addr }, address: addr, paneId: a.pane, spaceId: a.space,
+      spaceName: spaceName || detail, tabLabel, detail, machine, status: a.status || 'idle', pinned,
+      spRank: spaceRank.has(a.space) ? spaceRank.get(a.space) : 99999, origIdx: i,
+      sinceMs: changedMap[addr]?.at || changedMap[a.address]?.at || 0, subs,
     });
   }
 

@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import '../app_controller.dart';
 import '../theme.dart';
+import 'remote_view_stream_pane.dart';
 
 Map<String, dynamic>? parseRemoteViewErrorPayload(Object err) {
   final raw = '$err';
@@ -85,9 +86,11 @@ class _RemoteViewPageState extends State<RemoteViewPage> {
   String _inpBackend = '';
   bool _busy = false;
   bool _live = true;
+  bool _streamMode = true;
   bool _controlOn = false;
+  bool _manualCtrlOff = false;
   bool _rightClick = false;
-  bool _hd = false;
+  bool _hd = true;
   String? _error;
   String? _errorCode;
   String? _setupHint;
@@ -102,16 +105,24 @@ class _RemoteViewPageState extends State<RemoteViewPage> {
   Offset? _tapMarkNorm;
   DateTime? _lastDoneAt;
 
-  int get _maxWidth => _hd ? 1280 : 880;
-  int get _quality => _hd ? 72 : 58;
-  int get _intervalMs => _hd ? 1500 : 1000;
+  int get _maxWidth => _hd ? 1600 : 960;
+  int get _quality => _hd ? 82 : 64;
+  int get _intervalMs => _hd ? 1200 : 900;
 
   @override
   void initState() {
     super.initState();
+    if (widget.controller.demoMode || widget.controller.activeProfile.cleanBaseUrl.isEmpty) {
+      _streamMode = false;
+    }
+    if (!_streamMode) _startSnapshotLoop();
+  }
+
+  void _startSnapshotLoop() {
     _capture(force: true);
+    _timer?.cancel();
     _timer = Timer.periodic(const Duration(milliseconds: 450), (_) {
-      if (!mounted || !_live || _busy) return;
+      if (!mounted || _streamMode || !_live || _busy) return;
       final last = _lastDoneAt;
       if (last == null || DateTime.now().difference(last).inMilliseconds >= _intervalMs) {
         _capture(force: false);
@@ -228,6 +239,7 @@ class _RemoteViewPageState extends State<RemoteViewPage> {
         setState(() {
           _error = null;
           _errorCode = null;
+          if (!widget.controller.demoMode && !_controlOn && !_manualCtrlOff && _hostControlAllowed) _controlOn = true;
           _latencyMs = (res['latencyMs'] as num?)?.toInt() ?? _latencyMs;
           _imgW = (res['width'] as num?)?.toInt() ?? _imgW;
           _imgH = (res['height'] as num?)?.toInt() ?? _imgH;
@@ -315,6 +327,29 @@ class _RemoteViewPageState extends State<RemoteViewPage> {
 
     final headerActions = <Widget>[
           TextButton.icon(
+            key: const Key('remote-view-stream-toggle'),
+            style: TextButton.styleFrom(
+              visualDensity: VisualDensity.compact,
+              backgroundColor: _streamMode ? p.accent.withValues(alpha: 0.16) : p.raised,
+              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(8),
+                side: BorderSide(color: _streamMode ? p.accent : p.border),
+              ),
+            ),
+            onPressed: () {
+              setState(() => _streamMode = !_streamMode);
+              if (!_streamMode) {
+                _startSnapshotLoop();
+              } else {
+                _timer?.cancel();
+              }
+            },
+            icon: Icon(_streamMode ? Icons.bolt_rounded : Icons.photo_outlined, size: 14, color: _streamMode ? p.accent : p.muted),
+            label: Text(_streamMode ? '60fps' : '스냅샷', style: TextStyle(color: _streamMode ? p.accent : p.muted, fontSize: 11, fontWeight: FontWeight.w700)),
+          ),
+          if (!_streamMode) ...[
+          TextButton.icon(
             key: const Key('remote-view-control-toggle'),
             style: TextButton.styleFrom(
               visualDensity: VisualDensity.compact,
@@ -332,6 +367,7 @@ class _RemoteViewPageState extends State<RemoteViewPage> {
               }
               setState(() {
                 _controlOn = !_controlOn;
+                _manualCtrlOff = !_controlOn;
                 _inputNotice = null;
               });
             },
@@ -357,7 +393,7 @@ class _RemoteViewPageState extends State<RemoteViewPage> {
               });
               _capture(force: true);
             },
-            icon: Text(_hd ? 'HD' : 'SD', style: TextStyle(color: _hd ? p.accent : p.muted, fontSize: 11, fontWeight: FontWeight.w800)),
+            icon: Text(_hd ? 'FHD' : 'SD', style: TextStyle(color: _hd ? p.accent : p.muted, fontSize: 11, fontWeight: FontWeight.w800)),
           ),
           IconButton(
             tooltip: '지금 새로고침',
@@ -366,6 +402,7 @@ class _RemoteViewPageState extends State<RemoteViewPage> {
                 ? SizedBox(width: 15, height: 15, child: CircularProgressIndicator(strokeWidth: 2, color: p.accent))
                 : Icon(Icons.refresh_rounded, color: p.muted, size: 19),
           ),
+          ],
           if (widget.embedded)
             IconButton(
               tooltip: '전체 화면으로 분리',
@@ -431,6 +468,19 @@ class _RemoteViewPageState extends State<RemoteViewPage> {
                 ],
               ),
             ),
+          if (_streamMode)
+            Expanded(
+              child: RemoteViewStreamPane(
+                controller: widget.controller,
+                machine: widget.machine,
+                label: widget.label,
+                onFallbackSnapshot: () {
+                  setState(() => _streamMode = false);
+                  _startSnapshotLoop();
+                },
+              ),
+            )
+          else ...[
           if (_displays.length > 1)
             Container(
               height: 38,
@@ -524,6 +574,7 @@ class _RemoteViewPageState extends State<RemoteViewPage> {
             ),
           ),
           if (_controlOn) _buildControlDock(p) else _buildViewOnlyFooter(p),
+          ],
         ],
       );
 

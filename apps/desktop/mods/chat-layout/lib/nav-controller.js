@@ -209,9 +209,12 @@ export const syncExternalSpaceTab = (view, cx, applyTargetView) => {
   const ch = activeSpace();
   const spaceId = ch?.id || '';
   const activeTabId = (ch?.tabs || []).find((tb) => tb.active)?.id || '';
-  const key = `${spaceId}|${activeTabId}`;
+  const focTerm = focused()?.terminal || '';
+  const key = `${spaceId}|${activeTabId}|${focTerm}`;
   if (!view.lastSpaceTabKey) { view.lastSpaceTabKey = key; return; }
   if (view.lastSpaceTabKey === key) return;
+  const prevParts = String(view.lastSpaceTabKey).split('|');
+  const spaceOrTabChanged = prevParts[0] !== spaceId || prevParts[1] !== activeTabId;
   const pending = shared(LAST_NAV_WS_KEY);
   if (pending && (!pending.spaceId || pending.spaceId === spaceId || spaceId !== pending.spaceId)) setShared(LAST_NAV_WS_KEY, null);
   const curSaved = shared(TARGET_KEY), allA = agents(), live = terminals().filter((tm) => tm.state === 'live');
@@ -220,9 +223,19 @@ export const syncExternalSpaceTab = (view, cx, applyTargetView) => {
   const savedBelongsToSpace = Boolean(curSaved && (isDoriAddress(curSaved) || allItems.some((it) => it.address === curSaved)));
   if (isExplicitTargetFresh(shared(TARGET_SET_AT_KEY), curSaved) && savedBelongsToSpace) return;
   view.lastSpaceTabKey = key;
+  if (isRoomAddress(curSaved) && roomSpaceIdFromAddress(curSaved) === spaceId && !spaceOrTabChanged) return;
+  if (!spaceOrTabChanged) {
+    if (isDoriAddress(curSaved) || isRoomAddress(curSaved) || !focTerm || hiddenAddrs.has(focTerm) || focTerm === curSaved) return;
+    const focItem = allItems.find((it) => it.address === focTerm);
+    if (focItem) {
+      setShared(TARGET_KEY, focItem.address);
+      setShared(TARGET_SET_AT_KEY, null);
+      applyTargetView(view, focItem, cx);
+    }
+    return;
+  }
   if (isRoomAddress(curSaved) && roomSpaceIdFromAddress(curSaved) === spaceId) return;
   if (curSaved && activeTabId && allItems.some((it) => it.address === curSaved && (it.tabId === activeTabId || it.isSubAgent))) return;
-  const focTerm = focused()?.terminal || '';
   const item = (activeTabId && focTerm && !hiddenAddrs.has(focTerm) && tabItems.find((it) => it.tabId === activeTabId && it.address === focTerm))
     || (activeTabId && tabItems.find((it) => it.tabId === activeTabId))
     || tabItems[0] || allItems[0];

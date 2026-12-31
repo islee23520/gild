@@ -553,6 +553,7 @@ class _ComposerBarState extends State<ComposerBar> {
             mainAxisSize: MainAxisSize.min,
             children: [
           if (!coverTyping) ComposerRoutingBanner(controller: c, session: session, lockedThread: lockedThread),
+          ComposerReviewCommentsBanner(controller: c, compact: isCover),
           ComposerQuoteBanner(controller: c, compact: isCover),
           if (_showSlash && filteredSlash.isNotEmpty)
             Container(
@@ -690,6 +691,8 @@ class _ComposerBarState extends State<ComposerBar> {
                 ),
               ),
             ),
+          if (!isCover && widget.voiceCall != null)
+            ComposerVoiceCallOverlayStrip(call: widget.voiceCall!),
           if (isCover)
             Container(
               key: const Key('cover-single-row-composer'),
@@ -703,6 +706,10 @@ class _ComposerBarState extends State<ComposerBar> {
                 crossAxisAlignment: CrossAxisAlignment.end,
                 children: [
                   Expanded(child: inputFocus),
+                  if (widget.voiceCall != null) ...[
+                    const SizedBox(width: 4),
+                    ComposerInlineHangupButton(call: widget.voiceCall!),
+                  ],
                   if (canStopRunning) ...[
                     const SizedBox(width: 4),
                     stopButton,
@@ -713,24 +720,30 @@ class _ComposerBarState extends State<ComposerBar> {
               ),
             )
           else
-            Container(
-              decoration: BoxDecoration(
-                color: tok.surfaceBg,
-                borderRadius: BorderRadius.circular(16),
-                border: Border.all(
-                  color: _inputFocusNode.hasFocus ? p.accent.withValues(alpha: 0.72) : p.border,
-                ),
-                boxShadow: p.isDark
-                    ? [BoxShadow(color: Colors.black.withValues(alpha: 0.28), blurRadius: 16, offset: const Offset(0, 6))]
-                    : null,
-              ),
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Padding(
-                    padding: EdgeInsets.fromLTRB(14, vp.compactComposer ? 7 : 10, 14, vp.compactComposer ? 5 : 7),
-                    child: inputFocus,
+            ListenableBuilder(
+              listenable: widget.voiceCall ?? ValueNotifier<int>(0),
+              builder: (context, _) {
+                final callActive = widget.voiceCall?.active == true;
+                final callBorderColor = callActive
+                    ? ((widget.voiceCall?.muted == true ? p.red : p.green).withValues(alpha: 0.72))
+                    : (_inputFocusNode.hasFocus ? p.accent.withValues(alpha: 0.72) : p.border);
+                return Container(
+                  decoration: BoxDecoration(
+                    color: tok.surfaceBg,
+                    borderRadius: BorderRadius.circular(16),
+                    border: Border.all(color: callBorderColor, width: callActive ? 1.4 : 1.0),
+                    boxShadow: p.isDark
+                        ? [BoxShadow(color: Colors.black.withValues(alpha: 0.28), blurRadius: 16, offset: const Offset(0, 6))]
+                        : null,
                   ),
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      if (widget.voiceCall != null) ComposerVoiceStatusStrip(call: widget.voiceCall!),
+                      Padding(
+                        padding: EdgeInsets.fromLTRB(14, vp.compactComposer ? 7 : 10, 14, vp.compactComposer ? 5 : 7),
+                        child: inputFocus,
+                      ),
                   Container(
                     padding: const EdgeInsets.fromLTRB(7, 5, 7, 6),
                     decoration: BoxDecoration(
@@ -838,7 +851,9 @@ class _ComposerBarState extends State<ComposerBar> {
                   ),
                 ],
               ),
-            ),
+            );
+          },
+        ),
         ],
           ),
         ),

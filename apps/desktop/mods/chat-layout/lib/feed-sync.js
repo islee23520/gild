@@ -41,7 +41,7 @@ export const invalidateHerdrSnap = (cache = HERDR_SNAP_CACHE) => {
 };
 
 const EMPTY_CHAN_ITEMS = Object.freeze({ tabItems: [], subItems: [], allItems: [] });
-const emptyHerdrSnap = () => ({ at: 0, mAt: 0, machineList: [], allAgents: [], allPanes: [], paneCountByTab: new Map(), allSpaces: [], liveTerminals: [], paneMap: new Map(), channel: null, focusedTerm: '', sidebarHidden: false, artifactHidden: false });
+const emptyHerdrSnap = () => ({ at: 0, mAt: 0, machineList: [], allAgents: [], allPanes: [], paneCountByTab: new Map(), allSpaces: [], liveTerminals: [], paneMap: new Map(), channel: null, focusedTerm: '', sidebarHidden: false, artifactHidden: false, topHidden: false });
 
 export const getHerdrSnapSWR = (cache, cx, { agents, panes, spaces, terminals, machines, shared: readShared, doriInfoKey, doriHcKey, collectHidden, buildChan = null, focused = null, layoutFn = null, findNodeFn = null, isRightOpenFn = null }) => {
   const now = Date.now(), c = cache || HERDR_SNAP_CACHE;
@@ -60,8 +60,8 @@ export const getHerdrSnapSWR = (cache, cx, { agents, panes, spaces, terminals, m
     const allSp = spaces(), liveT = terminals().filter((tm) => tm.state === 'live');
     const mFresh = c._snap?.machineList?.length && (ts - (c._snap.mAt || 0)) < 8000;
     const mList = mFresh ? c._snap.machineList : machines();
-    const lTree = typeof layoutFn === 'function' ? layoutFn() : null, sbH = Boolean(lTree && findNodeFn?.(lTree, 'sidebar')?.hidden), artH = Boolean(lTree && isRightOpenFn && !isRightOpenFn({ shared: readShared, layout: () => lTree })), focTerm = typeof focused === 'function' ? (focused()?.terminal || '') : '';
-    c._snap = { at: ts, mAt: mFresh ? c._snap.mAt : ts, machineList: mList, allAgents: allA, allPanes: allP, paneCountByTab: pCnt, allSpaces: allSp, liveTerminals: liveT, paneMap: new Map(allP.map((p) => [p.pane, p])), channel: allSp.find((s) => s.active) || allSp[0] || null, focusedTerm: focTerm, sidebarHidden: sbH, artifactHidden: artH };
+    const lTree = typeof layoutFn === 'function' ? layoutFn() : null, sbH = Boolean(lTree && findNodeFn?.(lTree, 'sidebar')?.hidden), artH = Boolean(lTree && isRightOpenFn && !isRightOpenFn({ shared: readShared, layout: () => lTree })), topH = Boolean(lTree && findNodeFn?.(lTree, 'top')?.hidden), focTerm = typeof focused === 'function' ? (focused()?.terminal || '') : '';
+    c._snap = { at: ts, mAt: mFresh ? c._snap.mAt : ts, machineList: mList, allAgents: allA, allPanes: allP, paneCountByTab: pCnt, allSpaces: allSp, liveTerminals: liveT, paneMap: new Map(allP.map((p) => [p.pane, p])), channel: allSp.find((s) => s.active) || allSp[0] || null, focusedTerm: focTerm, sidebarHidden: sbH, artifactHidden: artH, topHidden: topH };
   };
   const buildDori = (ts) => { const di = readShared(doriInfoKey); c._doriSnap = { at: ts, doriInfo: di, doriHcData: di?.detected ? (readShared(doriHcKey) || null) : null }; };
   if (!c._snap) { if (checking() || !cx?.timer?.after) buildSnap(now); else c._snap = emptyHerdrSnap(); }
@@ -69,7 +69,8 @@ export const getHerdrSnapSWR = (cache, cx, { agents, panes, spaces, terminals, m
   if (c._snapPending && (now - (c._snapPendingAt || 0)) >= 5000) { c._snapPending = false; c._snapPendingAt = 0; }
   const snapStale = !c._snap.at || (now - c._snap.at) >= 850, doriStale = !c._doriSnap.at || (now - c._doriSnap.at) >= 3000;
   const derivedStale = Boolean(buildChan && (!c._chanMemo || c._chanMemo.snap !== c._snap || c._hidMemo?.snap !== c._snap || c._hidMemo?.dori !== c._doriSnap));
-  if ((snapStale || doriStale || derivedStale) && !c._snapPending && !checking() && cx?.timer?.after) {
+  if (derivedStale && c._snap.at) syncDerived();
+  if ((snapStale || doriStale) && !c._snapPending && !checking() && cx?.timer?.after) {
     const runGen = c._snapGen || 0;
     c._snapPending = true; c._snapPendingAt = now;
     try {
@@ -81,7 +82,8 @@ export const getHerdrSnapSWR = (cache, cx, { agents, panes, spaces, terminals, m
     } catch { c._snapPending = false; c._snapPendingAt = 0; }
   } else if (checking() || !cx?.timer?.after || !c._hidMemo) syncDerived();
   const { doriInfo, doriHcData } = c._doriSnap;
-  return { snap: c._snap, doriInfo, doriHcData, hiddenAddrs: c._hidMemo?.val || new Set(), chanItems: c._chanMemo?.val || EMPTY_CHAN_ITEMS };
+  const chanMatch = c._chanMemo && c._chanMemo.snap === c._snap ? c._chanMemo.val : EMPTY_CHAN_ITEMS;
+  return { snap: c._snap, doriInfo, doriHcData, hiddenAddrs: c._hidMemo?.val || new Set(), chanItems: chanMatch };
 };
 
 export const resolveRoomViewContext = ({ view = null, channel, activeTarget, allSpaces = [], allPanes, allAgents, liveTerminals, tabItems = null, doriHcData = undefined, doriInfo = undefined, personaStore = undefined, dutyMap = undefined }) => {
@@ -89,7 +91,8 @@ export const resolveRoomViewContext = ({ view = null, channel, activeTarget, all
   const isRoom = Boolean(activeTarget?.isRoom);
   const pRev = view && personaStore === undefined ? (shared(PERSONAS_REV_KEY) || 0) : null;
   const dRev = view && dutyMap === undefined ? (shared(SESSION_DUTIES_REV_KEY) || 0) : null;
-  const memoKey = `${activeTarget?.address || ''}|${channel?.id || ''}|${isRoom ? 1 : 0}|${allPanes?.length || 0}|${allAgents?.length || 0}|${liveTerminals?.length || 0}|${pRev}|${dRev}`;
+  const tabSig = Array.isArray(tabItems) ? tabItems.map((it) => `${it?.address || ''}:${it?.status || ''}`).join(',') : '';
+  const memoKey = `${activeTarget?.address || ''}|${channel?.id || ''}|${isRoom ? 1 : 0}|${tabSig}|${allPanes?.length || 0}|${allAgents?.length || 0}|${liveTerminals?.length || 0}|${pRev}|${dRev}`;
   if (view && personaStore === undefined && dutyMap === undefined) {
     const m = view._roomCtxMemo;
     if (m && m.key === memoKey && ((pRev || dRev) ? true : (now - m.at) < 4000)) return m.val;
@@ -144,13 +147,7 @@ export const releaseChatViewResources = (view, releaseExtra = null) => {
 export const openSessionImageViewer = (entry, ref, currentAddr) => {
   const p = entry?.src || ref?.src || '';
   if (!p && !entry?.rel) return;
-  pushFeedArtifactDepth({
-    path: p || entry.rel,
-    name: entry?.label || ref?.label || 'Image',
-    kind: 'image',
-    machine: ref?.machine || entry?.machine || null,
-    rel: entry?.rel || '',
-  }, currentAddr);
+  pushFeedArtifactDepth({ path: p || entry.rel, name: entry?.label || ref?.label || 'Image', kind: 'image', machine: ref?.machine || entry?.machine || null, rel: entry?.rel || '' }, currentAddr);
 };
 
 const pushFeedArtifactDepth = (art, currentAddr = '') => {

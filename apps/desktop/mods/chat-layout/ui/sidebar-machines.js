@@ -76,7 +76,7 @@ export const buildMachineRows = ({
             .on_click((_e, cx) => { cx.stop_propagation(); quickLaunchDefault(launchCtx); })
             .child(uiIcon('sparkles', 11, t.muted))
         ))
-        .when(mg.ready || mg.status !== 'unavailable', (e) => e.child(
+        .when(Boolean(mg.name) && (mg.ready || mg.status !== 'unavailable'), (e) => e.child(
           h_flex().id(`m-rv-${mg.id}`).tooltip('이 머신 원격 화면 보기').size(20).flex_shrink(0).rounded(4).items_center().justify_center().cursor_pointer()
             .hover((st) => st.bg(t.hover))
             .on_click((_e, cx) => { cx.stop_propagation(); openMainRemoteView({ machine: mg.name, label: mg.label }); cx.notify(); })

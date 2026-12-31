@@ -46,23 +46,116 @@ List<String> buildDirectGeminiLangLockLines(String lang) {
   ];
 }
 
+String stripAnsiEscapes(String raw) =>
+    raw.replaceAll(RegExp(r'\x1b\[[0-9;?]*[ -/]*[@-~]'), '');
+
+String _compactSingleLine(String raw, int maxLen) {
+  final clean = stripAnsiEscapes(raw).replaceAll(RegExp(r'\s+'), ' ').trim();
+  if (clean.length <= maxLen) return clean;
+  return '${clean.substring(0, maxLen)}…';
+}
+
+/// Builds a compact, live session snapshot so mobile Gemini Live stays grounded
+/// in the real host coding session without requiring the desktop Antigravity library.
+String buildVoiceSessionContextBrief({
+  TerminalSession? session,
+  String address = '',
+  String fallbackName = '',
+  List<ChatTurn> turns = const [],
+  String rawScreen = '',
+  PendingPrompt? pendingPrompt,
+  int maxTurns = 6,
+  int maxChars = 2400,
+}) {
+  final buf = StringBuffer();
+  final resolvedAddr = (session?.address.isNotEmpty == true ? session!.address : address).trim();
+  final resolvedName = (session?.effectiveName.isNotEmpty == true ? session!.effectiveName : fallbackName).trim();
+  final ws = (session?.workspace ?? '').trim();
+  final machine = (session?.machine ?? '').trim();
+  final provider = (session?.provider ?? '').trim();
+  final status = (session?.status ?? '').trim();
+  final cwd = (session?.cwd ?? '').trim();
+
+  buf.writeln('Session: ${resolvedName.isEmpty ? (resolvedAddr.isEmpty ? 'unspecified' : resolvedAddr) : resolvedName}');
+  if (resolvedAddr.isNotEmpty) buf.writeln('Address: $resolvedAddr');
+  if (ws.isNotEmpty) buf.writeln('Workspace: $ws');
+  if (machine.isNotEmpty) buf.writeln('Machine: $machine');
+  if (provider.isNotEmpty) buf.writeln('Provider: $provider${status.isNotEmpty ? ' ($status)' : ''}');
+  if (cwd.isNotEmpty) buf.writeln('CWD: $cwd');
+
+  if (pendingPrompt != null) {
+    final title = _compactSingleLine(pendingPrompt.title, 200);
+    buf.writeln('Pending Prompt (${pendingPrompt.kind}): $title');
+    if (pendingPrompt.questions.isNotEmpty) {
+      for (final q in pendingPrompt.questions.take(2)) {
+        buf.writeln('  Q: ${_compactSingleLine(q.question, 160)}');
+        if (q.options.isNotEmpty) {
+          final opts = q.options.take(4).map((o) => '${o.index}:${_compactSingleLine(o.label, 50)}').join(' | ');
+          buf.writeln('  Options: $opts');
+        }
+      }
+    } else if (pendingPrompt.options.isNotEmpty) {
+      final opts = pendingPrompt.options.take(4).map((o) => '${o.index}:${_compactSingleLine(o.label, 50)}').join(' | ');
+      buf.writeln('  Options: $opts');
+    }
+  }
+
+  final nonEmptyTurns = turns.where((t) => t.text.trim().isNotEmpty || t.workSummary.trim().isNotEmpty).toList();
+  if (nonEmptyTurns.isNotEmpty) {
+    buf.writeln('Recent Session Turns:');
+    final slice = nonEmptyTurns.length > maxTurns
+        ? nonEmptyTurns.sublist(nonEmptyTurns.length - maxTurns)
+        : nonEmptyTurns;
+    for (final t in slice) {
+      final role = t.role == 'user' ? 'User' : (t.role == 'agent' ? 'Agent' : t.role);
+      final body = t.text.trim().isNotEmpty ? t.text.trim() : t.workSummary.trim();
+      buf.writeln('- [$role] ${_compactSingleLine(body, 320)}');
+    }
+  } else if (rawScreen.trim().isNotEmpty) {
+    final lines = stripAnsiEscapes(rawScreen)
+        .split(RegExp(r'\r?\n'))
+        .map((l) => l.trim())
+        .where((l) => l.isNotEmpty)
+        .toList();
+    if (lines.isNotEmpty) {
+      final tail = (lines.length > 10 ? lines.sublist(lines.length - 10) : lines).join(' / ');
+      buf.writeln('Terminal Tail: ${_compactSingleLine(tail, 700)}');
+    }
+  }
+
+  final out = buf.toString().trim();
+  if (out.length <= maxChars) return out;
+  return '${out.substring(0, maxChars)}…';
+}
+
 Map<String, dynamic> buildDirectGeminiSetupPayload({
   String model = kDefaultGeminiLiveModel,
   String voiceName = 'Aoede',
   required String address,
   String lang = 'ko-KR',
   bool voiceFocus = true,
+  String sessionContext = '',
 }) {
   final norm = normalizeVoiceLiveLang(lang);
   final roleLine = switch (norm) {
-    'en-US' => 'You are the Gild real-time voice assistant. Active session address: ${address.isEmpty ? 'unspecified' : address}.',
-    'ja-JP' => 'あなたは Gild リアルタイム音声アシスタントです。現在の接続セッション: ${address.isEmpty ? '未指定' : address}。',
-    _ => '당신은 Gild 실시간 음성 비서입니다. 현재 연결된 작업 세션 주소: ${address.isEmpty ? '미지정' : address}.',
+    'en-US' => 'You are the Gild connected voice bridge for the live host session (${address.isEmpty ? 'unspecified' : address}). You are NOT an independent chatbot.',
+    'ja-JP' => 'あなたはライブホストセッション(${address.isEmpty ? '未指定' : address})に接続された Gild 音声ブリッジです。独立したチャットボットではありません。',
+    _ => '당신은 라이브 호스트 작업 세션(${address.isEmpty ? '미지정' : address})에 직접 연결된 Gild 음성 브리지입니다. 독립적인 일반 챗봇이 아닙니다.',
+  };
+  final groundingLine = switch (norm) {
+    'en-US' => 'SESSION GROUNDING (CRITICAL): Always stay grounded in the live session context below and subsequent [Session Update] messages. NEVER act on your own, invent actions, claim you edited code/ran commands directly, or ignore what the active session is currently doing. If the user asks about status or gives an instruction, ground your answer in the live session context and/or invoke read_session_status or send_to_session so the host agent executes it.',
+    'ja-JP' => 'SESSION GROUNDING (必須): 必ず下記のライブセッション文脈と後続の [Session Update] に基づいて応答してください。勝手に別行動したり、実行していない作業を完了したと装わないでください。状況確認や作業指示は必ず read_session_status / send_to_session を通じてホストセッションと連動させてください。',
+    _ => 'SESSION GROUNDING (필수): 반드시 아래 [현재 세션 컨텍스트]와 이후 전달되는 [세션 업데이트]에 근거해 대화하세요. 세션 맥락을 무시하고 독단적으로 행동하거나, 직접 코드를 수정·실행한 것처럼 꾸며내지 마세요. 현재 작업 확인·코딩 지시·질문 응답은 반드시 실제 세션 맥락을 기준으로 답하고, 필요한 작업은 read_session_status / send_to_session / send_keys_to_session 도구로 호스트 세션에 직접 전달하세요.',
+  };
+  final continuousQaLine = switch (norm) {
+    'en-US' => 'CONTINUOUS Q&A RESPONSE (CRITICAL): Even in voice mode, you MUST continuously react to every user answer to a question and every follow-up turn. Whenever the user answers a pending question or replies to your prompt, immediately forward/apply it via send_to_session (or send_keys_to_session), briefly confirm, and keep reacting continuously to subsequent answers and host replies — never go silent or stop responding after one answer.',
+    'ja-JP' => 'CONTINUOUS Q&A RESPONSE (必須): 音声モードでも、質問に対するユーザーの回答や後続の応答に継続的に反応してください。回答を受け取ったら即座に send_to_session 等でホストセッションへ伝え、簡潔に確認した上で次の質問・回答にも切れ目なく応答を続けてください。',
+    _ => 'CONTINUOUS Q&A RESPONSE (필수): 보이스 모드에서도 질문에 대한 사용자의 답변과 이어지는 후속 답변에 지속적으로 반응해야 합니다. 사용자가 질문에 답하거나 추가 의사를 밝히면 즉시 send_to_session(또는 send_keys_to_session)으로 호스트 세션에 반영하고 짧게 확인한 뒤, 다음 호스트 응답·질문과 사용자의 후속 답변에도 끊김 없이 계속 반응하세요. 한 번 답하고 침묵하거나 반응을 멈추지 마세요.',
   };
   final toolLine = switch (norm) {
-    'en-US' => 'Use read_session_status, send_to_session, send_keys_to_session, list_sessions, or switch_session whenever the user asks about status, sends instructions, interrupts a session, or asks to move/switch to another session (e.g. "switch to cura platform").',
-    'ja-JP' => '状況確認・指示送信・中断・セッション切替を求められたら read_session_status / send_to_session / send_keys_to_session / list_sessions / switch_session を実行して簡潔に伝えてください。',
-    _ => '사용자가 현재 작업 상태 확인, 코드 지시, 다이렉트 봇 전달, 중단(escape), 또는 "큐라 플랫폼 세션으로 이동해 줘" 같은 세션 전환을 요청하면 반드시 제공된 도구(read_session_status, send_to_session, send_keys_to_session, list_sessions, switch_session)를 즉시 호출하고 결과를 짧게 말해 주세요.',
+    'en-US' => 'Use read_session_status, send_to_session, send_keys_to_session, list_sessions, or switch_session whenever the user asks for fresh status, sends coding instructions, answers a pending prompt, interrupts a session, or switches sessions.',
+    'ja-JP' => '最新の状況確認・指示送信・中断・セッション切替を求められたら read_session_status / send_to_session / send_keys_to_session / list_sessions / switch_session を実行して簡潔に伝えてください。',
+    _ => '사용자가 최신 작업 상태 확인, 코드·작업 지시, 대기 중인 질문 응답, 중단(escape), 또는 세션 전환을 요청하면 제공된 도구(read_session_status, send_to_session, send_keys_to_session, list_sessions, switch_session)를 즉시 호출하고 결과를 짧게 말해 주세요.',
   };
   final focusLine = !voiceFocus
       ? ''
@@ -70,6 +163,14 @@ Map<String, dynamic> buildDirectGeminiSetupPayload({
           'en-US' => 'VOICE FOCUS: The user may be watching videos or in a noisy room. Respond ONLY to direct close-mic instructions from the owner and ignore TV/video dialogue or background chatter.',
           'ja-JP' => 'VOICE FOCUS: 動画音声や周囲の会話は無視し、オーナーの直接の音声指示のみに応答してください。',
           _ => 'VOICE FOCUS: 사용자가 영상·유튜브·TV를 보고 있거나 주변에 소음이 있을 수 있습니다. 마이크 가까이서 직접 말하는 오너의 지시에만 반응하고, 영상 대사·내레이션·주변 대화는 무시하세요.',
+        };
+  final cleanCtx = sessionContext.trim();
+  final contextBlock = cleanCtx.isEmpty
+      ? ''
+      : switch (norm) {
+          'en-US' => '[Current Live Session Context]\n$cleanCtx',
+          'ja-JP' => '[現在のライブセッション文脈]\n$cleanCtx',
+          _ => '[현재 세션 컨텍스트]\n$cleanCtx',
         };
   return {
     'setup': {
@@ -96,7 +197,15 @@ Map<String, dynamic> buildDirectGeminiSetupPayload({
       'systemInstruction': {
         'parts': [
           {
-            'text': [roleLine, ...buildDirectGeminiLangLockLines(norm), toolLine, if (focusLine.isNotEmpty) focusLine].join('\n'),
+            'text': [
+              roleLine,
+              groundingLine,
+              continuousQaLine,
+              ...buildDirectGeminiLangLockLines(norm),
+              toolLine,
+              if (focusLine.isNotEmpty) focusLine,
+              if (contextBlock.isNotEmpty) contextBlock,
+            ].join('\n'),
           },
         ],
       },
@@ -187,6 +296,7 @@ abstract class VoiceLiveTransport {
     required String address,
     String lang = 'ko-KR',
     String? ticket,
+    String sessionContext = '',
     required void Function(Uint8List pcmBytes) onAudio,
     required void Function(Map<String, dynamic> event) onEvent,
     required void Function(String? reason) onClosed,
@@ -214,6 +324,7 @@ class WsVoiceLiveTransport implements VoiceLiveTransport {
     required String address,
     String lang = 'ko-KR',
     String? ticket,
+    String sessionContext = '',
     required void Function(Uint8List pcmBytes) onAudio,
     required void Function(Map<String, dynamic> event) onEvent,
     required void Function(String? reason) onClosed,
@@ -340,6 +451,7 @@ class DirectGeminiLiveTransport implements VoiceLiveTransport {
   bool _voiceFocus = true;
   String _targetAddress = '';
   String _pendingTargetNotice = '';
+  String _initialSessionContext = '';
   String _lang = 'ko-KR';
 
   @override
@@ -379,6 +491,7 @@ class DirectGeminiLiveTransport implements VoiceLiveTransport {
     required String address,
     String lang = 'ko-KR',
     String? ticket,
+    String sessionContext = '',
     required void Function(Uint8List pcmBytes) onAudio,
     required void Function(Map<String, dynamic> event) onEvent,
     required void Function(String? reason) onClosed,
@@ -400,6 +513,7 @@ class DirectGeminiLiveTransport implements VoiceLiveTransport {
     _muted = false;
     _targetAddress = address.trim();
     _pendingTargetNotice = '';
+    _initialSessionContext = sessionContext.trim();
     _lang = normalizeVoiceLiveLang(lang);
     final setupCompleter = Completer<void>();
     _setupCompleter = setupCompleter;
@@ -467,6 +581,7 @@ class DirectGeminiLiveTransport implements VoiceLiveTransport {
       address: _targetAddress,
       lang: _lang,
       voiceFocus: _voiceFocus,
+      sessionContext: _initialSessionContext,
     ));
 
     try {
@@ -538,6 +653,14 @@ class DirectGeminiLiveTransport implements VoiceLiveTransport {
         'model': _model,
       });
       return;
+    }
+
+    final usage = msg['usageMetadata'];
+    if (usage is Map && usage.isNotEmpty) {
+      onEvent({
+        'type': 'usage',
+        'usageMetadata': Map<String, dynamic>.from(usage),
+      });
     }
 
     final sc = msg['serverContent'];
@@ -638,19 +761,55 @@ class DirectGeminiLiveTransport implements VoiceLiveTransport {
       _voiceFocus = payload['enabled'] != false;
       return;
     }
+    if (type == 'context_update') {
+      final ctx = '${payload['context'] ?? ''}'.trim();
+      if (ctx.isEmpty) return;
+      final notify = payload['notify'] == true;
+      final notice = notify
+          ? switch (_lang) {
+              'en-US' => '[Session Reply / Question Arrived] A new host reply or question just arrived. Briefly convey the key point in 1-2 spoken sentences and keep listening to react continuously to the user\'s answer.\n$ctx',
+              'ja-JP' => '[セッション応答・質問到着] ホストセッションに新しい応答または質問が届きました。要点を1〜2文で音声で伝え、ユーザーの回答に継続的に反応してください。\n$ctx',
+              _ => '[세션 응답·질문 도착] 호스트 세션에 새 답변 또는 질문이 도착했습니다. 핵심 내용을 1~2문장으로 바로 음성 안내하고, 이어지는 사용자의 답변에도 지속적으로 반응하세요.\n$ctx',
+            }
+          : switch (_lang) {
+              'en-US' => '[Session Update — background context only, do not speak unless the user asks]\n$ctx',
+              'ja-JP' => '[セッション更新 — 背景文脈の同期のみ、ユーザーが尋ねるまで発話不要]\n$ctx',
+              _ => '[세션 업데이트 — 배경 컨텍스트 동기화 전용, 사용자가 묻기 전에는 별도 발화 불필요]\n$ctx',
+            };
+      if (_setupComplete) {
+        _sendUpstream({
+          'clientContent': {
+            'turns': [
+              {
+                'role': 'user',
+                'parts': [
+                  {'text': notice},
+                ],
+              },
+            ],
+            'turnComplete': notify,
+          },
+        });
+      } else {
+        _pendingTargetNotice = notice;
+      }
+      return;
+    }
     if (type == 'set_target') {
       final nextAddr = '${payload['address'] ?? ''}'.trim();
       if (nextAddr.isEmpty || nextAddr.startsWith('room://')) return;
       final nextName = '${payload['name'] ?? ''}'.trim();
       final nextWs = '${payload['workspace'] ?? ''}'.trim();
+      final nextCtx = '${payload['context'] ?? ''}'.trim();
       _targetAddress = nextAddr;
       final kind = nextAddr.startsWith('dori://') ? 'Direct Bot' : 'terminal session';
       final desc = [if (nextName.isNotEmpty) nextName, if (nextWs.isNotEmpty && nextWs != nextName) '#$nextWs', nextAddr].join(' · ');
-      final notice = switch (_lang) {
-        'en-US' => '[System Notice] Active target switched immediately to $desc ($kind). Use this target for all subsequent tool calls and keep responding in English.',
-        'ja-JP' => '[システム通知] アクティブ対象が $desc ($kind) に切り替わりました。以降のツール呼び出しはこの対象で行い、日本語で応答してください。',
-        _ => '[시스템 알림] 활성 작업 세션이 $desc ($kind)로 즉시 변경되었습니다. 이후 모든 도구 호출은 이 세션 기준으로 진행하고, 계속 한국어로 간결하게 응답하세요.',
+      final baseNotice = switch (_lang) {
+        'en-US' => '[System Notice] Active target switched immediately to $desc ($kind). Use this target and its context below for all subsequent tool calls and keep responding in English.',
+        'ja-JP' => '[システム通知] アクティブ対象が $desc ($kind) に切り替わりました。以降のツール呼び出しはこの対象と下記文脈で行い、日本語で応答してください。',
+        _ => '[시스템 알림] 활성 작업 세션이 $desc ($kind)로 즉시 변경되었습니다. 이후 모든 대화와 도구 호출은 이 세션과 아래 컨텍스트 기준으로 진행하고, 계속 한국어로 간결하게 응답하세요.',
       };
+      final notice = nextCtx.isEmpty ? baseNotice : '$baseNotice\n$nextCtx';
       if (_setupComplete) {
         _sendUpstream({
           'clientContent': {

@@ -4,6 +4,7 @@ import '../app_controller.dart';
 import '../models.dart';
 import '../pty_answer_sender.dart';
 import '../theme.dart';
+import 'artifact_preview_sheet.dart';
 
 class NeedsAnswerCard extends StatefulWidget {
   const NeedsAnswerCard({super.key, required this.controller});
@@ -23,6 +24,7 @@ class _NeedsAnswerCardState extends State<NeedsAnswerCard> {
   int _dispatchGen = 0;
   final Map<int, List<int>> _selections = <int, List<int>>{};
   final Map<int, String> _writeInAnswers = <int, String>{};
+  final Map<String, String> _stagedArtDecisions = <String, String>{};
 
   @override
   void dispose() {
@@ -34,7 +36,10 @@ class _NeedsAnswerCardState extends State<NeedsAnswerCard> {
     final qs = _questionsOf(prompt);
     final addr = widget.controller.activeAddress ?? '';
     final prof = widget.controller.activeProfile.baseUrl;
-    return '$prof|$addr|${prompt.kind}|${prompt.title}|${qs.map((q) => '${q.question}:${q.options.map((o) => o.label).join('~')}').join('||')}';
+    final artKey = prompt.kind == 'artifact-approval'
+        ? '|${prompt.artifact?['path'] ?? ''}|${prompt.artifact?['name'] ?? ''}|${prompt.tuiMode ?? ''}|${prompt.pendingCount}|${prompt.artifacts.length}'
+        : '';
+    return '$prof|$addr|${prompt.kind}|${prompt.title}$artKey|${qs.map((q) => '${q.question}:${q.options.map((o) => o.label).join('~')}').join('||')}';
   }
 
   void _resetCardState() {
@@ -44,6 +49,7 @@ class _NeedsAnswerCardState extends State<NeedsAnswerCard> {
     _step = 0;
     _selections.clear();
     _writeInAnswers.clear();
+    _stagedArtDecisions.clear();
     _writeIn.clear();
     _showWriteIn = false;
     _submitting = false;
@@ -66,6 +72,7 @@ class _NeedsAnswerCardState extends State<NeedsAnswerCard> {
       _step = 0;
       _selections.clear();
       _writeInAnswers.clear();
+      _stagedArtDecisions.clear();
       _writeIn.clear();
       _showWriteIn = false;
       _submitting = false;
@@ -529,19 +536,177 @@ class _NeedsAnswerCardState extends State<NeedsAnswerCard> {
                         runSpacing: 6,
                         children: [
                           if (prompt.kind == 'artifact-approval') ...[
-                            FilledButton(
-                              style: primaryStyle,
-                              onPressed: _submitting ? null : () => _dispatchSteps(const [
-                                {'type': 'keys', 'keys': ['enter'], 'retarget': false},
-                              ]),
-                              child: const Text('승인 (Enter)', style: TextStyle(fontSize: 12, fontWeight: FontWeight.w700)),
-                            ),
-                            FilledButton(
-                              style: secondaryStyle,
-                              onPressed: _submitting ? null : () => _dispatchSteps(const [
-                                {'type': 'keys', 'keys': ['esc'], 'retarget': false},
-                              ]),
-                              child: const Text('취소 (Esc)', style: TextStyle(fontSize: 12, fontWeight: FontWeight.w500)),
+                            Builder(
+                              builder: (ctx) {
+                                final ctrl = widget.controller;
+                                final art = prompt.artifact ?? (prompt.artifacts.isNotEmpty ? prompt.artifacts.first : const <String, dynamic>{});
+                                final artPath = '${art['path'] ?? ''}';
+                                final artName = '${art['name'] ?? (artPath.isNotEmpty ? artPath.split('/').last : '')}';
+                                final queuedCount = ctrl.currentReviewComments.length;
+                                final pendingCnt = prompt.pendingCount > 0 ? prompt.pendingCount : (prompt.artifacts.isNotEmpty ? prompt.artifacts.length : 1);
+                                final isMultiArt = prompt.artifacts.length > 1;
+                                final stagedCount = isMultiArt
+                                    ? prompt.artifacts.where((it) {
+                                        final k = '${it['path'] ?? it['name'] ?? ''}';
+                                        return _stagedArtDecisions.containsKey(k);
+                                      }).length
+                                    : 0;
+                                final allStaged = isMultiArt && stagedCount == prompt.artifacts.length;
+                                final appStaged = isMultiArt
+                                    ? prompt.artifacts.where((it) => _stagedArtDecisions['${it['path'] ?? it['name'] ?? ''}'] == 'approved').length
+                                    : 0;
+                                final rejStaged = isMultiArt
+                                    ? prompt.artifacts.where((it) => _stagedArtDecisions['${it['path'] ?? it['name'] ?? ''}'] == 'rejected').length
+                                    : 0;
+                                Future<void> runArtAction(String action, {bool approveAll = false, String? targetName, String? targetPath, List<Map<String, dynamic>> decisions = const []}) async {
+                                  if (_submitting) return;
+                                  final messenger = ScaffoldMessenger.maybeOf(ctx);
+                                  final startGen = _dispatchGen;
+                                  final startSig = _promptSig;
+                                  setState(() => _submitting = true);
+                                  try {
+                                    final ok = await ctrl.submitArtifactReview(
+                                      action: action,
+                                      artifactName: targetName ?? artName,
+                                      artifactPath: targetPath ?? artPath,
+                                      decisions: decisions,
+                                      approveAll: approveAll,
+                                    );
+                                    if (!mounted || _dispatchGen != startGen || _promptSig != startSig) return;
+                                    if (ok) {
+                                      setState(() {
+                                        _stagedArtDecisions.clear();
+                                        if (decisions.isEmpty || decisions.length >= prompt.artifacts.length) _dismissedSig = startSig;
+                                      });
+                                    }
+                                    messenger?.showSnackBar(
+                                      SnackBar(content: Text(ok ? '아티팩트 리뷰 전송됨' : '아티팩트 리뷰 전송 실패')),
+                                    );
+                                  } finally {
+                                    if (mounted && _dispatchGen == startGen) setState(() => _submitting = false);
+                                  }
+                                }
+                                return Column(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  children: [
+                                    if (isMultiArt) ...[
+                                      Padding(
+                                        padding: const EdgeInsets.only(bottom: 6),
+                                        child: Text(
+                                          '각 항목의 승인/거절을 선택한 뒤 한 번에 제출하세요 ($stagedCount/${prompt.artifacts.length} 결정됨)',
+                                          style: TextStyle(color: p.muted, fontSize: 11),
+                                        ),
+                                      ),
+                                      ...prompt.artifacts.take(6).map((item) {
+                                        final iName = '${item['name'] ?? 'artifact'}';
+                                        final iPath = '${item['path'] ?? ''}';
+                                        final iKey = iPath.isNotEmpty ? iPath : iName;
+                                        final staged = _stagedArtDecisions[iKey];
+                                        return Padding(
+                                          padding: const EdgeInsets.only(bottom: 4),
+                                          child: Row(
+                                            children: [
+                                              Icon(
+                                                staged == 'approved'
+                                                    ? Icons.check_circle_outline
+                                                    : (staged == 'rejected' ? Icons.cancel_outlined : Icons.description_outlined),
+                                                size: 14,
+                                                color: staged == 'approved' ? p.green : (staged == 'rejected' ? p.red : p.muted),
+                                              ),
+                                              const SizedBox(width: 5),
+                                              Expanded(
+                                                child: InkWell(
+                                                  onTap: iPath.isNotEmpty
+                                                      ? () => showArtifactPreviewSheet(ctx, ctrl, p, iName, iPath, ctrl.activeSession?.machine, requestFeedback: true)
+                                                      : null,
+                                                  child: Text(iName, maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(color: p.fg, fontSize: 11.5, fontWeight: FontWeight.w600)),
+                                                ),
+                                              ),
+                                              TextButton(
+                                                style: TextButton.styleFrom(
+                                                  padding: const EdgeInsets.symmetric(horizontal: 6),
+                                                  minimumSize: const Size(0, 26),
+                                                  foregroundColor: staged == 'approved' ? p.green : p.fg,
+                                                ),
+                                                onPressed: _submitting ? null : () => setState(() {
+                                                  if (staged == 'approved') { _stagedArtDecisions.remove(iKey); } else { _stagedArtDecisions[iKey] = 'approved'; }
+                                                }),
+                                                child: Text(staged == 'approved' ? '승인됨' : '승인', style: const TextStyle(fontSize: 11)),
+                                              ),
+                                              TextButton(
+                                                style: TextButton.styleFrom(
+                                                  padding: const EdgeInsets.symmetric(horizontal: 6),
+                                                  minimumSize: const Size(0, 26),
+                                                  foregroundColor: staged == 'rejected' ? p.red : p.muted,
+                                                ),
+                                                onPressed: _submitting ? null : () => setState(() {
+                                                  if (staged == 'rejected') { _stagedArtDecisions.remove(iKey); } else { _stagedArtDecisions[iKey] = 'rejected'; }
+                                                }),
+                                                child: Text(staged == 'rejected' ? '거절됨' : '거절', style: const TextStyle(fontSize: 11)),
+                                              ),
+                                            ],
+                                          ),
+                                        );
+                                      }),
+                                      const SizedBox(height: 4),
+                                    ],
+                                    Wrap(
+                                      spacing: 7,
+                                      runSpacing: 6,
+                                      children: [
+                                        if (artPath.isNotEmpty)
+                                          FilledButton.tonal(
+                                            key: const Key('answer-art-open'),
+                                            style: secondaryStyle,
+                                            onPressed: () => showArtifactPreviewSheet(ctx, ctrl, p, artName, artPath, ctrl.activeSession?.machine, requestFeedback: true),
+                                            child: Text(isMultiArt ? '문서 열기' : '검토 열기', style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w600)),
+                                          ),
+                                        if (isMultiArt && stagedCount > 0)
+                                          FilledButton(
+                                            key: const Key('answer-art-approve'),
+                                            style: allStaged ? primaryStyle : secondaryStyle,
+                                            onPressed: _submitting ? null : () {
+                                              final batch = [
+                                                for (final it in prompt.artifacts)
+                                                  if (_stagedArtDecisions.containsKey('${it['path'] ?? it['name'] ?? ''}'))
+                                                    {
+                                                      'name': '${it['name'] ?? ''}',
+                                                      'path': '${it['path'] ?? ''}',
+                                                      'decision': _stagedArtDecisions['${it['path'] ?? it['name'] ?? ''}']!,
+                                                    },
+                                              ];
+                                              runArtAction('batch', decisions: batch);
+                                            },
+                                            child: Text(
+                                              allStaged
+                                                  ? '리뷰 제출 (${[if (appStaged > 0) '$appStaged 승인', if (rejStaged > 0) '$rejStaged 거절'].join(' · ')})'
+                                                  : '선택 제출 ($stagedCount/${prompt.artifacts.length})',
+                                              style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w600),
+                                            ),
+                                          )
+                                        else
+                                          OutlinedButton(
+                                            key: const Key('answer-art-approve'),
+                                            onPressed: _submitting ? null : () => runArtAction(pendingCnt > 1 ? 'approve-all' : 'approve', approveAll: pendingCnt > 1),
+                                            child: Text(
+                                              queuedCount > 0
+                                                  ? 'Proceed (+$queuedCount 코멘트)'
+                                                  : (pendingCnt > 1 ? '모두 승인 ($pendingCnt)' : '승인'),
+                                              style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w600),
+                                            ),
+                                          ),
+                                        if (!isMultiArt)
+                                          FilledButton(
+                                            key: const Key('answer-art-reject'),
+                                            style: secondaryStyle,
+                                            onPressed: _submitting ? null : () => runArtAction('reject'),
+                                            child: const Text('거절', style: TextStyle(fontSize: 12, fontWeight: FontWeight.w500)),
+                                          ),
+                                      ],
+                                    ),
+                                  ],
+                                );
+                              },
                             ),
                           ] else ...[
                             FilledButton(

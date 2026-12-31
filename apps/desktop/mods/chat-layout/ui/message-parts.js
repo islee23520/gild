@@ -1,8 +1,8 @@
 import { div, image } from 'gpui-kit';
 import { h_flex, v_flex } from 'gpui-base';
-import { appHome, checking, exec, hc, notify, run, setShared } from 'herdr';
+import { appHome, checking, exec, hc, notify, run, setShared, shared } from 'herdr';
 import { sendLiveKey, submitArtifactReview } from '../lib/answer-dispatch.js';
-import { mergeTurnArtifacts } from '../lib/artifact-review.js';
+import { getCachedArtifactReviewStatus, mergeTurnArtifacts, setArtifactReviewStatus } from '../lib/artifact-review.js';
 import { COMPOSER_INSERT_KEY } from '../lib/channels.js';
 import { isMsgExpanded, resolveLiveActivityMemo, toggleBoundedMap, toggleMsgExpanded } from '../lib/feed-window.js';
 import { alpha, semanticTokens } from '../lib/format.js';
@@ -175,20 +175,28 @@ export const renderArtStrip = (view, text, idx, targetMachine, t, extraArtifacts
   const sem = semanticTokens(t);
   return h_flex().w_full().min_w(0).flex_wrap().gap(6).mt(4).children(links.map((a, ai) => {
     const cpId = `turn-art-cp-${idx}-${ai}`, copied = view.copiedId === cpId, reqFb = Boolean(a.requestFeedback && a.session);
+    const revSt = reqFb ? getCachedArtifactReviewStatus(view, a.session, a.path, shared, a.mtime || 0) : null, isApp = revSt === 'approved';
     return h_flex().id(`turn-art-${idx}-${ai}`).max_w_full().min_w(0).rounded(6).overflow_hidden().cursor_pointer()
       .bg(reqFb ? t.surface : alpha(t.foreground, sem.dark ? 0.05 : 0.04))
       .border(1).border_color(alpha(t.border, reqFb ? 0.7 : 0.5))
       .hover((s) => s.bg(t.hover)).on_click(() => view.openArtifactViewer(a))
-      .when(reqFb, (e) => e.child(div().w(2).flex_shrink(0).bg(sem.working)))
+      .when(reqFb, (e) => e.child(div().w(2).flex_shrink(0).bg(isApp ? sem.done : sem.working)))
       .child(h_flex().min_w(0).px(8).py(4).gap(5).items_center()
-        .child(uiIcon(mediaIconName(a), 11, reqFb ? sem.working : t.muted))
+        .child(uiIcon(mediaIconName(a), 11, reqFb ? (isApp ? sem.done : sem.working) : t.muted))
         .child(div().min_w(0).truncate().text_size(10.5).font_medium().text_color(t.foreground).child(a.name))
         .when(reqFb, (e) => e
           .child(h_flex().id(`turn-art-app-${idx}-${ai}`).h(20).px(7).gap(3).rounded(4).flex_shrink(0).items_center()
-            .bg(t.foreground).text_size(9.5).font_semibold().text_color(t.background)
-            .hover((s) => s.opacity(0.88))
-            .on_click((_e, cx) => { cx.stop_propagation(); submitArtifactReview(a.session, a.name, 'approve', view, cx, { hc, run, notify, setShared, insertKey: COMPOSER_INSERT_KEY, artPath: a.path, checkScreenMenu: true }); })
-            .child(uiIcon('check', 9.5, t.background)).child('승인'))
+            .bg(isApp ? alpha(sem.done, 0.18) : t.raised).border(1).border_color(isApp ? sem.done : t.border)
+            .text_size(9.5).font_semibold().text_color(isApp ? sem.done : t.foreground)
+            .hover((s) => s.bg(t.hover).border_color(t.accent))
+            .on_click((_e, cx) => {
+              cx.stop_propagation();
+              submitArtifactReview(a.session, a.name, 'approve', view, cx, {
+                hc, run, notify, setShared, insertKey: COMPOSER_INSERT_KEY, artPath: a.path, checkScreenMenu: true,
+                onDone: (ok) => { if (ok && a.path) setArtifactReviewStatus(a.session, a.path, 'approved', { shared, setShared, mtime: a.mtime || 0 }); },
+              });
+            })
+            .child(uiIcon('check', 9.5, isApp ? sem.done : t.muted)).child(isApp ? '승인됨' : '승인'))
           .child(h_flex().id(`turn-art-rev-${idx}-${ai}`).h(20).px(6).gap(3).rounded(4).flex_shrink(0).items_center()
             .bg(alpha(t.foreground, 0.07)).text_size(9.5).font_medium().text_color(t.foreground)
             .hover((s) => s.bg(alpha(t.foreground, 0.13)))
