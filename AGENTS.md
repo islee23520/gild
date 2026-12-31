@@ -23,4 +23,4 @@
 5. **Local-only verification & unified releases (No GitHub Actions CI)**:
    - This repository does **not** use GitHub Actions CI. Never add `.github/workflows/*.yml`.
    - Always verify directly on local/fleet hosts before pushing or deploying via `bash scripts/verify-local.sh` (or `--quick` when `core/` is untouched, plus `flutter analyze && flutter test` for `apps/mobile/`).
-   - All Gild monorepo releases (Core `gildd`, Agent `agent/`, Desktop `apps/desktop/`, Mobile `apps/mobile/`, Relay `services/relay/`) are managed here via `python3 -B scripts/release.py status|pack|publish` (updates `CHANGELOG.md`, builds deterministic tarballs + `SHA256SUMS.txt`, tags `vX.Y.Z`, pushes `origin main --tags`, and publishes GitHub Releases on `islee23520/gild`).
+   - All Gild monorepo releases are managed independently per component track via `python3 -B scripts/release.py status|pack|publish --target agent|desktop|core` using non-colliding tag prefixes (`agent-vX.Y.Z`, `desktop-vX.Y.Z`, `vX.Y.Z` for Core/Relay) with deterministic tarballs + `SHA256SUMS-*.txt` uploaded to GitHub Releases on `islee23520/gild`.

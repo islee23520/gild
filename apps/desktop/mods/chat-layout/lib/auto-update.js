@@ -17,12 +17,15 @@ export const isNewerSemver = (remote, current) => {
 };
 
 export const parseLatestTagFromLsRemote = (stdout) => {
-  let best = '';
+  let bestScoped = '', bestLegacy = '';
   for (const line of String(stdout || '').split(/\r?\n/)) {
-    const m = /refs\/tags\/(v?\d+\.\d+\.\d+)(?:\^\{\})?$/.exec(line.trim());
-    if (m && (!best || isNewerSemver(m[1], best))) best = m[1].replace(/^v/i, '');
+    const trimmed = line.trim();
+    const sm = /refs\/tags\/desktop-v(\d+\.\d+\.\d+)(?:\^\{\})?$/.exec(trimmed);
+    if (sm && (!bestScoped || isNewerSemver(sm[1], bestScoped))) bestScoped = sm[1];
+    const lm = /refs\/tags\/(v?\d+\.\d+\.\d+)(?:\^\{\})?$/.exec(trimmed);
+    if (lm && (!bestLegacy || isNewerSemver(lm[1], bestLegacy))) bestLegacy = lm[1].replace(/^v/i, '');
   }
-  return best;
+  return bestScoped || bestLegacy;
 };
 
 export const readUpdateConfig = async ({ appHome, readTextFile }) => {

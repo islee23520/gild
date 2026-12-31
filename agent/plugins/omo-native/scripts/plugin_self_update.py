@@ -69,7 +69,7 @@ def fetch_latest_version(repo: Optional[str] = None, branch: Optional[str] = Non
     """Fetch upstream `omo-native` version within a single shared deadline (raw + Releases/Tags fallback)."""
     r, b, deadline = *_repo_and_branch(repo, branch), time.monotonic() + max(0.2, float(timeout))
     rem = lambda: deadline - time.monotonic()
-    _tag_v = lambda raw: (raw.strip()[1:] if raw.strip().startswith("v") else raw.strip()) if (isinstance(raw, str) and len(raw.strip()) <= 256 and _TAG_VER_RE.fullmatch(raw.strip())) else None
+    _tag_v = lambda raw: (raw.strip()[7:] if raw.strip().startswith("agent-v") else (raw.strip()[1:] if raw.strip().startswith("v") else raw.strip())) if (isinstance(raw, str) and len(raw.strip()) <= 256 and _TAG_VER_RE.fullmatch(raw.strip()[6:] if raw.strip().startswith("agent-v") else raw.strip())) else None
     rel_p = "agent/plugins/omo-native/plugin.json" if r.lower().endswith("/gild") else "plugins/omo-native/plugin.json"
     obj = _http_json(f"https://raw.githubusercontent.com/{r}/{b}/{rel_p}?cb={int(time.time())}", max(0.15, rem()))
     if isinstance(obj, dict) and isinstance(obj.get("version"), str) and obj["version"].strip(): return obj["version"].strip()
@@ -123,7 +123,7 @@ def check_plugin_update(force_refresh: bool = False, offline: bool = False, time
 def sync_install_repo(repo_dir: Optional[str] = None, repo: Optional[str] = None, branch: Optional[str] = None, require_clean: bool = False) -> Tuple[bool, str]:
     """Ensure local checkout (`~/.agy-omo`) matches repo origin and fast-forwards safely."""
     puc, (r, b) = __import__("plugin_update_ctl"), _repo_and_branch(repo, branch)
-    tdir = os.path.expanduser(repo_dir or os.environ.get("AGY_OMO_DIR", "").strip() or os.path.join(HOME, ".agy-omo"))
+    tdir = os.path.expanduser(repo_dir or os.environ.get("GILD_AGENT_DIR", "").strip() or os.environ.get("AGY_OMO_DIR", "").strip() or os.path.join(HOME, ".gild-agent"))
     try:
         if os.path.isdir(os.path.join(tdir, ".git")):
             if not puc.verify_checkout_origin_file(tdir, r): return False, f"checkout origin does not match configured repo {r}"

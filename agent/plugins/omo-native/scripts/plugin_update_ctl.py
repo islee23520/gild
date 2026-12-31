@@ -128,7 +128,7 @@ def verify_checkout_origin_file(tdir: str, expected_repo: str) -> bool:
 
 def is_verified_managed_checkout(tdir: str, home: str, expected_repo: str, branch: str, run_fn: object) -> bool:  # noqa: OBJECT_OK
     """Verify non-symlink `~/.agy-omo` owned by `expected_repo`, clean, with 0 commits ahead on HEAD & target branch."""
-    if os.path.islink(tdir) or os.path.realpath(tdir) != os.path.realpath(os.path.join(home, ".agy-omo")): return False
+    if os.path.islink(tdir) or os.path.realpath(tdir) not in {os.path.realpath(os.path.join(home, d)) for d in (".gild-agent", ".agy-omo")}: return False
     url_r = run_fn(["git", "-C", tdir, "config", "--get", "remote.origin.url"], capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=10)
     if url_r.returncode != 0 or (url_r.stdout or "").strip() not in _valid_origin_urls(expected_repo): return False
     st_r = run_fn(["git", "-C", tdir, "status", "--porcelain"], capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=10)

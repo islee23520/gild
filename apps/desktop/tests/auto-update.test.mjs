@@ -20,6 +20,13 @@ test('semver comparison and git ls-remote tag parsing detect newer releases clea
     'ddd\trefs/tags/v0.1.9',
   ].join('\n');
   assert.equal(parseLatestTagFromLsRemote(out), '0.1.11');
+  const mixed = [
+    'aaa\trefs/tags/v0.3.0',
+    'bbb\trefs/tags/agent-v5.1.0',
+    'ccc\trefs/tags/desktop-v0.1.115',
+    'ddd\trefs/tags/desktop-v0.1.114',
+  ].join('\n');
+  assert.equal(parseLatestTagFromLsRemote(mixed), '0.1.115');
 });
 
 test('checkDesktopUpdate detects newer version from relay health and auto-applies cleanly', async () => {
