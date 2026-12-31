@@ -9,6 +9,21 @@ export const shouldSkipNoopTranscript = ({ resCode, raw, prev, forceScroll = fal
   && !prev.error
   && String(raw ?? '') === String(prev.raw ?? '');
 
+const capMemSig = (cm) => {
+  if (!cm || typeof cm !== 'object') return '';
+  try {
+    const raw = JSON.stringify(cm, (_k, v) => (
+      v && typeof v === 'object' && !Array.isArray(v)
+        ? Object.fromEntries(Object.keys(v).sort().map((k) => [k, v[k]]))
+        : v
+    ));
+    if (raw.length <= 8192) return raw;
+    let h = 2166136261;
+    for (let i = 0; i < raw.length; i += 1) h = Math.imul(h ^ raw.charCodeAt(i), 16777619);
+    return `${raw.length}:${(h >>> 0).toString(36)}:${raw.slice(0, 256)}:${raw.slice(-256)}`;
+  } catch { return ''; }
+};
+
 export const nativeSnapshotSig = (st) => {
   if (!st || typeof st !== 'object') return '';
   const turns = Array.isArray(st.turns) ? st.turns : [];
@@ -28,7 +43,7 @@ export const nativeSnapshotSig = (st) => {
     st.ctxPct ?? '', st.ulwArmed ? 1 : 0, st.todoDone ?? 0, st.todoTotal ?? 0,
     st.activeTodoPreview || '', st.goal?.id || '', st.goal?.done ?? '', st.goal?.total ?? '',
     turns.length, turnsSig, pp.kind || '', pp.title || '', pp.artifact?.path || '', pp.artifacts?.length || 0, pp.questions?.length || 0, subs, liveSubs,
-    sw.working ?? '', sw.live ?? '', quotas, arts, dags,
+    sw.working ?? '', sw.live ?? '', quotas, arts, dags, capMemSig(st.capabilitiesMemory),
   ].join('|');
 };
 
@@ -52,7 +67,7 @@ const inspectorSig = (b) => {
     b.model || '', b.cycleMode || '', b.agentState || '', b.ctxPct ?? '',
     b.todoDone ?? 0, b.todoTotal ?? 0, b.activeTodoPreview || '', b.ulwArmed ? 1 : 0,
     b.goal?.id || '', b.goal?.done ?? '', b.goal?.total ?? '',
-    sw.working ?? '', sw.live ?? '', todos, quotas, dags, hcLanes,
+    sw.working ?? '', sw.live ?? '', todos, quotas, dags, hcLanes, capMemSig(b.capabilitiesMemory),
   ].join('|');
 };
 

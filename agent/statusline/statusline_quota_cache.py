@@ -8,6 +8,7 @@ from typing import Dict, List, Optional, Tuple, Union
 _THIS_DIR = os.path.dirname(os.path.abspath(__file__))
 if _THIS_DIR not in sys.path:
     sys.path.insert(0, _THIS_DIR)
+import statusline_omo_ext as _omo_ext  # noqa: E402
 
 Scalar = Union[None, bool, int, float, str]
 JsonVal = Union[Scalar, list, dict]
@@ -290,9 +291,9 @@ def load_cached_agy_quota_with_ts(
         if not isinstance(k, str) or not isinstance(b, dict):
             continue
         ent: JsonMap = dict(b)
-        ep = parse_epoch(ent.get("reset_time"))
-        if ep is not None:
-            ent["reset_in_seconds"] = max(0.0, ep - now)
+        aged = _omo_ext.aged_reset_seconds(ent, ts, now)
+        if aged is not None:
+            ent["reset_in_seconds"] = aged
         out[k] = ent
     return (out, ts) if out else (None, 0.0)
 

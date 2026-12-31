@@ -5,6 +5,9 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
+import { buildInspectorBundle } from '../mods/chat-layout/lib/artifact-state.js';
+import { formatTrustAlertBadge, formatTrustAlertTip } from '../mods/chat-layout/lib/keyword-highlight.js';
+import { nativeSnapshotSig, sameInspectorBundle } from '../mods/chat-layout/lib/perf-memo.js';
 
 const PROBE = path.resolve(import.meta.dirname, '../mods/chat-layout/providers/agy_probe.py');
 
@@ -372,7 +375,117 @@ con.commit(); con.close()
     assert.equal(outCap.capabilitiesMemory.capabilities.byRole.external_memory.recallCount, 3);
     assert.equal(outCap.capabilitiesMemory.memfs.kibitzCount, 3);
     assert.equal(outCap.capabilitiesMemory.memfs.systemTokensEst, 1420);
+    assert.equal(outCap.capabilitiesMemory.guardrails.alertCount, 0);
+    assert.deepEqual(outCap.capabilitiesMemory.loadedSkills, []);
+
+    // 7. v4.10 guardrails, lifecycle_status, counts, loaded_skills sanitization & omo_summary fallback
+    fs.writeFileSync(path.join(sdirA1, 'capabilities_memory.json'), JSON.stringify({
+      schemaVersion: 1, seq: 8, conv_id: convA1, cwd: repoA, updated_at: nowIso,
+      guardrails: { claim_unverified: true, claim_flagged_count: 1, edit_verify_pending: false, doom_loop_max_streak: 0, doom_loop_active: false, stale_guard_active: false, nested_pending: 2, compaction_epoch: 3, alert_count: 1 },
+      capabilities: { by_role: { skill_catalog: { connected: true, calls: 2, loaded_skills: ['debugging', '/Users/bad/path', 'frontend'] } } },
+      memfs: { enabled: true, head_sha: '7b132fa4', system_tokens_est: 1420, system_token_cap: 4000, lifecycle_status: 'prepared', counts: { system: 3, notes: 4, reference: 1, people: 1, skills: 2, facts: 6, agreements: 1 }, kibitz: { surfaced_count: 2, last_paths: ['skills/memory-discipline/SKILL.md', '../escape'] } },
+    }));
+    const outGr = JSON.parse(execFileSync('python3', [
+      '-B', PROBE, repoA, 't1', '0', '0', 'repo-alpha', '', '', 'Antigravity CLI · Alpha Task One',
+    ], { env, encoding: 'utf8' }));
+    assert.equal(outGr.capabilitiesMemory.guardrails.alertCount, 1);
+    assert.equal(outGr.capabilitiesMemory.guardrails.claimUnverified, true);
+    assert.equal(outGr.capabilitiesMemory.guardrails.nestedPending, 2);
+    assert.equal(outGr.capabilitiesMemory.guardrails.compactionEpoch, 3);
+    assert.equal(outGr.capabilitiesMemory.memfs.lifecycleStatus, 'prepared');
+    assert.equal(outGr.capabilitiesMemory.memfs.counts.facts, 6);
+    assert.deepEqual(outGr.capabilitiesMemory.loadedSkills, ['debugging', 'frontend']);
+    assert.deepEqual(outGr.capabilitiesMemory.memfs.kibitzPaths, ['skills/memory-discipline/SKILL.md']);
+    assert.equal(formatTrustAlertBadge(outGr), '!claim');
+    assert.equal(formatTrustAlertTip(outGr), 'claim:1 · nested:2 · epoch:3');
+    assert.equal(formatTrustAlertBadge({ capabilitiesMemory: { guardrails: { alertCount: 0 } } }), '');
+    assert.equal(formatTrustAlertBadge({ capabilitiesMemory: { guardrails: { alertCount: 1, doomLoopActive: true, doomLoopMaxStreak: 4 } } }), '!doom:4');
+    assert.equal(formatTrustAlertBadge({ capabilitiesMemory: { guardrails: { alertCount: 1, staleGuardActive: true } } }), '!stale');
+    assert.equal(formatTrustAlertBadge({ capabilitiesMemory: { guardrails: { alertCount: 2, claimUnverified: true, staleGuardActive: true } } }), '!2 trust');
   } finally {
     fs.rmSync(tmp, { recursive: true, force: true });
   }
+});
+
+test('buildInspectorBundle forwards capabilitiesMemory and perf-memo invalidates on capability-only transitions', () => {
+  const emptyInsp = buildInspectorBundle({ target: null });
+  assert.equal(emptyInsp.capabilitiesMemory, null);
+
+  const target = { address: 't-cap-1', name: 'Cap', folder: '/work/repo', cwd: '/work/repo' };
+  const mkState = (cm) => ({
+    provider: 'agy', convId: 'conv-cap', model: 'Neon', cycleMode: 'accept-edits',
+    ctxPct: 20, todos: [], quotas: [], dags: [], hcLanes: [], capabilitiesMemory: cm,
+  });
+  const baseCm = {
+    seq: 10,
+    guardrails: { alertCount: 0, claimUnverified: false, editVerifyPending: false, doomLoopActive: false, doomLoopMaxStreak: 0, staleGuardActive: false, nestedPending: 0, compactionEpoch: 1 },
+    capabilities: { byRole: { knowledge_base: { connected: true, calls: 1 } } },
+    memfs: { headSha: 'aaaa1111', systemTokensEst: 1000, systemTokenCap: 4000, reflectionDue: false, dreamOverdue: false, kibitzCount: 1, kibitzPaths: ['notes/a.md'], lifecycleStatus: '' },
+    loadedSkills: ['debugging'],
+  };
+  const baseSt = mkState(baseCm);
+  const baseInsp = buildInspectorBundle({ target, nativeState: baseSt, provider: 'agy' });
+  assert.deepEqual(baseInsp.capabilitiesMemory, baseCm);
+  assert.equal(formatTrustAlertBadge(baseInsp), '');
+
+  const alertSt = mkState({
+    ...baseCm,
+    seq: 11,
+    guardrails: { ...baseCm.guardrails, alertCount: 1, claimUnverified: true, claimFlaggedCount: 2, nestedPending: 3, compactionEpoch: 2 },
+  });
+  const alertInsp = buildInspectorBundle({ target, nativeState: alertSt, provider: 'agy' });
+  assert.equal(formatTrustAlertBadge(alertInsp), '!claim');
+  assert.equal(formatTrustAlertTip(alertInsp), 'claim:2 · nested:3 · epoch:2');
+
+  const reorderedCm = {
+    loadedSkills: ['debugging'],
+    memfs: { lifecycleStatus: '', kibitzPaths: ['notes/a.md'], kibitzCount: 1, dreamOverdue: false, reflectionDue: false, systemTokenCap: 4000, systemTokensEst: 1000, headSha: 'aaaa1111' },
+    capabilities: { byRole: { knowledge_base: { calls: 1, connected: true } } },
+    guardrails: { compactionEpoch: 1, nestedPending: 0, staleGuardActive: false, doomLoopMaxStreak: 0, doomLoopActive: false, editVerifyPending: false, claimUnverified: false, alertCount: 0 },
+    seq: 10,
+  };
+  const reorderedSt = mkState(reorderedCm);
+  const baseNativeSig = nativeSnapshotSig(baseSt);
+  assert.equal(nativeSnapshotSig(reorderedSt), baseNativeSig);
+  assert.equal(sameInspectorBundle(baseInsp, buildInspectorBundle({ target, nativeState: reorderedSt, provider: 'agy' })), true);
+
+  const mutateCases = [
+    { ...baseCm, seq: 11 },
+    { ...baseCm, guardrails: { ...baseCm.guardrails, alertCount: 1 } },
+    { ...baseCm, guardrails: { ...baseCm.guardrails, claimUnverified: true } },
+    { ...baseCm, guardrails: { ...baseCm.guardrails, editVerifyPending: true } },
+    { ...baseCm, guardrails: { ...baseCm.guardrails, doomLoopActive: true } },
+    { ...baseCm, guardrails: { ...baseCm.guardrails, doomLoopMaxStreak: 3 } },
+    { ...baseCm, guardrails: { ...baseCm.guardrails, staleGuardActive: true } },
+    { ...baseCm, guardrails: { ...baseCm.guardrails, nestedPending: 2 } },
+    { ...baseCm, guardrails: { ...baseCm.guardrails, compactionEpoch: 2 } },
+    { ...baseCm, capabilities: { byRole: { knowledge_base: { connected: true, calls: 2 } } } },
+    { ...baseCm, memfs: { ...baseCm.memfs, headSha: 'bbbb2222' } },
+    { ...baseCm, memfs: { ...baseCm.memfs, reflectionDue: true } },
+    { ...baseCm, memfs: { ...baseCm.memfs, dreamOverdue: true } },
+    { ...baseCm, memfs: { ...baseCm.memfs, kibitzCount: 2 } },
+    { ...baseCm, memfs: { ...baseCm.memfs, kibitzPaths: ['notes/b.md'] } },
+    { ...baseCm, memfs: { ...baseCm.memfs, systemTokensEst: 1500 } },
+    { ...baseCm, memfs: { ...baseCm.memfs, systemTokenCap: 3000 } },
+    { ...baseCm, memfs: { ...baseCm.memfs, lifecycleStatus: 'prepared' } },
+    { ...baseCm, loadedSkills: ['frontend'] },
+    { ...baseCm, loadedSkills: ['debugging', 'frontend'] },
+  ];
+  assert.equal(sameInspectorBundle(baseInsp, buildInspectorBundle({ target, nativeState: mkState({ ...baseCm }), provider: 'agy' })), true);
+  for (const nextCm of mutateCases) {
+    const nextSt = mkState(nextCm);
+    const nextInsp = buildInspectorBundle({ target, nativeState: nextSt, provider: 'agy' });
+    assert.notEqual(nativeSnapshotSig(nextSt), baseNativeSig, `nativeSnapshotSig must change for ${JSON.stringify(nextCm)}`);
+    assert.equal(sameInspectorBundle(baseInsp, nextInsp), false, `sameInspectorBundle must invalidate for ${JSON.stringify(nextCm)}`);
+  }
+
+  const doom3St = mkState({ ...baseCm, guardrails: { ...baseCm.guardrails, alertCount: 1, doomLoopActive: true, doomLoopMaxStreak: 3 } });
+  const doom4St = mkState({ ...baseCm, guardrails: { ...baseCm.guardrails, alertCount: 1, doomLoopActive: true, doomLoopMaxStreak: 4 } });
+  assert.notEqual(nativeSnapshotSig(doom3St), nativeSnapshotSig(doom4St));
+  assert.equal(sameInspectorBundle(buildInspectorBundle({ target, nativeState: doom3St, provider: 'agy' }), buildInspectorBundle({ target, nativeState: doom4St, provider: 'agy' })), false);
+
+  const bigA = mkState({ ...baseCm, pad: 'x'.repeat(4500) + 'A' + 'y'.repeat(4500) });
+  const bigB = mkState({ ...baseCm, pad: 'x'.repeat(4500) + 'B' + 'y'.repeat(4500) });
+  assert.notEqual(nativeSnapshotSig(bigA), nativeSnapshotSig(bigB));
+  assert.equal(sameInspectorBundle(buildInspectorBundle({ target, nativeState: bigA, provider: 'agy' }), buildInspectorBundle({ target, nativeState: bigB, provider: 'agy' })), false);
 });

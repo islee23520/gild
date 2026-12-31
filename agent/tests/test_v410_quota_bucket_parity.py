@@ -363,7 +363,7 @@ def test_python_and_rust_half_up_bar_rounding_parity(tmp_path: Path, monkeypatch
     env, payload = _build_isolated_env(
         tmp_path,
         settings_doc=None,
-        prefs_overrides={"show_ctx": False, "show_meta": False, "show_account": False, "show_agents": False},
+        prefs_overrides={"show_ctx": False, "show_meta": False, "show_account": False, "show_agents": False, "show_pace": False},
     )
     payload["model"] = {"id": "gemini-4-carbon-high", "display_name": "Gemini Carbon (High)"}
     payload["quota"] = {

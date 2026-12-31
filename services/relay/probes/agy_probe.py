@@ -250,14 +250,15 @@ def main():
     if todos is None:
         tdoc = read_json(os.path.join(sdir, "active_todos.json")) or {}
         if (now - float(tdoc.get("ts") or 0)) <= 21600: todos = parse_steps(tdoc.get("incomplete_json"))
-    kw_doc = read_json(os.path.join(sdir, "active_keyword.json"))
-    raw_kw = (kw_doc.get("items") or kw_doc.get("keywords")) if kw_doc and (now - float(kw_doc.get("ts") or 0)) < 1800 else ""
+    kw_raw = read_json(os.path.join(sdir, "active_keyword.json"))
+    kw_doc = kw_raw if (kw_raw and (now - float(kw_raw.get("ts") or 0)) < 1800) else None
+    raw_kw = (kw_doc.get("items") or kw_doc.get("keywords")) if kw_doc else ""
     kws = [str(x).strip().upper() for x in (raw_kw if isinstance(raw_kw, list) else str(raw_kw or "").split(",")) if str(x).strip()]
     cm_doc = collect_capabilities_memory(sdir, kw_doc, sl if sl_ok else None)
     for k in (cm_doc["modes"]["keywords"] if cm_doc else ()):
         if k not in kws: kws.append(k)
     armed = bool((read_json(os.path.join(sdir, "ultrawork_armed.json")) or {}).get("armed") or (cm_doc and cm_doc["modes"]["armed"]))
-    c_mode = (cm_doc["modes"]["compoundMode"] if cm_doc else "") or (str(kw_doc.get("compound_mode") or "") if kw_doc else "")
+    c_mode = cm_doc["modes"]["compoundMode"] if cm_doc else (str(kw_doc.get("compound_mode") or "") if kw_doc else "")
     sb = re.sub(r"[^A-Za-z0-9._-]+", "_", bare_addr).strip("._")
     hc_lanes = [{"kind": "hc", "address": str(x["address"]), "name": str(x.get("name") or x.get("role") or x["address"]), "model": str(x.get("model") or ""), "category": str(x.get("category") or x.get("template") or ""), "status": str(x.get("status") or "idle"), "detail": str(x.get("summary") or x.get("title") or "")} for x in ((read_json(os.path.join(surface_base, f"_hc_live_{sb}.json")) or {}).get("lanes") or []) if sb and isinstance(x, dict) and x.get("address")]
     goal, plan, dags, dag_reports, mem = collect_workspace(eff_cwd or cwd_arg, conv_id, home, now, surface_base, brain_dir)

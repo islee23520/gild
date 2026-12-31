@@ -19,7 +19,7 @@ def _log_sl_event(event: str, message: str, *, level: str = "error", exc: Option
 
 
 try:
-    import statusline_agents, statusline_anim, statusline_dynamic, statusline_native_dedupe, statusline_omo, statusline_prefs, statusline_quota_fleet  # noqa: E401, E402
+    import statusline_agents, statusline_anim, statusline_dynamic, statusline_native_dedupe, statusline_omo, statusline_omo_ext, statusline_prefs, statusline_quota_fleet  # noqa: E401, E402
     from statusline_prefs import CYAN, DIM, ESC, GREEN, RED, RESET, YELLOW  # noqa: E402
 except Exception as _imp_exc:  # noqa: BROAD_EXCEPT_OK
     if __name__ == "__main__":
@@ -106,6 +106,7 @@ def _render_ctx_and_tok(cw: BucketMap, width: Number) -> Tuple[str, Optional[str
 def _render_quota_chips(
     qobj: BucketMap, bar_width: int = 0, window: str = "weekly", show_gemini: bool = True, show_3p: bool = True,
     show_reset: bool = True, suppress_quota_prefix: str = "", suppress_reset_prefix: str = "", active_bucket: str = "gemini",
+    show_pace: bool = True, pace_unicode: bool = False, now: Optional[float] = None,
 ) -> List[str]:
     has_gemini = any(k.startswith("gemini-") for k in qobj)
     base_order = ["3p-5h", "3p-weekly", "gemini-5h", "gemini-weekly"] if active_bucket == "3p" else ["gemini-5h", "gemini-weekly", "3p-5h", "3p-weekly"]
@@ -126,7 +127,7 @@ def _render_quota_chips(
             reset_time = reset_raw if isinstance(reset_raw, str) else ""
             if k.startswith("3p-") and has_gemini and rem_frac >= 0.999 and (reset_time == "" or reset_time.startswith("1970")):
                 continue
-            ris = _as_num(b.get("reset_in_seconds"))
+            ris = statusline_omo_ext.aged_reset_seconds(b, cache_ts=None, now=now)
             sup_q = bool(suppress_quota_prefix and k.startswith(suppress_quota_prefix))
             allow_rst = show_reset and not (suppress_reset_prefix and k.startswith(suppress_reset_prefix))
             has_rst = bool(allow_rst and ris is not None and ris > 0 and not reset_time.startswith("1970"))
@@ -135,7 +136,7 @@ def _render_quota_chips(
                     quota_items.append(f"{bucket_label(k)} {DIM}↻{fmt_dur(ris)}{RESET}")
                 continue
             rem_pct = jround(rem_frac * 100)
-            bar = f" {statusline_prefs.render_bar(rem_pct, bar_width)}" if bar_width > 0 else ""
+            bar = f" {statusline_prefs.render_bar(rem_pct, bar_width, reset_in_sec=ris, window_sec=statusline_omo_ext.window_seconds_for(k), show_pace=show_pace, pace_unicode=pace_unicode)}" if bar_width > 0 else ""
             rst = f" {DIM}{fmt_dur(ris)}{RESET}" if (has_rst and ris is not None) else ""
             quota_items.append(f"{bucket_label(k)} {pct_rem_color(rem_pct)}{rem_pct}%{RESET}{bar}{rst}")
         elif rem_amt is not None:
@@ -219,11 +220,10 @@ def render(data: Union[PayloadMap, Scalar, List[Scalar]], persist_snapshot: bool
         return ""
 
     raw_w = _as_num(data.get("terminal_width"))
-    if raw_w is None:
-        try:
-            raw_w = int(os.environ.get("COLUMNS") or 120)
-        except ValueError:
-            raw_w = 120
+    try:
+        raw_w = int(os.environ.get("COLUMNS") or 120) if raw_w is None else raw_w
+    except ValueError:
+        raw_w = 120
     eff_width: Number = max(26, raw_w)
     avail = max(24, int(eff_width) - 2)
 
@@ -267,6 +267,7 @@ def render(data: Union[PayloadMap, Scalar, List[Scalar]], persist_snapshot: bool
         q_dict, bar_width=bw, window=qwin,
         show_gemini=bool(prefs.get("show_gemini", True)), show_3p=bool(prefs.get("show_3p", True)),
         show_reset=show_reset, suppress_quota_prefix=q_pfx, suppress_reset_prefix=rst_pfx, active_bucket=active_bucket,
+        show_pace=bool(prefs.get("show_pace", True)), pace_unicode=bool(prefs.get("pace_unicode", False)), now=now,
     )
     agent_chips = statusline_agents.render_agent_chips(
         bar_width=bw, window=qwin, show_codex=bool(prefs.get("show_codex", True)),
@@ -274,15 +275,16 @@ def render(data: Union[PayloadMap, Scalar, List[Scalar]], persist_snapshot: bool
     ) if prefs.get("show_agents", True) else []
 
     chip_secs = [(agent_chips, statusline_prefs.DOT_SEP), (quota_chips, statusline_prefs.DOT_SEP)] if active_bucket == "codex" else [(quota_chips, statusline_prefs.DOT_SEP), (agent_chips, statusline_prefs.DOT_SEP)]
-    state_sec = [(state_chips, statusline_prefs.DOT_SEP)] if state_chips else []
+    state_sec, cid = ([(state_chips, statusline_prefs.DOT_SEP)] if state_chips else []), statusline_omo._conv_id(data)
+    prio = statusline_omo_ext.line1_priority_items(statusline_omo_ext.load_capabilities_doc(cid) if cid else None, extra, avail, show_guards=bool(prefs.get("show_guards", True)), show_mem=bool(prefs.get("show_mem", True)))
     if qmode == "detail":
         top_items = [p for p in (acct_part, gui_part, upd_part, ctx_part, tok_part, cost_part) if p is not None]
-        head_lines = statusline_prefs.pack_sections([*state_sec, (top_items, statusline_prefs.PIPE_SEP)], avail) if (state_chips or top_items) else []
+        head_lines = statusline_omo_ext.pack_priority_sections([*state_sec, (top_items, statusline_prefs.PIPE_SEP)], avail, priority_items=prio) if (prio or state_chips or top_items) else []
         if quota_chips or agent_chips:
             head_lines.extend(statusline_prefs.pack_sections([([f"{CYAN}quota{RESET}"], statusline_prefs.PIPE_SEP), *chip_secs, ([f"{DIM}/sl{RESET}"], statusline_prefs.PIPE_SEP)], avail))
     else:
         meta = [p for p in (acct_part, gui_part, upd_part, ctx_part, tok_part) if p is not None]
-        head_lines = statusline_prefs.pack_sections([*state_sec, (meta, statusline_prefs.PIPE_SEP), *chip_secs, ([cost_part] if cost_part else [], statusline_prefs.PIPE_SEP)], avail)
+        head_lines = statusline_omo_ext.pack_priority_sections([*state_sec, (meta, statusline_prefs.PIPE_SEP), *chip_secs, ([cost_part] if cost_part else [], statusline_prefs.PIPE_SEP)], avail, priority_items=prio)
 
     all_lines = [*head_lines, *extra]
     return "\n".join([statusline_prefs.strip_ansi(ln) for ln in all_lines] if statusline_prefs.no_color() else all_lines)

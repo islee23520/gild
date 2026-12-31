@@ -7,11 +7,7 @@ from typing import Dict, List, Tuple, Union
 
 import statusline
 import statusline_anim
-import statusline_graph
-import statusline_hc_format
-import statusline_native_dedupe
-import statusline_omo
-import statusline_prefs
+import statusline_dash_omo, statusline_graph, statusline_hc_format, statusline_native_dedupe, statusline_omo, statusline_omo_ext, statusline_prefs  # noqa: E401
 from statusline_prefs import CYAN, DIM, GREEN, RED, RESET, YELLOW
 
 JsonMap = Dict[str, Union[None, bool, int, float, str, list, dict]]
@@ -32,6 +28,7 @@ SETTING_ROWS: Tuple[Tuple[str, str, str], ...] = (
     ("3p", "3P Quota", "bool"), ("codex", "Codex Quota", "bool"),
     ("claude", "Claude Quota", "bool"), ("agents", "Agent Quotas", "bool"),
     ("other", "Other Agents", "bool"), ("gui", "GUI Bridge Chip", "bool"),
+    ("pace", "Pace Marker", "bool"), ("pace_unicode", "Unicode Pace", "bool"), ("guards", "Trust Guards", "bool"),
 )
 
 
@@ -69,7 +66,7 @@ def _box_bottom(right: str, width: int) -> str:
 
 
 def _tab_bar(tab: int, width: int) -> str:
-    labels = ("1:Overview", "2:Pipeline", "3:Settings") if width >= 74 else ("1:Over", "2:Pipe", "3:Set")
+    labels = ("1:Overview", "2:Pipeline", "3:Settings", "4:OmO") if width >= 74 else ("1:Over", "2:Pipe", "3:Set", "4:OmO")
     return "  ".join(f"{CYAN}{BOLD}[{nm}]{RESET}" if idx == tab else f"{DIM} {nm} {RESET}" for idx, nm in enumerate(labels))
 
 
@@ -156,7 +153,8 @@ def _pipeline_entries(state: JsonMap, inner_w: int, anim_phase: int, cursor: int
         if isinstance(ln, dict):
             idx, lid = len(items), str(ln.get("lane_id") or "")
             items.append({"kind": "hc", "lane_id": lid, "target": f"lane:{lid}", "info": ln})
-            entries.append((idx, f"{CYAN + BOLD + '▸' + RESET if idx == cursor else ' '} {statusline_hc_format.fmt_hc_row(ln, spin, now, max(20, inner_w - 2))}"))
+            l_spin = "⏸" if str(ln.get("status") or "").lower() in statusline_omo_ext.PARKED_STATUSES else ("▶" if astyle == "off" else spin)
+            entries.append((idx, f"{CYAN + BOLD + '▸' + RESET if idx == cursor else ' '} {statusline_hc_format.fmt_hc_row(ln, l_spin, now, max(20, inner_w - 2))}"))
     return entries, items
 
 
@@ -174,7 +172,12 @@ def _pipeline_rows(state: JsonMap, width: int, body_h: int, anim_phase: int, cur
     c_idx = max(0, min(cursor, len(items) - 1)) if items else 0
     want_insp = bool(items and (show_detail or body_h >= 12))
     visible, scroll_lbl = _window_slice(entries, c_idx, max(3, body_h - (4 if want_insp else 1)))
-    right = f"{DIM}{len(items)} items{(' · ' + scroll_lbl) if scroll_lbl else ''}{RESET}"
+    lanes_raw = state.get("hc_lanes") if isinstance(state.get("hc_lanes"), list) else []
+    l_sts = [str(ln.get("status") or "").lower() for ln in lanes_raw if isinstance(ln, dict)]
+    pk_n = sum(1 for s in l_sts if s in statusline_omo_ext.PARKED_STATUSES)
+    rn_n = sum(1 for s in l_sts if s not in statusline_hc_format.INACTIVE_STATUSES and s not in statusline_omo_ext.PARKED_STATUSES)
+    hc_lbl = f" · ▶{rn_n} ⏸{pk_n}" if lanes_raw else ""
+    right = f"{DIM}{len(items)} items{hc_lbl}{(' · ' + scroll_lbl) if scroll_lbl else ''}{RESET}"
     rows: List[str] = [_box_edge("├", "┤", f"{BOLD}Pipeline & Lanes{RESET}", right, width)]
     rows.extend([_box_row(ln, width) for ln in visible] if visible else [_box_row(f"{DIM}No active DAGs, workflows, or hc lanes in this workspace.{RESET}", width)])
     if want_insp and 0 <= c_idx < len(items):
@@ -216,10 +219,12 @@ def _settings_rows(state: JsonMap, width: int, body_h: int, cursor: int) -> Tupl
 def _footer_keys(tab: int, inner_w: int) -> str:
     wide = inner_w >= 92
     if tab == 1:
-        return "[1-3/Tab] tabs · [↑↓] move · [Enter] focus · [d] detail · [i] retry · [x] clear · [g] pipe · [q] quit" if wide else "[↑↓] move · [Enter] focus · [d] detail · [i] retry · [x] clear · [q] quit"
+        return "[1-4/Tab] tabs · [↑↓] move · [Enter] focus · [d] detail · [i] retry · [x] clear · [g] pipe · [q] quit" if wide else "[↑↓] move · [Enter] focus · [d] detail · [i] retry · [x] clear · [q] quit"
     if tab == 2:
-        return "[1-3/Tab] tabs · [↑↓] select · [Enter/Space] toggle · [T] title · [f] sync · [r] reset · [q] quit" if wide else "[↑↓] select · [Enter/Space] toggle · [f] sync · [r] reset · [q] quit"
-    return "[1-3/Tab/←→] tabs · [m] mode · [w] win · [g] pipe · [A] anim · [u] refresh · [f] sync · [q] quit" if wide else "[1-3/Tab] view · [m/w/g/A] style · [u] refresh · [f] sync · [q] quit"
+        return "[1-4/Tab] tabs · [↑↓] select · [Enter/Space] toggle · [T] title · [f] sync · [r] reset · [q] quit" if wide else "[↑↓] select · [Enter/Space] toggle · [f] sync · [r] reset · [q] quit"
+    if tab == 3:
+        return "[1-4/Tab/←→] tabs · [u] refresh · [f] sync · [q] quit" if wide else "[1-4/Tab] tabs · [u] refresh · [q] quit"
+    return "[1-4/Tab/←→] tabs · [m] mode · [w] win · [g] pipe · [A] anim · [u] refresh · [f] sync · [q] quit" if wide else "[1-4/Tab] view · [m/w/g/A] style · [u] refresh · [f] sync · [q] quit"
 
 
 def render_dashboard_frame(
@@ -244,8 +249,10 @@ def render_dashboard_frame(
         body = _overview_rows(state, width, body_h)
     elif tab == 1:
         body, selectables = _pipeline_rows(state, width, body_h, anim_phase, cursor, show_detail)
-    else:
+    elif tab == 2:
         body, selectables = _settings_rows(state, width, body_h, cursor)
+    else:
+        body = statusline_dash_omo.render_omo_rows(state, width, body_h)
     body = body[:max(1, raw_rows - 5)]
     lines: List[str] = [
         _box_edge("╭", "╮", title, meta, width),

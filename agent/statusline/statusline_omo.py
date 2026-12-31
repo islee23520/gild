@@ -5,7 +5,7 @@ from __future__ import annotations
 import hashlib, json, os, re, time, unicodedata  # noqa: E401
 from typing import Dict, List, Optional, Tuple, Union
 
-import statusline_anim, statusline_dynamic, statusline_hc_format, statusline_prefs, statusline_quota_cache  # noqa: E401
+import statusline_anim, statusline_dynamic, statusline_hc_format, statusline_omo_ext as _omo_ext, statusline_prefs, statusline_quota_cache  # noqa: E401
 from statusline_prefs import CYAN, DIM, GREEN, MAGENTA, RED, RESET, YELLOW
 
 SPINNERS: Tuple[str, ...] = ("⠋", "⠸", "⠴", "⠇")
@@ -80,7 +80,7 @@ def _memfs_ids(path_str: str) -> Tuple[str, str]:
     return f"{uni_slug}-{h8}", f"{asc_slug}-{h8}"
 
 
-def _memfs_chip(roots: List[str], conv_id: str, base: str, max_len: int = 16) -> Optional[str]:
+def _memfs_chip(roots: List[str], conv_id: str, base: str, max_len: int = 16, cap_doc: Optional[JsonMap] = None) -> Optional[str]:
     adir = os.path.join(os.environ.get("OMO_MEMORY_HOME", "").strip() or os.path.join(os.path.expanduser(os.environ.get("OMO_HOME", "").strip()) or os.path.join(os.path.expanduser("~"), ".omo"), "memory"), "agents")
     aid = next((sid for r in roots for cand in (r, os.path.realpath(r)) for sid in _memfs_ids(cand) if os.path.isdir(os.path.join(adir, sid, "repo", ".git"))), "") if roots and os.path.isdir(adir) else ""
     if not aid:
@@ -98,8 +98,11 @@ def _memfs_chip(roots: List[str], conv_id: str, base: str, max_len: int = 16) ->
             sc = f"{sc[:40]}-{hashlib.sha256(conv_id.encode('utf-8')).hexdigest()[:8]}"
         lg = _read_json(os.path.join(adir, aid, "runtime", "recall", "ledger", f"{sc}.json")) or {}
         kib_n = len(lg["surfaced"]) if isinstance(lg.get("surfaced"), dict) else 0
-    extra = (f" (+{steps})" if steps >= 15 else "") + (f" kibitz:{kib_n}" if kib_n > 0 else "")
-    return f"{MAGENTA}mem:{_short(aid.rsplit('-', 1)[0], max_len)}{RESET} {_fmt_dur(time.time() - mt)}{DIM}{extra}{RESET}"
+    msig = _omo_ext.extract_memfs_signals(cap_doc)
+    kib_n = max(kib_n, int(msig["kibitz_count"]))
+    step_txt = f"{DIM} (+{steps}){RESET}" if steps >= 15 else ""
+    suf = _omo_ext.format_memfs_suffix(kib_n, bool(msig["reflection_due"]), bool(msig["dream_overdue"]))
+    return f"{MAGENTA}mem:{_short(aid.rsplit('-', 1)[0], max_len)}{RESET} {_fmt_dur(time.time() - mt)}{step_txt}{suf}"
 
 
 def _active_loop(roots: List[str], conv_id: str) -> Optional[Tuple[str, int, int, str, int]]:
@@ -227,13 +230,14 @@ def render_omo_with_phase(
     wfs = [v for v in (wdoc.get("workflows") if wdoc and isinstance(wdoc.get("workflows"), dict) else {}).values() if isinstance(v, dict) and v.get("status") == "running" and (now - float(v.get("ts") or 0)) < 1800 and bool(cid) and bool(v.get("conv_id")) and _sid_matches(str(v.get("conv_id")), cid)]
     subs = [s for s in (data.get("subagents") or []) if isinstance(s, dict) and str(s.get("status") or "").lower() in ("running", "paused")] if (show_subagents and not suppress_native_tasks and isinstance(data.get("subagents"), list)) else []
     task_n = (int(data.get("task_count") or 0) if isinstance(data.get("task_count"), int) else 0) if not suppress_native_tasks else 0
-    mem = _memfs_chip(roots, cid, base, max_len=min(16, max(8, avail // 6))) if show_mem else None
+    cap_doc = _omo_ext.load_capabilities_doc(cid) if cid else None
+    mem = _memfs_chip(roots, cid, base, max_len=min(16, max(8, avail // 6)), cap_doc=cap_doc) if show_mem else None
     ua = _read_json(os.path.join(base, hashlib.sha256(cid.encode("utf-8", errors="replace")).hexdigest()[:24], "ultrawork_armed.json")) if cid else None
     is_armed = bool(isinstance(ua, dict) and ua.get("armed") and ("convId" not in ua or (isinstance(ua.get("convId"), str) and ua["convId"] == cid)))
 
     ulw_act = bool(loop) or is_armed or any(k in ("ULW", "ULTRAWORK", "ULW-LOOP") for k in (active_kws or ()))
     any_dag_run = any(d[4] > 0 for d in dags)
-    need_spin = any_dag_run or bool(wfs) or any(str(s.get("status") or "").lower() != "paused" for s in subs) or any(str(ln.get("status") or "").lower() not in inactive_st for ln in hc_lanes)
+    need_spin = any_dag_run or bool(wfs) or any(str(s.get("status") or "").lower() not in _omo_ext.PARKED_STATUSES for s in subs) or any(str(ln.get("status") or "").lower() not in inactive_st and str(ln.get("status") or "").lower() not in _omo_ext.PARKED_STATUSES for ln in hc_lanes)
     state_active = statusline_dynamic.is_active_state(data)
     if smooth_phase is None:
         phase, spin_i, ulw_i = statusline_anim.advance_all(
@@ -257,8 +261,7 @@ def render_omo_with_phase(
     chips = statusline_prefs.format_mode_chips(active_kws or [], now, bool(loop), is_armed, dag_cnt > 0, bool(plan), ulw_frame=ulw_i, anim_style=anim_style, smooth_phase=phase)
     goal_chip = (f"{CYAN}goal{RESET} {loop[0]} {GREEN}{loop[1]}/{loop[2]}{RESET}" + (f" {YELLOW}stale {loop[4]}{RESET}" if loop[4] > 0 else "")) if loop else None
     dag_chip = f"{RED if dag_fail and not dag_run else (YELLOW if dag_run else CYAN)}{'▶' if dag_run else ('✗' if dag_fail else '◌')} dag {dag_cnt}{RESET}" if dag_cnt else None
-    hc_act = sum(1 for ln in hc_lanes if str(ln.get("status") or "").lower() not in inactive_st)
-    hc_chip = f"hc {YELLOW}{hc_act}{RESET}" if hc_act > 0 else (f"hc {RED if any(str(ln.get('status') or '').lower() in ('failed', 'blocked') for ln in hc_lanes) else GREEN}{len(hc_lanes)}{RESET}" if hc_lanes else None)
+    hc_chip = _omo_ext.format_hc_chip(hc_lanes, inactive_st)
     f_lbl = (f"{focus.get('dag')}:{focus.get('node')}" if focus and focus.get("node") else (focus.get("dag") or focus.get("lane") or focus.get("wf") if focus else ""))
     focus_chip = f"{CYAN}★ {_short(str(f_lbl), 18)}{RESET}" if f_lbl else None
     chips.extend(v for v in (goal_chip, dag_chip, f"{YELLOW}▶ wf {len(wfs)}{RESET}" if wfs else None, plan, f"todo {CYAN}{todos[0]}/{todos[1]}{RESET}" if todos else None, f"sub {YELLOW}{len(subs)}{RESET}" if subs else None, hc_chip, f"bg {CYAN}{task_n}{RESET}" if task_n > 0 else None, focus_chip, mem) if v)
@@ -272,7 +275,7 @@ def render_omo_with_phase(
         row_groups.extend(statusline_graph.render_topology_groups(subs, hc_lanes, spin, now, avail, phase=phase, anim_style=anim_style))
     else:
         row_groups.extend(statusline_hc_format.fmt_sub_row_lines(s, spin, avail) for s in subs)
-        row_groups.extend(statusline_hc_format.fmt_hc_row_lines(ln, spin, now, avail) for ln in hc_lanes)
+        row_groups.extend(statusline_hc_format.fmt_hc_row_lines(ln, "⏸" if str(ln.get("status") or "").lower() in _omo_ext.PARKED_STATUSES else spin, now, avail) for ln in hc_lanes)
     if todos and todos[2]:
         row_groups.append(statusline_hc_format.wrap_text_row(f"{CYAN}▸{RESET} ", todos[2], avail, cont_indent="  ", max_lines=2))
     elif loop and loop[3]:

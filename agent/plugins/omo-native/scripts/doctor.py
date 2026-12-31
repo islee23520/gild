@@ -34,7 +34,7 @@ REQUIRED_SCRIPTS: Final[Tuple[str, ...]] = (
     "sessions_reader", "sessions_cli", "auto_goal_enforcer", "nested_agents_md", "mcp_stdio_proxy",
     "mcp_jsonrpc_server", "computer_use_mcp", "omo_catalog_data", "omo_harness_catalog", "agent_frontmatter",
     "omo_agent_specs", "relay_core", "relay_mcp", "fap_installer", "fap_mcp", "visualize_mcp",
-    "palace_diff_render", "hook_state", "omo_workspace_scan", "transcript_scan", "shell_parse", "shell_safety",
+    "palace_data", "palace_diff_render", "palace_html", "capabilities_guardrails", "hook_state", "omo_workspace_scan", "transcript_scan", "shell_parse", "shell_safety",
     "surface_guards", "doom_loop_guard", "post_edit_syntax", "subagent_model_guard", "claim_cmd_classify",
     "claim_receipt", "init_deep_advisor", "init_deep_drift", "omo_comment_checker", "omo_config_audit",
     "native_substrate", "prompt_router", "skill_resolver", "hook_session_start", "hook_pre_tool",

@@ -3,13 +3,14 @@
 use crate::state::{atomic_write_bytes, now_unix_secs_f64};
 use crate::statusline_fmt::{
     CYAN, DIM, DOT_SEP, GREEN, MAGENTA, PIPE_SEP, RED, RESET, YELLOW, bar_width_for, cache_path,
-    disabled_harnesses, fmt_dur, fmt_tok, fmt_usd, jround, no_color, pack_sections, pct_rem_color,
-    pct_used_color, prefs_path, read_json_file, render_bar, render_fine_bar, settings_path,
-    snapshot_path, spawn_probe_detached, strip_ansi, vis_trunc,
+    disabled_harnesses, fmt_dur, fmt_tok, fmt_usd, jround, no_color, pack_priority_sections,
+    parse_epoch_secs, pct_rem_color, pct_used_color, prefs_path, read_json_file,
+    render_bar_with_pace, render_fine_bar, settings_path, snapshot_path, spawn_probe_detached,
+    strip_ansi, vis_trunc, window_seconds_for,
 };
 use crate::statusline_omo::{
-    format_gui_bridge_chip, format_plugin_update_chip, load_omo_summary, read_git_branch,
-    render_omo_extra,
+    conv_id_from, format_gui_bridge_chip, format_plugin_update_chip, line1_priority_items,
+    load_capabilities_doc, load_omo_summary, read_git_branch, render_omo_extra_with_cap,
 };
 use serde_json::{Map, Value};
 use std::collections::HashSet;
@@ -51,6 +52,9 @@ struct Prefs {
     show_topology: bool,
     dedupe_native: bool,
     show_gui: bool,
+    show_pace: bool,
+    pace_unicode: bool,
+    show_guards: bool,
 }
 
 impl Default for Prefs {
@@ -85,6 +89,9 @@ impl Default for Prefs {
             show_topology: true,
             dedupe_native: true,
             show_gui: true,
+            show_pace: true,
+            pace_unicode: false,
+            show_guards: true,
         }
     }
 }
@@ -150,6 +157,9 @@ fn load_prefs() -> Prefs {
     p.show_topology = bool_or("show_topology", p.show_topology);
     p.dedupe_native = bool_or("dedupe_native", p.dedupe_native);
     p.show_gui = bool_or("show_gui", p.show_gui);
+    p.show_pace = bool_or("show_pace", p.show_pace);
+    p.pace_unicode = bool_or("pace_unicode", p.pace_unicode);
+    p.show_guards = bool_or("show_guards", p.show_guards);
     p
 }
 
@@ -284,22 +294,99 @@ fn compute_dedupe(data: &Value, prefs: &Prefs) -> DedupePlan {
     plan
 }
 
+const SNAP_TOP_KEYS: [&str; 13] = [
+    "agent_state",
+    "cycle_mode",
+    "vcs",
+    "sandbox",
+    "artifact_count",
+    "task_count",
+    "pending_input_count",
+    "tool_confirmation_pending",
+    "exceeds_200k_tokens",
+    "cwd",
+    "conversation_id",
+    "model",
+    "terminal_width",
+];
+const SNAP_CW_KEYS: [&str; 4] = [
+    "used_percentage",
+    "context_window_size",
+    "total_input_tokens",
+    "total_output_tokens",
+];
+const SNAP_SUB_KEYS: [&str; 4] = ["name", "role", "status", "model"];
+
 fn maybe_save_snapshot(data: &Value, now: f64) {
-    let target = snapshot_path();
-    let interval = if cfg!(windows) { 30.0 } else { 15.0 };
-    if let Ok(meta) = fs::metadata(&target)
-        && let Ok(mt) = meta.modified()
-        && let Ok(dur) = mt.duration_since(UNIX_EPOCH)
-        && (now - dur.as_secs_f64()) < interval
+    if std::env::var("PYTEST_CURRENT_TEST").is_ok_and(|v| !v.trim().is_empty())
+        && std::env::var("OMO_STATUSLINE_SNAPSHOT_PATH").map_or(true, |v| v.trim().is_empty())
     {
         return;
     }
     let Some(obj) = data.as_object() else {
         return;
     };
-    let mut snap = obj.clone();
+    let q = obj.get("quota").and_then(Value::as_object);
+    let has_q = q.is_some_and(|m| !m.is_empty());
+    let has_ctx = obj
+        .get("conversation_id")
+        .and_then(Value::as_str)
+        .is_some_and(|s| !s.is_empty())
+        || obj.get("agent_state").is_some_and(Value::is_string);
+    if !(has_q || has_ctx) {
+        return;
+    }
+    let target = snapshot_path();
+    let interval = if cfg!(windows) { 30.0 } else { 15.0 };
+    if target.is_file()
+        && let Ok(meta) = fs::metadata(&target)
+        && let Ok(mt) = meta.modified()
+        && let Ok(dur) = mt.duration_since(UNIX_EPOCH)
+        && (now - dur.as_secs_f64()) < interval
+    {
+        return;
+    }
+    let mut snap = Map::new();
     snap.insert("ts".to_owned(), Value::from(now));
-    if let Some(cid) = data
+    if let Some(qobj) = q
+        && !qobj.is_empty()
+    {
+        snap.insert("quota".to_owned(), Value::Object(qobj.clone()));
+    }
+    if let Some(cw) = obj.get("context_window").and_then(Value::as_object) {
+        let mut cw_out = Map::new();
+        for k in SNAP_CW_KEYS {
+            if let Some(v) = cw.get(k) {
+                cw_out.insert(k.to_owned(), v.clone());
+            }
+        }
+        snap.insert("context_window".to_owned(), Value::Object(cw_out));
+    }
+    for fk in SNAP_TOP_KEYS {
+        if let Some(v) = obj.get(fk)
+            && !v.is_null()
+        {
+            snap.insert(fk.to_owned(), v.clone());
+        }
+    }
+    if let Some(subs) = obj.get("subagents").and_then(Value::as_array) {
+        let filtered: Vec<Value> = subs
+            .iter()
+            .take(16)
+            .filter_map(Value::as_object)
+            .map(|s| {
+                let mut m = Map::new();
+                for k in SNAP_SUB_KEYS {
+                    if let Some(v) = s.get(k) {
+                        m.insert(k.to_owned(), v.clone());
+                    }
+                }
+                Value::Object(m)
+            })
+            .collect();
+        snap.insert("subagents".to_owned(), Value::Array(filtered));
+    }
+    if let Some(cid) = obj
         .get("conversation_id")
         .and_then(Value::as_str)
         .map(str::trim)
@@ -473,6 +560,24 @@ fn bucket_label(k: &str) -> &str {
     }
 }
 
+fn aged_reset_seconds(entry: &Map<String, Value>, cache_ts: f64, now: f64) -> Option<f64> {
+    for key in ["reset_time", "resets_at", "resetsAt"] {
+        if let Some(ep) = entry.get(key).and_then(parse_epoch_secs) {
+            return Some((ep - now).max(0.0));
+        }
+    }
+    let ris = entry
+        .get("reset_in_seconds")
+        .and_then(Value::as_f64)
+        .filter(|v| v.is_finite())?;
+    let elapsed = if cache_ts.is_finite() && cache_ts > 0.0 {
+        (now - cache_ts).max(0.0)
+    } else {
+        0.0
+    };
+    Some((ris - elapsed).max(0.0))
+}
+
 #[allow(clippy::too_many_lines)]
 fn render_agy_quotas(
     data: &Value,
@@ -485,11 +590,12 @@ fn render_agy_quotas(
     if prefs.quota_mode == "off" {
         return Vec::new();
     }
-    let qmap: Map<String, Value> = if let Some(q) = data.get("quota").and_then(Value::as_object)
+    let (qmap, cache_ts): (Map<String, Value>, f64) = if let Some(q) =
+        data.get("quota").and_then(Value::as_object)
         && !q.is_empty()
     {
         maybe_persist_agy_quota(q, now);
-        q.clone()
+        (q.clone(), now)
     } else {
         let p = cache_path("OMO_AGY_USAGE_CACHE_PATH", "agy-usage.json");
         let doc = read_json_file(&p);
@@ -500,8 +606,10 @@ fn render_agy_quotas(
         if (doc.is_none() || (now - ts) > 300.0) && !*spawned {
             *spawned = spawn_probe_detached("--agy", "agy-usage.lock", 120.0, now);
         }
-        doc.and_then(|d| d.get("quota").and_then(Value::as_object).cloned())
-            .unwrap_or_default()
+        let q = doc
+            .and_then(|d| d.get("quota").and_then(Value::as_object).cloned())
+            .unwrap_or_default();
+        (q, ts)
     };
     let has_gemini = qmap.keys().any(|k| k.starts_with("gemini-"));
     let q_pfx = if dedupe.suppress_gemini_quota {
@@ -557,7 +665,7 @@ fn render_agy_quotas(
             {
                 continue;
             }
-            let ris = b.get("reset_in_seconds").and_then(Value::as_f64);
+            let ris = aged_reset_seconds(b, cache_ts, now);
             let sup_q = !q_pfx.is_empty() && k.starts_with(q_pfx);
             let allow_rst = prefs.show_reset && (rst_pfx.is_empty() || !k.starts_with(rst_pfx));
             let has_rst =
@@ -569,8 +677,20 @@ fn render_agy_quotas(
                 continue;
             }
             let rem_pct = jround(rem_frac * 100.0);
+            let win_sec = window_seconds_for(&k, None);
             let bar = if bw > 0 {
-                format!(" {}", render_bar(rem_pct, bw))
+                format!(
+                    " {}",
+                    render_bar_with_pace(
+                        rem_pct,
+                        bw,
+                        pct_rem_color(rem_pct),
+                        ris.unwrap_or(0.0),
+                        win_sec,
+                        prefs.show_pace,
+                        prefs.pace_unicode,
+                    )
+                )
             } else {
                 String::new()
             };
@@ -593,15 +713,27 @@ fn fmt_rate_win(
     label: &str,
     used: f64,
     resets_at: Option<f64>,
+    window_sec: f64,
     now: f64,
     bw: usize,
-    show_reset: bool,
+    prefs: &Prefs,
 ) -> String {
     if let Some(rs) = resets_at
         && (!rs.is_finite() || rs <= now)
     {
         let bar = if bw > 0 {
-            format!(" {}", render_bar(100, bw))
+            format!(
+                " {}",
+                render_bar_with_pace(
+                    100,
+                    bw,
+                    GREEN,
+                    0.0,
+                    window_sec,
+                    prefs.show_pace,
+                    prefs.pace_unicode,
+                )
+            )
         } else {
             String::new()
         };
@@ -612,16 +744,27 @@ fn fmt_rate_win(
     } else {
         0
     };
+    let ris = resets_at
+        .filter(|rs| rs.is_finite() && *rs > now)
+        .map_or(0.0, |rs| rs - now);
     let bar = if bw > 0 {
-        format!(" {}", render_bar(rem, bw))
+        format!(
+            " {}",
+            render_bar_with_pace(
+                rem,
+                bw,
+                pct_rem_color(rem),
+                ris,
+                window_sec,
+                prefs.show_pace,
+                prefs.pace_unicode,
+            )
+        )
     } else {
         String::new()
     };
-    let rst = if show_reset
-        && let Some(rs) = resets_at
-        && rs > now
-    {
-        format!(" {DIM}{}{RESET}", fmt_dur(rs - now))
+    let rst = if prefs.show_reset && ris > 0.0 {
+        format!(" {DIM}{}{RESET}", fmt_dur(ris))
     } else {
         String::new()
     };
@@ -718,8 +861,12 @@ fn render_agent_chips(
                         continue;
                     }
                     let lbl = if is_5h { "codex 5h" } else { "codex 7d" };
-                    let rs = w.get("resets_at").and_then(Value::as_f64);
-                    codex_chips.push(fmt_rate_win(lbl, used, rs, now, bw, prefs.show_reset));
+                    let rs = w
+                        .get("resets_at")
+                        .or_else(|| w.get("resetsAt"))
+                        .and_then(parse_epoch_secs);
+                    let win_sec = window_seconds_for(lbl, Some(wmin));
+                    codex_chips.push(fmt_rate_win(lbl, used, rs, win_sec, now, bw, prefs));
                 }
             }
         }
@@ -744,8 +891,12 @@ fn render_agent_chips(
                         .or_else(|| w.get("used_percent"))
                         .and_then(Value::as_f64)
                 {
-                    let rs = w.get("resets_at").and_then(Value::as_f64);
-                    claude_chips.push(fmt_rate_win(lbl, used, rs, now, bw, prefs.show_reset));
+                    let rs = w
+                        .get("resets_at")
+                        .or_else(|| w.get("resetsAt"))
+                        .and_then(parse_epoch_secs);
+                    let win_sec = window_seconds_for(k, None);
+                    claude_chips.push(fmt_rate_win(lbl, used, rs, win_sec, now, bw, prefs));
                 }
             }
         }
@@ -926,18 +1077,30 @@ pub fn render_payload(data: &Value, now: f64, persist: bool) -> String {
     if let Some(c) = cost_part {
         sections.push((vec![c], PIPE_SEP));
     }
-    let mut all_lines = pack_sections(&sections, avail);
-    if prefs.show_omo {
-        all_lines.extend(render_omo_extra(
+    let cid = conv_id_from(data);
+    let cap_doc = load_capabilities_doc(&cid);
+    let extra = if prefs.show_omo {
+        render_omo_extra_with_cap(
             data,
             avail,
             now,
             prefs.show_mem,
             &prefs.pipeline_style,
             prefs.show_topology,
-            dedupe.suppress_native_tasks,
-        ));
-    }
+            cap_doc.as_ref(),
+        )
+    } else {
+        Vec::new()
+    };
+    let priority_items = line1_priority_items(
+        cap_doc.as_ref(),
+        &extra,
+        avail,
+        prefs.show_guards,
+        prefs.show_mem,
+    );
+    let mut all_lines = pack_priority_sections(&sections, avail, &priority_items);
+    all_lines.extend(extra);
     if no_color() {
         all_lines = all_lines.into_iter().map(|l| strip_ansi(&l)).collect();
     }

@@ -97,6 +97,38 @@ class NativeInspectorState {
     return '';
   }
 
+  String get trustAlertBadge {
+    final gr = asMapVal(capabilitiesMemory['guardrails']);
+    if (gr.isEmpty) return '';
+    final cnt = asIntVal(gr['alertCount']).clamp(0, 999);
+    final claim = gr['claimUnverified'] == true;
+    final doomMax = asIntVal(gr['doomLoopMaxStreak']).clamp(0, 999);
+    final doom = gr['doomLoopActive'] == true || doomMax >= 3;
+    final stale = gr['staleGuardActive'] == true;
+    if (cnt <= 0 && !claim && !doom && !stale) return '';
+    final active = (claim ? 1 : 0) + (doom ? 1 : 0) + (stale ? 1 : 0);
+    if (cnt >= 2 || active >= 2) return '!${cnt > active ? cnt : active} trust';
+    if (claim) return '!claim';
+    if (doom) return '!doom:${doomMax > 0 ? doomMax : 3}';
+    if (stale) return '!stale';
+    return '!$cnt trust';
+  }
+
+  List<String> get loadedSkills {
+    final top = capabilitiesMemory['loadedSkills'];
+    final raw = (top is List && top.isNotEmpty)
+        ? top
+        : asMapVal(asMapVal(asMapVal(capabilitiesMemory['capabilities'])['byRole'])['skill_catalog'])['loadedSkills'];
+    if (raw is! List) return const [];
+    return raw.map((e) => '$e'.trim()).where((s) => s.isNotEmpty).take(6).toList(growable: false);
+  }
+
+  List<String> get kibitzPaths {
+    final raw = asMapVal(capabilitiesMemory['memfs'])['kibitzPaths'];
+    if (raw is! List) return const [];
+    return raw.map((e) => '$e'.trim()).where((s) => s.isNotEmpty).take(4).toList(growable: false);
+  }
+
   String get cleanModel => sanitizeInspectorText(model);
 
   String get compactModel {

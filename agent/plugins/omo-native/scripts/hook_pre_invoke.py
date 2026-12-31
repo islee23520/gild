@@ -15,10 +15,7 @@ PLUGIN_ROOT: Final[str] = os.path.dirname(SCRIPT_DIR)
 if SCRIPT_DIR not in sys.path:
     sys.path.insert(0, SCRIPT_DIR)
 
-import hook_state  # noqa: E402
-import omo_config  # noqa: E402
-import omo_state_resume as resume  # noqa: E402
-import transcript_scan  # noqa: E402
+import hook_state, omo_config, omo_state_resume as resume, transcript_scan  # noqa: E401, E402
 
 RELOAD_RE: Final[re.Pattern[str]] = re.compile(r"^\s*/reload(?:\s+(.*))?$", re.IGNORECASE)
 RawVal = Union[str, int, bool, List[str], Dict[str, str]]
@@ -95,6 +92,7 @@ def process_pre_invoke(
     """Build injected system messages for PreInvocation (avoiding agy 1.5.25 metadata map panic)."""
     raw_conv_id = str(payload.get("conversationId") or "").strip()
     conv_id, last_input = (raw_conv_id or "default"), str(payload.get("lastUserInput") or "")
+    obs_ts = __import__("dag_orchestration").utc_now()
     sp = resume.hook_state_path(conv_id)
     state, messages = resume.load_hook_state(sp), []
 
@@ -108,13 +106,18 @@ def process_pre_invoke(
     initial_steps = int(raw_steps) if isinstance(raw_steps, int) else None
 
     transcript_path = str(payload.get("transcriptPath") or "")
-    if transcript_path and not omo_config.is_hook_disabled("stale-restart-guard", cwd=mem_cwd):
+    if transcript_path and not __import__("dori_handshake").is_subagent_session(payload) and not omo_config.is_hook_disabled("stale-restart-guard", cwd=mem_cwd):
         import stale_restart_guard as srg, time as _t  # noqa: E401, PLC0415
         fresh_ss = bool(initial_steps and initial_steps > 0 and state.get("freshSessionStartTs") and (_t.time() - float(state.get("freshSessionStartTs") or 0)) <= 120.0)
+        prev_sg = hook_state.read_turn_state(conv_id, "stale_restart_guard") or {}
         stale_hit = srg.detect_stale_server_restart(transcript_path, fresh_session_start=fresh_ss, conv_id=conv_id)
-        if stale_hit is not None or srg.is_guard_active(conv_id, transcript_path):
-            if stale_hit is not None: srg.activate_guard(conv_id, stale_hit)
-            eff_hit = stale_hit or (hook_state.read_turn_state(conv_id, "stale_restart_guard") or {"gap_sec": int(srg.DEFAULT_STALE_GAP_SEC)})
+        sg_active = stale_hit is not None or srg.is_guard_active(conv_id, transcript_path)
+        if stale_hit is not None: srg.activate_guard(conv_id, stale_hit)
+        if (sg_active or prev_sg.get("active") is True) and raw_conv_id:
+            try: __import__("capabilities_memory_surface").record_guardrails_only(raw_conv_id, cwd=mem_cwd, observed_at=obs_ts)
+            except (ImportError, OSError): pass
+        if sg_active:
+            eff_hit = stale_hit or prev_sg or {"gap_sec": int(srg.DEFAULT_STALE_GAP_SEC)}
             state["lastInterruptedStep"], state["lastParentPid"], state["freshSessionStartTs"] = max(int(state.get("lastInterruptedStep") or -1), int(eff_hit.get("restart_step") or 0)), os.getppid(), 0
             try: resume.save_hook_state(sp, state)
             except OSError as exc: sys.stderr.write(f"omo-native stale-restart-guard state warning: {exc}\n")
@@ -131,8 +134,7 @@ def process_pre_invoke(
     user_step = transcript_scan.latest_user_input_step(transcript_path) if last_input.strip() else None
     handled_reload, fired_reload, reload_msg = _handle_reload(payload, state, (last_input, prompt_hash, cur_digest, user_step))
     bundle_changed = False
-    if reload_msg:
-        messages.append(reload_msg)
+    if reload_msg: messages.append(reload_msg)
     elif not handled_reload:
         if not prev_digest: state["lastBundleDigest"] = cur_digest
         elif prev_digest != cur_digest:
@@ -146,21 +148,18 @@ def process_pre_invoke(
         if force_cfg or not state.get("lastConfigDigest") or state.get("lastConfigStat") != cfg_stat:
             import omo_session_sync as oss  # noqa: PLC0415
 
-            cfg_reload = oss.maybe_config_hot_reload(state, mem_cwd, force=force_cfg)
-            state["lastConfigStat"] = cfg_stat
+            cfg_reload = oss.maybe_config_hot_reload(state, mem_cwd, force=force_cfg); state["lastConfigStat"] = cfg_stat
             if cfg_reload: messages.append(cfg_reload)
 
     tx_compacted = _detect_compaction(transcript_path, state); compacted = (isinstance(prev_steps, int) and initial_steps is not None and initial_steps < prev_steps) or tx_compacted
     import todo_resume  # noqa: PLC0415
 
-    interrupt_reason = todo_resume.consume_interrupted_resume(conv_id, transcript_path, state)
+    interrupt_reason = todo_resume.consume_interrupted_resume(conv_id, transcript_path, state) if not is_sub else ""
     resumed = (not state.get("sessionStartInjected")) and initial_steps is not None and initial_steps > 0 and not state.get("resumedOnce")
     resume_reason = "compaction" if compacted else (interrupt_reason or ("session-resume" if resumed else ("reload" if fired_reload else "")))
     if resumed: state["resumedOnce"] = True
-    if resume_reason == "interrupt-resume":
-        import hook_stop  # noqa: PLC0415
-
-        hook_stop.reset_turn_stop_state(conv_id)
+    if resume_reason == "interrupt-resume" and not is_sub:
+        __import__("hook_stop").reset_turn_stop_state(conv_id)
         if hook_state.read_turn_state(conv_id, "edit_verify_state"): __import__("auto_goal_enforcer").maybe_reset_edit_verify_state(roots, conv_id)
 
     inv_num = payload.get("invocationNum")
@@ -184,7 +183,7 @@ def process_pre_invoke(
     if resume_reason and roots and not is_sub:
         state_msg = resume.render_compaction_resume_message(resume.collect_resume_snapshot(roots, conv_id), conv_id, resume_reason)
         if state_msg: messages.append(state_msg)
-    if compacted:
+    if compacted and not is_sub:
         for key in ("ultrawork_armed", "todo_fanout_sent", "claim_guard", "compact_request"): hook_state.write_turn_state(conv_id, key, {})
     if resume_reason in ("compaction", "session-resume", "interrupt-resume") and not is_sub:
         todos = todo_resume.load_effective_todos(conv_id, transcript_path)
@@ -199,13 +198,13 @@ def process_pre_invoke(
     if initial_steps is not None and initial_steps != prev_steps: state["lastInitialNumSteps"] = initial_steps
 
     if last_input.strip() and not handled_reload and is_new_turn:
-        import hook_stop  # noqa: PLC0415
-
         if os.name == "nt": __import__("dori_handshake").maybe_refresh_win_statusline_caches()
-        state["lastPromptHash"], state["lastTurnKey"] = prompt_hash, turn_key
-        hook_stop.reset_turn_stop_state(conv_id)
-        if hook_state.read_turn_state(conv_id, "edit_verify_state"): __import__("auto_goal_enforcer").maybe_reset_edit_verify_state(roots, conv_id)
-        for key in ("gh_reminded", "claim_flags", "comment_checked"): hook_state.write_turn_state(conv_id, key, {})
+        state["lastPromptHash"], state["lastTurnKey"], pre_claim_flags = prompt_hash, turn_key, None
+        if not is_sub:
+            __import__("hook_stop").reset_turn_stop_state(conv_id)
+            if hook_state.read_turn_state(conv_id, "edit_verify_state"): __import__("auto_goal_enforcer").maybe_reset_edit_verify_state(roots, conv_id)
+            pre_claim_flags = hook_state.read_turn_state(conv_id, "claim_flags")
+            for key in ("gh_reminded", "claim_flags", "comment_checked"): hook_state.write_turn_state(conv_id, key, {})
         if not resume_reason and roots:
             contract_msg = __import__("omo_config_audit").format_active_contract_reminder(roots, conv_id, cwd=mem_cwd)
             if contract_msg: messages.append(contract_msg)
@@ -239,9 +238,8 @@ def process_pre_invoke(
                     newly_mounted = [k for k, v in new_mounted.items() if (compacted or mounted_map.get(k) != v) and not k.startswith("builtin:")]
                     if newly_mounted and not omo_config.is_hook_disabled("memfs-projection", cwd=mem_cwd): __import__("omo_memory_bridge").record_mounted_skills(mem_cwd, newly_mounted)
                 elif compacted and isinstance(state.get("mountedSkills"), dict): state["mountedSkills"] = {}
-        if not is_sub and (cap_adv := __import__("runtime_capability_discovery").format_pre_decision_advisory(last_input, state, cwd=mem_cwd, compacted=compacted)):
-            messages.append(cap_adv)
-        if not is_sub and raw_conv_id: __import__("capabilities_memory_surface").record_pre_invoke_snapshot(raw_conv_id, mem_cwd, hook_state_dict=state, reflection_triggered=any("Reflection trigger due" in m for m in mem_msgs))
+        if not is_sub and (cap_adv := __import__("runtime_capability_discovery").format_pre_decision_advisory(last_input, state, cwd=mem_cwd, compacted=compacted)): messages.append(cap_adv)
+        if not is_sub and raw_conv_id: __import__("capabilities_memory_surface").record_pre_invoke_snapshot(raw_conv_id, mem_cwd, hook_state_dict=state, reflection_triggered=any("Reflection trigger due" in m for m in mem_msgs), pre_clear_claim_flags=pre_claim_flags, observed_at=obs_ts)
     elif compacted:
         if isinstance(state.get("mountedSkills"), dict): state["mountedSkills"] = {}
         state["runtimeCapAdvised"] = []

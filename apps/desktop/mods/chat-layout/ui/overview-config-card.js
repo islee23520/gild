@@ -3,7 +3,7 @@ import { h_flex, v_flex } from 'gpui-base';
 import { setShared } from 'herdr';
 import { SIDEBAR_PANEL_KEY } from '../lib/channels.js';
 import { alpha, ctxColor, quotaColor, semanticTokens } from '../lib/format.js';
-import { formatActiveModeBadge } from '../lib/keyword-highlight.js';
+import { formatActiveModeBadge, formatTrustAlertBadge, formatTrustAlertTip } from '../lib/keyword-highlight.js';
 import { isSectionCollapsed, toggleSectionCollapsed } from '../lib/overview-state.js';
 import { applyAgentConfigPatch, ensureAgentConfigLoaded, openRawConfigPicker } from './config-panel.js';
 import { badge, miniBtn, reloadBtn, uiIcon } from './primitives.js';
@@ -20,20 +20,32 @@ const CAP_ROLE_META = {
 const renderCapabilitiesMemoryStrip = (insp, t, sem) => {
   const cm = insp?.capabilitiesMemory;
   const modeLbl = formatActiveModeBadge(insp);
+  const trustLbl = formatTrustAlertBadge(insp);
+  const trustTip = trustLbl ? formatTrustAlertTip(insp) : '';
   const byRole = cm?.capabilities?.byRole && typeof cm.capabilities.byRole === 'object' ? cm.capabilities.byRole : {};
   const roleEntries = Object.entries(byRole).filter(([, v]) => v && (v.connected || v.calls > 0 || v.recallCount > 0 || v.retainCount > 0));
+  const rawSkills = Array.isArray(cm?.loadedSkills) && cm.loadedSkills.length ? cm.loadedSkills : (byRole.skill_catalog?.loadedSkills || []);
+  const skills = rawSkills.map((s) => String(s || '').trim()).filter(Boolean).slice(0, 4);
   const mf = cm?.memfs || null;
-  const hasMemfs = Boolean(mf && (mf.enabled || mf.headSha || mf.systemTokensEst > 0 || mf.kibitzCount > 0));
-  if (!modeLbl && roleEntries.length === 0 && !hasMemfs) return null;
+  const kibitzPaths = Array.isArray(mf?.kibitzPaths) ? mf.kibitzPaths.map((s) => String(s || '').trim()).filter(Boolean).slice(0, 4) : [];
+  const hasMemfs = Boolean(mf && (mf.enabled || mf.headSha || mf.systemTokensEst > 0 || mf.kibitzCount > 0 || mf.reflectionDue || mf.dreamOverdue));
+  if (!modeLbl && !trustLbl && roleEntries.length === 0 && !hasMemfs && skills.length === 0 && kibitzPaths.length === 0) return null;
   const tokEst = Number(mf?.systemTokensEst || 0);
   const tokCap = Math.max(1, Number(mf?.systemTokenCap || 4000));
   const tokPct = Math.min(100, Math.round((tokEst / tokCap) * 100));
+  const hasSubRow = skills.length > 0 || kibitzPaths.length > 0;
   return v_flex().w_full().min_w(0).p(7).gap(5).rounded(7).bg(t.raised).border(1).border_color(alpha(t.border, 0.75))
     .child(h_flex().w_full().min_w(0).gap(4).items_center().flex_wrap()
       .when(Boolean(modeLbl), (e) => e.child(
         h_flex().px(6).py(1).rounded(5).bg(alpha(sem.working, 0.18)).border(1).border_color(alpha(sem.working, 0.45)).gap(3).items_center()
           .child(uiIcon('sparkles', 9.5, sem.working))
           .child(div().text_size(9.5).font_semibold().text_color(sem.working).child(modeLbl))
+      ))
+      .when(Boolean(trustLbl), (e) => e.child(
+        h_flex().id('ov-trust-alert-pill').px(6).py(1).rounded(5).bg(alpha(sem.blocked, 0.18)).border(1).border_color(alpha(sem.blocked, 0.45)).gap(3).items_center()
+          .when(Boolean(trustTip), (x) => x.tooltip(trustTip))
+          .child(uiIcon('alert', 9.5, sem.blocked))
+          .child(div().text_size(9.5).font_semibold().text_color(sem.blocked).child(trustLbl))
       ))
       .children(roleEntries.slice(0, 6).map(([role, info]) => {
         const meta = CAP_ROLE_META[role] || { label: role, icon: 'plug' };
@@ -58,6 +70,14 @@ const renderCapabilitiesMemoryStrip = (insp, t, sem) => {
         .when(Number(mf.kibitzCount || 0) > 0, (x) => x.child(badge(`kibitz ${mf.kibitzCount}`, t, false)))
         .when(Boolean(mf.reflectionDue), (x) => x.child(badge('reflect due', t, true)))
         .when(Boolean(mf.dreamOverdue), (x) => x.child(badge('dream due', t, true)))
+    ))
+    .when(hasSubRow, (e) => e.child(
+      h_flex().w_full().min_w(0).gap(4).items_center().flex_wrap()
+        .children(skills.map((sk) => badge(sk, t, false)))
+        .when(kibitzPaths.length > 0, (x) => x.child(
+          h_flex().id('ov-kibitz-paths-badge').tooltip(kibitzPaths.join(' · '))
+            .child(badge(`${kibitzPaths.length} paths`, t, false))
+        ))
     ));
 };
 

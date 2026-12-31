@@ -5,7 +5,7 @@ from __future__ import annotations
 import hashlib, json, math, os, re, sys, time, unicodedata  # noqa: E401
 from typing import Dict, List, Mapping, Optional, Tuple, Union
 
-import statusline_anim  # noqa: E402
+import statusline_anim, statusline_omo_ext as _omo_ext  # noqa: E401, E402
 
 ESC = "\u001b["
 RESET, DIM, GREEN, YELLOW, RED, CYAN, MAGENTA = ESC + "0m", ESC + "2m", ESC + "32m", ESC + "33m", ESC + "31m", ESC + "36m", ESC + "35m"
@@ -28,12 +28,12 @@ BOOL_PREF_KEYS: Tuple[str, ...] = (
     "show_gemini", "show_3p", "show_codex", "show_claude", "show_other_agents", "show_agents",
     "show_copilot", "show_gemini_cli", "show_cursor", "show_opencode", "show_amp",
     "show_cost", "show_reset", "show_ctx", "show_tok", "show_omo", "show_mem", "show_account",
-    "show_state", "show_vcs", "show_meta", "show_topology", "show_subagents", "dedupe_native", "show_gui",
+    "show_state", "show_vcs", "show_meta", "show_topology", "show_subagents", "dedupe_native", "show_gui", "show_pace", "pace_unicode", "show_guards",
 )
 TOGGLE_KEYS: Tuple[str, ...] = (
     "quota", "window", "gemini", "3p", "codex", "claude", "other", "agents",
     "copilot", "gcli", "cursor", "opencode", "amp", "cost", "reset", "omo", "mem", "account", "ctx", "tok",
-    "state", "vcs", "meta", "topology", "subagents", "dedupe", "gui", "pipeline", "anim",
+    "state", "vcs", "meta", "topology", "subagents", "dedupe", "gui", "pace", "pace_unicode", "guards", "pipeline", "anim",
 )
 PREF_ALIASES: Dict[str, str] = {
     "other": "show_other_agents", "other_agents": "show_other_agents", "other-agents": "show_other_agents",
@@ -43,6 +43,7 @@ PREF_ALIASES: Dict[str, str] = {
     "sub": "show_subagents", "subs": "show_subagents",
     "telemetry": "show_meta", "details": "show_meta",
     "dedupe": "dedupe_native", "native_dedupe": "dedupe_native", "native-dedupe": "dedupe_native",
+    "pace": "show_pace", "pace-marker": "show_pace", "pace-unicode": "pace_unicode", "guards": "show_guards", "trust": "show_guards",
 }
 
 PrefVal = Union[str, bool, int]
@@ -58,7 +59,7 @@ DEFAULTS: PrefsMap = {
     "show_other_agents": True, "show_agents": True,
     "show_copilot": True, "show_gemini_cli": True, "show_cursor": True, "show_opencode": True, "show_amp": True,
     "show_cost": True, "show_reset": True, "show_ctx": False, "show_tok": False, "show_omo": True, "show_mem": True, "show_account": True,
-    "show_state": True, "show_vcs": False, "show_meta": False, "show_topology": True, "show_subagents": False, "dedupe_native": True, "show_gui": True,
+    "show_state": True, "show_vcs": False, "show_meta": False, "show_topology": True, "show_subagents": False, "dedupe_native": True, "show_gui": True, "show_pace": True, "pace_unicode": False, "show_guards": True,
 }
 
 
@@ -81,8 +82,8 @@ def strip_ansi(text: str) -> str:
 
 
 def _char_width(ch: str) -> int:
-    if ch < "\x7f":
-        return 0 if ch < " " else 1
+    if ch <= "\x7f":
+        return 0 if (ch < " " or ch == "\x7f") else 1
     if unicodedata.combining(ch) or unicodedata.category(ch) in ("Mn", "Me", "Cf"):
         return 0
     return 2 if unicodedata.east_asian_width(ch) in ("W", "F") else 1
@@ -127,17 +128,15 @@ def bar_width_for(mode: str, avail: int, override: int = 0) -> int:
     return 0
 
 
-def render_bar(rem_pct: int, width: int = 5) -> str:
-    """Render a compact remaining-quota bar (`████░`) colored by remaining percentage."""
-    if width <= 0:
-        return ""
-    clamped = max(0, min(100, int(rem_pct)))
-    filled = max(0, min(width, int(clamped * width / 100.0 + 0.5)))
-    f_str, e_str = "█" * filled, "░" * (width - filled)
-    if no_color():
-        return f_str + e_str
-    col = RED if clamped < 20 else (YELLOW if clamped < 50 else GREEN)
-    return (f"{col}{f_str}{RESET}" if f_str else "") + (f"{DIM}{e_str}{RESET}" if e_str else "")
+def render_bar(
+    rem_pct: int, width: int = 5, reset_in_sec: Optional[float] = None,
+    window_sec: Optional[float] = None, show_pace: bool = True, pace_unicode: bool = False,
+) -> str:
+    """Render a compact remaining-quota bar (`████░`) with optional interior pace marker."""
+    return _omo_ext.render_paced_bar(rem_pct, width=width, reset_in_sec=reset_in_sec, window_sec=window_sec, show_pace=show_pace, pace_unicode=pace_unicode)
+
+
+pack_priority_sections = _omo_ext.pack_priority_sections
 
 
 def pack_sections(sections: List[Tuple[List[str], str]], avail: int) -> List[str]:
@@ -262,16 +261,16 @@ def _load_omo_summary(cid: str) -> Optional[JsonMap]:
             with open(ak_p, "r", encoding="utf-8") as f: d = json.load(f)
             if isinstance(d, dict) and _ts_fresh(d.get("ts"), now) and ("convId" not in d or (isinstance(d.get("convId"), str) and d["convId"] == cid)): ak_doc, ak_mt = d, os.path.getmtime(ak_p)
         except (OSError, ValueError, TypeError, OverflowError, UnicodeDecodeError): ak_doc = None
-    if os.path.isfile(cap_p):
-        try:
-            with open(cap_p, "r", encoding="utf-8") as f: doc = json.load(f)
-            if isinstance(doc, dict) and doc.get("schemaVersion") == 1 and not isinstance(doc.get("schemaVersion"), bool) and doc.get("conv_id") == cid:
-                modes, mem, caps = (doc.get("modes") if isinstance(doc.get("modes"), dict) else {}), (doc.get("memfs") if isinstance(doc.get("memfs"), dict) else {}), (doc.get("capabilities") if isinstance(doc.get("capabilities"), dict) else {})
-                by_role, kib = (caps.get("by_role") if isinstance(caps.get("by_role"), dict) else {}), (mem.get("kibitz") if isinstance(mem.get("kibitz"), dict) else {})
-                src = ak_doc if (ak_doc is not None and ak_mt > os.path.getmtime(cap_p)) else modes
-                hsha = mem.get("head_sha") if (isinstance(mem.get("head_sha"), str) and _HEX_RE.match(mem.get("head_sha"))) else ""
-                return {"seq": _safe_nonneg_int(doc.get("seq")), "keywords": _kw_list_from(src, 5), "armed": bool(src.get("armed")) if isinstance(src.get("armed"), bool) else False, "goal_loop": _clean_gl(src.get("goal_loop")), "compound_mode": _clean_cm(src.get("compound_mode")), "memfs_head": hsha[:12], "memfs_tokens_est": _safe_nonneg_int(mem.get("system_tokens_est")), "kibitz_count": _safe_nonneg_int(kib.get("surfaced_count")), "active_cap_roles": sorted(r for r, e in by_role.items() if r in _SUMMARY_ROLES and isinstance(e, dict) and e.get("connected") is True)}
-        except (OSError, ValueError, TypeError, OverflowError, UnicodeDecodeError): pass
+    if (doc := _omo_ext.read_json_bounded(cap_p)):
+        if doc.get("schemaVersion") == 1 and not isinstance(doc.get("schemaVersion"), bool) and doc.get("conv_id") == cid:
+            modes, mem, caps = (doc.get("modes") if isinstance(doc.get("modes"), dict) else {}), (doc.get("memfs") if isinstance(doc.get("memfs"), dict) else {}), (doc.get("capabilities") if isinstance(doc.get("capabilities"), dict) else {})
+            by_role, kib = (caps.get("by_role") if isinstance(caps.get("by_role"), dict) else {}), (mem.get("kibitz") if isinstance(mem.get("kibitz"), dict) else {})
+            try: cap_mt = os.path.getmtime(cap_p)
+            except OSError: cap_mt = 0.0
+            src = ak_doc if (ak_doc is not None and ak_mt > cap_mt) else modes
+            hsha = mem.get("head_sha") if (isinstance(mem.get("head_sha"), str) and _HEX_RE.match(mem.get("head_sha"))) else ""
+            base_sum: JsonMap = {"seq": _safe_nonneg_int(doc.get("seq")), "keywords": _kw_list_from(src, 5), "armed": bool(src.get("armed")) if isinstance(src.get("armed"), bool) else False, "goal_loop": _clean_gl(src.get("goal_loop")), "compound_mode": _clean_cm(src.get("compound_mode")), "memfs_head": hsha[:12], "memfs_tokens_est": _safe_nonneg_int(mem.get("system_tokens_est")), "kibitz_count": _safe_nonneg_int(kib.get("surfaced_count")), "active_cap_roles": sorted(r for r, e in by_role.items() if r in _SUMMARY_ROLES and isinstance(e, dict) and e.get("connected") is True)}
+            return _omo_ext.extend_omo_summary(base_sum, doc)
     if ak_doc is not None:
         return {"seq": 0, "keywords": _kw_list_from(ak_doc, 5), "armed": bool(ak_doc.get("armed")) if isinstance(ak_doc.get("armed"), bool) else False, "goal_loop": _clean_gl(ak_doc.get("goal_loop")), "compound_mode": _clean_cm(ak_doc.get("compound_mode")), "memfs_head": "", "memfs_tokens_est": 0, "kibitz_count": 0, "active_cap_roles": []}
     return None

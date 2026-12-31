@@ -212,10 +212,20 @@ def run_cli(argv: List[str]) -> int:
         raw_act = args[0].lower()
         if raw_act in ("dash", "cockpit", "tui"):
             import statusline_dash  # noqa: PLC0415
-            tab = 1 if ("graph" in args[1:] or "pipeline" in args[1:]) else (2 if "settings" in args[1:] else 0)
-            if once:
-                return statusline_dash.render_once(tab=tab)
-            return statusline_dash.run_dashboard(initial_tab=tab)
+            tab_map = {"overview": 0, "over": 0, "0": 0, "graph": 1, "pipeline": 1, "pipe": 1, "1": 1, "settings": 2, "set": 2, "2": 2, "omo": 3, "3": 3}
+            rest, tab = args[1:], 0
+            for idx, tok in enumerate(rest):
+                low_t = tok.strip().lower()
+                if low_t == "--tab" and idx + 1 < len(rest):
+                    tab = tab_map.get(rest[idx + 1].strip().lower(), 0)
+                    break
+                if low_t.startswith("--tab="):
+                    tab = tab_map.get(low_t.split("=", 1)[1].strip(), 0)
+                    break
+                if low_t in tab_map:
+                    tab = tab_map[low_t]
+                    break
+            return statusline_dash.render_once(tab=tab) if once else statusline_dash.run_dashboard(initial_tab=tab)
         if raw_act in ("web", "studio"):
             if not as_json and sys.stdin.isatty() and sys.stdout.isatty():
                 return run_interactive(initial_tab=0)

@@ -19,8 +19,8 @@ LEGACY_BUNDLE_DUPES: Final[List[str]] = [
     "scripts/computer_use_mcp.py", "scripts/lsp_mcp.py", "scripts/sessions_mcp.py", "scripts/dag_store.py", "scripts/ulw_loop.py", "scripts/doctor.py", "scripts/deploy_hc_fleet.py", "scripts/hook_session.py", "scripts/hook_pre_tool.py", "scripts/hook_post_tool.py", "scripts/hook_pre_invoke.py", "scripts/hook_stop.py",
 ]
 STATUSLINE_HELPER_FILES: Final[Tuple[str, ...]] = (
-    "statusline_anim.py", "log_redactor_core.py", "log_redactor_shell.py", "statusline_log_redactor.py", "statusline_error_log.py", "statusline_prefs.py", "statusline_native_dedupe.py", "statusline_dynamic.py", "statusline_quota_cache.py", "statusline_quota_probes.py", "statusline_quota_fleet.py", "statusline_other_agents.py",
-    "statusline_agents.py", "statusline_hc_format.py", "statusline_hc_lanes.py", "statusline_graph.py", "statusline_omo.py", "statusline_dash_ui.py", "statusline_dash_tty.py", "statusline_dash.py", "statusline_ctl.py", "title.py", "claude_statusline_bridge.py",
+    "statusline_anim.py", "log_redactor_core.py", "log_redactor_shell.py", "statusline_log_redactor.py", "statusline_error_log.py", "statusline_omo_ext.py", "statusline_prefs.py", "statusline_native_dedupe.py", "statusline_dynamic.py", "statusline_quota_cache.py", "statusline_quota_probes.py", "statusline_quota_fleet.py", "statusline_other_agents.py",
+    "statusline_agents.py", "statusline_hc_format.py", "statusline_hc_lanes.py", "statusline_graph.py", "statusline_omo.py", "statusline_dash_omo.py", "statusline_dash_ui.py", "statusline_dash_tty.py", "statusline_dash.py", "statusline_ctl.py", "title.py", "claude_statusline_bridge.py",
 )
 _SKIP_META: Final[Tuple[str, ...]] = (".DS_Store", ".linked-omo-skills.json", ".synced-omo-agents.json", ".install-profile.json")
 _SKIP_PLUGIN_RELS: Final[frozenset[str]] = frozenset({"scripts/AGENTS.md"})

@@ -7,6 +7,8 @@ import re
 import shutil
 import subprocess
 import sys
+import tempfile
+import time
 import webbrowser
 from typing import Dict, Final, List, Optional, Tuple, Union
 
@@ -16,7 +18,7 @@ if SCRIPT_DIR not in sys.path:
 
 import mcp_jsonrpc_server as rpc  # noqa: E402
 from harness_probe import IS_WIN  # noqa: E402
-from visualize_lint import lint_html  # noqa: E402, F401
+from visualize_lint import lint_html, lint_html_text  # noqa: E402, F401
 from visualize_lint import run_draft_guard as _run_draft_guard  # noqa: E402, F401
 
 JsonVal = Union[str, bool, int, List[str], Dict[str, str], Dict[str, object]]  # noqa: OBJECT_OK
@@ -95,6 +97,33 @@ def _attempt_screenshots(html_path: str, file_url: str) -> Dict[str, Union[bool,
     }
 
 
+def _atomic_write_text(dest: str, content: str) -> None:
+    """Write UTF-8 text via a private temp file (`0o600` on POSIX) and `os.replace()` atomically."""
+    parent = os.path.dirname(dest)
+    os.makedirs(parent, exist_ok=True)
+    fd, tmp_path = tempfile.mkstemp(prefix=".vis-", suffix=".tmp", dir=parent)
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8") as fh:
+            fh.write(content)
+            fh.flush()
+            os.fsync(fh.fileno())
+        for attempt in range(5):
+            try:
+                os.replace(tmp_path, dest)
+                return
+            except PermissionError:
+                if IS_WIN and attempt < 4:
+                    time.sleep(0.02 * (attempt + 1))
+                    continue
+                raise
+    except BaseException:  # noqa: BROAD_EXCEPT_OK
+        try:
+            os.unlink(tmp_path)
+        except OSError:
+            pass
+        raise
+
+
 def render_html(
     html: Optional[str] = None,
     source_path: Optional[str] = None,
@@ -102,8 +131,10 @@ def render_html(
     title: Optional[str] = None,
     cwd: Optional[str] = None,
     capture_screenshots: bool = False,
+    allow_user_content_markers: bool = False,
+    forbid_scripts: bool = False,
 ) -> Dict[str, object]:  # noqa: OBJECT_OK
-    """Write self-contained HTML to disk, validate with `lint_html`, and return artifact metadata."""
+    """Lint self-contained HTML in memory first, then atomically write to disk only when lint passes."""
     content = html
     if content is None and source_path:
         src = os.path.abspath(os.path.expanduser(source_path))
@@ -115,13 +146,18 @@ def render_html(
         return {"ok": False, "error": "Provide non-empty `html` or readable `sourcePath`."}
 
     dest = os.path.abspath(os.path.expanduser(output_path)) if output_path else os.path.join(os.path.abspath(os.path.expanduser(cwd or os.getcwd())), ".omo", "visualize", f"{_slugify(title or 'chart')}.html")
-    os.makedirs(os.path.dirname(dest), exist_ok=True)
-    with open(dest, "w", encoding="utf-8") as f:
-        f.write(content)
-    lint = lint_html(dest)
+    lint = lint_html_text(
+        content,
+        path=dest,
+        allow_user_content_markers=allow_user_content_markers,
+        forbid_scripts=forbid_scripts,
+    )
     file_url = str(lint.get("fileUrl") or "")
-    out: Dict[str, object] = {"ok": bool(lint.get("ok")), "path": dest, "fileUrl": file_url, "lint": lint}  # noqa: OBJECT_OK
-    if capture_screenshots and lint.get("ok"):
+    if not lint.get("ok"):
+        return {"ok": False, "path": dest, "fileUrl": file_url, "lint": lint}
+    _atomic_write_text(dest, content)
+    out: Dict[str, object] = {"ok": True, "path": dest, "fileUrl": file_url, "lint": lint}  # noqa: OBJECT_OK
+    if capture_screenshots:
         out["screenshots"] = _attempt_screenshots(dest, file_url)
     return out
 

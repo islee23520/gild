@@ -84,19 +84,19 @@ def test_statusline_modes_toggles_cli_and_live_reload(
     payload, prefs_file = _setup_env(tmp_path, monkeypatch)
     p = dict(payload, terminal_width=130)
 
-    # Default mode: bars with 5-cell bar, weekly-only, no Ctx/Tok, codex/claude visible
+    # Default mode: bars with 5-cell bar (+ ASCII '|' pace tick), weekly-only, no Ctx/Tok, codex/claude visible
     out_bars = statusline.render(p)
     assert "G5h" not in out_bars
-    assert "G7d 46% ██░░░" in out_bars
-    assert "3P7d 88% ████░" in out_bars
-    assert "codex 7d 90% █████" in out_bars and "codex 5h" not in out_bars and "claude ready" in out_bars
+    assert "G7d 46% ██|░░" in out_bars
+    assert "3P7d 88% █|██░" in out_bars
+    assert "codex 7d 90% █|███" in out_bars and "codex 5h" not in out_bars and "claude ready" in out_bars
     assert "Ctx" not in out_bars and "Tok" not in out_bars
     assert (tmp_path / "statusline-last.json").is_file()
 
     # Window switching (`all` / `5h` / `weekly`) + `set` + `agy-omo config statusline` + `sync --fleet`
     assert statusline_ctl.run_cli(["window", "all"]) == 0
     out_all = statusline.render(p)
-    assert "G5h 82% ████░ 3h15m" in out_all and "G7d 46%" in out_all and "codex 5h 85%" in out_all and "7d 90%" in out_all
+    assert "G5h 82% ███|░ 3h15m" in out_all and "G7d 46%" in out_all and "codex 5h 85%" in out_all and "7d 90%" in out_all
 
     assert statusline_ctl.run_cli(["window", "5h"]) == 0
     out_5h = statusline.render(p)
@@ -107,14 +107,14 @@ def test_statusline_modes_toggles_cli_and_live_reload(
 
     assert statusline_ctl.run_cli(["set", "gemini=off", "codex=off", "bar_width=6", "show_reset=off"]) == 0
     out_set = statusline.render(p)
-    assert "G7d" not in out_set and "codex" not in out_set and "3P7d 88% █████░" in out_set and "2d19h" not in out_set
+    assert "G7d" not in out_set and "codex" not in out_set and "3P7d 88% ██|██░" in out_set and "2d19h" not in out_set
     assert statusline_ctl.run_cli(["reset"]) == 0
 
     # Interactive/CLI mode changes update saved prefs and immediately reshape live render
     assert agy_omo._cmd_statusline(["mode", "detail"]) == 0
     assert json.loads(prefs_file.read_text(encoding="utf-8"))["quota_mode"] == "detail"
     out_detail = statusline.render(p)
-    assert "quota │ G7d 46% ████░░░░" in out_detail
+    assert "quota │ G7d 46% ████|░░░" in out_detail
     assert "/sl" in out_detail
 
     assert statusline_ctl.run_cli(["compact"]) == 0
@@ -154,7 +154,7 @@ def test_statusline_modes_toggles_cli_and_live_reload(
 
     assert statusline_ctl.run_cli(["reset"]) == 0
     out_reset = statusline.render(p)
-    assert "G7d 46% ██░░░" in out_reset and "G5h" not in out_reset and "Ctx" not in out_reset
+    assert "G7d 46% ██|░░" in out_reset and "G5h" not in out_reset and "Ctx" not in out_reset
 
 
 def test_statusline_dynamic_terminal_width_zero_clipping_across_widths(

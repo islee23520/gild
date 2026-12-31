@@ -260,7 +260,7 @@ class _RightInspectorDrawerState extends State<RightInspectorDrawer> {
           padding: const EdgeInsets.all(12),
           children: [
             _quotaOverviewCard(p, st, visibleQuotas),
-            if (st != null && (st.activeModeBadge.isNotEmpty || st.capabilitiesMemory.isNotEmpty))
+            if (st != null && (st.activeModeBadge.isNotEmpty || st.trustAlertBadge.isNotEmpty || st.capabilitiesMemory.isNotEmpty))
               _capabilitiesMemoryCard(p, st),
             if (controller.machines.isNotEmpty)
               _remoteViewQuickCard(context, p, closeIfOverlay),
@@ -607,12 +607,21 @@ class _RightInspectorDrawerState extends State<RightInspectorDrawer> {
     final byRole = asMapVal(asMapVal(cm['capabilities'])['byRole']);
     final mf = asMapVal(cm['memfs']);
     final modeBadge = st.activeModeBadge;
+    final trustBadge = st.trustAlertBadge;
     final chips = <Widget>[];
     if (modeBadge.isNotEmpty) {
       chips.add(Container(
         padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 3),
         decoration: BoxDecoration(color: p.yellow.withValues(alpha: 0.16), borderRadius: BorderRadius.circular(6), border: Border.all(color: p.yellow.withValues(alpha: 0.45))),
         child: Text('⚡ $modeBadge', style: TextStyle(color: p.yellow, fontSize: 10.5, fontWeight: FontWeight.w700)),
+      ));
+    }
+    if (trustBadge.isNotEmpty) {
+      chips.add(Container(
+        key: const Key('overview-trust-alert-badge'),
+        padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 3),
+        decoration: BoxDecoration(color: p.red.withValues(alpha: 0.16), borderRadius: BorderRadius.circular(6), border: Border.all(color: p.red.withValues(alpha: 0.45))),
+        child: Text(trustBadge, style: TextStyle(color: p.red, fontSize: 10.5, fontWeight: FontWeight.w700)),
       ));
     }
     for (final e in byRole.entries.take(6)) {
@@ -635,8 +644,12 @@ class _RightInspectorDrawerState extends State<RightInspectorDrawer> {
     final tokCap = asIntVal(mf['systemTokenCap'], 4000).clamp(1, 100000);
     final kibitz = asIntVal(mf['kibitzCount']);
     final headSha = '${mf['headSha'] ?? ''}'.trim();
-    final hasMem = mf['enabled'] == true || headSha.isNotEmpty || tokEst > 0 || kibitz > 0;
-    if (chips.isEmpty && !hasMem) return const SizedBox.shrink();
+    final reflectionDue = mf['reflectionDue'] == true;
+    final dreamOverdue = mf['dreamOverdue'] == true;
+    final kibitzPaths = st.kibitzPaths;
+    final loadedSkills = st.loadedSkills;
+    final hasMem = mf['enabled'] == true || headSha.isNotEmpty || tokEst > 0 || kibitz > 0 || reflectionDue || dreamOverdue || kibitzPaths.isNotEmpty;
+    if (chips.isEmpty && !hasMem && loadedSkills.isEmpty) return const SizedBox.shrink();
     return Container(
       key: const Key('overview-capabilities-memory-card'),
       margin: const EdgeInsets.only(bottom: 10),
@@ -685,6 +698,50 @@ class _RightInspectorDrawerState extends State<RightInspectorDrawer> {
                 const SizedBox(width: 6),
                 Text('kibitz $kibitz', style: TextStyle(color: p.accent, fontSize: 10.5, fontWeight: FontWeight.w700)),
               ],
+            ]),
+            if (reflectionDue || dreamOverdue) ...[
+              const SizedBox(height: 6),
+              Wrap(spacing: 6, runSpacing: 6, children: [
+                if (reflectionDue)
+                  Container(
+                    key: const Key('overview-reflect-due-pill'),
+                    padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                    decoration: BoxDecoration(color: p.yellow.withValues(alpha: 0.14), borderRadius: BorderRadius.circular(5), border: Border.all(color: p.yellow.withValues(alpha: 0.4))),
+                    child: Text('reflect!', style: TextStyle(color: p.yellow, fontSize: 10, fontWeight: FontWeight.w700)),
+                  ),
+                if (dreamOverdue)
+                  Container(
+                    key: const Key('overview-dream-due-pill'),
+                    padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                    decoration: BoxDecoration(color: p.red.withValues(alpha: 0.14), borderRadius: BorderRadius.circular(5), border: Border.all(color: p.red.withValues(alpha: 0.4))),
+                    child: Text('dream!', style: TextStyle(color: p.red, fontSize: 10, fontWeight: FontWeight.w700)),
+                  ),
+              ]),
+            ],
+            if (kibitzPaths.isNotEmpty) ...[
+              const SizedBox(height: 6),
+              Wrap(spacing: 5, runSpacing: 5, children: [
+                for (var i = 0; i < kibitzPaths.length; i++)
+                  Container(
+                    key: ValueKey('overview-kibitz-path-$i'),
+                    constraints: const BoxConstraints(maxWidth: 190),
+                    padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                    decoration: BoxDecoration(color: p.quietWash, borderRadius: BorderRadius.circular(5), border: Border.all(color: p.hairline)),
+                    child: Text(kibitzPaths[i], maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(color: p.muted, fontSize: 9.5, fontFamily: 'monospace')),
+                  ),
+              ]),
+            ],
+          ],
+          if (loadedSkills.isNotEmpty) ...[
+            const SizedBox(height: 6),
+            Wrap(spacing: 5, runSpacing: 5, children: [
+              for (var i = 0; i < loadedSkills.length; i++)
+                Container(
+                  key: ValueKey('overview-loaded-skill-$i'),
+                  padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                  decoration: BoxDecoration(color: p.tonalWash, borderRadius: BorderRadius.circular(5), border: Border.all(color: p.hairline)),
+                  child: Text(loadedSkills[i], maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(color: p.fg, fontSize: 9.5, fontWeight: FontWeight.w600)),
+                ),
             ]),
           ],
         ],

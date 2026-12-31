@@ -95,11 +95,7 @@ def test_probe_harnesses_passive_zero_spawns_and_honest_omo_gemini(
     res = hp.probe_harnesses(live_check=False)
     assert spawned == []
     assert res["omo"]["installed"] is True and res["omo"]["usable"] is False
-    assert res["gemini"]["installed"] is True and res["gemini"]["usable"] is False
-
-    (tmp_path / ".gemini" / "oauth_creds.json").write_text('{"access_token":"ok"}', encoding="utf-8")
-    res2 = hp.probe_harnesses(live_check=False)
-    assert res2["gemini"]["usable"] is True and res2["gemini"]["authReady"] is True
+    assert "gemini" not in res  # External gemini CLI retired in v5.0.0 in favor of native agy Gemini
 
 
 def test_statusline_gemini_cli_not_configured_from_bare_tmp_skips_scan(

@@ -237,10 +237,10 @@ def test_pure_tui_cockpit_box_geometry_tabs_and_interactive_settings(tmp_path: P
     assert dirty_pipe and "pipeline" in msg_pipe
     assert statusline_prefs.load_prefs()["pipeline_style"] == "graph"
 
-    # Tab switching via arrow keys & vim h/l
+    # Tab switching via arrow keys & vim h/l (4-tab cockpit: 0..3)
     t_next, _, _, _, _ = statusline_dash._handle_key("RIGHT", 0, 0, False, [], st)
     t_prev, _, _, _, _ = statusline_dash._handle_key("h", 0, 0, False, [], st)
-    assert (t_next, t_prev) == (1, 2)
+    assert (t_next, t_prev) == (1, 3)
 
     # Obsolete web subcommand stays TUI-only cleanly without starting any HTTP server
     assert statusline_ctl.run_cli(["web"]) == 0
@@ -310,8 +310,8 @@ def test_real_git_branch_instant_sl_pre_invoke_and_bg_studio(
     assert "inst-dag:n1" in panel and "ask_question" in panel
 
     # 3. `/sl dash` and `/sl web` both route cleanly to the TUI cockpit
-    assert "agy-omo sl dash" in _run_pre("/sl dash", 7)
-    assert "agy-omo sl dash" in _run_pre("/sl web", 8)
+    assert "sl dash" in _run_pre("/sl dash", 7)
+    assert "sl dash" in _run_pre("/sl web", 8)
 
     # 4. Hot-reload message version matches plugin.json
     ver = json.loads((REPO_ROOT / "plugins" / "omo-native" / "plugin.json").read_text(encoding="utf-8"))["version"]

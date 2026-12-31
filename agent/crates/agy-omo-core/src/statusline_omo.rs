@@ -4,16 +4,19 @@ use crate::sha256::sha256_prefix;
 use crate::state::surface_base;
 use crate::statusline_fmt::{
     CYAN, DIM, DOT_SEP, GREEN, MAGENTA, PIPE_SEP, RED, RESET, YELLOW, cli_dir, fmt_dur, home_dir,
-    pack_sections, read_json_file, vis_trunc,
+    pack_sections, read_json_file, strip_ansi, vis_trunc,
 };
 use serde_json::Value;
+use std::collections::HashSet;
 use std::fmt::Write as _;
 use std::fs;
-use std::path::{Path, PathBuf};
+use std::io::Read;
+use std::path::{Component, Path, PathBuf};
 use std::time::UNIX_EPOCH;
 
 const KEYWORD_TTL_SECS: f64 = 1800.0;
 const TODO_TTL_SECS: f64 = 21_600.0;
+const MAX_CAP_BYTES: usize = 32 * 1024;
 const SPINNERS: [&str; 4] = ["⠋", "⠸", "⠴", "⠇"];
 
 pub fn read_git_branch(cwd: &str) -> Option<String> {
@@ -366,8 +369,45 @@ fn sid_matches(raw: Option<&Value>, conv_id: &str) -> bool {
     }
 }
 
+fn normalize_lexical(path: &Path) -> PathBuf {
+    let joined = if path.is_absolute() {
+        path.to_path_buf()
+    } else if let Ok(cwd) = std::env::current_dir() {
+        cwd.join(path)
+    } else {
+        path.to_path_buf()
+    };
+    let mut out = PathBuf::new();
+    for comp in joined.components() {
+        match comp {
+            Component::Prefix(_) | Component::RootDir => out.push(comp.as_os_str()),
+            Component::CurDir => {}
+            Component::ParentDir => {
+                let can_pop = matches!(out.components().next_back(), Some(Component::Normal(_)));
+                if can_pop {
+                    let _ok = out.pop();
+                }
+            }
+            Component::Normal(seg) => out.push(seg),
+        }
+    }
+    out
+}
+
+fn add_root(p: &Path, roots: &mut Vec<PathBuf>, seen: &mut HashSet<PathBuf>) {
+    let norm = normalize_lexical(p);
+    if !norm.is_dir() {
+        return;
+    }
+    let canon = fs::canonicalize(&norm).unwrap_or_else(|_| norm.clone());
+    if seen.insert(canon) {
+        roots.push(norm);
+    }
+}
+
 fn find_roots(data: &Value) -> Vec<PathBuf> {
     let mut roots = Vec::new();
+    let mut seen: HashSet<PathBuf> = HashSet::new();
     let mut seeds = Vec::new();
     if let Some(c) = data.get("cwd").and_then(Value::as_str)
         && !c.trim().is_empty()
@@ -384,13 +424,28 @@ fn find_roots(data: &Value) -> Vec<PathBuf> {
         }
     }
     for seed in seeds {
-        let mut cur = seed;
-        for _ in 0..8 {
-            if cur.is_dir()
-                && !roots.contains(&cur)
-                && (cur.join(".omo").is_dir() || cur.join(".git").exists() || roots.is_empty())
+        let mut cur = normalize_lexical(&seed);
+        add_root(&cur, &mut roots, &mut seen);
+        for _ in 0..10 {
+            if cur.join(".omo").is_dir() || cur.join(".git").exists() {
+                add_root(&cur, &mut roots, &mut seen);
+            }
+            let dot_git = cur.join(".git");
+            if dot_git.is_file()
+                && let Ok(txt) = fs::read_to_string(&dot_git)
+                && let Some(first) = txt.lines().next()
+                && let Some(rest) = first.trim().strip_prefix("gitdir:")
             {
-                roots.push(cur.clone());
+                let gd = normalize_lexical(&cur.join(rest.trim()));
+                let cm_raw = fs::read_to_string(gd.join("commondir")).unwrap_or_default();
+                let cm_rel = cm_raw.trim();
+                let cm_rel = if cm_rel.is_empty() { "." } else { cm_rel };
+                let cm = normalize_lexical(&gd.join(cm_rel));
+                if cm.file_name().and_then(|s| s.to_str()) == Some(".git")
+                    && let Some(main_root) = cm.parent()
+                {
+                    add_root(main_root, &mut roots, &mut seen);
+                }
             }
             if !cur.pop() {
                 break;
@@ -515,6 +570,407 @@ fn clean_hex_sha(val: Option<&Value>) -> String {
         .unwrap_or_default()
 }
 
+fn read_json_file_bounded(path: &Path, max_bytes: usize) -> Option<Value> {
+    let meta = fs::symlink_metadata(path).ok()?;
+    if meta.file_type().is_symlink() || !meta.is_file() || meta.len() > (max_bytes as u64) {
+        return None;
+    }
+    let file = fs::File::open(path).ok()?;
+    let cap_alloc = usize::try_from(meta.len()).map_or(max_bytes, |n| n.min(max_bytes));
+    let mut buf = Vec::with_capacity(cap_alloc);
+    file.take((max_bytes as u64) + 1)
+        .read_to_end(&mut buf)
+        .ok()?;
+    if buf.len() > max_bytes {
+        return None;
+    }
+    let raw = std::str::from_utf8(&buf).ok()?;
+    let trimmed = raw.strip_prefix('\u{feff}').unwrap_or(raw);
+    if trimmed.trim().is_empty() {
+        return None;
+    }
+    serde_json::from_str(trimmed).ok()
+}
+
+pub fn load_capabilities_doc(conv_id: &str) -> Option<Value> {
+    let cid = conv_id.trim();
+    if cid.is_empty() {
+        return None;
+    }
+    let cap_p = surface_base()
+        .join(sha256_prefix(cid, 24))
+        .join("capabilities_memory.json");
+    let doc = read_json_file_bounded(&cap_p, MAX_CAP_BYTES)?;
+    if doc.is_object()
+        && doc.get("schemaVersion").and_then(Value::as_u64) == Some(1)
+        && doc.get("conv_id").and_then(Value::as_str) == Some(cid)
+    {
+        Some(doc)
+    } else {
+        None
+    }
+}
+
+#[allow(clippy::struct_excessive_bools)]
+pub struct GuardrailsInfo {
+    pub active: bool,
+    pub alert_count: u64,
+    pub claim_unverified: bool,
+    pub doom_loop_active: bool,
+    pub doom_loop_max_streak: u64,
+    pub stale_guard_active: bool,
+    pub edit_verify_pending: bool,
+    pub nested_pending: u64,
+    pub compaction_epoch: u64,
+    pub pill: String,
+}
+
+pub fn extract_guardrails(cap_doc: Option<&Value>) -> GuardrailsInfo {
+    let g = cap_doc
+        .and_then(|d| d.get("guardrails"))
+        .and_then(Value::as_object);
+    let claim = g
+        .and_then(|m| m.get("claim_unverified"))
+        .and_then(Value::as_bool)
+        == Some(true);
+    let doom = g
+        .and_then(|m| m.get("doom_loop_active"))
+        .and_then(Value::as_bool)
+        == Some(true);
+    let doom_streak = g
+        .and_then(|m| {
+            m.get("doom_loop_max_streak")
+                .or_else(|| m.get("doom_loop_count"))
+                .or_else(|| m.get("doom_count"))
+        })
+        .and_then(Value::as_u64)
+        .unwrap_or(0);
+    let stale = g
+        .and_then(|m| m.get("stale_guard_active"))
+        .and_then(Value::as_bool)
+        == Some(true);
+    let edit_pending = g
+        .and_then(|m| m.get("edit_verify_pending"))
+        .is_some_and(|v| v.as_bool() == Some(true) || v.as_u64().is_some_and(|n| n > 0));
+    let nested_pending = g.and_then(|m| m.get("nested_pending")).map_or(0, |v| {
+        v.as_u64()
+            .unwrap_or_else(|| u64::from(v.as_bool() == Some(true)))
+    });
+    let compaction_epoch = g
+        .and_then(|m| m.get("compaction_epoch"))
+        .and_then(Value::as_u64)
+        .unwrap_or(0);
+    let raw_alert = g
+        .and_then(|m| m.get("alert_count"))
+        .and_then(Value::as_u64)
+        .unwrap_or(0);
+    let fired = u64::from(claim) + u64::from(doom) + u64::from(stale);
+    let alerts = raw_alert.max(fired);
+    let active = alerts > 0;
+    let pill = if !active {
+        String::new()
+    } else if fired >= 2 || (fired == 0 && alerts >= 2) {
+        format!("!{alerts} trust")
+    } else if claim {
+        "!claim".to_owned()
+    } else if doom {
+        if doom_streak > 0 {
+            format!("!doom:{doom_streak}")
+        } else {
+            "!doom".to_owned()
+        }
+    } else if stale {
+        "!stale".to_owned()
+    } else {
+        "!1 trust".to_owned()
+    };
+    GuardrailsInfo {
+        active,
+        alert_count: alerts,
+        claim_unverified: claim,
+        doom_loop_active: doom,
+        doom_loop_max_streak: doom_streak,
+        stale_guard_active: stale,
+        edit_verify_pending: edit_pending,
+        nested_pending,
+        compaction_epoch,
+        pill,
+    }
+}
+
+pub fn format_trust_pill(cap_doc: Option<&Value>, show_guards: bool) -> Option<String> {
+    if !show_guards {
+        return None;
+    }
+    let info = extract_guardrails(cap_doc);
+    if !info.active {
+        return None;
+    }
+    let col = if info.claim_unverified || info.doom_loop_active || info.alert_count >= 2 {
+        RED
+    } else {
+        YELLOW
+    };
+    Some(format!("{col}{}{RESET}", info.pill))
+}
+
+fn sanitize_rel_path(raw: &str) -> Option<String> {
+    if raw.is_empty()
+        || raw != raw.trim()
+        || raw.chars().count() > 120
+        || raw
+            .chars()
+            .any(|c| c < ' ' || matches!(c, ' ' | '\t' | '\r' | '\n' | '=' | '?' | '#' | '&'))
+    {
+        return None;
+    }
+    let s = raw.replace('\\', "/");
+    let b = s.as_bytes();
+    let is_win_drive = b.len() >= 2 && b[0].is_ascii_alphabetic() && b[1] == b':';
+    if s.starts_with('/') || s.starts_with('~') || is_win_drive {
+        return None;
+    }
+    if s.split('/').any(|seg| matches!(seg, "" | "." | "..")) {
+        return None;
+    }
+    Some(s)
+}
+
+fn sanitize_skill_ident(raw: &str) -> Option<String> {
+    if raw.is_empty()
+        || raw != raw.trim()
+        || raw.chars().count() > 80
+        || raw
+            .chars()
+            .any(|c| c < ' ' || matches!(c, ' ' | '\t' | '\r' | '\n' | '=' | '?' | '#' | '&'))
+    {
+        return None;
+    }
+    let b = raw.as_bytes();
+    let is_win_drive = b.len() >= 2 && b[0].is_ascii_alphabetic() && b[1] == b':';
+    if raw.starts_with('/')
+        || raw.starts_with('\\')
+        || raw.starts_with('~')
+        || is_win_drive
+        || raw.split('/').any(|seg| matches!(seg, "" | "." | ".."))
+    {
+        return None;
+    }
+    Some(raw.to_owned())
+}
+
+pub struct MemfsSignals {
+    pub reflection_due: bool,
+    pub dream_overdue: bool,
+    pub system_token_cap: u64,
+    pub kibitz_count: u64,
+    pub kibitz_last_paths: Vec<String>,
+}
+
+pub fn extract_memfs_signals(cap_doc: Option<&Value>) -> MemfsSignals {
+    let mem = cap_doc
+        .and_then(|d| d.get("memfs"))
+        .and_then(Value::as_object);
+    let kib = mem.and_then(|m| m.get("kibitz")).and_then(Value::as_object);
+    let mut last_paths: Vec<String> = kib
+        .and_then(|k| k.get("last_paths"))
+        .and_then(Value::as_array)
+        .map(|arr| {
+            arr.iter()
+                .filter_map(Value::as_str)
+                .filter_map(sanitize_rel_path)
+                .collect()
+        })
+        .unwrap_or_default();
+    if last_paths.len() > 8 {
+        last_paths = last_paths.split_off(last_paths.len() - 8);
+    }
+    MemfsSignals {
+        reflection_due: mem
+            .and_then(|m| m.get("reflection_due"))
+            .and_then(Value::as_bool)
+            == Some(true),
+        dream_overdue: mem
+            .and_then(|m| m.get("dream_overdue"))
+            .and_then(Value::as_bool)
+            == Some(true),
+        system_token_cap: mem
+            .and_then(|m| m.get("system_token_cap"))
+            .and_then(Value::as_u64)
+            .unwrap_or(0),
+        kibitz_count: kib
+            .and_then(|k| k.get("surfaced_count"))
+            .and_then(Value::as_u64)
+            .unwrap_or(0),
+        kibitz_last_paths: last_paths,
+    }
+}
+
+pub fn extract_loaded_skills(cap_doc: Option<&Value>) -> Vec<String> {
+    let arr = cap_doc
+        .and_then(|d| d.get("capabilities"))
+        .and_then(|c| c.get("by_role"))
+        .and_then(|r| r.get("skill_catalog"))
+        .and_then(|s| s.get("loaded_skills"))
+        .or_else(|| cap_doc.and_then(|d| d.get("loaded_skills")))
+        .and_then(Value::as_array);
+    let mut out: Vec<String> = arr
+        .map(|items| {
+            items
+                .iter()
+                .filter_map(Value::as_str)
+                .filter_map(sanitize_skill_ident)
+                .collect()
+        })
+        .unwrap_or_default();
+    if out.len() > 16 {
+        out = out.split_off(out.len() - 16);
+    }
+    out
+}
+
+fn strip_trailing_stale(tok: &str) -> &str {
+    let trimmed = tok.trim_end();
+    if let Some(idx) = trimmed.rfind("stale") {
+        let before = &trimmed[..idx];
+        let after = &trimmed[idx + "stale".len()..];
+        let digits = after.trim_start();
+        if !before.is_empty()
+            && before.ends_with(char::is_whitespace)
+            && !after.is_empty()
+            && after.starts_with(char::is_whitespace)
+            && !digits.is_empty()
+            && digits.chars().all(|c| c.is_ascii_digit())
+        {
+            return before.trim_end();
+        }
+    }
+    tok
+}
+
+pub fn line1_priority_items(
+    cap_doc: Option<&Value>,
+    extra_lines: &[String],
+    avail: usize,
+    show_guards: bool,
+    show_mem: bool,
+) -> Vec<String> {
+    let mut prio = Vec::new();
+    if let Some(pill) = format_trust_pill(cap_doc, show_guards) {
+        prio.push(pill);
+    }
+    let mem = extract_memfs_signals(cap_doc);
+    let narrow = avail <= 62;
+    let has_mem_chip = extra_lines.iter().any(|ln| strip_ansi(ln).contains("mem:"));
+    if show_mem && (narrow || !has_mem_chip) {
+        if mem.reflection_due {
+            prio.push(format!("{YELLOW}ref!{RESET}"));
+        }
+        if mem.dream_overdue {
+            prio.push(format!("{YELLOW}dream!{RESET}"));
+        }
+    }
+    if narrow && !prio.is_empty() {
+        'outer: for ln in extra_lines {
+            for seg in strip_ansi(ln).split('│') {
+                let tok = seg.trim();
+                if tok.to_ascii_lowercase().starts_with("goal ") {
+                    let clean = if avail < 52 {
+                        strip_trailing_stale(tok)
+                    } else {
+                        tok
+                    };
+                    prio.push(format!("{CYAN}{clean}{RESET}"));
+                    break 'outer;
+                }
+            }
+        }
+    }
+    prio
+}
+
+fn build_cap_summary(doc: &Value, use_ak: Option<&Value>) -> Value {
+    let modes = doc.get("modes").and_then(Value::as_object);
+    let mem = doc.get("memfs").and_then(Value::as_object);
+    let caps = doc.get("capabilities").and_then(Value::as_object);
+    let by_role = caps
+        .and_then(|c| c.get("by_role"))
+        .and_then(Value::as_object);
+    let kib = mem.and_then(|m| m.get("kibitz")).and_then(Value::as_object);
+    let kws = if let Some(ak) = use_ak {
+        extract_keywords_from_doc(ak, 5)
+    } else {
+        let mut out = Vec::new();
+        if let Some(arr) = modes
+            .and_then(|m| m.get("keywords"))
+            .and_then(Value::as_array)
+        {
+            for v in arr {
+                if let Some(s) = v.as_str() {
+                    push_kw(&mut out, s, 5);
+                }
+            }
+        }
+        out
+    };
+    let armed = use_ak
+        .and_then(|a| a.get("armed"))
+        .or_else(|| modes.and_then(|m| m.get("armed")))
+        .and_then(Value::as_bool)
+        .unwrap_or(false);
+    let goal_loop = clean_goal_loop(
+        use_ak
+            .and_then(|a| a.get("goal_loop"))
+            .or_else(|| modes.and_then(|m| m.get("goal_loop"))),
+    );
+    let compound_mode = clean_safe_mode(
+        use_ak
+            .and_then(|a| a.get("compound_mode"))
+            .or_else(|| modes.and_then(|m| m.get("compound_mode"))),
+    );
+    let mut active_roles: Vec<String> = by_role
+        .map(|m| {
+            m.iter()
+                .filter(|(k, e)| {
+                    STANDARD_CAP_ROLES.contains(&k.as_str())
+                        && e.get("connected").and_then(Value::as_bool) == Some(true)
+                })
+                .map(|(k, _)| k.clone())
+                .collect()
+        })
+        .unwrap_or_default();
+    active_roles.sort();
+    let mem_sig = extract_memfs_signals(Some(doc));
+    let gr = extract_guardrails(Some(doc));
+    let loaded_skills = extract_loaded_skills(Some(doc));
+    serde_json::json!({
+        "seq": doc.get("seq").and_then(Value::as_u64).unwrap_or(0),
+        "keywords": kws,
+        "armed": armed,
+        "goal_loop": goal_loop,
+        "compound_mode": compound_mode,
+        "memfs_head": clean_hex_sha(mem.and_then(|m| m.get("head_sha"))),
+        "memfs_tokens_est": mem.and_then(|m| m.get("system_tokens_est")).and_then(Value::as_u64).unwrap_or(0),
+        "kibitz_count": kib.and_then(|k| k.get("surfaced_count")).and_then(Value::as_u64).unwrap_or(0),
+        "active_cap_roles": active_roles,
+        "reflection_due": mem_sig.reflection_due,
+        "dream_overdue": mem_sig.dream_overdue,
+        "system_token_cap": mem_sig.system_token_cap,
+        "kibitz_paths": mem_sig.kibitz_last_paths,
+        "loaded_skills": loaded_skills,
+        "guardrails": {
+            "alert_count": gr.alert_count,
+            "claim_unverified": gr.claim_unverified,
+            "doom_loop_active": gr.doom_loop_active,
+            "doom_loop_max_streak": gr.doom_loop_max_streak,
+            "stale_guard_active": gr.stale_guard_active,
+            "edit_verify_pending": gr.edit_verify_pending,
+            "nested_pending": gr.nested_pending,
+            "compaction_epoch": gr.compaction_epoch,
+        },
+    })
+}
+
 pub fn load_omo_summary(conv_id: &str, now: f64) -> Option<Value> {
     if conv_id.is_empty() {
         return None;
@@ -525,7 +981,7 @@ pub fn load_omo_summary(conv_id: &str, now: f64) -> Option<Value> {
     let ak_fresh = read_json_file(&ak_p)
         .filter(|d| d.is_object() && ts_within_ttl(d, now) && conv_id_matches_opt(d, conv_id))
         .map(|d| (d, fs::metadata(&ak_p).and_then(|m| m.modified()).ok()));
-    if let Some(doc) = read_json_file(&cap_p)
+    if let Some(doc) = read_json_file_bounded(&cap_p, MAX_CAP_BYTES)
         && doc.is_object()
         && doc.get("schemaVersion").and_then(Value::as_u64) == Some(1)
         && doc.get("conv_id").and_then(Value::as_str) == Some(conv_id)
@@ -535,67 +991,7 @@ pub fn load_omo_summary(conv_id: &str, now: f64) -> Option<Value> {
             .as_ref()
             .filter(|(_, ak_mt)| matches!((ak_mt, &cap_mt), (Some(a), Some(c)) if a > c))
             .map(|(d, _)| d);
-        let modes = doc.get("modes").and_then(Value::as_object);
-        let mem = doc.get("memfs").and_then(Value::as_object);
-        let caps = doc.get("capabilities").and_then(Value::as_object);
-        let by_role = caps
-            .and_then(|c| c.get("by_role"))
-            .and_then(Value::as_object);
-        let kib = mem.and_then(|m| m.get("kibitz")).and_then(Value::as_object);
-        let kws = if let Some(ak) = use_ak {
-            extract_keywords_from_doc(ak, 5)
-        } else {
-            let mut out = Vec::new();
-            if let Some(arr) = modes
-                .and_then(|m| m.get("keywords"))
-                .and_then(Value::as_array)
-            {
-                for v in arr {
-                    if let Some(s) = v.as_str() {
-                        push_kw(&mut out, s, 5);
-                    }
-                }
-            }
-            out
-        };
-        let armed = use_ak
-            .and_then(|a| a.get("armed"))
-            .or_else(|| modes.and_then(|m| m.get("armed")))
-            .and_then(Value::as_bool)
-            .unwrap_or(false);
-        let goal_loop = clean_goal_loop(
-            use_ak
-                .and_then(|a| a.get("goal_loop"))
-                .or_else(|| modes.and_then(|m| m.get("goal_loop"))),
-        );
-        let compound_mode = clean_safe_mode(
-            use_ak
-                .and_then(|a| a.get("compound_mode"))
-                .or_else(|| modes.and_then(|m| m.get("compound_mode"))),
-        );
-        let mut active_roles: Vec<String> = by_role
-            .map(|m| {
-                m.iter()
-                    .filter(|(k, e)| {
-                        STANDARD_CAP_ROLES.contains(&k.as_str())
-                            && e.get("connected").and_then(Value::as_bool) == Some(true)
-                    })
-                    .map(|(k, _)| k.clone())
-                    .collect()
-            })
-            .unwrap_or_default();
-        active_roles.sort();
-        return Some(serde_json::json!({
-            "seq": doc.get("seq").and_then(Value::as_u64).unwrap_or(0),
-            "keywords": kws,
-            "armed": armed,
-            "goal_loop": goal_loop,
-            "compound_mode": compound_mode,
-            "memfs_head": clean_hex_sha(mem.and_then(|m| m.get("head_sha"))),
-            "memfs_tokens_est": mem.and_then(|m| m.get("system_tokens_est")).and_then(Value::as_u64).unwrap_or(0),
-            "kibitz_count": kib.and_then(|k| k.get("surfaced_count")).and_then(Value::as_u64).unwrap_or(0),
-            "active_cap_roles": active_roles,
-        }));
+        return Some(build_cap_summary(&doc, use_ak));
     }
     if let Some((doc, _)) = ak_fresh {
         return Some(serde_json::json!({
@@ -639,7 +1035,41 @@ fn memfs_id(path: &Path) -> String {
     format!("{final_slug}-{}", sha256_prefix(&raw, 8))
 }
 
-fn memfs_chip(roots: &[PathBuf], conv_id: &str, now: f64) -> Option<String> {
+fn sanitize_kibitz_session_id(conv_id: &str) -> String {
+    let mut collapsed = String::with_capacity(conv_id.len().min(64));
+    let mut in_bad = false;
+    for ch in conv_id.chars() {
+        if ch.is_ascii_alphanumeric() || matches!(ch, '_' | '.' | '-') {
+            collapsed.push(ch);
+            in_bad = false;
+        } else if !in_bad {
+            collapsed.push('_');
+            in_bad = true;
+        }
+        if collapsed.len() >= 64 {
+            break;
+        }
+    }
+    let trimmed = collapsed.trim_matches(|c| matches!(c, '_' | '.' | '-'));
+    let sc = if trimmed.is_empty() {
+        "session"
+    } else {
+        trimmed
+    };
+    if sc == conv_id {
+        sc.to_owned()
+    } else {
+        let prefix = &sc[..sc.len().min(40)];
+        format!("{prefix}-{}", sha256_prefix(conv_id, 8))
+    }
+}
+
+fn memfs_chip(
+    roots: &[PathBuf],
+    conv_id: &str,
+    now: f64,
+    cap_doc: Option<&Value>,
+) -> Option<String> {
     let mem_home = std::env::var("OMO_MEMORY_HOME")
         .ok()
         .filter(|s| !s.trim().is_empty())
@@ -689,7 +1119,9 @@ fn memfs_chip(roots: &[PathBuf], conv_id: &str, now: f64) -> Option<String> {
         .rsplit_once('-')
         .map_or(found_id.as_str(), |(lhs, _)| lhs);
     let display = vis_trunc(short_name, 16);
-    let mut extra = String::new();
+    let mem_sig = extract_memfs_signals(cap_doc);
+    let mut ledger_count: u64 = 0;
+    let mut step_txt = String::new();
     if !conv_id.is_empty() {
         let rs_path = surface_base()
             .join(sha256_prefix(conv_id, 24))
@@ -698,20 +1130,9 @@ fn memfs_chip(roots: &[PathBuf], conv_id: &str, now: f64) -> Option<String> {
             && let Some(steps) = rs.get("memStepsSinceReflection").and_then(Value::as_u64)
             && steps >= 15
         {
-            let _ok = write!(extra, " (+{steps})").is_ok();
+            step_txt = format!("{DIM} (+{steps}){RESET}");
         }
-        let safe: String = conv_id
-            .chars()
-            .map(|c| {
-                if c.is_ascii_alphanumeric() || matches!(c, '_' | '.' | '-') {
-                    c
-                } else {
-                    '_'
-                }
-            })
-            .take(64)
-            .collect();
-        let sc = safe.trim_matches(|c| matches!(c, '_' | '.' | '-'));
+        let sc = sanitize_kibitz_session_id(conv_id);
         let ledger = adir
             .join(&found_id)
             .join("runtime")
@@ -720,17 +1141,24 @@ fn memfs_chip(roots: &[PathBuf], conv_id: &str, now: f64) -> Option<String> {
             .join(format!("{sc}.json"));
         if let Some(doc) = read_json_file(&ledger)
             && let Some(surf) = doc.get("surfaced").and_then(Value::as_object)
-            && !surf.is_empty()
         {
-            let _ok = write!(extra, " kibitz:{}", surf.len()).is_ok();
+            ledger_count = u64::try_from(surf.len()).unwrap_or(u64::MAX);
         }
     }
-    let extra_fmt = if extra.is_empty() {
-        String::new()
-    } else {
-        format!("{DIM}{extra}{RESET}")
-    };
-    Some(format!("{MAGENTA}mem:{display}{RESET} {age}{extra_fmt}"))
+    let kib_n = ledger_count.max(mem_sig.kibitz_count);
+    let mut suf = String::new();
+    if kib_n > 0 {
+        let _ok = write!(suf, " {DIM}kibitz:{kib_n}{RESET}").is_ok();
+    }
+    if mem_sig.reflection_due {
+        let _ok = write!(suf, " {YELLOW}ref!{RESET}").is_ok();
+    }
+    if mem_sig.dream_overdue {
+        let _ok = write!(suf, " {YELLOW}dream!{RESET}").is_ok();
+    }
+    Some(format!(
+        "{MAGENTA}mem:{display}{RESET} {age}{step_txt}{suf}"
+    ))
 }
 
 fn load_active_todos(conv_id: &str, now: f64) -> Option<(u64, u64, String)> {
@@ -959,7 +1387,8 @@ fn load_hc_lanes(
     };
     #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
     let spin = SPINNERS[((now * 4.0) as usize) % SPINNERS.len()];
-    let mut act_cnt: usize = 0;
+    let mut run_cnt: usize = 0;
+    let mut park_cnt: usize = 0;
     let mut any_fail = false;
     let mut matched: Vec<(&str, &serde_json::Map<String, Value>)> = Vec::new();
     for (lid, v) in lanes {
@@ -975,13 +1404,16 @@ fn load_hc_lanes(
             .unwrap_or("running")
             .to_ascii_lowercase();
         let is_term = matches!(st.as_str(), "done" | "completed" | "failed" | "blocked");
+        let is_parked = matches!(st.as_str(), "paused" | "parked" | "waiting" | "suspended");
         let ts = obj.get("ts").and_then(Value::as_f64).unwrap_or(0.0);
         let ttl = if is_term { 120.0 } else { 1800.0 };
         if ts <= 0.0 || (now - ts) > ttl {
             continue;
         }
-        if !is_term && st != "idle" {
-            act_cnt += 1;
+        if is_parked {
+            park_cnt += 1;
+        } else if !is_term && st != "idle" {
+            run_cnt += 1;
         }
         if matches!(st.as_str(), "failed" | "blocked") {
             any_fail = true;
@@ -991,8 +1423,12 @@ fn load_hc_lanes(
     if matched.is_empty() {
         return (None, Vec::new());
     }
-    let chip = if act_cnt > 0 {
-        format!("hc {YELLOW}{act_cnt}{RESET}")
+    let chip = if run_cnt > 0 && park_cnt > 0 {
+        format!("hc {YELLOW}▶{run_cnt}{RESET} {DIM}⏸{park_cnt}{RESET}")
+    } else if park_cnt > 0 {
+        format!("hc {DIM}⏸{park_cnt}{RESET}")
+    } else if run_cnt > 0 {
+        format!("hc {YELLOW}{run_cnt}{RESET}")
     } else if any_fail {
         format!("hc {RED}{}{RESET}", matched.len())
     } else {
@@ -1015,6 +1451,7 @@ fn load_hc_lanes(
             "failed" => (RED, "✗"),
             "blocked" => (RED, "⊟"),
             "idle" => (DIM, "·"),
+            "paused" | "parked" | "waiting" | "suspended" => (CYAN, "⏸"),
             _ => (YELLOW, spin),
         };
         let mdl = obj
@@ -1057,14 +1494,14 @@ fn load_hc_lanes(
     (Some(chip), rows)
 }
 
-pub fn render_omo_extra(
+pub fn render_omo_extra_with_cap(
     data: &Value,
     avail: usize,
     now: f64,
     show_mem: bool,
     pipeline_style: &str,
     show_topology: bool,
-    _suppress_native_tasks: bool,
+    cap_doc: Option<&Value>,
 ) -> Vec<String> {
     let cid = conv_id_from(data);
     let roots = find_roots(data);
@@ -1092,7 +1529,7 @@ pub fn render_omo_extra(
     if let Some(hc) = hc_chip {
         chips.push(hc);
     }
-    if show_mem && let Some(m) = memfs_chip(&roots, &cid, now) {
+    if show_mem && let Some(m) = memfs_chip(&roots, &cid, now, cap_doc) {
         chips.push(m);
     }
     let mut lines = if chips.is_empty() {
@@ -1290,5 +1727,54 @@ mod tests {
         assert!(c_pre.contains("↑v4.9.0-rc.10+build.1"));
         fs::remove_dir_all(&dir)?;
         Ok(())
+    }
+
+    #[test]
+    fn trust_pill_variants_and_kibitz_sanitization_parity() {
+        assert!(format_trust_pill(None, true).is_none());
+        let healthy = serde_json::json!({"guardrails": {"alert_count": 0}});
+        assert!(format_trust_pill(Some(&healthy), true).is_none());
+
+        let doom = serde_json::json!({"guardrails": {"doom_loop_active": true, "doom_loop_max_streak": 4}});
+        assert_eq!(
+            strip_ansi(&format_trust_pill(Some(&doom), true).unwrap_or_default()),
+            "!doom:4"
+        );
+
+        let stale = serde_json::json!({"guardrails": {"stale_guard_active": true}});
+        assert_eq!(
+            strip_ansi(&format_trust_pill(Some(&stale), true).unwrap_or_default()),
+            "!stale"
+        );
+
+        let multi =
+            serde_json::json!({"guardrails": {"claim_unverified": true, "doom_loop_active": true}});
+        assert_eq!(
+            strip_ansi(&format_trust_pill(Some(&multi), true).unwrap_or_default()),
+            "!2 trust"
+        );
+        assert!(format_trust_pill(Some(&multi), false).is_none());
+
+        assert_eq!(sanitize_kibitz_session_id("plain_id-1.0"), "plain_id-1.0");
+        let punct = "a::b/c";
+        let sanitized = sanitize_kibitz_session_id(punct);
+        assert_eq!(sanitized, format!("a_b_c-{}", sha256_prefix(punct, 8)));
+
+        let cap = serde_json::json!({"guardrails": {"claim_unverified": true}});
+        let extra = vec![
+            "⚡ ULW-LOOP".to_owned(),
+            "todo 1/3 │ goal G001 1/2 stale 3".to_owned(),
+        ];
+        let p_mid: Vec<String> = line1_priority_items(Some(&cap), &extra, 56, true, true)
+            .into_iter()
+            .map(|s| strip_ansi(&s))
+            .collect();
+        assert_eq!(p_mid, vec!["!claim", "goal G001 1/2 stale 3"]);
+
+        let p_tight: Vec<String> = line1_priority_items(Some(&cap), &extra, 48, true, true)
+            .into_iter()
+            .map(|s| strip_ansi(&s))
+            .collect();
+        assert_eq!(p_tight, vec!["!claim", "goal G001 1/2"]);
     }
 }

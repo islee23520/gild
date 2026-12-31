@@ -265,7 +265,7 @@ def handle_post_tool(raw_stdin: str) -> Dict[str, str]:
                 inp = sg.payload_to_tool_input(payload)
                 norm_err = normalize_tool_error(tname, inp.args, inp.error)
                 if norm_err or has_ring: __import__("doom_loop_guard").record_tool_outcome(conv_id, tname, sg.extract_tool_target(inp), norm_err, inp.cwd, step_i)
-                if raw_cid and tname.startswith("mcp_") and not tname.startswith(("mcp_omo-native_", "mcp_omo-bundle_")): __import__("capabilities_memory_surface").record_post_tool_mcp(raw_cid, inp.cwd, tname, inp.args, ok=_mcp_confirmed_ok(inp.args, norm_err))
+                if raw_cid and tname.startswith("mcp_") and not tname.startswith(("mcp_omo-native_", "mcp_omo-bundle_")): __import__("capabilities_memory_surface").record_post_tool_mcp(raw_cid, inp.cwd, tname, inp.args, ok=_mcp_confirmed_ok(inp.args, norm_err), is_subagent=__import__("dori_handshake").is_subagent_session(payload))
         return {}
     sg = __import__("surface_guards")
     inp = sg.payload_to_tool_input(payload)
@@ -277,7 +277,7 @@ def handle_post_tool(raw_stdin: str) -> Dict[str, str]:
             nam.enqueue_nested_agents(inp.conv_id, target, nam.extract_workspace_roots([str(w) for w in ws_raw if isinstance(w, str) and w.strip()] if isinstance(ws_raw, list) else [], inp.cwd))
     if inp.tool_name in ("swarm", "post_message") and not norm_err: __import__("dag_swarm_observer").observe_tool_event(inp)
     elif inp.tool_name == "run_workflow": __import__("dag_swarm_observer").observe_tool_event(inp, norm_err=norm_err)
-    elif inp.tool_name == "call_mcp_tool" and raw_cid: __import__("capabilities_memory_surface").record_post_tool_mcp(raw_cid, inp.cwd, inp.tool_name, inp.args, ok=_mcp_confirmed_ok(inp.args, norm_err))
+    elif inp.tool_name == "call_mcp_tool" and raw_cid: __import__("capabilities_memory_surface").record_post_tool_mcp(raw_cid, inp.cwd, inp.tool_name, inp.args, ok=_mcp_confirmed_ok(inp.args, norm_err), is_subagent=__import__("dori_handshake").is_subagent_session(payload))
     if inp.tool_name == "invoke_subagent" and not norm_err and (persona := str(inp.args.get("TypeName") or "").strip().lower()) in ("dream", "reflection", "facts", "kibitzer"):
         envs: List[Dict[str, object]] = []  # noqa: OBJECT_OK
         _collect_envelopes(inp.args.get("_hook_result", ""), envs, 0)

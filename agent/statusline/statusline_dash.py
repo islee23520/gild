@@ -5,9 +5,12 @@ from __future__ import annotations
 import json, os, queue, shutil, subprocess, sys, tempfile, threading, time  # noqa: E401
 from typing import Callable, Dict, List, Optional, Set, Tuple, Union
 
+_SCRIPT_DIR = os.path.dirname(os.path.abspath(__file__))
+if _SCRIPT_DIR not in sys.path:
+    sys.path.insert(0, _SCRIPT_DIR)
+
 import statusline_anim
-import statusline_dash_tty
-import statusline_dash_ui
+import statusline_dash_omo, statusline_dash_tty, statusline_dash_ui  # noqa: E401
 import statusline_dynamic
 import statusline_hc_format
 import statusline_hc_lanes
@@ -61,8 +64,9 @@ def collect_live_state(cwd: Optional[str] = None, tab: int = 0) -> JsonMap:
     payload["cwd"] = cwd or payload.get("cwd") or os.getcwd()
     cid = statusline_omo._conv_id(payload)
     base = os.environ.get("OMO_SURFACE_BASE", "").strip() or os.path.join(tempfile.gettempdir(), "omo-native-surface")
+    roots = statusline_omo._find_roots(payload)
     dags: List[JsonMap] = []
-    for r in statusline_omo._find_roots(payload):
+    for r in roots:
         rdir = os.path.join(r, ".omo", "dags", "runs")
         for fn in (sorted(os.listdir(rdir)) if os.path.isdir(rdir) else []):
             fpath = os.path.join(rdir, fn)
@@ -79,14 +83,17 @@ def collect_live_state(cwd: Optional[str] = None, tab: int = 0) -> JsonMap:
     hc_file = [v for v in (raw_hc.values() if isinstance(raw_hc, dict) else ()) if isinstance(v, dict) and (now - float(v.get("ts") or 0)) < 1800 and (not cid or not v.get("conv_id") or statusline_omo._sid_matches(str(v.get("conv_id")), cid))]
     live_hc = statusline_hc_lanes.load_live_hc_lanes(base, now=now, trigger_refresh=(tab == 1)) if cid else []
     hc_lanes = statusline_hc_format.merge_hc_lanes(hc_file, live_hc, now)
-    return {"ts": now, "payload": payload, "prefs": prefs, "focus": statusline_dynamic.load_focus(cid, now), "dags": dags, "workflows": wfs, "hc_lanes": hc_lanes}
+    out: JsonMap = {"ts": now, "payload": payload, "prefs": prefs, "focus": statusline_dynamic.load_focus(cid, now), "dags": dags, "workflows": wfs, "hc_lanes": hc_lanes}
+    if tab == 3:
+        out["omo_tab"] = statusline_dash_omo.collect_omo_tab_state(roots=roots, conv_id=cid, cwd=str(payload["cwd"]), now=now)
+    return out
 
 
 def build_dashboard_lines(
     state: JsonMap, tab: int = 0, cursor: int = 0, show_detail: bool = False, msg: str = "",
     cols: int = 100, anim_phase: int = 0, rows: int = 24,
 ) -> Tuple[List[str], List[JsonMap]]:
-    """Build width- and height-bounded ANSI lines and selectable items for the 3-tab TUI cockpit."""
+    """Build width- and height-bounded ANSI lines and selectable items for the 4-tab TUI cockpit."""
     return statusline_dash_ui.render_dashboard_frame(
         state, tab=tab, cursor=cursor, show_detail=show_detail, msg=msg, cols=cols, rows=rows, anim_phase=anim_phase
     )
@@ -123,15 +130,15 @@ def _handle_key(
     import statusline_ctl  # noqa: PLC0415
 
     low = key.lower()
-    if key in ("1", "2", "3"):
+    if key in ("1", "2", "3", "4"):
         nxt = int(key) - 1
-        return nxt, 0, show_detail, f"tab {key}", nxt == 1
+        return nxt, 0, show_detail, f"tab {key}", nxt in (1, 3)
     if key in ("\t", "RIGHT", "l"):
-        nxt = (tab + 1) % 3
-        return nxt, 0, show_detail, "switched tab", nxt == 1
+        nxt = (tab + 1) % 4
+        return nxt, 0, show_detail, "switched tab", nxt in (1, 3)
     if key in ("LEFT", "h"):
-        nxt = (tab - 1) % 3
-        return nxt, 0, show_detail, "switched tab", nxt == 1
+        nxt = (tab - 1) % 4
+        return nxt, 0, show_detail, "switched tab", nxt in (1, 3)
     if key in ("UP", "k"):
         return tab, max(0, cursor - 1), show_detail, "", False
     if key in ("DOWN", "j"):
@@ -152,10 +159,11 @@ def _handle_key(
     if low == "i" and sels and 0 <= cursor < len(sels) and sels[cursor].get("kind") == "dag_node":
         return tab, cursor, show_detail, invalidate_dag_node(str(sels[cursor].get("path") or ""), str(sels[cursor].get("node") or ""))[1], True
     if low == "u":
+        statusline_dash_omo.clear_cache()
         if bg_runner is not None:
-            return tab, cursor, show_detail, ("refreshing quotas..." if bg_runner("refresh", _do_refresh) else "refresh already running"), False
+            return tab, cursor, show_detail, ("refreshing quotas..." if bg_runner("refresh", _do_refresh) else "refresh already running"), (tab == 3)
         msg, dirty = _do_refresh()
-        return tab, cursor, show_detail, msg, dirty
+        return tab, cursor, show_detail, msg, dirty or (tab == 3)
     if low == "f":
         if bg_runner is not None:
             return tab, cursor, show_detail, ("syncing fleet..." if bg_runner("sync", _do_fleet_sync) else "sync already running"), False
@@ -172,7 +180,7 @@ def _handle_key(
 
 def render_once(tab: int = 0, cwd: Optional[str] = None, show_detail: bool = True) -> int:
     """Render one static width-fitted TUI cockpit frame to stdout and exit."""
-    t_idx = max(0, min(2, int(tab)))
+    t_idx = max(0, min(3, int(tab)))
     sz = shutil.get_terminal_size((100, 24))
     lines, _ = build_dashboard_lines(
         collect_live_state(cwd, tab=t_idx), tab=t_idx, cursor=0,
@@ -185,7 +193,7 @@ def render_once(tab: int = 0, cwd: Optional[str] = None, show_detail: bool = Tru
 
 def run_dashboard(initial_tab: int = 0) -> int:
     """Run flicker-free ~25 FPS pure-TUI interactive cockpit with non-blocking `u`/`f`."""
-    tab, cursor, show_detail, tick, anim_phase = max(0, min(2, int(initial_tab))), 0, False, 0, 0
+    tab, cursor, show_detail, tick, anim_phase = max(0, min(3, int(initial_tab))), 0, False, 0, 0
     state, last_collect, msg, last_frame = collect_live_state(tab=tab), time.time(), "ready", ""
     inflight: Set[str] = set()
     events: "queue.Queue[Tuple[str, str, bool]]" = queue.Queue()

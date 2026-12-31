@@ -172,14 +172,15 @@ def test_claude_statusline_bridge_rate_limits_chaining_and_fallback(
     monkeypatch.setenv("OMO_STATUSLINE_PREFS_PATH", str(tmp_path / "prefs.json"))
     monkeypatch.setenv("NO_COLOR", "1")
 
+    statusline_prefs.save_prefs({"quota_mode": "bars", "quota_window": "weekly", "show_pace": False})
     out_weekly = statusline.render({"terminal_width": 120, "quota": {}})
     assert "claude 7d 62% ███░░" in out_weekly and "claude 5h" not in out_weekly
 
-    statusline_prefs.save_prefs({"quota_mode": "bars", "quota_window": "all"})
+    statusline_prefs.save_prefs({"quota_mode": "bars", "quota_window": "all", "show_pace": False})
     out_all = statusline.render({"terminal_width": 120, "quota": {}})
     assert "claude 5h 74% ████░" in out_all and "7d 62% ███░░" in out_all
 
-    statusline_prefs.save_prefs({"quota_mode": "bars", "quota_window": "5h", "show_reset": False})
+    statusline_prefs.save_prefs({"quota_mode": "bars", "quota_window": "5h", "show_reset": False, "show_pace": False})
     out_5h = statusline.render({"terminal_width": 120, "quota": {}})
     assert "claude 5h 74% ████░" in out_5h and "7d" not in out_5h and "1h" not in out_5h and "2h" not in out_5h
 
@@ -241,9 +242,9 @@ def test_agy_usage_cli_probe_fallback_and_sl_refresh(
     assert out_cli["ok"] is True and "agy=ok" in out_cli["message"]
     assert agy_cache.is_file()
 
-    # Empty stdin quota falls back to official cached `agy usage --json` buckets
+    # Empty stdin quota falls back to official cached `agy usage --json` buckets (+ default '|' pace marker)
     fallback_rendered = statusline.render({"terminal_width": 120, "quota": {}})
-    assert "G7d 41% ██░░░" in fallback_rendered and "3P7d 88% ████░" in fallback_rendered
+    assert "G7d 41% ██|░░" in fallback_rendered and "3P7d 88% ██|█░" in fallback_rendered
 
     # Live stdin quota always takes precedence over cache
     live_rendered = statusline.render({"terminal_width": 120, "quota": {"gemini-weekly": {"remaining_fraction": 0.77, "reset_in_seconds": 86400}}})

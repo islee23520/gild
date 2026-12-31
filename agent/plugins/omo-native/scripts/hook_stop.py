@@ -207,12 +207,14 @@ def evaluate_stop(payload: Dict[str, Union[str, int, bool, List[str]]]) -> Dict[
         _pause_auto_goal(roots, conv_id, "pending_question")
         return {}
     guard_rec = hook_state.read_turn_state(conv_id, "stale_restart_guard")
-    if (isinstance(guard_rec, dict) and guard_rec.get("active") is True) or tpath:
+    was_active = isinstance(guard_rec, dict) and guard_rec.get("active") is True
+    if (was_active or tpath) and not __import__("dori_handshake").is_subagent_session(payload):
         import stale_restart_guard as srg  # noqa: PLC0415
 
-        if srg.is_guard_active(conv_id, tpath):
-            _pause_auto_goal(roots, conv_id, "stale_restart_guard")
-            return {}
+        if srg.is_guard_active(conv_id, tpath): _pause_auto_goal(roots, conv_id, "stale_restart_guard"); return {}
+        if was_active:
+            try: __import__("capabilities_memory_surface").record_guardrails_only(conv_id, cwd=str(payload.get("cwd") or (roots[0] if roots else "")))
+            except (ImportError, OSError): pass
     if tpath:
         import omo_resume_render as rr  # noqa: PLC0415
 

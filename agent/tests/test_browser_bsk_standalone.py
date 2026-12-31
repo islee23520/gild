@@ -72,7 +72,7 @@ def test_browser_skill_clean_room_mit_contract() -> None:
     assert "<!-- clean-room: agy-omo-plugins v4.0.0 MIT -->" in text
     assert "https://raw.githubusercontent.com/Tencent/BrowserSkill/main/install.sh" in text
     assert "https://raw.githubusercontent.com/Tencent/BrowserSkill/main/install.ps1" in text
-    assert "agy-omo browser doctor" in text
+    assert "browser doctor" in text
     assert "focused: false" in text
     for tool in BSK_TOOLS:
         assert tool in text, f"missing {tool} in browser SKILL.md"

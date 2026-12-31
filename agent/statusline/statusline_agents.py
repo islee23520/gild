@@ -5,7 +5,7 @@ from __future__ import annotations
 import json, math, os, time  # noqa: E401
 from typing import Dict, List, Mapping, Optional, Tuple, Union
 
-import statusline_native_dedupe, statusline_prefs, statusline_quota_cache as qc  # noqa: E401
+import statusline_native_dedupe, statusline_omo_ext as _omo_ext, statusline_prefs, statusline_quota_cache as qc  # noqa: E401
 from statusline_prefs import CYAN, DIM, GREEN, RED, RESET, YELLOW
 
 Scalar = Union[None, bool, int, float, str]
@@ -71,43 +71,42 @@ def _detect_local_claude_usable(cld_home: str, now: float) -> bool:
 
 
 def _format_rate_window(
-    label: str, used: float, resets: Optional[float], now: float, bar_width: int = 0, show_reset: bool = True
+    label: str, used: float, resets: Optional[float], now: float, bar_width: int = 0, show_reset: bool = True,
+    window_sec: Optional[float] = None, show_pace: bool = True, pace_unicode: bool = False,
 ) -> str:
     if resets is not None and (not math.isfinite(resets) or resets <= now):
-        bar = f" {statusline_prefs.render_bar(100, bar_width)}" if bar_width > 0 else ""
+        bar = f" {statusline_prefs.render_bar(100, bar_width, show_pace=False)}" if bar_width > 0 else ""
         return f"{label} {GREEN}100%{RESET}{bar}"
     rem = max(0, min(100, int(round(100.0 - float(used))))) if math.isfinite(float(used)) else 0
-    bar = f" {statusline_prefs.render_bar(rem, bar_width)}" if bar_width > 0 else ""
-    rst = f" {DIM}{_fmt_dur(resets - now)}{RESET}" if show_reset and resets is not None and resets > now else ""
+    ris = (resets - now) if (resets is not None and resets > now) else None
+    bar = f" {statusline_prefs.render_bar(rem, bar_width, reset_in_sec=ris, window_sec=window_sec, show_pace=show_pace, pace_unicode=pace_unicode)}" if bar_width > 0 else ""
+    rst = f" {DIM}{_fmt_dur(ris)}{RESET}" if (show_reset and ris is not None) else ""
     return f"{label} {_rem_color(rem)}{rem}%{RESET}{bar}{rst}"
 
 
-def _format_codex_window(win: JsonMap, now: float, bar_width: int = 0, window: str = "weekly", show_reset: bool = True) -> Optional[str]:
+def _format_codex_window(win: JsonMap, now: float, bar_width: int = 0, window: str = "weekly", show_reset: bool = True, show_pace: bool = True, pace_unicode: bool = False) -> Optional[str]:
     used, w_min = win.get("used_percent"), win.get("window_minutes")
-    if not (qc._is_finite_num(used) and qc._is_finite_num(w_min)):
-        return None
+    if not (qc._is_finite_num(used) and qc._is_finite_num(w_min)): return None
     is_5h, is_weekly = float(w_min) <= 360, float(w_min) >= 7200
-    if (window == "weekly" and not is_weekly) or (window == "5h" and not is_5h):
-        return None
+    if (window == "weekly" and not is_weekly) or (window == "5h" and not is_5h): return None
     label = "5h" if is_5h else ("7d" if is_weekly else f"{max(1, int(float(w_min) // 60))}h")
-    resets = qc.parse_epoch(win.get("resets_at"))
-    return _format_rate_window(label, float(used), resets, now, bar_width=bar_width, show_reset=show_reset)
+    w_sec = _omo_ext.window_seconds_for(label, window_minutes=float(w_min))
+    return _format_rate_window(label, float(used), qc.parse_epoch(win.get("resets_at")), now, bar_width=bar_width, show_reset=show_reset, window_sec=w_sec, show_pace=show_pace, pace_unicode=pace_unicode)
 
 
-def _format_codex_rl(rl: JsonMap, now: float, bar_width: int = 0, window: str = "weekly", show_reset: bool = True) -> Optional[str]:
-    parts = [s for k in ("primary", "secondary") if isinstance(rl.get(k), dict) for s in (_format_codex_window(rl[k], now, bar_width=bar_width, window=window, show_reset=show_reset),) if s]
+def _format_codex_rl(rl: JsonMap, now: float, bar_width: int = 0, window: str = "weekly", show_reset: bool = True, show_pace: bool = True, pace_unicode: bool = False) -> Optional[str]:
+    parts = [s for k in ("primary", "secondary") if isinstance(rl.get(k), dict) for s in (_format_codex_window(rl[k], now, bar_width=bar_width, window=window, show_reset=show_reset, show_pace=show_pace, pace_unicode=pace_unicode),) if s]
     return " ".join(parts) if parts else None
 
 
-def _read_codex_rate_limits(codex_home: str, now: float, bar_width: int = 0, window: str = "weekly", show_reset: bool = True) -> Optional[str]:
+def _read_codex_rate_limits(codex_home: str, now: float, bar_width: int = 0, window: str = "weekly", show_reset: bool = True, show_pace: bool = True, pace_unicode: bool = False) -> Optional[str]:
     qc.maybe_spawn_codex_refresh(now)
     cached_rl, cache_ts = qc.load_cached_codex_rate_limits(now)
-    if _is_win_prod():
-        return _format_codex_rl(cached_rl, now, bar_width=bar_width, window=window, show_reset=show_reset) if cached_rl else None
+    if _is_win_prod(): return _format_codex_rl(cached_rl, now, bar_width=bar_width, window=window, show_reset=show_reset, show_pace=show_pace, pace_unicode=pace_unicode) if cached_rl else None
     files = qc.newest_codex_files(codex_home, limit=8)
     newer_rl, _ = qc.read_codex_rollout_rl_with_mtime(files, min_mtime=cache_ts if cached_rl else 0.0, now=now) if files else (None, 0.0)
     chosen = newer_rl or cached_rl
-    return _format_codex_rl(chosen, now, bar_width=bar_width, window=window, show_reset=show_reset) if chosen else None
+    return _format_codex_rl(chosen, now, bar_width=bar_width, window=window, show_reset=show_reset, show_pace=show_pace, pace_unicode=pace_unicode) if chosen else None
 
 
 _claude_cache_path = qc.claude_usage_cache_path
@@ -210,23 +209,17 @@ def _read_claude_usage(claude_home: str, now: float, window_sec: float, allow_sy
     return tok_sum, len(cands)
 
 
-def _format_claude_bridged(now: float, bar_width: int, window: str, show_reset: bool) -> Optional[str]:
+def _format_claude_bridged(now: float, bar_width: int, window: str, show_reset: bool, show_pace: bool = True, pace_unicode: bool = False) -> Optional[str]:
     rl = qc.load_cached_claude_rate_limits(now, trigger_refresh=True)
-    if not rl:
-        return None
+    if not rl: return None
     want = (("five_hour", "5h"),) if window == "5h" else ((("five_hour", "5h"), ("seven_day", "7d")) if window == "all" else (("seven_day", "7d"),))
-    parts: List[str] = []
-    for key, lbl in want:
-        ent = rl.get(key)
-        if isinstance(ent, dict) and isinstance(ent.get("used_percentage"), (int, float)):
-            parts.append(_format_rate_window(lbl, float(ent["used_percentage"]), qc.parse_epoch(ent.get("resets_at")), now, bar_width=bar_width, show_reset=show_reset))
+    parts = [_format_rate_window(lbl, float(ent["used_percentage"]), qc.parse_epoch(ent.get("resets_at")), now, bar_width=bar_width, show_reset=show_reset, window_sec=_omo_ext.window_seconds_for(lbl), show_pace=show_pace, pace_unicode=pace_unicode) for key, lbl in want for ent in (rl.get(key),) if isinstance(ent, dict) and isinstance(ent.get("used_percentage"), (int, float))]
     return f"{CYAN}claude{RESET} {' '.join(parts)}" if parts else None
 
 
-def _format_claude_chip(cld_home: str, now: float, window: str, bar_width: int = 0, show_reset: bool = True) -> str:
-    bridged = _format_claude_bridged(now, bar_width=bar_width, window=window, show_reset=show_reset)
-    if bridged:
-        return bridged
+def _format_claude_chip(cld_home: str, now: float, window: str, bar_width: int = 0, show_reset: bool = True, show_pace: bool = True, pace_unicode: bool = False) -> str:
+    bridged = _format_claude_bridged(now, bar_width=bar_width, window=window, show_reset=show_reset, show_pace=show_pace, pace_unicode=pace_unicode)
+    if bridged: return bridged
     if window == "5h":
         t5, _ = _read_claude_usage(cld_home, now, WINDOWS_SEC["5h"])
         return f"{CYAN}claude{RESET} 5h {GREEN}{_fmt_tok(t5)}{RESET}" if t5 > 0 else f"{CYAN}claude{RESET} {GREEN}ready{RESET}"
@@ -256,6 +249,8 @@ def render_agent_chips(
     cld_home = os.environ.get("OMO_CLAUDE_HOME", "").strip() or os.path.join(os.path.expanduser("~"), ".claude")
     cdx_chip, cld_chip = None, None
 
+    show_pace = bool(prefs.get("show_pace", True)) if prefs is not None else True
+    pace_uni = bool(prefs.get("pace_unicode", False)) if prefs is not None else False
     if show_codex:
         cdx_cd = cooldowns.get("codex") if isinstance(cooldowns.get("codex"), dict) else None
         cdx_h = harnesses.get("codex") if isinstance(harnesses.get("codex"), dict) else None
@@ -263,7 +258,7 @@ def render_agent_chips(
         if cdx_cd and isinstance(cdx_cd.get("until"), (int, float)) and cdx_cd["until"] > now:
             cdx_chip = f"{CYAN}codex{RESET} {RED}cd {_fmt_dur(cdx_cd['until'] - now)}{RESET}"
         elif cdx_ok:
-            rl = _read_codex_rate_limits(cdx_home, now, bar_width=bar_width, window=window, show_reset=show_reset)
+            rl = _read_codex_rate_limits(cdx_home, now, bar_width=bar_width, window=window, show_reset=show_reset, show_pace=show_pace, pace_unicode=pace_uni)
             cdx_chip = f"{CYAN}codex{RESET} {rl}" if rl else f"{CYAN}codex{RESET} {GREEN}ready{RESET}"
 
     if show_claude:
@@ -273,7 +268,7 @@ def render_agent_chips(
         if cld_cd and isinstance(cld_cd.get("until"), (int, float)) and cld_cd["until"] > now:
             cld_chip = f"{CYAN}claude{RESET} {RED}cd {_fmt_dur(cld_cd['until'] - now)}{RESET}"
         elif cld_ok:
-            cld_chip = _format_claude_chip(cld_home, now, window, bar_width=bar_width, show_reset=show_reset)
+            cld_chip = _format_claude_chip(cld_home, now, window, bar_width=bar_width, show_reset=show_reset, show_pace=show_pace, pace_unicode=pace_uni)
 
     bucket = statusline_native_dedupe.resolve_model_quota_bucket(model if model is not None else {"quota_bucket": active_bucket}) if (model is not None or active_bucket) else ""
     chips: List[str] = [c for c in ((cld_chip, cdx_chip) if bucket == "3p" else (cdx_chip, cld_chip)) if c]

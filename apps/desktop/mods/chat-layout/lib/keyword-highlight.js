@@ -205,3 +205,33 @@ export const formatActiveModeBadge = (st) => {
   if (st.ulwArmed || [...kws].some((k) => k.includes('ULW'))) return 'ULW';
   return '';
 };
+
+export const formatTrustAlertBadge = (st) => {
+  const gr = st?.capabilitiesMemory?.guardrails || st?.guardrails || null;
+  if (!gr || typeof gr !== 'object') return '';
+  const cnt = Math.max(0, Number(gr.alertCount || 0) || 0);
+  const claim = Boolean(gr.claimUnverified);
+  const doomMax = Math.max(0, Number(gr.doomLoopMaxStreak || 0) || 0);
+  const doom = Boolean(gr.doomLoopActive) || doomMax >= 3;
+  const stale = Boolean(gr.staleGuardActive);
+  if (cnt <= 0 && !claim && !doom && !stale) return '';
+  const active = (claim ? 1 : 0) + (doom ? 1 : 0) + (stale ? 1 : 0);
+  if (cnt >= 2 || active >= 2) return `!${Math.max(cnt, active)} trust`;
+  if (claim) return '!claim';
+  if (doom) return `!doom:${doomMax || 3}`;
+  if (stale) return '!stale';
+  return `!${cnt} trust`;
+};
+
+export const formatTrustAlertTip = (st) => {
+  const gr = st?.capabilitiesMemory?.guardrails || st?.guardrails || null;
+  if (!gr || typeof gr !== 'object') return '';
+  const parts = [];
+  if (gr.claimUnverified) parts.push(`claim${gr.claimFlaggedCount > 0 ? `:${gr.claimFlaggedCount}` : ''}`);
+  if (gr.editVerifyPending) parts.push('edit:pending');
+  if (gr.doomLoopActive || Number(gr.doomLoopMaxStreak || 0) >= 3) parts.push(`doom:${gr.doomLoopMaxStreak || 3}`);
+  if (gr.staleGuardActive) parts.push('stale');
+  if (Number(gr.nestedPending || 0) > 0) parts.push(`nested:${gr.nestedPending}`);
+  if (Number(gr.compactionEpoch || 0) > 0) parts.push(`epoch:${gr.compactionEpoch}`);
+  return parts.join(' · ');
+};

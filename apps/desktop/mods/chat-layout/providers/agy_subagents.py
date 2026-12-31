@@ -19,6 +19,29 @@ TASK_AGENT_RE = re.compile(
     re.I,
 )
 ABS_PATH_RE = re.compile(r"(?:/(?:Users|home|tmp|var|opt|etc)/[^\s'\"`),;:]+|[A-Za-z]:\\[^\s'\"`),;:]+)")
+SAFE_SKILL_RE = re.compile(r"^[A-Za-z0-9가-힣._:/-]{1,80}\Z")
+SAFE_REL_RE = re.compile(r"^[A-Za-z0-9가-힣._/-]{1,120}\Z")
+WIN_DRIVE_RE = re.compile(r"^[A-Za-z]:")
+MEMFS_STATES = ("due", "advised", "prepared", "unknown")
+MEMFS_COUNT_KEYS = ("system", "notes", "reference", "people", "skills", "facts", "agreements")
+
+
+def _safe_int(val, default=0):
+    if isinstance(val, bool) or val is None: return default
+    try: return int(val)
+    except (ValueError, TypeError): return default
+
+
+def _clean_tokens(vals, limit, pattern, reject_dots=True):
+    if not isinstance(vals, list): return []
+    out, seen = [], set()
+    for raw in vals:
+        if not isinstance(raw, str) or not raw or raw != raw.strip() or raw in seen: continue
+        if raw.startswith(("/", "\\", "~")) or WIN_DRIVE_RE.match(raw) or not pattern.match(raw) or any(p in ("", ".", "..") for p in raw.split("/")): continue
+        seen.add(raw)
+        out.append(raw)
+        if len(out) >= limit: break
+    return out
 
 
 def _read_json_dict(path):
@@ -42,23 +65,11 @@ def extract_subagent_duty(prompt):
 
 
 def register_subagent_call(subagents, args, created_at=""):
-    role = str(args.get("Role") or "").strip('"').strip()
-    tn = str(args.get("TypeName") or "").strip('"').strip()
+    role, tn = str(args.get("Role") or "").strip('"').strip(), str(args.get("TypeName") or "").strip('"').strip()
     if not (role or tn):
         return None
     duty = extract_subagent_duty(args.get("Prompt") or "")
-    entry = {
-        "kind": "native-history",
-        "name": role or tn,
-        "role": tn or role,
-        "model": str(args.get("Model") or "").strip('"').strip(),
-        "duty": duty,
-        "status": "working",
-        "detail": duty,
-        "launchedAt": str(created_at or ""),
-        "conversationId": "",
-        "lastReportAt": "",
-    }
+    entry = {"kind": "native-history", "name": role or tn, "role": tn or role, "model": str(args.get("Model") or "").strip('"').strip(), "duty": duty, "status": "working", "detail": duty, "launchedAt": str(created_at or ""), "conversationId": "", "lastReportAt": ""}
     subagents.append(entry)
     return entry
 
@@ -91,26 +102,8 @@ def _make_subagent_turn(cid, sub, body, ts, status):
     clean = str(body or "").strip()
     if not clean:
         return None
-    name = (sub or {}).get("name") or f"Subagent {cid[:6]}"
-    role = (sub or {}).get("role") or "subagent"
-    duty = (sub or {}).get("duty") or ""
-    return {
-        "role": "subagent",
-        "source": "subagent",
-        "at": str(ts or ""),
-        "text": clean[:4000],
-        "work": [],
-        "media": [],
-        "subagent": {
-            "id": cid,
-            "name": name,
-            "role": role,
-            "duty": duty,
-            "model": (sub or {}).get("model") or "",
-            "status": status,
-            "kind": "subagent",
-        },
-    }
+    s = sub or {}
+    return {"role": "subagent", "source": "subagent", "at": str(ts or ""), "text": clean[:4000], "work": [], "media": [], "subagent": {"id": cid, "name": s.get("name") or f"Subagent {cid[:6]}", "role": s.get("role") or "subagent", "duty": s.get("duty") or "", "model": s.get("model") or "", "status": status, "kind": "subagent"}}
 
 
 def parse_system_subagent_message(raw_content, created_at, subagents, cid_map, reported_cids):
@@ -197,15 +190,11 @@ def collect_dag_reports(roots, conv_id="", surface_base="", brain_dir=""):
             raw_mode = str(raw.get("mode") or "").strip().lower()
             mode = raw_mode or ("hc_lane" if raw.get("lane_address") else ("swarm_group" if raw.get("channel") else "agent"))
             reports.append({
-                "runKey": rkey, "runName": rname, "id": str(nid), "status": st,
+                "runKey": rkey, "runName": rname, "id": str(nid), "status": st, "mode": mode,
                 "wave": int(raw["wave"]) if isinstance(raw.get("wave"), int) and raw["wave"] > 0 else 1,
-                "route": str(raw.get("route") or raw.get("category") or ""),
-                "model": str(raw.get("model") or raw.get("tier") or ""), "mode": mode,
-                "at": str(raw.get("completed_at") or raw.get("started_at") or doc_at),
-                "laneAddress": str(raw.get("lane_address") or ""),
-                "conversationId": str(raw.get("conversation_id") or ""),
-                "error": str(raw.get("error") or "")[:400],
-                "preview": _format_summary_preview(raw.get("result")),
+                "route": str(raw.get("route") or raw.get("category") or ""), "model": str(raw.get("model") or raw.get("tier") or ""),
+                "at": str(raw.get("completed_at") or raw.get("started_at") or doc_at), "laneAddress": str(raw.get("lane_address") or ""),
+                "conversationId": str(raw.get("conversation_id") or ""), "error": str(raw.get("error") or "")[:400], "preview": _format_summary_preview(raw.get("result")),
             })
             if len(reports) >= 16:
                 return reports
@@ -247,18 +236,34 @@ def collect_dag_reports(roots, conv_id="", surface_base="", brain_dir=""):
 
 
 def collect_capabilities_memory(sdir, kw_doc, sl):
-    d = _read_json_dict(os.path.join(sdir, "capabilities_memory.json")) if sdir else {}
+    d = (_read_json_dict(os.path.join(sdir, "capabilities_memory.json")) if sdir else None) or {}
     g = lambda o, k: o[k] if isinstance(o, dict) and isinstance(o.get(k), dict) else {}
-    m, c, mf, s = g(d, "modes"), g(d, "capabilities"), g(d, "memfs"), g(sl, "omo_summary")
-    kw = kw_doc if isinstance(kw_doc, dict) else {}
-    cm = str(m.get("compound_mode") or kw.get("compound_mode") or "")
-    if not (d or s or cm): return None
-    ki = m.get("keywords") or kw.get("items") or s.get("keywords") or []
-    br = {str(r): {"server": str(v.get("server") or ""), "connected": bool(v.get("connected")), "calls": int(v.get("calls") or 0), "recallCount": int(v.get("recall_count") or 0), "retainCount": int(v.get("retain_count") or 0), "lastTool": str(v.get("last_tool") or ""), "lastOk": v.get("last_ok") is not False, "lastAt": str(v.get("last_at") or ""), "loadedSkills": [str(x) for x in (v.get("loaded_skills") or [])[:8]], "lastProject": str(v.get("last_project") or "")} for r, v in g(c, "by_role").items() if isinstance(v, dict)}
-    kb = g(mf, "kibitz")
-    return {
-        "seq": int(d.get("seq") or 0), "updatedAt": str(d.get("updated_at") or ""),
-        "modes": {"keywords": [str(x).strip().upper() for x in (ki if isinstance(ki, list) else []) if str(x).strip()], "armed": bool(m.get("armed") or kw.get("armed") or s.get("armed")), "goalLoop": str(m.get("goal_loop") or kw.get("goal_loop") or s.get("goal_loop") or "none"), "compoundMode": cm},
-        "capabilities": {"byRole": br, "recentEvents": [e for e in (c.get("recent_events") or [])[-8:] if isinstance(e, dict)]},
-        "memfs": {"enabled": bool(mf.get("enabled") or s.get("memfs_head")), "headSha": str(mf.get("head_sha") or s.get("memfs_head") or ""), "systemTokensEst": int(mf.get("system_tokens_est") or s.get("memfs_tokens_est") or 0), "systemTokenCap": int(mf.get("system_token_cap") or 4000), "reflectionDue": bool(mf.get("reflection_due")), "dreamOverdue": bool(mf.get("dream_overdue")), "kibitzCount": int(kb.get("surfaced_count") or s.get("kibitz_count") or 0), "kibitzPaths": [str(x) for x in (kb.get("last_paths") or [])[:4]]},
-    }
+    s_raw, kw = g(sl, "omo_summary"), kw_doc if isinstance(kw_doc, dict) else {}
+    use_sum = (not bool(d)) or (bool(s_raw) and _safe_int(s_raw.get("seq")) > _safe_int(d.get("seq")))
+    if use_sum:
+        s, gr = s_raw, g(s_raw, "guardrails")
+        sv = lambda k, fb=None: s[k] if s.get(k) is not None else fb
+        cm = str(sv("compound_mode", kw.get("compound_mode") or ""))
+        if not (s or cm): return None
+        ki, armed, gl = (s["keywords"] if isinstance(s.get("keywords"), list) else (kw.get("items") or [])), bool(sv("armed", kw.get("armed"))), str(sv("goal_loop", kw.get("goal_loop") or "none")) or "none"
+        br, recent, loaded, act_roles = {}, [], _clean_tokens(s.get("loaded_skills"), 8, SAFE_SKILL_RE), _clean_tokens(s.get("active_cap_roles"), 8, SAFE_SKILL_RE)
+        pick, raw_alert_v = (lambda k: gr[k] if k in gr and gr[k] is not None else s.get(k)), (gr["alert_count"] if gr.get("alert_count") is not None else s.get("guardrail_alerts"))
+        head, en, tok_est, tok_cap = str(s.get("memfs_head") or ""), bool(sv("enabled", s.get("memfs_head"))), s.get("memfs_tokens_est"), (s.get("system_token_cap") or s.get("memfs_token_cap"))
+        refl, dream, kib_cnt, kib_raw, lc_raw, raw_cnts = bool(s.get("reflection_due")), bool(s.get("dream_overdue")), s.get("kibitz_count"), s.get("kibitz_paths"), str(s.get("lifecycle_status") or "").strip().lower(), {}
+        seq, updated = _safe_int(s.get("seq")), ""
+    else:
+        m, c, mf, gr = g(d, "modes"), g(d, "capabilities"), g(d, "memfs"), g(d, "guardrails")
+        cm, ki, armed, gl = str(m.get("compound_mode") or ""), m.get("keywords") if isinstance(m.get("keywords"), list) else [], bool(m.get("armed")), str(m.get("goal_loop") or "none") or "none"
+        br = {str(r): {"server": str(v.get("server") or ""), "connected": bool(v.get("connected")), "calls": _safe_int(v.get("calls")), "recallCount": _safe_int(v.get("recall_count")), "retainCount": _safe_int(v.get("retain_count")), "lastTool": str(v.get("last_tool") or ""), "lastOk": v.get("last_ok") is not False, "lastAt": str(v.get("last_at") or ""), "loadedSkills": _clean_tokens(v.get("loaded_skills"), 8, SAFE_SKILL_RE), "lastProject": str(v.get("last_project") or "")} for r, v in g(c, "by_role").items() if isinstance(v, dict)}
+        recent, loaded, act_roles = [e for e in (c["recent_events"][-8:] if isinstance(c.get("recent_events"), list) else []) if isinstance(e, dict)], _clean_tokens(br.get("skill_catalog", {}).get("loadedSkills"), 8, SAFE_SKILL_RE), sorted(r for r, v in br.items() if v["connected"])
+        pick, raw_alert_v, kb = (lambda k: gr.get(k)), gr.get("alert_count"), g(mf, "kibitz")
+        head, en, tok_est, tok_cap = str(mf.get("head_sha") or ""), bool(mf.get("enabled")), mf.get("system_tokens_est"), mf.get("system_token_cap")
+        refl, dream, kib_cnt, kib_raw, lc_raw, raw_cnts = bool(mf.get("reflection_due")), bool(mf.get("dream_overdue")), kb.get("surfaced_count"), kb.get("last_paths"), str(mf.get("lifecycle_status") or "").strip().lower(), g(mf, "counts")
+        seq, updated = _safe_int(d.get("seq")), str(d.get("updated_at") or "")
+    claim_u, edit_p, stale_a, doom_max = bool(pick("claim_unverified")), bool(pick("edit_verify_pending")), bool(pick("stale_guard_active")), max(0, _safe_int(pick("doom_loop_max_streak")))
+    doom_a = bool(pick("doom_loop_active")) or doom_max >= 3
+    core_alerts = int(claim_u) + int(doom_a) + int(stale_a)
+    guardrails = {"alertCount": max(0, _safe_int(raw_alert_v), core_alerts) if raw_alert_v is not None else (core_alerts + int(edit_p)), "claimUnverified": claim_u, "claimFlaggedCount": max(0, _safe_int(pick("claim_flagged_count"))), "editVerifyPending": edit_p, "doomLoopActive": doom_a, "doomLoopMaxStreak": doom_max, "staleGuardActive": stale_a, "nestedPending": max(0, _safe_int(pick("nested_pending"))), "compactionEpoch": max(0, _safe_int(pick("compaction_epoch")))}
+    memfs = {"enabled": en, "headSha": head, "systemTokensEst": max(0, _safe_int(tok_est)), "systemTokenCap": max(1, _safe_int(tok_cap, 4000)), "reflectionDue": refl, "dreamOverdue": dream, "kibitzCount": max(0, _safe_int(kib_cnt)), "kibitzPaths": _clean_tokens(kib_raw, 4, SAFE_REL_RE), "lifecycleStatus": lc_raw if lc_raw in MEMFS_STATES else ""}
+    if raw_cnts: memfs["counts"] = {k: max(0, _safe_int(raw_cnts.get(k))) for k in MEMFS_COUNT_KEYS}
+    return {"seq": seq, "updatedAt": updated, "modes": {"keywords": [str(x).strip().upper() for x in ki if str(x).strip()], "armed": armed, "goalLoop": gl, "compoundMode": cm}, "capabilities": {"byRole": br, "recentEvents": recent, "activeRoles": act_roles}, "memfs": memfs, "guardrails": guardrails, "loadedSkills": loaded}
