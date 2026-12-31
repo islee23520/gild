@@ -1,6 +1,27 @@
 # Changelog
 
-All notable changes to `herdr-chat-mobile` are documented in this file.
+All notable changes to the **Gild** unified monorepo (`core/`, `agent/`, `services/relay/`, `apps/desktop/`, `apps/mobile/`, `apps/web/`) are documented in this file.
+
+## [0.3.0] - 2026-12-31
+
+### Added
+- **Embedded Gild Agent Plugin Suite (`agent/` `v5.0.1`)**:
+  - Migrated the standalone MIT Antigravity plugin suite (`omo-native`, `omo-bundle`, `crates/agy-omo-core`, `statusline/`, `templates/herdr-core/`, `install.py`) directly into `islee23520/gild` (archiving `islee23520/agy-omo-plugins`).
+  - Standardized on **`gild`** as the single CLI binary across Relay, Desktop, Mobile, skills, rules, and `hc` fleet deploy, removing the legacy `agy-omo` wrapper.
+  - Updated self-update (`plugin_self_update.py`) and issue reporting (`issue_report_fmt.py`) to target `islee23520/gild`.
+- **Gild-Native Repo Health & Unified Pipeline**:
+  - Upgraded Repo Health audit (`services/relay/server/factory-audit.mjs`, `apps/desktop/mods/chat-layout/lib/factory-audit-client.js`) to natively inspect `.omo/` (`plans/`, `ulw-loop/`, `dags/`) and embedded `agent/plugins/omo-native/` (`mcp_config.json`, `gate-reviewer.md`, auto-updates) alongside 14-day git delivery/repair pace (while keeping optional `factory/` & `.noodle/` compatibility).
+  - Wired Mobile & Relay `/api/factory/audit` to dynamically allowlist and audit the active session's `cwd` (`?path=` / `?address=`) without relaxing path-traversal guards.
+- **Auto-Open Official CLI Login Page & Device-Code Copy**:
+  - Relay (`POST /api/harnesses/login`), Desktop (`harnesses-client.js`, `harnesses-panel.js`), and Mobile (`harness_accounts_card.dart`) now extract official OAuth/Device-Auth URLs and one-time codes from the login PTY, auto-copy the device code to clipboard, and immediately open the official login page in the browser.
+- **Unified Local Release Manager (`scripts/release.py`)**:
+  - Added `python3 -B scripts/release.py status|pack|publish` to manage monorepo versions, deterministic `dist/` tarballs + `SHA256SUMS.txt`, annotated tags, GitHub Releases on `islee23520/gild`, and optional `hc` fleet deploys without GitHub Actions CI.
+
+### Changed / Removed
+- **Retired External `@google/gemini-cli` Harness**:
+  - Removed redundant `gemini.md` & `gemini-reviewer.md` `hc` templates (auto-pruned across local & fleet hosts via `RETIRED_TEMPLATE_NAMES`) and retired `gemini` CLI from Harness Accounts, Handoff, tool updates, and routing — unifying Gemini execution strictly under Antigravity (`agy`).
+- **Desktop (`v0.1.115`) & Mobile (`v0.2.82+95`)**:
+  - Included Remote View v2 streaming, Biometric Lock, Artifact Review TUI, Agent Radar & Handoff, Harness Accounts with quota pace ETA, and Gild Repo Health.
 
 ## [0.0.2] - 2026-12-24
 

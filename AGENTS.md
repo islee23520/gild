@@ -20,6 +20,7 @@
 4. **General discipline**:
    - Always pass `PYTHONDONTWRITEBYTECODE=1` / `python3 -B` (zero `__pycache__` / `*.pyc`).
    - Do not add `Co-Authored-By` trailers to commits.
-5. **Local-only verification (No GitHub Actions CI)**:
+5. **Local-only verification & unified releases (No GitHub Actions CI)**:
    - This repository does **not** use GitHub Actions CI. Never add `.github/workflows/*.yml`.
    - Always verify directly on local/fleet hosts before pushing or deploying via `bash scripts/verify-local.sh` (or `--quick` when `core/` is untouched, plus `flutter analyze && flutter test` for `apps/mobile/`).
+   - All Gild monorepo releases (Core `gildd`, Agent `agent/`, Desktop `apps/desktop/`, Mobile `apps/mobile/`, Relay `services/relay/`) are managed here via `python3 -B scripts/release.py status|pack|publish` (updates `CHANGELOG.md`, builds deterministic tarballs + `SHA256SUMS.txt`, tags `vX.Y.Z`, pushes `origin main --tags`, and publishes GitHub Releases on `islee23520/gild`).
