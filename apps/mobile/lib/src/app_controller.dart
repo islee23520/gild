@@ -32,8 +32,8 @@ import 'theme.dart';
 import 'ui_channels.dart';
 import 'viewport_layout.dart';
 
-const String kAppVersion = '0.2.83';
-const int kAppBuildNumber = 96;
+const String kAppVersion = '0.2.84';
+const int kAppBuildNumber = 97;
 
 final RegExp _kStrictAppVersionRe = RegExp(r'^v?(\d{1,9})\.(\d{1,9})\.(\d{1,9})(?:\+(\d{1,9}))?$');
 
