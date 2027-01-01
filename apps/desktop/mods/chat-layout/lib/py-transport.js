@@ -43,30 +43,41 @@ const toBase64 = (u8) => {
   return s;
 };
 
-const lzwEncode16 = (bytes) => {
+const lzwEncodeVar = (bytes) => {
   const dict = new Map();
   for (let i = 0; i < 256; i += 1) dict.set(String.fromCharCode(i), i);
   let next = 256;
+  let width = 9;
+  let acc = 0;
+  let bits = 0;
+  let count = 0;
   let w = '';
-  const codes = [];
+  const out = [];
+  const emit = (code) => {
+    if (next > (1 << width) && width < 14) width += 1;
+    acc |= code << bits;
+    bits += width;
+    while (bits >= 8) {
+      out.push(acc & 255);
+      acc >>>= 8;
+      bits -= 8;
+    }
+    count += 1;
+  };
   for (let i = 0; i < bytes.length; i += 1) {
     const ch = String.fromCharCode(bytes[i]);
     const wc = w + ch;
     if (dict.has(wc)) {
       w = wc;
     } else {
-      codes.push(dict.get(w));
-      if (next < 65536) { dict.set(wc, next); next += 1; }
+      emit(dict.get(w));
+      if (next < 16384) { dict.set(wc, next); next += 1; }
       w = ch;
     }
   }
-  if (w) codes.push(dict.get(w));
-  const out = new Uint8Array(codes.length * 2);
-  for (let i = 0; i < codes.length; i += 1) {
-    out[i * 2] = codes[i] >> 8;
-    out[i * 2 + 1] = codes[i] & 255;
-  }
-  return out;
+  if (w) emit(dict.get(w));
+  if (bits > 0) out.push(acc & 255);
+  return { bytes: new Uint8Array(out), count };
 };
 
 export const isWindowsTarget = (machine, appHomePath = '') =>
@@ -87,8 +98,9 @@ export const encodeRemotePyBootstrap = (source) => {
   if (rawB64.length <= 12000) {
     boot = `import base64;exec(compile(base64.b64decode('${rawB64}').decode('utf-8'),'<probe>','exec'))`;
   } else {
-    const lzwB64 = toBase64(lzwEncode16(bytes));
-    boot = `import base64,struct;b=base64.b64decode('${lzwB64}');c=struct.unpack('>%dH'%(len(b)//2),b);d={i:bytes([i]) for i in range(256)};n=256;w=d[c[0]];o=[w]\nfor k in c[1:]:\n e=d[k] if k in d else w+w[:1]\n o.append(e)\n if n<65536:d[n]=w+e[:1];n+=1\n w=e\nexec(compile(b''.join(o).decode('utf-8'),'<probe>','exec'))`;
+    const { bytes: packed, count } = lzwEncodeVar(bytes);
+    const lzwB64 = toBase64(packed);
+    boot = `import base64;b=base64.b64decode('${lzwB64}');p=a=r=0;bw=9\ndef rd():\n global p,a,r\n while r<bw:a|=b[p]<<r;p+=1;r+=8\n v=a&((1<<bw)-1);a>>=bw;r-=bw;return v\nd={i:bytes([i]) for i in range(256)};n=256;w=d[rd()];o=[w]\nfor _ in range(${count - 1}):\n if n>=(1<<bw) and bw<14:bw+=1\n k=rd();e=d[k] if k in d else w+w[:1];o.append(e)\n if n<16384:d[n]=w+e[:1];n+=1\n w=e\nexec(compile(b''.join(o).decode('utf-8'),'<probe>','exec'))`;
   }
   if (bootCache.size >= 48) bootCache.delete(bootCache.keys().next().value);
   bootCache.set(src, boot);

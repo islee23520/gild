@@ -5,7 +5,9 @@ import { formatPersonaOutboundText } from './personas.js';
 import { consumeComposerQuote, setComposerQuote } from './quote-reply.js';
 import { makeRoomAddress, resolveRoomRecipients, roomSentKey, splicePersonaMention } from './project-room.js';
 import { publishSessionDuty } from './session-duty.js';
+import { captureAddressGeneration, claimReadOwner, createLiveIdentityGuard, isReadBusyForGeneration, isTargetGenerationCurrent, releaseProbeGeneration, releaseReadOwner, syncTargetGeneration, tryClaimProbeGeneration } from './target-gen.js';
 import { parseScreenTranscript } from './transcript.js';
+import { applyNativeUpdate, mergeCompatibleNative, stampTargetIdentity } from './turn-history.js';
 
 export const ROOM_MAX_CONCURRENT = 3;
 export const ROOM_TTL_WORKING_MS = 4000;
@@ -52,14 +54,23 @@ export const refreshRoomSessions = (view, cx, sessions = [], deps = {}, force = 
   const reading = ensureSet(view, '_roomReading'), probing = ensureSet(view, '_roomProbing');
   const lastRead = ensureMap(view, '_roomLastReadAt'), firstSeen = ensureMap(view, '_roomFirstSeen');
   const transcripts = ensureMap(view, 'transcripts'), nativeData = ensureMap(view, 'nativeData');
+  const turnLimits = view.nativeTurnLimits instanceof Map ? view.nativeTurnLimits : (deps.nativeTurnLimits instanceof Map ? deps.nativeTurnLimits : null);
   const now = Date.now(), parseFn = deps.parseScreenTranscript || parseScreenTranscript, hhmmFn = deps.nowHHMM || nowHHMM;
+  const genByAddr = new Map();
+  for (const s of sessions) {
+    if (!s?.address) continue;
+    const prov = deps.detectProvider?.(s) || 'generic', guard = createLiveIdentityGuard(nativeData, s.address, deps.terminals, s, prov, deps.detectProvider); if (!guard.startOk) continue;
+    const gen = syncTargetGeneration(nativeData, s.address, s, prov, turnLimits, transcripts);
+    if (gen.changed) lastRead.delete(s.address);
+    genByAddr.set(s.address, { prov, gen, guard });
+  }
   const eligible = sessions
-    .filter((s) => s?.address && !reading.has(s.address) && (force || now - (lastRead.get(s.address) || 0) >= (s.status === 'working' ? ROOM_TTL_WORKING_MS : ROOM_TTL_IDLE_MS)))
+    .filter((s) => s?.address && genByAddr.has(s.address) && !isReadBusyForGeneration(nativeData, reading, s.address, genByAddr.get(s.address)?.gen) && (force || genByAddr.get(s.address)?.gen?.changed || now - (lastRead.get(s.address) || 0) >= (s.status === 'working' ? ROOM_TTL_WORKING_MS : ROOM_TTL_IDLE_MS)))
     .sort((a, b) => sessionPriority(a) - sessionPriority(b));
 
   for (const s of eligible.slice(0, Math.max(0, ROOM_MAX_CONCURRENT - reading.size))) {
-    const addr = s.address;
-    reading.add(addr);
+    const addr = s.address, { prov, gen, guard } = genByAddr.get(addr), isCur = () => guard.isCurrent(gen);
+    const readOwnerId = claimReadOwner(nativeData, reading, addr, gen);
     lastRead.set(addr, now);
     cx.spawn(async (nextCx) => {
       const notifyCx = nextCx || cx, prev = transcripts.get(addr);
@@ -67,32 +78,31 @@ export const refreshRoomSessions = (view, cx, sessions = [], deps = {}, force = 
       try {
         try {
           const res = await deps.hc?.(['read', '--lines', '120', addr]);
-          raw = res?.stdout || '';
-          readOk = res?.code === 0;
+          raw = res?.stdout || ''; readOk = res?.code === 0;
+          if (!isCur()) return;
           const turns = readOk ? parseFn(raw) : (prev?.turns || []);
           if (readOk) { recordTurnFirstSeen(firstSeen, addr, turns); deps.ensureTurnImages?.(view, notifyCx, turns, addr, s.cwd || null); }
           const trEntry = { raw, turns, updatedAt: hhmmFn(), error: readOk ? null : String(res?.stderr || `hc read exited with ${res?.code}`).trim(), loading: false };
           transcripts.set(addr, trEntry);
           if (readOk && deps.shared && deps.setShared) publishSessionDuty(s, nativeData.get(addr) || null, trEntry, deps);
         } catch (err) {
-          transcripts.set(addr, { raw: prev?.raw || '', turns: prev?.turns || [], updatedAt: hhmmFn(), error: String(err?.message || err), loading: false });
-        } finally { reading.delete(addr); }
-        const prov = deps.detectProvider?.(s) || 'generic';
-        if (prov !== 'generic' && typeof deps.probeProvider === 'function' && !probing.has(addr) && probing.size < ROOM_MAX_CONCURRENT) {
-          probing.add(addr);
+          if (isCur()) transcripts.set(addr, { raw: prev?.raw || '', turns: prev?.turns || [], updatedAt: hhmmFn(), error: String(err?.message || err), loading: false });
+        } finally { releaseReadOwner(nativeData, reading, addr, readOwnerId); }
+        if (!isCur()) return;
+        if (prov !== 'generic' && typeof deps.probeProvider === 'function' && (probing.has(addr) || probing.size < ROOM_MAX_CONCURRENT) && tryClaimProbeGeneration(nativeData, probing, addr, gen)) {
           try {
-            const next = await deps.probeProvider(s, raw, liveKidsFor(addr, s, deps));
+            const rawNext = await deps.probeProvider(s, raw, liveKidsFor(addr, s, deps), { maxTurns: turnLimits?.get?.(addr) ?? '' });
+            if (!isCur()) return;
+            const next = applyNativeUpdate(nativeData, addr, stampTargetIdentity(rawNext, s, prov), turnLimits);
             if (next) {
               if (Array.isArray(next.turns) && next.turns.length) recordTurnFirstSeen(firstSeen, addr, next.turns);
-              nativeData.set(addr, next);
               if (deps.shared && deps.setShared) publishSessionDuty(s, next, transcripts.get(addr) || null, deps);
               deps.onRoomNativeUpdated?.(s, next);
             }
-          } finally { probing.delete(addr); }
+          } finally { releaseProbeGeneration(nativeData, probing, addr, gen); }
         } else if (readOk && prov !== 'generic' && nativeData.has(addr) && typeof deps.mergeProviderState === 'function') {
-          const merged = deps.mergeProviderState(prov, nativeData.get(addr), raw, liveKidsFor(addr, s, deps));
-          nativeData.set(addr, merged);
-          if (deps.shared && deps.setShared) publishSessionDuty(s, merged, transcripts.get(addr) || null, deps);
+          const merged = mergeCompatibleNative(nativeData, addr, s, prov, (p) => deps.mergeProviderState(prov, p, raw, liveKidsFor(addr, s, deps)), turnLimits);
+          if (merged && deps.shared && deps.setShared) publishSessionDuty(s, merged, transcripts.get(addr) || null, deps);
         }
       } finally { notifyCx?.notify?.(); }
     });
@@ -119,7 +129,7 @@ export const sendRoomMessage = (view, roomTarget, sessions = [], personaMap = ne
   setComposerValue(view, '');
   Object.assign(view, { draft: '', attachments: [], roomNeedRecipientHint: false, slashManualOpen: false, slashDismissedAt: null, mentionManualOpen: false, personaMentionManualOpen: false, personaMentionDismissedAt: null, fileManualOpen: false, fileDismissedAt: null });
   (deps.clearSessionDraft || clearSessionDraft)(view, roomTarget.address, { setShared: deps.setShared });
-  const sendToken = (view._sendSeq = (view._sendSeq || 0) + 1);
+  const sendToken = (view._sendSeq = (view._sendSeq || 0) + 1), nd = ensureMap(view, 'nativeData'), capGens = new Map(sessions.filter((s) => s?.address).map((s) => [s.address, captureAddressGeneration(nd, s.address)]));
   view.sending = true;
   cx?.timer?.after?.(10000, (wCx) => { if (view.sending && view._sendSeq === sendToken) { view.sending = false; wCx?.notify?.(); } });
   view.forceRefreshUntil = Date.now() + 8000;
@@ -166,7 +176,7 @@ export const sendRoomMessage = (view, roomTarget, sessions = [], personaMap = ne
         (deps.publishDraftMap || publishDraftMap)(view.draftsByAddr, deps.setShared);
         deps.notify?.({ title: '메시지 전송 실패', body: entry.error, level: 'error' });
       }
-      if (okCount > 0) { view.roomReplyTarget = null; nextCx?.timer?.after?.(500, (tCx) => deps.refreshRoom?.(tCx, true)); }
+      if (okCount > 0) { view.roomReplyTarget = null; nextCx?.timer?.after?.(500, (tCx) => { if (sessions.every((s) => !s?.address || isTargetGenerationCurrent(nd, s.address, capGens.get(s.address)))) deps.refreshRoom?.(tCx, true); }); }
     } finally {
       view.sending = false; view.focusComposer?.(nextCx, true); nextCx?.notify?.(); view.scrollToBottom?.(nextCx, true);
     }
@@ -190,17 +200,27 @@ export const openPersonaEditor = (session, persona, { openOverlay } = {}) => ope
 
 export const warmWorkspaceSessionDuties = (view, cx, sessions = [], deps = {}) => {
   if (!view || deps.checking?.() || !Array.isArray(sessions) || !sessions.length) return;
-  const dutyMap = deps.shared?.('chat-layout.session-duties') || {};
+  const dutyMap = deps.shared?.('chat-layout.session-duties') || {}, nativeData = ensureMap(view, 'nativeData'), transcripts = ensureMap(view, 'transcripts');
+  const turnLimits = view.nativeTurnLimits instanceof Map ? view.nativeTurnLimits : (deps.nativeTurnLimits instanceof Map ? deps.nativeTurnLimits : null);
+  const changedAddrs = new Set(), capturedGens = new Map();
   for (const s of sessions) {
-    if (s?.address && !dutyMap[s.address]) publishSessionDuty(s, view.nativeData?.get?.(s.address) || null, view.transcripts?.get?.(s.address) || null, deps);
+    if (!s?.address) continue;
+    const prov = deps.detectProvider?.(s) || 'generic', guard = createLiveIdentityGuard(nativeData, s.address, deps.terminals, s, prov, deps.detectProvider); if (!guard.startOk) continue;
+    const gen = syncTargetGeneration(nativeData, s.address, s, prov, turnLimits, transcripts);
+    capturedGens.set(s.address, { gen, guard });
+    if (gen.changed) { changedAddrs.add(s.address); view._roomLastReadAt?.delete?.(s.address); }
+    if (!dutyMap[s.address] || changedAddrs.has(s.address)) publishSessionDuty(s, nativeData.get(s.address) || null, transcripts.get(s.address) || null, deps);
   }
-  const unprobed = sessions.filter((s) => s?.address && !s.isSubAgent && !view.nativeData?.has?.(s.address) && !view._roomProbing?.has?.(s.address));
+  const unprobed = sessions.filter((s) => s?.address && capturedGens.has(s.address) && !s.isSubAgent && (changedAddrs.has(s.address) || (!nativeData.has(s.address) && !view._roomProbing?.has?.(s.address))));
   if (!unprobed.length) return;
   refreshRoomSessions(view, cx, unprobed, deps, false);
   const pass = (view._warmPasses || 0) + 1;
   if (unprobed.length > ROOM_MAX_CONCURRENT && pass < 5 && cx?.timer?.after) {
     view._warmPasses = pass;
-    cx.timer.after(1800, (nextCx) => warmWorkspaceSessionDuties(view, nextCx || cx, sessions, deps));
+    cx.timer.after(1800, (nextCx) => {
+      const stillLive = sessions.filter((s) => s?.address && capturedGens.get(s.address)?.guard?.isCurrent(capturedGens.get(s.address)?.gen));
+      if (stillLive.length) warmWorkspaceSessionDuties(view, nextCx || cx, stillLive, deps);
+    });
   }
 };
 

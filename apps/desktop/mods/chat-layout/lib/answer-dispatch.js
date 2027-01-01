@@ -5,6 +5,7 @@ import {
 import { submitArtifactReviewBatch } from './artifact-review-queue.js';
 import { buildArtifactApprovalPlan, submitArtifactReview as runArtifactReview } from './artifact-tui.js';
 import { detectPendingPrompt } from './prompt-detect.js';
+import { createDelayedRefreshGuard } from './target-gen.js';
 
 export { buildArtifactApprovalPlan, detectCursorIndex, needsSubmitConfirm, retargetKeysFromCursor, screenFingerprint, splitPacedKeyChunks, submitArtifactReviewBatch };
 
@@ -93,6 +94,7 @@ export const dispatchPlan = (target, plan, draft, view, cx, { hc, run, notify, s
   const wDelay = writeInDelay ?? writeInDelayMs(target);
   const vDelay = verifyDelay ?? (target.address.includes('/') ? 340 : 200);
   const sendOneKey = createKeySender({ runFn: run, hcFn: hc, target });
+  const guardedRefresh = createDelayedRefreshGuard(view, target);
   view.forceRefreshUntil = Date.now() + 8000;
   cx.notify();
   const fail = (title, res) => {
@@ -165,10 +167,7 @@ export const dispatchPlan = (target, plan, draft, view, cx, { hc, run, notify, s
       if (draft) Object.assign(draft, { dismissedSig: draft.sig, locked: false, submitting: false });
       else view.answerDrafts?.delete?.(target.address);
       cx.notify();
-      const refresh = (rcx) => {
-        view.refreshTranscript(rcx, target.address, true);
-        view.refreshNative(rcx, target, true, true);
-      };
+      const refresh = (rcx) => guardedRefresh(rcx, { transcript: true, native: true, transcriptScroll: true, nativeScroll: true });
       cx.timer.after(140, refresh);
       cx.timer.after(750, refresh);
     } catch (err) {
@@ -182,6 +181,7 @@ export const dispatchPlan = (target, plan, draft, view, cx, { hc, run, notify, s
 export const sendLiveKey = (target, keys, view, cx, { hc, run, notify }) => {
   if (!target?.address || !keys?.length) return;
   const sendOneKey = createKeySender({ runFn: run, hcFn: hc, target });
+  const guardedRefresh = createDelayedRefreshGuard(view, target);
   view.forceRefreshUntil = Date.now() + 6000;
   cx.spawn(async (cx) => {
     const res = await sendPacedKeys(hc, target.address, keys, (ms) => cx.sleep(ms), 40, sendOneKey).catch((err) => ({ code: 1, stderr: String(err?.message || err) }));
@@ -189,9 +189,6 @@ export const sendLiveKey = (target, keys, view, cx, { hc, run, notify }) => {
       notify({ title: '키 전송 실패', body: (res.stderr || res.stdout || '').trim(), level: 'error' });
       return;
     }
-    cx.timer.after(120, (cx) => {
-      view.refreshTranscript(cx, target.address, true);
-      view.refreshNative(cx, target, false, true);
-    });
+    cx.timer.after(120, (rcx) => guardedRefresh(rcx, { transcript: true, native: true, transcriptScroll: true, nativeScroll: false }));
   });
 };

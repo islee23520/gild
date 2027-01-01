@@ -7,9 +7,10 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from probe_common import (
     fmt_dur,
     format_questions_md,
+    is_turns_settled,
     parse_questions_list,
     read_head_lines,
-    read_tail_lines,
+    read_tail_lines_meta,
 )
 
 CDX_IMG_EXTS = (".png", ".jpg", ".jpeg", ".gif", ".webp", ".bmp", ".svg")
@@ -90,12 +91,13 @@ def _fmt_approval(val):
     return str(val or "").strip()
 
 
-def reduce_codex_rollout(fp, now, meta=None):
+def reduce_codex_rollout(fp, now, meta=None, max_turns=40):
     meta = meta if isinstance(meta, dict) else {}
+    mt = 0 if max_turns == 0 else (int(max_turns) if isinstance(max_turns, int) and max_turns > 0 else 40)
     turns, cur_asst, model_name, effort, collab_mode, approval_policy, agent_state = [], None, "", "", "", "", ""
     ctx_win = meta.get("context_window") if isinstance(meta.get("context_window"), (int, float)) else None
     ctx_pct, quotas, todos, subagents, art_paths = None, [], None, [], []
-    pending_ask, pending_ask_ids = None, set()
+    pending_ask, pending_ask_ids, pending_calls, anon_calls = None, set(), set(), 0
 
     for raw in read_head_lines(fp, 16):
         try:
@@ -121,7 +123,8 @@ def reduce_codex_rollout(fp, now, meta=None):
             turns.append(cur_asst)
         cur_asst = None
 
-    for raw in read_tail_lines(fp):
+    raw_lines, file_trunc = read_tail_lines_meta(fp, 0 if (mt == 0 or mt > 40) else 2621440)
+    for raw in raw_lines:
         s = raw.strip()
         if not s.startswith(b"{"):
             continue
@@ -148,6 +151,8 @@ def reduce_codex_rollout(fp, now, meta=None):
                 agent_state = "WORKING"
             elif et in ("task_complete", "turn_aborted"):
                 agent_state = "READY"
+                pending_calls.clear()
+                anon_calls = 0
             elif et == "thread_settings_applied":
                 th = p.get("thread_settings") if isinstance(p.get("thread_settings"), dict) else {}
                 model_name, effort = str(th.get("model") or model_name), str(th.get("reasoning_effort") or effort)
@@ -188,6 +193,10 @@ def reduce_codex_rollout(fp, now, meta=None):
                     if txt or media:
                         flush()
                         pending_ask, pending_ask_ids = None, set()
+                        pending_calls.clear()
+                        anon_calls = 0
+                        if agent_state in ("READY", "BLOCKED"):
+                            agent_state = "WORKING"
                         turns.append({"role": "user", "text": txt, "at": ts, "work": [], "media": media})
                 elif role == "assistant" and (txt or media):
                     if txt and cur_asst is not None and cur_asst["text"]:
@@ -196,12 +205,18 @@ def reduce_codex_rollout(fp, now, meta=None):
                         cur_asst = {"role": "agent", "text": "", "model": model_name, "at": ts, "work": [], "media": []}
                     if txt:
                         cur_asst["text"] = f"{cur_asst['text']}\n\n{txt}".strip() if cur_asst["text"] else txt
-                    cur_asst["at"] = ts or cur_asst["at"]
+                    cur_asst["at"] = cur_asst["at"] or ts
                     cur_asst["media"].extend(media)
             elif rt in ("function_call", "custom_tool_call"):
                 if cur_asst is None:
                     cur_asst = {"role": "agent", "text": "", "model": model_name, "at": ts, "work": [], "media": []}
                 nm, raw_args = str(p.get("name") or "tool"), p.get("arguments") or p.get("input")
+                if p.get("call_id"):
+                    pending_calls.add(str(p["call_id"]))
+                else:
+                    anon_calls += 1
+                if agent_state == "READY":
+                    agent_state = "WORKING"
                 cur_asst["work"].append({"name": nm, "summary": codex_summarize_call(raw_args), "status": "done"})
                 if nm == "update_plan":
                     todos = codex_parse_plan(raw_args) or todos
@@ -223,11 +238,26 @@ def reduce_codex_rollout(fp, now, meta=None):
                         art_paths.append(ap)
             elif rt in ("function_call_output", "custom_tool_call_output"):
                 cid = str(p.get("call_id") or "")
-                if cid and cid in pending_ask_ids:
-                    pending_ask = None
-                    pending_ask_ids.discard(cid)
+                if cid:
+                    pending_calls.discard(cid)
+                    if cid in pending_ask_ids:
+                        pending_ask = None
+                        pending_ask_ids.discard(cid)
+                elif anon_calls > 0:
+                    anon_calls -= 1
     flush()
     cm_lbl = collab_mode if collab_mode and collab_mode.lower() != "default" else ""
     cycle_mode = f"{cm_lbl} · {effort}" if (cm_lbl and effort) else (cm_lbl or effort)
     pending_prompt = {"kind": "questions", "source": "codex_rollout", "questions": pending_ask} if pending_ask else None
-    return {"turns": turns[-40:], "model": model_name, "cycle_mode": cycle_mode, "approval_policy": approval_policy, "agent_state": agent_state, "ctx_pct": ctx_pct, "quotas": quotas, "todos": todos or [], "subagents": subagents[-8:], "art_paths": art_paths, "pending_prompt": pending_prompt}
+    has_open = bool(pending_calls or anon_calls)
+    if pending_prompt:
+        agent_state = "BLOCKED"
+    elif has_open and agent_state == "READY":
+        agent_state = "WORKING"
+    total_turns = len(turns)
+    win_turns = turns if mt == 0 else turns[-mt:]
+    has_more = bool(mt > 0 and (total_turns > mt or file_trunc))
+    turn_settled = is_turns_settled(turns, agent_state, pending_prompt, has_open)
+    if agent_state == "READY" and not turn_settled:
+        agent_state = ""
+    return {"turns": win_turns, "total_turns": total_turns, "has_more_older": has_more, "turn_settled": turn_settled, "model": model_name, "cycle_mode": cycle_mode, "approval_policy": approval_policy, "agent_state": agent_state, "ctx_pct": ctx_pct, "quotas": quotas, "todos": todos or [], "subagents": subagents[-8:], "art_paths": art_paths, "pending_prompt": pending_prompt}

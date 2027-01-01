@@ -1,7 +1,8 @@
 import { div } from 'gpui-kit';
 import { h_flex, v_flex } from 'gpui-base';
-import { checking, closeOverlay, hc, layout, notify, openOverlay, run, setShared, settings, shared } from 'herdr';
+import { checking, closeOverlay, hc, layout, notify, openOverlay, run, setShared, settings, shared, terminals } from 'herdr';
 import { sendLiveKey } from '../lib/answer-dispatch.js';
+import { createDelayedRefreshGuard } from '../lib/target-gen.js';
 import { publishSessionArtifacts } from '../lib/artifact-sync.js';
 import { INSPECTOR_DATA_KEY, SIDEBAR_PANEL_KEY } from '../lib/channels.js';
 import { alpha, ctxColor, quotaColor, semanticTokens } from '../lib/format.js';
@@ -89,8 +90,9 @@ export const renderStatusInspector = (ctx) => {
         id: 'insp-mode-btn', bg: alpha(t.raised, 0.85), clickable: interactive,
         onClick: (_e, cx) => {
           cx.stop_propagation();
+          const guardedRefresh = createDelayedRefreshGuard(view, target, { resolveLiveTarget: (a) => terminals().find((tm) => tm.address === a) || null });
           sendLiveKey(target, ['shift-tab'], view, cx, { hc, run, notify });
-          cx.timer.after(650, (nextCx) => view.refreshNative(nextCx, target, false, true));
+          cx.timer.after(650, (nextCx) => guardedRefresh(nextCx, { transcript: false, native: true, nativeScroll: false }));
         },
       }).child(div().text_size(9.5).font_medium().text_color(t.muted).child(cleanMode)),
     });

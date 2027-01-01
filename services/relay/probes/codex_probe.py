@@ -11,6 +11,7 @@ from probe_common import (
     fmt_dur,
     iso_ts,
     parse_hint_lines,
+    parse_max_turns,
     pick_tiered_candidate,
     real_path,
     reconfigure_utf8,
@@ -183,6 +184,7 @@ def main():
     space_hint = (sys.argv[5] if len(sys.argv) > 5 else "").strip().lower()
     screen_hint = sys.argv[6] if len(sys.argv) > 6 else ""
     resume_id = (sys.argv[7] if len(sys.argv) > 7 else "").strip()
+    max_turns = parse_max_turns(sys.argv[10] if len(sys.argv) > 10 else "", 40)
     home = os.path.expanduser("~")
     codex_home = os.environ.get("CODEX_HOME", "").strip() or os.path.join(home, ".codex")
     now = time.time()
@@ -191,7 +193,7 @@ def main():
         print("null")
         return
     eff_cwd = res_cwd or cwd_arg
-    res = reduce_codex_rollout(fp, now, meta)
+    res = reduce_codex_rollout(fp, now, meta, max_turns)
     quotas = res["quotas"]
     if not quotas:
         cache = read_json(os.path.join(home, ".gemini", "antigravity-cli", "cache", "codex-rate-limits.json")) or {}
@@ -228,6 +230,9 @@ def main():
         "hcLanes": [],
         "recentSubagents": res["subagents"],
         "turns": res["turns"],
+        "totalTurns": res["total_turns"],
+        "hasMoreOlder": res["has_more_older"],
+        "turnSettled": res["turn_settled"],
         "artifacts": collect_codex_artifacts(eff_cwd, res["art_paths"]),
         "pendingPrompt": res["pending_prompt"],
         "swarm": None,

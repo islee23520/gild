@@ -17,6 +17,13 @@ import { foldTerminalsAndWorkspaces, isInternalInfraTerminal } from './terminal-
 
 export { foldTerminalsAndWorkspaces };
 
+export const normalizeMaxTurns = (raw) => {
+  const s = String(raw ?? '').trim().toLowerCase();
+  if (s === '0' || s === 'all') return '0';
+  if (/^[1-9]\d*$/.test(s)) return String(Math.min(5000, Number(s)));
+  return '';
+};
+
 const PROBES_DIR = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../probes');
 const HC_BIN = process.env.HERDR_HC_BIN || 'hc';
 const NON_AGENT_KEYS = new Set(['mole', 'mo', 'bash', 'zsh', 'fish', 'sh', 'pwsh', 'powershell', 'cmd', 'nvim', 'vim', 'tmux', 'htop', 'btop', 'lazygit', 'yazi', 'ranger', 'fzf', 'watch', 'top', 'less', 'man', 'ssh']);
@@ -280,7 +287,7 @@ export const createHcBridge = (execFn = defaultExec) => {
     try { return JSON.parse(out); } catch { return fb; }
   };
 
-  const probeNative = async (tm, force = false, rawScreen = '') => {
+  const probeNative = async (tm, force = false, rawScreen = '', opts = {}) => {
     const addrKey = String(tm?.address || '').trim();
     const screenHint = extractScreenHint(rawScreen);
     const isBlank = screenHint === '__BLANK__';
@@ -300,10 +307,11 @@ export const createHcBridge = (execFn = defaultExec) => {
     const resumeArg = cliResumeId || (softPin ? (full.provider === 'agy' ? `pin:${softPin}` : softPin) : '');
     const sessionDir = full.sessionDir || extractSessionDirFromArgv(full.fgArgv);
     const statusTitle = cleanTitleHint(full.statusTitle || full.title || '');
+    const maxTurns = normalizeMaxTurns(opts?.maxTurns);
     const screenKey = isBlank ? '__BLANK__' : (screenHint ? screenHint.slice(0, 48) : '');
     const out = await cache.getOrLoad(
-      `native:${full.address}|${full.provider}|${full.fgPid || 0}|${full.createdMs || 0}|${resumeArg}|${sessionDir}|${full.cwd || ''}|${statusTitle}|${screenKey}|${reqAddrEpoch}:${reqPinEpoch}`, 1800,
-      async () => parseJsonSafe(await runPy(machine, await loadProbe(`${full.provider}_probe`), [full.cwd || '', bare, String(full.fgPid || ''), String(full.createdMs || ''), full.workspace || '', screenHint, resumeArg, statusTitle, sessionDir]), null),
+      `native:${full.address}|${full.provider}|${full.fgPid || 0}|${full.createdMs || 0}|${resumeArg}|${sessionDir}|${full.cwd || ''}|${statusTitle}|${screenKey}|${maxTurns}|${reqAddrEpoch}:${reqPinEpoch}`, 1800,
+      async () => parseJsonSafe(await runPy(machine, await loadProbe(`${full.provider}_probe`), [full.cwd || '', bare, String(full.fgPid || ''), String(full.createdMs || ''), full.workspace || '', screenHint, resumeArg, statusTitle, sessionDir, maxTurns]), null),
       { force: force || isBlank },
     );
     if (!isBlank && (!addrKey || (addrBlankEpochMap.get(addrKey) || 0) === reqAddrEpoch) && (pinEpochMap.get(pinKey) || 0) === reqPinEpoch) {

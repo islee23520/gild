@@ -5,6 +5,7 @@ import { updateActiveDraft } from './draft-sync.js';
 import { openConfigPanel } from './feed-sync.js';
 import { detectProvider, probeSlashCommands } from '../providers/index.js';
 import { applySlashInsert, detectSlashQuery, filterSlashCommands, resolveCursorOffset, slashCacheKey } from './slash.js';
+import { createDelayedRefreshGuard } from './target-gen.js';
 
 export const runSlashRefresh = (view, cx, target, force = false) => {
   const provider = detectProvider(target);
@@ -56,6 +57,7 @@ export const runSlashSend = (view, name, target, cx, trigger = '/') => {
   }
   view.forceRefreshUntil = Date.now() + 8000;
   if (isGuiConfigCommand(cmd)) { openConfigPanel(cx); return; }
+  const guardedRefresh = createDelayedRefreshGuard(view, target);
   cx.notify();
   cx.spawn(async (cx) => {
     const res = await sendWithForceRetry(hc, target.address, cmd, { status: target.status });
@@ -63,10 +65,7 @@ export const runSlashSend = (view, name, target, cx, trigger = '/') => {
       notify({ title: '슬래시 커맨드 실패', body: (res.stderr || res.stdout || '').trim(), level: 'error' });
       return;
     }
-    cx.timer.after(400, (cx) => {
-      view.refreshTranscript(cx, target.address, true);
-      view.refreshNative(cx, target, true, true);
-    });
+    cx.timer.after(400, (rcx) => guardedRefresh(rcx, { transcript: true, native: true, transcriptScroll: true, nativeScroll: true }));
   });
 };
 

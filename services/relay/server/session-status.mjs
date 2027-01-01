@@ -3,6 +3,7 @@ const HC_META_RE = /^\[hc\]\s/i;
 const RULE_BORDER_RE = /^[─━═│┃┌┐└┘├┤┬┴┼╭╮╰╯┄┈\-_=~|\s]+$/;
 const BOTTOM_PROMPT_BARE_RE = /^\s*[>❯]\s*$/;
 const BOTTOM_PROMPT_LINE_RE = /^\s*[>❯]\s+/;
+const USER_PROMPT_INPUT_RE = /^[›>❯]\s+\S/;
 
 const BLOCKED_BADGE_RE = /^[●○⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏]\s*BLOCKED\b/i;
 const NEEDS_YOU_RE = /⚑\s*\d+\s*needs you/i;
@@ -12,7 +13,13 @@ const REVIEWING_RE = /(?:\/artifact\s+to\s+review|Action\s+required\s*\(\d+\s+le
 const WORKING_BADGE_RE = /^[●○⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏⣾⣽⣻⢿⡿⣟⣯⣷]\s*(?:WORKING|TOOL|THINKING)\b/i;
 const ESC_CANCEL_RE = /\besc\s+to\s+(?:cancel|interrupt)\b/i;
 const CODEX_WORKING_RE = /^[•●⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏]\s*Working\b/i;
+const CODEX_WORKED_RE = /^(?:[•·─━\-*]\s*)*Worked\s+for\s+\d+/i;
+const CODEX_IDLE_PROMPT_RE = /^[›>❯]\s*Ask\s+Codex\s+to\s+do\s+anything(?:\.\.\.|…)?\s*$/i;
+const PROMPT_PLACEHOLDER_RE = /^(?:[›>❯]\s*)?(?:Type\s+a\s+message(?:\.\.\.|…)?|Ask\s+Codex\s+to\s+do\s+anything)\s*$/i;
+const PROMPT_HINT_RE = /\?\s*for\s+shortcuts/i;
 const READY_BADGE_RE = /^[●○]\s*(?:READY|IDLE)\b/i;
+const SETTLED_AGENT_STATES = new Set(['READY', 'IDLE', 'DONE', 'COMPLETED']);
+const ACTIVE_AGENT_STATES = new Set(['WORKING', 'RUNNING', 'THINKING', 'TOOL', 'STREAMING']);
 
 const FOOTER_START_RE = /(?:\?\s*for\s+shortcuts|\baccept-edits\b|\bplan\s+mode\b|^\s*mem:|ctx\s+\d+%|^[●○⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏⣾⣽⣻⢿⡿⣟⣯⣷]\s*(?:READY|IDLE|WORKING|BLOCKED|TOOL|THINKING)\b|\besc\s+to\s+(?:cancel|interrupt)\b|\bG[57][hd]\s+\d+%|\b3P[57][hd]\s+\d+%|\bcodex\s+7d\b|\bclaude\s+7d\b)/i;
 const CHROME_LEAD_RE = /^[●○⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏⣾⣽⣻⢿⡿⣟⣯⣷⚠⎿↳⚡⚑▸▶↓↑?│┃┌┐└┘├┤┬┴┼╭╮╰╯]/;
@@ -29,14 +36,48 @@ const normalizeMatchText = (raw) =>
     .trim()
     .toLowerCase();
 
-export const inspectScreenStatus = (rawScreen, provider = '') => {
+const isFooterOrBorderLine = (line) => {
+  const t = line.trim();
+  return !t || RULE_BORDER_RE.test(t) || FOOTER_START_RE.test(t) || CHROME_SUB_RE.test(t) || HC_META_RE.test(t);
+};
+
+const getBottomLines = (rawScreen) => {
   const cleaned = stripAnsi(rawScreen);
-  if (!cleaned.trim()) return '';
-  const bottom = cleaned
+  if (!cleaned.trim()) return [];
+  return cleaned
     .split(/\r?\n/)
     .map((line) => line.trim())
     .filter((line) => line.length > 0 && !HC_META_RE.test(line))
     .slice(-16);
+};
+
+const isUserPromptInput = (line) => {
+  const t = String(line || '').trim();
+  return USER_PROMPT_INPUT_RE.test(t) && !PROMPT_PLACEHOLDER_RE.test(t) && !CODEX_IDLE_PROMPT_RE.test(t);
+};
+
+const isLaterActivityLine = (line) => {
+  const t = String(line || '').trim();
+  if (!t) return false;
+  if (CODEX_IDLE_PROMPT_RE.test(t) || PROMPT_PLACEHOLDER_RE.test(t) || BOTTOM_PROMPT_BARE_RE.test(t)) return false;
+  if (USER_PROMPT_INPUT_RE.test(t)) return true;
+  if (PROMPT_HINT_RE.test(t) || isFooterOrBorderLine(t) || READY_BADGE_RE.test(t)) return false;
+  return true;
+};
+
+const hasLiveReadyBadge = (bottom) => {
+  let lastReadyIdx = -1;
+  for (let i = 0; i < bottom.length; i += 1) {
+    if (!isUserPromptInput(bottom[i]) && READY_BADGE_RE.test(bottom[i])) lastReadyIdx = i;
+  }
+  if (lastReadyIdx < 0) return false;
+  return !bottom.slice(lastReadyIdx + 1).some(isLaterActivityLine);
+};
+
+export const hasExplicitReadyBadge = (rawScreen) => hasLiveReadyBadge(getBottomLines(rawScreen));
+
+export const inspectScreenStatus = (rawScreen, provider = '') => {
+  const bottom = getBottomLines(rawScreen);
   if (!bottom.length) return '';
 
   const hasBlockedBadge = bottom.some((line) => BLOCKED_BADGE_RE.test(line) || NEEDS_YOU_RE.test(line));
@@ -44,15 +85,60 @@ export const inspectScreenStatus = (rawScreen, provider = '') => {
   if (hasBlockedBadge || hasQuestionPrompt) return 'blocked';
 
   const prov = String(provider || '').trim().toLowerCase();
-  const hasReadyBadge = bottom.some((line) => READY_BADGE_RE.test(line));
+  const hasReadyBadge = hasLiveReadyBadge(bottom);
   const isReviewing = bottom.some((line) => REVIEWING_RE.test(line));
 
+  const hasEscCancel = bottom.some((line) => ESC_CANCEL_RE.test(line));
+  const hasCodexWorking = bottom.some((line) => CODEX_WORKING_RE.test(line));
+
   if (bottom.some((line) => WORKING_BADGE_RE.test(line))) return 'working';
-  if (!isReviewing && bottom.some((line) => ESC_CANCEL_RE.test(line))) return 'working';
-  if ((prov === 'codex' || (!prov && !hasReadyBadge)) && bottom.some((line) => CODEX_WORKING_RE.test(line))) {
+  if (!isReviewing && hasEscCancel) return 'working';
+  if ((prov === 'codex' || (!prov && !hasReadyBadge)) && hasCodexWorking) {
     return 'working';
   }
   if (hasReadyBadge) return 'ready';
+  if (!isReviewing && !hasEscCancel) {
+    if ((prov === 'codex' || !prov) && !hasCodexWorking) {
+      let lastIdleIdx = -1;
+      let lastWorkedIdx = -1;
+      for (let i = 0; i < bottom.length; i += 1) {
+        if (isUserPromptInput(bottom[i])) continue;
+        if (CODEX_IDLE_PROMPT_RE.test(bottom[i])) lastIdleIdx = i;
+        if (CODEX_WORKED_RE.test(bottom[i])) lastWorkedIdx = i;
+      }
+      const hasLiveCodexIdle = lastIdleIdx >= 0 && !bottom.slice(lastIdleIdx + 1).some(isLaterActivityLine);
+      const hasLiveCodexWorked = lastWorkedIdx >= 0
+        && (lastIdleIdx > lastWorkedIdx
+          ? hasLiveCodexIdle
+          : !bottom.slice(lastWorkedIdx + 1).some(isLaterActivityLine));
+      if (hasLiveCodexIdle || hasLiveCodexWorked) {
+        return 'ready';
+      }
+    }
+    if (prov !== 'codex') {
+      let lastIdlePromptIdx = -1;
+      let lastPlaceholderIdx = -1;
+      let lastHintIdx = -1;
+      for (let i = 0; i < bottom.length; i += 1) {
+        const line = bottom[i];
+        if (isUserPromptInput(line)) continue;
+        if (PROMPT_PLACEHOLDER_RE.test(line)) {
+          lastPlaceholderIdx = i;
+          lastIdlePromptIdx = i;
+        } else if (BOTTOM_PROMPT_BARE_RE.test(line)) {
+          lastIdlePromptIdx = i;
+        }
+        if (PROMPT_HINT_RE.test(line)) lastHintIdx = i;
+      }
+      const hasLivePlaceholder = lastPlaceholderIdx >= 0
+        && !bottom.slice(lastPlaceholderIdx + 1).some(isLaterActivityLine);
+      const hasLivePromptAndHint = lastIdlePromptIdx >= 0 && lastHintIdx >= 0
+        && !bottom.slice(Math.min(lastIdlePromptIdx, lastHintIdx) + 1).some(isLaterActivityLine);
+      if (hasLivePlaceholder || hasLivePromptAndHint) {
+        return 'ready';
+      }
+    }
+  }
   return '';
 };
 
@@ -60,29 +146,27 @@ export const reconcileSessionStatus = ({ rawStatus, provider = '', rawScreen = '
   const raw = String(rawStatus || '').trim().toLowerCase();
   const prov = String(provider || '').trim().toLowerCase();
   const scr = inspectScreenStatus(rawScreen, prov);
+  const nativeAgentState = String(nativeState?.agentState || '').trim().toUpperCase();
+  const dbRunning = nativeState?.dbStatus === 'CASCADE_RUN_STATUS_RUNNING';
 
-  if (pendingPrompt || scr === 'blocked') return 'blocked';
+  if (pendingPrompt || scr === 'blocked' || nativeAgentState === 'BLOCKED') return 'blocked';
   if (scr === 'working') return 'working';
-  if (prov === 'agy' && nativeState?.dbStatus === 'CASCADE_RUN_STATUS_RUNNING') return 'working';
+  if (prov === 'agy' && dbRunning) return 'working';
+  if (ACTIVE_AGENT_STATES.has(nativeAgentState) && nativeState?.turnSettled === false) {
+    return hasExplicitReadyBadge(rawScreen) ? 'done' : 'working';
+  }
   if (raw === 'working') {
-    if (scr === 'ready') return 'done';
-    if (prov === 'agy' && nativeState?.dbStatus === 'CASCADE_RUN_STATUS_IDLE' && nativeState?.turnSettled === true) {
-      return 'done';
+    if (nativeState?.turnSettled === false) {
+      return hasExplicitReadyBadge(rawScreen) ? 'done' : 'working';
     }
-    if (
-      String(nativeState?.agentState || '').toUpperCase() === 'READY'
-      && (!nativeState?.dbStatus || nativeState.dbStatus === 'CASCADE_RUN_STATUS_IDLE')
-    ) {
-      return 'done';
+    if (scr === 'ready') return 'done';
+    if (!dbRunning) {
+      if (nativeState?.turnSettled === true) return 'done';
+      if (SETTLED_AGENT_STATES.has(nativeAgentState) && nativeState?.turnSettled !== false) return 'done';
     }
   }
   if (raw === 'blocked' && !pendingPrompt && scr === 'ready') return 'done';
   return raw || (scr === 'ready' ? 'done' : 'idle');
-};
-
-const isFooterOrBorderLine = (line) => {
-  const t = line.trim();
-  return !t || RULE_BORDER_RE.test(t) || FOOTER_START_RE.test(t) || CHROME_SUB_RE.test(t) || HC_META_RE.test(t);
 };
 
 export const screenOutpacesNativeTurns = (rawScreen, nativeTurns) => {

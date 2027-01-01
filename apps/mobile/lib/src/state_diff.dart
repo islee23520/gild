@@ -41,9 +41,15 @@ String chatFeedSignature({
   required PendingPrompt? pendingPrompt,
   required List<DoriSlackThread> doriThreads,
   required NativeInspectorState? inspector,
+  int totalTurns = 0,
+  bool hasMoreOlder = false,
+  bool loadingOlderHistory = false,
 }) {
   final sb = StringBuffer()
-    ..write(turns.length)..write('|')
+    ..write(turns.length)..write(':')
+    ..write(totalTurns)..write(':')
+    ..write(hasMoreOlder ? '1' : '0')..write(':')
+    ..write(loadingOlderHistory ? '1' : '0')..write('|')
     ..write(rawScreen.length)..write(':')..write(rawScreen.hashCode)..write('|')
     ..write(pendingPrompt?.kind ?? '')..write(':')..write(pendingPrompt?.title ?? '')..write('|')
     ..write(doriThreads.length)..write('|');

@@ -32,7 +32,7 @@ export const resolveTurnLimit = (view, addr) => {
 export const resolveProgressiveTurnLimit = (view, addr, totalTurns, cx = null) => {
   const full = resolveTurnLimit(view, addr);
   const key = String(addr || '');
-  if (!view || !key || totalTurns <= WARM_INITIAL_TURNS || view._warmedAddr === key) return full;
+  if (!view || !key || totalTurns <= WARM_INITIAL_TURNS || view._warmedAddr === key || !Number.isFinite(full)) return full;
   if (!cx?.timer?.after) { view._warmedAddr = key; return full; }
   if (view._warmingAddr !== key) {
     view._warmingAddr = key;

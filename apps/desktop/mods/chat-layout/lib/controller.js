@@ -11,6 +11,8 @@ import { emitFeedPulse } from './feed-sync.js';
 import { nowHHMM } from './format.js';
 import { extractImages, mergeTurnMedia } from './media.js';
 import { nativeSnapshotSig, shouldSkipNoopTranscript } from './perf-memo.js';
+import { applyNativeUpdate, mergeCompatibleNative, stampTargetIdentity } from './turn-history.js';
+import { captureAddressGeneration, claimReadOwner, createLiveIdentityGuard, isReadBusyForGeneration, isTargetGenerationCurrent, releaseReadOwner, syncTargetGeneration } from './target-gen.js';
 import { createTrailingProbeCoalescer } from './turn-render-cache.js';
 import { activeSpace, selectSpaceByIndex as runSelectSpaceByIndex, selectTabByIndex as runSelectTabByIndex, stepAgentTarget as runStepAgent, stepSpaceTarget as runStepSpace, stepTabTarget as runStepTab, syncExternalSpaceTab as runSyncSpaceTab } from './nav-controller.js';
 import { PERSONAS_KEY, resolveProjectPersonas } from './personas.js';
@@ -45,14 +47,12 @@ export const resolveRoomForAddr = (addr, allP, allA, live, allSpArg = null, dori
 
 const publishRoomArtifacts = (view, roomTarget, sessions) => {
   if (!roomTarget?.isRoom) return;
-  const pMap = resolveProjectPersonas(sessions || [], shared(PERSONAS_KEY), shared(SESSION_DUTIES_KEY));
-  const artifacts = collectRoomArtifacts({ roomSessions: sessions, nativeDataMap: view?.nativeData, personaMap: pMap });
+  const artifacts = collectRoomArtifacts({ roomSessions: sessions, nativeDataMap: view?.nativeData, personaMap: resolveProjectPersonas(sessions || [], shared(PERSONAS_KEY), shared(SESSION_DUTIES_KEY)) });
   publishSessionArtifacts(roomTarget, artifacts.length ? { artifacts } : null, { loading: false, guardCurrent: false });
 };
 
 export const runRoomRefresh = (view, cx, sessions, force = false) => {
-  const onRoomNativeUpdated = () => { const cur = getCurrentTarget(); if (cur?.isRoom) publishRoomArtifacts(view, cur, sessions); };
-  const deps = { hc, checking, visible: appWindow()?.visible, detectProvider, probeProvider, mergeProviderState, parseScreenTranscript, ensureTurnImages, terminals, collectLiveChildren, describeSubTerminal, nowHHMM, shared, setShared, onRoomNativeUpdated };
+  const deps = { hc, checking, visible: appWindow()?.visible, detectProvider, probeProvider, mergeProviderState, parseScreenTranscript, ensureTurnImages, terminals, collectLiveChildren, describeSubTerminal, nowHHMM, shared, setShared, onRoomNativeUpdated: () => { const cur = getCurrentTarget(); if (cur?.isRoom) publishRoomArtifacts(view, cur, sessions); } };
   return force ? refreshRoomSessions(view, cx, sessions, deps, true) : warmWorkspaceSessionDuties(view, cx, sessions, deps);
 };
 
@@ -186,40 +186,41 @@ export const ensureTurnImages = (view, cx, turns, address, cwdHint = null) => {
 };
 
 export const runNativeRefresh = (view, cx, target, forceScroll = false, force = false) => {
-  const provider = detectProvider(target);
-  if (checking() || !target?.address || provider === 'generic') return;
-  const probes = (view._probeQ ||= createTrailingProbeCoalescer());
-  if (probes.isBusy(target.address)) { if (force || forceScroll) probes.tryBegin(target.address, { target, forceScroll }); return; }
-  if (!force && (Date.now() - (view.lastProbeAt.get(target.address) || 0)) < 3500) return;
-  probes.tryBegin(target.address, { target, forceScroll }); view.probingAddr = target.address; view.lastProbeAt.set(target.address, Date.now());
+  const provider = detectProvider(target); if (checking() || !target?.address || provider === 'generic') return;
+  const liveGuard = createLiveIdentityGuard(view.nativeData, target.address, terminals, target, provider, detectProvider); if (!liveGuard.startOk) return;
+  const gen = syncTargetGeneration(view.nativeData, target.address, target, provider, view.nativeTurnLimits, view.transcripts), probes = (view._probeQ ||= createTrailingProbeCoalescer());
+  if (probes.isBusy(target.address, gen.seq)) { if (force || forceScroll) probes.tryBegin(target.address, { target, forceScroll, gen }); return; }
+  if (!force && !gen.changed && (Date.now() - (view.lastProbeAt.get(target.address) || 0)) < 3500) return;
+  probes.tryBegin(target.address, { target, forceScroll, gen }); view.probingAddr = target.address; view.lastProbeAt.set(target.address, Date.now());
   cx.spawn(async (cx) => {
-    let emitted = forceScroll;
+    let emitted = forceScroll || gen.changed;
     try {
       const kids = collectLiveChildren(target.address, terminals().filter((tm) => tm.state === 'live')).map((tm) => describeSubTerminal(tm, target));
       if (kids.length > 0) runRoomRefresh(view, cx, kids.slice(0, 4), false);
       const prev = view.nativeData.get(target.address), prevSig = nativeSnapshotSig(prev);
-      const next = await probeProvider(target, view.transcripts.get(target.address)?.raw || '', kids);
+      const rawNext = await probeProvider(target, view.transcripts.get(target.address)?.raw || '', kids, { maxTurns: view.nativeTurnLimits?.get?.(target.address) ?? '' });
+      if (!liveGuard.isCurrent(gen)) return;
+      const next = applyNativeUpdate(view.nativeData, target.address, stampTargetIdentity(rawNext, target, provider), view.nativeTurnLimits);
       if (next) {
-        next._statusSeq = Number(target.seq || target.status_ms || 0); next._rawStatus = String(target._rawStatus ?? (typeof target.status === 'string' ? target.status : target.status?.state) ?? '').trim().toLowerCase();
-        if (syncReconciledStatus(target, { provider, rawScreen: view.transcripts.get(target.address)?.raw || '', nativeState: next, shared, setShared })) emitted = true;
+        if (!next.probeFailed) { next._statusSeq = Number(target.seq || target.status_ms || 0); next._rawStatus = String(target._rawStatus ?? (typeof target.status === 'string' ? target.status : target.status?.state) ?? '').trim().toLowerCase(); }
+        if (syncReconciledStatus(target, { provider, rawScreen: view.transcripts.get(target.address)?.raw || '', nativeState: next.probeFailed ? null : next, shared, setShared })) emitted = true;
         if (next.turns?.length) ensureTurnImages(view, cx, next.turns, target.address, next.resolvedCwd || target.cwd || null);
-        if (nativeSnapshotSig(next) !== prevSig || !prev) {
-          emitted = true; view.nativeData.set(target.address, next);
+        if (nativeSnapshotSig(next) !== prevSig || Boolean(next.hasMoreOlder) !== Boolean(prev?.hasMoreOlder) || !prev) {
+          emitted = true;
           publishSessionDuty(target, next, view.transcripts.get(target.address) || null, { shared, setShared });
           publishSessionTitle(target.address, deriveSessionTitle({ target, nativeState: next, transcript: view.transcripts.get(target.address) || null }), { shared, setShared });
           const machine = resolveTargetMachine(target), kind = machine ? 'remote' : 'local';
           for (const art of (next.artifacts || []).filter((a) => a.kind === 'image').slice(0, 12)) view.imgCache.ensure(cx, { key: `${kind}|${machine || ''}|${art.path}`, src: art.path, label: art.name, kind, machine, explicit: true });
           if (!view._isSidePanel) publishSessionArtifacts(target, next, { loading: false, guardCurrent: true });
           if ((view.ownTarget?.() || getCurrentTarget())?.address === target.address) view.scrollToBottom(cx, forceScroll);
-        } else { prev._statusSeq = next._statusSeq; prev._rawStatus = next._rawStatus; }
+        } else if (!next.probeFailed) { prev._statusSeq = next._statusSeq; prev._rawStatus = next._rawStatus; }
       } else if (!view._isSidePanel && shared(ARTIFACT_LIST_KEY)?.address === target.address && shared(ARTIFACT_LIST_KEY)?.loading) {
         emitted = true; publishSessionArtifacts(target, null, { loading: false, guardCurrent: true });
       }
     } finally {
-      if (view.probingAddr === target.address) view.probingAddr = null;
-      if (emitted) cx.notify();
-      const pending = probes.finish(target.address);
-      if (pending?.target) runNativeRefresh(view, cx, pending.target, pending.forceScroll, true);
+      const curOk = liveGuard.isCurrent(gen); if (curOk) { if (view.probingAddr === target.address) view.probingAddr = null; if (emitted) cx.notify(); }
+      const pending = probes.finish(target.address, gen.seq);
+      if (curOk && pending?.target && isTargetGenerationCurrent(view.nativeData, target.address, pending.gen)) runNativeRefresh(view, cx, pending.target, pending.forceScroll, true);
     }
   });
 };
@@ -228,38 +229,37 @@ export const runTranscriptRefresh = (view, cx, address, forceScroll = false) => 
   if (checking() || !address || isRoomAddress(address)) return;
   if (isDoriAddress(address)) { refreshDoriTranscript(view, cx, address, forceScroll, { exec, appHome, readTextFile, shared, setShared }); return; }
   const reading = (view._readingAddrs ||= new Set()), pendingForce = (view._pendingReadForce ||= new Set()), readSeq = (view._readSeq ||= new Map());
-  if (reading.has(address)) { if (forceScroll) { readSeq.set(address, (readSeq.get(address) || 0) + 1); pendingForce.add(address); } return; }
-  const seq = (readSeq.get(address) || 0) + 1;
-  readSeq.set(address, seq); reading.add(address); view.readingAddr = address;
-  const prev = view.transcripts.get(address);
-  if (!prev) { view.transcripts.set(address, { raw: '', turns: [], updatedAt: '', error: null, loading: true }); cx.notify(); }
+  const initCur = view.ownTarget?.() || getCurrentTarget(), initTm = initCur?.address === address ? initCur : liveTerms().find((tm) => tm.address === address), initProv = initTm ? detectProvider(initTm) : '', liveGuard = initTm ? createLiveIdentityGuard(view.nativeData, address, terminals, initTm, initProv, detectProvider) : null; if (liveGuard && !liveGuard.startOk) return;
+  const initGen = initProv ? syncTargetGeneration(view.nativeData, address, initTm, initProv, view.nativeTurnLimits, view.transcripts) : captureAddressGeneration(view.nativeData, address);
+  if (isReadBusyForGeneration(view.nativeData, reading, address, initGen)) { if (forceScroll) { readSeq.set(address, (readSeq.get(address) || 0) + 1); pendingForce.add(address); } return; }
+  const seq = (readSeq.get(address) || 0) + 1, readOwnerId = claimReadOwner(view.nativeData, reading, address, initGen); readSeq.set(address, seq); view.readingAddr = address;
+  const prev = view.transcripts.get(address); if (!prev) { view.transcripts.set(address, { raw: '', turns: [], updatedAt: '', error: null, loading: true }); cx.notify(); }
   cx.spawn(async (cx) => {
     let changed = forceScroll, shouldNotify = forceScroll || !prev;
+    const isStale = () => readSeq.get(address) !== seq || Boolean(initGen && !isTargetGenerationCurrent(view.nativeData, address, initGen)) || Boolean(liveGuard && !liveGuard.isCurrent(initGen));
     try {
       const gn = await tryGilddChatRead(address);
       const res = gn.ok && typeof gn.data?.rawScreen === 'string' ? { code: 0, stdout: gn.data.rawScreen, stderr: '' } : await hc(['read', '--lines', '140', address]);
-      if (readSeq.get(address) !== seq) return;
-      const raw = res.stdout || '', cur = view.ownTarget?.() || getCurrentTarget();
-      if (res.code === 0 && cur?.address === address && syncReconciledStatus(cur, { provider: detectProvider(cur), rawScreen: raw, nativeState: view.nativeData.get(address) || null, shared, setShared })) shouldNotify = true;
-      if (shouldSkipNoopTranscript({ resCode: res.code, raw, prev, forceScroll })) { if (cur?.address === address && detectProvider(cur) !== 'generic' && shouldRetryOutpacedNative(view, address, raw, view.nativeData.get(address))) view.refreshNative(cx, cur, forceScroll, true); return; }
+      if (isStale()) return;
+      const raw = res.stdout || '', cur = view.ownTarget?.() || getCurrentTarget(), curProv = cur?.address === address ? detectProvider(cur) : '';
+      if (curProv && syncTargetGeneration(view.nativeData, address, cur, curProv, view.nativeTurnLimits, view.transcripts).changed) { pendingForce.add(address); shouldNotify = true; return; }
+      if (res.code === 0 && curProv && syncReconciledStatus(cur, { provider: curProv, rawScreen: raw, nativeState: view.nativeData.get(address) || null, shared, setShared })) shouldNotify = true;
+      if (shouldSkipNoopTranscript({ resCode: res.code, raw, prev, forceScroll })) { if (curProv && curProv !== 'generic' && shouldRetryOutpacedNative(view, address, raw, view.nativeData.get(address))) view.refreshNative(cx, cur, forceScroll, true); return; }
       shouldNotify = true;
       const turns = res.code === 0 ? parseScreenTranscript(raw) : (prev?.turns || []);
       if (res.code === 0) ensureTurnImages(view, cx, turns, address);
       view.transcripts.set(address, { raw, turns, updatedAt: nowHHMM(), error: res.code === 0 ? null : (res.stderr || `hc read exited with ${res.code}`).trim(), loading: false });
-      if (res.code === 0 && cur?.address === address && view.nativeData.has(address)) {
-        const kids = collectLiveChildren(address, liveTerms()).map((tm) => describeSubTerminal(tm, cur));
-        view.nativeData.set(address, mergeProviderState(detectProvider(cur), view.nativeData.get(address), raw, kids));
-      }
-      if (raw !== prev?.raw || forceScroll) { if (raw !== prev?.raw) changed = true; if (cur?.address === address && detectProvider(cur) !== 'generic') view.refreshNative(cx, cur, forceScroll, true); }
+      if (res.code === 0 && curProv && curProv !== 'generic' && view.nativeData.has(address)) mergeCompatibleNative(view.nativeData, address, cur, curProv, (p) => mergeProviderState(curProv, p, raw, collectLiveChildren(address, liveTerms()).map((tm) => describeSubTerminal(tm, cur))), view.nativeTurnLimits);
+      if (raw !== prev?.raw || forceScroll) { if (raw !== prev?.raw) changed = true; if (curProv && curProv !== 'generic') view.refreshNative(cx, cur, forceScroll, true); }
     } catch (err) {
-      if (readSeq.get(address) !== seq) return;
+      if (isStale()) return;
       shouldNotify = true;
       view.transcripts.set(address, { raw: prev?.raw || '', turns: prev?.turns || [], updatedAt: nowHHMM(), error: String(err?.message || err), loading: false });
     } finally {
-      reading.delete(address); if (view.readingAddr === address) view.readingAddr = null;
-      if (shouldNotify && readSeq.get(address) === seq) cx.notify();
-      if (changed && readSeq.get(address) === seq && (view.ownTarget?.() || getCurrentTarget())?.address === address) view.scrollToBottom(cx, forceScroll);
-      if (pendingForce.delete(address)) runTranscriptRefresh(view, cx, address, true);
+      if (releaseReadOwner(view.nativeData, reading, address, readOwnerId) && view.readingAddr === address) view.readingAddr = null;
+      if (shouldNotify && !isStale()) cx.notify();
+      if (changed && !isStale() && (view.ownTarget?.() || getCurrentTarget())?.address === address) view.scrollToBottom(cx, forceScroll);
+      if (pendingForce.delete(address) && (!liveGuard || liveGuard.isCurrent(initGen) || liveGuard.hasLive())) runTranscriptRefresh(view, cx, address, true);
     }
   });
 };

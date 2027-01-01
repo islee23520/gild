@@ -5,17 +5,7 @@ import re
 import sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from probe_common import (
-    COMMON_IO_ERR,
-    format_questions_md,
-    iso_ts,
-    parse_hint_lines,
-    parse_questions_list,
-    pick_tiered_candidate,
-    read_head_lines,
-    read_tail_lines,
-    real_path,
-)
+from probe_common import COMMON_IO_ERR, format_questions_md, is_turns_settled, iso_ts, parse_hint_lines, parse_questions_list, pick_tiered_candidate, read_head_lines, read_tail_lines_meta, real_path
 
 OMO_IMG_EXTS = (".png", ".jpg", ".jpeg", ".gif", ".webp", ".bmp", ".svg")
 OMO_ANSWER_RE = re.compile(r"^\[Answer to question\s+[^\]]+\]\s*:?\s*", re.I)
@@ -141,26 +131,22 @@ def omo_apply_todo_op(todos, args):
     return cur
 
 
-def reduce_omo_session(fp):
+def reduce_omo_session(fp, max_turns=40):
+    mt = 0 if max_turns == 0 else (int(max_turns) if isinstance(max_turns, int) and max_turns > 0 else 40)
     conv_id, conv_title, sess_cwd, model_name, thinking_level, agent_state, ctx_pct = "", "", "", "", "", "", None
     todos, subagents, art_paths, turns, cur_asst = None, [], [], [], None
-    pending_ask, pending_ask_ids = None, set()
+    pending_ask, pending_ask_ids, pending_calls, anon_calls = None, set(), set(), 0
 
     for raw in read_head_lines(fp, 16):
-        try:
-            obj = json.loads(raw.decode("utf-8", "replace"))
-        except (ValueError, UnicodeDecodeError):
-            continue
-        if not isinstance(obj, dict):
-            continue
+        try: obj = json.loads(raw.decode("utf-8", "replace"))
+        except (ValueError, UnicodeDecodeError): continue
+        if not isinstance(obj, dict): continue
         t = obj.get("type")
         if t == "session":
             conv_id, sess_cwd = str(obj.get("id") or conv_id), str(obj.get("cwd") or sess_cwd)
             conv_title = str(obj.get("title") or obj.get("name") or conv_title).strip()
-        elif t == "model_change":
-            model_name = str(obj.get("modelId") or model_name)
-        elif t == "thinking_level_change":
-            thinking_level = str(obj.get("thinkingLevel") or thinking_level)
+        elif t == "model_change": model_name = str(obj.get("modelId") or model_name)
+        elif t == "thinking_level_change": thinking_level = str(obj.get("thinkingLevel") or thinking_level)
 
     def flush():
         nonlocal cur_asst
@@ -169,7 +155,8 @@ def reduce_omo_session(fp):
             turns.append(cur_asst)
         cur_asst = None
 
-    for raw in read_tail_lines(fp):
+    raw_lines, file_trunc = read_tail_lines_meta(fp, 0 if (mt == 0 or mt > 40) else 2621440)
+    for raw in raw_lines:
         s = raw.strip()
         if not s.startswith(b"{") or b'"custom_message"' in s or b'"work-custody"' in s or b'"pi-rules.scan"' in s or b'"goal-cache-warmup"' in s:
             continue
@@ -199,9 +186,11 @@ def reduce_omo_session(fp):
                 st_l = str(data.get("state") or "").lower()
                 w_human = (data.get("waitingOn") or {}).get("human") if isinstance(data.get("waitingOn"), dict) else []
                 agent_state = "BLOCKED" if w_human else ("WORKING" if (st_l == "running" or data.get("runActive")) else ("READY" if st_l in ("idle", "settled", "ready") else agent_state))
+                if st_l in ("idle", "settled", "ready"): pending_calls.clear(); anon_calls = 0
             elif ct == "ask-user:question":
                 pending_ask = parse_questions_list(data.get("questions")) or pending_ask
             elif ct == "ask-user:settlement":
+                pending_calls -= pending_ask_ids
                 pending_ask, pending_ask_ids = None, set()
         elif t == "message":
             m = obj.get("message") if isinstance(obj.get("message"), dict) else {}
@@ -209,13 +198,17 @@ def reduce_omo_session(fp):
             if role == "user":
                 flush()
                 pending_ask, pending_ask_ids = None, set()
+                pending_calls.clear(); anon_calls = 0
                 txt, media = omo_extract_content(m.get("content"))
                 if OMO_ANSWER_RE.match(txt):
                     txt = OMO_ANSWER_RE.sub("[답변] ", txt, count=1).strip()
                 if txt or media:
+                    if agent_state in ("READY", "BLOCKED"): agent_state = "WORKING"
                     turns.append({"role": "user", "text": txt, "at": ts, "work": [], "media": media})
             elif role == "toolResult":
                 cid = str(m.get("toolCallId") or "")
+                if cid: pending_calls.discard(cid)
+                elif anon_calls > 0: anon_calls -= 1
                 if (cid and cid in pending_ask_ids) or m.get("toolName") in ("ask_user_question", "request_user_input"):
                     pending_ask = None
                     pending_ask_ids.discard(cid)
@@ -235,13 +228,16 @@ def reduce_omo_session(fp):
                     cur_asst = {"role": "agent", "text": "", "model": model_name, "at": ts, "work": [], "media": []}
                 if txt:
                     cur_asst["text"] = f"{cur_asst['text']}\n\n{txt}".strip() if cur_asst["text"] else txt
-                    cur_asst["model"], cur_asst["at"] = model_name or cur_asst["model"], ts or cur_asst["at"]
+                    cur_asst["model"], cur_asst["at"] = model_name or cur_asst["model"], (cur_asst["at"] or ts)
                 if media:
                     cur_asst["media"].extend(media)
                 for b in (m.get("content") if isinstance(m.get("content"), list) else []):
                     if not isinstance(b, dict) or b.get("type") not in ("toolCall", "tool_use"):
                         continue
                     nm = str(b.get("name") or "tool")
+                    if b.get("id"): pending_calls.add(str(b["id"]))
+                    else: anon_calls += 1
+                    if agent_state == "READY": agent_state = "WORKING"
                     args = b.get("arguments") if isinstance(b.get("arguments"), dict) else (b.get("input") if isinstance(b.get("input"), dict) else {})
                     cur_asst["work"].append({"name": nm, "summary": omo_tool_summary(args), "status": "done"})
                     if nm == "todo":
@@ -262,4 +258,9 @@ def reduce_omo_session(fp):
                             art_paths.append(ap)
     flush()
     pending_prompt = {"kind": "questions", "source": "omo_session", "questions": pending_ask} if pending_ask else None
-    return {"conv_id": conv_id, "conv_title": conv_title[:120], "cwd": sess_cwd, "model": model_name, "cycle_mode": thinking_level, "agent_state": agent_state, "ctx_pct": ctx_pct, "turns": turns[-40:], "todos": todos, "subagents": subagents[-8:], "art_paths": art_paths, "pending_prompt": pending_prompt}
+    if pending_prompt: agent_state = "BLOCKED"
+    total_turns = len(turns)
+    win_turns = turns if mt == 0 else turns[-mt:]
+    has_more = bool(mt > 0 and (total_turns > mt or file_trunc))
+    turn_settled = is_turns_settled(turns, agent_state, pending_prompt, bool(pending_calls or anon_calls))
+    return {"conv_id": conv_id, "conv_title": conv_title[:120], "cwd": sess_cwd, "model": model_name, "cycle_mode": thinking_level, "agent_state": agent_state, "ctx_pct": ctx_pct, "turns": win_turns, "total_turns": total_turns, "has_more_older": has_more, "turn_settled": turn_settled, "todos": todos, "subagents": subagents[-8:], "art_paths": art_paths, "pending_prompt": pending_prompt}

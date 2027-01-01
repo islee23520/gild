@@ -4,7 +4,9 @@ import { resolveFileProbeCwd } from '../lib/file-mentions.js';
 import { tryGilddChatRead } from '../lib/gildd-bridge.js';
 import { enrichTargetWithHcMeta } from '../lib/probe-meta.js';
 import { execPythonProbe, parseProbeJson, providerDir } from '../lib/py-transport.js';
-import { screenOutpacesNativeTurns } from '../lib/session-status.js';
+import { hasExplicitReadyBadge, screenOutpacesNativeTurns } from '../lib/session-status.js';
+import { resolveStructuredProvider } from '../lib/target-gen.js';
+import { formatProbeMaxTurns } from '../lib/turn-history.js';
 import { parseAgyScreenFooter } from './agy-screen.js';
 import { parseCodexScreenFooter, parseOmoScreenFooter } from './provider-screens.js';
 
@@ -21,18 +23,14 @@ export const runRemotePy = async (src, args, machine = null, timeout = 10000, sc
 
 export const detectProvider = (target) => {
   if (!target || target.isRoom || target.isDori) return 'generic';
-  const key = String(target.program?.key || '').toLowerCase();
-  const name = String(target.program?.name || target.name || '').toLowerCase();
-  const title = String(target.title || '').toLowerCase();
-  const app = String(target.app || target.statusApp || '').toLowerCase();
-  const where = String(target.where || '').toLowerCase();
-  const agent = String(target.tmAgent || '').toLowerCase();
-  const tmpl = String(target.tmTemplate || '').toLowerCase();
-  const hay = `${key} ${app} ${agent} ${tmpl} ${name} ${title} ${where}`;
-  if (key === 'agy' || key === 'antigravity' || app === 'antigravity' || agent === 'antigravity' || tmpl.startsWith('agy') || hay.includes('antigravity')) return 'agy';
-  if (key === 'codex' || app === 'codex' || agent === 'codex' || tmpl.startsWith('codex') || hay.includes('codex')) return 'codex';
-  if (key === 'omo' || key === 'omp' || key === 'senpi' || app === 'omo' || app === 'omp' || app === 'senpi' || app === 'pi' || agent === 'omo' || agent === 'omp' || tmpl.startsWith('omo') || name === 'omo' || /\bomo\b|omo-ai/.test(hay)) return 'omo';
-  if (key === 'claude' || key === 'claude-code' || app === 'claude' || app === 'claude-code' || agent === 'claude' || tmpl.startsWith('claude') || name.includes('claude')) return 'claude';
+  const exact = resolveStructuredProvider(target);
+  if (exact) return exact;
+  const name = String(target.program?.name || target.name || '').toLowerCase(), title = String(target.title || '').toLowerCase(), where = String(target.where || '').toLowerCase();
+  const hay = `${name} ${title} ${where}`;
+  if (hay.includes('antigravity')) return 'agy';
+  if (hay.includes('codex')) return 'codex';
+  if (name === 'omo' || /\bomo\b|omo-ai/.test(hay)) return 'omo';
+  if (name.includes('claude')) return 'claude';
   return 'generic';
 };
 
@@ -121,7 +119,7 @@ const extractScreenHint = (rawScreenText) => {
   return picked.join('\n');
 };
 
-const runProbeScript = async (provider, rawTarget, rawScreenText = '') => {
+const runProbeScript = async (provider, rawTarget, rawScreenText = '', opts = {}) => {
   if (checking() || !rawTarget?.address) return null;
   if (provider !== 'agy' && provider !== 'codex' && provider !== 'omo') return null;
   const target = await enrichTargetWithHcMeta(rawTarget, hc);
@@ -142,8 +140,9 @@ const runProbeScript = async (provider, rawTarget, rawScreenText = '') => {
   const softPin = !cliResumeId && screenHint !== '__BLANK__' ? (pinnedConvBySession.get(pinKey) || '') : '';
   const resumeArg = cliResumeId || (softPin ? (provider === 'agy' ? `pin:${softPin}` : softPin) : '');
   const sessionDir = extractSessionDir(target.fgArgv);
-  const args = [cwd, bareAddr, fgPid, createdMs, spaceHint, screenHint, resumeArg, titleHint, sessionDir];
-  const res = await runRemotePy(src, args, machine, 10000, scriptPath);
+  const maxTurns = formatProbeMaxTurns(opts?.maxTurns);
+  const args = [cwd, bareAddr, fgPid, createdMs, spaceHint, screenHint, resumeArg, titleHint, sessionDir, maxTurns];
+  const res = await runRemotePy(src, args, machine, maxTurns === '0' ? 15000 : 10000, scriptPath);
   const parsed = parseProbeJson(res?.stdout);
   const outpaced = Boolean(softPin && parsed?.turns?.length && screenOutpacesNativeTurns(rawScreenText, parsed.turns));
   if (parsed?.convId && HIGH_CONF_CONV_SOURCES.has(parsed.convSource) && !(outpaced && parsed.convSource !== 'db_screen' && parsed.convSource !== 'screen_match')) {
@@ -156,10 +155,12 @@ const runProbeScript = async (provider, rawTarget, rawScreenText = '') => {
 };
 
 export const mergeProviderState = (provider, probe, rawScreenText, liveHcChildren) => {
+  const pProv = String(probe?.provider || '').trim().toLowerCase(), nProv = String(provider || '').trim().toLowerCase();
+  if (pProv && nProv && pProv !== nProv) return null;
   const screen = parseScreenFooter(provider, rawScreenText);
   const base = probe || {
     provider, convId: '', model: '', agentState: '', cycleMode: '', ctxPct: null, quotas: [], keywords: [], ulwArmed: false,
-    mem: null, goal: null, plan: null, dags: [], todos: [], todoDone: 0, todoTotal: 0, hcLanes: [], recentSubagents: [], turns: [], artifacts: [], swarm: null,
+    mem: null, goal: null, plan: null, dags: [], todos: [], todoDone: 0, todoTotal: 0, hcLanes: [], recentSubagents: [], turns: [], artifacts: [], swarm: null, probeFailed: true,
   };
   const hcMap = new Map();
   for (const ln of base.hcLanes || []) {
@@ -178,14 +179,22 @@ export const mergeProviderState = (provider, probe, rawScreenText, liveHcChildre
       });
     }
   }
+  const baseState = String(base.agentState || '').trim().toUpperCase();
+  const scrState = String(screen.agentState || '').trim().toUpperCase();
+  const mergedAgentState = (baseState === 'BLOCKED' || base.pendingPrompt)
+    ? 'BLOCKED'
+    : ((scrState === 'READY' || scrState === 'IDLE') && (base.turnSettled === false || !hasExplicitReadyBadge(rawScreenText)))
+      ? (base.agentState || '')
+      : (screen.agentState || base.agentState || '');
   return {
     ...base,
     provider,
+    ...('fgPid' in base ? { fgPid: base.fgPid } : {}),
     resolvedCwd: base.resolvedCwd || '',
     model: base.model || screen.modeLine || '',
     cycleMode: base.cycleMode || screen.cycleMode || '',
     approvalPolicy: base.approvalPolicy || '',
-    agentState: screen.agentState || base.agentState || '',
+    agentState: mergedAgentState,
     ctxPct: screen.ctxPct != null ? screen.ctxPct : base.ctxPct,
     quotas: base.quotas?.length ? base.quotas : screen.quotas,
     screen,
@@ -199,14 +208,17 @@ export const mergeProviderState = (provider, probe, rawScreenText, liveHcChildre
   };
 };
 
-export const probeProvider = async (target, rawScreenText, liveHcChildren) => {
+export const probeProvider = async (target, rawScreenText, liveHcChildren, opts = {}) => {
   const provider = detectProvider(target);
-  const gn = target?.address ? await tryGilddChatRead(target.address) : { ok: false };
+  const maxTurns = formatProbeMaxTurns(opts?.maxTurns);
+  const gn = (!maxTurns && target?.address) ? await tryGilddChatRead(target.address) : { ok: false };
   if (gn.ok && gn.data?.usingNative && Array.isArray(gn.data.turns) && gn.data.turns.length > 0) {
     return mergeProviderState(provider, { provider, turns: gn.data.turns, pendingPrompt: gn.data.pendingPrompt || null, ...(gn.data.footer || {}) }, gn.data.rawScreen || rawScreenText, liveHcChildren);
   }
-  const probe = await runProbeScript(provider, target, rawScreenText);
-  return mergeProviderState(provider, probe, rawScreenText, liveHcChildren);
+  let probe = null;
+  try { probe = await runProbeScript(provider, target, rawScreenText, { ...opts, maxTurns }); } catch { probe = null; }
+  const state = mergeProviderState(provider, probe, rawScreenText, liveHcChildren);
+  return probe && state ? state : { ...(state || {}), provider, probeFailed: true };
 };
 
 export const probeSlashCommands = async (target, providerOverride, nativeCwd = '') => {

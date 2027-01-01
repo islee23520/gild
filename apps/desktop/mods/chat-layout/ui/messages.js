@@ -8,7 +8,8 @@ import { filterDoriChannelView } from '../lib/dori-threads.js';
 import { resolveDoriDirectTimeline } from '../lib/dori-inline-threads.js';
 import { getDoriSummonTurns } from '../lib/dori-summon.js';
 import { mergeSummonTurnsChronologically } from '../lib/summon-anchor.js';
-import { TURN_WINDOW_STEP, expandTurnLimit, isMsgExpanded, resolveProgressiveTurnLimit, sliceVisibleTurns } from '../lib/feed-window.js';
+import { isMsgExpanded, resolveProgressiveTurnLimit, sliceVisibleTurns } from '../lib/feed-window.js';
+import { formatHistoryMoreLabel, resolveNextHistoryRequest } from '../lib/turn-history.js';
 import { alpha, semanticTokens } from '../lib/format.js';
 import { computeUserBubbleMaxWidth } from '../lib/markdown-blocks.js';
 import { PERSONAS_KEY, resolveSessionPersona } from '../lib/personas.js';
@@ -109,14 +110,14 @@ export const buildFeedChildren = (ctx) => {
             .child('전체 대화 보기')))
     );
   }
+  const nativeData = ctx.nativeState || view?.nativeData?.get?.(addr) || null, hasMoreOlder = Boolean(!target?.isDori && !target?.isRoom && nativeData?.hasMoreOlder);
   const { visible, startIndex, hiddenCount } = sliceVisibleTurns(feedTurns, resolveProgressiveTurnLimit(view, addr, feedTurns.length, ctx.cx));
-  if (hiddenCount > 0) {
+  if (hiddenCount > 0 || hasMoreOlder) {
+    const runHist = (loadAll, cx) => { const req = resolveNextHistoryRequest(view, addr, { visibleCount: visible.length, loadedCount: feedTurns.length, hasMoreOlder, loadAll }); if (req.needProbe && target && !target.isDori && !target.isRoom) view.refreshNative?.(cx, target, false, true); cx.notify(); };
     children.push(
-      h_flex().id('feed-load-more').w_full().min_w(0).px(10).py(6).gap(5).justify_center().items_center().rounded(6).cursor_pointer()
-        .bg(alpha(t.foreground, 0.03)).border(1).border_color(alpha(t.border, 0.5)).hover((st) => st.bg(t.hover))
-        .on_click((_e, cx) => { expandTurnLimit(view, addr, feedTurns.length); cx.notify(); })
-        .child(uiIcon('arrow-up', 11, t.muted))
-        .child(div().text_size(11).font_medium().text_color(t.muted).child(`이전 대화 ${Math.min(TURN_WINDOW_STEP, hiddenCount)}개 더 보기 (${hiddenCount}개 숨김)`))
+      h_flex().w_full().min_w(0).gap(6).items_center()
+        .child(h_flex().id('feed-load-more').flex_1().min_w(0).px(10).py(6).gap(5).justify_center().items_center().rounded(6).cursor_pointer().bg(alpha(t.foreground, 0.03)).border(1).border_color(alpha(t.border, 0.5)).hover((st) => st.bg(t.hover)).on_click((_e, cx) => runHist(false, cx)).child(uiIcon('arrow-up', 11, t.muted)).child(div().truncate().text_size(11).font_medium().text_color(t.muted).child(formatHistoryMoreLabel({ hiddenCount, hasMoreOlder, totalTurns: nativeData?.totalTurns, loadedCount: feedTurns.length }))))
+        .child(h_flex().id('feed-load-all').flex_shrink(0).px(10).py(6).gap(4).items_center().rounded(6).cursor_pointer().bg(alpha(t.foreground, 0.03)).border(1).border_color(alpha(t.border, 0.5)).hover((st) => st.bg(t.hover)).on_click((_e, cx) => runHist(true, cx)).child(div().text_size(11).font_medium().text_color(t.muted).child('처음부터 모두 보기')))
     );
   }
   visible.forEach((turn, localIdx) => {
@@ -162,7 +163,7 @@ export const buildFeedChildren = (ctx) => {
       if (canPreview()) addVideoRows(children, previews, msgKey, view);
       return;
     }
-    const isLastTurn = idx === feedTurns.length - 1, isLastLive = isLastTurn && target?.status === 'working';
+    const isLastTurn = idx === feedTurns.length - 1, isLastLive = isLastTurn && target?.status === 'working', showDoneBadge = isLastTurn && turn.role === 'agent' && target?.status === 'done' && !isLastLive && !ctx.pendingPrompt;
     const workEl = renderWorkBlock(view, `${addr}-${idx}`, work, isLastLive, Boolean(text), isLastTurn, t, model.workSummary);
     const artStrip = renderArtStrip(view, text, idx, targetMachine, t, turn.artifacts, target?.address || '', artLinks);
     const agentSelCtx = { view, msgKey, machine: targetMachine, availW };
@@ -182,6 +183,7 @@ export const buildFeedChildren = (ctx) => {
             .when(Boolean(roleLabel), (e) => e.child(div().px(6).py(1).rounded(99).bg(alpha(accent, 0.12)).text_size(9.5).font_semibold().text_color(accent).child(roleLabel)))
             .when(Boolean(turnTime), (e) => e.child(div().text_size(10.5).text_color(t.dim).child(turnTime)))
             .when(Boolean(extMeta), (e) => e.child(extMeta))
+            .when(showDoneBadge, (e) => e.child(div().id('turn-done-badge').px(6).py(1).rounded(99).bg(alpha(sem.done, 0.12)).border(1).border_color(alpha(sem.done, 0.28)).text_size(9.5).font_semibold().text_color(sem.done).child('✓ 완료')))
             .when(turn.role === 'output', (e) => e.child(div().text_size(9.5).text_color(sem.working).child('● live'))))
           .when(Boolean(workEl), (x) => x.child(workEl))
           .when(Boolean(bodyEl), (x) => x.child(bodyEl))

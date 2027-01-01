@@ -54,16 +54,46 @@ def read_head_lines(p, limit=16):
     return out
 
 
-def read_tail_lines(p, max_bytes=2621440):
+def read_tail_lines_meta(p, max_bytes=2621440):
     try:
         sz = os.path.getsize(p)
+        truncated = bool(max_bytes and max_bytes > 0 and sz > max_bytes)
         with open(p, "rb") as f:
-            if sz > max_bytes:
+            if truncated:
                 f.seek(sz - max_bytes)
                 f.readline()
-            return f.read().splitlines()
+            return f.read().splitlines(), truncated
     except OSError:
-        return []
+        return [], False
+
+
+def read_tail_lines(p, max_bytes=2621440):
+    return read_tail_lines_meta(p, max_bytes)[0]
+
+
+def parse_max_turns(raw, default=40):
+    s = str(raw or "").strip().lower()
+    if s in ("0", "all"):
+        return 0
+    try:
+        n = int(s)
+        return n if n > 0 else default
+    except ValueError:
+        return default
+
+
+ACTIVE_AGENT_STATES = ("BLOCKED", "WORKING", "RUNNING", "THINKING", "TOOL", "STREAMING")
+
+
+def is_turns_settled(turns, agent_state="", pending_prompt=None, has_pending_calls=False):
+    if pending_prompt or has_pending_calls:
+        return False
+    if str(agent_state or "").strip().upper() in ACTIVE_AGENT_STATES:
+        return False
+    if not turns:
+        return False
+    last = turns[-1]
+    return bool(isinstance(last, dict) and last.get("role") == "agent" and str(last.get("text") or "").strip())
 
 
 def parse_hint_lines(screen_hint):

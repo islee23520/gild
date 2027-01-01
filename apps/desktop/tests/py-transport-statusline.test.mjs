@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
+import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import test from 'node:test';
@@ -30,6 +31,21 @@ test('py-transport compresses 35KB+ AGY probe under Windows 32KB CreateProcessW 
   assert.ok(boot.length < 32000, `compressed bootstrap must be < 32000 chars, got ${boot.length}`);
   assert.equal(boot.includes('"'), false, 'bootstrap must avoid double quotes for Windows argv safety');
   assert.equal(boot.includes('\\'), false, 'bootstrap must avoid backslashes for Windows argv safety');
+
+  const verifyDecompress = (src) => {
+    const b = encodeRemotePyBootstrap(src);
+    const py = b.replace(
+      "exec(compile(b''.join(o).decode('utf-8'),'<probe>','exec'))",
+      "import hashlib;print(hashlib.sha256(b''.join(o)).hexdigest())",
+    );
+    assert.notEqual(py, b, 'expected LZW bootstrap path for >12KB input');
+    const got = execFileSync('python3', ['-B', '-X', 'utf8', '-c', py], { encoding: 'utf8' }).trim();
+    const exp = crypto.createHash('sha256').update(src, 'utf8').digest('hex');
+    assert.equal(got, exp, 'LZW bootstrap must roundtrip UTF-8 source losslessly');
+  };
+  verifyDecompress(fullAgy);
+  const satSrc = Array.from({ length: 4200 }, (_, i) => `k_${i.toString(36)} = '한글_${(i * 2654435761) >>> 0}'\n`).join('');
+  verifyDecompress(satSrc);
 
   const roundtripSrc = 'import json, sys\nprint(json.dumps({"ok": True, "arg": sys.argv[1], "quote": "\\""}))\n';
   const tinyBoot = encodeRemotePyBootstrap(roundtripSrc);

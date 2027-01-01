@@ -52,6 +52,14 @@ class ChatFeedSnapshot {
     this.terminalStatus = '',
     this.usingNative = true,
     this.convId = '',
+    this.totalTurns = 0,
+    this.hasMoreOlder = false,
+    this.terminalFgPid,
+    this.terminalCreatedMs,
+    this.terminalResumeId = '',
+    this.terminalProvider = '',
+    this.terminalCwd = '',
+    this.terminalMachine,
   });
 
   final List<ChatTurn> turns;
@@ -63,6 +71,14 @@ class ChatFeedSnapshot {
   final String terminalStatus;
   final bool usingNative;
   final String convId;
+  final int totalTurns;
+  final bool hasMoreOlder;
+  final int? terminalFgPid;
+  final int? terminalCreatedMs;
+  final String terminalResumeId;
+  final String terminalProvider;
+  final String terminalCwd;
+  final String? terminalMachine;
 }
 
 class SidePanelsSnapshot {
@@ -128,8 +144,13 @@ Future<ChatFeedSnapshot> fetchChatFeedSnapshot(
   required String fallbackProvider,
   required List<DoriSlackThread> previousDoriThreads,
   bool force = false,
+  int? maxTurns,
 }) async {
-  final qp = Uri(queryParameters: {'address': address, if (force) 'force': '1'}).query;
+  final qp = Uri(queryParameters: {
+    'address': address,
+    if (force) 'force': '1',
+    if (maxTurns != null) 'maxTurns': maxTurns <= 0 ? 'all' : '$maxTurns',
+  }).query;
   final res = await transport.getJson(profile, '/api/chat?$qp');
   final turns = ((res['turns'] as List?) ?? const [])
       .map((e) => ChatTurn.fromJson(Map<String, dynamic>.from(e as Map)))
@@ -137,12 +158,35 @@ Future<ChatFeedSnapshot> fetchChatFeedSnapshot(
   final rawScreen = '${res['rawScreen'] ?? ''}';
   final pp = res['pendingPrompt'];
   final pendingPrompt = pp is Map ? PendingPrompt.fromJson(Map<String, dynamic>.from(pp)) : null;
-  final termMap = res['terminal'] is Map ? Map<String, dynamic>.from(res['terminal'] as Map) : null;
-  final terminalStatus = '${termMap?['status'] ?? ''}'.trim();
+  final term = asMapVal(res['terminal']);
+  final terminalStatus = '${term['status'] ?? ''}'.trim();
+  final fgMap = asMapVal(term['foreground']);
+  final rawFgPid = term.containsKey('fgPid') && term['fgPid'] != null
+      ? term['fgPid']
+      : (fgMap.containsKey('pid') && fgMap['pid'] != null ? fgMap['pid'] : null);
+  final terminalFgPid = rawFgPid == null
+      ? null
+      : (rawFgPid is int
+          ? rawFgPid
+          : (rawFgPid is num ? rawFgPid.toInt() : int.tryParse('$rawFgPid'.trim())));
+  final rawCreatedMs = term.containsKey('createdMs') && term['createdMs'] != null
+      ? term['createdMs']
+      : (term.containsKey('created_ms') && term['created_ms'] != null ? term['created_ms'] : null);
+  final terminalCreatedMs = rawCreatedMs == null
+      ? null
+      : (rawCreatedMs is int
+          ? rawCreatedMs
+          : (rawCreatedMs is num ? rawCreatedMs.toInt() : int.tryParse('$rawCreatedMs'.trim())));
+  final terminalResumeId = '${term['resumeId'] ?? ''}'.trim();
+  final terminalProvider = '${term['provider'] ?? ''}'.trim();
+  final terminalCwd = '${term['cwd'] ?? ''}'.trim();
+  final rawMachine = term['machine'] == null ? '' : '${term['machine']}'.trim();
+  final terminalMachine = rawMachine.isEmpty ? null : rawMachine;
   if (address.startsWith('dori://')) {
     final threads = ((res['threads'] as List?) ?? const [])
         .map((e) => DoriSlackThread.fromJson(Map<String, dynamic>.from(e as Map)))
         .toList();
+    final parsedTotal = asIntVal(res['totalTurns'], turns.length);
     return ChatFeedSnapshot(
       turns: turns,
       rawScreen: rawScreen,
@@ -150,6 +194,14 @@ Future<ChatFeedSnapshot> fetchChatFeedSnapshot(
       doriThreads: threads,
       inspector: null,
       terminalStatus: terminalStatus,
+      totalTurns: parsedTotal > 0 ? parsedTotal : turns.length,
+      hasMoreOlder: res['hasMoreOlder'] == true,
+      terminalFgPid: terminalFgPid,
+      terminalCreatedMs: terminalCreatedMs,
+      terminalResumeId: terminalResumeId,
+      terminalProvider: terminalProvider,
+      terminalCwd: terminalCwd,
+      terminalMachine: terminalMachine,
     );
   }
   final nat = res['native'];
@@ -160,6 +212,12 @@ Future<ChatFeedSnapshot> fetchChatFeedSnapshot(
   final cleanConvTitle = RegExp(r'(?:resume\s+conversation|conversation)\s+[0-9a-f-]{8,}', caseSensitive: false).hasMatch(rawTitle) ? '' : rawTitle;
   final usingNative = res['usingNative'] == true;
   final convId = nat is Map ? '${nat['convId'] ?? ''}'.trim() : '';
+  final parsedTotal = asIntVal(
+    res['totalTurns'] ?? (nat is Map ? nat['totalTurns'] : null),
+    turns.length,
+  );
+  final totalTurns = parsedTotal > 0 ? parsedTotal : turns.length;
+  final hasMoreOlder = res['hasMoreOlder'] == true || (nat is Map && nat['hasMoreOlder'] == true);
   return ChatFeedSnapshot(
     turns: turns,
     rawScreen: rawScreen,
@@ -170,6 +228,14 @@ Future<ChatFeedSnapshot> fetchChatFeedSnapshot(
     terminalStatus: terminalStatus,
     usingNative: usingNative,
     convId: convId,
+    totalTurns: totalTurns,
+    hasMoreOlder: hasMoreOlder,
+    terminalFgPid: terminalFgPid,
+    terminalCreatedMs: terminalCreatedMs,
+    terminalResumeId: terminalResumeId,
+    terminalProvider: terminalProvider,
+    terminalCwd: terminalCwd,
+    terminalMachine: terminalMachine,
   );
 }
 

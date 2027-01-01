@@ -17,6 +17,7 @@ import { isE2eeControlPlanePath } from './saas-guard.mjs';
 import { createHostTrustStore, createLocalSecretManager, createTicketStore } from './security-tickets.mjs';
 import { cleanNativeSessionTitle, mergeDesktopSnapshots } from './desktop-sync.mjs';
 import { createGithubAuth } from './github-auth.mjs';
+import { normalizeMaxTurns } from './hc-bridge.mjs';
 import { detectPendingPrompt } from './prompt-detect.mjs';
 import { spawnLocalPty } from './pty-ws.mjs';
 import { extractScreenHint } from './session-history.mjs';
@@ -40,6 +41,158 @@ const enrichTurns = (turns, defaultMachine = null) =>
     }),
   );
 
+const turnStableId = (t) => String(t?.id ?? t?.stepIndex ?? t?.uuid ?? t?.invocationId ?? '').trim();
+
+const turnAnchorKey = (t) => {
+  const sid = turnStableId(t);
+  const role = String(t?.role || '').trim();
+  const at = String(t?.at || '').trim();
+  const text = String(t?.text || '').trim();
+  const ws = String(t?.workSummary || summarizeWorkBlock(t?.work) || '').trim();
+  const wl = Array.isArray(t?.work) ? t.work.length : 0;
+  return `${sid}\x1f${role}\x1f${at}\x1f${text}\x1f${ws}\x1f${wl}`;
+};
+
+const sameTurnIdentity = (a, b, anchored = false) => {
+  if (String(a?.role || '').trim() !== 'agent' || String(b?.role || '').trim() !== 'agent') return false;
+  const sidA = turnStableId(a);
+  const sidB = turnStableId(b);
+  if (sidA && sidB) return sidA === sidB;
+  const atA = String(a?.at || '').trim();
+  const atB = String(b?.at || '').trim();
+  if (atA && atB && atA !== atB) return Boolean(anchored);
+  return true;
+};
+
+const isStreamingGrowth = (prevTurn, nextTurn, anchored = false) => {
+  if (!sameTurnIdentity(prevTurn, nextTurn, anchored)) return false;
+  const prevText = String(prevTurn?.text || '').trim();
+  const nextText = String(nextTurn?.text || '').trim();
+  const prevWorkLen = Array.isArray(prevTurn?.work) ? prevTurn.work.length : 0;
+  const nextWorkLen = Array.isArray(nextTurn?.work) ? nextTurn.work.length : 0;
+  return (nextText.length > prevText.length && (!prevText || nextText.startsWith(prevText)))
+    || (nextText === prevText && nextWorkLen > prevWorkLen);
+};
+
+const isStreamingRegression = (prevTurn, nextTurn, anchored = false) => {
+  if (!sameTurnIdentity(prevTurn, nextTurn, anchored)) return false;
+  const prevText = String(prevTurn?.text || '').trim();
+  const nextText = String(nextTurn?.text || '').trim();
+  const prevWorkLen = Array.isArray(prevTurn?.work) ? prevTurn.work.length : 0;
+  const nextWorkLen = Array.isArray(nextTurn?.work) ? nextTurn.work.length : 0;
+  return (prevText.length > nextText.length && (!nextText || prevText.startsWith(nextText)))
+    || (nextText === prevText && prevWorkLen > nextWorkLen);
+};
+
+const isWorkCapUpdate = (prevTurn, nextTurn, anchored = false) => {
+  if (!sameTurnIdentity(prevTurn, nextTurn, anchored)) return false;
+  const prevText = String(prevTurn?.text || '').trim();
+  const nextText = String(nextTurn?.text || '').trim();
+  const prevWorkLen = Array.isArray(prevTurn?.work) ? prevTurn.work.length : 0;
+  const nextWorkLen = Array.isArray(nextTurn?.work) ? nextTurn.work.length : 0;
+  return prevText === nextText && prevWorkLen > 0 && prevWorkLen === nextWorkLen;
+};
+
+export const mergeTurnsMonotonic = (prevTurns, nextTurns) => {
+  const prev = Array.isArray(prevTurns) ? prevTurns : [];
+  const next = Array.isArray(nextTurns) ? nextTurns : [];
+  if (!prev.length) return next;
+  if (!next.length) return prev;
+  const prevKeys = prev.map(turnAnchorKey);
+  const nextKeys = next.map(turnAnchorKey);
+  const prevLen = prevKeys.length;
+  const nextLen = nextKeys.length;
+
+  let bestOffset = null;
+  let bestExact = -1;
+  let bestOverlap = -1;
+  let bestStream = Infinity;
+  let bestRelaxed = Infinity;
+
+  for (let offset = -(nextLen - 1); offset <= prevLen - 1; offset += 1) {
+    const startJ = Math.max(0, -offset);
+    const endJ = Math.min(nextLen, prevLen - offset);
+    const overlapLen = endJ - startJ;
+    let exactCount = 0;
+    let streamCount = 0;
+    let relaxedStreamCount = 0;
+    let valid = true;
+    for (let j = startJ; j < endJ; j += 1) {
+      const i = offset + j;
+      if (prevKeys[i] === nextKeys[j]) {
+        exactCount += 1;
+      } else if (isStreamingGrowth(prev[i], next[j], false) || isStreamingRegression(prev[i], next[j], false) || isWorkCapUpdate(prev[i], next[j], false)) {
+        streamCount += 1;
+      } else if (isStreamingGrowth(prev[i], next[j], true) || isStreamingRegression(prev[i], next[j], true) || isWorkCapUpdate(prev[i], next[j], true)) {
+        streamCount += 1;
+        relaxedStreamCount += 1;
+      } else {
+        valid = false;
+        break;
+      }
+    }
+    if (relaxedStreamCount > 0 && exactCount === 0) valid = false;
+    if (!valid) continue;
+    // Prefer more exact matches, longer overlap, fewer streaming mutations, fewer relaxed matches, then rightmost alignment.
+    const isBetter = bestOffset === null
+      || exactCount > bestExact
+      || (exactCount === bestExact && overlapLen > bestOverlap)
+      || (exactCount === bestExact && overlapLen === bestOverlap && streamCount < bestStream)
+      || (exactCount === bestExact && overlapLen === bestOverlap && streamCount === bestStream && relaxedStreamCount < bestRelaxed)
+      || (exactCount === bestExact && overlapLen === bestOverlap && streamCount === bestStream && relaxedStreamCount === bestRelaxed && offset > bestOffset);
+    if (isBetter) {
+      bestOffset = offset;
+      bestExact = exactCount;
+      bestOverlap = overlapLen;
+      bestStream = streamCount;
+      bestRelaxed = relaxedStreamCount;
+    }
+  }
+
+  if (bestOffset === null) return next;
+
+  const startJ = Math.max(0, -bestOffset);
+  const endJ = Math.min(nextLen, prevLen - bestOffset);
+  const prefix = bestOffset > 0
+    ? prev.slice(0, bestOffset)
+    : (bestOffset < 0 ? next.slice(0, -bestOffset) : []);
+  const overlap = [];
+  for (let j = startJ; j < endJ; j += 1) {
+    const i = bestOffset + j;
+    overlap.push(isStreamingRegression(prev[i], next[j], bestExact > 0) ? prev[i] : next[j]);
+  }
+  const suffix = (bestOffset + nextLen < prevLen)
+    ? prev.slice(bestOffset + nextLen)
+    : ((bestOffset + nextLen > prevLen) ? next.slice(prevLen - bestOffset) : []);
+  return [...prefix, ...overlap, ...suffix];
+};
+
+const normStartedAt = (v) => (v === null || v === undefined || v === '' || v === 0 || v === '0') ? '' : String(v).trim();
+const normFgPid = (tm) => {
+  const s = String(tm?.fgPid || tm?.foreground?.pid || '').trim();
+  return s === '0' ? '' : s;
+};
+const extractNativeIdentity = (tm, native = null) => ({
+  fgPid: normFgPid(tm),
+  provider: String(native?.provider || tm?.provider || '').trim().toLowerCase(),
+  convId: String(native?.convId || '').trim(),
+  resumeId: String(native?.resumeId || tm?.resumeId || '').trim(),
+  startedAt: normStartedAt(native?.startedAt ?? tm?.startedAt ?? tm?.createdMs),
+});
+const retainedSessionKey = (address, tm, id) =>
+  `${address}|${id.fgPid || tm?.fgPid || 0}|${id.provider}|${id.resumeId}|${id.startedAt}|${id.convId}`;
+const isIdentityCompatible = (prev, nextId, { isFallback = false, nextHasTurns = false } = {}) => {
+  if (!prev) return false;
+  if (prev.fgPid && (!nextId.fgPid || prev.fgPid !== nextId.fgPid)) return false;
+  if (prev.provider && nextId.provider && prev.provider !== nextId.provider) return false;
+  if (prev.convId && nextId.convId && prev.convId !== nextId.convId) return false;
+  if (prev.resumeId && nextId.resumeId && prev.resumeId !== nextId.resumeId) return false;
+  if (prev.startedAt && (!nextId.startedAt || prev.startedAt !== nextId.startedAt)) return false;
+  if (prev.convId && !nextId.convId && !isFallback && nextHasTurns) return false;
+  return true;
+};
+const projectTurns = (turns, reqMaxTurns) => (reqMaxTurns > 0 ? turns.slice(-reqMaxTurns) : turns);
+
 const DEFAULT_PREFS = { theme: 'system', defaultAgent: null, verbose: true, mainAgentIcon: 'default', userAvatarPreset: 'neutral' };
 const VALID_MAIN_ICONS = new Set(['default', 'agy', 'codex', 'claude', 'omo']);
 const VALID_USER_AVATAR_PRESETS = new Set(['neutral', 'haeun', 'juno', 'mina', 'leo', 'sora', 'taemin', 'yuna', 'sion']);
@@ -60,13 +213,25 @@ export const createRouter = ({ bridge, dataDir, authToken = '', githubAuth = nul
   const prefix = normBase ? (normBase.startsWith('/') ? normBase : `/${normBase}`) : '';
   const prefsPath = path.join(dataDir, 'prefs.json');
   const nativeTitleCache = new Map();
-  const lastGoodNativeMap = new Map();
+  const retainedNativeMap = new Map();
+  const activeRetainedKeyByAddr = new Map();
   const chatReqSeqMap = new Map();
   const chatBlankSeqMap = new Map();
   const chatWriteSeqMap = new Map();
   const chatStatusWriteSeqMap = new Map();
   const outpacedRetryMap = new Map();
   const resolvedStatusStore = createResolvedStatusStore();
+  const dropRetainedForAddress = (address) => {
+    const prevKey = activeRetainedKeyByAddr.get(address);
+    if (prevKey) {
+      retainedNativeMap.delete(prevKey);
+      activeRetainedKeyByAddr.delete(address);
+    }
+    const addrPrefix = `${address}|`;
+    for (const k of retainedNativeMap.keys()) {
+      if (k.startsWith(addrPrefix)) retainedNativeMap.delete(k);
+    }
+  };
   const outpacedRetryKey = (address, rawScreen, turns) => {
     const s = String(rawScreen || '');
     const list = Array.isArray(turns) ? turns : [];
@@ -316,16 +481,18 @@ export const createRouter = ({ bridge, dataDir, authToken = '', githubAuth = nul
         chatReqSeqMap.set(address, chatReqSeq);
         const tm = await resolveTerminal(address);
         const forceProbe = url.searchParams.get('force') === '1';
+        const maxTurns = normalizeMaxTurns(url.searchParams.get('maxTurns'));
+        const reqMaxTurns = maxTurns === '0' ? 0 : (maxTurns ? Number(maxTurns) : 0);
+        const isFullRead = maxTurns === '0';
         const rawScreen = await bridge.readScreen(address, 140);
         const blankScreen = extractScreenHint(rawScreen) === '__BLANK__';
-        const goodKey = `${address}|${tm.fgPid || 0}|${tm.createdMs || 0}|${String(tm.statusTitle || '').trim().toLowerCase()}`;
         if (blankScreen) {
           if (chatReqSeq > (chatBlankSeqMap.get(address) || 0)) chatBlankSeqMap.set(address, chatReqSeq);
-          if (chatReqSeq >= (chatWriteSeqMap.get(address) || 0)) lastGoodNativeMap.delete(goodKey);
+          if (chatReqSeq >= (chatWriteSeqMap.get(address) || 0)) dropRetainedForAddress(address);
         }
         const preSuperseded = (chatBlankSeqMap.get(address) || 0) > chatReqSeq || (chatWriteSeqMap.get(address) || 0) > chatReqSeq;
         const [nativeRes, localPrefs] = await Promise.all([
-          preSuperseded ? Promise.resolve(null) : bridge.probeNative(tm, forceProbe || blankScreen, rawScreen),
+          preSuperseded ? Promise.resolve(null) : bridge.probeNative(tm, forceProbe || blankScreen, rawScreen, { maxTurns }),
           loadPrefs(),
         ]);
         let native = nativeRes;
@@ -333,12 +500,23 @@ export const createRouter = ({ bridge, dataDir, authToken = '', githubAuth = nul
           const retryKey = outpacedRetryKey(address, rawScreen, native.turns);
           const nowMs = Date.now();
           const prevAt = outpacedRetryMap.get(retryKey) || 0;
-          if (!prevAt || (nowMs - prevAt) >= 15_000) {
+          if (!prevAt || (nowMs - prevAt) >= 4_000) {
             outpacedRetryMap.delete(retryKey);
             outpacedRetryMap.set(retryKey, nowMs);
             if (outpacedRetryMap.size > 64) outpacedRetryMap.delete(outpacedRetryMap.keys().next().value);
-            const freshNative = await bridge.probeNative(tm, true, rawScreen);
-            if (freshNative?.turns?.length) native = freshNative;
+            const freshNative = await bridge.probeNative(tm, true, rawScreen, { maxTurns });
+            if (freshNative?.turns?.length) {
+              const curId = extractNativeIdentity(tm, native);
+              const freshId = extractNativeIdentity(tm, freshNative);
+              const compat = isIdentityCompatible(curId, freshId, { isFallback: false, nextHasTurns: true });
+              native = compat
+                ? {
+                    ...freshNative,
+                    turns: mergeTurnsMonotonic(native.turns, freshNative.turns),
+                    totalTurns: Math.max(Number(freshNative.totalTurns) || 0, Number(native.totalTurns) || 0),
+                  }
+                : freshNative;
+            }
           }
         }
         let staleFallback = false;
@@ -349,14 +527,62 @@ export const createRouter = ({ bridge, dataDir, authToken = '', githubAuth = nul
         const supersededByBlank = latestBlankSeq > chatReqSeq;
         const supersededByNewer = (chatWriteSeqMap.get(address) || 0) > chatReqSeq || (chatStatusWriteSeqMap.get(address) || 0) > chatReqSeq;
         if (!blankScreen && !supersededByBlank && !supersededByNewer) {
+          const activeKey = activeRetainedKeyByAddr.get(address);
+          const prevGood = activeKey ? retainedNativeMap.get(activeKey) : null;
+          const nextId = extractNativeIdentity(tm, native);
           if (native?.turns?.length) {
+            const compat = Boolean(prevGood && prevGood.seq > latestBlankSeq && isIdentityCompatible(prevGood, nextId, { isFallback: false, nextHasTurns: true }));
+            if (prevGood && !compat) dropRetainedForAddress(address);
+            const basePrev = compat ? prevGood : null;
+            const mergedTurns = basePrev ? mergeTurnsMonotonic(basePrev.turns, native.turns) : native.turns;
+            const projected = projectTurns(mergedTurns, reqMaxTurns);
+            const totalTurns = Math.max(Number(native.totalTurns) || 0, Number(basePrev?.totalTurns) || 0, mergedTurns.length);
+            const prevPrefixPreserved = Boolean(
+              basePrev?.turns?.length
+              && mergedTurns.length >= basePrev.turns.length
+              && turnAnchorKey(mergedTurns[0]) === turnAnchorKey(basePrev.turns[0]),
+            );
+            const prevAllKnown = Boolean(basePrev?.hasMoreOlder === false && prevPrefixPreserved && mergedTurns.length >= totalTurns);
+            const baseHasMore = (native.hasMoreOlder === false || prevAllKnown)
+              ? (totalTurns > mergedTurns.length)
+              : (isFullRead
+                  ? Boolean(native.hasMoreOlder || totalTurns > mergedTurns.length)
+                  : Boolean(native.hasMoreOlder || basePrev?.hasMoreOlder || totalTurns > mergedTurns.length));
+            const hasMoreOlder = baseHasMore || (mergedTurns.length > projected.length);
+            const { turns: _t, totalTurns: _tt, hasMoreOlder: _hm, ...meta } = native;
+            const nextKey = retainedSessionKey(address, tm, nextId);
+            if (activeKey && activeKey !== nextKey) dropRetainedForAddress(address);
+            retainedNativeMap.delete(nextKey);
             chatWriteSeqMap.set(address, chatReqSeq);
-            lastGoodNativeMap.set(goodKey, { at: Date.now(), seq: chatReqSeq, statusMs: tmStatusMs, rawStatus: rawNorm, native });
-            if (lastGoodNativeMap.size > 64) lastGoodNativeMap.delete(lastGoodNativeMap.keys().next().value);
+            retainedNativeMap.set(nextKey, {
+              ...nextId,
+              turns: mergedTurns,
+              totalTurns,
+              hasMoreOlder: baseHasMore,
+              meta,
+              updatedAt: Date.now(),
+              seq: chatReqSeq,
+              statusMs: tmStatusMs,
+              rawStatus: rawNorm,
+            });
+            activeRetainedKeyByAddr.set(address, nextKey);
+            while (retainedNativeMap.size > 64) {
+              const oldestKey = retainedNativeMap.keys().next().value;
+              retainedNativeMap.delete(oldestKey);
+              for (const [a, k] of activeRetainedKeyByAddr.entries()) {
+                if (k === oldestKey) activeRetainedKeyByAddr.delete(a);
+              }
+            }
+            native = { ...meta, turns: projected, totalTurns, hasMoreOlder };
           } else {
-            const prevGood = lastGoodNativeMap.get(goodKey);
-            if (prevGood && prevGood.seq > latestBlankSeq && (Date.now() - prevGood.at) < 15_000) {
-              native = prevGood.native;
+            const compat = Boolean(prevGood && isIdentityCompatible(prevGood, nextId, { isFallback: true, nextHasTurns: false }));
+            if (prevGood && !compat) {
+              dropRetainedForAddress(address);
+            } else if (prevGood && prevGood.seq > latestBlankSeq && (Date.now() - prevGood.updatedAt) < 15_000) {
+              const projected = projectTurns(prevGood.turns, reqMaxTurns);
+              const totalTurns = Math.max(Number(prevGood.totalTurns) || 0, prevGood.turns.length);
+              const hasMoreOlder = Boolean(prevGood.hasMoreOlder) || (prevGood.turns.length > projected.length);
+              native = { ...prevGood.meta, turns: projected, totalTurns, hasMoreOlder };
               staleFallback = true;
               fallbackStatusFresh = prevGood.statusMs === tmStatusMs && prevGood.rawStatus === rawNorm;
             }
@@ -391,8 +617,12 @@ export const createRouter = ({ bridge, dataDir, authToken = '', githubAuth = nul
           ? { ...safeTm, sessionTitle: customTitle, isCustomTitle: true }
           : (convTitle ? { ...safeTm, sessionTitle: convTitle, isCustomTitle: false } : safeTm);
         const termOut = { ...baseTermOut, status: reconciledStatus };
-        const payload = { terminal: termOut, native: nativeOut, convTitle, turns, usingNative, staleFallback, rawScreen, pendingPrompt, ts: Date.now() };
-        const etagView = { terminal: termOut, native: nativeOut, convTitle, turns, usingNative, rawScreen, pendingPrompt };
+        const totalTurns = usingNative && Number.isFinite(Number(nativeOut?.totalTurns)) && Number(nativeOut.totalTurns) > 0
+          ? Math.max(Number(nativeOut.totalTurns), turns.length)
+          : turns.length;
+        const hasMoreOlder = usingNative ? Boolean(nativeOut?.hasMoreOlder) : false;
+        const payload = { terminal: termOut, native: nativeOut, convTitle, turns, totalTurns, hasMoreOlder, usingNative, staleFallback, rawScreen, pendingPrompt, ts: Date.now() };
+        const etagView = { terminal: termOut, native: nativeOut, convTitle, turns, totalTurns, hasMoreOlder, usingNative, rawScreen, pendingPrompt };
         return sendJsonWithEtag(req, res, 200, payload, etagView);
       }
 

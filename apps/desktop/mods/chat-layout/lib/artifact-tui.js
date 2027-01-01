@@ -4,6 +4,7 @@ import {
   BARE_PROMPT_RE, PICKER_ACTIONS_RE, PICKER_HDR_RE, PICKER_KEYS_RE,
   buildAgyPickerKeys, buildArtifactApprovalPlan, cleanTailLines, detectAgyArtifactTui,
 } from './artifact-tui-parse.js';
+import { createDelayedRefreshGuard } from './target-gen.js';
 
 export { buildAgyPickerKeys, buildArtifactApprovalPlan, detectAgyArtifactTui };
 
@@ -93,6 +94,7 @@ export const submitArtifactReview = (
   let sendOneKey = createKeySender({ runFn: hasRealPane ? run : null, hcFn: hc, target: hasRealPane ? target : { address: sessionAddr } });
   const sendViaHc = createKeySender({ runFn: null, hcFn: hc, target: { address: sessionAddr } });
   const prevDismissed = startDraft?.dismissedSig ?? null;
+  const guardedRefresh = createDelayedRefreshGuard(view, target || sessionAddr);
   if (startDraft && startDraftSig !== '__NO_DELETE__') { startDraft.submitting = true; startDraft.dismissedSig = startDraft.sig; }
   if (view) view.forceRefreshUntil = Date.now() + 8000;
   inflightArtifactSessions.add(sessionAddr);
@@ -166,11 +168,7 @@ export const submitArtifactReview = (
         : (effDecision === 'review' || effDecision === 'feedback' ? '아티팩트 리뷰 전송됨' : (effDecision === 'approve-all' ? '아티팩트 전체 승인됨' : '아티팩트 승인 전송됨'));
       notify?.({ title, body: text.slice(0, 120), level: 'info' });
       onDone?.(true, ncx);
-      const refreshNow = (rcx) => {
-        view?.refreshTranscript?.(rcx, sessionAddr, true);
-        if (target) view?.refreshNative?.(rcx, target, true, true);
-        view?.refreshRoom?.(rcx, true);
-      };
+      const refreshNow = (rcx) => guardedRefresh(rcx, { transcript: true, native: Boolean(target), room: true, transcriptScroll: true, nativeScroll: true });
       ncx?.timer?.after?.(60, refreshNow);
       ncx?.timer?.after?.(450, refreshNow);
       ncx?.notify?.();

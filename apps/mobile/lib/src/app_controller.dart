@@ -70,23 +70,188 @@ const String _kDefaultRelayName = kDefaultRelayUrl == 'http://127.0.0.1:4178' ? 
 enum ChatViewMode { chat, terminal }
 enum InspectorTab { overview, dag, git, config, diff, todos, subagents, tools, artifacts, browser }
 
+String _turnAnchorKey(ChatTurn t) {
+  final sid = t.invocationId.trim();
+  return '$sid\x1f${t.role.trim()}\x1f${t.at.trim()}\x1f${t.text.trim()}\x1f${t.workSummary.trim()}\x1f${t.work.length}';
+}
+
+bool _sameAgentTurnIdentity(ChatTurn a, ChatTurn b, {bool anchored = false}) {
+  if (a.role.trim() != 'agent' || b.role.trim() != 'agent') return false;
+  final sidA = a.invocationId.trim();
+  final sidB = b.invocationId.trim();
+  if (sidA.isNotEmpty && sidB.isNotEmpty) return sidA == sidB;
+  final atA = a.at.trim();
+  final atB = b.at.trim();
+  if (atA.isNotEmpty && atB.isNotEmpty && atA != atB) return anchored;
+  return true;
+}
+
+bool _isStreamingGrowth(ChatTurn prevTurn, ChatTurn nextTurn, {bool anchored = false}) {
+  if (!_sameAgentTurnIdentity(prevTurn, nextTurn, anchored: anchored)) return false;
+  final prevText = prevTurn.text.trim();
+  final nextText = nextTurn.text.trim();
+  return (nextText.length > prevText.length && (prevText.isEmpty || nextText.startsWith(prevText))) ||
+      (nextText == prevText && nextTurn.work.length > prevTurn.work.length);
+}
+
+bool _isStreamingRegression(ChatTurn prevTurn, ChatTurn nextTurn, {bool anchored = false}) {
+  if (!_sameAgentTurnIdentity(prevTurn, nextTurn, anchored: anchored)) return false;
+  final prevText = prevTurn.text.trim();
+  final nextText = nextTurn.text.trim();
+  return (prevText.length > nextText.length && (nextText.isEmpty || prevText.startsWith(nextText))) ||
+      (nextText == prevText && prevTurn.work.length > nextTurn.work.length);
+}
+
+bool _isWorkCapUpdate(ChatTurn prevTurn, ChatTurn nextTurn, {bool anchored = false}) {
+  if (!_sameAgentTurnIdentity(prevTurn, nextTurn, anchored: anchored)) return false;
+  return prevTurn.text.trim() == nextTurn.text.trim() &&
+      prevTurn.work.isNotEmpty &&
+      prevTurn.work.length == nextTurn.work.length;
+}
+
+/// Merges incoming native turns monotonically within the same conversation so
+/// transient empty, stale, or shorter-window polls never drop older loaded
+/// history or recently delivered messages.
+List<ChatTurn> mergeNativeTurnsMonotonic({
+  required List<ChatTurn> previous,
+  required List<ChatTurn> incoming,
+  bool sameConversation = true,
+  String prevConvId = '',
+  String nextConvId = '',
+  bool sameSessionGeneration = true,
+}) {
+  final prevId = prevConvId.trim();
+  final nextId = nextConvId.trim();
+
+  if (!sameConversation || !sameSessionGeneration) return incoming;
+  if (prevId.isNotEmpty && nextId.isNotEmpty && prevId != nextId) return incoming;
+  if (prevId.isNotEmpty && nextId.isEmpty && incoming.isNotEmpty) return incoming;
+
+  // Case 0: empty previous or transient empty incoming (within verified same session).
+  if (previous.isEmpty) return incoming;
+  if (incoming.isEmpty) return previous;
+
+  final prevKeys = [for (final t in previous) _turnAnchorKey(t)];
+  final nextKeys = [for (final t in incoming) _turnAnchorKey(t)];
+  final prevLen = prevKeys.length;
+  final nextLen = nextKeys.length;
+
+  int? bestOffset;
+  var bestExact = -1;
+  var bestOverlap = -1;
+  var bestStream = 1 << 30;
+  var bestRelaxed = 1 << 30;
+  for (var offset = -(nextLen - 1); offset <= prevLen - 1; offset++) {
+    final startJ = max(0, -offset);
+    final endJ = min(nextLen, prevLen - offset);
+    final overlapLen = endJ - startJ;
+    if (overlapLen <= 0) continue;
+    var exactCount = 0;
+    var streamCount = 0;
+    var relaxedStreamCount = 0;
+    var valid = true;
+    for (var j = startJ; j < endJ; j++) {
+      if (prevKeys[offset + j] == nextKeys[j]) {
+        exactCount += 1;
+      } else {
+        final p = previous[offset + j];
+        final n = incoming[j];
+        if (_isStreamingGrowth(p, n) || _isStreamingRegression(p, n) || _isWorkCapUpdate(p, n)) {
+          streamCount += 1;
+        } else if (_isStreamingGrowth(p, n, anchored: true) ||
+            _isStreamingRegression(p, n, anchored: true) ||
+            _isWorkCapUpdate(p, n, anchored: true)) {
+          streamCount += 1;
+          relaxedStreamCount += 1;
+        } else {
+          valid = false;
+          break;
+        }
+      }
+    }
+    if (valid && relaxedStreamCount > 0 && exactCount == 0) {
+      valid = false;
+    }
+    if (!valid) continue;
+    final better = bestOffset == null ||
+        exactCount > bestExact ||
+        (exactCount == bestExact && overlapLen > bestOverlap) ||
+        (exactCount == bestExact && overlapLen == bestOverlap && streamCount < bestStream) ||
+        (exactCount == bestExact &&
+            overlapLen == bestOverlap &&
+            streamCount == bestStream &&
+            relaxedStreamCount < bestRelaxed) ||
+        (exactCount == bestExact &&
+            overlapLen == bestOverlap &&
+            streamCount == bestStream &&
+            relaxedStreamCount == bestRelaxed &&
+            offset > bestOffset);
+    if (better) {
+      bestOffset = offset;
+      bestExact = exactCount;
+      bestOverlap = overlapLen;
+      bestStream = streamCount;
+      bestRelaxed = relaxedStreamCount;
+    }
+  }
+
+  if (bestOffset == null) return incoming;
+
+  final startJ = max(0, -bestOffset);
+  final endJ = min(nextLen, prevLen - bestOffset);
+  final prefix = bestOffset > 0
+      ? previous.sublist(0, bestOffset)
+      : (bestOffset < 0 ? incoming.sublist(0, -bestOffset) : const <ChatTurn>[]);
+  final overlap = <ChatTurn>[
+    for (var j = startJ; j < endJ; j++)
+      _isStreamingRegression(previous[bestOffset + j], incoming[j], anchored: bestExact > 0)
+          ? previous[bestOffset + j]
+          : incoming[j],
+  ];
+  final suffix = (bestOffset + nextLen < prevLen)
+      ? previous.sublist(bestOffset + nextLen)
+      : ((bestOffset + nextLen > prevLen) ? incoming.sublist(prevLen - bestOffset) : const <ChatTurn>[]);
+  return [...prefix, ...overlap, ...suffix];
+}
+
+class _ScopedPendingTurn {
+  const _ScopedPendingTurn({
+    required this.entry,
+    required this.sessionGen,
+    required this.convId,
+  });
+  final OptimisticTurnEntry entry;
+  final String sessionGen;
+  final String convId;
+}
+
 class _CachedFeedSnapshot {
   const _CachedFeedSnapshot({
     required this.turns,
     required this.rawScreen,
     required this.cachedAtMs,
+    this.gatewayKey = '',
+    this.sessionGeneration = '',
+    this.fgPid = 0,
     this.usingNative = true,
     this.convId = '',
     this.pendingPrompt,
     this.inspector,
+    this.totalTurns = 0,
+    this.hasMoreOlder = false,
   });
   final List<ChatTurn> turns;
   final String rawScreen;
   final int cachedAtMs;
+  final String gatewayKey;
+  final String sessionGeneration;
+  final int fgPid;
   final bool usingNative;
   final String convId;
   final PendingPrompt? pendingPrompt;
   final NativeInspectorState? inspector;
+  final int totalTurns;
+  final bool hasMoreOlder;
 }
 
 class HerdrAppController extends ChangeNotifier {
@@ -475,7 +640,7 @@ class HerdrAppController extends ChangeNotifier {
   final Map<String, List<ArtifactReviewComment>> _reviewComments = {};
   int _quoteFocusSeq = 0;
   int _composerFocusSeq = 0;
-  final Map<String, List<OptimisticTurnEntry>> _pendingSent = {};
+  final Map<String, List<_ScopedPendingTurn>> _pendingSent = {};
   final Map<String, _CachedFeedSnapshot> _feedCache = {};
   List<String> renderedSessionOrder = const [];
   bool scrollBottomInstant = false;
@@ -495,7 +660,15 @@ class HerdrAppController extends ChangeNotifier {
   bool chatLoading = false;
   bool chatRefreshing = false;
   bool _turnsUsingNative = false;
+  String _turnsGatewayKey = '';
+  String _turnsSessionGen = '';
+  int _turnsFgPid = 0;
   String _turnsConvId = '';
+  int totalChatTurns = 0;
+  bool hasMoreOlderTurns = false;
+  bool loadingOlderHistory = false;
+  final Map<String, int> _chatTurnLimits = <String, int>{};
+  final Map<String, int> _sessionGenerationEpochs = <String, int>{};
   List<DoriSlackThread> doriThreads = const [];
   DoriReplyPolicy doriReplyPolicy = DoriReplyPolicy.draftApprove;
   DoriInboxState doriInboxState = const DoriInboxState();
@@ -595,7 +768,7 @@ class HerdrAppController extends ChangeNotifier {
   bool _disposed = false, _stateBusy = false, _chatBusy = false, _pollingEnabled = false, _appActive = true, _localPrefsLoaded = false, _hasSavedMainAgentIcon = false;
   int _stateBusySinceMs = 0, _chatBusySinceMs = 0;
   Future<void> _saveQueue = Future<void>.value();
-  int _chatReqSeq = 0, _sideReqSeq = 0, _stateReqSeq = 0, _missedActivePolls = 0;
+  int _chatReqSeq = 0, _loadingOlderReqSeq = 0, _sideReqSeq = 0, _stateReqSeq = 0, _missedActivePolls = 0;
   DateTime _lastSelectedAt = DateTime.fromMillisecondsSinceEpoch(0);
   String _lastStateSig = '', _lastChatSig = '', _lastSideSig = '';
 
@@ -967,6 +1140,7 @@ class HerdrAppController extends ChangeNotifier {
     if (_liveTransport is HttpHerdrTransport) {
       _liveTransport.clearE2eeSession(activeProfile);
     }
+    _clearGatewayChatState();
     connectionError = '403 Device revoked: $reason';
     channels.bumpAll();
     _emit();
@@ -1104,6 +1278,82 @@ class HerdrAppController extends ChangeNotifier {
     }
   }
 
+  String get _activeGatewayKey {
+    final hostId = _liveTransport is HttpHerdrTransport ? (_liveTransport.currentHostId(activeProfile) ?? '') : '';
+    return '${activeProfile.cleanBaseUrl}|${activeProfile.token}|$hostId|$demoMode';
+  }
+
+  String _sessionScopeKey(String address, {String? gatewayKey}) =>
+      '${gatewayKey ?? _activeGatewayKey}|$address';
+
+  String _sessionGenerationFor(String address, {String? gatewayKey, TerminalSession? session}) {
+    final scopeKey = _sessionScopeKey(address, gatewayKey: gatewayKey);
+    final epoch = _sessionGenerationEpochs[scopeKey] ?? 0;
+    final s = session ?? locateSessionByAddress(address, doriInfo, terminals);
+    if (s == null) return 'ep:$epoch';
+    return 'ep:$epoch|${s.machine ?? ''}|${s.provider}|${s.cwd}|${s.workspace}|${s.parent ?? ''}|${s.role}|${s.isSubAgent ? 1 : 0}|${s.isDori ? 1 : 0}|${s.fgPid}|${s.createdMs}|${s.resumeId}';
+  }
+
+  String _sessionGenerationForChat(String address, ChatFeedSnapshot snap, {String? gatewayKey}) {
+    final scopeKey = _sessionScopeKey(address, gatewayKey: gatewayKey);
+    final epoch = _sessionGenerationEpochs[scopeKey] ?? 0;
+    final s = locateSessionByAddress(address, doriInfo, terminals);
+    final hasSnapMeta = snap.terminalFgPid != null ||
+        snap.terminalCreatedMs != null ||
+        snap.terminalResumeId.isNotEmpty ||
+        snap.terminalProvider.isNotEmpty ||
+        snap.terminalCwd.isNotEmpty ||
+        (snap.terminalMachine != null && snap.terminalMachine!.isNotEmpty);
+    if (s == null && !hasSnapMeta) return 'ep:$epoch';
+    final fgPid = snap.terminalFgPid ?? s?.fgPid ?? 0;
+    final createdMs = snap.terminalCreatedMs ?? s?.createdMs ?? 0;
+    final resumeId = snap.terminalResumeId.isNotEmpty ? snap.terminalResumeId : (s?.resumeId ?? '');
+    final provider = snap.terminalProvider.isNotEmpty ? snap.terminalProvider : (s?.provider ?? '');
+    final cwd = snap.terminalCwd.isNotEmpty ? snap.terminalCwd : (s?.cwd ?? '');
+    final machine = (snap.terminalMachine != null && snap.terminalMachine!.isNotEmpty) ? snap.terminalMachine : s?.machine;
+    return 'ep:$epoch|${machine ?? ''}|$provider|$cwd|${s?.workspace ?? ''}|${s?.parent ?? ''}|${s?.role ?? ''}|${(s?.isSubAgent ?? false) ? 1 : 0}|${(s?.isDori ?? false) ? 1 : 0}|$fgPid|$createdMs|$resumeId';
+  }
+
+  void _clearGatewayChatState() {
+    _missingRecheckTimer?.cancel();
+    _missingRecheckTimer = null;
+    _postSendTimer?.cancel();
+    _postSendTimer = null;
+    _chatReqSeq += 1;
+    _loadingOlderReqSeq = 0;
+    _sideReqSeq += 1;
+    _stateReqSeq += 1;
+    _chatBusy = false;
+    _stateBusy = false;
+    _feedCache.clear();
+    _chatTurnLimits.clear();
+    _pendingSent.clear();
+    _sessionGenerationEpochs.clear();
+    activeAddress = null;
+    turnsAddress = null;
+    _turnsGatewayKey = '';
+    _turnsSessionGen = '';
+    _turnsFgPid = 0;
+    _turnsConvId = '';
+    _turnsUsingNative = false;
+    chatLoading = false;
+    chatRefreshing = false;
+    turns = const [];
+    rawScreen = '';
+    pendingPrompt = null;
+    inspector = null;
+    totalChatTurns = 0;
+    hasMoreOlderTurns = false;
+    loadingOlderHistory = false;
+    machines = const [];
+    terminals = const [];
+    doriInfo = null;
+    doriThreads = const [];
+    _lastChatSig = '';
+    _lastStateSig = '';
+    _lastSideSig = '';
+  }
+
   Future<bool> connectGateway(GatewayProfile profile, {bool useDemo = false}) async {
     connecting = true; connectionError = null; _emit();
     try {
@@ -1115,6 +1365,7 @@ class HerdrAppController extends ChangeNotifier {
       hasCustomUserAvatar = false; userAvatarVersion = 0; _lastUserAvatarMetaSyncMs = 0;
       localDemoCustomUserAvatarBytes = null; userAvatarMessage = null;
       fleetSessionHistory = const []; fleetSessionMachines = const []; fleetSessionHistoryError = ''; _fleetHistoryFetchedAtMs = 0;
+      _clearGatewayChatState();
       mediaCache.clear();
       _sseClient.stop(clearCursor: true);
       final idx = profiles.indexWhere((p) => p.cleanBaseUrl == profile.cleanBaseUrl);
@@ -1146,42 +1397,65 @@ class HerdrAppController extends ChangeNotifier {
     final prev = turnsAddress;
     if (prev == null || prev.isEmpty || turns.isEmpty) return;
     if (!_turnsUsingNative && turns.length == 1 && turns.first.role == 'output') return;
-    _feedCache[prev] = _CachedFeedSnapshot(
+    final gwKey = _turnsGatewayKey.isNotEmpty ? _turnsGatewayKey : _activeGatewayKey;
+    final cacheKey = _sessionScopeKey(prev, gatewayKey: gwKey);
+    final sessionGen = _turnsSessionGen.isNotEmpty ? _turnsSessionGen : _sessionGenerationFor(prev, gatewayKey: gwKey);
+    _feedCache[cacheKey] = _CachedFeedSnapshot(
       turns: turns,
       rawScreen: rawScreen,
       cachedAtMs: DateTime.now().millisecondsSinceEpoch,
+      gatewayKey: gwKey,
+      sessionGeneration: sessionGen,
+      fgPid: _turnsFgPid,
       usingNative: _turnsUsingNative,
       convId: _turnsConvId,
       pendingPrompt: pendingPrompt,
       inspector: inspector,
+      totalTurns: totalChatTurns,
+      hasMoreOlder: hasMoreOlderTurns,
     );
     if (_feedCache.length > 24) _feedCache.remove(_feedCache.keys.first);
   }
 
-  void _resetSessionFeed(String? addr) {
-    _cacheCurrentFeed();
+  void _resetSessionFeed(String? addr, {bool preserveCache = true}) {
+    if (preserveCache) _cacheCurrentFeed();
     _missingRecheckTimer?.cancel(); _missingRecheckTimer = null;
-    _chatReqSeq += 1; _sideReqSeq += 1; _chatBusy = false;
+    _chatReqSeq += 1; _loadingOlderReqSeq = 0; _sideReqSeq += 1; _chatBusy = false;
     turnsAddress = addr;
-    final cached = (addr != null && addr.isNotEmpty) ? _feedCache[addr] : null;
+    loadingOlderHistory = false;
+    final gwKey = _activeGatewayKey;
+    final expectedGen = (addr != null && addr.isNotEmpty) ? _sessionGenerationFor(addr, gatewayKey: gwKey) : '';
+    final cached = (addr != null && addr.isNotEmpty) ? _feedCache[_sessionScopeKey(addr, gatewayKey: gwKey)] : null;
     final nowMs = DateTime.now().millisecondsSinceEpoch;
     final cacheAgeMs = cached != null ? (nowMs - cached.cachedAtMs) : 999999999;
-    final cacheUsable = cached != null && cacheAgeMs <= 120000;
+    final cacheUsable = cached != null &&
+        cacheAgeMs <= 120000 &&
+        cached.gatewayKey == gwKey &&
+        cached.sessionGeneration == expectedGen;
     if (cacheUsable) {
       chatLoading = false;
       chatRefreshing = cacheAgeMs > 3500;
+      _turnsGatewayKey = cached.gatewayKey;
+      _turnsSessionGen = cached.sessionGeneration;
+      _turnsFgPid = cached.fgPid;
       _turnsUsingNative = cached.usingNative;
       _turnsConvId = cached.convId;
       turns = cached.turns;
       rawScreen = cached.rawScreen;
       pendingPrompt = cached.pendingPrompt;
       inspector = cached.inspector;
+      totalChatTurns = cached.totalTurns;
+      hasMoreOlderTurns = cached.hasMoreOlder;
     } else {
       chatLoading = addr != null && addr.isNotEmpty;
       chatRefreshing = false;
+      _turnsGatewayKey = gwKey;
+      _turnsSessionGen = expectedGen;
+      _turnsFgPid = 0;
       _turnsUsingNative = false;
       _turnsConvId = '';
       turns = const []; rawScreen = ''; pendingPrompt = null; inspector = null;
+      totalChatTurns = 0; hasMoreOlderTurns = false;
     }
     selectedCommitSha = ''; selectedCommitDetail = null;
     selectedGitSubmodule = ''; rootGitRepoName = ''; rootGitSubmodules = const [];
@@ -1251,15 +1525,39 @@ class HerdrAppController extends ChangeNotifier {
       unawaited(refreshUserAvatarMeta(force: forceSync));
       accountLogin = snap.accountLogin; multiTenant = snap.multiTenant; hostConnected = snap.hostConnected; relayHosts = snap.hosts;
       final stillPresent = prevAddr != null && prevAddr.isNotEmpty && locateSessionByAddress(prevAddr, doriInfo, terminals) != null;
+      var preservePrevCache = true;
       if (stillPresent) { _missedActivePolls = 0; _missingRecheckTimer?.cancel(); _missingRecheckTimer = null; activeAddress = prevAddr; }
       else if (prevAddr != null && prevAddr.isNotEmpty && terminals.isNotEmpty) {
         _missedActivePolls += 1;
         if (_missedActivePolls < 2 || DateTime.now().difference(_lastSelectedAt).inSeconds < 5) {
           activeAddress = prevAddr;
           _missingRecheckTimer ??= Timer(const Duration(seconds: 5), () { _missingRecheckTimer = null; if (!_disposed) refreshStateOnly(); });
-        } else { _missedActivePolls = 0; _missingRecheckTimer?.cancel(); _missingRecheckTimer = null; activeAddress = snap.resolveActiveAddress(null, null); }
+        } else {
+          _missedActivePolls = 0; _missingRecheckTimer?.cancel(); _missingRecheckTimer = null;
+          final goneKey = _sessionScopeKey(prevAddr);
+          _feedCache.remove(goneKey);
+          _chatTurnLimits.remove(goneKey);
+          _pendingSent.remove(goneKey);
+          _sessionGenerationEpochs[goneKey] = (_sessionGenerationEpochs[goneKey] ?? 0) + 1;
+          preservePrevCache = false;
+          activeAddress = snap.resolveActiveAddress(null, null);
+        }
       } else { _missedActivePolls = 0; _missingRecheckTimer?.cancel(); _missingRecheckTimer = null; activeAddress = snap.resolveActiveAddress(prevAddr, activeSession); }
-      if (activeAddress != prevAddr) { switchedTo = activeAddress; _resetSessionFeed(activeAddress); }
+      if (activeAddress != prevAddr) {
+        switchedTo = activeAddress;
+        _resetSessionFeed(activeAddress, preserveCache: preservePrevCache);
+      } else if (activeAddress != null &&
+          activeAddress!.isNotEmpty &&
+          turnsAddress == activeAddress &&
+          _turnsSessionGen.isNotEmpty &&
+          _turnsSessionGen != _sessionGenerationFor(activeAddress!)) {
+        final recycledKey = _sessionScopeKey(activeAddress!);
+        _feedCache.remove(recycledKey);
+        _chatTurnLimits.remove(recycledKey);
+        _pendingSent.remove(recycledKey);
+        switchedTo = activeAddress;
+        _resetSessionFeed(activeAddress, preserveCache: false);
+      }
       _applySyncedDesktop(snap.syncedSettings);
       if (alertsEnabled && !demoMode) {
         for (final ev in _alertTracker.inspect(terminals)) { _alertChannel.notify(ev).ignore(); }
@@ -1275,7 +1573,7 @@ class HerdrAppController extends ChangeNotifier {
       } else {
         Timer(const Duration(seconds: 2), () { if (!_disposed) unawaited(refreshStateOnly()); });
       }
-    } finally { _stateBusy = false; }
+    } finally { if (reqSeq == _stateReqSeq) _stateBusy = false; }
     final sig = '${meshStateSignature(machines, terminals, doriInfo, activeAddress, connectionError)}|${syncSources.join(",")}|$_lastDesktopSyncAt';
     if (switchedTo != null) { _lastStateSig = sig; channels.bumpAll(); _emit(); }
     else if (sig != _lastStateSig) { _lastStateSig = sig; channels.onState(); _emit(); }
@@ -1283,54 +1581,199 @@ class HerdrAppController extends ChangeNotifier {
   }
 
   bool hasPendingReply(String? address) {
-    final list = address == null ? null : _pendingSent[address];
+    if (address == null || address.isEmpty) return false;
+    final gatewayKey = _activeGatewayKey;
+    final scopeKey = _sessionScopeKey(address, gatewayKey: gatewayKey);
+    final list = _pendingSent[scopeKey];
     if (list == null || list.isEmpty) return false;
+    final sameScopeAsTurns = turnsAddress == address && _turnsGatewayKey == gatewayKey;
+    final sessionGen = (sameScopeAsTurns && _turnsSessionGen.isNotEmpty)
+        ? _turnsSessionGen
+        : _sessionGenerationFor(address, gatewayKey: gatewayKey);
+    final activeConvId = sameScopeAsTurns ? _turnsConvId.trim() : '';
     final now = DateTime.now().millisecondsSinceEpoch;
-    return list.any((e) => now - e.atMs <= 30000);
+    return list.any((e) =>
+        now - e.entry.atMs <= 30000 &&
+        (e.sessionGen.isEmpty || sessionGen.isEmpty || e.sessionGen == sessionGen) &&
+        (e.convId.isEmpty || activeConvId.isEmpty || e.convId == activeConvId));
   }
 
-  Future<void> refreshActiveChat({bool force = false}) async {
+  Future<void> refreshActiveChat({bool force = false, int? reservedReqSeq}) async {
     final addr = activeAddress;
     final nowMs = DateTime.now().millisecondsSinceEpoch;
     if (_chatBusy && nowMs - _chatBusySinceMs > 18000) _chatBusy = false;
     if (addr == null || addr.isEmpty || _disposed || (!force && _chatBusy)) return;
-    final reqSeq = ++_chatReqSeq;
+    final gatewayKey = _activeGatewayKey;
+    final scopeKey = _sessionScopeKey(addr, gatewayKey: gatewayKey);
+    final reqSeq = reservedReqSeq ?? ++_chatReqSeq;
     _chatBusy = true;
     _chatBusySinceMs = nowMs;
     try {
-      final snap = await fetchChatFeedSnapshot(_transport, activeProfile, address: addr, fallbackProvider: activeSession?.provider ?? 'generic', previousDoriThreads: doriThreads, force: force);
-      if (_disposed || reqSeq != _chatReqSeq || activeAddress != addr) return;
+      final requestedLimit = _chatTurnLimits[scopeKey];
+      final snap = await fetchChatFeedSnapshot(
+        _transport,
+        activeProfile,
+        address: addr,
+        fallbackProvider: activeSession?.provider ?? 'generic',
+        previousDoriThreads: doriThreads,
+        force: force,
+        maxTurns: requestedLimit,
+      );
+      if (_disposed || reqSeq != _chatReqSeq || activeAddress != addr || _activeGatewayKey != gatewayKey) return;
+      final incomingConvId = snap.convId.trim();
+      final sessionGen = _sessionGenerationForChat(addr, snap, gatewayKey: gatewayKey);
+      final incomingFgPid = snap.terminalFgPid ?? locateSessionByAddress(addr, doriInfo, terminals)?.fgPid ?? 0;
+      final fgPidDropped = turnsAddress == addr &&
+          (_turnsGatewayKey.isEmpty || _turnsGatewayKey == gatewayKey) &&
+          _turnsFgPid > 0 &&
+          snap.terminalFgPid == 0;
       final isRawOutputFallback = !snap.usingNative && snap.turns.length == 1 && snap.turns.first.role == 'output';
-      if (isRawOutputFallback && _turnsUsingNative && turnsAddress == addr && turns.isNotEmpty) {
-        final wasRefreshing = chatRefreshing;
+      final isTransientSameSessionRawFallback = isRawOutputFallback &&
+          !fgPidDropped &&
+          _turnsUsingNative &&
+          turnsAddress == addr &&
+          (_turnsGatewayKey.isEmpty || _turnsGatewayKey == gatewayKey) &&
+          (_turnsSessionGen.isEmpty || sessionGen.isEmpty || _turnsSessionGen == sessionGen) &&
+          (_turnsConvId.isEmpty || incomingConvId.isEmpty || _turnsConvId == incomingConvId) &&
+          turns.isNotEmpty;
+      final identitySwitched = fgPidDropped ||
+          (_turnsGatewayKey.isNotEmpty && _turnsGatewayKey != gatewayKey) ||
+          (_turnsSessionGen.isNotEmpty && sessionGen.isNotEmpty && _turnsSessionGen != sessionGen) ||
+          (_turnsConvId.isNotEmpty && incomingConvId.isNotEmpty && _turnsConvId != incomingConvId) ||
+          (_turnsConvId.isNotEmpty && incomingConvId.isEmpty && snap.turns.isNotEmpty && !isTransientSameSessionRawFallback) ||
+          (_turnsConvId.isNotEmpty && !snap.usingNative && snap.turns.isNotEmpty && incomingConvId != _turnsConvId && !isTransientSameSessionRawFallback);
+      if (identitySwitched) {
+        _pendingSent.remove(scopeKey);
+        _chatTurnLimits.remove(scopeKey);
+        _feedCache.remove(scopeKey);
+        if (turnsAddress == addr && _turnsGatewayKey == gatewayKey && _turnsSessionGen == sessionGen) {
+          _sessionGenerationEpochs[scopeKey] = (_sessionGenerationEpochs[scopeKey] ?? 0) + 1;
+        }
+        totalChatTurns = 0;
+        hasMoreOlderTurns = false;
+        turns = const [];
+        _turnsFgPid = 0;
+        _lastChatSig = '';
+      }
+      final effectiveSessionGen = identitySwitched
+          ? _sessionGenerationForChat(addr, snap, gatewayKey: gatewayKey)
+          : sessionGen;
+      if (isTransientSameSessionRawFallback && !identitySwitched) {
+        final wasLoadingOrRefreshing = chatLoading || chatRefreshing;
         chatLoading = false;
         chatRefreshing = false;
-        if (wasRefreshing) { channels.onChat(); _emit(); }
+        if (wasLoadingOrRefreshing) { channels.onChat(); _emit(); }
         return;
       }
-      final mergedTurns = mergeOptimisticTurns(snap.turns, _pendingSent[addr] ?? const []);
+      final pendingScoped = identitySwitched
+          ? const <_ScopedPendingTurn>[]
+          : (_pendingSent[scopeKey] ?? const <_ScopedPendingTurn>[]);
+      final pendingTurnObjs = pendingScoped.map((e) => e.entry.turn).toList();
+      final sameSessionScope = !identitySwitched &&
+          turnsAddress == addr &&
+          _turnsGatewayKey == gatewayKey &&
+          _turnsSessionGen == effectiveSessionGen;
+      final previousNative = sameSessionScope
+          ? (pendingTurnObjs.isEmpty
+              ? turns
+              : turns.where((t) => !pendingTurnObjs.any((p) => identical(p, t))).toList())
+          : const <ChatTurn>[];
+      final prevWasRawFallback = !_turnsUsingNative &&
+          previousNative.length == 1 &&
+          previousNative.first.role == 'output';
+      final sameSessionGeneration = sameSessionScope && !prevWasRawFallback;
+      final monotonicTurns = identitySwitched
+          ? snap.turns
+          : mergeNativeTurnsMonotonic(
+              previous: previousNative,
+              incoming: snap.turns,
+              sameConversation: sameSessionGeneration,
+              prevConvId: _turnsConvId,
+              nextConvId: incomingConvId,
+              sameSessionGeneration: sameSessionGeneration,
+            );
+      final transientEmpty = sameSessionGeneration && !identitySwitched && snap.turns.isEmpty && previousNative.isNotEmpty;
+      final nextConvId = (transientEmpty && incomingConvId.isEmpty) ? _turnsConvId : incomingConvId;
+      final nextUsingNative = (transientEmpty && !snap.usingNative) ? _turnsUsingNative : snap.usingNative;
+      final List<ChatTurn> mergedTurns;
+      if (identitySwitched) {
+        mergedTurns = monotonicTurns;
+      } else {
+        final bucket = _pendingSent[scopeKey];
+        if (bucket == null || bucket.isEmpty) {
+          mergedTurns = monotonicTurns;
+        } else {
+          final eligibleScoped = bucket
+              .where((e) =>
+                  (e.sessionGen.isEmpty || effectiveSessionGen.isEmpty || e.sessionGen == effectiveSessionGen) &&
+                  (e.convId.isEmpty || e.convId == nextConvId))
+              .toList();
+          if (eligibleScoped.isEmpty) {
+            bucket.clear();
+            _pendingSent.remove(scopeKey);
+            mergedTurns = monotonicTurns;
+          } else {
+            final entries = [for (final s in eligibleScoped) s.entry];
+            mergedTurns = mergeOptimisticTurns(monotonicTurns, entries);
+            final keptEntries = entries.toSet();
+            bucket
+              ..clear()
+              ..addAll(eligibleScoped.where((s) => keptEntries.contains(s.entry)));
+            if (bucket.isEmpty) _pendingSent.remove(scopeKey);
+          }
+        }
+      }
+      final isFullLoadRequest = !identitySwitched && requestedLimit != null && requestedLimit <= 0;
+      final nextTotalTurns = transientEmpty
+          ? max(totalChatTurns, monotonicTurns.length)
+          : max(snap.totalTurns, monotonicTurns.length);
+      final nextHasMoreOlder = transientEmpty
+          ? hasMoreOlderTurns
+          : (isFullLoadRequest && !snap.hasMoreOlder)
+              ? false
+              : (snap.hasMoreOlder || snap.totalTurns > monotonicTurns.length);
       final metaUpdated = _applyLiveSessionMeta(addr, nextTitle: snap.sessionTitle, nextStatus: snap.terminalStatus);
-      final sig = '$addr|${chatFeedSignature(turns: mergedTurns, rawScreen: snap.rawScreen, pendingPrompt: snap.pendingPrompt, doriThreads: snap.doriThreads, inspector: snap.inspector)}';
+      final sig = '$scopeKey|$effectiveSessionGen|$nextConvId|${chatFeedSignature(
+        turns: mergedTurns,
+        rawScreen: snap.rawScreen,
+        pendingPrompt: snap.pendingPrompt,
+        doriThreads: snap.doriThreads,
+        inspector: snap.inspector,
+        totalTurns: nextTotalTurns,
+        hasMoreOlder: nextHasMoreOlder,
+        loadingOlderHistory: loadingOlderHistory,
+      )}';
       final wasLoading = chatLoading;
       final wasRefreshing = chatRefreshing;
-      chatLoading = false; chatRefreshing = false; turnsAddress = addr;
+      chatLoading = false; chatRefreshing = false;
+      turnsAddress = addr;
+      _turnsGatewayKey = gatewayKey;
+      _turnsSessionGen = effectiveSessionGen;
+      _turnsFgPid = (transientEmpty && snap.terminalFgPid == null) ? _turnsFgPid : incomingFgPid;
       if (sig == _lastChatSig && !metaUpdated && !wasLoading && !wasRefreshing) return;
       final threadsChanged = snap.doriThreads.length != doriThreads.length;
       final promptPresenceChanged = (pendingPrompt != null) != (snap.pendingPrompt != null);
       _lastChatSig = sig;
-      _turnsUsingNative = snap.usingNative;
-      _turnsConvId = snap.convId;
+      _turnsUsingNative = nextUsingNative;
+      _turnsConvId = nextConvId;
+      totalChatTurns = nextTotalTurns;
+      hasMoreOlderTurns = nextHasMoreOlder;
       turns = mergedTurns; rawScreen = snap.rawScreen; pendingPrompt = snap.pendingPrompt; doriThreads = snap.doriThreads; inspector = snap.inspector;
       sessionLastActivityAt[addr] = DateTime.now();
       if (mergedTurns.isNotEmpty && !isRawOutputFallback) {
-        _feedCache[addr] = _CachedFeedSnapshot(
+        _feedCache[scopeKey] = _CachedFeedSnapshot(
           turns: mergedTurns,
           rawScreen: snap.rawScreen,
           cachedAtMs: DateTime.now().millisecondsSinceEpoch,
-          usingNative: snap.usingNative,
-          convId: snap.convId,
+          gatewayKey: gatewayKey,
+          sessionGeneration: effectiveSessionGen,
+          fgPid: _turnsFgPid,
+          usingNative: nextUsingNative,
+          convId: nextConvId,
           pendingPrompt: snap.pendingPrompt,
           inspector: snap.inspector,
+          totalTurns: nextTotalTurns,
+          hasMoreOlder: nextHasMoreOlder,
         );
         if (_feedCache.length > 24) _feedCache.remove(_feedCache.keys.first);
       }
@@ -1339,7 +1782,46 @@ class HerdrAppController extends ChangeNotifier {
       if (wasLoading && mergedTurns.isNotEmpty) requestScrollToBottom(instant: true);
       _emit();
     } catch (_) { if (!_disposed && reqSeq == _chatReqSeq && (chatLoading || chatRefreshing)) { chatLoading = false; chatRefreshing = false; channels.onChat(); _emit(); } }
-    finally { if (reqSeq == _chatReqSeq) _chatBusy = false; }
+    finally {
+      if (reqSeq == _chatReqSeq) {
+        _chatBusy = false;
+        if (loadingOlderHistory && _loadingOlderReqSeq != 0 && reqSeq > _loadingOlderReqSeq) {
+          loadingOlderHistory = false;
+          _loadingOlderReqSeq = 0;
+          if (!_disposed && activeAddress == addr && _activeGatewayKey == gatewayKey) {
+            _lastChatSig = '';
+            channels.onChat();
+            _emit();
+          }
+        }
+      }
+    }
+  }
+
+  Future<void> loadOlderChatHistory({bool loadAll = false}) async {
+    final addr = activeAddress;
+    if (_disposed || addr == null || addr.isEmpty || addr.startsWith('dori://') || loadingOlderHistory) return;
+    final gatewayKey = _activeGatewayKey;
+    final scopeKey = _sessionScopeKey(addr, gatewayKey: gatewayKey);
+    final reqSeq = ++_chatReqSeq;
+    _loadingOlderReqSeq = reqSeq;
+    loadingOlderHistory = true;
+    _chatTurnLimits[scopeKey] = loadAll ? 0 : (turns.length + 50);
+    channels.onChat();
+    _emit();
+    try {
+      await refreshActiveChat(force: true, reservedReqSeq: reqSeq);
+    } finally {
+      if (!_disposed && reqSeq == _chatReqSeq) {
+        loadingOlderHistory = false;
+        _loadingOlderReqSeq = 0;
+        if (activeAddress == addr && _activeGatewayKey == gatewayKey) {
+          _lastChatSig = '';
+          channels.onChat();
+          _emit();
+        }
+      }
+    }
   }
 
   Future<void> refreshSidePanels() async {
@@ -2291,24 +2773,40 @@ class HerdrAppController extends ChangeNotifier {
     if (addr.startsWith('dori://') && th != null && doriReplyPolicy == DoriReplyPolicy.readOnly && (doriReplyExternal || doriReplyMode == 'external')) {
       return false;
     }
-    final entry = OptimisticTurnEntry(turn: ChatTurn(role: 'user', text: text, at: DateTime.now().toIso8601String(), threadKey: th?.key ?? ''), atMs: DateTime.now().millisecondsSinceEpoch);
-    final bucket = _pendingSent.putIfAbsent(addr, () => <OptimisticTurnEntry>[])..add(entry);
+    final gatewayKey = _activeGatewayKey;
+    final scopeKey = _sessionScopeKey(addr, gatewayKey: gatewayKey);
+    final sameScopeAsTurns = turnsAddress == addr && (_turnsGatewayKey.isEmpty || _turnsGatewayKey == gatewayKey);
+    final currentSessionGen = (sameScopeAsTurns && _turnsSessionGen.isNotEmpty)
+        ? _turnsSessionGen
+        : _sessionGenerationFor(addr, gatewayKey: gatewayKey);
+    final currentConvId = sameScopeAsTurns ? _turnsConvId.trim() : '';
+    final entry = _ScopedPendingTurn(
+      entry: OptimisticTurnEntry(
+        turn: ChatTurn(role: 'user', text: text, at: DateTime.now().toIso8601String(), threadKey: th?.key ?? ''),
+        atMs: DateTime.now().millisecondsSinceEpoch,
+      ),
+      sessionGen: currentSessionGen,
+      convId: currentConvId,
+    );
+    final bucket = _pendingSent.putIfAbsent(scopeKey, () => <_ScopedPendingTurn>[])..add(entry);
     if (bucket.length > 10) bucket.removeRange(0, bucket.length - 10);
     if (turnsAddress == null || turnsAddress == addr) {
       turnsAddress = addr;
-      turns = [...turns, entry.turn];
+      if (_turnsGatewayKey.isEmpty) _turnsGatewayKey = gatewayKey;
+      if (_turnsSessionGen.isEmpty) _turnsSessionGen = currentSessionGen;
+      turns = [...turns, entry.entry.turn];
     }
     _lastChatSig = ''; sending = true;
     if (explicitText == null) { _drafts.remove(addr); _save(saveTokens: false).ignore(); }
     channels.onChat(); channels.bump(channels.composer); _emit();
     try {
       await dispatchChatMessage(_transport, activeProfile, address: addr, text: text, threadTarget: th, replyExternal: doriReplyExternal, replyMode: doriReplyMode);
-      if (activeAddress == addr) {
+      if (activeAddress == addr && _activeGatewayKey == gatewayKey) {
         await refreshActiveChat(force: true);
         if (_pollingEnabled && !demoMode) {
           _postSendTimer?.cancel();
           _postSendTimer = Timer(const Duration(milliseconds: 900), () {
-            if (!_disposed && activeAddress == addr) unawaited(refreshActiveChat(force: true));
+            if (!_disposed && activeAddress == addr && _activeGatewayKey == gatewayKey) unawaited(refreshActiveChat(force: true));
           });
         }
       }
@@ -2317,7 +2815,7 @@ class HerdrAppController extends ChangeNotifier {
       if (activeQuote != null) _quotes[addr] = activeQuote;
       if (queuedComments.isNotEmpty) _reviewComments[reviewScope] = [...queuedComments, ...(_reviewComments[reviewScope] ?? const <ArtifactReviewComment>[])];
       bucket.remove(entry);
-      if (turnsAddress == addr) turns = turns.where((t) => !identical(t, entry.turn)).toList();
+      if (turnsAddress == addr) turns = turns.where((t) => !identical(t, entry.entry.turn)).toList();
       _lastChatSig = ''; channels.onChat(); channels.bump(channels.composer); _emit(); rethrow;
     } finally { sending = false; channels.bump(channels.composer); channels.bump(channels.feed); }
   }
@@ -2885,14 +3383,23 @@ class HerdrAppController extends ChangeNotifier {
   }
   Future<bool> closeSession(String address, {String mode = 'tab'}) async {
     if (address.isEmpty || address.startsWith('dori://')) return false;
+    final startGatewayKey = _activeGatewayKey;
     final res = demoMode ? {'ok': true, 'via': 'demo'} : await dispatchSessionClose(_transport, activeProfile, address: address, mode: mode).catchError((_) => {'ok': false});
     if (res['ok'] != true) return false;
+    final scopeKey = _sessionScopeKey(address, gatewayKey: startGatewayKey);
+    _chatTurnLimits.remove(scopeKey);
+    _feedCache.remove(scopeKey);
+    _pendingSent.remove(scopeKey);
+    _sessionGenerationEpochs[scopeKey] = (_sessionGenerationEpochs[scopeKey] ?? 0) + 1;
     terminals = terminals.where((t) => t.address != address).map((t) => t.children.any((c) => c.address == address) ? TerminalSession(address: t.address, machine: t.machine, name: t.name, workspace: t.workspace, tabLabel: t.tabLabel, displayName: t.displayName, role: t.role, sessionTitle: t.sessionTitle, isCustomTitle: t.isCustomTitle, title: t.title, cwd: t.cwd, provider: t.provider, status: t.status, parent: t.parent, isAgent: t.isAgent, isSubAgent: t.isSubAgent, isDori: t.isDori, isDoriInternal: t.isDoriInternal, isPinned: t.isPinned, children: t.children.where((c) => c.address != address).toList()) : t).toList();
     final closedActive = activeAddress == address;
     if (closedActive) {
       final next = navigableRootAgents.firstOrNull;
       activeAddress = next?.address;
-      _resetSessionFeed(activeAddress);
+      _resetSessionFeed(activeAddress, preserveCache: false);
+    } else if (turnsAddress == address) {
+      turnsAddress = null;
+      turns = const [];
     }
     channels.bumpAll(); _emit();
     if (closedActive && activeAddress != null && activeAddress!.isNotEmpty) { unawaited(refreshActiveChat(force: true)); unawaited(refreshSidePanels()); }

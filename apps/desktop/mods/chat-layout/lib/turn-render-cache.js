@@ -84,11 +84,17 @@ export const shouldForcePostTurnProbe = (prevStatus, nextStatus) =>
   prevStatus === 'working' && nextStatus !== 'working';
 
 export const createTrailingProbeCoalescer = () => {
-  const inFlight = new Set();
+  const inFlight = new Map();
   const pending = new Map();
 
   const tryBegin = (key, payload) => {
+    const seq = Number(payload?.gen?.seq || 0);
     if (inFlight.has(key)) {
+      if (seq > 0 && inFlight.get(key) !== seq) {
+        pending.delete(key);
+        inFlight.set(key, seq);
+        return true;
+      }
       const prev = pending.get(key);
       pending.set(key, {
         ...payload,
@@ -96,16 +102,21 @@ export const createTrailingProbeCoalescer = () => {
       });
       return false;
     }
-    inFlight.add(key);
+    inFlight.set(key, seq);
     return true;
   };
 
-  const finish = (key) => {
+  const finish = (key, completedSeq = null) => {
+    if (completedSeq != null && inFlight.has(key) && inFlight.get(key) !== completedSeq) return null;
     inFlight.delete(key);
     const next = pending.get(key) || null;
     if (next) pending.delete(key);
     return next;
   };
 
-  return { tryBegin, finish, isBusy: (key) => inFlight.has(key) };
+  const isBusy = (key, genSeq = null) => (
+    genSeq != null ? (inFlight.has(key) && inFlight.get(key) === genSeq) : inFlight.has(key)
+  );
+
+  return { tryBegin, finish, isBusy };
 };

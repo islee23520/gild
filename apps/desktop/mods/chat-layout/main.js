@@ -210,7 +210,7 @@ export default class Chat extends View {
   send(cx) { runSafely('send', 'feed', cx, () => {
     const target = this.ownTarget(), allSp = spaces(), sp = (target?.spaceId && allSp.find((s) => s.id === target.spaceId)) || activeSpace();
     const rc = resolveRoomViewContext({ channel: sp, activeTarget: target, allSpaces: allSp, allPanes: panes(), allAgents: agents(), liveTerminals: terminals().filter((tm) => tm.state === 'live') });
-    runSendMessage(this, target, cx, { ...rc, refreshRoom: (nCx, force) => runRoomRefresh(this, nCx, rc.roomSessions, force) });
+    runSendMessage(this, target, cx, { ...rc, refreshRoom: (nCx, force) => this.refreshRoom(nCx, force) });
   }); }
 
   render(cx) { this._renderCx = cx; const role = props()?.role, baseT = theme(), nowT = Date.now(), tm = Chat._themeMemo; const t = (tm && tm.base === baseT && (nowT - tm.at) < 800) ? tm.val : (Chat._themeMemo = { at: nowT, base: baseT, val: applyGlassTheme(resolveActiveTheme(baseT, shared(GILDD_THEME_KEY)), shared(GLASS_MODE_KEY) ?? (layout()?.window_blur ? 'medium' : 'off')) }).val; return safeRender(this, role, t, () => this.renderRole(cx, role, t), cx); }

@@ -17,6 +17,7 @@ import { IMG_EXT_RE } from './media.js';
 import { PERSONAS_KEY, formatPersonaOutboundText, resolveSessionPersona } from './personas.js';
 import { consumeComposerQuote, setComposerQuote } from './quote-reply.js';
 import { sendRoomMessage } from './room-actions.js';
+import { createDelayedRefreshGuard } from './target-gen.js';
 import { handleVoiceSlashCommand } from './voice-call-actions.js';
 import { detectProvider, probeProvider } from '../providers/index.js';
 
@@ -170,7 +171,7 @@ export const runSendMessage = (view, target, cx, extra = {}) => {
   const doriInfo = shared(DORI_INFO_KEY);
   const guestRes = !target.isDori ? handleWorkspaceGuestDispatch({ view, target, text, files, cx, deps: { doriInfo, sendDoriMessage, exec, hc, terminals, agents, spaces, panes, shared, setShared, appHome, fs, notify, probeProvider, detectProvider } }) : { handled: false };
   if (guestRes.handled) return;
-  const sendToken = (view._sendSeq = (view._sendSeq || 0) + 1);
+  const sendToken = (view._sendSeq = (view._sendSeq || 0) + 1), guardedRefresh = createDelayedRefreshGuard(view, target);
   view.sending = true;
   const isDirectAgent = doriRoute?.mode === 'direct-agent' || doriRoute?.mode === 'mixed';
   view.forceRefreshUntil = Date.now() + (isDirectAgent ? 65000 : 8000);
@@ -233,14 +234,10 @@ export const runSendMessage = (view, target, cx, extra = {}) => {
       if (res.ok) {
         const sentTo = directHc || target;
         publishWorkspaceSync(sentTo);
-        cx.timer.after(target.isDori ? 700 : 450, (cx) => {
-          if (!directHc) view.refreshTranscript(cx, target.address, true);
-          if (!target.isDori) view.refreshNative(cx, target, true, true);
-          publishWorkspaceSync(sentTo);
-        });
+        cx.timer.after(target.isDori ? 700 : 450, (rcx) => guardedRefresh(rcx, { transcript: !directHc, native: !target.isDori, onCurrent: () => publishWorkspaceSync(sentTo) }));
         if (isDirectAgent) {
-          cx.timer.after(3500, (c2) => view.refreshTranscript(c2, target.address, true));
-          cx.timer.after(9000, (c3) => view.refreshTranscript(c3, target.address, true));
+          cx.timer.after(3500, (c2) => guardedRefresh(c2, { transcript: true, native: false }));
+          cx.timer.after(9000, (c3) => guardedRefresh(c3, { transcript: true, native: false }));
         }
       }
     } catch (err) {

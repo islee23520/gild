@@ -17,10 +17,12 @@ RESUME_RE = re.compile(
 )
 AGY_TITLE_PFX_RE = re.compile(r"^(?:Antigravity\s+CLI|Antigravity)\s*[·•-]\s*", re.I)
 STEP_META_RE = re.compile(r"^\s*(?:Created At|Completed At|Duration):")
+ASK_ANSWER_RE = re.compile(r"^A\d+:")
 ASK_SETTLED_RE = re.compile(
-    r"^(?:A\d+:|Answers?:|User (?:answered|cancelled|canceled|declined|dismissed)|Question (?:cancelled|canceled)|The user (?:cancelled|canceled|declined))",
+    r"^(?:Answers?:|User (?:answered|cancelled|canceled|declined|dismissed)|Question (?:cancelled|canceled)|The user (?:cancelled|canceled|declined))",
     re.I | re.M,
 )
+TOOL_RES_RE = re.compile(r"^(?:Command exited|Showing lines|Edited |Created file|Wrote |Deleted |Tool (?:output|result)|Error:|MCP )", re.I)
 
 
 def real(p):
@@ -84,14 +86,81 @@ def norm_agy_title_key(raw):
     return clean_title(s).lower()
 
 
+def _strip_step_meta(content):
+    if not isinstance(content, str) or not content.strip():
+        return ""
+    lines, idx = content.splitlines(), 0
+    while idx < len(lines) and STEP_META_RE.match(lines[idx]):
+        idx += 1
+    return "\n".join(lines[idx:]).strip()
+
+
+def _is_skippable_generic(rec):
+    if rec.get("tool_call_id") or rec.get("tool_name") or rec.get("call_id") or rec.get("media"):
+        return False
+    raw = rec.get("content")
+    if not isinstance(raw, str):
+        return True
+    body = _strip_step_meta(raw)
+    return not (body and (ASK_ANSWER_RE.match(body) or ASK_SETTLED_RE.match(body) or TOOL_RES_RE.match(body)))
+
+
+def _read_tail_bytes_meta(fp, max_bytes=12582912):
+    sz = os.path.getsize(fp)
+    trunc = bool(max_bytes and max_bytes > 0 and sz > max_bytes)
+    with open(fp, "rb") as fh:
+        if trunc:
+            fh.seek(sz - max_bytes)
+            fh.readline()
+        return fh.read().splitlines(), trunc
+
+
+def _ingest_full_step(raw, target_si, out):
+    if not raw.strip().startswith(b"{"):
+        return
+    try:
+        obj = json.loads(raw.decode("utf-8", "replace"))
+    except (ValueError, UnicodeDecodeError):
+        return
+    if not isinstance(obj, dict) or obj.get("step_index") != target_si:
+        return
+    if isinstance(obj.get("content"), str):
+        out["content"] = obj["content"]
+    if isinstance(obj.get("tool_calls"), list):
+        out["tool_calls"] = obj["tool_calls"]
+
+
+def _load_full_step(logs_dir, step_index, need_content, need_tools):
+    fp = os.path.join(logs_dir, "transcript_full.jsonl")
+    if not (isinstance(step_index, int) and (need_content or need_tools) and os.path.isfile(fp)):
+        return {}
+    found = {}
+    try:
+        raw_lines, trunc = _read_tail_bytes_meta(fp, 12582912)
+        for raw in raw_lines:
+            _ingest_full_step(raw, step_index, found)
+        missing = (need_content and "content" not in found) or (need_tools and "tool_calls" not in found)
+        if trunc and missing:
+            fb = {}
+            with open(fp, "rb") as fh:
+                for raw in fh:
+                    _ingest_full_step(raw, step_index, fb)
+            for k, v in fb.items():
+                found.setdefault(k, v)
+    except OSError:
+        return found
+    return found
+
+
 def is_agy_turn_settled(agy_dir, cid):
     if not agy_dir or not cid:
         return False
-    tp = os.path.join(agy_dir, "brain", str(cid), ".system_generated", "logs", "transcript.jsonl")
+    logs_dir = os.path.join(agy_dir, "brain", str(cid), ".system_generated", "logs")
+    tp = os.path.join(logs_dir, "transcript.jsonl")
     if not os.path.isfile(tp):
         return False
     try:
-        lines = read_tail_lines(tp, 65536)
+        lines = read_tail_lines(tp, 4194304)
     except OSError:
         return False
     records = []
@@ -121,19 +190,16 @@ def is_agy_turn_settled(agy_dir, cid):
         rtype = str(rec.get("type") or "").strip().upper()
         if rtype == "SYSTEM_MESSAGE":
             continue
+        if rtype == "GENERIC":
+            raw_c = rec.get("content")
+            body = _strip_step_meta(raw_c) if isinstance(raw_c, str) else ""
+            if body and (ASK_ANSWER_RE.match(body) or ASK_SETTLED_RE.match(body)):
+                unresolved_ask = False
+            if _is_skippable_generic(rec):
+                continue
         last_non_sys = rec
         if rtype == "USER_INPUT":
             unresolved_ask = False
-        elif rtype == "GENERIC":
-            raw_c = rec.get("content")
-            if isinstance(raw_c, str) and raw_c.strip():
-                body_lines = raw_c.splitlines()
-                idx = 0
-                while idx < len(body_lines) and STEP_META_RE.match(body_lines[idx]):
-                    idx += 1
-                body = "\n".join(body_lines[idx:]).strip()
-                if body and ASK_SETTLED_RE.match(body):
-                    unresolved_ask = False
         elif rtype == "PLANNER_RESPONSE":
             tcs = rec.get("tool_calls")
             if isinstance(tcs, list) and any(isinstance(tc, dict) and str(tc.get("name") or "") == "ask_question" for tc in tcs):
@@ -145,9 +211,23 @@ def is_agy_turn_settled(agy_dir, cid):
     tcs = last_non_sys.get("tool_calls")
     if isinstance(tcs, list) and len(tcs) > 0:
         return False
-    content = str(last_non_sys.get("content") or "").strip()
+    content = last_non_sys.get("content")
     tf = last_non_sys.get("truncated_fields") or []
-    return bool(content) or ("content" in tf)
+    need_content = "content" in tf
+    need_tools = "tool_calls" in tf
+    if need_content or need_tools:
+        found = _load_full_step(logs_dir, last_non_sys.get("step_index"), need_content, need_tools)
+        if need_tools:
+            if "tool_calls" not in found:
+                return False
+            tcs = found["tool_calls"]
+        if need_content and "content" in found:
+            content = found["content"]
+    if isinstance(tcs, list) and len(tcs) > 0:
+        return False
+    if need_tools and not isinstance(tcs, list):
+        return False
+    return bool(str(content or "").strip())
 
 
 def parse_ts_ms(val):

@@ -7,7 +7,7 @@ import sys
 import time
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from probe_common import COMMON_IO_ERR, fmt_dur, real_path, reconfigure_utf8
+from probe_common import COMMON_IO_ERR, fmt_dur, parse_max_turns, real_path, reconfigure_utf8
 from omo_transcript import OMO_IMG_EXTS, find_omo_session, reduce_omo_session
 
 
@@ -188,10 +188,11 @@ def main():
     screen_hint = sys.argv[6] if len(sys.argv) > 6 else ""
     resume_id = (sys.argv[7] if len(sys.argv) > 7 else "").strip()
     session_dir = (sys.argv[9] if len(sys.argv) > 9 else "").strip()
+    max_turns = parse_max_turns(sys.argv[10] if len(sys.argv) > 10 else "", 40)
     home = os.path.expanduser("~")
     agent_dir = resolve_omo_agent_dir(home)
     sess_fp = find_omo_session(agent_dir, real_path(cwd_arg), created_s, screen_hint, resume_id, real_path(home), space_hint, session_dir)
-    sess = reduce_omo_session(sess_fp) if sess_fp else {}
+    sess = reduce_omo_session(sess_fp, max_turns) if sess_fp else {}
     eff_cwd = sess.get("cwd") or cwd_arg
     root = find_root(eff_cwd)
     now = time.time()
@@ -247,6 +248,9 @@ def main():
         "hcLanes": hc_lanes,
         "recentSubagents": sess.get("subagents") or [],
         "turns": turns,
+        "totalTurns": sess.get("total_turns") if "total_turns" in sess else len(turns),
+        "hasMoreOlder": bool(sess.get("has_more_older")),
+        "turnSettled": bool(sess.get("turn_settled")),
         "artifacts": collect_omo_artifacts(root, plan, sess.get("art_paths") or []),
         "pendingPrompt": sess.get("pending_prompt"),
         "swarm": None,

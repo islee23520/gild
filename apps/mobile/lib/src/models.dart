@@ -73,6 +73,9 @@ class TerminalSession {
     this.isDori = false,
     this.isDoriInternal = false,
     this.isPinned = false,
+    this.fgPid = 0,
+    this.createdMs = 0,
+    this.resumeId = '',
     this.children = const [],
   });
 
@@ -95,6 +98,9 @@ class TerminalSession {
   final bool isDori;
   final bool isDoriInternal;
   final bool isPinned;
+  final int fgPid;
+  final int createdMs;
+  final String resumeId;
   final List<TerminalSession> children;
 
   static String _safeTruncate(String s, int maxLen) {
@@ -153,7 +159,8 @@ class TerminalSession {
         displayName: displayName, role: role, sessionTitle: sessionTitle ?? this.sessionTitle,
         isCustomTitle: isCustomTitle, title: title, cwd: cwd, provider: provider, status: status ?? this.status,
         parent: parent, isAgent: isAgent, isSubAgent: isSubAgent, isDori: isDori,
-        isDoriInternal: isDoriInternal, isPinned: isPinned ?? this.isPinned, children: children ?? this.children,
+        isDoriInternal: isDoriInternal, isPinned: isPinned ?? this.isPinned,
+        fgPid: fgPid, createdMs: createdMs, resumeId: resumeId, children: children ?? this.children,
       );
 
   String get monogram {
@@ -185,6 +192,9 @@ class TerminalSession {
         isDori: j['isDori'] == true || '${j['address']}'.startsWith('dori://'),
         isDoriInternal: j['isDoriInternal'] == true,
         isPinned: j['isPinned'] == true,
+        fgPid: int.tryParse('${j['fgPid'] ?? 0}') ?? 0,
+        createdMs: int.tryParse('${j['createdMs'] ?? 0}') ?? 0,
+        resumeId: '${j['resumeId'] ?? ''}',
         children: asListVal(j['children']).map(TerminalSession.fromJson).toList(),
       );
 }

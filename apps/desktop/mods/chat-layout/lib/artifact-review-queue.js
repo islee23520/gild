@@ -5,6 +5,7 @@ import {
 } from './artifact-tui.js';
 import { formatBatchArtifactReviewMessage, normArtBase } from './artifact-tui-parse.js';
 import { baseName } from './format.js';
+import { createDelayedRefreshGuard } from './target-gen.js';
 
 export { formatBatchArtifactReviewMessage };
 
@@ -141,6 +142,7 @@ export const submitArtifactReviewBatch = (
   }
   const text = formatBatchArtifactReviewMessage(list, { comments });
   const commentBlock = formatQueuedCommentsBlock(comments);
+  const guardedRefresh = createDelayedRefreshGuard(view, target || sessionAddr);
   if (view) view.forceRefreshUntil = Date.now() + 8000;
   inflightArtifactSessions.add(sessionAddr);
   cx?.notify?.();
@@ -232,11 +234,7 @@ export const submitArtifactReviewBatch = (
       const summary = [appCnt ? `${appCnt} 승인` : '', rejCnt ? `${rejCnt} 거절` : ''].filter(Boolean).join(' · ');
       notify?.({ title: `아티팩트 리뷰 제출 완료 (${summary})`, body: list.map((d) => d.name).join(', ').slice(0, 120), level: 'info' });
       onDone?.(true, ncx);
-      const refreshNow = (rcx) => {
-        view?.refreshTranscript?.(rcx, sessionAddr, true);
-        if (target) view?.refreshNative?.(rcx, target, true, true);
-        view?.refreshRoom?.(rcx, true);
-      };
+      const refreshNow = (rcx) => guardedRefresh(rcx, { transcript: true, native: Boolean(target), room: true, transcriptScroll: true, nativeScroll: true });
       ncx?.timer?.after?.(60, refreshNow);
       ncx?.timer?.after?.(450, refreshNow);
       ncx?.notify?.();

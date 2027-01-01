@@ -87,6 +87,18 @@ class _ChatFeedViewState extends State<ChatFeedView> {
     }
   }
 
+  @override
+  void didUpdateWidget(covariant ChatFeedView oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.controller != widget.controller) {
+      oldWidget.controller.channels.feed.removeListener(_onDataChanged);
+      oldWidget.controller.channels.scrollBottom.removeListener(_onScrollBottomRequested);
+      widget.controller.channels.feed.addListener(_onDataChanged);
+      widget.controller.channels.scrollBottom.addListener(_onScrollBottomRequested);
+      _lastAddress = widget.controller.activeAddress;
+    }
+  }
+
   void _onDataChanged() {
     if (!mounted) return;
     final addr = widget.controller.activeAddress;
@@ -95,9 +107,10 @@ class _ChatFeedViewState extends State<ChatFeedView> {
       _expandedWork.clear();
       _expandedNotices.clear();
       _expandedDoriThreads.clear();
-      if (!_stickToBottom) setState(() => _stickToBottom = true);
+      _stickToBottom = true;
       WidgetsBinding.instance.addPostFrameCallback((_) => _jumpBottom(animate: false));
     }
+    setState(() {});
   }
 
   void _jumpBottom({bool animate = true}) {
@@ -232,7 +245,8 @@ class _ChatFeedViewState extends State<ChatFeedView> {
   @override
   Widget build(BuildContext context) {
     final p = HerdrPalette.of(context), c = widget.controller, session = c.activeSession;
-    final entries = (c.turnsAddress == null || c.turnsAddress == c.activeAddress) ? _visibleEntries() : const <DirectTimelineEntry>[];
+    final feedMatchesActive = c.turnsAddress == null || c.turnsAddress == c.activeAddress;
+    final entries = feedMatchesActive ? _visibleEntries() : const <DirectTimelineEntry>[];
     final mq = MediaQuery.of(context);
     final bottomInset = mq.viewInsets.bottom;
     if (bottomInset > _lastBottomInset + 1 && _stickToBottom) {
@@ -242,6 +256,9 @@ class _ChatFeedViewState extends State<ChatFeedView> {
     }
     _lastBottomInset = bottomInset;
     final showTyping = session != null && !c.chatLoading && (session.status == 'working' || c.sending || c.hasPendingReply(session.address));
+    final showLoadOlder = session != null && !session.isDori && feedMatchesActive && (c.hasMoreOlderTurns || c.loadingOlderHistory);
+    final bottomOffset = showTyping ? 1 : 0;
+    final totalItems = entries.length + bottomOffset + (showLoadOlder ? 1 : 0);
     return Listener(
       key: const Key('chat-pinch-surface'),
       behavior: HitTestBehavior.translucent,
@@ -277,7 +294,7 @@ class _ChatFeedViewState extends State<ChatFeedView> {
                             ],
                           ),
                         )
-                      : entries.isEmpty && !showTyping
+                      : entries.isEmpty && !showTyping && !showLoadOlder
                       ? (c.connectionError != null || (session == null && !c.demoMode))
                           ? Center(child: SingleChildScrollView(child: InlineGithubCard(controller: c)))
                           : Center(child: Text(session == null ? '하단 세션 탭에서 대상을 선택하세요' : '${session.effectiveName} 대화가 아직 없습니다', style: TextStyle(color: p.dim, fontSize: 13.5)))
@@ -342,12 +359,16 @@ class _ChatFeedViewState extends State<ChatFeedView> {
                               physics: const AlwaysScrollableScrollPhysics(),
                               keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.manual,
                               padding: const EdgeInsets.fromLTRB(14, 12, 14, 18),
-                              itemCount: entries.length + (showTyping ? 1 : 0),
+                              itemCount: totalItems,
                               itemBuilder: (ctx, revIdx) {
                                 if (showTyping && revIdx == 0) {
                                   return LiveWorkingActivityBox(controller: c, session: session);
                                 }
-                                final idx = entries.length - 1 - (showTyping ? revIdx - 1 : revIdx);
+                                final entryOffset = revIdx - bottomOffset;
+                                if (showLoadOlder && entryOffset == entries.length) {
+                                  return _buildLoadOlderBar(ctx, p, c, entries.length);
+                                }
+                                final idx = entries.length - 1 - entryOffset;
                                 final entry = entries[idx];
                                 if (entry.isInlineThread) {
                                   final grp = entry.inlineThread!;
@@ -370,7 +391,7 @@ class _ChatFeedViewState extends State<ChatFeedView> {
                                     },
                                   );
                                 }
-                                return _buildTurnBubble(ctx, p, c, entry.turn!, idx);
+                                return _buildTurnBubble(ctx, p, c, entry.turn!, idx, isLastTurn: idx == entries.length - 1);
                               },
                             ),
                           ),
@@ -428,7 +449,123 @@ class _ChatFeedViewState extends State<ChatFeedView> {
     );
   }
 
-  Widget _buildTurnBubble(BuildContext context, HerdrPalette p, HerdrAppController c, ChatTurn turn, int idx) {
+  Widget _buildLoadOlderBar(BuildContext context, HerdrPalette p, HerdrAppController c, int displayCount) {
+    final remaining = c.totalChatTurns - c.turns.length;
+    final loadLabel = remaining > 0 ? '이전 대화 더 불러오기 (+$remaining)' : '이전 대화 더 불러오기';
+    return Center(
+      child: ConstrainedBox(
+        constraints: const BoxConstraints(maxWidth: 800),
+        child: Padding(
+          padding: const EdgeInsets.only(top: 2, bottom: 14),
+          child: Container(
+            key: const Key('chat-load-older-bar'),
+            width: double.infinity,
+            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+            decoration: BoxDecoration(
+              color: p.surface,
+              borderRadius: BorderRadius.circular(12),
+              border: Border.all(color: p.hairline),
+            ),
+            child: c.loadingOlderHistory
+                ? Row(
+                    mainAxisAlignment: MainAxisAlignment.center,
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      SizedBox(
+                        width: 13,
+                        height: 13,
+                        child: CircularProgressIndicator(strokeWidth: 1.8, color: p.accent),
+                      ),
+                      const SizedBox(width: 8),
+                      Text(
+                        '이전 대화 불러오는 중…',
+                        style: TextStyle(color: p.muted, fontSize: 12, fontWeight: FontWeight.w600),
+                      ),
+                    ],
+                  )
+                : Wrap(
+                    alignment: WrapAlignment.center,
+                    crossAxisAlignment: WrapCrossAlignment.center,
+                    spacing: 8,
+                    runSpacing: 6,
+                    children: [
+                      InkWell(
+                        key: const Key('chat-load-older-more-btn'),
+                        borderRadius: BorderRadius.circular(8),
+                        onTap: () {
+                          HapticFeedback.selectionClick();
+                          c.loadOlderChatHistory();
+                        },
+                        child: Container(
+                          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+                          decoration: BoxDecoration(
+                            color: p.tonalWash,
+                            borderRadius: BorderRadius.circular(8),
+                            border: Border.all(color: p.accent.withValues(alpha: 0.35)),
+                          ),
+                          child: Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              Icon(Icons.history_rounded, size: 13.5, color: p.accent),
+                              const SizedBox(width: 5),
+                              Text(
+                                loadLabel,
+                                style: TextStyle(color: p.fg, fontSize: 11.5, fontWeight: FontWeight.w600),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ),
+                      InkWell(
+                        key: const Key('chat-load-all-btn'),
+                        borderRadius: BorderRadius.circular(8),
+                        onTap: () {
+                          HapticFeedback.selectionClick();
+                          c.loadOlderChatHistory(loadAll: true);
+                        },
+                        child: Container(
+                          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+                          decoration: BoxDecoration(
+                            color: p.quietWash,
+                            borderRadius: BorderRadius.circular(8),
+                            border: Border.all(color: p.hairline),
+                          ),
+                          child: Text(
+                            '처음부터 보기',
+                            style: TextStyle(color: p.muted, fontSize: 11.5, fontWeight: FontWeight.w600),
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _buildCompletedBadge(HerdrPalette p) => Container(
+        key: const Key('chat-turn-completed-badge'),
+        padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
+        decoration: BoxDecoration(
+          color: p.green.withValues(alpha: 0.12),
+          borderRadius: BorderRadius.circular(999),
+          border: Border.all(color: p.green.withValues(alpha: 0.30)),
+        ),
+        child: Text(
+          '✓ 작업 완료',
+          style: TextStyle(color: p.green, fontSize: 10.5, fontWeight: FontWeight.w600),
+        ),
+      );
+
+  Widget _buildTurnBubble(
+    BuildContext context,
+    HerdrPalette p,
+    HerdrAppController c,
+    ChatTurn turn,
+    int idx, {
+    bool isLastTurn = false,
+  }) {
     final isUser = turn.role == 'user';
     final isDoriSession = c.activeSession?.isDori == true;
     final isSummon = turn.source == 'dori-summon';
@@ -588,6 +725,14 @@ class _ChatFeedViewState extends State<ChatFeedView> {
                 : (turn.external
                     ? '외부'
                     : (isSub ? 'Sub' : provBadge))));
+    final showCompletedBadge = isLastTurn &&
+        !isDoriSession &&
+        !isSummon &&
+        turn.role == 'agent' &&
+        !c.sending &&
+        !c.hasPendingReply(c.activeAddress) &&
+        c.activeSession?.status == 'done' &&
+        c.pendingPrompt == null;
     return Center(
       child: ConstrainedBox(
         constraints: const BoxConstraints(maxWidth: 800),
@@ -781,66 +926,69 @@ class _ChatFeedViewState extends State<ChatFeedView> {
                           ],
                           if (turn.text.isNotEmpty) MarkdownBlockView(text: turn.text),
                           TurnAttachmentsStrip(controller: c, turn: turn),
-                          if (turn.text.trim().isNotEmpty) ...[
+                          if (turn.text.trim().isNotEmpty || showCompletedBadge) ...[
                             const SizedBox(height: 5),
                             Wrap(
                               spacing: 6,
                               runSpacing: 4,
                               crossAxisAlignment: WrapCrossAlignment.center,
                               children: [
-                                InkWell(
-                                  key: ValueKey('msg-quote-btn-$idx'),
-                                  borderRadius: BorderRadius.circular(6),
-                                  onTap: () {
-                                    HapticFeedback.selectionClick();
-                                    c.setQuoteReply(sender: senderLabel, role: badgeText, text: turn.text);
-                                  },
-                                  child: Padding(
-                                    padding: const EdgeInsets.fromLTRB(0, 2, 6, 2),
-                                    child: Row(
-                                      mainAxisSize: MainAxisSize.min,
-                                      children: [
-                                        Icon(Icons.reply_rounded, size: 12.5, color: p.dim),
-                                        const SizedBox(width: 3),
-                                        Text('인용', style: TextStyle(color: p.dim, fontSize: 11, fontWeight: FontWeight.w500)),
-                                      ],
-                                    ),
-                                  ),
-                                ),
-                                InkWell(
-                                  key: ValueKey('msg-copy-btn-$idx'),
-                                  borderRadius: BorderRadius.circular(6),
-                                  onTap: () {
-                                    HapticFeedback.selectionClick();
-                                    Clipboard.setData(ClipboardData(text: turn.text));
-                                    ScaffoldMessenger.maybeOf(context)?.showSnackBar(const SnackBar(content: Text('복사됨'), duration: Duration(seconds: 1)));
-                                  },
-                                  child: Padding(
-                                    padding: const EdgeInsets.fromLTRB(0, 2, 6, 2),
-                                    child: Row(
-                                      mainAxisSize: MainAxisSize.min,
-                                      children: [
-                                        Icon(Icons.content_copy_rounded, size: 11.5, color: p.dim),
-                                        const SizedBox(width: 3),
-                                        Text('복사', style: TextStyle(color: p.dim, fontSize: 11, fontWeight: FontWeight.w500)),
-                                      ],
-                                    ),
-                                  ),
-                                ),
-                                if (isSummon && attrKind == 'gonow-reply' && !isDoriSession)
+                                if (showCompletedBadge) _buildCompletedBadge(p),
+                                if (turn.text.trim().isNotEmpty) ...[
                                   InkWell(
-                                    key: ValueKey('summon-forward-$idx'),
-                                    borderRadius: BorderRadius.circular(7),
-                                    onTap: () => c.forwardToActiveSession(turn.text, invocationId: turn.invocationId, promptPreview: turn.promptPreview),
-                                    child: Container(
-                                      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
-                                      decoration: BoxDecoration(
-                                        color: p.secondaryBtn,
-                                        borderRadius: BorderRadius.circular(7),
+                                    key: ValueKey('msg-quote-btn-$idx'),
+                                    borderRadius: BorderRadius.circular(6),
+                                    onTap: () {
+                                      HapticFeedback.selectionClick();
+                                      c.setQuoteReply(sender: senderLabel, role: badgeText, text: turn.text);
+                                    },
+                                    child: Padding(
+                                      padding: const EdgeInsets.fromLTRB(0, 2, 6, 2),
+                                      child: Row(
+                                        mainAxisSize: MainAxisSize.min,
+                                        children: [
+                                          Icon(Icons.reply_rounded, size: 12.5, color: p.dim),
+                                          const SizedBox(width: 3),
+                                          Text('인용', style: TextStyle(color: p.dim, fontSize: 11, fontWeight: FontWeight.w500)),
+                                        ],
                                       ),
-                                      child: Text('→ 담당 에이전트에 작업 요청', style: TextStyle(color: p.fg, fontSize: 11, fontWeight: FontWeight.w600)),
                                     ),
                                   ),
+                                  InkWell(
+                                    key: ValueKey('msg-copy-btn-$idx'),
+                                    borderRadius: BorderRadius.circular(6),
+                                    onTap: () {
+                                      HapticFeedback.selectionClick();
+                                      Clipboard.setData(ClipboardData(text: turn.text));
+                                      ScaffoldMessenger.maybeOf(context)?.showSnackBar(const SnackBar(content: Text('복사됨'), duration: Duration(seconds: 1)));
+                                    },
+                                    child: Padding(
+                                      padding: const EdgeInsets.fromLTRB(0, 2, 6, 2),
+                                      child: Row(
+                                        mainAxisSize: MainAxisSize.min,
+                                        children: [
+                                          Icon(Icons.content_copy_rounded, size: 11.5, color: p.dim),
+                                          const SizedBox(width: 3),
+                                          Text('복사', style: TextStyle(color: p.dim, fontSize: 11, fontWeight: FontWeight.w500)),
+                                        ],
+                                      ),
+                                    ),
+                                  ),
+                                  if (isSummon && attrKind == 'gonow-reply' && !isDoriSession)
+                                    InkWell(
+                                      key: ValueKey('summon-forward-$idx'),
+                                      borderRadius: BorderRadius.circular(7),
+                                      onTap: () => c.forwardToActiveSession(turn.text, invocationId: turn.invocationId, promptPreview: turn.promptPreview),
+                                      child: Container(
+                                        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                                        decoration: BoxDecoration(
+                                          color: p.secondaryBtn,
+                                          borderRadius: BorderRadius.circular(7),
+                                        ),
+                                        child: Text('→ 담당 에이전트에 작업 요청', style: TextStyle(color: p.fg, fontSize: 11, fontWeight: FontWeight.w600)),
+                                      ),
+                                    ),
+                                ],
                               ],
                             ),
                           ],
@@ -848,6 +996,9 @@ class _ChatFeedViewState extends State<ChatFeedView> {
                       ),
                     ),
                   ),
+                ] else if (showCompletedBadge) ...[
+                  const SizedBox(height: 6),
+                  _buildCompletedBadge(p),
                 ],
                   ],
                 ),
