@@ -35,30 +35,49 @@ export const resolveSelectedDagNode = (visibleNodes, curRun, st, focus = null) =
   return visibleNodes.find((n) => n.id === selectedId) || null;
 };
 
-const renderPipelineEdgesLayer = (pipe, stageW, stageH, pal) => {
-  const { edges = [], mentionEdges = [], feedbackRail = null } = pipe;
-  if (!edges.length && !mentionEdges.length && !feedbackRail) return null;
+const renderPipelineEdgesLayer = (pipe, stageW, stageH, pal, { selectedId = '', mode = 'hybrid' } = {}) => {
+  const { edges = [], busTransitions = [], mentionEdges = [], feedbackRail = null } = pipe;
+  const directEdges = edges.filter((e) => !e.viaBus);
+  const activeMentions = mode === 'dag' ? [] : mentionEdges.filter((m) => (mode === 'swarm' || (selectedId && (m.fromId === selectedId || m.toId === selectedId)))).slice(0, 2);
+  if (!directEdges.length && !busTransitions.length && !activeMentions.length && !feedbackRail) return null;
   if (!globalThis.window?.paint_path) return null;
   const z = dgScale(), paths = [];
-  for (const e of edges.slice(0, 48)) {
+  const pushArrow = (tx, ty, col) => {
+    const arr = PathBuilder.stroke(1.6 * z).move_to(tx - 7, ty - 3.5).line_to(tx - 2, ty).line_to(tx - 7, ty + 3.5).build();
+    paths.push(globalThis.window.paint_path(arr, col).absolute().top(0).left(0).size_full());
+  };
+  for (const e of directEdges.slice(0, 32)) {
     const col = edgeTone(e.status, pal);
     const live = e.status === 'running' || e.status === 'completed';
     let pb = live ? PathBuilder.stroke(1.8 * z) : PathBuilder.stroke(1.3 * z).dash_array([4 * z, 3 * z]);
     const dx = Math.max(20, Math.round(Math.abs(e.toX - e.fromX) * 0.5));
     pb = pb.move_to(e.fromX, e.fromY).cubic_bezier_to(e.toX - 5, e.toY, e.fromX + dx, e.fromY, e.toX - dx, e.toY);
     paths.push(globalThis.window.paint_path(pb.build(), col).absolute().top(0).left(0).size_full());
-    const arr = PathBuilder.stroke(1.6 * z)
-      .move_to(e.toX - 7, e.toY - 3.5).line_to(e.toX - 2, e.toY).line_to(e.toX - 7, e.toY + 3.5).build();
-    paths.push(globalThis.window.paint_path(arr, col).absolute().top(0).left(0).size_full());
+    pushArrow(e.toX, e.toY, col);
   }
-  for (const m of mentionEdges.slice(0, 12)) {
-    let pb = PathBuilder.stroke(1.5 * z).dash_array([5 * z, 3 * z]).move_to(m.fromX, m.fromY);
-    if (m.sameCol) pb = pb.cubic_bezier_to(m.toX, m.toY, m.fromX + 38, m.fromY, m.toX + 38, m.toY);
+  for (const bus of busTransitions) {
+    const col = edgeTone(bus.status, pal);
+    const trunk = PathBuilder.stroke(1.6 * z).move_to(bus.busX, bus.minY).line_to(bus.busX, bus.maxY).build();
+    paths.push(globalThis.window.paint_path(trunk, col).absolute().top(0).left(0).size_full());
+    for (const s of bus.sources) {
+      const stub = PathBuilder.stroke(1.6 * z).move_to(s.x, s.y).line_to(bus.busX, s.y).build();
+      paths.push(globalThis.window.paint_path(stub, edgeTone(s.status, pal)).absolute().top(0).left(0).size_full());
+    }
+    for (const dst of bus.targets) {
+      const dCol = edgeTone(dst.status, pal);
+      const stub = PathBuilder.stroke(1.6 * z).move_to(bus.busX, dst.y).line_to(dst.x - 4, dst.y).build();
+      paths.push(globalThis.window.paint_path(stub, dCol).absolute().top(0).left(0).size_full());
+      pushArrow(dst.x, dst.y, dCol);
+    }
+  }
+  for (const m of activeMentions) {
+    let pb = PathBuilder.stroke(1.4 * z).dash_array([5 * z, 3 * z]).move_to(m.fromX, m.fromY);
+    if (m.sameCol) pb = pb.cubic_bezier_to(m.toX, m.toY, m.fromX + 34, m.fromY, m.toX + 34, m.toY);
     else {
-      const mx = Math.round((m.fromX + m.toX) / 2), lift = Math.max(m.fromY, m.toY) + 30;
+      const mx = Math.round((m.fromX + m.toX) / 2), lift = Math.max(m.fromY, m.toY) + 26;
       pb = pb.cubic_bezier_to(m.toX, m.toY, mx, lift, mx, lift);
     }
-    paths.push(globalThis.window.paint_path(pb.build(), pal.amber).absolute().top(0).left(0).size_full());
+    paths.push(globalThis.window.paint_path(pb.build(), alpha(pal.amber, 0.85)).absolute().top(0).left(0).size_full());
   }
   if (feedbackRail) {
     const fb = PathBuilder.stroke(1.1 * z).dash_array([5 * z, 4 * z])
@@ -117,14 +136,20 @@ export const renderSelectedNodeDetails = (view, n, { curRun, insp, t, sem, onOpe
   const cpKey = `dag-cp-${n.id}`, copied = view.copiedId === cpKey, dur = n.elapsedSec != null ? fmtElapsedSec(n.elapsedSec) : '';
   const avatarPersona = { address: n.laneAddress || n.conversationId || n.id, name: n.label || n.id, role: n.route || '', provider: n.mode === 'hc_lane' ? 'codex' : (insp?.provider || 'agy') };
 
+  const rawTrim = String(detail.rawText || '').trim();
+  const redundantRaw = rawTrim === String(n.label || n.id || '').trim();
+  const showRaw = Boolean(rawTrim && !redundantRaw);
+  const peerMentions = (view._dagGraphMemo?.pipe?.mentionEdges || []).filter((m) => m.fromId === n.id || m.toId === n.id).slice(0, 4);
+
   return v_flex().w_full().min_w(0).py(4).gap(7)
-    .child(h_flex().w_full().min_w(0).gap(7).items_center().flex_wrap()
+    .child(h_flex().w_full().min_w(0).gap(7).items_center()
       .child(personaAvatar(avatarPersona, nodeAvatarStatus(n.status), t, { size: 26, showTool: false, bgCutout: pal.ground }))
       .child(v_flex().flex_1().min_w(0).gap(1)
-        .child(h_flex().gap(5).items_center()
-          .child(div().text_size(9).font_semibold().text_color(tone).child(meta.label))
-          .child(div().min_w(0).truncate().text_size(11.5).font_bold().text_color(pal.ink).child(n.label || n.id)))
-        .when(Boolean(dur || n.model), (e) => e.child(div().text_size(9).text_color(pal.muted).child([n.model, dur].filter(Boolean).join(' · ')))))
+        .child(h_flex().w_full().min_w(0).gap(5).items_center()
+          .child(div().flex_shrink(0).text_size(9).font_semibold().text_color(tone).child(meta.label))
+          .child(div().flex_1().min_w(0).truncate().text_size(11.5).font_bold().text_color(pal.ink).child(n.label || n.id)))
+        .when(Boolean(dur || n.model), (e) => e.child(div().w_full().min_w(0).truncate().text_size(9).text_color(pal.muted).child([n.model, dur].filter(Boolean).join(' · '))))))
+    .child(h_flex().w_full().min_w(0).gap(5).items_center().flex_wrap()
       .when(Boolean(n.laneAddress), (e) => e.child(miniBtn('dag-det-peek', h_flex().gap(3).items_center().child(uiIcon('terminal', 10, t.accent)).child('터미널'), false, t, () => run('terminal.peek', { terminal: n.laneAddress }))))
       .when(Boolean(n.conversationId && onOpenWorker), (e) => e.child(miniBtn('dag-det-worker', h_flex().gap(3).items_center().child(uiIcon('corner-up-right', 10, pal.emerald)).child('워커 기록'), true, t, (_ev, ncx) => onOpenWorker({ name: n.label || n.id, conversationId: n.conversationId, role: n.route, model: n.model }, ncx))))
       .child(miniBtn('dag-det-quote', h_flex().gap(3).items_center().child(uiIcon('corner-up-right', 10, pal.muted)).child('인용'), false, t, (_ev, ncx) => { quoteToChat(insp, `[DAG ${curRun.key} / ${n.id}] ${(detail.rawText || meta.label).slice(0, 220)}`); ncx.notify(); })))
@@ -136,14 +161,15 @@ export const renderSelectedNodeDetails = (view, n, { curRun, insp, t, sem, onOpe
       .when(Boolean(n.forkOf), (e) => e.child(badge(`fork:${n.forkOf}`, t, false)))
       .when(n.verifierFor?.length > 0, (e) => e.child(badge(`verify:${n.verifierFor.join(',')}`, t, true)))
       .when(n.cached, (e) => e.child(badge('캐시', t, false)))
-      .when(n.dynamic, (e) => e.child(badge('+dyn', t, false))))
+      .when(n.dynamic, (e) => e.child(badge('+dyn', t, false)))
+      .children(peerMentions.map((m) => badge(m.fromId === n.id ? `→ ${m.label}` : `← @${m.fromId}`, t, false))))
     .when(detail.summaryPairs.length > 0, (e) => e.child(
       h_flex().w_full().gap(4).items_center().flex_wrap().children(detail.summaryPairs.map((p) => {
         const valColor = (p.key === 'error' || p.value === 'false') ? sem.blocked : ((p.key === 'ok' && p.value === 'true') || p.value === 'passed' ? sem.done : pal.ink);
         return h_flex().px(6).py(2).gap(4).rounded(4).bg(pal.panel).border(1).border_color(pal.border).child(div().text_size(9).text_color(pal.muted).child(p.key)).child(div().text_size(9.5).font_semibold().text_color(valColor).child(p.value));
       }))
     ))
-    .when(Boolean(detail.rawText), (e) => e.child(
+    .when(showRaw, (e) => e.child(
       v_flex().w_full().min_w(0).gap(4)
         .child(h_flex().w_full().gap(5).items_center()
           .child(h_flex().id('dag-det-raw-tog').px(4).py(2).gap(3).rounded(4).cursor_pointer().items_center().hover((s) => s.bg(t.hover)).on_click((_ev, ncx) => { rawMap.set(rawKey, !rawOpen); ncx.notify(); })
@@ -213,14 +239,7 @@ export const renderDagGraphView = ({ view, insp, t, query, runs, curRun, st, foc
               div().absolute().left(c.x).top(10).w(c.w).text_center().text_size(8.5).font_semibold()
                 .text_color(c.isSwarmCluster ? pal.accent : pal.muted).child(c.label)
             ))
-            .when(pipe.edges.length > 0 || pipe.mentionEdges.length > 0 || Boolean(pipe.feedbackRail), (x) => withChild(x, renderPipelineEdgesLayer(pipe, stageW, pipe.stageH, pal)))
-            .children(pipe.mentionEdges.map((m, idx) => {
-              const mx = m.sameCol ? m.fromX + 18 : Math.round((m.fromX + m.toX) / 2) - 20;
-              const my = m.sameCol ? Math.round((m.fromY + m.toY) / 2) - 8 : Math.max(m.fromY, m.toY) + 14;
-              return div().id(`dag-mtag-${idx}`).absolute().left(mx).top(my).px(5).py(1).rounded(99)
-                .bg(pal.amberSoft).border(1).border_color(alpha(pal.amber, 0.65))
-                .text_size(8).font_semibold().text_color(pal.amber).child(m.label);
-            }))
+            .when(pipe.edges.length > 0 || (pipe.busTransitions?.length || 0) > 0 || pipe.mentionEdges.length > 0 || Boolean(pipe.feedbackRail), (x) => withChild(x, renderPipelineEdgesLayer(pipe, stageW, pipe.stageH, pal, { selectedId, mode })))
             .children(pipe.columns.flatMap((c) => c.nodes.map((n) => renderNodeCard(n, {
               curRun, insp, selected: n.id === selectedId, t, pal,
               onSelect: (_ev, ncx) => { st.selectedNode = `${curRun.key}:${n.id}`; st.selectedRun = curRun.key; st.follow = false; st.lastUserInputAt = Date.now(); view.factoryInspTab = 'node'; ncx.notify(); },

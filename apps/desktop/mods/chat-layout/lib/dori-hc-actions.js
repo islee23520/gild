@@ -1,5 +1,6 @@
 import { checking, closeOverlay, hc, layout, notify, openOverlay, run, setShared, shared } from 'herdr';
 import { sendWithForceRetry } from './answer-dispatch.js';
+import { sendHcKeysSafe } from './remote-file-upload.js';
 import { SIDEBAR_PANEL_KEY, TARGET_KEY } from './channels.js';
 import { cleanHcScreenTail } from './dori-hc-sessions.js';
 import { emitFeedPulse } from './feed-sync.js';
@@ -102,7 +103,7 @@ export const sendDirectHcMessage = (view, session, text, cx, { onDone = null } =
 export const sendDirectHcKeys = (view, addr, keys, cx) => {
   if (!addr || !Array.isArray(keys) || !keys.length) return false;
   cx.spawn(async (nextCx) => {
-    const res = await hc(['keys', addr, ...keys]).catch((err) => ({ code: 1, stderr: String(err?.message || err) }));
+    const res = await sendHcKeysSafe(hc, addr, keys).catch((err) => ({ code: 1, stderr: String(err?.message || err) }));
     if (res?.code !== 0) {
       notify({ title: 'HC 키 전송 실패', body: String(res?.stderr || res?.stdout || '').trim(), level: 'error' });
       return;

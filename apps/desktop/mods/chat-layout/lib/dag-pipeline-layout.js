@@ -3,7 +3,7 @@ import { layoutDagWaves } from './dag-layout.js';
 export const CARD_W = 182;
 export const CARD_H = 72;
 export const CARD_H_LOOP = 96;
-export const COL_GAP = 46;
+export const COL_GAP = 56;
 export const ROW_GAP = 12;
 export const STAGE_PAD_X = 16;
 export const STAGE_PAD_TOP = 32;
@@ -174,13 +174,35 @@ export const layoutHorizontalPipeline = (nodes = [], curRun = null, opts = {}) =
     edges.push({
       fromId: fn.id,
       toId: tn.id,
+      fromCol: fn.colIdx,
+      toCol: tn.colIdx,
       fromX: fn.x + fn.w,
       fromY: fn.y + Math.round(fn.h / 2),
       toX: tn.x,
       toY: tn.y + Math.round(tn.h / 2),
       status: ed.status || fn.status || 'pending',
       isMention: Boolean(ed.isMention),
+      viaBus: false,
     });
+  }
+  const busTransitions = [];
+  for (let ci = 0; ci < columns.length - 1; ci += 1) {
+    const pairEdges = edges.filter((e) => e.fromCol === ci && e.toCol === ci + 1);
+    const srcIds = new Set(pairEdges.map((e) => e.fromId));
+    const dstIds = new Set(pairEdges.map((e) => e.toId));
+    if (pairEdges.length >= 2 && (srcIds.size > 1 || dstIds.size > 1)) {
+      const busX = columns[ci].x + CARD_W + Math.round(COL_GAP / 2);
+      const sources = [], targets = [], seenS = new Set(), seenT = new Set();
+      let minY = Infinity, maxY = -Infinity, hasRun = false, hasFail = false;
+      for (const e of pairEdges) {
+        e.viaBus = true;
+        if (e.status === 'running' || e.status === 'completed') hasRun = true;
+        if (e.status === 'failed') hasFail = true;
+        if (!seenS.has(e.fromId)) { seenS.add(e.fromId); sources.push({ x: e.fromX, y: e.fromY, status: e.status }); minY = Math.min(minY, e.fromY); maxY = Math.max(maxY, e.fromY); }
+        if (!seenT.has(e.toId)) { seenT.add(e.toId); targets.push({ x: e.toX, y: e.toY, status: e.status }); minY = Math.min(minY, e.toY); maxY = Math.max(maxY, e.toY); }
+      }
+      busTransitions.push({ busX, sources, targets, minY, maxY, status: hasFail ? 'failed' : (hasRun ? 'running' : 'pending') });
+    }
   }
   for (const col of columns) {
     for (const n of col.nodes) {
@@ -201,7 +223,6 @@ export const layoutHorizontalPipeline = (nodes = [], curRun = null, opts = {}) =
     railY: baseStageH + 6,
   } : null;
   const stageH = feedbackRail ? baseStageH + FEEDBACK_EXTRA_H : baseStageH;
-  const mentionPad = mentionEdges.some((e) => e.sameCol) ? 44 : 0;
-  const stageW = Math.max(320, STAGE_PAD_X * 2 + columns.length * CARD_W + Math.max(0, columns.length - 1) * COL_GAP + mentionPad);
-  return { columns, edges, mentionEdges, feedbackRail, stageW, stageH };
+  const stageW = Math.max(320, STAGE_PAD_X * 2 + columns.length * CARD_W + Math.max(0, columns.length - 1) * COL_GAP);
+  return { columns, edges, busTransitions, mentionEdges, feedbackRail, stageW, stageH };
 };

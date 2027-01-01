@@ -13,7 +13,6 @@ import { DAG_STATUS_META, renderDagGraphView, renderSelectedNodeDetails, resolve
 import { renderFactoryInlineProgress, renderFactoryInspectorTabs, renderFactoryModeSwitch } from './factory-canvas-chrome.js';
 import { renderUnifiedLibrarySection, renderUnifiedLiveBoardAndThreads, renderUnifiedPipelineSection } from './factory-sections.js';
 import { badge, dot, miniBtn, phaseDot, reloadBtn, uiIcon, withChild } from './primitives.js';
-import { renderTodoPanel } from './right-sidebar-panels.js';
 import { ensureWorkerLoaded, renderSwarmWorkerView } from './swarm-worker-view.js';
 
 export const openMainFactoryView = () => {
@@ -156,19 +155,16 @@ export const renderDagPanel = (view, insp, t, query, cx, { probeDags, invalidate
   const libSection = renderUnifiedLibrarySection({ insp, library, t, query });
   const boardCount = insp?.swarm?.boardTotal || curRun?.boardTail?.length || insp?.swarm?.threads?.length || 0;
   const orderCount = (noodleModel?.orders?.length || 0) + (library.length || 0);
-  const hasTodos = Boolean(insp?.goal || insp?.plan || (insp?.todos?.length || 0) > 0);
-  const todoCount = insp?.todoTotal > 0 ? `${insp.todoDone || 0}/${insp.todoTotal}` : (insp?.todos?.length ? String(insp.todos.length) : '');
   const inspTabs = [
     ...(selectedNode ? [{ id: 'node', label: '선택 노드' }] : []),
     ...(boardSection ? [{ id: 'board', label: '보드', count: boardCount || '' }] : []),
-    ...(hasTodos ? [{ id: 'todo', label: 'TODO', count: todoCount }] : []),
     ...((pipeSection || libSection) ? [{ id: 'orders', label: '오더', count: orderCount || '' }] : []),
   ];
   const activeTab = inspTabs.some((tb) => tb.id === view.factoryInspTab) ? view.factoryInspTab : (inspTabs[0]?.id || '');
   const showModeSwitch = Boolean(curRun && (curRun.kind === 'hybrid' || (view._dagGraphMemo?.pipe?.mentionEdges?.length || 0) > 0));
 
   const inspectorEl = inspTabs.length > 0 ? v_flex().w_full().min_w(0).gap(6)
-    .when(true, (e) => withChild(e, renderFactoryInspectorTabs({
+    .when(inspTabs.length > 1, (e) => withChild(e, renderFactoryInspectorTabs({
       activeTab, tabs: inspTabs, t, sem,
       onSelect: (id, ncx) => { view.factoryInspTab = id; ncx.notify(); },
     })))
@@ -176,7 +172,6 @@ export const renderDagPanel = (view, insp, t, query, cx, { probeDags, invalidate
       renderSelectedNodeDetails(view, selectedNode, { curRun, insp, t, sem, onOpenWorker: openWorker })
     ))
     .when(activeTab === 'board' && Boolean(boardSection), (e) => e.child(boardSection))
-    .when(activeTab === 'todo' && hasTodos, (e) => e.child(renderTodoPanel(insp, t, query)))
     .when(activeTab === 'orders', (e) => e
       .when(Boolean(pipeSection), (x) => x.child(pipeSection))
       .when(Boolean(libSection), (x) => x.child(libSection))) : null;

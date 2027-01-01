@@ -7,6 +7,7 @@ import test from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { buildLiveSessionRun, mergeLiveWorkspaceRuns } from '../mods/chat-layout/lib/live-workflow-projector.js';
 import { layoutHorizontalPipeline } from '../mods/chat-layout/lib/dag-pipeline-layout.js';
+import { chunkHcKeys, isRemotePutProtocolError, uploadFileToRemoteTerminal } from '../mods/chat-layout/lib/remote-file-upload.js';
 import { createCanvasStore } from '../mods/chat-layout/studio/canvas-state.js';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
@@ -120,7 +121,8 @@ test('Desktop unified Factory panel is default top-level side tab with native ma
   const dp = await fs.readFile(path.join(ROOT, 'mods/chat-layout/ui/dag-panel.js'), 'utf8');
   assert.ok(dp.includes('openMainFactoryView') && !dp.includes('openCanvasStudio'));
   assert.ok(dp.includes('renderUnifiedLiveBoardAndThreads') && !dp.includes('renderOverviewFactoryCard'));
-  assert.ok(dp.includes('renderTodoPanel') && dp.includes('renderFactoryInspectorTabs') && dp.includes('renderFactoryInlineProgress'));
+  assert.ok(dp.includes('renderFactoryInspectorTabs') && dp.includes('renderFactoryInlineProgress') && dp.includes('inspTabs.length > 1'));
+  assert.equal(dp.includes('renderTodoPanel'), false, 'TODO belongs in main-panel plan-strip, not inside Factory node inspector');
   assert.equal(dp.includes('dag-sw-start'), false, 'Factory header must not show redundant /swarm button');
   assert.equal(dp.includes('dag-new-btn'), false, 'Factory header must not show redundant New DAG button');
   assert.equal(dp.includes('dag-tab-runs'), false, 'Fragmented 5-subtab bar must be replaced by unified single stream');
@@ -128,6 +130,7 @@ test('Desktop unified Factory panel is default top-level side tab with native ma
   const dgv = await fs.readFile(path.join(ROOT, 'mods/chat-layout/ui/dag-graph-view.js'), 'utf8');
   assert.ok(dgv.includes('personaAvatar('));
   assert.ok(dgv.includes('layoutHorizontalPipeline('));
+  assert.equal(dgv.includes('dag-mtag-'), false, 'Canvas must not render colliding @mention pill tags on top of edges');
   assert.ok(dgv.includes("replace(/^#+/, '')"), 'Channel badge must not emit duplicate ## prefix');
 });
 
@@ -148,6 +151,7 @@ test('layoutHorizontalPipeline organizes flat live Swarm workers into L->R colum
   assert.equal(pipe.columns[2].nodes[0].showPills, true);
   assert.ok(pipe.edges.length >= 4);
   assert.ok(pipe.edges.every((e) => e.fromX < e.toX));
+  assert.ok(pipe.busTransitions.length >= 1, 'Multi-node adjacent Swarm columns must route cleanly via busTransitions');
   assert.ok(pipe.feedbackRail && pipe.feedbackRail.railY > 0);
   assert.equal(pipe.columns[1].workspaceBadge, 'workspace: share');
 
@@ -177,4 +181,27 @@ test('Theme-native Factory chrome, live result/composer dock, and agy quick-cont
 
   const resumeUi = await fs.readFile(path.join(ROOT, 'mods/chat-layout/ui/launcher-resume.js'), 'utf8');
   assert.ok(resumeUi.includes('buildContinueArgv') && resumeUi.includes('ln-res-agy-continue'));
+
+  const planStrip = await fs.readFile(path.join(ROOT, 'mods/chat-layout/ui/plan-strip.js'), 'utf8');
+  assert.ok(planStrip.includes('plan-strip-timeline') && !planStrip.includes("openRightPanel('todos'"));
+});
+
+test('uploadFileToRemoteTerminal falls back to hc exec chunked upload on doriface-host invalid_request and chunkHcKeys bounds batches', async () => {
+  assert.equal(isRemotePutProtocolError('{"error":{"kind":"invalid_request","message":"a call from another machine names its params and its terminal, and has at most 64 keys, each a word"}}'), true);
+  assert.equal(chunkHcKeys(Array.from({ length: 100 }, (_, i) => `k${i}`), 32).length, 4);
+
+  const calls = [];
+  const fakeHc = async (argv) => {
+    calls.push(argv);
+    if (argv[0] === 'put') {
+      return { code: 1, stderr: '{"error":{"hint":"","kind":"invalid_request","message":"a call from another machine names its params and its terminal, and has at most 64 keys, each a word"}}' };
+    }
+    if (argv[0] === 'exec' && argv[4] === 'python3') return { code: 127, stderr: 'not found' };
+    return { code: 0, stdout: 'C:\\Temp\\gild-uploads\\t2mw\\1-shot.png' };
+  };
+  const fakeFs = { readFile: async () => Buffer.from('hello-png-bytes') };
+  const res = await uploadFileToRemoteTerminal({ hcFn: fakeHc, fsMod: fakeFs, address: 'win-box/t2mw', filePath: '/tmp/shot.png' });
+  assert.equal(res.ok, true);
+  assert.equal(res.path, 'C:\\Temp\\gild-uploads\\t2mw\\1-shot.png');
+  assert.ok(calls.some((a) => a[0] === 'exec' && a[1] === '--on' && a[2] === 'win-box' && a[4] === 'python'));
 });

@@ -1,4 +1,5 @@
 import { createKeySender, keySettleDelayMs, splitPacedKeyChunks } from './answer-screen.js';
+import { sendHcKeysSafe } from './remote-file-upload.js';
 import { formatArtifactReviewMessage, isRealReviewSession } from './artifact-review.js';
 import {
   BARE_PROMPT_RE, PICKER_ACTIONS_RE, PICKER_HDR_RE, PICKER_KEYS_RE,
@@ -20,7 +21,7 @@ export const sendTextRetry = async (hcFn, address, payload) => {
 
 export const sendKeysFast = async (hcFn, address, keys, sleepFn, sendOneFn, { useHcBatch = false, settleMs = 35 } = {}) => {
   if (!keys?.length) return { code: 0, stdout: '', stderr: '' };
-  if (useHcBatch || !sendOneFn) return hcFn(['keys', address, ...keys]);
+  if (useHcBatch || !sendOneFn) return sendHcKeysSafe(hcFn, address, keys);
   const chunks = splitPacedKeyChunks(keys);
   let last = { code: 0, stdout: '', stderr: '' };
   for (let i = 0; i < chunks.length; i += 1) {

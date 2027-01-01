@@ -16,6 +16,7 @@ import { baseName, fmtQuotedPath, nowHHMM, parsePutPath } from './format.js';
 import { IMG_EXT_RE } from './media.js';
 import { PERSONAS_KEY, formatPersonaOutboundText, resolveSessionPersona } from './personas.js';
 import { consumeComposerQuote, setComposerQuote } from './quote-reply.js';
+import { uploadFileToRemoteTerminal } from './remote-file-upload.js';
 import { sendRoomMessage } from './room-actions.js';
 import { createDelayedRefreshGuard } from './target-gen.js';
 import { handleVoiceSlashCommand } from './voice-call-actions.js';
@@ -80,18 +81,14 @@ export const uploadAndSend = async (target, text, files, entry, opts = {}) => {
   const landedPaths = [];
   for (const f of files) {
     if (isRemote) {
-      const putRes = await hcFn(['put', '--json', target.address, f.path]);
-      if (putRes.code !== 0) {
-        const errMsg = (putRes.stderr || putRes.stdout || `hc put exited with ${putRes.code}`).trim();
-        entry.status = 'error';
-        entry.error = errMsg;
-        notifyFn({ title: '파일 업로드 실패', body: errMsg, level: 'error' });
+      const putRes = await uploadFileToRemoteTerminal({ hcFn, fsMod: fs, address: target.address, filePath: f.path, parsePutPathFn: parsePutPath });
+      if (!putRes.ok) {
+        entry.status = 'error'; entry.error = putRes.error;
+        notifyFn({ title: '파일 업로드 실패', body: putRes.error, level: 'error' });
         return { ok: false, restore: true };
       }
-      landedPaths.push(parsePutPath(putRes.stdout) || f.path);
-    } else {
-      landedPaths.push(f.path);
-    }
+      landedPaths.push(putRes.path);
+    } else landedPaths.push(f.path);
   }
   const parts = [];
   if (String(text || '').trim()) parts.push(text);
