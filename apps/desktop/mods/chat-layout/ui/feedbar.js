@@ -185,7 +185,7 @@ export const renderFeedHeader = (ctx) => {
   const diffStats = isRoom ? null : extractDiffTelemetry(ctx.nativeState, rawHdrInsp?.address === target?.address ? rawHdrInsp : null);
   const dropPill = sideDrag ? renderHeaderSideDropPill({ drag: sideDrag, t, onDock: dockFromHeader, onCancel: (cx) => cancelTabDrag(view, { ...dragDeps, cx }) }) : null;
   return h_flex().w_full().min_w(0).overflow_hidden().h(42).flex_shrink(0).px(16).gap(5).items_center()
-    .bg(t.background).border_b(1).border_color(alpha(t.border, 0.65))
+    .bg(t.background).border_b(1).border_color(alpha(t.border, 0.55))
     .on_mouse_move((ev, cx) => updateTabDragMove(view, ev, { ...dragDeps, cx }))
     .on_mouse_up('left', (_ev, cx) => { if (view._tabDragPending || getSidePanelDrag({ shared })) cancelTabDrag(view, { ...dragDeps, cx }); })
     .child(leftArea)

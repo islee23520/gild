@@ -36,6 +36,8 @@ const stClass = (st) => (['running', 'working', 'paused', 'waiting', 'idle', 'fa
 export function createCanvasRenderer(config = {}, cb = {}) {
   const avatarBase = config.avatarBaseUrl || '';
   const q = (id) => document.getElementById(id);
+  const appEl = q('canvas-app');
+  if (appEl?.style) appEl.style.cssText += ';word-break: keep-all;';
   const svg = q('pipeline-svg'), vpGroup = q('canvas-viewport');
   const [lHeaders, lClusters, lDag, lSwarm, lPackets, lWire, lNodes] = ['headers', 'clusters', 'edges-dag', 'edges-swarm', 'packets', 'wire-preview', 'nodes'].map((s) => q(`layer-${s}`));
   let packetRefs = [], pillRefs = [], toastTimer = null, lastPillIdx = 0;
@@ -186,6 +188,8 @@ export function createCanvasRenderer(config = {}, cb = {}) {
     set('mode-summary', summary); set('badge-grammar', grammar);
     document.querySelectorAll('.mode-tab').forEach((b) => b.setAttribute('aria-selected', String(b.dataset.mode === viewMode)));
     const vals = Object.values(runOverlay.statuses || {}), done = Math.min(24, runOverlay.waffleDone || 0), aps = runOverlay.pendingApprovals || [];
+    const decStrip = document.querySelector('.decision-strip');
+    if (decStrip) decStrip.classList.toggle('is-quiet', aps.length === 0 && Object.keys(doc.nodes || {}).length === 0);
     set('kpi-workers', `${vals.filter((v) => v === 'running' || v === 'working').length} live · ${vals.filter((v) => v === 'waiting' || v === 'idle').length} zzz`);
     set('kpi-kept', `${runOverlay.keptCount || 0} · #${runOverlay.tryCount || 1}`); set('waffle-pct', `${done} / 24`);
     waffleCells.forEach((c, i) => { c.className = `waffle-cell${i < done ? ' done' : (i === done ? ' wait' : '')}`; });

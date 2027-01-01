@@ -20,7 +20,6 @@ export const renderPlanStrip = (ctx) => {
   const done = nativeState?.todoDone ?? todos.filter((x) => stepStateOf(x) === 'done').length;
   const finished = done >= total;
   const open = Boolean(view.planStripOpen);
-  if (finished && !open) return null;
 
   const sem = semanticTokens(t);
   const current = todos.find((x) => stepStateOf(x) === 'active')

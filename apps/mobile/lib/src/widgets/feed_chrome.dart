@@ -111,11 +111,18 @@ class LiveWorkingActivityBox extends StatelessWidget {
         : (s.effectiveName.isNotEmpty ? s.effectiveName : '에이전트');
     final phase = controller.channels.feed.value % 3;
     final todoHint = controller.inspector?.activeTodoPreview.trim() ?? '';
+    final subWorkingCount = s.children.where((c) => c.status == 'working').length +
+        (controller.inspector?.subagents.where((x) {
+              final st = '${x['status'] ?? x['state'] ?? ''}'.toLowerCase();
+              return st == 'working' || st == 'running' || st == 'active';
+            }).length ?? 0);
     final lastTurn = controller.turns.isNotEmpty ? controller.turns.last : null;
     final toolHint = (lastTurn != null && lastTurn.role == 'agent' && lastTurn.work.isNotEmpty)
         ? '${lastTurn.work.last.name} ${lastTurn.work.last.summary}'.trim()
         : '';
-    final activityHint = todoHint.isNotEmpty ? todoHint : toolHint;
+    final activityHint = todoHint.isNotEmpty
+        ? todoHint
+        : (subWorkingCount > 0 ? '서브에이전트 $subWorkingCount개 작업 중…' : toolHint);
     return Padding(
       key: const Key('live-typing-bubble'),
       padding: const EdgeInsets.only(top: 4, bottom: 10),

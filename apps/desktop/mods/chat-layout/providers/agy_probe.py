@@ -261,9 +261,14 @@ def main():
     tl = todos or []
     act = next((str(x.get("title") or "") for x in tl if isinstance(x, dict) and x.get("status") == "in_progress" and x.get("title")), "")
     ctitle, dbs = lookup_db_meta(ad, cid)
-    tset = is_transcript_settled(bdir, pp)
-    ast = (str(sl.get("agent_state") or "") if sl_ok else "") or ("BLOCKED" if pp else ("READY" if dbs == "CASCADE_RUN_STATUS_IDLE" and tset else ("WORKING" if dbs == "CASCADE_RUN_STATUS_RUNNING" else "")))
-    print(json.dumps({"provider": "agy", "resolvedCwd": ecwd, "convId": cid, "convSource": csrc, "convTitle": ctitle, "model": mdl, "agentState": ast, "dbStatus": dbs, "turnSettled": tset, "cycleMode": cyc, "ctxPct": ctx, "quotas": collect_quotas(ad, sl, now), "statuslinePrefs": collect_statusline_prefs(ad), "keywords": kws, "compoundMode": cmode, "ulwArmed": armed, "capabilitiesMemory": cm, "mem": mem, "goal": goal, "plan": plan, "dags": dags, "dagReports": dreps, "todos": tl, "todoDone": sum(1 for x in tl if x.get("status") in ("done", "skipped")), "todoTotal": len(tl), "activeTodoPreview": act, "hcLanes": hcs, "recentSubagents": subs, "turns": turns, "totalTurns": total_turns, "hasMoreOlder": has_more_older, "artifacts": collect_artifacts(bdir, arts, turns), "pendingPrompt": pp, "swarm": collect_swarm(bdir)}))
+    for s in subs[-8:]:
+        if isinstance(s, dict) and s.get("status") == "working" and s.get("conversationId") and lookup_db_meta(ad, s["conversationId"])[1] == "CASCADE_RUN_STATUS_IDLE": s["status"] = "done"
+    sw = collect_swarm(bdir)
+    has_sub = any(str(x.get("status") or "").lower() in ("working", "running", "active", "busy") for x in hcs) or any(str(x.get("status") or "").lower() == "working" for x in subs[-8:]) or (isinstance(sw, dict) and int((sw.get("counts") or {}).get("working") or 0) > 0) or any(int(d.get("running") or 0) > 0 for d in (dags or []) if isinstance(d, dict))
+    tset = False if (has_sub and not pp) else is_transcript_settled(bdir, pp)
+    ast = (str(sl.get("agent_state") or "") if sl_ok else "") or ("BLOCKED" if pp else ("WORKING" if (dbs == "CASCADE_RUN_STATUS_RUNNING" or has_sub) else ("READY" if dbs == "CASCADE_RUN_STATUS_IDLE" and tset else "")))
+    if has_sub and not pp and ast.upper() in ("", "READY", "IDLE"): ast = "WORKING"
+    print(json.dumps({"provider": "agy", "resolvedCwd": ecwd, "convId": cid, "convSource": csrc, "convTitle": ctitle, "model": mdl, "agentState": ast, "dbStatus": dbs, "turnSettled": tset, "hasActiveSubagents": has_sub, "cycleMode": cyc, "ctxPct": ctx, "quotas": collect_quotas(ad, sl, now), "statuslinePrefs": collect_statusline_prefs(ad), "keywords": kws, "compoundMode": cmode, "ulwArmed": armed, "capabilitiesMemory": cm, "mem": mem, "goal": goal, "plan": plan, "dags": dags, "dagReports": dreps, "todos": tl, "todoDone": sum(1 for x in tl if x.get("status") in ("done", "skipped")), "todoTotal": len(tl), "activeTodoPreview": act, "hcLanes": hcs, "recentSubagents": subs, "turns": turns, "totalTurns": total_turns, "hasMoreOlder": has_more_older, "artifacts": collect_artifacts(bdir, arts, turns), "pendingPrompt": pp, "swarm": sw}))
 
 
 if __name__ == "__main__":

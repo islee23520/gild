@@ -20,6 +20,10 @@ const PROMPT_HINT_RE = /\?\s*for\s+shortcuts/i;
 const READY_BADGE_RE = /^[●○]\s*(?:READY|IDLE)\b/i;
 const SETTLED_AGENT_STATES = new Set(['READY', 'IDLE', 'DONE', 'COMPLETED']);
 const ACTIVE_AGENT_STATES = new Set(['WORKING', 'RUNNING', 'THINKING', 'TOOL', 'STREAMING']);
+const ACTIVE_SUB_STATUSES = new Set(['working', 'running', 'active', 'busy']);
+const LIVE_SUB_LINE_RE = /^[●○◉▸*•]\s*(?:Agent|Swarm)\s*\([^)]+\)/;
+const LIVE_SUB_COUNT_RE = /\b[1-9]\d*\s+(?:background\s+)?(?:subagents?|agents?|tasks?|workers?)\s+running\b/i;
+const SUB_DONE_TAIL_RE = /\b(?:done|idle|completed|failed|exited|stopped)\b\s*$/i;
 
 const FOOTER_START_RE = /(?:\?\s*for\s+shortcuts|\baccept-edits\b|\bplan\s+mode\b|^\s*mem:|ctx\s+\d+%|^[●○⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏⣾⣽⣻⢿⡿⣟⣯⣷]\s*(?:READY|IDLE|WORKING|BLOCKED|TOOL|THINKING)\b|\besc\s+to\s+(?:cancel|interrupt)\b|\bG[57][hd]\s+\d+%|\b3P[57][hd]\s+\d+%|\bcodex\s+7d\b|\bclaude\s+7d\b)/i;
 const CHROME_LEAD_RE = /^[●○⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏⣾⣽⣻⢿⡿⣟⣯⣷⚠⎿↳⚡⚑▸▶↓↑?│┃┌┐└┘├┤┬┴┼╭╮╰╯]/;
@@ -142,6 +146,17 @@ export const inspectScreenStatus = (rawScreen, provider = '') => {
   return '';
 };
 
+const hasActiveSubItem = (list) => Array.isArray(list) && list.some((x) => ACTIVE_SUB_STATUSES.has(String(x?.status || x?.state || '').trim().toLowerCase()));
+
+export const hasActiveSubagents = (nativeState = null, rawScreen = '') => {
+  if (nativeState?.hasActiveSubagents === true) return true;
+  if (hasActiveSubItem(nativeState?.liveSubagents) || hasActiveSubItem(nativeState?.hcLanes) || hasActiveSubItem(nativeState?.recentSubagents)) return true;
+  if (Number(nativeState?.swarm?.counts?.working || 0) > 0 || hasActiveSubItem(nativeState?.swarm?.members)) return true;
+  if (Array.isArray(nativeState?.dags) && nativeState.dags.some((d) => Number(d?.running || 0) > 0)) return true;
+  const tail = stripAnsi(rawScreen).split(/\r?\n/).map((l) => l.trim()).filter((l) => l.length > 0 && !HC_META_RE.test(l)).slice(-20);
+  return tail.some((l) => (LIVE_SUB_LINE_RE.test(l) && !SUB_DONE_TAIL_RE.test(l)) || LIVE_SUB_COUNT_RE.test(l));
+};
+
 export const reconcileSessionStatus = ({ rawStatus, provider = '', rawScreen = '', nativeState = null, pendingPrompt = null } = {}) => {
   const raw = String(rawStatus || '').trim().toLowerCase();
   const prov = String(provider || '').trim().toLowerCase();
@@ -152,6 +167,7 @@ export const reconcileSessionStatus = ({ rawStatus, provider = '', rawScreen = '
   if (pendingPrompt || scr === 'blocked' || nativeAgentState === 'BLOCKED') return 'blocked';
   if (scr === 'working') return 'working';
   if (prov === 'agy' && dbRunning) return 'working';
+  if (hasActiveSubagents(nativeState, rawScreen)) return 'working';
   if (ACTIVE_AGENT_STATES.has(nativeAgentState) && nativeState?.turnSettled === false) {
     return hasExplicitReadyBadge(rawScreen) ? 'done' : 'working';
   }

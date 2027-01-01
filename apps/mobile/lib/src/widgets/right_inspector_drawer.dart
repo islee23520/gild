@@ -120,22 +120,29 @@ class _RightInspectorDrawerState extends State<RightInspectorDrawer> {
           : Column(
               children: [
                 Container(
-                  padding: const EdgeInsets.symmetric(horizontal: 10),
+                  padding: const EdgeInsets.symmetric(horizontal: 8),
                   decoration: BoxDecoration(border: Border(bottom: BorderSide(color: p.hairline))),
-                  child: SingleChildScrollView(
-                    scrollDirection: Axis.horizontal,
-                    child: Row(
-                      children: [
-                        _tabBtn(p, InspectorTab.overview, '홈', Icons.dashboard_outlined),
-                        _tabBtn(p, InspectorTab.browser, '브라우저', Icons.public_rounded),
-                        _tabBtn(p, InspectorTab.artifacts, 'Art ${controller.inspector?.artifacts.length ?? 0}', Icons.description_outlined),
-                        _tabBtn(p, InspectorTab.dag, controller.dagState.activeCount > 0 ? 'DAG ${controller.dagState.activeCount}' : (controller.inspector?.swarmMembers.isNotEmpty == true ? 'DAG·Sw' : 'DAG'), Icons.auto_awesome_outlined),
-                        _tabBtn(p, InspectorTab.git, 'Git', Icons.account_tree_outlined),
-                        _tabBtn(p, InspectorTab.todos, 'Todo ${controller.inspector?.todoDone ?? 0}/${controller.inspector?.todoTotal ?? 0}', Icons.checklist_rounded),
-                        _tabBtn(p, InspectorTab.subagents, 'Sub ${controller.inspector?.subagents.length ?? 0}', Icons.memory_rounded),
-                        _tabBtn(p, InspectorTab.config, '설정', Icons.tune_rounded),
-                      ],
-                    ),
+                  child: Row(
+                    children: [
+                      Expanded(
+                        child: SingleChildScrollView(
+                          scrollDirection: Axis.horizontal,
+                          child: Row(
+                            children: [
+                              _tabBtn(p, InspectorTab.dag, controller.dagState.activeCount > 0 ? 'DAG ${controller.dagState.activeCount}' : 'DAG', Icons.auto_awesome_outlined),
+                              _tabBtn(p, InspectorTab.git, 'Git', Icons.account_tree_outlined),
+                              _tabBtn(p, InspectorTab.artifacts, 'Art ${controller.inspector?.artifacts.length ?? 0}', Icons.description_outlined),
+                              _tabBtn(p, InspectorTab.overview, '홈', Icons.dashboard_outlined),
+                            ],
+                          ),
+                        ),
+                      ),
+                      Container(width: 1, height: 16, margin: const EdgeInsets.symmetric(horizontal: 4), color: p.hairline),
+                      _utilIconTab(p, InspectorTab.todos, Icons.checklist_rounded, 'TODO (${controller.inspector?.todoDone ?? 0}/${controller.inspector?.todoTotal ?? 0})', badgeDot: (controller.inspector?.todoTotal ?? 0) > (controller.inspector?.todoDone ?? 0)),
+                      _utilIconTab(p, InspectorTab.subagents, Icons.memory_rounded, '서브에이전트 (${controller.inspector?.subagents.length ?? 0})', badgeDot: (controller.inspector?.subagents.length ?? 0) > 0),
+                      _utilIconTab(p, InspectorTab.browser, Icons.public_rounded, '브라우저'),
+                      _utilIconTab(p, InspectorTab.config, Icons.tune_rounded, '설정'),
+                    ],
                   ),
                 ),
                 Expanded(
@@ -202,6 +209,39 @@ class _RightInspectorDrawerState extends State<RightInspectorDrawer> {
           ),
         );
       },
+    );
+  }
+
+  Widget _utilIconTab(HerdrPalette p, InspectorTab tab, IconData icon, String tip, {bool badgeDot = false}) {
+    final active = controller.inspectorTab == tab;
+    return Tooltip(
+      message: tip,
+      child: InkWell(
+        onTap: () { controller.setInspectorTab(tab); controller.refreshSidePanels(); },
+        borderRadius: BorderRadius.circular(6),
+        child: Container(
+          width: 28,
+          height: 28,
+          margin: const EdgeInsets.only(left: 2),
+          alignment: Alignment.center,
+          decoration: BoxDecoration(
+            color: active ? p.accent.withValues(alpha: 0.14) : Colors.transparent,
+            borderRadius: BorderRadius.circular(6),
+          ),
+          child: Stack(
+            clipBehavior: Clip.none,
+            children: [
+              Icon(icon, size: 15, color: active ? p.accent : p.dim),
+              if (badgeDot)
+                Positioned(
+                  right: -2,
+                  top: -2,
+                  child: Container(width: 5, height: 5, decoration: BoxDecoration(color: p.accent, shape: BoxShape.circle)),
+                ),
+            ],
+          ),
+        ),
+      ),
     );
   }
 

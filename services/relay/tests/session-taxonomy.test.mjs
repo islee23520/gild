@@ -237,3 +237,18 @@ test('createHcBridge retains machine IDs in listMachines and passes them into li
   assert.equal(genFolded.find((t) => t.address === 't1an').isSubAgent, false);
   assert.equal(genFolded.find((t) => t.address === 't1ar').isSubAgent, false);
 });
+
+test('foldTerminalsAndWorkspaces promotes root status to working when any folded child subagent is working', () => {
+  const folded = foldTerminalsAndWorkspaces([
+    { address: 't-root-1', name: 'agy-main', provider: 'agy', status: 'done', where: 'gild / 1', cwd: 'demo/gild', parent: null, isAgent: true, labels: {} },
+    { address: 't-sub-1', name: 'codex-worker-1', provider: 'codex', status: 'working', where: '', cwd: 'demo/gild', parent: 't-root-1', isAgent: true, labels: {} },
+    { address: 't-root-2', name: 'agy-blocked', provider: 'agy', status: 'blocked', where: 'gild / 2', cwd: 'demo/gild', parent: null, isAgent: true, labels: {} },
+    { address: 't-sub-2', name: 'codex-worker-2', provider: 'codex', status: 'working', where: '', cwd: 'demo/gild', parent: 't-root-2', isAgent: true, labels: {} },
+    { address: 't-root-3', name: 'agy-idle', provider: 'agy', status: 'done', where: 'gild / 3', cwd: 'demo/gild', parent: null, isAgent: true, labels: {} },
+    { address: 't-sub-3', name: 'codex-worker-3', provider: 'codex', status: 'done', where: '', cwd: 'demo/gild', parent: 't-root-3', isAgent: true, labels: {} },
+  ]);
+  assert.equal(folded.find((t) => t.address === 't-root-1').status, 'working');
+  assert.equal(folded.find((t) => t.address === 't-root-1').workingChildCount, 1);
+  assert.equal(folded.find((t) => t.address === 't-root-2').status, 'blocked');
+  assert.equal(folded.find((t) => t.address === 't-root-3').status, 'done');
+});

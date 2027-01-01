@@ -148,21 +148,61 @@ class _DagInspectorTabState extends State<DagInspectorTab> {
             : (nodes.where((n) => n['status'] == 'paused' || n['status'] == 'running' || n['status'] == 'failed').firstOrNull?['id'] ?? nodes.firstOrNull?['id'] ?? '').toString());
     final selNode = nodes.where((n) => '${n['id']}' == selId).firstOrNull;
 
-    return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-      Padding(
-        padding: const EdgeInsets.fromLTRB(12, 8, 12, 6),
-        child: Wrap(spacing: 5, runSpacing: 5, crossAxisAlignment: WrapCrossAlignment.center, children: [
-          ChoiceChip(label: Text('그래프 (${runs.length})', style: const TextStyle(fontSize: 11)), selected: _subTab == 'runs', onSelected: (_) => setState(() => _subTab = 'runs')),
-          ChoiceChip(key: const Key('dag-subtab-pipeline'), label: const Text('파이프라인', style: TextStyle(fontSize: 11)), selected: _subTab == 'pipeline', onSelected: (_) => setState(() => _subTab = 'pipeline')),
-          ChoiceChip(label: Text('보드·멤버 (${boardTail.length + swarmMembers.length})', style: const TextStyle(fontSize: 11)), selected: _subTab == 'board', onSelected: (_) => setState(() => _subTab = 'board')),
-          ChoiceChip(label: Text('라이브러리 (${lib.length})', style: const TextStyle(fontSize: 11)), selected: _subTab == 'library', onSelected: (_) => setState(() => _subTab = 'library')),
-          ActionChip(label: const Text('⚡ 새 DAG', style: TextStyle(fontSize: 10.5)), onPressed: () { widget.controller.quoteIntoComposer('mass-ulw DAG 워크플로로 병렬 실행해줘:'); widget.onCloseDrawer(); }),
-          ActionChip(
-            key: const Key('dag-open-canvas'),
-            label: const Text('캔버스', style: TextStyle(fontSize: 10.5)),
-            onPressed: () => Navigator.of(context).push(CanvasStudioScreen.route(widget.controller)),
+    Widget segTab(String id, String label, {Key? key}) {
+      final on = _subTab == id;
+      return InkWell(
+        key: key,
+        onTap: () => setState(() => _subTab = id),
+        borderRadius: BorderRadius.circular(6),
+        child: Container(
+          padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
+          decoration: BoxDecoration(
+            border: Border(bottom: BorderSide(color: on ? p.accent : Colors.transparent, width: 2)),
           ),
-          IconButton(visualDensity: VisualDensity.compact, tooltip: '새로고침', onPressed: () { widget.controller.refreshSidePanels(); _loadFactoryWorkflows(); }, icon: const Icon(Icons.refresh_rounded, size: 17)),
+          child: Text(
+            label,
+            style: TextStyle(color: on ? p.fg : p.dim, fontSize: 11.5, fontWeight: on ? FontWeight.w700 : FontWeight.w500),
+          ),
+        ),
+      );
+    }
+
+    return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+      Container(
+        padding: const EdgeInsets.fromLTRB(10, 4, 6, 0),
+        decoration: BoxDecoration(border: Border(bottom: BorderSide(color: p.hairline))),
+        child: Row(children: [
+          Expanded(
+            child: SingleChildScrollView(
+              scrollDirection: Axis.horizontal,
+              child: Row(children: [
+                segTab('runs', runs.isNotEmpty ? '그래프 ${runs.length}' : '그래프'),
+                segTab('pipeline', '파이프라인', key: const Key('dag-subtab-pipeline')),
+                segTab('board', (boardTail.length + swarmMembers.length) > 0 ? '보드 ${boardTail.length + swarmMembers.length}' : '보드'),
+                segTab('library', lib.isNotEmpty ? '라이브러리 ${lib.length}' : '라이브러리'),
+              ]),
+            ),
+          ),
+          const SizedBox(width: 4),
+          InkWell(
+            key: const Key('dag-open-canvas'),
+            onTap: () => Navigator.of(context).push(CanvasStudioScreen.route(widget.controller)),
+            borderRadius: BorderRadius.circular(6),
+            child: Container(
+              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+              decoration: BoxDecoration(
+                color: p.accent.withValues(alpha: 0.12),
+                borderRadius: BorderRadius.circular(6),
+                border: Border.all(color: p.accent.withValues(alpha: 0.35)),
+              ),
+              child: Row(mainAxisSize: MainAxisSize.min, children: [
+                Icon(Icons.open_in_full_rounded, size: 11, color: p.accent),
+                const SizedBox(width: 4),
+                Text('캔버스', style: TextStyle(color: p.accent, fontSize: 11, fontWeight: FontWeight.w700)),
+              ]),
+            ),
+          ),
+          IconButton(visualDensity: VisualDensity.compact, tooltip: '새로고침', onPressed: () { widget.controller.refreshSidePanels(); _loadFactoryWorkflows(); }, icon: Icon(Icons.refresh_rounded, size: 16, color: p.muted)),
         ]),
       ),
       Expanded(
@@ -261,7 +301,11 @@ class _DagInspectorTabState extends State<DagInspectorTab> {
     final runKey = '${run['key'] ?? ''}';
     final act = run['status'] == 'running' ? asMapVal(run['activity']) : const <String, dynamic>{};
     final actLabel = ['${act['phase'] ?? ''}'.trim(), '${act['tool'] ?? ''}'.trim()].where((s) => s.isNotEmpty).join(' · ');
-    return _box(p, borderColor: awaitingApproval ? p.yellow : (running > 0 ? p.accent : p.border), child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+    final total = asIntVal(run['total']) > 0 ? asIntVal(run['total']) : 1;
+    const cells = 10;
+    final doneCells = ((done / total) * cells).round().clamp(0, cells);
+    final runCells = running > 0 ? ((running / total) * cells).round().clamp(1, cells - doneCells) : 0;
+    return _box(p, borderColor: awaitingApproval ? p.yellow.withValues(alpha: 0.55) : (running > 0 ? p.accent.withValues(alpha: 0.55) : p.hairline), child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
       Wrap(spacing: 6, runSpacing: 4, crossAxisAlignment: WrapCrossAlignment.center, children: [
         _chip(run['source'] == 'factory' ? 'FACTORY WORKFLOW' : 'SWARM × DAG', run['source'] == 'factory' ? p.purple : p.accent),
         if (awaitingApproval)
@@ -274,8 +318,20 @@ class _DagInspectorTabState extends State<DagInspectorTab> {
         if (failed > 0)
           InkWell(key: const Key('dag-invalidate-failed-btn'), onTap: () => widget.controller.invalidateDagRun(runKey), child: Padding(padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2), child: Text('↻ 실패 캐시 초기화', style: TextStyle(color: p.accent, fontSize: 10.5, fontWeight: FontWeight.w700)))),
       ]),
-      const SizedBox(height: 4),
+      const SizedBox(height: 6),
       Wrap(spacing: 8, runSpacing: 4, crossAxisAlignment: WrapCrossAlignment.center, children: [
+        Row(mainAxisSize: MainAxisSize.min, children: [
+          for (var i = 0; i < cells; i++)
+            Container(
+              width: 7,
+              height: 5,
+              margin: const EdgeInsets.only(right: 2),
+              decoration: BoxDecoration(
+                color: i < doneCells ? p.green : (i < doneCells + runCells ? p.yellow : p.fg.withValues(alpha: 0.12)),
+                borderRadius: BorderRadius.circular(2),
+              ),
+            ),
+        ]),
         Text('완료 $done/${asIntVal(run['total'])}', style: TextStyle(color: p.green, fontSize: 10.5, fontWeight: FontWeight.w600)),
         if (running > 0) Text('● 실행 중 $running', style: TextStyle(color: p.yellow, fontSize: 10.5, fontWeight: FontWeight.w600)),
         if (failed > 0) Text('✕ 실패 $failed', style: TextStyle(color: p.red, fontSize: 10.5, fontWeight: FontWeight.w600)),
@@ -357,11 +413,11 @@ class _DagInspectorTabState extends State<DagInspectorTab> {
     final meta = _statusMeta(p, st, pauseReason: '${n['pauseReason'] ?? ''}');
     final detail = '${n['error'] ?? ''}'.isNotEmpty ? '${n['error']}' : '${n['preview'] ?? ''}';
     return _box(p, borderColor: (awaiting ? p.yellow : p.accent).withValues(alpha: 0.5), child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-      Row(children: [
+      Wrap(spacing: 6, runSpacing: 4, crossAxisAlignment: WrapCrossAlignment.center, children: [
         Text('${meta.icon} ${meta.label}', style: TextStyle(color: meta.color, fontSize: 10.5, fontWeight: FontWeight.w700)),
-        const SizedBox(width: 6),
-        Expanded(child: Text(nid, maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(color: p.fg, fontSize: 12, fontWeight: FontWeight.w700))),
+        Text(nid, maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(color: p.fg, fontSize: 12, fontWeight: FontWeight.w700)),
         InkWell(onTap: () { widget.controller.quoteIntoComposer('[DAG $runKey / $nid] ${detail.isNotEmpty ? detail : meta.label}'); widget.onCloseDrawer(); }, child: Text('↩ 인용', style: TextStyle(color: p.accent, fontSize: 10.5, fontWeight: FontWeight.w700))),
+        InkWell(onTap: () => Navigator.of(context).push(CanvasStudioScreen.route(widget.controller, canvasId: runKey)), child: Text('캔버스 편집', style: TextStyle(color: p.muted, fontSize: 10.5, fontWeight: FontWeight.w600))),
       ]),
       const SizedBox(height: 5),
       Wrap(spacing: 5, runSpacing: 4, children: [

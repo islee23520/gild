@@ -360,3 +360,23 @@ con.commit(); con.close()
     fs.rmSync(tmp, { recursive: true, force: true });
   }
 });
+
+test('desktop reconcileSessionStatus keeps session working while subagents, hcLanes, swarm workers, or live footer agents run', () => {
+  const readyScreen = '● READY │ agy\n❯ Type a message\n? for shortcuts';
+  assert.equal(
+    reconcileSessionStatus({ rawStatus: 'done', provider: 'agy', rawScreen: readyScreen, nativeState: { turnSettled: true, liveSubagents: [{ name: 'w1', status: 'working' }] } }),
+    'working',
+  );
+  assert.equal(
+    reconcileSessionStatus({ rawStatus: 'done', provider: 'agy', rawScreen: readyScreen, nativeState: { turnSettled: true, hcLanes: [{ address: 't9', status: 'running' }] } }),
+    'working',
+  );
+  assert.equal(
+    reconcileSessionStatus({ rawStatus: 'done', provider: 'agy', rawScreen: '● Agent(explore: scan) working\n● READY │ agy\n❯ Type a message' }),
+    'working',
+  );
+  assert.equal(
+    reconcileSessionStatus({ rawStatus: 'done', provider: 'agy', rawScreen: readyScreen, nativeState: { agentState: 'BLOCKED', liveSubagents: [{ status: 'working' }] } }),
+    'blocked',
+  );
+});

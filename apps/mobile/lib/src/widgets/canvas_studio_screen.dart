@@ -174,11 +174,44 @@ class CanvasBridgeHandler {
   static String buildReceiveScript(Map<String, dynamic> reply) =>
       'window.__gildCanvasReceive && window.__gildCanvasReceive(${jsonEncode(reply)});';
 
+  static String _hexColor(Color c) {
+    final argb = c.toARGB32();
+    final rgb = (argb & 0x00FFFFFF).toRadixString(16).padLeft(6, '0').toUpperCase();
+    return '#$rgb';
+  }
+
+  static Map<String, String> buildThemeTokens(HerdrPalette p, Brightness brightness) {
+    final dark = brightness == Brightness.dark;
+    final greenSoft = Color.alphaBlend(p.green.withValues(alpha: dark ? 0.16 : 0.12), p.surface);
+    final amberSoft = Color.alphaBlend(p.yellow.withValues(alpha: dark ? 0.18 : 0.14), p.surface);
+    return {
+      'scheme': dark ? 'dark' : 'light',
+      'ground': _hexColor(p.bg),
+      'chrome': _hexColor(p.chrome),
+      'panel': _hexColor(p.surface),
+      'border': _hexColor(p.hairline),
+      'borderStrong': _hexColor(p.border),
+      'ink': _hexColor(p.fg),
+      'ink2': _hexColor(p.muted),
+      'inkMuted': _hexColor(p.dim),
+      'emerald': _hexColor(p.green),
+      'emeraldFill': _hexColor(p.accent),
+      'emeraldHover': _hexColor(p.accent),
+      'emeraldSoft': _hexColor(greenSoft),
+      'emeraldInk': _hexColor(p.green),
+      'amber': _hexColor(p.yellow),
+      'amberSoft': _hexColor(amberSoft),
+      'danger': _hexColor(p.red),
+      'white': '#FFFFFF',
+    };
+  }
+
   static String buildInitialConfigScript({
     required String canvasId,
     required String cwd,
     String mode = 'hybrid',
     String avatarBaseUrl = '../avatars',
+    Map<String, String>? theme,
   }) {
     final cfg = <String, dynamic>{
       'avatarBaseUrl': avatarBaseUrl,
@@ -186,6 +219,7 @@ class CanvasBridgeHandler {
       'cwd': cwd,
       'mode': mode,
       'transport': 'bridge',
+      if (theme != null && theme.isNotEmpty) 'theme': theme,
     };
     final encoded = jsonEncode(cfg);
     return '(function(){'
@@ -497,9 +531,34 @@ class _CanvasStudioScreenState extends State<CanvasStudioScreen> {
 
   WebViewController? _web;
   bool _loading = true;
+  bool _ioOpen = false;
   String? _error;
+  String _lastThemeSig = '';
+  final TextEditingController _quickReplyCtrl = TextEditingController();
   late final CanvasOriginSnapshot _origin;
   late final CanvasBridgeHandler _bridge;
+
+  @override
+  void dispose() {
+    _quickReplyCtrl.dispose();
+    super.dispose();
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    final web = _web;
+    if (web == null) return;
+    final p = HerdrPalette.of(context);
+    final br = Theme.of(context).brightness;
+    final tokens = CanvasBridgeHandler.buildThemeTokens(p, br);
+    final sig = '${tokens['scheme']}|${tokens['ground']}|${tokens['emeraldFill']}';
+    if (sig != _lastThemeSig) {
+      _lastThemeSig = sig;
+      web.setBackgroundColor(p.bg);
+      web.runJavaScript('window.__gildCanvasApplyTheme && window.__gildCanvasApplyTheme(${jsonEncode(tokens)});');
+    }
+  }
 
   bool get _hasNativeWebView => WebViewPlatform.instance != null;
 
@@ -566,7 +625,7 @@ class _CanvasStudioScreenState extends State<CanvasStudioScreen> {
     final ctrl = WebViewController();
     ctrl
       ..setJavaScriptMode(JavaScriptMode.unrestricted)
-      ..setBackgroundColor(const Color(0xFF090A0D))
+      ..setBackgroundColor(mounted ? HerdrPalette.of(context).bg : const Color(0xFF090A0D))
       ..addJavaScriptChannel(
         'GildCanvasBridge',
         onMessageReceived: (msg) => _bridge.handleMessage(msg.message),
@@ -582,11 +641,15 @@ class _CanvasStudioScreenState extends State<CanvasStudioScreen> {
           },
           onPageFinished: (_) async {
             if (!mounted) return;
+            final p = HerdrPalette.of(context);
+            final themeTokens = CanvasBridgeHandler.buildThemeTokens(p, Theme.of(context).brightness);
+            _lastThemeSig = '${themeTokens['scheme']}|${themeTokens['ground']}|${themeTokens['emeraldFill']}';
             final cfgJs = CanvasBridgeHandler.buildInitialConfigScript(
               canvasId: _origin.canvasId,
               cwd: _origin.cwd,
               mode: 'hybrid',
               avatarBaseUrl: '../avatars',
+              theme: themeTokens,
             );
             try {
               await ctrl
@@ -661,6 +724,17 @@ class _CanvasStudioScreenState extends State<CanvasStudioScreen> {
           ],
         ),
         actions: [
+          if (!_origin.demoMode && widget.controller.activeSession != null)
+            IconButton(
+              key: const Key('canvas-studio-io-toggle'),
+              tooltip: _ioOpen ? '하단 결과·입력 숨기기' : '하단 결과·입력 열기',
+              onPressed: () => setState(() => _ioOpen = !_ioOpen),
+              icon: Icon(
+                Icons.chat_bubble_outline_rounded,
+                size: 18,
+                color: _ioOpen ? p.accent : p.muted,
+              ),
+            ),
           if (_web != null)
             IconButton(
               tooltip: '다시 로드',
@@ -675,6 +749,9 @@ class _CanvasStudioScreenState extends State<CanvasStudioScreen> {
             ),
         ],
       ),
+      bottomNavigationBar: (_ioOpen && !_origin.demoMode && widget.controller.activeSession != null)
+          ? _buildLiveReplyDock(p)
+          : null,
       body: _web != null
           ? Stack(
               key: const Key('canvas-studio-webview-pane'),
@@ -747,6 +824,86 @@ class _CanvasStudioScreenState extends State<CanvasStudioScreen> {
                 ),
               ),
             ),
+    );
+  }
+
+  Widget _buildLiveReplyDock(HerdrPalette p) {
+    final c = widget.controller;
+    final session = c.activeSession;
+    final latestAgent = c.turns.reversed.where((t) => t.role == 'agent' && t.text.trim().isNotEmpty).firstOrNull;
+    final preview = latestAgent?.text.trim().replaceAll(RegExp(r'\s+'), ' ') ?? '${session?.effectiveName ?? '에이전트'}의 최신 응답이 표시됩니다.';
+    Future<void> submit() async {
+      final text = _quickReplyCtrl.text.trim();
+      if (text.isEmpty || !_isOriginCurrent()) return;
+      _quickReplyCtrl.clear();
+      await c.sendMessage(text, _origin.address);
+      if (mounted) setState(() {});
+    }
+    return SafeArea(
+      top: false,
+      child: Container(
+        key: const Key('canvas-studio-live-dock'),
+        padding: const EdgeInsets.fromLTRB(12, 8, 12, 8),
+        decoration: BoxDecoration(
+          color: p.chrome,
+          border: Border(top: BorderSide(color: p.hairline)),
+        ),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              children: [
+                Icon(Icons.bolt_rounded, size: 13, color: session?.status == 'working' ? p.yellow : p.green),
+                const SizedBox(width: 5),
+                Expanded(
+                  child: Text(
+                    preview,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(color: p.muted, fontSize: 12),
+                  ),
+                ),
+              ],
+            ),
+            const SizedBox(height: 6),
+            Container(
+              padding: const EdgeInsets.fromLTRB(12, 2, 4, 2),
+              decoration: BoxDecoration(
+                color: p.surface,
+                borderRadius: BorderRadius.circular(20),
+                border: Border.all(color: p.border),
+              ),
+              child: Row(
+                children: [
+                  Expanded(
+                    child: TextField(
+                      controller: _quickReplyCtrl,
+                      minLines: 1,
+                      maxLines: 2,
+                      textInputAction: TextInputAction.send,
+                      onSubmitted: (_) => submit(),
+                      style: TextStyle(color: p.fg, fontSize: 14),
+                      decoration: InputDecoration(
+                        hintText: '${session?.effectiveName ?? '에이전트'}에게 바로 답장…',
+                        hintStyle: TextStyle(color: p.dim, fontSize: 13),
+                        border: InputBorder.none,
+                        isDense: true,
+                      ),
+                    ),
+                  ),
+                  IconButton(
+                    key: const Key('canvas-studio-quick-send'),
+                    visualDensity: VisualDensity.compact,
+                    onPressed: submit,
+                    icon: Icon(Icons.arrow_upward_rounded, size: 18, color: p.accent),
+                  ),
+                ],
+              ),
+            ),
+          ],
+        ),
+      ),
     );
   }
 }

@@ -172,7 +172,11 @@ class TerminalSession {
         : clean.substring(0, clean.length >= 2 ? 2 : 1).toUpperCase();
   }
 
-  factory TerminalSession.fromJson(Map<String, dynamic> j) => TerminalSession(
+  factory TerminalSession.fromJson(Map<String, dynamic> j) {
+    final kids = asListVal(j['children']).map(TerminalSession.fromJson).toList();
+    final rawSt = j['status'] == null ? null : '${j['status']}';
+    final effSt = (rawSt != 'blocked' && kids.any((c) => c.status == 'working')) ? 'working' : rawSt;
+    return TerminalSession(
         address: '${j['address'] ?? ''}',
         machine: j['machine'] == null || '${j['machine']}'.isEmpty ? null : '${j['machine']}',
         name: '${j['name'] ?? j['address'] ?? 'Session'}',
@@ -185,7 +189,7 @@ class TerminalSession {
         title: '${j['title'] ?? ''}',
         cwd: '${j['cwd'] ?? ''}',
         provider: '${j['provider'] ?? 'generic'}',
-        status: j['status'] == null ? null : '${j['status']}',
+        status: effSt,
         parent: j['parent'] == null ? null : '${j['parent']}',
         isAgent: j['isAgent'] == true,
         isSubAgent: j['isSubAgent'] == true,
@@ -195,8 +199,9 @@ class TerminalSession {
         fgPid: int.tryParse('${j['fgPid'] ?? 0}') ?? 0,
         createdMs: int.tryParse('${j['createdMs'] ?? 0}') ?? 0,
         resumeId: '${j['resumeId'] ?? ''}',
-        children: asListVal(j['children']).map(TerminalSession.fromJson).toList(),
+        children: kids,
       );
+  }
 }
 
 class DoriInfo {

@@ -312,8 +312,14 @@ export const foldTerminalsAndWorkspaces = (terminals, opts = {}) => {
     const isPrimary = !isInfra && hasExplicitPrimaryRole(tm);
     const pinned = isTerminalPinned({ ...safeTm, workspace }, pins);
     const isUnresolvedSub = unresolvedParentSet.has(tm.address) && !pinned;
+    const kids = internalSet.has(tm.address) ? [] : (childrenMap.get(tm.address) || []);
+    const workingKids = kids.filter((c) => String(c?.status || '').trim().toLowerCase() === 'working').length;
+    const baseStatus = String(safeTm.status || '').trim().toLowerCase();
+    const effectiveStatus = (workingKids > 0 && baseStatus !== 'blocked') ? 'working' : safeTm.status;
     const enriched = {
       ...safeTm,
+      status: effectiveStatus,
+      ...(workingKids > 0 ? { workingChildCount: workingKids } : {}),
       workspace,
       tabLabel,
       displayName: persona.displayName,
@@ -325,7 +331,7 @@ export const foldTerminalsAndWorkspaces = (terminals, opts = {}) => {
       ...(detachedSubSet.has(tm.address) && !isPrimary ? { isDetachedSubagent: true } : {}),
       isSubAgent: !isPrimary && (parentOf.has(tm.address) || detachedSubSet.has(tm.address) || isUnresolvedSub),
       isDoriInternal: internalSet.has(tm.address),
-      children: internalSet.has(tm.address) ? [] : (childrenMap.get(tm.address) || []),
+      children: kids,
     };
     return { ...enriched, isPinned: pinned };
   });

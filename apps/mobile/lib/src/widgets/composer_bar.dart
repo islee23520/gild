@@ -558,10 +558,9 @@ class _ComposerBarState extends State<ComposerBar> {
         child: Container(
       padding: isCover
           ? const EdgeInsets.fromLTRB(6, 3, 6, 4)
-          : (vp.keyboardVisible ? const EdgeInsets.fromLTRB(10, 4, 10, 6) : const EdgeInsets.fromLTRB(12, 5, 12, 8)),
+          : (vp.keyboardVisible ? const EdgeInsets.fromLTRB(12, 5, 12, 7) : const EdgeInsets.fromLTRB(14, 6, 14, 10)),
       decoration: BoxDecoration(
         color: tok.canvasBg,
-        border: Border(top: BorderSide(color: tok.hairline)),
       ),
       child: Center(
         heightFactor: 1.0,
@@ -751,18 +750,18 @@ class _ComposerBarState extends State<ComposerBar> {
                 );
                 final callBorderColor = callActive
                     ? ((widget.voiceCall?.muted == true ? p.red : p.green).withValues(alpha: 0.72))
-                    : (_inputFocusNode.hasFocus ? p.accent.withValues(alpha: 0.72) : p.border);
+                    : (_inputFocusNode.hasFocus ? p.accent.withValues(alpha: 0.65) : tok.hairline);
                 if (slimMode) {
                   return Container(
                     key: const Key('slim-single-row-composer'),
-                    padding: const EdgeInsets.fromLTRB(6, 4, 6, 4),
+                    padding: const EdgeInsets.fromLTRB(8, 5, 7, 5),
                     decoration: BoxDecoration(
                       color: tok.surfaceBg,
-                      borderRadius: BorderRadius.circular(16),
+                      borderRadius: BorderRadius.circular(22),
                       border: Border.all(color: callBorderColor, width: 1.0),
                       boxShadow: p.isDark
-                          ? [BoxShadow(color: Colors.black.withValues(alpha: 0.24), blurRadius: 12, offset: const Offset(0, 4))]
-                          : null,
+                          ? [BoxShadow(color: Colors.black.withValues(alpha: 0.28), blurRadius: 16, offset: const Offset(0, 6))]
+                          : [BoxShadow(color: Colors.black.withValues(alpha: 0.06), blurRadius: 12, offset: const Offset(0, 3))],
                     ),
                     child: Row(
                       crossAxisAlignment: CrossAxisAlignment.center,

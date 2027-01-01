@@ -2108,3 +2108,37 @@ test('R5-02, R5-03, R5-04: rolling 32->33 work cap preservation, relaxed tie-bre
   );
   assert.equal(inspectScreenStatus('› Ask Codex to do anything except commit changes', 'codex'), '');
 });
+
+test('reconcileSessionStatus keeps session working while subagents, hcLanes, swarm workers, or live footer agents run', () => {
+  const readyScreen = '● READY │ agy\n❯ Type a message\n? for shortcuts';
+  assert.equal(
+    reconcileSessionStatus({ rawStatus: 'done', provider: 'agy', rawScreen: readyScreen, nativeState: { turnSettled: true, liveSubagents: [{ name: 'worker-1', status: 'working' }] } }),
+    'working',
+  );
+  assert.equal(
+    reconcileSessionStatus({ rawStatus: 'done', provider: 'agy', rawScreen: readyScreen, nativeState: { turnSettled: true, hcLanes: [{ address: 't9', status: 'running' }] } }),
+    'working',
+  );
+  assert.equal(
+    reconcileSessionStatus({ rawStatus: 'idle', provider: 'agy', rawScreen: readyScreen, nativeState: { turnSettled: true, swarm: { counts: { working: 2, live: 3 } } } }),
+    'working',
+  );
+  assert.equal(
+    reconcileSessionStatus({ rawStatus: 'done', provider: 'agy', rawScreen: '● Agent(explore: repo-scan) scanning\n● READY │ agy\n❯ Type a message' }),
+    'working',
+  );
+  assert.equal(
+    reconcileSessionStatus({ rawStatus: 'done', provider: 'agy', rawScreen: '1 subagent running\n❯ Type a message' }),
+    'working',
+  );
+  // Blocked still wins over working subagent
+  assert.equal(
+    reconcileSessionStatus({ rawStatus: 'working', provider: 'agy', rawScreen: readyScreen, nativeState: { agentState: 'BLOCKED', liveSubagents: [{ status: 'working' }] } }),
+    'blocked',
+  );
+  // Done/idle subagents allow session to settle to done
+  assert.equal(
+    reconcileSessionStatus({ rawStatus: 'working', provider: 'agy', rawScreen: readyScreen, nativeState: { turnSettled: true, recentSubagents: [{ status: 'done' }], hcLanes: [{ status: 'idle' }] } }),
+    'done',
+  );
+});
