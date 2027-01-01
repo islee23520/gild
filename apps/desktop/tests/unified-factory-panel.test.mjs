@@ -6,6 +6,7 @@ import path from 'node:path';
 import test from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { buildLiveSessionRun, mergeLiveWorkspaceRuns } from '../mods/chat-layout/lib/live-workflow-projector.js';
+import { layoutHorizontalPipeline } from '../mods/chat-layout/lib/dag-pipeline-layout.js';
 import { createCanvasStore } from '../mods/chat-layout/studio/canvas-state.js';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
@@ -121,5 +122,26 @@ test('Desktop unified Factory panel is default top-level side tab with native ma
 
   const dgv = await fs.readFile(path.join(ROOT, 'mods/chat-layout/ui/dag-graph-view.js'), 'utf8');
   assert.ok(dgv.includes('personaAvatar('));
+  assert.ok(dgv.includes('layoutHorizontalPipeline('));
+  assert.ok(dgv.includes('renderWaffleStrip('));
   assert.ok(dgv.includes("replace(/^#+/, '')"), 'Channel badge must not emit duplicate ## prefix');
+});
+
+test('layoutHorizontalPipeline organizes flat live Swarm workers into L->R columns with cluster box, horizontal edges, and loop pills', () => {
+  const nodes = [
+    { id: 'facial-pilot', mode: 'swarm_group', route: 'swarm', status: 'running', wave: 1, channel: '#default' },
+    { id: 'hair-builder', mode: 'swarm_group', route: 'swarm', status: 'running', wave: 1, channel: '#default' },
+    { id: 'hair-concept-prep', mode: 'swarm_group', route: 'swarm', status: 'running', wave: 1, channel: '#default' },
+    { id: 'verifier', mode: 'swarm_group', route: 'swarm', status: 'running', wave: 1, model: 'Gemini Carbon (High)', channel: '#default' },
+    { id: 'monitor', mode: 'swarm_group', route: 'swarm', status: 'running', wave: 1, channel: '#default' },
+  ];
+  const pipe = layoutHorizontalPipeline(nodes, { kind: 'swarm' });
+  assert.equal(pipe.columns.length, 3);
+  assert.equal(pipe.columns[0].nodes[0].id, 'hair-concept-prep');
+  assert.equal(pipe.columns[1].isSwarmCluster, true);
+  assert.deepEqual(pipe.columns[1].nodes.map((n) => n.id), ['facial-pilot', 'hair-builder']);
+  assert.deepEqual(pipe.columns[2].nodes.map((n) => n.id), ['verifier', 'monitor']);
+  assert.equal(pipe.columns[2].nodes[0].showPills, true);
+  assert.ok(pipe.edges.length >= 4);
+  assert.ok(pipe.edges.every((e) => e.fromX < e.toX));
 });
