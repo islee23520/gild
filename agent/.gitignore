@@ -14,5 +14,5 @@ node_modules/
 .pytest_cache/
 
 # Native Rust core build artifacts (distributed via ~/.omo/cache/native-core)
-crates/agy-omo-core/target/
+crates/*/target/
 plugins/omo-native/bin/

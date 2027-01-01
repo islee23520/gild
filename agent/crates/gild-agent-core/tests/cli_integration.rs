@@ -30,7 +30,7 @@ fn run_bin_raw(
     tmp_override: Option<&Path>,
     scripts_override: Option<&Path>,
 ) -> Output {
-    let mut cmd = Command::new(env!("CARGO_BIN_EXE_agy-omo-core"));
+    let mut cmd = Command::new(env!("CARGO_BIN_EXE_gild-agent-core"));
     cmd.args(args)
         .env("OMO_SURFACE_BASE", surface_dir)
         .stdin(Stdio::piped())
@@ -42,7 +42,7 @@ fn run_bin_raw(
     if let Some(sd) = scripts_override {
         cmd.env("OMO_NATIVE_SCRIPTS_DIR", sd);
     }
-    let mut child = cmd.spawn().expect("spawn agy-omo-core");
+    let mut child = cmd.spawn().expect("spawn gild-agent-core");
     if let Some(mut sin) = child.stdin.take() {
         sin.write_all(stdin_data.as_bytes()).expect("write stdin");
     }
@@ -199,7 +199,7 @@ fn redact_utf8_and_delegate_error_single_json_contract() {
     std::fs::create_dir_all(&surf).expect("mkdir surf");
     std::fs::create_dir_all(&bad_scripts).expect("mkdir scripts");
     let ver = run_bin(&["--version"], "", &surf, None, None);
-    assert_eq!(ver.trim(), format!("agy-omo-core {}", env!("CARGO_PKG_VERSION")));
+    assert_eq!(ver.trim(), format!("gild-agent-core {}", env!("CARGO_PKG_VERSION")));
     let red = run_bin(
         &["redact"],
         "안녕하세요 Bearer   secret_token_999 token=ghp_1234567890abcdef1234",
@@ -332,7 +332,7 @@ fn hook_stop_fast_path_and_delegation_parity() {
     }
 
     // 3. Relative cwd "." inside a directory with an explicit ancestor .omo/ MUST delegate to Python.
-    let mut rel_cmd = Command::new(env!("CARGO_BIN_EXE_agy-omo-core"));
+    let mut rel_cmd = Command::new(env!("CARGO_BIN_EXE_gild-agent-core"));
     rel_cmd
         .args(["hook", "stop"])
         .current_dir(&omo_child)
@@ -363,7 +363,7 @@ fn hook_stop_fast_path_and_delegation_parity() {
 mod sha256_helper;
 
 fn run_statusline(tmp: &Path, payload: &Value, no_color: bool) -> String {
-    let mut cmd = Command::new(env!("CARGO_BIN_EXE_agy-omo-core"));
+    let mut cmd = Command::new(env!("CARGO_BIN_EXE_gild-agent-core"));
     cmd.args(["statusline"])
         .env("HOME", tmp)
         .env("OMO_SURFACE_BASE", tmp.join("surface"))

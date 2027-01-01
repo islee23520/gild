@@ -6,7 +6,7 @@
         "plugins/omo-native/scripts/stale_restart_guard.py",
         "plugins/omo-native/scripts/hook_pre_invoke.py",
         "plugins/omo-native/scripts/hook_stop.py",
-        "crates/agy-omo-core/src/stale_guard.rs"
+        "crates/gild-agent-core/src/stale_guard.rs"
       ]
     },
     {

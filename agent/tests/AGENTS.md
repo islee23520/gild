@@ -1,7 +1,7 @@
 # `tests/`
 
 ## OVERVIEW
-78 pytest suites (plus `conftest.py` and standalone MIT `quality_ast_gate.py`) validating standalone `v4.0.0` zero-`omo-ai` independence (`OMO_AI_ROOT=/nonexistent`), Python 3.8+ compatibility & `<= 250` pure-LOC static AST gates, `agy plugin validate --strict`, public-repo privacy gate, Rust `agy-omo-core` multicall & TLA+ invariants, Organic Auto-Goal enforcer, Hierarchical Nested `AGENTS.md` injection, standalone MIT engines (`agent-lsp`, `cua-driver`, `bsk`, `ast-grep`, pure-Python `sessions`, `gh`/`query`, `omo-memory`), official 3-tier CLI↔GUI bridge, native statusline deduplication, `hc` lanes, and canonical-payload fleet deployment.
+78 pytest suites (plus `conftest.py` and standalone MIT `quality_ast_gate.py`) validating standalone `v4.0.0` zero-`omo-ai` independence (`OMO_AI_ROOT=/nonexistent`), Python 3.8+ compatibility & `<= 250` pure-LOC static AST gates, `agy plugin validate --strict`, public-repo privacy gate, Rust `gild-agent-core` multicall & TLA+ invariants, Organic Auto-Goal enforcer, Hierarchical Nested `AGENTS.md` injection, standalone MIT engines (`agent-lsp`, `cua-driver`, `bsk`, `ast-grep`, pure-Python `sessions`, `gh`/`query`, `omo-memory`), official 3-tier CLI↔GUI bridge, native statusline deduplication, `hc` lanes, and canonical-payload fleet deployment.
 
 ## WHERE TO LOOK
 | Group | Key Test Files |
@@ -18,7 +18,7 @@
 - **Hermetic Temp Isolation**: Always `monkeypatch` `HOME`, `OMO_HOME`, `OMO_MEMORY_HOME`, `hook_state.SURFACE_BASE`, `init_deep_advisor.STATE_DIR`, and `skill_resolver.*_SKILLS_DIR` to `tmp_path` — never mutate live `~/.gemini/` or `~/.omo/` state.
 - **Automatic AST Quality Gate Discovery**: `test_python38_and_quality_gates.py` automatically audits every `.py` under `plugins/`, `statusline/`, `install.py`, and `tests/quality_ast_gate.py` through `tests/quality_ast_gate.py` (`<= 250` pure LOC, Py3.8+ AST, zero bare/broad `except:`, no unannotated `dict`/`object` escapes).
 - **Zero-`omo-ai` Clean Environment**: Every test suite must pass with `env -u OMO_AI_ROOT OMO_AI_ROOT=/nonexistent` and zero external `omo-ai` checkout.
-- **Real-Surface Assertions**: Assert exact behavioral outcomes (git commits, JSON-RPC stdio replies, `agy-omo-core` CLI outputs, `py_compile`, `agy plugin validate --strict`), avoiding tautological mocks.
+- **Real-Surface Assertions**: Assert exact behavioral outcomes (git commits, JSON-RPC stdio replies, `gild-agent-core` CLI outputs, `py_compile`, `agy plugin validate --strict`), avoiding tautological mocks.
 
 ## COMMANDS
 ```bash

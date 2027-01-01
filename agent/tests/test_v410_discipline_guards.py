@@ -14,7 +14,7 @@ import pytest
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
 NATIVE_SCRIPTS = REPO_ROOT / "plugins" / "omo-native" / "scripts"
-CRATE_DIR = REPO_ROOT / "crates" / "agy-omo-core"
+CRATE_DIR = REPO_ROOT / "crates" / "gild-agent-core"
 if str(NATIVE_SCRIPTS) not in sys.path:
     sys.path.insert(0, str(NATIVE_SCRIPTS))
 
@@ -59,7 +59,7 @@ def _build_rust_core() -> Path:
         text=True,
         timeout=120,
     )
-    bin_name = "agy-omo-core.exe" if os.name == "nt" else "agy-omo-core"
+    bin_name = "gild-agent-core.exe" if os.name == "nt" else "gild-agent-core"
     core_bin = CRATE_DIR / "target" / "debug" / bin_name
     assert core_bin.is_file()
     return core_bin

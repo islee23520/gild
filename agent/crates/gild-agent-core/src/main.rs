@@ -26,14 +26,14 @@ const VERSION: &str = env!("CARGO_PKG_VERSION");
 fn read_stdin_all() -> String {
     let mut buf = String::new();
     if let Err(err) = io::stdin().read_to_string(&mut buf) {
-        eprintln!("agy-omo-core stdin warning: {err}");
+        eprintln!("gild-agent-core stdin warning: {err}");
     }
     buf
 }
 
 fn write_bytes(stream: &mut impl Write, data: &[u8], label: &str) {
     if let Err(err) = stream.write_all(data).and_then(|()| stream.flush()) {
-        eprintln!("agy-omo-core {label} warning: {err}");
+        eprintln!("gild-agent-core {label} warning: {err}");
     }
 }
 
@@ -45,7 +45,7 @@ fn write_stdout(text: &str) {
 fn write_stdout_checked(text: &str) -> ExitCode {
     let mut out = io::stdout();
     if let Err(err) = out.write_all(text.as_bytes()).and_then(|()| out.flush()) {
-        eprintln!("agy-omo-core stdout error: {err}");
+        eprintln!("gild-agent-core stdout error: {err}");
         return ExitCode::from(1);
     }
     ExitCode::SUCCESS
@@ -88,7 +88,7 @@ fn script_sibling(script_name: &str) -> Option<PathBuf> {
 fn delegate_python(script_name: &str, stdin_text: &str, fallback_out: &str) -> ExitCode {
     let Some(script) = script_sibling(script_name) else {
         eprintln!(
-            "agy-omo-core delegate error: sibling script '{}' not found",
+            "gild-agent-core delegate error: sibling script '{}' not found",
             redact::redact_text(script_name)
         );
         write_stdout(fallback_out);
@@ -104,7 +104,7 @@ fn delegate_python(script_name: &str, stdin_text: &str, fallback_out: &str) -> E
         Ok(c) => c,
         Err(err) => {
             eprintln!(
-                "agy-omo-core delegate spawn error: {}",
+                "gild-agent-core delegate spawn error: {}",
                 redact::redact_text(&err.to_string())
             );
             write_stdout(fallback_out);
@@ -114,7 +114,7 @@ fn delegate_python(script_name: &str, stdin_text: &str, fallback_out: &str) -> E
     if let Some(mut child_in) = child.stdin.take()
         && let Err(err) = child_in.write_all(stdin_text.as_bytes())
     {
-        eprintln!("agy-omo-core delegate stdin warning: {err}");
+        eprintln!("gild-agent-core delegate stdin warning: {err}");
     }
     match child.wait_with_output() {
         Ok(out) => {
@@ -137,7 +137,7 @@ fn delegate_python(script_name: &str, stdin_text: &str, fallback_out: &str) -> E
                 return ExitCode::SUCCESS;
             }
             eprintln!(
-                "agy-omo-core delegate failed with status {} and empty stdout",
+                "gild-agent-core delegate failed with status {} and empty stdout",
                 out.status
             );
             write_stdout(fallback_out);
@@ -145,7 +145,7 @@ fn delegate_python(script_name: &str, stdin_text: &str, fallback_out: &str) -> E
         }
         Err(err) => {
             eprintln!(
-                "agy-omo-core delegate wait error: {}",
+                "gild-agent-core delegate wait error: {}",
                 redact::redact_text(&err.to_string())
             );
             write_stdout(fallback_out);
@@ -191,7 +191,7 @@ fn cmd_post_tool() -> ExitCode {
 fn delegate_python_inherit(script_name: &str, stdin_text: &str, fallback_out: &str) -> ExitCode {
     let Some(script) = script_sibling(script_name) else {
         eprintln!(
-            "agy-omo-core delegate error: sibling script '{}' not found",
+            "gild-agent-core delegate error: sibling script '{}' not found",
             redact::redact_text(script_name)
         );
         write_stdout(fallback_out);
@@ -207,7 +207,7 @@ fn delegate_python_inherit(script_name: &str, stdin_text: &str, fallback_out: &s
         Ok(c) => c,
         Err(err) => {
             eprintln!(
-                "agy-omo-core delegate spawn error: {}",
+                "gild-agent-core delegate spawn error: {}",
                 redact::redact_text(&err.to_string())
             );
             write_stdout(fallback_out);
@@ -219,7 +219,7 @@ fn delegate_python_inherit(script_name: &str, stdin_text: &str, fallback_out: &s
         && let Err(err) = child_in.write_all(stdin_text.as_bytes())
     {
         stdin_err = true;
-        eprintln!("agy-omo-core delegate stdin warning: {err}");
+        eprintln!("gild-agent-core delegate stdin warning: {err}");
     }
     match child.wait_with_output() {
         Ok(out) => {
@@ -236,7 +236,7 @@ fn delegate_python_inherit(script_name: &str, stdin_text: &str, fallback_out: &s
         }
         Err(err) => {
             eprintln!(
-                "agy-omo-core delegate wait error: {}",
+                "gild-agent-core delegate wait error: {}",
                 redact::redact_text(&err.to_string())
             );
             write_stdout(fallback_out);
@@ -275,7 +275,7 @@ fn main() -> ExitCode {
     let a1 = args.get(1).map_or("", String::as_str);
     match (a0, a1) {
         ("--version" | "version", _) => {
-            write_stdout(&format!("agy-omo-core {VERSION}\n"));
+            write_stdout(&format!("gild-agent-core {VERSION}\n"));
             ExitCode::SUCCESS
         }
         ("hook", "pre-tool") => cmd_pre_tool(),
@@ -290,7 +290,7 @@ fn main() -> ExitCode {
         ("statusline", _) => statusline::run(),
         _ => {
             eprintln!(
-                "usage: agy-omo-core <version|hook pre-tool|hook post-tool|hook stop|hook stale-check [cid]|redact|statusline>"
+                "usage: gild-agent-core <version|hook pre-tool|hook post-tool|hook stop|hook stale-check [cid]|redact|statusline>"
             );
             ExitCode::from(2)
         }

@@ -13,7 +13,7 @@ import pytest
 REPO_ROOT = Path(__file__).resolve().parent.parent
 NATIVE_DIR = REPO_ROOT / "plugins" / "omo-native"
 NATIVE_SCRIPTS = NATIVE_DIR / "scripts"
-CRATE_DIR = REPO_ROOT / "crates" / "agy-omo-core"
+CRATE_DIR = REPO_ROOT / "crates" / "gild-agent-core"
 if str(NATIVE_SCRIPTS) not in sys.path:
     sys.path.insert(0, str(NATIVE_SCRIPTS))
 
@@ -366,7 +366,7 @@ def test_blocker1_failed_lsp_outcomes_rejected_in_python_and_rust_direct_and_laz
     isolated_tmp = tmp_path / "iso_tmp"
     isolated_tmp.mkdir()
 
-    bin_name = "agy-omo-core.exe" if os.name == "nt" else "agy-omo-core"
+    bin_name = "gild-agent-core.exe" if os.name == "nt" else "gild-agent-core"
     subprocess.run(
         ["cargo", "build", "--manifest-path", str(CRATE_DIR / "Cargo.toml")],
         check=True,
@@ -479,7 +479,7 @@ def test_rust_post_tool_unit_tests_and_cli_parity(tmp_path: Path) -> None:
     )
     assert proc.returncode == 0, f"cargo test failed:\n{proc.stdout}\n{proc.stderr}"
 
-    bin_name = "agy-omo-core.exe" if os.name == "nt" else "agy-omo-core"
+    bin_name = "gild-agent-core.exe" if os.name == "nt" else "gild-agent-core"
     subprocess.run(
         ["cargo", "build", "--manifest-path", str(CRATE_DIR / "Cargo.toml")],
         check=True,

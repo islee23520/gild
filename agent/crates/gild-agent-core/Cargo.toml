@@ -1,8 +1,8 @@
 [package]
-name = "agy-omo-core"
-version = "5.1.1"
+name = "gild-agent-core"
+version = "5.1.2"
 edition = "2024"
-description = "Native zero-startup-overhead Rust hot-path core for agy-omo-plugins hooks and secret redaction."
+description = "Native zero-startup-overhead Rust hot-path core for Gild Agent hooks, statusline, and secret redaction."
 license = "MIT"
 publish = false
 

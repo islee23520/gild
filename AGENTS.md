@@ -2,7 +2,7 @@
 
 ## Structure & Ownership
 - `core/`: Rust `gildd` / `gonowd` binary, 5 core crates, and canonical specs (`core/spec/wire-v2.md`, `e2ee-v2-vectors.json`, `theme-tokens-v1.schema.json`).
-- `agent/`: Embedded Gild Agent Plugin Suite (migrated from `agy-omo-plugins`, MIT) — Antigravity plugins (`plugins/omo-native`, `plugins/omo-bundle`), Rust hot-path core (`crates/agy-omo-core`), `statusline/`, `templates/herdr-core/`, `install.py`, and `gild` CLI (+ `agy-omo` compat shim).
+- `agent/`: Embedded Gild Agent Plugin Suite (migrated from `agy-omo-plugins`, MIT) — Antigravity plugins (`plugins/omo-native`, `plugins/omo-bundle`), Rust hot-path core (`crates/gild-agent-core`), `statusline/`, `templates/herdr-core/`, `install.py`, and `gild` CLI (+ `agy-omo` compat shim).
 - `services/relay/`: Node E2EE v2 relay server (`server/`, `host/`, `probes/`, `installers/`, `tests/`). Resolves static web assets from `apps/web/` (with standalone `site/` fallback).
 - `apps/desktop/`: Canonical Gild desktop `herdr-app` chat-layout mod (`mods/chat-layout/`, `install.py`, `deploy_fleet.py`, `tests/`).
 - `apps/mobile/`: Flutter iOS/iPadOS/Android client (`lib/`, `ios/`, `android/`, `assets/`, `test/`, `scripts/`).

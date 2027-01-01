@@ -1,4 +1,4 @@
-//! Zero-Python native Rust statusline renderer (`agy-omo-core statusline`).
+//! Zero-Python native Rust statusline renderer (`gild-agent-core statusline`).
 
 use crate::state::{atomic_write_bytes, now_unix_secs_f64};
 use crate::statusline_fmt::{

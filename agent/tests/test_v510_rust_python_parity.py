@@ -1,4 +1,4 @@
-"""Cross-runtime Rust agy-omo-core <-> Python statusline parity tests (v5.1.0 Wave 0 + Wave 2)."""
+"""Cross-runtime Rust gild-agent-core <-> Python statusline parity tests (v5.1.0 Wave 0 + Wave 2)."""
 from __future__ import annotations
 
 import datetime
@@ -19,7 +19,7 @@ if str(STATUSLINE_DIR) not in sys.path:
     sys.path.insert(0, str(STATUSLINE_DIR))
 import statusline_prefs  # noqa: E402
 STATUSLINE_PY = REPO_ROOT / "statusline" / "statusline.py"
-RUST_BIN = REPO_ROOT / "crates" / "agy-omo-core" / "target" / "release" / ("agy-omo-core.exe" if os.name == "nt" else "agy-omo-core")
+RUST_BIN = REPO_ROOT / "crates" / "gild-agent-core" / "target" / "release" / ("gild-agent-core.exe" if os.name == "nt" else "gild-agent-core")
 
 
 def _run_pair(tmp_path: Path, payload: Dict[str, object], surf_dir: Path) -> tuple[str, str, Dict[str, object], Dict[str, object]]:

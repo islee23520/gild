@@ -19,8 +19,8 @@ import statusline_agents  # noqa: E402
 import statusline_native_dedupe as nd  # noqa: E402
 import statusline_prefs  # noqa: E402
 
-RUST_BIN = REPO_ROOT / "crates" / "agy-omo-core" / "target" / "release" / (
-    "agy-omo-core.exe" if os.name == "nt" else "agy-omo-core"
+RUST_BIN = REPO_ROOT / "crates" / "gild-agent-core" / "target" / "release" / (
+    "gild-agent-core.exe" if os.name == "nt" else "gild-agent-core"
 )
 PY_STATUSLINE = STATUSLINE_DIR / "statusline.py"
 
@@ -211,7 +211,7 @@ def test_statusline_agents_prioritizes_active_bucket_without_duplicating_logic(
     assert chips_gem[0].startswith("codex 7d 88%") and chips_gem[1].startswith("claude 7d 80%")
 
 
-@pytest.mark.skipif(not RUST_BIN.is_file(), reason="Release agy-omo-core binary not built")
+@pytest.mark.skipif(not RUST_BIN.is_file(), reason="Release gild-agent-core binary not built")
 @pytest.mark.parametrize(
     ("model_doc", "must_have", "must_not_have", "ordered_pair"),
     [
@@ -290,7 +290,7 @@ def test_python_and_rust_quota_bucket_dedupe_parity(
     assert py_out.index(first) < py_out.index(second), f"expected {first!r} before {second!r} in {py_out!r}"
 
 
-@pytest.mark.skipif(not RUST_BIN.is_file(), reason="Release agy-omo-core binary not built")
+@pytest.mark.skipif(not RUST_BIN.is_file(), reason="Release gild-agent-core binary not built")
 @pytest.mark.parametrize(
     ("model_doc", "ordered_tokens"),
     [
@@ -320,7 +320,7 @@ def test_python_and_rust_active_chip_prioritization_parity(
     assert positions == sorted(positions), f"expected order {ordered_tokens} in {py_out!r}"
 
 
-@pytest.mark.skipif(not RUST_BIN.is_file(), reason="Release agy-omo-core binary not built")
+@pytest.mark.skipif(not RUST_BIN.is_file(), reason="Release gild-agent-core binary not built")
 @pytest.mark.parametrize(
     ("settings_doc", "expect_ctx_suppressed"),
     [
@@ -354,7 +354,7 @@ def test_python_and_rust_stack_with_default_false_context_suppression_parity(
         assert expected in py_out and expected in rs_out
 
 
-@pytest.mark.skipif(not RUST_BIN.is_file(), reason="Release agy-omo-core binary not built")
+@pytest.mark.skipif(not RUST_BIN.is_file(), reason="Release gild-agent-core binary not built")
 def test_python_and_rust_half_up_bar_rounding_parity(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("NO_COLOR", "1")
     assert statusline_prefs.render_bar(50, 5) == "███░░"
@@ -377,7 +377,7 @@ def test_python_and_rust_half_up_bar_rounding_parity(tmp_path: Path, monkeypatch
     assert "3P7d 90% █████" in py_out
 
 
-@pytest.mark.skipif(not RUST_BIN.is_file(), reason="Release agy-omo-core binary not built")
+@pytest.mark.skipif(not RUST_BIN.is_file(), reason="Release gild-agent-core binary not built")
 def test_python_and_rust_other_agents_setup_chip_parity(tmp_path: Path) -> None:
     env, payload = _build_isolated_env(
         tmp_path,
@@ -431,7 +431,7 @@ def test_python_and_rust_other_agents_setup_chip_parity(tmp_path: Path) -> None:
     assert "\x1b[36mgcli\x1b[0m 7d \x1b[32m45k\x1b[0m" in py_col
 
 
-@pytest.mark.skipif(not RUST_BIN.is_file(), reason="Release agy-omo-core binary not built")
+@pytest.mark.skipif(not RUST_BIN.is_file(), reason="Release gild-agent-core binary not built")
 @pytest.mark.parametrize(
     ("window", "expected_plain", "expected_ansi"),
     [

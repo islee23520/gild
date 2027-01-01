@@ -1,4 +1,4 @@
-//! Typed boundary values, branded IDs, and error types for `agy-omo-core`.
+//! Typed boundary values, branded IDs, and error types for `gild-agent-core`.
 
 use serde_json::Value;
 use std::collections::BTreeMap;

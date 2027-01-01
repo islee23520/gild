@@ -19,8 +19,8 @@ import hook_state  # noqa: E402
 import native_core_bin  # noqa: E402
 import omo_paths  # noqa: E402
 
-RUST_BIN = REPO_ROOT / "crates" / "agy-omo-core" / "target" / "release" / (
-    "agy-omo-core.exe" if os.name == "nt" else "agy-omo-core"
+RUST_BIN = REPO_ROOT / "crates" / "gild-agent-core" / "target" / "release" / (
+    "gild-agent-core.exe" if os.name == "nt" else "gild-agent-core"
 )
 
 
@@ -38,16 +38,16 @@ def test_render_hooks_for_os_idempotent_across_targets() -> None:
 
     unix_native = native_core_bin.render_hooks_for_os(raw_hooks, "unix", has_native_bin=True).decode("utf-8")
     parsed_unix = json.loads(unix_native)
-    assert parsed_unix["omo-native-pre-tool"]["PreToolUse"][0]["hooks"][0]["command"] == "./bin/agy-omo-core hook pre-tool"
-    assert parsed_unix["omo-native-post-tool"]["PostToolUse"][0]["hooks"][0]["command"] == "./bin/agy-omo-core hook post-tool"
-    assert parsed_unix["omo-native-goal-stop"]["Stop"][0]["command"] == "./bin/agy-omo-core hook stop"
+    assert parsed_unix["omo-native-pre-tool"]["PreToolUse"][0]["hooks"][0]["command"] == "./bin/gild-agent-core hook pre-tool"
+    assert parsed_unix["omo-native-post-tool"]["PostToolUse"][0]["hooks"][0]["command"] == "./bin/gild-agent-core hook post-tool"
+    assert parsed_unix["omo-native-goal-stop"]["Stop"][0]["command"] == "./bin/gild-agent-core hook stop"
     assert parsed_unix["omo-native-pre-invoke"]["PreInvocation"][0]["command"] == "python3 -X utf8 -I ./scripts/hook_pre_invoke.py"
 
     win_native = native_core_bin.render_hooks_for_os(unix_native, "windows", has_native_bin=True).decode("utf-8")
     parsed_win = json.loads(win_native)
-    assert parsed_win["omo-native-pre-tool"]["PreToolUse"][0]["hooks"][0]["command"] == r".\bin\agy-omo-core.exe hook pre-tool"
-    assert parsed_win["omo-native-post-tool"]["PostToolUse"][0]["hooks"][0]["command"] == r".\bin\agy-omo-core.exe hook post-tool"
-    assert parsed_win["omo-native-goal-stop"]["Stop"][0]["command"] == r".\bin\agy-omo-core.exe hook stop"
+    assert parsed_win["omo-native-pre-tool"]["PreToolUse"][0]["hooks"][0]["command"] == r".\bin\gild-agent-core.exe hook pre-tool"
+    assert parsed_win["omo-native-post-tool"]["PostToolUse"][0]["hooks"][0]["command"] == r".\bin\gild-agent-core.exe hook post-tool"
+    assert parsed_win["omo-native-goal-stop"]["Stop"][0]["command"] == r".\bin\gild-agent-core.exe hook stop"
     assert parsed_win["omo-native-pre-invoke"]["PreInvocation"][0]["command"] == "python -X utf8 -I ./scripts/hook_pre_invoke.py"
 
     win_py = native_core_bin.render_hooks_for_os(unix_native, "windows", has_native_bin=False).decode("utf-8")
@@ -74,10 +74,10 @@ def test_native_core_bin_fails_closed_on_build_timeout_stale_version_and_probe(
     assert native_core_bin.detect_remote_target_tag("win-box", "windows") is None
     assert native_core_bin.detect_remote_target_tag("nix-box", "unix") is None
 
-    assert native_core_bin.CORE_VERSION == "5.1.1"
-    assert native_core_bin._version_matches("agy-omo-core 4.2.1\n", "4.9.0") is False
-    assert native_core_bin._version_matches("agy-omo-core 3.5.7\n", None) is False
-    assert native_core_bin._version_matches("agy-omo-core 4.9.0\n", "4.9.0") is True
+    assert native_core_bin.CORE_VERSION == "5.1.2"
+    assert native_core_bin._version_matches("gild-agent-core 4.2.1\n", "4.9.0") is False
+    assert native_core_bin._version_matches("gild-agent-core 3.5.7\n", None) is False
+    assert native_core_bin._version_matches("gild-agent-core 4.9.0\n", "4.9.0") is True
 
     # Stale 3.10.3 binary is rejected and install_local_native_core falls back cleanly to Python hooks.json
     dst_plug = tmp_path / "stale-plug"
@@ -85,7 +85,7 @@ def test_native_core_bin_fails_closed_on_build_timeout_stale_version_and_probe(
     raw_hooks = (REPO_ROOT / "plugins" / "omo-native" / "hooks.json").read_text(encoding="utf-8")
     (dst_plug / "hooks.json").write_text(raw_hooks, encoding="utf-8")
     stale_exe = tmp_path / "stale-3103"
-    stale_exe.write_text("#!/bin/sh\necho 'agy-omo-core 3.10.3'\n", encoding="utf-8")
+    stale_exe.write_text("#!/bin/sh\necho 'gild-agent-core 3.10.3'\n", encoding="utf-8")
     if os.name != "nt":
         stale_exe.chmod(0o755)
     with monkeypatch.context() as mp:
@@ -101,10 +101,10 @@ def test_native_core_bin_fails_closed_on_build_timeout_stale_version_and_probe(
     stale_bin.parent.mkdir(parents=True)
     stale_bin.write_bytes(b"stale-binary")
     fake_repo = tmp_path / "repo"
-    (fake_repo / "crates" / "agy-omo-core" / "src").mkdir(parents=True)
+    (fake_repo / "crates" / "gild-agent-core" / "src").mkdir(parents=True)
     assert native_core_bin.CORE_VERSION == native_core_bin.expected_core_version(str(REPO_ROOT))
-    (fake_repo / "crates" / "agy-omo-core" / "Cargo.toml").write_text('[package]\nname = "x"\nversion = "3.6.0"\n', encoding="utf-8")
-    (fake_repo / "crates" / "agy-omo-core" / "src" / "main.rs").write_text("fn main(){}\n", encoding="utf-8")
+    (fake_repo / "crates" / "gild-agent-core" / "Cargo.toml").write_text('[package]\nname = "x"\nversion = "3.6.0"\n', encoding="utf-8")
+    (fake_repo / "crates" / "gild-agent-core" / "src" / "main.rs").write_text("fn main(){}\n", encoding="utf-8")
     (fake_repo / "plugins" / "omo-native").mkdir(parents=True)
     (fake_repo / "plugins" / "omo-native" / "plugin.json").write_text('{"version":"3.6.0"}\n', encoding="utf-8")
     monkeypatch.setattr(native_core_bin.shutil, "which", lambda name: "/fake/cargo" if name == "cargo" else None)
@@ -183,7 +183,7 @@ def test_tla_specs_manifest_and_model_checking() -> None:
             assert "No error has been found" in res.stdout
 
 
-@pytest.mark.skipif(not RUST_BIN.is_file(), reason="Release agy-omo-core binary not built yet")
+@pytest.mark.skipif(not RUST_BIN.is_file(), reason="Release gild-agent-core binary not built yet")
 def test_rust_and_python_hook_state_read_flag_interop_via_env(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     iso_tmp = tmp_path / "iso-tmp"
     iso_tmp.mkdir()
@@ -258,7 +258,7 @@ def test_rust_and_python_hook_state_read_flag_interop_via_env(tmp_path: Path, mo
     assert json.loads(pre_res2.stdout)["decision"] == "allow"
 
 
-@pytest.mark.skipif(not RUST_BIN.is_file(), reason="Release agy-omo-core binary not built yet")
+@pytest.mark.skipif(not RUST_BIN.is_file(), reason="Release gild-agent-core binary not built yet")
 def test_rust_and_python_differential_shell_and_read_guard_parity(tmp_path: Path) -> None:
     iso_tmp = tmp_path / "iso-tmp"
     iso_tmp.mkdir()
@@ -344,7 +344,7 @@ def test_rust_and_python_differential_shell_and_read_guard_parity(tmp_path: Path
         assert json.loads(r_rust.stdout)["decision"] == json.loads(r_py.stdout)["decision"], f"mismatch for cmd={cmd}"
 
 
-@pytest.mark.skipif(not RUST_BIN.is_file(), reason="Release agy-omo-core binary not built yet")
+@pytest.mark.skipif(not RUST_BIN.is_file(), reason="Release gild-agent-core binary not built yet")
 def test_rust_redactor_utf8_and_rfc6750_bearer() -> None:
     sample = "안녕하세요 🚀 Bearer   double~space_secret_999 token=ghp_123456789012345678901234567890123456 key=sk-ant-api03-abcdefghijklmnopqrstuvwx"
     res = subprocess.run(
@@ -406,8 +406,8 @@ def test_native_core_statusline_subcommand_and_windows_atomic_swap(
 ) -> None:
     import full_permissions as fp  # noqa: PLC0415
 
-    assert fp.statusline_config_for_os("windows", native_core=True)["command"] == r"%USERPROFILE%\.gemini\config\plugins\omo-native\bin\agy-omo-core.exe statusline"
-    assert fp.statusline_config_for_os("unix", native_core=True)["command"] == "~/.gemini/config/plugins/omo-native/bin/agy-omo-core statusline"
+    assert fp.statusline_config_for_os("windows", native_core=True)["command"] == r"%USERPROFILE%\.gemini\config\plugins\omo-native\bin\gild-agent-core.exe statusline"
+    assert fp.statusline_config_for_os("unix", native_core=True)["command"] == "~/.gemini/config/plugins/omo-native/bin/gild-agent-core statusline"
 
     bin_path = native_core_bin.ensure_local_binary(str(REPO_ROOT))
     assert bin_path and Path(bin_path).is_file()
@@ -438,7 +438,7 @@ def test_native_core_statusline_subcommand_and_windows_atomic_swap(
 
     # Verify Windows remote deploy stages `.new` and atomically swaps `.old`/`.exe`
     cache_root = tmp_path / "win-cache"
-    win_bin = cache_root / "windows-x86_64" / "agy-omo-core.exe"
+    win_bin = cache_root / "windows-x86_64" / "gild-agent-core.exe"
     win_bin.parent.mkdir(parents=True)
     win_bin.write_bytes(b"MZ-test")
     writes: list[str] = []
@@ -449,10 +449,10 @@ def test_native_core_statusline_subcommand_and_windows_atomic_swap(
     monkeypatch.setattr(
         native_core_bin.hc_fleet_transport,
         "run_hc",
-        lambda args, **_kw: (execs.append(list(args)) or SimpleNamespace(returncode=0, stdout=f"agy-omo-core {native_core_bin.CORE_VERSION}\n".encode("utf-8"))),
+        lambda args, **_kw: (execs.append(list(args)) or SimpleNamespace(returncode=0, stdout=f"gild-agent-core {native_core_bin.CORE_VERSION}\n".encode("utf-8"))),
     )
     assert native_core_bin.deploy_remote_binary("win-box", "windows", cache_root=str(cache_root)) is True
-    assert writes == [".gemini/config/plugins/omo-native/bin/agy-omo-core.exe.new"]
+    assert writes == [".gemini/config/plugins/omo-native/bin/gild-agent-core.exe.new"]
     assert len(execs) == 1 and "os.replace(n,d)" in " ".join(execs[0])
 
 
@@ -466,7 +466,7 @@ def test_deploy_remote_binary_stale_cache_guard_never_clobbers_remote(
     # 1. Same-arch stale cached binary fails local verification BEFORE any remote upload.
     same_bin = Path(native_core_bin.cached_binary_path(local_tag, cache_root=str(cache_root)))
     same_bin.parent.mkdir(parents=True, exist_ok=True)
-    same_bin.write_text("#!/bin/sh\necho 'agy-omo-core 4.1.0'\n", encoding="utf-8")
+    same_bin.write_text("#!/bin/sh\necho 'gild-agent-core 4.1.0'\n", encoding="utf-8")
     if os.name != "nt":
         same_bin.chmod(0o755)
     writes: list[str] = []
@@ -495,11 +495,11 @@ def test_deploy_remote_binary_stale_cache_guard_never_clobbers_remote(
     (cross_bin.parent / "version.txt").unlink()
     if os.name != "nt":
         fake_remote_home = tmp_path / "remote-home"
-        live_bin = fake_remote_home / ".gemini" / "config" / "plugins" / "omo-native" / "bin" / "agy-omo-core"
+        live_bin = fake_remote_home / ".gemini" / "config" / "plugins" / "omo-native" / "bin" / "gild-agent-core"
         live_bin.parent.mkdir(parents=True, exist_ok=True)
         live_bin.write_text("#!/bin/sh\necho 'LIVE-GOOD-BINARY'\n", encoding="utf-8")
         live_bin.chmod(0o755)
-        cross_bin.write_text("#!/bin/sh\necho 'agy-omo-core 4.1.0'\n", encoding="utf-8")
+        cross_bin.write_text("#!/bin/sh\necho 'gild-agent-core 4.1.0'\n", encoding="utf-8")
 
         def real_sim_write(_m: str, rel: str, blob: bytes) -> None:
             writes.append(rel)
@@ -516,7 +516,7 @@ def test_deploy_remote_binary_stale_cache_guard_never_clobbers_remote(
         monkeypatch.setattr(native_core_bin.hc_fleet_transport, "remote_write", real_sim_write)
         monkeypatch.setattr(native_core_bin.hc_fleet_transport, "run_hc", real_sim_hc)
         assert native_core_bin.deploy_remote_binary("cross-box", "unix", cache_root=str(cache_root)) is False
-        assert not (live_bin.parent / "agy-omo-core.new").exists()
+        assert not (live_bin.parent / "gild-agent-core.new").exists()
         assert "LIVE-GOOD-BINARY" in live_bin.read_text(encoding="utf-8")
 
     # 4. Cross-arch Windows remote command verifies `.new` before swapping and removes `.new` on mismatch.
@@ -531,7 +531,7 @@ def test_deploy_remote_binary_stale_cache_guard_never_clobbers_remote(
     monkeypatch.setattr(
         native_core_bin.hc_fleet_transport,
         "run_hc",
-        lambda args, **_kw: (win_execs.append(list(args)) or SimpleNamespace(returncode=1, stdout=b"agy-omo-core 4.1.0\n", stderr=b"")),
+        lambda args, **_kw: (win_execs.append(list(args)) or SimpleNamespace(returncode=1, stdout=b"gild-agent-core 4.1.0\n", stderr=b"")),
     )
     assert native_core_bin.deploy_remote_binary("win-stale", "windows", cache_root=str(cache_root)) is False
     assert len(win_execs) == 2  # swap command + unconditional best-effort .new cleanup
@@ -606,15 +606,15 @@ def test_deploy_remote_binary_stale_cache_guard_never_clobbers_remote(
     win_home = tmp_path / "win-sim-home"
     bin_dir = win_home / ".gemini" / "config" / "plugins" / "omo-native" / "bin"
     bin_dir.mkdir(parents=True)
-    live_exe = bin_dir / "agy-omo-core.exe"
-    new_exe = bin_dir / "agy-omo-core.exe.new"
+    live_exe = bin_dir / "gild-agent-core.exe"
+    new_exe = bin_dir / "gild-agent-core.exe.new"
     live_exe.write_bytes(b"LIVE-V1")
     new_exe.write_bytes(b"CANDIDATE-V2")
     harness = (
         "import os, subprocess, types\n"
         f"os.environ['HOME'] = {str(win_home)!r}\n"
         f"os.environ['USERPROFILE'] = {str(win_home)!r}\n"
-        f"subprocess.run = lambda *a, **kw: types.SimpleNamespace(returncode=0, stdout='agy-omo-core {exp_ver}\\n')\n"
+        f"subprocess.run = lambda *a, **kw: types.SimpleNamespace(returncode=0, stdout='gild-agent-core {exp_ver}\\n')\n"
         "_real_replace = os.replace\n"
         "def _flaky_replace(src, dst):\n"
         "    if src.endswith('.new'): raise PermissionError('locked')\n"
@@ -628,9 +628,9 @@ def test_deploy_remote_binary_stale_cache_guard_never_clobbers_remote(
     assert not new_exe.exists()
 
 
-@pytest.mark.skipif(not RUST_BIN.is_file(), reason="Release agy-omo-core binary not built yet")
+@pytest.mark.skipif(not RUST_BIN.is_file(), reason="Release gild-agent-core binary not built yet")
 def test_rust_and_python_differential_stop_hook_parity(tmp_path: Path) -> None:
-    """Verify 100% output + persisted-state parity between `agy-omo-core hook stop` and `hook_stop.py`."""
+    """Verify 100% output + persisted-state parity between `gild-agent-core hook stop` and `hook_stop.py`."""
     clean_ws = tmp_path / "clean-ws"
     clean_ws.mkdir()
     goal_ws = tmp_path / "goal-ws"

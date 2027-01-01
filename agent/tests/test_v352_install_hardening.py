@@ -162,7 +162,7 @@ def test_p1_2_custom_agy_statusline_preserved_by_default_and_replaced_with_force
     payload_force = json.loads(res_force.stdout)
     assert "statusline_preserved" not in payload_force["extras"]
     replaced_sl = json.loads(settings_path.read_text(encoding="utf-8"))["statusLine"]
-    assert any(tok in replaced_sl["command"] for tok in ("statusline.py", "agy-omo-core"))
+    assert any(tok in replaced_sl["command"] for tok in ("statusline.py", "gild-agent-core"))
 
 
 def test_p1_1_plugin_self_update_forwards_active_lite_profile(
@@ -274,7 +274,7 @@ def test_p1_1_auto_fleet_deploy_and_deploy_hc_fleet_preserve_lite_profile(
 
     def fake_run_hc(args: list[str], **_kw: object) -> subprocess.CompletedProcess[bytes]:  # noqa: OBJECT_OK
         hc_execs.append(args)
-        return subprocess.CompletedProcess(args, 0, b'{"ok": true, "plugin_version": "5.1.0"}', b"")
+        return subprocess.CompletedProcess(args, 0, b'{"ok": true, "plugin_version": "5.1.2"}', b"")
 
     monkeypatch.setattr(deploy_hc_fleet, "PLUGIN_ROOT", str(REPO_ROOT / "plugins" / "omo-native"))
     monkeypatch.setattr(deploy_hc_fleet, "TEMPLATES_ROOT", str(REPO_ROOT / "templates" / "herdr-core"))
@@ -325,7 +325,7 @@ def test_p1_1_auto_fleet_deploy_and_deploy_hc_fleet_preserve_lite_profile(
         deploy_hc_fleet,
         "deploy_machine",
         lambda _m, sync_omo_config=False, profile=None, source_repo_dir=None: (
-            seen_profiles.append(profile) or {"machine": "peer-box", "status": "deployed", "version": "5.1.0", "cleanup_ok": True, "mcp_render_ok": True, "doctor_ok": True, "profile": profile or "standalone"}
+            seen_profiles.append(profile) or {"machine": "peer-box", "status": "deployed", "version": "5.1.2", "cleanup_ok": True, "mcp_render_ok": True, "doctor_ok": True, "profile": profile or "standalone"}
         ),
     )
     monkeypatch.setattr(sys, "argv", ["deploy_hc_fleet.py", "--profile", "lite"])

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Native Rust `agy-omo-core` binary builder, cache resolver, and hooks.json accelerator."""
+"""Native Rust `gild-agent-core` binary builder, cache resolver, and hooks.json accelerator."""
 from __future__ import annotations
 
 import json, os, platform, re, shutil, stat, subprocess  # noqa: E401
@@ -9,7 +9,7 @@ import hc_fleet_transport
 from native_core_hooks import render_hooks_for_os  # noqa: F401
 
 SCRIPT_DIR: Final[str] = os.path.dirname(os.path.abspath(__file__))
-CORE_VERSION: Final[str] = "5.1.1"
+CORE_VERSION: Final[str] = "5.1.2"
 _CARGO_VER_RE: Final[re.Pattern[str]] = re.compile(r'^\s*version\s*=\s*"([^"]+)"\s*$', re.MULTILINE)
 CACHE_ROOT: Final[str] = os.path.join(os.path.expanduser("~"), ".omo", "cache", "native-core")
 
@@ -19,10 +19,10 @@ def _decode_out(raw: object) -> str:  # noqa: OBJECT_OK
 
 
 def expected_core_version(repo_root: Optional[str] = None) -> Optional[str]:
-    """Read expected `agy-omo-core` SemVer from `crates/agy-omo-core/Cargo.toml` (or `CORE_VERSION` on installed hosts)."""
+    """Read expected `gild-agent-core` SemVer from `crates/gild-agent-core/Cargo.toml` (or `CORE_VERSION` on installed hosts)."""
     if repo_root is None:
         return CORE_VERSION or None
-    cargo_toml = os.path.join(repo_root, "crates", "agy-omo-core", "Cargo.toml")
+    cargo_toml = os.path.join(repo_root, "crates", "gild-agent-core", "Cargo.toml")
     if not os.path.isfile(cargo_toml):
         return None
     try:
@@ -33,7 +33,7 @@ def expected_core_version(repo_root: Optional[str] = None) -> Optional[str]:
 
 
 def _version_matches(stdout_text: str, expected_ver: Optional[str]) -> bool:
-    return bool(expected_ver) and stdout_text.strip() == f"agy-omo-core {expected_ver}"
+    return bool(expected_ver) and stdout_text.strip() == f"gild-agent-core {expected_ver}"
 
 
 def normalize_target_tag(sysname: str, machine: str) -> Optional[str]:
@@ -64,7 +64,7 @@ def local_target_tag() -> Optional[str]:
 
 def binary_filename(os_kind: str) -> str:
     """Return executable filename for `os_kind` (`windows` vs `unix`)."""
-    return "agy-omo-core.exe" if os_kind == "windows" else "agy-omo-core"
+    return "gild-agent-core.exe" if os_kind == "windows" else "gild-agent-core"
 
 
 def cached_binary_path(target_tag: str, cache_root: str = CACHE_ROOT) -> str:
@@ -134,7 +134,7 @@ def ensure_local_binary(repo_root: str, cache_root: str = CACHE_ROOT) -> Optiona
     os_kind = "windows" if tag.startswith("windows-") else "unix"
     bname = binary_filename(os_kind)
     cached = cached_binary_path(tag, cache_root=cache_root)
-    crate_dir = os.path.join(repo_root, "crates", "agy-omo-core")
+    crate_dir = os.path.join(repo_root, "crates", "gild-agent-core")
     rel_bin = os.path.join(crate_dir, "target", "release", bname)
     exp_ver = expected_core_version(repo_root)
     if not exp_ver:
@@ -190,7 +190,7 @@ def detect_remote_target_tag(machine: str, os_kind: str) -> Optional[str]:
 def _cleanup_remote_new(machine: str, os_kind: str, rel_dst: str) -> None:
     try:
         if os_kind == "windows":
-            rm_py = "import os; n=os.path.expanduser('~/.gemini/config/plugins/omo-native/bin/agy-omo-core.exe.new'); os.path.isfile(n) and os.remove(n)"
+            rm_py = "import os; n=os.path.expanduser('~/.gemini/config/plugins/omo-native/bin/gild-agent-core.exe.new'); os.path.isfile(n) and os.remove(n)"
             hc_fleet_transport.run_hc(["exec", "--on", machine, f'python -c "{rm_py}"'], timeout=10)
         else:
             hc_fleet_transport.run_hc(["exec", "--on", machine, "--", "sh", "-c", f'rm -f "$HOME/{rel_dst}.new"'], timeout=10)
@@ -200,8 +200,8 @@ def _cleanup_remote_new(machine: str, os_kind: str, rel_dst: str) -> None:
 def _win_swap_script(exp_ver: str) -> str:
     return (
         "import os,subprocess,sys; "
-        "d=os.path.expanduser('~/.gemini/config/plugins/omo-native/bin/agy-omo-core.exe'); "
-        f"n,o,a,e=d+'.new',d+'.old','--version','agy-omo-core {exp_ver}'; "
+        "d=os.path.expanduser('~/.gemini/config/plugins/omo-native/bin/gild-agent-core.exe'); "
+        f"n,o,a,e=d+'.new',d+'.old','--version','gild-agent-core {exp_ver}'; "
         "exec('v=chr(0)[:0]\\ntry:\\n r=subprocess.run([n,a],capture_output=True,text=True,timeout=8)\\n v=(r.stdout or v).strip() if r.returncode==0 else v\\nexcept Exception:\\n pass\\nok=(v==e)\\nif ok:\\n mv=False\\n try:\\n  os.path.isfile(o) and os.remove(o)\\n  if os.path.isfile(d): os.replace(d,o); mv=True\\n  os.replace(n,d)\\n except Exception:\\n  if mv and os.path.isfile(o) and not os.path.isfile(d):\\n   try: os.replace(o,d)\\n   except Exception: pass\\n  ok=False\\nif not ok and os.path.isfile(n):\\n try: os.remove(n)\\n except Exception: pass\\nprint(v); sys.exit(0 if ok else 1)')"
     )
 
@@ -228,8 +228,9 @@ def deploy_remote_binary(machine: str, os_kind: str, cache_root: str = CACHE_ROO
             sh_cmd = (
                 f'chmod +x "$HOME/{rel_dst}.new" '
                 f'&& v=$("$HOME/{rel_dst}.new" --version 2>/dev/null) '
-                f'&& [ "$v" = "agy-omo-core {exp_ver}" ] '
+                f'&& [ "$v" = "gild-agent-core {exp_ver}" ] '
                 f'&& mv -f "$HOME/{rel_dst}.new" "$HOME/{rel_dst}" '
+                f'&& rm -f "$HOME/.gemini/config/plugins/omo-native/bin/agy-omo-core" '
                 f'&& printf "%s\\n" "$v" '
                 f'|| {{ rm -f "$HOME/{rel_dst}.new"; exit 1; }}'
             )
@@ -268,6 +269,8 @@ def install_local_native_core(repo_root: str, plugin_dst_dir: str, is_win: bool)
             os.replace(dst_bin, old_bin)
     os.replace(tmp_bin, dst_bin)
     verified = _verify_local_binary(dst_bin, exp_ver)
+    if verified:
+        _remove_stale_file(os.path.join(plugin_dst_dir, "bin", "agy-omo-core.exe" if is_win else "agy-omo-core"))
     if os.path.isfile(hooks_p):
         with open(hooks_p, encoding="utf-8") as fh:
             rendered = render_hooks_for_os(fh.read(), os_kind, has_native_bin=verified)

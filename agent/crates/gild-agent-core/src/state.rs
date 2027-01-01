@@ -141,7 +141,7 @@ pub fn atomic_write_bytes(target: &Path, bytes: &[u8]) -> Result<(), CoreError> 
     drop(file);
     if let Err(err) = rename_atomic(&tmp, target) {
         if let Err(rm_err) = fs::remove_file(&tmp) {
-            eprintln!("agy-omo-core cleanup warning: {rm_err}");
+            eprintln!("gild-agent-core cleanup warning: {rm_err}");
         }
         return Err(CoreError::Io(err));
     }

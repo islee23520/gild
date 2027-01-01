@@ -163,7 +163,7 @@ def _verify_target(target: str) -> None:
         _run(["bash", "scripts/verify-local.sh", "--quick"])
         _run(["herdr-app", "check", str(ROOT / "apps/desktop/mods/chat-layout")])
     elif target == "agent":
-        _run(["cargo", "test", "--manifest-path", "agent/crates/agy-omo-core/Cargo.toml"])
+        _run(["cargo", "test", "--manifest-path", "agent/crates/gild-agent-core/Cargo.toml"])
         _run([
             sys.executable, "-B", "-m", "pytest", "-q",
             "-o", "cache_dir=/tmp/gild-agent-pytest-cache",
@@ -181,7 +181,7 @@ def _build_release_notes(target: str, vers: Dict[str, str], assets: List[Path]) 
     lines = [f"## {title} (`{tag}`)", ""]
     if target == "agent":
         lines += [
-            "Standalone MIT Antigravity Agent Plugin Suite (`gild` CLI, `omo-native`, `omo-bundle`, `agy-omo-core`, `statusline`, `hc` fleet deploy).",
+            "Standalone MIT Antigravity Agent Plugin Suite (`gild` CLI, `omo-native`, `omo-bundle`, `gild-agent-core`, `statusline`, `hc` fleet deploy).",
             "",
             "### Install / Upgrade",
             "```bash",

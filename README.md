@@ -10,7 +10,7 @@ Unified open-source monorepo for the **Gild** product family — desktop thin cl
 | Path | Role | Stack |
 |---|---|---|
 | [`core/`](core/) | `gildd` host daemon + 5 crates (`gild-hc`, `gild-crypto`, `gild-probes`, `gild-omarchy`, `gild-dori`) + shared specs (`core/spec/`) | Rust (`rustls`, 0 `openssl-sys`) |
-| [`agent/`](agent/) | Embedded Gild Agent Plugin Suite (migrated from `agy-omo-plugins`, MIT) — Antigravity plugins, 31 subagents, 40+23 skills, 12 MCP servers, `gild` CLI (+ `agy-omo` compat shim), statusline, `hc` fleet deploy, and Rust hot-path core (`agy-omo-core`) | Python 3.8+ stdlib + Rust |
+| [`agent/`](agent/) | Embedded Gild Agent Plugin Suite (migrated from `agy-omo-plugins`, MIT) — Antigravity plugins, 31 subagents, 40+23 skills, 12 MCP servers, `gild` CLI (+ `agy-omo` compat shim), statusline, `hc` fleet deploy, and Rust hot-path core (`gild-agent-core`) | Python 3.8+ stdlib + Rust |
 | [`services/relay/`](services/relay/) | Zero-knowledge E2EE v2 relay server (`gild-relay`), multi-tenant GitHub auth, invite-approval gate, probes, and 3-OS installers | Node.js 22/24 (ESM) + Python 3 stdlib |
 | [`apps/desktop/`](apps/desktop/) | `herdr-app` chat layout mod + optional `gildd` loopback WS thin client + live Omarchy WCAG AA theme | QuickJS / GPUI |
 | [`apps/mobile/`](apps/mobile/) | iOS, iPadOS, and Android client with pure-Dart `gild-e2ee-v2`, chunked `Image.memory` media, encrypted SSE, and dynamic app-icon/Direct Bot sync | Flutter / Dart |
