@@ -12,12 +12,15 @@ if TYPE_CHECKING:
     from dag_run import Agent, Parallel, TokensFn
 
 WORKFLOW_RUNTIME_MODULES: Final[Tuple[str, ...]] = (
+    "completion_check.py",
     "dag_locks.py",
     "dag_orchestration.py",
     "dag_launch.py",
     "dag_run.py",
     "dag_store.py",
     "dag_swarm_observer.py",
+    "hook_state.py",
+    "monitor_contract.py",
     "omo_workspace_scan.py",
     "orchestration_focus.py",
     "proc_liveness.py",

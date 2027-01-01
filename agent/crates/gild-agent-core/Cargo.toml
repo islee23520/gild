@@ -1,6 +1,6 @@
 [package]
 name = "gild-agent-core"
-version = "5.1.3"
+version = "5.1.4"
 edition = "2024"
 description = "Native zero-startup-overhead Rust hot-path core for Gild Agent hooks, statusline, and secret redaction."
 license = "MIT"

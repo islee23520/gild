@@ -226,11 +226,17 @@ def should_advise(
 def main(argv: Optional[List[str]] = None) -> int:
     """CLI entrypoint for recording user choices, inspecting status, or writing `.omo/init-deep.json`."""
     parser = argparse.ArgumentParser(description="OmO init-deep advisor state and drift inspector.")
-    parser.add_argument("action", choices=("status", "skip", "decline-project", "decline-global", "reset", "record-snapshot", "mark-proposed"))
+    parser.add_argument("action", choices=("status", "skip", "decline-project", "decline-global", "reset", "record-snapshot", "mark-proposed", "scan-repos"))
     parser.add_argument("--root", default=os.getcwd(), help="Repository path (defaults to current working directory).")
     parser.add_argument("--mode", choices=("local", "committed"), default=None, help="Mode for record-snapshot.")
     args = parser.parse_args(argv)
 
+    if args.action == "scan-repos":
+        import repo_onboard  # noqa: PLC0415
+
+        rep = repo_onboard.scan_repos(args.root)
+        print(json.dumps(rep, indent=2, ensure_ascii=False))
+        return 0 if rep.get("ok") else 1
     git_root = drift.find_git_root(args.root) or os.path.abspath(args.root)
     if args.action == "mark-proposed":
         p = mark_proposed(git_root, confirmed=True)

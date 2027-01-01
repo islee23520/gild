@@ -153,9 +153,9 @@ MEMORY_TOOLS = [
     {
         "name": "omo_memory_admin",
         "description": (
-            "Run OmO 5.1.101 memory admin actions (`doctor`, `adopt`, `unlock`, `memfs_diff`, `memfs_tokens`, "
-            "`memfs_backup`, `memfs_restore`, `memfs_reset`, `memfs_repair`, `memfs_sync`, `repo_status`, "
-            "`repo_set`, `repo_unset`, `repo_push`, `recompile`, `sleeptime`, `facts_status`)."
+            "Run OmO memory admin actions (`doctor`, `audit`, `autolink`, `debloat`, `adopt`, `unlock`, "
+            "`memfs_diff`, `memfs_tokens`, `memfs_backup`, `memfs_restore`, `memfs_reset`, `memfs_repair`, "
+            "`memfs_sync`, `repo_status`, `repo_set`, `repo_unset`, `repo_push`, `recompile`, `sleeptime`, `facts_status`)."
         ),
         "inputSchema": {
             "type": "object",
@@ -163,13 +163,15 @@ MEMORY_TOOLS = [
                 "action": {
                     "type": "string",
                     "enum": [
-                        "doctor", "adopt", "unlock", "memfs_diff", "memfs_tokens", "memfs_backup",
-                        "memfs_restore", "memfs_reset", "memfs_repair", "memfs_sync", "repo_status",
+                        "doctor", "audit", "autolink", "debloat", "adopt", "unlock", "memfs_diff", "memfs_tokens",
+                        "memfs_backup", "memfs_restore", "memfs_reset", "memfs_repair", "memfs_sync", "repo_status",
                         "repo_set", "repo_unset", "repo_push", "recompile", "sleeptime", "facts_status",
                     ],
                 },
                 "fix": {"type": "boolean"},
                 "force": {"type": "boolean"},
+                "dry_run": {"type": "boolean"},
+                "threshold": {"type": "integer"},
                 "lock_path": {"type": "string"},
                 "backup_name": {"type": "string"},
                 "url": {"type": "string"},

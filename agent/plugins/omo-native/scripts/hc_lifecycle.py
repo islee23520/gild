@@ -259,7 +259,13 @@ def spawn_background_orphan_prune() -> bool:
 
 def main(argv: Optional[List[str]] = None) -> int:
     hook_state.configure_stdio()
-    p = argparse.ArgumentParser(description="Inspect and prune orphan/zombie `hc` child lanes owned by `omo-native`.")
+    raw_argv = list(sys.argv[1:] if argv is None else argv)
+    if raw_argv and raw_argv[0] in ("audit", "audit-lanes", "recover", "check-op"):
+        import lane_governor  # noqa: PLC0415
+
+        gov_cmd = "audit-lanes" if raw_argv[0] == "audit" else raw_argv[0]
+        return lane_governor.main([gov_cmd, *raw_argv[1:]])
+    p = argparse.ArgumentParser(description="Inspect, govern, and prune `hc` child lanes owned by `omo-native`.")
     sub = p.add_subparsers(dest="cmd")
     sub.add_parser("status", help="Dry-run scan of live and orphan `omo-native` `hc` lanes.")
     p_pr = sub.add_parser("prune", help="Kill & remove orphan/finished `omo-native` `hc` lanes.")

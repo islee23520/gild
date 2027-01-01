@@ -245,7 +245,9 @@ def prepare_persona_run(
     ledgers = recall.load_runtime_ledgers(identity)
     recall.record_persona_run(identity, persona)
     sys_path = _write_json(os.path.join(run_dir, "system_tokens.json"), {"totalTokens": total_tokens, "files": sys_files})
-    aud_path = _write_json(os.path.join(run_dir, "audit.json"), audit_memfs(identity))
+    audit_doc = audit_memfs(identity)
+    oversized_cnt = sum(1 for i in (audit_doc.get("issues") or []) if isinstance(i, dict) and i.get("code") == "oversized_file")
+    aud_path = _write_json(os.path.join(run_dir, "audit.json"), audit_doc)
     sk_path = _write_json(os.path.join(run_dir, "skills_usage.json"), ledgers["skills_usage"])
     mem_path = _write_json(os.path.join(run_dir, "memory_usage.json"), ledgers["memory_usage"])
     state_path = _write_json(os.path.join(run_dir, "dream_state.json"), ledgers["dream_state"])
@@ -267,7 +269,7 @@ def prepare_persona_run(
         f"[OmO Memory Persona Runtime: `{persona}`]\n"
         f"- AGENT_ID: {identity['agent_id']}\n- $MEMORY_DIR={repo}\n- $TRANSCRIPT_PATH={t_path} ({len(entries)} entries)\n"
         f"- $SYSTEM_TOKENS_PATH={sys_path} (totalTokens={total_tokens}, budget={DEFAULT_SYSTEM_TOKEN_BUDGET}, target={DEFAULT_SYSTEM_TOKEN_TARGET})\n"
-        f"- $AUDIT_PATH={aud_path}\n- $SKILLS_USAGE_PATH={sk_path}\n- $MEMORY_USAGE_PATH={mem_path}\n"
+        f"- $AUDIT_PATH={aud_path} (oversized_files={oversized_cnt}; use `omo_memory_admin(action=\"autolink\")` for deterministic crosslinking)\n- $SKILLS_USAGE_PATH={sk_path}\n- $MEMORY_USAGE_PATH={mem_path}\n"
         f"- $DREAM_STATE_PATH={state_path}\n- $DREAM_POLICY_PATH={pol_path}\n- WORKSPACE_CWD={cwd}\n"
         + write_scope + extra_lines
         + "Commit memfs mutations via `omo-bundle_omo-memory` (`omo_memory`, `omo_memory_record_fact`, `omo_memory_record_agreement`)."
@@ -276,7 +278,7 @@ def prepare_persona_run(
     return {
         "ok": True, "persona": persona, "agent_id": identity["agent_id"], "memoryDir": repo, "runDir": run_dir,
         "transcriptPath": t_path, "transcriptEntries": len(entries), "systemTokensPath": sys_path,
-        "systemTotalTokens": total_tokens, "auditPath": aud_path, "skillsUsagePath": sk_path,
+        "systemTotalTokens": total_tokens, "auditPath": aud_path, "oversizedCount": oversized_cnt, "skillsUsagePath": sk_path,
         "memoryUsagePath": mem_path, "dreamStatePath": state_path, "dreamPolicyPath": pol_path,
         "targetDoc": rel_target_doc, "focus": str(focus).strip() if focus else None,
         "upstreamPersonaVersion": up_ver, "upstreamPersonaPath": up_path, "personaContext": ctx,

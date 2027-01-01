@@ -107,10 +107,22 @@ def scan_repos(
 
 
 def recommend_monitors(repos: Sequence[Dict[str, object]]) -> List[Dict[str, object]]:  # noqa: OBJECT_OK
-    """Generate deterministic maintenance and per-repo change-only monitor recommendations."""
+    """Generate deterministic maintenance and per-repo change-only monitor specs with native `agy` `/schedule` payloads."""
     specs: List[Dict[str, object]] = [  # noqa: OBJECT_OK
-        {"name": "memory-autolink", "schedule": "30 */6 * * *", "command": "gild memory autolink", "changeOnly": False},
-        {"name": "memory-debloat", "schedule": "15 4 * * *", "command": "gild memory debloat", "changeOnly": True},
+        {
+            "name": "memory-autolink",
+            "schedule": "30 */6 * * *",
+            "command": "gild memory autolink",
+            "changeOnly": False,
+            "agySchedule": {"CronExpression": "30 */6 * * *", "Prompt": "Call `omo_memory_admin(action='autolink')` and stay silent if 0 links added.", "IsDaemon": False},
+        },
+        {
+            "name": "memory-debloat",
+            "schedule": "15 4 * * *",
+            "command": "gild memory debloat",
+            "changeOnly": True,
+            "agySchedule": {"CronExpression": "15 4 * * *", "Prompt": "Call `omo_memory_admin(action='debloat')` and report only if oversized memory files are found.", "IsDaemon": False},
+        },
     ]
     used_names = {"memory-autolink", "memory-debloat"}
     for idx, repo in enumerate(repos, 1):
@@ -127,6 +139,11 @@ def recommend_monitors(repos: Sequence[Dict[str, object]]) -> List[Dict[str, obj
             "repo": name,
             "changeOnly": True,
             "silentWhenClean": True,
+            "agySchedule": {
+                "CronExpression": "0 9 * * 1-5",
+                "Prompt": f"Inspect backlog for `{name}` and check `gild monitor reserve --monitor-id {mname}` before notifying; stay silent if unchanged.",
+                "IsDaemon": False,
+            },
         })
     return specs
 

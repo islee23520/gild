@@ -113,6 +113,10 @@ def _exec_harness(selected: str, bin_path: str, work_dir: str, prompt: str, read
     raise hr.UnsupportedHarnessError(f"Unsupported direct harness: {selected}")
 
 
+def _with_diag(res: dict[str, object]) -> dict[str, object]:  # noqa: OBJECT_OK
+    return res if res.get("ok") is True else __import__("failed_turn_evidence").attach_failure_diagnostics(res)
+
+
 def run_agent(harness: str = "auto", role: str = "implementer", prompt: str = "", cwd: str | None = None, model: str | None = None, effort: str | None = None, machine: str | None = None, resume_id: str | None = None, timeout_seconds: int = 300, fallback: str = "cross", unsafe: bool = False, category: str | None = None, json_schema: str | None = None, execution_mode: str = "auto", keep_lane: bool = True, conv_id: str | None = None, service_tier: str | None = None, writes: list[str] | None = None, cancel_check: Optional[Callable[[], bool]] = None) -> dict[str, object]:  # noqa: OBJECT_OK
     """Execute a scoped subagent task (via interactive `hc` child lane when `hc` is installed)."""
     resume_id = (resume_id or "").strip() or None
@@ -185,13 +189,13 @@ def run_agent(harness: str = "auto", role: str = "implementer", prompt: str = ""
         for lk, lv in (("requestedHarness", harness), ("category", category), ("fallbackUsed", fallback_used), ("fallbackReason", fallback_reason)):
             lane.setdefault(lk, lv)
         if not (selected == "claude" and not lane.get("ok") and not machine and eff_fallback in ("cross", "agy") and _is_claude_unavailable(1, str(lane.get("output") or ""), str(lane.get("error") or ""))):
-            return lane
+            return _with_diag(lane)
         if isinstance(lane.get("laneAddress"), str):
             hc_lane_runner.hc_kill(hc_bin, str(lane["laneAddress"]), remove=True)
         record_harness_cooldown("claude", str(lane.get("error") or lane.get("output") or "claude unavailable")[:240])
         agy_bin, agy_model = find_binary("agy"), route.get("agyClaudeFallbackModel")
         if not (agy_bin and isinstance(agy_model, str)):
-            return lane
+            return _with_diag(lane)
         selected, bin_path, eff_model, eff_effort, fallback_used, fallback_reason = "agy", agy_bin, agy_model, None, True, "claude-hc-lane-unavailable -> agy-claude-quota"
 
     extra_kw: dict[str, object] = {k: v for k, v in (("json_schema", json_schema), ("service_tier", norm_tier if selected == "codex" else None), ("cancel_check", cancel_check)) if v is not None}  # noqa: OBJECT_OK
@@ -205,18 +209,18 @@ def run_agent(harness: str = "auto", role: str = "implementer", prompt: str = ""
                 fallback_used, fallback_reason = True, "claude-cli-unavailable -> agy-claude-quota"
                 agy_unsafe = bool(unsafe) or (not read_only and fp.is_full_permissions_enabled("agy", env=env, default=False))
                 rc, sid, out_txt, err_txt = _exec_harness("agy", agy_bin, work_dir or os.getcwd(), prompt, read_only, agy_unsafe, agy_model, None, None, timeout_seconds, env, **extra_kw)
-        return {
+        return _with_diag({
             "ok": rc == 0, "executionMode": "direct", "harness": selected, "requestedHarness": harness,
             "fallbackUsed": fallback_used, "fallbackReason": fallback_reason, "category": category, "role": eff_role,
             "resolvedModel": eff_model, "resolvedEffort": eff_effort, "serviceTier": norm_tier if selected == "codex" else None,
             "recommendedTemplate": rec_tmpl, "readOnly": read_only, "machine": "local", "cwd": work_dir,
             "sessionId": sid, "exitCode": rc, "output": out_txt, "stderr": err_txt[:1000] if rc != 0 else "",
             "elapsedMs": int((time.monotonic() - t0) * 1000),
-        }
+        })
     except agy_print_runner.AgyPrintAbort as exc:
-        return {"ok": False, "harness": selected, "machine": "local", "sessionId": exc.conversation_id, "cleanedUp": exc.cleaned_up, "cancelled": exc.cancelled, "error": exc.message, "elapsedMs": int((time.monotonic() - t0) * 1000)}
+        return _with_diag({"ok": False, "harness": selected, "machine": "local", "sessionId": exc.conversation_id, "cleanedUp": exc.cleaned_up, "cancelled": exc.cancelled, "error": exc.message, "elapsedMs": int((time.monotonic() - t0) * 1000)})
     except subprocess.TimeoutExpired:
-        return {"ok": False, "harness": selected, "machine": "local", "error": f"Timed out after {timeout_seconds}s", "elapsedMs": int((time.monotonic() - t0) * 1000)}
+        return _with_diag({"ok": False, "harness": selected, "machine": "local", "error": f"Timed out after {timeout_seconds}s", "elapsedMs": int((time.monotonic() - t0) * 1000)})
 
 
 def main() -> int:

@@ -11,6 +11,7 @@ if SCRIPT_DIR not in sys.path:
 import omo_memory_admin as admin  # noqa: E402
 import omo_memory_core as core  # noqa: E402
 import omo_memory_doctor as mem_doc  # noqa: E402
+import omo_memory_maintenance as maint  # noqa: E402
 import omo_memory_memfs as memfs  # noqa: E402
 import omo_memory_ops as ops  # noqa: E402
 import omo_memory_recall as recall  # noqa: E402
@@ -118,6 +119,14 @@ def _handle_admin(identity, args):
     cwd = str(args.get("cwd") or os.getcwd())
     dispatch = {
         "doctor": lambda: mem_doc.run_memory_doctor(identity, fix=bool(args.get("fix", False))),
+        "audit": lambda: ops.audit_memfs(identity),
+        "autolink": lambda: maint.autolink_corpus(identity, dry_run=bool(args.get("dry_run", False))),
+        "debloat": lambda: {
+            "ok": True,
+            "agent_id": identity["agent_id"],
+            "threshold_bytes": int(args.get("threshold") or maint.DEFAULT_DEBLOAT_BYTES),
+            "oversized": maint.find_oversized_files(str(identity["repo"]), threshold_bytes=int(args.get("threshold") or maint.DEFAULT_DEBLOAT_BYTES)),
+        },
         "adopt": lambda: memfs.adopt_external_edits(identity),
         "unlock": lambda: mem_doc.unlock_lock(identity, lock_path=str(args.get("lock_path") or ""), force=bool(args.get("force", False))),
         "memfs_diff": lambda: memfs.memfs_diff(identity),

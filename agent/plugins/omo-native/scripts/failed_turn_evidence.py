@@ -166,3 +166,29 @@ def extract_evidence_from_jsonl(
         if ev is not None:
             return ev
     return None
+
+
+def attach_failure_diagnostics(result: Dict[str, object]) -> Dict[str, object]:  # noqa: OBJECT_OK
+    """Attach structured `failureEnvelope` (and `failureEvidence` when detected) to failed agent results."""
+    if not isinstance(result, dict) or result.get("ok") is True:
+        return result
+    import failure_envelope as fe  # noqa: PLC0415
+
+    blob = "\n".join(str(result.get(k) or "")[:4096] for k in ("error", "stderr", "output") if result.get(k))
+    ev = extract_evidence_from_text(blob)
+    raw_rc = result.get("exitCode")
+    rc = raw_rc if isinstance(raw_rc, int) and not isinstance(raw_rc, bool) else None
+    timed_out = "timed out" in str(result.get("error") or "").lower()
+    _, env = fe.classify_worker_outcome(
+        exit_code=rc,
+        saw_result=False,
+        saw_action=bool(result.get("output")),
+        cancelled=bool(result.get("cancelled")),
+        timed_out=timed_out,
+        evidence=ev,
+    )
+    if env is not None:
+        result["failureEnvelope"] = env.to_dict()
+    if ev is not None:
+        result["failureEvidence"] = ev.to_dict()
+    return result
