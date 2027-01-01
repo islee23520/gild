@@ -113,17 +113,21 @@ test('Desktop unified Factory panel is default top-level side tab with native ma
 
   const rs = await fs.readFile(path.join(ROOT, 'mods/chat-layout/ui/right-sidebar.js'), 'utf8');
   assert.ok(rs.includes("tabBtn('dag', cntTab(tStr('rs.factory')"));
+  assert.ok(rs.includes("iconTabBtn('browser'") && rs.includes("iconTabBtn('config'"));
+  assert.equal(rs.includes("tabBtn('overview', cntTab(tStr('rs.work')"), false, 'Right sidebar must be streamlined to 3 core tabs without redundant Work text tab');
   assert.equal(rs.includes("'dag', 'members'"), false, 'Factory/dag must be a top-level tab, not a work sub-tab');
 
   const dp = await fs.readFile(path.join(ROOT, 'mods/chat-layout/ui/dag-panel.js'), 'utf8');
   assert.ok(dp.includes('openMainFactoryView') && !dp.includes('openCanvasStudio'));
   assert.ok(dp.includes('renderUnifiedLiveBoardAndThreads') && !dp.includes('renderOverviewFactoryCard'));
+  assert.ok(dp.includes('renderTodoPanel') && dp.includes('renderFactoryInspectorTabs') && dp.includes('renderFactoryInlineProgress'));
+  assert.equal(dp.includes('dag-sw-start'), false, 'Factory header must not show redundant /swarm button');
+  assert.equal(dp.includes('dag-new-btn'), false, 'Factory header must not show redundant New DAG button');
   assert.equal(dp.includes('dag-tab-runs'), false, 'Fragmented 5-subtab bar must be replaced by unified single stream');
 
   const dgv = await fs.readFile(path.join(ROOT, 'mods/chat-layout/ui/dag-graph-view.js'), 'utf8');
   assert.ok(dgv.includes('personaAvatar('));
   assert.ok(dgv.includes('layoutHorizontalPipeline('));
-  assert.ok(dgv.includes('renderFactoryWaffleCard('));
   assert.ok(dgv.includes("replace(/^#+/, '')"), 'Channel badge must not emit duplicate ## prefix');
 });
 
@@ -159,9 +163,14 @@ test('layoutHorizontalPipeline organizes flat live Swarm workers into L->R colum
   assert.equal(dagOnlyPipe.mentionEdges.length, 0);
 });
 
-test('Obsidian Factory chrome, live result/composer dock, and agy quick-continue are wired cleanly', async () => {
+test('Theme-native Factory chrome, live result/composer dock, and agy quick-continue are wired cleanly', async () => {
   const chrome = await fs.readFile(path.join(ROOT, 'mods/chat-layout/ui/factory-canvas-chrome.js'), 'utf8');
-  assert.ok(chrome.includes('factoryCanvasPalette') && chrome.includes('renderFactoryModeBar') && chrome.includes('renderFactoryLeftRail'));
+  const dgv = await fs.readFile(path.join(ROOT, 'mods/chat-layout/ui/dag-graph-view.js'), 'utf8');
+  assert.ok(chrome.includes('factoryCanvasPalette') && chrome.includes('renderFactoryInlineProgress') && chrome.includes('renderFactoryInspectorTabs'));
+  for (const hex of ['#090A0D', '#101217', '#15181F', '#222732', '#34D399', '#FBBF24']) {
+    assert.equal(chrome.includes(hex), false, `factory-canvas-chrome.js must respect active herdr theme without hardcoded ${hex}`);
+    assert.equal(dgv.includes(hex), false, `dag-graph-view.js must respect active herdr theme without hardcoded ${hex}`);
+  }
 
   const mainView = await fs.readFile(path.join(ROOT, 'mods/chat-layout/ui/factory-main-view.js'), 'utf8');
   assert.ok(mainView.includes('renderComposer(feedCtx)') && mainView.includes('renderAnswerCard(feedCtx)') && mainView.includes('feed-main-fac-result'));

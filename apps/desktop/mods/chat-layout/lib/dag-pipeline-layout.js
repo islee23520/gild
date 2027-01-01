@@ -1,13 +1,13 @@
 import { layoutDagWaves } from './dag-layout.js';
 
-export const CARD_W = 196;
-export const CARD_H = 82;
-export const CARD_H_LOOP = 108;
-export const COL_GAP = 56;
-export const ROW_GAP = 16;
-export const STAGE_PAD_X = 20;
-export const STAGE_PAD_TOP = 38;
-export const STAGE_PAD_BOT = 18;
+export const CARD_W = 182;
+export const CARD_H = 72;
+export const CARD_H_LOOP = 96;
+export const COL_GAP = 46;
+export const ROW_GAP = 12;
+export const STAGE_PAD_X = 16;
+export const STAGE_PAD_TOP = 32;
+export const STAGE_PAD_BOT = 14;
 const FEEDBACK_EXTRA_H = 28;
 
 const PREP_RE = /\b(?:coord|orchestr|plan|design|arch|prep|concept|spec|trigger|owner|research|explore)/i;

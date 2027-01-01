@@ -31,16 +31,8 @@ import { renderSwarmWorkerView } from './swarm-worker-view.js';
 import { renderArtifactViewer } from './viewers.js';
 import { uiIcon, withChild } from './primitives.js';
 
-const SEARCH_PLACEHOLDERS = {
-  overview: '홈 검색…', members: '멤버 검색…', artifacts: '아티팩트 검색…', todos: 'Todo 검색…',
-  subagents: '서브에이전트 검색…', dag: 'DAG · 보드 검색…', git: 'Git · Diff 검색…',
-  config: '설정 검색…', browser: '북마크 검색…', slack: 'Slack 검색…', hc: 'HC 세션 검색…', rooms: '룸 검색…',
-};
-const TAB_TIPS = {
-  overview: '세션 요약 홈', members: '프로젝트 세션 멤버', artifacts: '생성된 문서·이미지 아티팩트', todos: '진행 중인 체크리스트',
-  subagents: '서브에이전트 · HC 워커', dag: 'DAG · 스웜 작업 보드', git: 'Git Diff · 그래프 · 워크트리 · PR · 이슈',
-  config: '에이전트 설정 · 모델', browser: '격리 에이전트 브라우저 (글로벌 · 공용)', hc: 'HC 레인 목록', slack: '외부 스레드', rooms: '에이전트 룸 목록', session: '사이드 패널 고정 탭',
-};
+const SEARCH_PLACEHOLDERS = { overview: '홈 검색…', members: '멤버 검색…', artifacts: '아티팩트 검색…', todos: 'Todo 검색…', subagents: '서브에이전트 검색…', dag: '팩토리 · 보드 검색…', git: 'Git · Diff 검색…', config: '설정 검색…', browser: '북마크 검색…', slack: 'Slack 검색…', hc: 'HC 세션 검색…', rooms: '룸 검색…' };
+const TAB_TIPS = { overview: '세션 요약 홈', members: '프로젝트 세션 멤버', artifacts: '생성된 문서·이미지 아티팩트', todos: '진행 중인 체크리스트', subagents: '서브에이전트 · HC 워커', dag: '팩토리 · 파이프라인 · TODO', git: 'Git Diff · 그래프 · 워크트리 · PR · 이슈', config: '에이전트 설정 · 모델', browser: '격리 에이전트 브라우저 (글로벌 · 공용)', hc: 'HC 레인 목록', slack: '외부 스레드', rooms: '에이전트 룸 목록', session: '사이드 패널 고정 탭' };
 
 const getTabSearchInput = (view, tab, deferCx = null) => {
   const inp = view._searchInputs?.get?.(tab) || view.artifactSearchInput || null;
@@ -114,8 +106,6 @@ export const renderRightSidebar = (ctx) => {
   const artList = shared(ARTIFACT_LIST_KEY) || {}, artItems = Array.isArray(artList.items) ? artList.items : [], artCount = artItems.length;
   const q = String(view.artifactQuery || ''), searching = Boolean(q.trim()), artFilter = view.artifactKindFilter || 'all';
   const artFiltered = (searching || artFilter !== 'all') ? filterArtifactItems(artItems, q, artFilter).length : artCount;
-  const todoTotal = insp.todoTotal ?? (insp.todos?.length || 0), todoDone = insp.todoDone ?? 0;
-  const subTotal = (insp.liveSubagents?.length || 0) + (insp.hcLanes?.length || 0);
   const dagActiveCount = view.dagState?.data?.activeCount || (insp.dags || []).filter((d) => d.running > 0).length;
   const cntTab = (label, n) => (n > 0 ? `${label} ${n}` : label);
   const liveTerms = (isDori || sideTab) ? terminals().filter((tm) => tm.state === 'live') : [];
@@ -153,27 +143,35 @@ export const renderRightSidebar = (ctx) => {
   const searchOpen = Boolean(searching || (view.sideSearchOpen != null ? view.sideSearchOpen : defaultSearchOpen));
   const activeSearchInput = searchOpen ? getTabSearchInput(view, activeTab, cx) : null;
 
-  const workBadge = subTotal + (todoTotal > todoDone ? (todoTotal - todoDone) : 0);
+  const iconTabBtn = (id, iconName, tip) => {
+    const on = activeTab === id;
+    return h_flex().id(`rs-tab-${id}`).tooltip(tip || TAB_TIPS[id] || id).size(24).flex_shrink(0).rounded(5).items_center().justify_center().cursor_pointer()
+      .bg(on ? alpha(t.accent, 0.16) : '#00000000').hover((st) => st.bg(on ? alpha(t.accent, 0.22) : t.hover))
+      .on_click((_e, nextCx) => { if (!searching) view.sideSearchOpen = null; setShared(SIDEBAR_PANEL_KEY, on ? (isDori ? 'overview' : 'dag') : id); nextCx.notify(); })
+      .child(uiIcon(iconName, 12, on ? t.accent : t.muted));
+  };
+
   const facBadge = dagActiveCount + (insp.swarm?.counts?.working || insp.swarm?.counts?.live || 0);
-  const tabsStrip = h_flex().id('rs-tabs-scroll').flex_1().min_w(0).overflow_x_scroll().gap(3).items_center()
+  const tabsStrip = h_flex().id('rs-tabs-scroll').flex_1().min_w(0).overflow_x_scroll().gap(4).items_center()
     .when(Boolean(sideTab), (e) => e.child(tabBtn(SIDE_PANEL_TAB_ID, (sideTab.label || 'Side').slice(0, 12), 'panel-right')))
     .when(isDori, (e) => e
       .child(tabBtn('overview', tStr('rs.home'), 'panel'))
       .child(tabBtn('slack', cntTab(tStr('rs.threads'), doriThreadCount), 'message'))
-      .child(tabBtn('hc', hcTabText, 'terminal'))
-      .child(tabBtn('rooms', tStr('rs.rooms'), 'bot'))
-      .child(tabBtn('browser', tStr(rsCompact ? 'rs.browserShort' : 'rs.browser'), 'globe'))
-      .child(tabBtn('artifacts', cntTab(tStr('rs.artifacts'), searching || artFilter !== 'all' ? artFiltered : artCount), 'file-text')))
+      .child(tabBtn('hc', hcTabText, 'terminal')))
     .when(!isDori, (e) => e
       .child(tabBtn('dag', cntTab(tStr('rs.factory'), facBadge), 'sparkles'))
-      .child(tabBtn('overview', cntTab(tStr('rs.work'), workBadge), 'panel'))
       .child(tabBtn('git', tStr('rs.git'), 'git-branch'))
-      .child(tabBtn('browser', tStr(rsCompact ? 'rs.browserShort' : 'rs.browser'), 'globe'))
-      .child(tabBtn('artifacts', cntTab(tStr(rsCompact ? 'rs.artifactsShort' : 'rs.artifacts'), searching || artFilter !== 'all' ? artFiltered : artCount), 'file-text'))
-      .child(tabBtn('config', tStr('rs.config'), 'wrench')));
+      .child(tabBtn('artifacts', cntTab('파일', searching || artFilter !== 'all' ? artFiltered : artCount), 'file-text')));
 
-  const tabBar = h_flex().w_full().min_w(0).h(40).flex_shrink(0).px(8).gap(4).items_center().bg(t.background).border_b(1).border_color(alpha(t.border, 0.75))
+  const tabBar = h_flex().w_full().min_w(0).h(40).flex_shrink(0).px(8).gap(3).items_center().bg(t.background).border_b(1).border_color(alpha(t.border, 0.75))
     .child(tabsStrip)
+    .when(!isDori, (e) => e
+      .child(iconTabBtn('browser', 'globe', TAB_TIPS.browser))
+      .child(iconTabBtn('config', 'wrench', TAB_TIPS.config)))
+    .when(isDori, (e) => e
+      .child(iconTabBtn('rooms', 'bot', TAB_TIPS.rooms))
+      .child(iconTabBtn('browser', 'globe', TAB_TIPS.browser))
+      .child(iconTabBtn('artifacts', 'file-text', TAB_TIPS.artifacts)))
     .child(h_flex().id('rs-sync-now').tooltip(tStr('rs.syncNow')).size(24).flex_shrink(0).rounded(5).items_center().justify_center().cursor_pointer().hover((st) => st.bg(t.hover))
       .on_click((_e, nextCx) => { emitWorkspaceSync({ cwd: insp.cwd || insp.folder || '', address: insp.address || '', reason: 'manual', setShared, shared }); nextCx.notify(); })
       .child(uiIcon('rotate', 12, t.muted)))

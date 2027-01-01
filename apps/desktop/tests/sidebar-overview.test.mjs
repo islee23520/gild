@@ -30,7 +30,7 @@ test('right-sidebar, overview, git, dag, and diff panels enforce structural & hy
   assert.match(rs, /syncMeasuredWidth\(view, 'rightSidebarWidth'/);
   assert.match(rs, /id\('rs-tabs-scroll'\)\.flex_1\(\)\.min_w\(0\)\.overflow_x_scroll\(\)/);
   assert.match(rs, /\.h\(40\)/);
-  assert.match(rs, /tabBtn\('config', tStr\('rs\.config'\), 'wrench'\)/);
+  assert.match(rs, /iconTabBtn\('config', 'wrench', TAB_TIPS\.config\)/);
   assert.match(rs, /const hasArtFilter = activeTab === 'artifacts';/);
 
   const dagPanel = fs.readFileSync(path.join(UI_DIR, 'dag-panel.js'), 'utf8');
