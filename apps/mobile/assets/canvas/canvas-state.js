@@ -81,11 +81,11 @@ export function createCanvasStore(initialDoc, config = {}, envWin = (typeof wind
       else item.resolve(msg.data ?? msg);
     };
   }
-  const initTransport = bridge ? 'bridge' : (cfg.apiBase ? 'http' : 'offline');
+  const initTransport = bridge ? 'bridge' : (cfg.apiBase ? 'http' : 'offline'), useDemo = !initialDoc && initTransport === 'offline';
   let state = {
-    doc: clone(initialDoc || createDemoCanvasDoc()), viewMode: 'hybrid', viewport: { x: 0, y: 0, zoom: 1 },
-    selection: { nodeIds: ['owner'], edgeIds: [] },
-    runOverlay: !initialDoc ? demoOverlay() : { statuses: {}, boardTail: [], pendingApprovals: [], activePillIdx: 0, tryCount: 1, keptCount: 0, waffleDone: 0, waffleTotal: 24 },
+    doc: clone(initialDoc || (useDemo ? createDemoCanvasDoc() : { schema: 'gild-canvas-v1', id: '', title: 'Gild Factory Canvas', rev: 0, nodes: {}, edges: {} })), viewMode: 'hybrid', viewport: { x: 0, y: 0, zoom: 1 },
+    selection: { nodeIds: useDemo ? ['owner'] : [], edgeIds: [] },
+    runOverlay: useDemo ? demoOverlay() : { statuses: {}, boardTail: [], pendingApprovals: [], activePillIdx: 0, tryCount: 0, keptCount: 0, waffleDone: 0, waffleTotal: 0 },
     stagedPatch: null, undoStack: [], redoStack: [], toast: null,
     transport: initTransport, connected: false, ready: initTransport === 'offline' || Boolean(initialDoc),
   };

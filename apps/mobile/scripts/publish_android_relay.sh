@@ -13,6 +13,13 @@ if [ ! -f "$APK_PATH" ]; then
 fi
 
 RAW_VER="$(awk '/^version:[[:space:]]*/ { print $2; exit }' "$PUBSPEC" | tr -d '[:space:]')"
+CTRL="$ROOT_DIR/lib/src/app_controller.dart"
+APP_VER="$(awk -F"'" '/^const String kAppVersion[[:space:]]*=/ { print $2; exit }' "$CTRL" | tr -d '[:space:]')"
+APP_BUILD="$(awk -F'[=;[:space:]]+' '/^const int kAppBuildNumber[[:space:]]*=/ { print $4; exit }' "$CTRL" | tr -d '[:space:]')"
+if [ "${APP_VER}+${APP_BUILD}" != "$RAW_VER" ]; then
+  echo "Version drift: pubspec.yaml has ${RAW_VER} but app_controller.dart has ${APP_VER}+${APP_BUILD}" >&2
+  exit 1
+fi
 VER_TAG="v${RAW_VER}"
 SHA="$(shasum -a 256 "$APK_PATH" | awk '{print $1}')"
 SIZE="$(wc -c < "$APK_PATH" | tr -d '[:space:]')"
