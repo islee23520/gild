@@ -19,6 +19,7 @@ import { collectProjectSessions, isRoomAddress, makeRoomTarget, parseRoomAddress
 import { pickRoomTerminalTarget } from './room-scope.js';
 import { refreshRoomSessions, warmWorkspaceSessionDuties } from './room-actions.js';
 import { SESSION_DUTIES_KEY, publishSessionDuty } from './session-duty.js';
+import { RESOLVED_STATUS_KEY, applyResolvedStatusToItem, shouldRetryOutpacedNative, syncReconciledStatus } from './session-status.js';
 import { deriveSessionTitle, publishSessionTitle } from './session-title.js';
 import { getGlobalViewMode, setGlobalViewMode } from './settings-store.js';
 import { findFeedAreaRootId } from './split-layout.js';
@@ -62,10 +63,11 @@ export const getCurrentTarget = () => {
   const pinnedAddrs = collectPinnedAddrs({ pins: shared(PINNED_KEY) || [], allAgents: allA });
   const { allItems } = buildChannelItems(channel, allP, allA, live, { machineList: mList, hiddenAddrs, pinnedAddrs });
   const resolved = resolveActiveTarget(channel, allItems, allA, new Map(allP.map((p) => [p.pane, p])), saved, dori, focused()?.terminal, makeDoriTarget, live, null, { preferSaved: isExplicitTargetFresh(shared(TARGET_SET_AT_KEY), saved), hiddenAddrs });
-  return enrichDoriHcTarget(resolved, doriHc, live, dori?.machine || null);
+  return applyResolvedStatusToItem(enrichDoriHcTarget(resolved, doriHc, live, dori?.machine || null), shared(RESOLVED_STATUS_KEY));
 };
 
 const feedRootId = () => findFeedAreaRootId(layout());
+const clearFeedDepth = () => { if (shared(FEED_ARTIFACT_KEY)?.path) setShared(FEED_ARTIFACT_KEY, null); if (shared(FEED_MAIN_VIEW_KEY)?.kind) setShared(FEED_MAIN_VIEW_KEY, null); };
 const showFeedPane = () => { const fid = feedRootId(); if (!isHidden('thread')) run('layout.hide', { id: 'thread' }); if (isHidden(fid)) run('layout.show', { id: fid }); };
 const showThreadPane = () => { const fid = feedRootId(); if (!isHidden(fid)) run('layout.hide', { id: fid }); if (isHidden('thread')) run('layout.show', { id: 'thread' }); };
 const showSplitPane = () => { const fid = feedRootId(); if (isHidden(fid)) run('layout.show', { id: fid }); if (isHidden('thread')) run('layout.show', { id: 'thread' }); };
@@ -94,8 +96,7 @@ export const applyTargetView = (view, item, cx) => {
   if (item.isAgent === false && !item.paneId) { if (item.address) run('terminal.peek', { terminal: item.address }); return; }
   if (wantsTerminalView(item, vm)) {
     if (item.isAgent !== false && hasOpenFeedArtifact(shared(FEED_ARTIFACT_KEY), item.address)) { showFeedPane(); return; }
-    if (shared(FEED_ARTIFACT_KEY)?.path) setShared(FEED_ARTIFACT_KEY, null);
-  if (shared(FEED_MAIN_VIEW_KEY)?.kind) setShared(FEED_MAIN_VIEW_KEY, null);
+    clearFeedDepth();
     showThreadPane(); focusTerminalTarget(item); return;
   }
   if (wantsSplitChatTerminal(item, vm)) { showSplitPane(); focusTerminalTarget(item); } else showFeedPane();
@@ -106,8 +107,7 @@ export const applyTargetView = (view, item, cx) => {
 };
 
 export const setExplicitView = (view, mode, cx) => {
-  if (shared(FEED_ARTIFACT_KEY)?.path) setShared(FEED_ARTIFACT_KEY, null);
-  if (shared(FEED_MAIN_VIEW_KEY)?.kind) setShared(FEED_MAIN_VIEW_KEY, null);
+  clearFeedDepth();
   const target = getCurrentTarget();
   if (target?.isDori && mode !== 'chat') return;
   if (target && !target.isDori && !target.isRoom && target.isAgent === false && mode !== 'terminal') return;
@@ -148,9 +148,7 @@ export const setExplicitView = (view, mode, cx) => {
   cx?.notify?.();
 };
 
-export const toggleExclusiveView = (view, cx) => {
-  setExplicitView(view, !isHidden(feedRootId()) && isHidden('thread') ? 'terminal' : 'chat', cx);
-};
+export const toggleExclusiveView = (view, cx) => setExplicitView(view, !isHidden(feedRootId()) && isHidden('thread') ? 'terminal' : 'chat', cx);
 
 export const stepAgentTarget = (view, cx, delta) => runStepAgent(view, cx, delta, applyTargetView, getCurrentTarget);
 export const stepSpaceTarget = (view, cx, delta) => runStepSpace(view, cx, delta, applyTargetView, getCurrentTarget);
@@ -166,8 +164,7 @@ export const tickTopSync = (view, cx, { visible }) => {
   const target = getCurrentTarget();
   if (!target?.address) return;
   const fid = feedRootId(), feedVis = !isHidden(fid), threadVis = !isHidden('thread'), vm = getGlobalViewMode();
-  const openDepth = shared(FEED_ARTIFACT_KEY);
-  const switched = target.address !== view.lastAutoSyncAddr;
+  const openDepth = shared(FEED_ARTIFACT_KEY), switched = target.address !== view.lastAutoSyncAddr;
   if (switched && openDepth?.ownerAddr && openDepth.ownerAddr !== target.address) setShared(FEED_ARTIFACT_KEY, null);
   const depthOpen = hasOpenFeedArtifact(shared(FEED_ARTIFACT_KEY), target.address);
   const wantTerm = !depthOpen && wantsTerminalView(target, vm), wantSplit = !depthOpen && wantsSplitChatTerminal(target, vm);
@@ -203,6 +200,8 @@ export const runNativeRefresh = (view, cx, target, forceScroll = false, force = 
       const prev = view.nativeData.get(target.address), prevSig = nativeSnapshotSig(prev);
       const next = await probeProvider(target, view.transcripts.get(target.address)?.raw || '', kids);
       if (next) {
+        next._statusSeq = Number(target.seq || target.status_ms || 0); next._rawStatus = String(target._rawStatus ?? (typeof target.status === 'string' ? target.status : target.status?.state) ?? '').trim().toLowerCase();
+        if (syncReconciledStatus(target, { provider, rawScreen: view.transcripts.get(target.address)?.raw || '', nativeState: next, shared, setShared })) emitted = true;
         if (next.turns?.length) ensureTurnImages(view, cx, next.turns, target.address, next.resolvedCwd || target.cwd || null);
         if (nativeSnapshotSig(next) !== prevSig || !prev) {
           emitted = true; view.nativeData.set(target.address, next);
@@ -212,7 +211,7 @@ export const runNativeRefresh = (view, cx, target, forceScroll = false, force = 
           for (const art of (next.artifacts || []).filter((a) => a.kind === 'image').slice(0, 12)) view.imgCache.ensure(cx, { key: `${kind}|${machine || ''}|${art.path}`, src: art.path, label: art.name, kind, machine, explicit: true });
           if (!view._isSidePanel) publishSessionArtifacts(target, next, { loading: false, guardCurrent: true });
           if ((view.ownTarget?.() || getCurrentTarget())?.address === target.address) view.scrollToBottom(cx, forceScroll);
-        }
+        } else { prev._statusSeq = next._statusSeq; prev._rawStatus = next._rawStatus; }
       } else if (!view._isSidePanel && shared(ARTIFACT_LIST_KEY)?.address === target.address && shared(ARTIFACT_LIST_KEY)?.loading) {
         emitted = true; publishSessionArtifacts(target, null, { loading: false, guardCurrent: true });
       }
@@ -240,15 +239,15 @@ export const runTranscriptRefresh = (view, cx, address, forceScroll = false) => 
       const gn = await tryGilddChatRead(address);
       const res = gn.ok && typeof gn.data?.rawScreen === 'string' ? { code: 0, stdout: gn.data.rawScreen, stderr: '' } : await hc(['read', '--lines', '140', address]);
       if (readSeq.get(address) !== seq) return;
-      const raw = res.stdout || '';
-      if (shouldSkipNoopTranscript({ resCode: res.code, raw, prev, forceScroll })) return;
+      const raw = res.stdout || '', cur = view.ownTarget?.() || getCurrentTarget();
+      if (res.code === 0 && cur?.address === address && syncReconciledStatus(cur, { provider: detectProvider(cur), rawScreen: raw, nativeState: view.nativeData.get(address) || null, shared, setShared })) shouldNotify = true;
+      if (shouldSkipNoopTranscript({ resCode: res.code, raw, prev, forceScroll })) { if (cur?.address === address && detectProvider(cur) !== 'generic' && shouldRetryOutpacedNative(view, address, raw, view.nativeData.get(address))) view.refreshNative(cx, cur, forceScroll, true); return; }
       shouldNotify = true;
       const turns = res.code === 0 ? parseScreenTranscript(raw) : (prev?.turns || []);
       if (res.code === 0) ensureTurnImages(view, cx, turns, address);
       view.transcripts.set(address, { raw, turns, updatedAt: nowHHMM(), error: res.code === 0 ? null : (res.stderr || `hc read exited with ${res.code}`).trim(), loading: false });
-      const cur = view.ownTarget?.() || getCurrentTarget();
       if (res.code === 0 && cur?.address === address && view.nativeData.has(address)) {
-        const kids = collectLiveChildren(address, terminals().filter((tm) => tm.state === 'live')).map((tm) => describeSubTerminal(tm, cur));
+        const kids = collectLiveChildren(address, liveTerms()).map((tm) => describeSubTerminal(tm, cur));
         view.nativeData.set(address, mergeProviderState(detectProvider(cur), view.nativeData.get(address), raw, kids));
       }
       if (raw !== prev?.raw || forceScroll) { if (raw !== prev?.raw) changed = true; if (cur?.address === address && detectProvider(cur) !== 'generic') view.refreshNative(cx, cur, forceScroll, true); }

@@ -271,22 +271,25 @@ def query_db_candidates(agy_dir, cwd_norm, broad, base_eq, has_brain, fresh_ok, 
         running = str(status or "").upper() == "CASCADE_RUN_STATUS_RUNNING" and (now - db_ts) < 3600
         is_cli = str(app_dir or "").lower() == "antigravity-cli"
         res_cwd = matched_cwd or (surface_cwds.get(cid, "") if surface_cwds else "")
-        sc = (1, int(not t_conflict), int(t_hit and bool(s_strong)), int(t_hit), s_strong, s_hits, int(bool(matched_cwd)), born_ok, lock_match, int(running), int(is_cli), int(has_lock), db_ts)
-        src = "db_title" if t_hit else ("db_screen" if s_strong else ("db_cwd" if exact else "db_space"))
+        sc = (1, s_strong, int(t_hit and bool(s_strong)), int(not t_conflict), int(t_hit), s_hits, int(bool(matched_cwd)), born_ok, lock_match, int(running), int(is_cli), int(has_lock), db_ts)
+        src = "db_screen" if s_strong else ("db_title" if t_hit else ("db_cwd" if exact else "db_space"))
         if best is None or sc > best[0]: best = (sc, cid, src, res_cwd, str(title or "").strip())
     return best
 
 
-def lookup_db_title(agy_dir, conv_id):
+def lookup_db_meta(agy_dir, conv_id):
     db_path = os.path.join(agy_dir, "conversation_summaries.db")
-    if not conv_id or not os.path.isfile(db_path): return ""
+    if not conv_id or not os.path.isfile(db_path): return "", ""
     conn = None
     try:
         conn = sqlite3.connect(f"file:{db_path}?mode=ro", uri=True, timeout=0.4)
-        row = conn.execute("SELECT title FROM conversation_summaries WHERE conversation_id = ? LIMIT 1", (conv_id,)).fetchone()
-        return str(row[0] or "").strip() if row else ""
-    except (sqlite3.Error, OSError): return ""
+        row = conn.execute("SELECT title, status FROM conversation_summaries WHERE conversation_id = ? LIMIT 1", (conv_id,)).fetchone()
+        return (str(row[0] or "").strip(), str(row[1] or "").strip().upper()) if row else ("", "")
+    except (sqlite3.Error, OSError): return "", ""
     finally:
         if conn is not None:
             try: conn.close()
             except sqlite3.Error: pass
+
+
+def lookup_db_title(agy_dir, conv_id): return lookup_db_meta(agy_dir, conv_id)[0]

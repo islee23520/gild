@@ -40,6 +40,7 @@ export const nativeSnapshotSig = (st) => {
   const liveSubs = Array.isArray(st.liveSubagents) ? st.liveSubagents.length : 0;
   return [
     st.provider || '', st.convId || '', st.convTitle || '', st.model || '', st.cycleMode || '', st.agentState || '',
+    st.dbStatus || '', st.turnSettled ? 1 : 0,
     st.ctxPct ?? '', st.ulwArmed ? 1 : 0, st.todoDone ?? 0, st.todoTotal ?? 0,
     st.activeTodoPreview || '', st.goal?.id || '', st.goal?.done ?? '', st.goal?.total ?? '',
     turns.length, turnsSig, pp.kind || '', pp.title || '', pp.artifact?.path || '', pp.artifacts?.length || 0, pp.questions?.length || 0, subs, liveSubs,

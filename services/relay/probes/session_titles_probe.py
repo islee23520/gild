@@ -1,6 +1,7 @@
 import glob
 import json
 import os
+from datetime import datetime
 from pathlib import Path
 import re
 import sqlite3
@@ -13,6 +14,12 @@ UUID_RE = re.compile(r"(?:resume\s+conversation|conversation)\s+[0-9a-f-]{8,}", 
 RESUME_RE = re.compile(
     r"(?:(?:^|\s)(?:--resume|-r)(?:=|\s+)|(?:^|\s)resume\s+(?:--all\s+)?)([0-9a-f]{8}-[0-9a-f-]{20,}|[0-9a-f]{8,})",
     re.I,
+)
+AGY_TITLE_PFX_RE = re.compile(r"^(?:Antigravity\s+CLI|Antigravity)\s*[·•-]\s*", re.I)
+STEP_META_RE = re.compile(r"^\s*(?:Created At|Completed At|Duration):")
+ASK_SETTLED_RE = re.compile(
+    r"^(?:A\d+:|Answers?:|User (?:answered|cancelled|canceled|declined|dismissed)|Question (?:cancelled|canceled)|The user (?:cancelled|canceled|declined))",
+    re.I | re.M,
 )
 
 
@@ -72,31 +79,181 @@ def read_tail_lines(fp, max_bytes=262144):
     return lines[1:] if start > 0 and lines else lines
 
 
-def load_agy_titles(home):
+def norm_agy_title_key(raw):
+    s = AGY_TITLE_PFX_RE.sub("", str(raw or "").strip()).strip()
+    return clean_title(s).lower()
+
+
+def is_agy_turn_settled(agy_dir, cid):
+    if not agy_dir or not cid:
+        return False
+    tp = os.path.join(agy_dir, "brain", str(cid), ".system_generated", "logs", "transcript.jsonl")
+    if not os.path.isfile(tp):
+        return False
+    try:
+        lines = read_tail_lines(tp, 65536)
+    except OSError:
+        return False
+    records = []
+    for raw in lines:
+        s = raw.strip()
+        if not s.startswith("{"):
+            continue
+        try:
+            obj = json.loads(s)
+        except ValueError:
+            continue
+        if not isinstance(obj, dict):
+            continue
+        si = obj.get("step_index")
+        if isinstance(si, int) and records and isinstance(records[-1].get("step_index"), int) and si <= records[-1]["step_index"]:
+            while records and isinstance(records[-1].get("step_index"), int) and records[-1]["step_index"] >= si:
+                if records[-1].get("step_index") == si and records[-1] == obj:
+                    obj = None
+                    break
+                records.pop()
+            if obj is None:
+                continue
+        records.append(obj)
+    unresolved_ask = False
+    last_non_sys = None
+    for rec in records:
+        rtype = str(rec.get("type") or "").strip().upper()
+        if rtype == "SYSTEM_MESSAGE":
+            continue
+        last_non_sys = rec
+        if rtype == "USER_INPUT":
+            unresolved_ask = False
+        elif rtype == "GENERIC":
+            raw_c = rec.get("content")
+            if isinstance(raw_c, str) and raw_c.strip():
+                body_lines = raw_c.splitlines()
+                idx = 0
+                while idx < len(body_lines) and STEP_META_RE.match(body_lines[idx]):
+                    idx += 1
+                body = "\n".join(body_lines[idx:]).strip()
+                if body and ASK_SETTLED_RE.match(body):
+                    unresolved_ask = False
+        elif rtype == "PLANNER_RESPONSE":
+            tcs = rec.get("tool_calls")
+            if isinstance(tcs, list) and any(isinstance(tc, dict) and str(tc.get("name") or "") == "ask_question" for tc in tcs):
+                unresolved_ask = True
+    if not last_non_sys or unresolved_ask:
+        return False
+    if str(last_non_sys.get("type") or "").strip().upper() != "PLANNER_RESPONSE":
+        return False
+    tcs = last_non_sys.get("tool_calls")
+    if isinstance(tcs, list) and len(tcs) > 0:
+        return False
+    content = str(last_non_sys.get("content") or "").strip()
+    tf = last_non_sys.get("truncated_fields") or []
+    return bool(content) or ("content" in tf)
+
+
+def parse_ts_ms(val):
+    if val is None or val == "":
+        return 0
+    if isinstance(val, (int, float)):
+        n = float(val)
+        return int(n * 1000) if 0 < n < 1e11 else int(n)
+    s = str(val).strip()
+    if not s:
+        return 0
+    try:
+        n = float(s)
+        return int(n * 1000) if 0 < n < 1e11 else int(n)
+    except ValueError:
+        pass
+    try:
+        return int(datetime.fromisoformat(s.replace("Z", "+00:00")).timestamp() * 1000)
+    except ValueError:
+        return 0
+
+
+def agy_transcript_mtime_ms(agy_dir, cid):
+    if not agy_dir or not cid:
+        return 0
+    tp = os.path.join(agy_dir, "brain", str(cid), ".system_generated", "logs", "transcript.jsonl")
+    try:
+        return int(os.path.getmtime(tp) * 1000) if os.path.isfile(tp) else 0
+    except OSError:
+        return 0
+
+
+def load_agy_titles(home, extra_rids=None):
     agy_dir = os.environ.get("AGY_DATA_DIR", "").strip() or os.path.join(home, ".gemini", "antigravity-cli")
     db_path = os.path.join(agy_dir, "conversation_summaries.db")
-    by_id, by_cwd = {}, {}
+    by_id, by_cwd, cid_by_cwd, cid_by_title, status_by_id, updated_by_id = {}, {}, {}, {}, {}, {}
     if os.path.isfile(db_path):
         conn = None
         try:
             conn = ro_sqlite(db_path)
-            rows = conn.execute(
-                "SELECT conversation_id, title, workspace_uris FROM conversation_summaries "
-                "WHERE killed = 0 AND non_top_level = 0 AND (parent_conversation_id = '' OR parent_conversation_id IS NULL) "
-                "ORDER BY last_modified_time DESC LIMIT 80"
-            ).fetchall()
-            for cid, title, uris_raw in rows:
-                t = clean_title(title)
-                if not cid or not t:
+            has_status = True
+            try:
+                rows = conn.execute(
+                    "SELECT conversation_id, title, workspace_uris, status, last_modified_time FROM conversation_summaries "
+                    "WHERE killed = 0 AND non_top_level = 0 AND (parent_conversation_id = '' OR parent_conversation_id IS NULL) "
+                    "ORDER BY last_modified_time DESC LIMIT 120"
+                ).fetchall()
+            except sqlite3.OperationalError:
+                has_status = False
+                rows = [
+                    (cid, title, uris_raw, "", "")
+                    for cid, title, uris_raw in conn.execute(
+                        "SELECT conversation_id, title, workspace_uris FROM conversation_summaries "
+                        "WHERE killed = 0 AND non_top_level = 0 AND (parent_conversation_id = '' OR parent_conversation_id IS NULL) "
+                        "ORDER BY last_modified_time DESC LIMIT 120"
+                    ).fetchall()
+                ]
+            for cid, title, uris_raw, db_status, lmt in rows:
+                if not cid:
                     continue
-                by_id[str(cid)] = t
+                cid_s = str(cid)
+                if has_status and cid_s not in status_by_id:
+                    status_by_id[cid_s] = str(db_status or "").strip()
+                if cid_s not in updated_by_id:
+                    updated_by_id[cid_s] = parse_ts_ms(lmt)
+                t = clean_title(title)
+                if t:
+                    by_id[cid_s] = t
+                    tk = norm_agy_title_key(title)
+                    if tk and tk not in cid_by_title:
+                        cid_by_title[tk] = cid_s
                 try:
                     for u in json.loads(uris_raw or "[]"):
                         rp = real(parse_file_uri(u))
-                        if rp and rp not in by_cwd:
-                            by_cwd[rp] = t
+                        if rp:
+                            if rp not in cid_by_cwd:
+                                cid_by_cwd[rp] = cid_s
+                            if t and rp not in by_cwd:
+                                by_cwd[rp] = t
                 except (ValueError, TypeError):
                     pass
+            if extra_rids:
+                for rid in extra_rids:
+                    if not rid or rid in status_by_id:
+                        continue
+                    try:
+                        if has_status:
+                            row = conn.execute(
+                                "SELECT title, status, last_modified_time FROM conversation_summaries WHERE conversation_id = ? LIMIT 1",
+                                (rid,),
+                            ).fetchone()
+                        else:
+                            row = conn.execute(
+                                "SELECT title, '', '' FROM conversation_summaries WHERE conversation_id = ? LIMIT 1",
+                                (rid,),
+                            ).fetchone()
+                        if row:
+                            t = clean_title(row[0])
+                            if t and rid not in by_id:
+                                by_id[rid] = t
+                            if has_status:
+                                status_by_id[rid] = str(row[1] or "").strip()
+                            if rid not in updated_by_id:
+                                updated_by_id[rid] = parse_ts_ms(row[2])
+                    except sqlite3.Error:
+                        pass
         except (sqlite3.Error, OSError):
             pass
         finally:
@@ -131,7 +288,7 @@ def load_agy_titles(home):
                         pass
         except OSError:
             pass
-    return by_id, by_cwd, pid_to_cid
+    return by_id, by_cwd, pid_to_cid, cid_by_cwd, cid_by_title, status_by_id, updated_by_id, agy_dir
 
 
 def load_codex_titles(home):
@@ -246,28 +403,37 @@ def load_omo_titles(home):
 
 def main():
     raw_arg = sys.argv[1] if len(sys.argv) > 1 else "[]"
+    with_status = "--with-status" in sys.argv[2:]
     try:
         items = json.loads(raw_arg)
     except ValueError:
         items = []
     if not isinstance(items, list) or not items:
-        print("{}")
+        print(json.dumps({"titles": {}, "statuses": {}}) if with_status else "{}")
         return
     home = os.path.expanduser("~")
     home_norm = real(home)
     provs = {str(it.get("provider") or "").lower() for it in items if isinstance(it, dict)}
     cwd_counts = {}
+    agy_rids = set()
     for it in items:
         if not isinstance(it, dict):
             continue
-        k = (str(it.get("provider") or "").lower(), real(it.get("cwd") or ""))
+        prov_k = str(it.get("provider") or "").lower()
+        k = (prov_k, real(it.get("cwd") or ""))
         if k[1]:
             cwd_counts[k] = cwd_counts.get(k, 0) + 1
-    agy = load_agy_titles(home) if "agy" in provs else ({}, {}, {})
+        if prov_k == "agy":
+            rid_k = resume_id_from_item(it)
+            if rid_k:
+                agy_rids.add(rid_k)
+    agy = load_agy_titles(home, agy_rids) if "agy" in provs else ({}, {}, {}, {}, {}, {}, {}, "")
     cdx = load_codex_titles(home) if "codex" in provs else ({}, {})
     cld = load_claude_titles(home) if "claude" in provs else ({}, {})
     omo = load_omo_titles(home) if "omo" in provs else ({}, {})
     out = {}
+    statuses = {}
+    settled_cache = {}
     for it in items:
         if not isinstance(it, dict):
             continue
@@ -281,7 +447,7 @@ def main():
         allow_cwd = bool(cwd_norm) and not is_home and cwd_counts.get((prov, cwd_norm), 0) == 1
         title = ""
         if prov == "agy":
-            by_id, by_cwd, pid_map = agy
+            by_id, by_cwd, pid_map, cid_by_cwd, cid_by_title, status_by_id, updated_by_id, agy_dir = agy
             cid = rid or pid_map.get(fg_pid, "")
             if rid:
                 title = by_id.get(rid, "") or status_title
@@ -291,6 +457,24 @@ def main():
                 title = by_id.get(cid, "")
             elif allow_cwd:
                 title = by_cwd.get(cwd_norm, "")
+            if with_status and addr:
+                st_key = norm_agy_title_key(it.get("statusTitle"))
+                resolved_cid = (
+                    rid
+                    or pid_map.get(fg_pid, "")
+                    or (cid_by_title.get(st_key, "") if st_key else "")
+                    or (cid_by_cwd.get(cwd_norm, "") if allow_cwd else "")
+                )
+                if resolved_cid and resolved_cid in status_by_id:
+                    db_status = status_by_id.get(resolved_cid, "")
+                    if db_status == "CASCADE_RUN_STATUS_IDLE":
+                        if resolved_cid not in settled_cache:
+                            settled_cache[resolved_cid] = is_agy_turn_settled(agy_dir, resolved_cid)
+                        turn_settled = settled_cache[resolved_cid]
+                    else:
+                        turn_settled = False
+                    updated_ms = max(updated_by_id.get(resolved_cid, 0), agy_transcript_mtime_ms(agy_dir, resolved_cid))
+                    statuses[addr] = {"dbStatus": db_status, "turnSettled": turn_settled, "updatedMs": updated_ms}
         elif prov == "codex":
             by_id, by_cwd = cdx
             title = by_id.get(rid, "") if rid else (status_title or (by_cwd.get(cwd_norm, "") if allow_cwd else ""))
@@ -302,7 +486,10 @@ def main():
             title = by_id.get(rid, "") if rid else (status_title or (by_cwd.get(cwd_norm, "") if allow_cwd else ""))
         if addr and title:
             out[addr] = title
-    print(json.dumps(out, ensure_ascii=False))
+    if with_status:
+        print(json.dumps({"titles": out, "statuses": statuses}, ensure_ascii=False))
+    else:
+        print(json.dumps(out, ensure_ascii=False))
 
 
 if __name__ == "__main__":

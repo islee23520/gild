@@ -198,6 +198,7 @@ export const createHcBridge = (execFn = defaultExec) => {
             labels: tm.labels && typeof tm.labels === 'object' ? tm.labels : null,
             template: String(tm.template || '').trim(),
             cwd: tm.foreground?.cwd || tm.cwd || '', fgPid: tm.foreground?.pid || 0, createdMs: tm.created_ms || 0,
+            statusMs: Number(tm.status_ms || 0),
             resumeId: extractResumeIdFromArgv(Array.isArray(tm.foreground?.argv) ? tm.foreground.argv : (Array.isArray(tm.argv) ? tm.argv : null)),
             sessionDir: extractSessionDirFromArgv(Array.isArray(tm.foreground?.argv) ? tm.foreground.argv : (Array.isArray(tm.argv) ? tm.argv : null)),
             parent: tm.parent || null, provider, status: typeof tm.status === 'string' ? tm.status : (tm.status?.state || null),
@@ -260,6 +261,7 @@ export const createHcBridge = (execFn = defaultExec) => {
       cwd: meta.foreground?.cwd || meta.cwd || tm.cwd || '',
       fgPid: Number(meta.foreground?.pid || tm.fgPid || 0),
       createdMs: Number(meta.created_ms || tm.createdMs || 0),
+      statusMs: Number(meta.status_ms || tm.statusMs || 0),
       statusTitle,
       resumeId: tm.resumeId || extractResumeIdFromArgv(fgArgv),
       sessionDir: tm.sessionDir || extractSessionDirFromArgv(fgArgv),
@@ -360,7 +362,7 @@ export const createHcBridge = (execFn = defaultExec) => {
     return parseJsonSafe(await runPy(splitAddress(tm?.address).machine, await loadProbe('config_probe'), ['set', tm?.provider || 'agy', JSON.stringify({ [String(key)]: value })], 12000), { ok: false });
   };
 
-  const collectNativeTitles = async (rawList = [], force = false) => {
+  const groupNativeProbeItems = (rawList = []) => {
     const byMachine = new Map();
     for (const tm of (Array.isArray(rawList) ? rawList : [])) {
       if (!tm?.address || tm.isDoriInternal || !['agy', 'codex', 'claude', 'omo'].includes(tm.provider)) continue;
@@ -370,19 +372,47 @@ export const createHcBridge = (execFn = defaultExec) => {
         address: tm.address, provider: tm.provider, cwd: tm.cwd || '',
         fgPid: tm.fgPid || 0, createdMs: tm.createdMs || 0, resumeId: tm.resumeId || '',
         statusTitle: tm.statusTitle || '',
+        status: tm.status || '', statusMs: Number(tm.statusMs || 0),
       });
     }
+    return byMachine;
+  };
+
+  const collectNativeTitles = async (rawList = [], force = false) => {
+    const byMachine = groupNativeProbeItems(rawList);
     const merged = {};
     await Promise.all([...byMachine.entries()].map(async ([mKey, group]) => {
-      const sig = group.items.map((x) => `${x.address}:${x.provider}:${x.cwd}:${x.fgPid}:${x.createdMs}:${x.resumeId}:${x.statusTitle}`).join('|');
+      const payloadItems = group.items.map(({ status: _s, statusMs: _sm, ...it }) => it);
+      const sig = payloadItems.map((x) => `${x.address}:${x.provider}:${x.cwd}:${x.fgPid}:${x.createdMs}:${x.resumeId}:${x.statusTitle}`).join('|');
       const map = await cache.getOrLoad(`ntitles:${mKey}|${sig}`, 15000, async () => {
-        const out = await runPy(group.machine, await loadProbe('session_titles_probe'), [JSON.stringify(group.items)], 8000);
+        const out = await runPy(group.machine, await loadProbe('session_titles_probe'), [JSON.stringify(payloadItems)], 8000);
         const parsed = parseJsonSafe(out, {});
         return parsed && typeof parsed === 'object' ? parsed : {};
       }, { force }).catch(() => ({}));
       Object.assign(merged, map);
     }));
     return merged;
+  };
+
+  const collectNativeMeta = async (rawList = [], force = false) => {
+    const byMachine = groupNativeProbeItems(rawList);
+    const titles = {};
+    const statuses = {};
+    await Promise.all([...byMachine.entries()].map(async ([mKey, group]) => {
+      const payloadItems = group.items.map(({ status: _s, statusMs: _sm, ...it }) => it);
+      const sig = group.items.map((x) => `${x.address}:${x.provider}:${x.cwd}:${x.fgPid}:${x.createdMs}:${x.resumeId}:${x.statusTitle}:${x.status}:${x.statusMs}`).join('|');
+      const meta = await cache.getOrLoad(`nmeta:${mKey}|${sig}`, 2500, async () => {
+        const out = await runPy(group.machine, await loadProbe('session_titles_probe'), [JSON.stringify(payloadItems), '--with-status'], 8000);
+        const parsed = parseJsonSafe(out, null);
+        if (!parsed || typeof parsed !== 'object') return { titles: {}, statuses: {} };
+        const tMap = parsed.titles && typeof parsed.titles === 'object' ? parsed.titles : {};
+        const sMap = parsed.statuses && typeof parsed.statuses === 'object' ? parsed.statuses : {};
+        return { titles: tMap, statuses: sMap };
+      }, { force }).catch(() => ({ titles: {}, statuses: {} }));
+      Object.assign(titles, meta.titles || {});
+      Object.assign(statuses, meta.statuses || {});
+    }));
+    return { titles, statuses };
   };
 
   const machinesStatus = createMachinesStatusHelper({ runPy, loadProbe, cache, listMachines, listTerminals });
@@ -401,7 +431,7 @@ export const createHcBridge = (execFn = defaultExec) => {
     setupRemoteView: remoteView.setupRemoteView,
     probeSessionHistory: sessionHistory.probeHistory,
     resumeSession: sessionHistory.resumeSession,
-    enrichTerminal, collectNativeTitles,
+    enrichTerminal, collectNativeTitles, collectNativeMeta,
     collectDesktopSnapshots: desktopSync.collectDesktopSnapshots, pushPrefsToDesktop: desktopSync.pushPrefsToDesktop,
     readScreen, sendText, sendKeys, closeSession, launchAgent, probeNative, hasPinnedConv, probeSlash,
     probeGit, probeGitCommit, probeDags, invalidateDag, probeDiff, probeFiles, readConfig, writeConfig,

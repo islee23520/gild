@@ -4,6 +4,7 @@ import { resolveFileProbeCwd } from '../lib/file-mentions.js';
 import { tryGilddChatRead } from '../lib/gildd-bridge.js';
 import { enrichTargetWithHcMeta } from '../lib/probe-meta.js';
 import { execPythonProbe, parseProbeJson, providerDir } from '../lib/py-transport.js';
+import { screenOutpacesNativeTurns } from '../lib/session-status.js';
 import { parseAgyScreenFooter } from './agy-screen.js';
 import { parseCodexScreenFooter, parseOmoScreenFooter } from './provider-screens.js';
 
@@ -144,10 +145,11 @@ const runProbeScript = async (provider, rawTarget, rawScreenText = '') => {
   const args = [cwd, bareAddr, fgPid, createdMs, spaceHint, screenHint, resumeArg, titleHint, sessionDir];
   const res = await runRemotePy(src, args, machine, 10000, scriptPath);
   const parsed = parseProbeJson(res?.stdout);
-  if (parsed?.convId && HIGH_CONF_CONV_SOURCES.has(parsed.convSource)) {
+  const outpaced = Boolean(softPin && parsed?.turns?.length && screenOutpacesNativeTurns(rawScreenText, parsed.turns));
+  if (parsed?.convId && HIGH_CONF_CONV_SOURCES.has(parsed.convSource) && !(outpaced && parsed.convSource !== 'db_screen' && parsed.convSource !== 'screen_match')) {
     pinnedConvBySession.set(pinKey, String(parsed.convId));
     if (pinnedConvBySession.size > 64) pinnedConvBySession.delete(pinnedConvBySession.keys().next().value);
-  } else if (softPin && (!parsed?.convId || (parsed.convId !== softPin && parsed.convSource !== 'pin'))) {
+  } else if (softPin && (!parsed?.convId || outpaced || (parsed.convId !== softPin && parsed.convSource !== 'pin'))) {
     pinnedConvBySession.delete(pinKey);
   }
   return parsed;
@@ -156,27 +158,8 @@ const runProbeScript = async (provider, rawTarget, rawScreenText = '') => {
 export const mergeProviderState = (provider, probe, rawScreenText, liveHcChildren) => {
   const screen = parseScreenFooter(provider, rawScreenText);
   const base = probe || {
-    provider,
-    convId: '',
-    model: '',
-    agentState: '',
-    cycleMode: '',
-    ctxPct: null,
-    quotas: [],
-    keywords: [],
-    ulwArmed: false,
-    mem: null,
-    goal: null,
-    plan: null,
-    dags: [],
-    todos: [],
-    todoDone: 0,
-    todoTotal: 0,
-    hcLanes: [],
-    recentSubagents: [],
-    turns: [],
-    artifacts: [],
-    swarm: null,
+    provider, convId: '', model: '', agentState: '', cycleMode: '', ctxPct: null, quotas: [], keywords: [], ulwArmed: false,
+    mem: null, goal: null, plan: null, dags: [], todos: [], todoDone: 0, todoTotal: 0, hcLanes: [], recentSubagents: [], turns: [], artifacts: [], swarm: null,
   };
   const hcMap = new Map();
   for (const ln of base.hcLanes || []) {

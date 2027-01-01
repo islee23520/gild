@@ -12,6 +12,7 @@ import { PERSONAS_KEY, PERSONAS_REV_KEY, resolveProjectPersonas, resolveSessionP
 import { collectProjectSessions } from './project-room.js';
 import { openRightPanel } from './right-drawer.js';
 import { SESSION_DUTIES_KEY, SESSION_DUTIES_REV_KEY } from './session-duty.js';
+import { RESOLVED_STATUS_KEY, RESOLVED_STATUS_REV_KEY, applyResolvedStatusToSnap } from './session-status.js';
 import { resolveSharedRevMemo } from './sidebar-render-cache.js';
 import { SUB_VIEW_KEY } from './subagent-feed.js';
 import { syncVoiceCallOnTargetSwitch } from './voice-call-actions.js';
@@ -61,11 +62,17 @@ export const getHerdrSnapSWR = (cache, cx, { agents, panes, spaces, terminals, m
     const mFresh = c._snap?.machineList?.length && (ts - (c._snap.mAt || 0)) < 8000;
     const mList = mFresh ? c._snap.machineList : machines();
     const lTree = typeof layoutFn === 'function' ? layoutFn() : null, sbH = Boolean(lTree && findNodeFn?.(lTree, 'sidebar')?.hidden), artH = Boolean(lTree && isRightOpenFn && !isRightOpenFn({ shared: readShared, layout: () => lTree })), topH = Boolean(lTree && findNodeFn?.(lTree, 'top')?.hidden), focTerm = typeof focused === 'function' ? (focused()?.terminal || '') : '';
-    c._snap = { at: ts, mAt: mFresh ? c._snap.mAt : ts, machineList: mList, allAgents: allA, allPanes: allP, paneCountByTab: pCnt, allSpaces: allSp, liveTerminals: liveT, paneMap: new Map(allP.map((p) => [p.pane, p])), channel: allSp.find((s) => s.active) || allSp[0] || null, focusedTerm: focTerm, sidebarHidden: sbH, artifactHidden: artH, topHidden: topH };
+    const stRev = readShared?.(RESOLVED_STATUS_REV_KEY) || 0, rec = applyResolvedStatusToSnap({ allAgents: allA, allPanes: allP, liveTerminals: liveT }, readShared?.(RESOLVED_STATUS_KEY));
+    c._snap = { at: ts, mAt: mFresh ? c._snap.mAt : ts, stRev, _rawA: allA, _rawP: allP, _rawT: liveT, machineList: mList, allAgents: rec.allAgents, allPanes: rec.allPanes, paneCountByTab: pCnt, allSpaces: allSp, liveTerminals: rec.liveTerminals, paneMap: new Map(rec.allPanes.map((p) => [p.pane, p])), channel: allSp.find((s) => s.active) || allSp[0] || null, focusedTerm: focTerm, sidebarHidden: sbH, artifactHidden: artH, topHidden: topH };
   };
   const buildDori = (ts) => { const di = readShared(doriInfoKey); c._doriSnap = { at: ts, doriInfo: di, doriHcData: di?.detected ? (readShared(doriHcKey) || null) : null }; };
   if (!c._snap) { if (checking() || !cx?.timer?.after) buildSnap(now); else c._snap = emptyHerdrSnap(); }
   if (!c._doriSnap) { if (checking() || !cx?.timer?.after) buildDori(now); else c._doriSnap = { at: 0, doriInfo: null, doriHcData: null }; }
+  const curStRev = readShared?.(RESOLVED_STATUS_REV_KEY) || 0;
+  if (c._snap.at && c._snap.stRev !== curStRev) {
+    const rec = applyResolvedStatusToSnap({ allAgents: c._snap._rawA || c._snap.allAgents, allPanes: c._snap._rawP || c._snap.allPanes, liveTerminals: c._snap._rawT || c._snap.liveTerminals }, readShared?.(RESOLVED_STATUS_KEY));
+    c._snap = { ...c._snap, stRev: curStRev, allAgents: rec.allAgents, allPanes: rec.allPanes, liveTerminals: rec.liveTerminals, paneMap: new Map(rec.allPanes.map((p) => [p.pane, p])) };
+  }
   if (c._snapPending && (now - (c._snapPendingAt || 0)) >= 5000) { c._snapPending = false; c._snapPendingAt = 0; }
   const snapStale = !c._snap.at || (now - c._snap.at) >= 850, doriStale = !c._doriSnap.at || (now - c._doriSnap.at) >= 3000;
   const derivedStale = Boolean(buildChan && (!c._chanMemo || c._chanMemo.snap !== c._snap || c._hidMemo?.snap !== c._snap || c._hidMemo?.dori !== c._doriSnap));
@@ -173,16 +180,11 @@ const pushFeedArtifactDepth = (art, currentAddr = '') => {
 };
 
 export const openSessionArtifactViewer = (art, currentAddr) => pushFeedArtifactDepth(art, currentAddr);
-
 export const openSessionArtifactModal = (art, currentAddr = '') => pushFeedArtifactDepth(art, currentAddr);
 
 export const toggleReportsFilter = (view, activeTarget) => {
-  if (activeTarget?.isRoom) {
-    view.roomFilter = view.roomFilter === 'reports' ? 'all' : 'reports';
-    return;
-  }
-  const addr = activeTarget?.address || '';
-  const cur = shared(SUB_VIEW_KEY) || {};
+  if (activeTarget?.isRoom) { view.roomFilter = view.roomFilter === 'reports' ? 'all' : 'reports'; return; }
+  const addr = activeTarget?.address || '', cur = shared(SUB_VIEW_KEY) || {};
   const on = cur.filterSubId === '__all_sub__' && (!cur.targetAddr || cur.targetAddr === addr);
   setShared(SUB_VIEW_KEY, { showReports: true, filterSubId: on ? '' : '__all_sub__', targetAddr: addr });
 };

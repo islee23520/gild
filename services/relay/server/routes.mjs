@@ -20,6 +20,7 @@ import { createGithubAuth } from './github-auth.mjs';
 import { detectPendingPrompt } from './prompt-detect.mjs';
 import { spawnLocalPty } from './pty-ws.mjs';
 import { extractScreenHint } from './session-history.mjs';
+import { createResolvedStatusStore, inspectScreenStatus, reconcileSessionStatus, screenOutpacesNativeTurns } from './session-status.mjs';
 import { APP_VERSION, handleSiteRequest, resolveApkInfo, resolveDesktopInfo } from './site-routes.mjs';
 import { createLocalSseRegistry, handleSseEvents } from './sse-events.mjs';
 import { handleMediaAndStudioRoutes, handlePublicStudioAssets } from './studio-routes.mjs';
@@ -63,6 +64,15 @@ export const createRouter = ({ bridge, dataDir, authToken = '', githubAuth = nul
   const chatReqSeqMap = new Map();
   const chatBlankSeqMap = new Map();
   const chatWriteSeqMap = new Map();
+  const chatStatusWriteSeqMap = new Map();
+  const outpacedRetryMap = new Map();
+  const resolvedStatusStore = createResolvedStatusStore();
+  const outpacedRetryKey = (address, rawScreen, turns) => {
+    const s = String(rawScreen || '');
+    const list = Array.isArray(turns) ? turns : [];
+    const last = list.length ? list[list.length - 1] : null;
+    return `${address}|${s.length}:${s.slice(-320)}|${list.length}:${String(last?.text || '').length}:${String(last?.text || '').slice(-120)}:${Array.isArray(last?.work) ? last.work.length : 0}`;
+  };
   let lastSyncedPersonas = {};
   const titleSessionKey = (tm) => `${tm?.address || ''}|${tm?.fgPid || 0}|${tm?.createdMs || 0}|${tm?.resumeId || ''}`;
   const rememberNativeTitle = (tm, raw) => {
@@ -136,7 +146,7 @@ export const createRouter = ({ bridge, dataDir, authToken = '', githubAuth = nul
 
   const resolveTerminal = async (address) => {
     const list = await bridge.listTerminals();
-    return list.find((x) => x.address === address) || { address, provider: 'generic', status: null, cwd: '', fgPid: 0, createdMs: 0, workspace: '' };
+    return list.find((x) => x.address === address) || { address, provider: 'generic', status: null, statusMs: 0, cwd: '', fgPid: 0, createdMs: 0, workspace: '' };
   };
 
   return async (req, res) => {
@@ -228,11 +238,17 @@ export const createRouter = ({ bridge, dataDir, authToken = '', githubAuth = nul
         const forceSync = url.searchParams.get('forceSync') === '1';
         const machines = await bridge.listMachines(forceSync);
         const [rawTerminals, localPrefs] = await Promise.all([bridge.listTerminals(forceSync, { machines }), loadPrefs()]);
-        const [dori, desktopSnaps, probedTitles] = await Promise.all([
+        const [dori, desktopSnaps, nativeMeta] = await Promise.all([
           bridge.getDori(machines, forceSync),
           bridge.collectDesktopSnapshots ? bridge.collectDesktopSnapshots(machines, forceSync) : Promise.resolve([]),
-          bridge.collectNativeTitles ? bridge.collectNativeTitles(rawTerminals, forceSync) : Promise.resolve({}),
+          bridge.collectNativeMeta
+            ? bridge.collectNativeMeta(rawTerminals, forceSync)
+            : (bridge.collectNativeTitles
+                ? bridge.collectNativeTitles(rawTerminals, forceSync).then((titles) => ({ titles: titles || {}, statuses: {} }))
+                : Promise.resolve({ titles: {}, statuses: {} })),
         ]);
+        const probedTitles = nativeMeta?.titles || {};
+        const probedStatuses = nativeMeta?.statuses || {};
         const cachedTitles = {};
         if (!forceSync) {
           for (const tm of rawTerminals) {
@@ -243,7 +259,26 @@ export const createRouter = ({ bridge, dataDir, authToken = '', githubAuth = nul
         const nativeTitles = { ...cachedTitles, ...(probedTitles || {}) };
         const syncedSettings = mergeDesktopSnapshots(desktopSnaps, localPrefs);
         lastSyncedPersonas = syncedSettings.personas || {};
-        const allFolded = foldTerminalsAndWorkspaces(rawTerminals, { doriInfo: dori, personas: syncedSettings.personas, pins: syncedSettings.pins, nativeTitles, machines });
+        const reconciledTerminals = rawTerminals.map((tm) => {
+          const freshResolved = resolvedStatusStore.getFresh(tm);
+          const applied = freshResolved
+            ? (freshResolved.status === tm.status ? tm : { ...tm, status: freshResolved.status })
+            : tm;
+          if (freshResolved?.status === 'working') return applied;
+          const dbMeta = probedStatuses[tm.address];
+          if (applied.status === 'working' && dbMeta && dbMeta.dbStatus === 'CASCADE_RUN_STATUS_IDLE' && dbMeta.turnSettled === true) {
+            const tmMs = Number(tm.statusMs ?? tm.seq ?? 0);
+            const dbUpdatedMs = Number(dbMeta.updatedMs || 0);
+            const prior = resolvedStatusStore.getRaw(tm.address);
+            const generationAdvanced = Boolean(prior && tmMs > 0 && tmMs !== prior.seq);
+            if (tmMs > 0 && dbUpdatedMs > 0 && dbUpdatedMs < tmMs) return applied;
+            if (generationAdvanced && !(dbUpdatedMs >= tmMs)) return applied;
+            const nextStatus = reconcileSessionStatus({ rawStatus: applied.status, provider: applied.provider, nativeState: dbMeta });
+            return nextStatus !== applied.status ? { ...applied, status: nextStatus } : applied;
+          }
+          return applied;
+        });
+        const allFolded = foldTerminalsAndWorkspaces(reconciledTerminals, { doriInfo: dori, personas: syncedSettings.personas, pins: syncedSettings.pins, nativeTitles, machines });
         const doriHcSessions = allFolded.filter((t) => t.isDoriInternal);
         const terminals = allFolded.filter((t) => !t.isDoriInternal);
         const agents = terminals.filter((t) => t.isAgent);
@@ -294,20 +329,36 @@ export const createRouter = ({ bridge, dataDir, authToken = '', githubAuth = nul
           loadPrefs(),
         ]);
         let native = nativeRes;
+        if (!blankScreen && !preSuperseded && !forceProbe && native?.turns?.length && screenOutpacesNativeTurns(rawScreen, native.turns)) {
+          const retryKey = outpacedRetryKey(address, rawScreen, native.turns);
+          const nowMs = Date.now();
+          const prevAt = outpacedRetryMap.get(retryKey) || 0;
+          if (!prevAt || (nowMs - prevAt) >= 15_000) {
+            outpacedRetryMap.delete(retryKey);
+            outpacedRetryMap.set(retryKey, nowMs);
+            if (outpacedRetryMap.size > 64) outpacedRetryMap.delete(outpacedRetryMap.keys().next().value);
+            const freshNative = await bridge.probeNative(tm, true, rawScreen);
+            if (freshNative?.turns?.length) native = freshNative;
+          }
+        }
         let staleFallback = false;
+        let fallbackStatusFresh = true;
+        const rawNorm = String(tm.status || '').trim().toLowerCase();
+        const tmStatusMs = Number(tm.statusMs || 0);
         const latestBlankSeq = chatBlankSeqMap.get(address) || 0;
         const supersededByBlank = latestBlankSeq > chatReqSeq;
-        const supersededByNewer = (chatWriteSeqMap.get(address) || 0) > chatReqSeq;
+        const supersededByNewer = (chatWriteSeqMap.get(address) || 0) > chatReqSeq || (chatStatusWriteSeqMap.get(address) || 0) > chatReqSeq;
         if (!blankScreen && !supersededByBlank && !supersededByNewer) {
           if (native?.turns?.length) {
             chatWriteSeqMap.set(address, chatReqSeq);
-            lastGoodNativeMap.set(goodKey, { at: Date.now(), seq: chatReqSeq, native });
+            lastGoodNativeMap.set(goodKey, { at: Date.now(), seq: chatReqSeq, statusMs: tmStatusMs, rawStatus: rawNorm, native });
             if (lastGoodNativeMap.size > 64) lastGoodNativeMap.delete(lastGoodNativeMap.keys().next().value);
           } else {
             const prevGood = lastGoodNativeMap.get(goodKey);
             if (prevGood && prevGood.seq > latestBlankSeq && (Date.now() - prevGood.at) < 15_000) {
               native = prevGood.native;
               staleFallback = true;
+              fallbackStatusFresh = prevGood.statusMs === tmStatusMs && prevGood.rawStatus === rawNorm;
             }
           }
         }
@@ -320,15 +371,26 @@ export const createRouter = ({ bridge, dataDir, authToken = '', githubAuth = nul
         );
         const customTitle = String(ov?.sessionTitle || ov?.bio || '').trim().slice(0, 84);
         const { fgArgv: _dropArgv, ...safeTm } = tm;
-        const termOut = customTitle
-          ? { ...safeTm, sessionTitle: customTitle, isCustomTitle: true }
-          : (convTitle ? { ...safeTm, sessionTitle: convTitle, isCustomTitle: false } : safeTm);
         const nativeOut = native && typeof native === 'object' && Array.isArray(native.artifacts)
           ? { ...native, artifacts: native.artifacts.map((a) => (a && typeof a === 'object' ? { ...a, machine: a.machine || tm.machine || null } : a)) }
           : native;
         const usingNative = Boolean(nativeOut?.turns?.length);
         const turns = enrichTurns(usingNative ? nativeOut.turns : parseScreenTranscript(rawScreen), tm.machine || null);
-        const pendingPrompt = detectPendingPrompt({ status: tm.status, nativePrompt: nativeOut?.pendingPrompt, rawScreen });
+        const screenStatus = inspectScreenStatus(rawScreen, tm.provider);
+        const statusNative = (!staleFallback || fallbackStatusFresh) ? nativeOut : null;
+        const rawPendingPrompt = detectPendingPrompt({ status: tm.status, nativePrompt: statusNative?.pendingPrompt, rawScreen });
+        const pendingPrompt = (rawPendingPrompt?.source === 'status' && screenStatus === 'ready') ? null : rawPendingPrompt;
+        const reconciledStatus = reconcileSessionStatus({ rawStatus: tm.status, provider: tm.provider, rawScreen, nativeState: statusNative, pendingPrompt });
+        if (!supersededByBlank && !supersededByNewer) {
+          chatStatusWriteSeqMap.set(address, chatReqSeq);
+          if (reconciledStatus !== rawNorm || screenStatus || statusNative?.dbStatus || pendingPrompt || resolvedStatusStore.getFresh(tm)) {
+            resolvedStatusStore.record(address, { status: reconciledStatus, rawStatus: tm.status, statusMs: tmStatusMs });
+          }
+        }
+        const baseTermOut = customTitle
+          ? { ...safeTm, sessionTitle: customTitle, isCustomTitle: true }
+          : (convTitle ? { ...safeTm, sessionTitle: convTitle, isCustomTitle: false } : safeTm);
+        const termOut = { ...baseTermOut, status: reconciledStatus };
         const payload = { terminal: termOut, native: nativeOut, convTitle, turns, usingNative, staleFallback, rawScreen, pendingPrompt, ts: Date.now() };
         const etagView = { terminal: termOut, native: nativeOut, convTitle, turns, usingNative, rawScreen, pendingPrompt };
         return sendJsonWithEtag(req, res, 200, payload, etagView);
