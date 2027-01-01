@@ -46,6 +46,8 @@ export const projectSwarmAsDagRun = (swarm) => {
       conversationId: m.conversationId || '',
       verifierFor: verifier ? workerNames.slice(0, 4) : [],
       preview: m.task || '',
+      pauseReason: String(m.pauseReason || ''),
+      pendingApprovalId: String(m.pendingApprovalId || ''),
     });
   }
 
@@ -65,7 +67,9 @@ export const projectSwarmAsDagRun = (swarm) => {
     key: swarm.swarmId ? `swarm:${swarm.swarmId}` : 'swarm:live',
     name: swarm.goal?.title || swarm.title || 'Active Swarm',
     kind: 'swarm',
-    status: isActive ? 'running' : 'completed',
+    status: (swarm.pauseReason === 'awaiting_approval' || nodes.some((n) => n.pauseReason === 'awaiting_approval')) ? 'paused' : (isActive ? 'running' : 'completed'),
+    pauseReason: String(swarm.pauseReason || nodes.find((n) => n.pauseReason)?.pauseReason || ''),
+    pendingApprovalId: String(swarm.pendingApprovalId || nodes.find((n) => n.pendingApprovalId)?.pendingApprovalId || ''),
     phase: swarm.goal?.line || '',
     total: nodes.length,
     counts,

@@ -106,7 +106,7 @@ export function bootCanvasStudio() {
   const doRun = async () => {
     const st = store.getState();
     if (st.transport !== 'offline') {
-      try { await store.rpc('POST', `/canvas/${encodeURIComponent(st.doc.id)}/run`, { cwd: config.cwd || '' }); store.setToast('워크플로우 실행 요청됨'); }
+      try { await store.run({ cwd: config.cwd || '' }); store.setToast('워크플로우 실행 요청됨'); }
       catch (e) { store.setToast(e.message, 'danger'); }
       return;
     }

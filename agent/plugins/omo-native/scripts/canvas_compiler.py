@@ -147,7 +147,7 @@ def _lower_exec_node(nid: str, node: Mapping[str, JsonVal], deps: List[str], in_
     return lowered
 
 
-def compile_canvas(doc: Mapping[str, JsonVal], allow_approval_gates: bool = False) -> JsonMap:
+def compile_canvas(doc: Mapping[str, JsonVal], allow_approval_gates: bool = True) -> JsonMap:
     """Validate and lower a gild-canvas-v1 graph into topologically ordered executable waves."""
     try:
         validated = validate_canvas_doc(doc)
@@ -247,9 +247,9 @@ def project_dag_summary_to_canvas(doc: Mapping[str, JsonVal], run_summary: Mappi
         if isinstance(rentry, Mapping):
             raw_st = str(rentry.get("status") or "pending").strip().lower()
             st = raw_st if raw_st in _ALLOWED_STATUSES else "pending"
-            item: JsonMap = {"status": st, "pauseReason": rentry.get("pauseReason"), "elapsed_seconds": _node_elapsed(rentry), "cached": bool(rentry.get("cached", False)), "model": str(rentry.get("model") or ""), "route": str(rentry.get("route") or ""), "error": rentry.get("error")}
+            item: JsonMap = {"status": st, "pauseReason": rentry.get("pauseReason"), "pendingApprovalId": rentry.get("pendingApprovalId"), "elapsed_seconds": _node_elapsed(rentry), "cached": bool(rentry.get("cached", False)), "model": str(rentry.get("model") or ""), "route": str(rentry.get("route") or ""), "error": rentry.get("error")}
         else:
-            st, item = "pending", {"status": "pending", "pauseReason": None, "elapsed_seconds": None, "cached": False, "model": "", "route": "", "error": None}
+            st, item = "pending", {"status": "pending", "pauseReason": None, "pendingApprovalId": None, "elapsed_seconds": None, "cached": False, "model": "", "route": "", "error": None}
         projected[str(nid)] = item
         counts["total"] += 1
         counts[st] += 1
@@ -257,4 +257,4 @@ def project_dag_summary_to_canvas(doc: Mapping[str, JsonVal], run_summary: Mappi
     raw_counts = run_summary.get("counts") if isinstance(run_summary.get("counts"), Mapping) else None
     board_tail = list(run_summary.get("board_tail") or []) if isinstance(run_summary.get("board_tail"), list) else []
     budget = dict(run_summary.get("budget")) if isinstance(run_summary.get("budget"), Mapping) else {}
-    return {"canvasId": str(doc.get("id") or ""), "canvasRev": doc.get("rev", 0), "key": str(run_summary.get("key") or doc.get("id") or ""), "status": str(run_summary.get("status") or "pending"), "phase": str(run_summary.get("phase") or ""), "counts": dict(raw_counts) if raw_counts is not None else counts, "board_tail": board_tail, "budget": budget, "nodes": projected}
+    return {"canvasId": str(doc.get("id") or ""), "canvasRev": doc.get("rev", 0), "key": str(run_summary.get("key") or doc.get("id") or ""), "status": str(run_summary.get("status") or "pending"), "pauseReason": run_summary.get("pauseReason"), "pendingApprovalId": run_summary.get("pendingApprovalId"), "phase": str(run_summary.get("phase") or ""), "counts": dict(raw_counts) if raw_counts is not None else counts, "board_tail": board_tail, "budget": budget, "nodes": projected}

@@ -13,7 +13,7 @@ if _SCRIPTS_DIR not in sys.path:
     sys.path.insert(0, _SCRIPTS_DIR)
 
 from canvas_compiler import compile_canvas, project_dag_summary_to_canvas, to_pure_dag_spec  # noqa: E402
-from canvas_eval import launch_canvas  # noqa: E402
+from canvas_eval import launch_canvas, resume_canvas  # noqa: E402
 from canvas_schema import CanvasValidationError, JsonMap, JsonVal  # noqa: E402
 from canvas_store import CanvasStore  # noqa: E402
 from dag_store import DagCache, DagStoreError, _safe_name  # noqa: E402
@@ -92,7 +92,17 @@ def _build_parser() -> argparse.ArgumentParser:
     p_run.add_argument("id", help="Canvas identifier.")
     p_run.add_argument("--dry-run", action="store_true", help="Return compiled plan without executing.")
     p_run.add_argument("--timeout", type=int, default=300, help="Execution timeout in seconds (1..570).")
+    p_run.add_argument("--initiator", default="", help="Optional initiator principal ID for self-review prevention.")
     _add_common_flags(p_run)
+
+    p_resume = sub.add_parser("resume", help="Resume a paused canvas workflow after approvals are verified.")
+    p_resume.add_argument("id", help="Canvas workflow key.")
+    p_resume.add_argument("--timeout", type=int, default=300, help="Execution timeout in seconds (1..570).")
+    _add_common_flags(p_resume)
+
+    p_ap = sub.add_parser("approvals", help="Read-only inspection of approval challenges and receipts for a workflow.")
+    p_ap.add_argument("id", help="Canvas workflow key.")
+    _add_common_flags(p_ap)
     return parser
 
 
@@ -131,7 +141,13 @@ def _dispatch(args: argparse.Namespace) -> JsonMap:
         compiled = to_pure_dag_spec(doc) if args.pure_dag else compile_canvas(doc)
         return {"ok": True, **compiled}
     if cmd == "run":
-        return {"ok": True, **launch_canvas(args.id, store.cwd, timeout=args.timeout, dry_run=args.dry_run)}
+        return {"ok": True, **launch_canvas(args.id, store.cwd, timeout=args.timeout, dry_run=args.dry_run, initiator_principal=args.initiator)}
+    if cmd == "resume":
+        return {"ok": True, **resume_canvas(args.id, store.cwd, timeout=args.timeout)}
+    if cmd == "approvals":
+        s = DagCache(args.id, cwd=store.cwd, read_only=True).summary()
+        pa = s.get("pending_approvals") if isinstance(s.get("pending_approvals"), dict) else {}
+        return {"ok": True, "key": args.id, "status": s.get("status"), "pauseReason": s.get("pauseReason"), "pendingApprovalId": s.get("pendingApprovalId"), "pendingApprovals": [pa[k] for k in sorted(pa.keys())], "approvals": list(s.get("approvals") or [])}
     raise CanvasValidationError(f"unknown subcommand: {cmd}", code="INVALID_SCHEMA")
 
 

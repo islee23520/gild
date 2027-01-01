@@ -1,14 +1,7 @@
 """Run one validated Swarm x DAG superset graph in agy's native workflow runtime, optionally hosted by hc."""
 from __future__ import annotations
 
-import json
-import os
-from pathlib import Path
-import re
-import shutil
-import subprocess
-import tempfile
-import time
+import json, re, shutil, subprocess, time  # noqa: E401
 from typing import Awaitable, Callable, Dict, List, Optional, TypedDict
 
 import dag_orchestration as orch
@@ -206,76 +199,4 @@ def _resolve(graph: Graph, via_hc: bool, cwd: Optional[str] = None) -> None:
                 node["mode"] = "agent"
 
 
-def transport(command: List[str], cwd: Path, timeout: int) -> List[str]:
-    hc = shutil.which("hc")
-    if not hc or os.environ.get("OMO_DISABLE_HC_LANES", "").strip() == "1":
-        return command
-    argv = [hc, "exec", "--cwd", str(cwd), "--timeout", str(timeout + 30)]
-    for key in ("TMPDIR", "TEMP", "TMP", "NODE_COMPILE_CACHE", "BUN_RUNTIME_TRANSPILER_CACHE_PATH", "AGY_OMO_CONFIG_PATH", "OMO_CONFIG_PATH", "OMO_SURFACE_BASE", "PATH"):
-        if os.environ.get(key):
-            argv.extend(["--env", f"{key}={os.environ[key]}"])
-    return [*argv, "--", *command]
-
-
-async def workflow(folder: str, agent: Agent, parallel: Parallel, conversation: str, tokens_fn: Optional[TokensFn] = None) -> None:
-    root = Path(folder)
-    spec = json.loads((root / "input.json").read_text(encoding="utf8"))
-    with (root / "started").open("x", encoding="utf8") as marker:
-        marker.write(conversation)
-    cache = DagCache(spec["key"], cwd=spec["cwd"], conv_id=conversation, kind=spec.get("kind", ""), budget=spec.get("budget"))
-    ids = await execute(spec["waves"], cache, agent, parallel, tokens_fn=tokens_fn)
-    (root / "done.json").write_text(json.dumps({"conversation": conversation, "children": ids}), encoding="utf8")
-
-
-def launch(filename: str, cwd: str, timeout: int):
-    import agy_omo_config
-    import omo_hybrid_policy as hp
-    from harness_probe import find_binary
-    import omo_workspace_scan as ws_scan
-
-    work = Path(cwd).resolve(strict=True)
-    spec = json.loads((work / filename).read_text(encoding="utf-8-sig"))
-    if not isinstance(spec, dict) or not _valid_id(spec.get("key", "")) or not (1 <= timeout <= 570):
-        raise DagStoreError("expected valid graph key and timeout 1..570 seconds")
-    graph, agy = waves(spec.get("nodes", [])), find_binary("agy")
-    if not agy:
-        raise DagStoreError("agy executable not found")
-    cfg = agy_omo_config.load_agy_omo_config(cwd=str(work))[0]
-    _, model = hp.resolve_active_session_model(cfg)
-    model = model or agy_omo_config.get_orchestrator_model(cwd=str(work)) or "gemini-pro-orchestrator"
-    command = [agy, "--no-server", "--model", model, "--print-timeout", f"{timeout}s", "--output-format", "json"]
-    argv = transport(command, work, timeout)
-    via_hc, key, budget = (argv != command), spec["key"], (spec.get("budget") if isinstance(spec.get("budget"), dict) else None)
-    mode = "hc" if via_hc else "native"
-    _resolve(graph, via_hc, cwd=str(work))
-    omo_root = Path(ws_scan.resolve_omo_root(str(work))) if not (work / ".omo").is_dir() else work
-    runs_dir = (omo_root if (omo_root / ".omo").is_dir() else work) / ".omo" / "dags" / "runs"
-    runs_dir.mkdir(parents=True, exist_ok=True)
-    lock = runs_dir / f"{_safe_name(key)}.json.lock"
-    try:
-        lock.mkdir()
-    except FileExistsError as exc:
-        raise DagStoreError(f"DAG already running; check {lock}") from exc
-    try:
-        cache = DagCache(key, cwd=str(work), kind=str(spec.get("kind") or ""), budget=budget)
-        with tempfile.TemporaryDirectory(prefix="agy-graph-", dir=work) as folder:
-            root = Path(folder)
-            (root / "input.json").write_text(json.dumps({"key": key, "cwd": str(work), "waves": graph, "kind": str(spec.get("kind") or ""), "budget": budget}), encoding="utf8")
-            for module in ("dag_orchestration.py", "dag_run.py", "dag_store.py", "dag_swarm_observer.py", "omo_workspace_scan.py"):
-                shutil.copyfile(Path(__file__).with_name(module), root / module)
-            script = root / "run.py"
-            script.write_text(f"import sys\nsys.path.insert(0, {folder!r})\nfrom dag_run import workflow\nawait workflow({folder!r}, agent, parallel, CONVERSATION_ID, tokens_fn=globals().get('tokens_used'))\nprint('DAG completed')\n", encoding="utf8")
-            prompt = f"TASK: Execute my workflow exactly once using run_workflow with ScriptPath={json.dumps(str(script))} and Description=\"Run task graph\". Wait for completion. Only run_workflow and manage_task allowed. Do not edit the script or do its tasks yourself. Report completion or the exact tool error."
-            try:
-                proc = subprocess.run([*argv, "-p", prompt], cwd=str(work), capture_output=True, text=True, encoding="utf8", errors="replace", timeout=timeout + 50, stdin=subprocess.DEVNULL)
-            except subprocess.TimeoutExpired as exc:
-                raise DagStoreError(f"{mode} coordinator timeout; check dag status before retrying") from exc
-            if proc.returncode or not (root / "done.json").is_file():
-                raise DagStoreError(f"{mode} workflow failed (exit {proc.returncode}, no automatic retry): {(proc.stderr or proc.stdout).strip()[-1000:]}")
-            receipt, summary = json.loads((root / "done.json").read_text(encoding="utf8")), cache.summary()
-            selected = {n["id"]: summary["nodes"].get(n["id"]) for group in graph for n in group}
-            if any(not n or n.get("status") != "completed" for n in selected.values()):
-                raise DagStoreError("incomplete workflow journal")
-            return {"ok": True, "transport": mode, "key": key, "kind": summary["kind"], "model": model, **receipt, "nodes": selected}
-    finally:
-        lock.rmdir()
+from dag_launch import WORKFLOW_RUNTIME_MODULES, launch, transport, workflow  # noqa: E402, F401

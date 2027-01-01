@@ -18,6 +18,7 @@ import 'turn_attachments.dart';
 import 'user_profile_avatar.dart';
 
 const double _kFeedAvatarSize = 28.0;
+const double _kKeyboardDismissDragThreshold = 72.0;
 
 class ChatFeedView extends StatefulWidget {
   const ChatFeedView({super.key, required this.controller});
@@ -34,6 +35,9 @@ class _ChatFeedViewState extends State<ChatFeedView> {
   final Set<String> _expandedDoriThreads = {};
   bool _stickToBottom = true;
   bool _userDragging = false;
+  double _dragDismissAccum = 0.0;
+  bool _dismissedOnCurrentDrag = false;
+  DragUpdateDetails? _lastCountedDragDetails;
   String? _lastAddress;
   final Map<int, Offset> _pointers = {};
   double _pinchStartDist = 0, _pinchStartScale = 1.0;
@@ -279,12 +283,48 @@ class _ChatFeedViewState extends State<ChatFeedView> {
                           : Center(child: Text(session == null ? '하단 세션 탭에서 대상을 선택하세요' : '${session.effectiveName} 대화가 아직 없습니다', style: TextStyle(color: p.dim, fontSize: 13.5)))
                       : NotificationListener<ScrollNotification>(
                           onNotification: (n) {
-                            if (n is ScrollStartNotification && n.dragDetails != null) {
-                              _userDragging = true;
+                            if (n.metrics.axis != Axis.vertical) return false;
+                            if (n is ScrollStartNotification) {
+                              _dragDismissAccum = 0.0;
+                              _dismissedOnCurrentDrag = false;
+                              _lastCountedDragDetails = null;
+                              if (n.dragDetails != null) {
+                                _userDragging = true;
+                              }
                             } else if (n is ScrollUpdateNotification && n.dragDetails != null) {
                               _userDragging = true;
+                              if (!identical(n.dragDetails, _lastCountedDragDetails)) {
+                                _lastCountedDragDetails = n.dragDetails;
+                                final dy = n.dragDetails!.delta.dy != 0.0
+                                    ? n.dragDetails!.delta.dy
+                                    : (n.scrollDelta ?? 0.0);
+                                _dragDismissAccum += dy.abs();
+                                if (!_dismissedOnCurrentDrag && _dragDismissAccum >= _kKeyboardDismissDragThreshold) {
+                                  _dismissedOnCurrentDrag = true;
+                                  FocusManager.instance.primaryFocus?.unfocus();
+                                }
+                              }
+                            } else if (n is OverscrollNotification && n.dragDetails != null) {
+                              _userDragging = true;
+                              if (!identical(n.dragDetails, _lastCountedDragDetails)) {
+                                _lastCountedDragDetails = n.dragDetails;
+                                final dy = n.dragDetails!.delta.dy != 0.0
+                                    ? n.dragDetails!.delta.dy
+                                    : n.overscroll;
+                                _dragDismissAccum += dy.abs();
+                                if (!_dismissedOnCurrentDrag && _dragDismissAccum >= _kKeyboardDismissDragThreshold) {
+                                  _dismissedOnCurrentDrag = true;
+                                  FocusManager.instance.primaryFocus?.unfocus();
+                                }
+                              }
+                            } else if ((n is ScrollUpdateNotification && n.dragDetails == null) ||
+                                (n is OverscrollNotification && n.dragDetails == null)) {
+                              _lastCountedDragDetails = null;
                             } else if (n is ScrollEndNotification) {
                               _userDragging = false;
+                              _dragDismissAccum = 0.0;
+                              _dismissedOnCurrentDrag = false;
+                              _lastCountedDragDetails = null;
                             }
                             return false;
                           },
@@ -300,7 +340,7 @@ class _ChatFeedViewState extends State<ChatFeedView> {
                               controller: _scroll,
                               reverse: true,
                               physics: const AlwaysScrollableScrollPhysics(),
-                              keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
+                              keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.manual,
                               padding: const EdgeInsets.fromLTRB(14, 12, 14, 18),
                               itemCount: entries.length + (showTyping ? 1 : 0),
                               itemBuilder: (ctx, revIdx) {

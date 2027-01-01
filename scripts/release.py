@@ -87,47 +87,34 @@ def _tar_filter(ignore_names: set[str]):
     return _keep
 
 
-def sync_canvas_assets() -> Dict[str, object]:
-    """Sync canonical Canvas Studio files and teammate avatars into relay and mobile bundles."""
-    src_studio = ROOT / "apps/desktop/mods/chat-layout/studio"
-    src_avatars = ROOT / "apps/desktop/mods/chat-layout/avatars"
-    relay_studio = ROOT / "services/relay/studio"
-    relay_avatars = relay_studio / "avatars"
-    mobile_canvas = ROOT / "apps/mobile/assets/canvas"
+def sync_approval_crypto() -> str:
+    """Mirror authoritative canvas-approval-crypto.mjs from Agent into Relay."""
+    src = ROOT / "agent/plugins/omo-native/scripts/crypto/canvas-approval-crypto.mjs"
+    dst = ROOT / "services/relay/server/canvas-approval-crypto.mjs"
+    if not src.is_file(): raise FileNotFoundError(f"Missing canonical approval crypto module: {src.relative_to(ROOT)}")
+    dst.parent.mkdir(parents=True, exist_ok=True); shutil.copy2(src, dst)
+    return str(dst.relative_to(ROOT))
 
+
+def sync_canvas_assets() -> Dict[str, object]:  # noqa: OBJECT_OK
+    """Sync canonical Canvas Studio files, avatars, and approval crypto into relay/mobile bundles."""
+    src_studio, src_avatars = ROOT / "apps/desktop/mods/chat-layout/studio", ROOT / "apps/desktop/mods/chat-layout/avatars"
+    relay_studio, relay_avatars, mobile_canvas = ROOT / "services/relay/studio", ROOT / "services/relay/studio/avatars", ROOT / "apps/mobile/assets/canvas"
     canvas_files = [src_studio / "canvas.html", src_studio / "canvas.css", *sorted(src_studio.glob("canvas-*.js"))]
-    missing = [str(p.relative_to(ROOT)) for p in canvas_files if not p.is_file()]
-    if missing:
+    if missing := [str(p.relative_to(ROOT)) for p in canvas_files if not p.is_file()]:
         raise FileNotFoundError(f"Missing canonical canvas studio asset(s): {', '.join(missing)}")
-    avatar_files = sorted(p for p in src_avatars.glob("*.png") if p.is_file())
-    if not avatar_files:
+    if not (avatar_files := sorted(p for p in src_avatars.glob("*.png") if p.is_file())):
         raise FileNotFoundError(f"No avatar PNG assets found in {src_avatars.relative_to(ROOT)}")
-
-    relay_studio.mkdir(parents=True, exist_ok=True)
-    relay_avatars.mkdir(parents=True, exist_ok=True)
-    mobile_canvas.mkdir(parents=True, exist_ok=True)
-
-    wanted_canvas = {p.name for p in canvas_files}
+    for d in (relay_studio, relay_avatars, mobile_canvas): d.mkdir(parents=True, exist_ok=True)
+    wanted_canvas, wanted_avatars = {p.name for p in canvas_files}, {p.name for p in avatar_files}
     for dst_dir in (relay_studio, mobile_canvas):
         for stale in dst_dir.glob("canvas-*.js"):
-            if stale.name not in wanted_canvas:
-                stale.unlink()
-        for src in canvas_files:
-            shutil.copy2(src, dst_dir / src.name)
-
-    wanted_avatars = {p.name for p in avatar_files}
+            if stale.name not in wanted_canvas: stale.unlink()
+        for src in canvas_files: shutil.copy2(src, dst_dir / src.name)
     for stale in relay_avatars.glob("*.png"):
-        if stale.name not in wanted_avatars:
-            stale.unlink()
-    for src in avatar_files:
-        shutil.copy2(src, relay_avatars / src.name)
-
-    return {
-        "ok": True,
-        "relay_studio": sorted(p.name for p in canvas_files),
-        "relay_avatars": sorted(p.name for p in avatar_files),
-        "mobile_canvas": sorted(p.name for p in canvas_files),
-    }
+        if stale.name not in wanted_avatars: stale.unlink()
+    for src in avatar_files: shutil.copy2(src, relay_avatars / src.name)
+    return {"ok": True, "relay_studio": sorted(p.name for p in canvas_files), "relay_avatars": sorted(p.name for p in avatar_files), "mobile_canvas": sorted(p.name for p in canvas_files), "approval_crypto": sync_approval_crypto()}
 
 
 def build_release_assets(target: str, vers: Dict[str, str]) -> List[Path]:

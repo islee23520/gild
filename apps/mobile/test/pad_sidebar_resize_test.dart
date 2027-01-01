@@ -91,7 +91,7 @@ void main() {
     await tester.pumpAndSettle();
     await tester.tap(find.byKey(const Key('open-inspector-drawer-btn')));
     await tester.pumpAndSettle();
-    expect(find.byKey(const Key('tools-horizontal-swipe-zone')), findsOneWidget);
+    expect(find.byKey(const Key('tools-tab-content')), findsOneWidget);
     expect(tester.getSize(sidebarFinder).width, closeTo(360.0, 0.5));
     expect(tester.takeException(), isNull);
     // Close endDrawer before switching back to landscape
@@ -188,7 +188,7 @@ void main() {
     await tester.tap(find.byKey(const Key('open-inspector-drawer-btn')));
     await tester.pumpAndSettle();
     expect(tester.getSize(find.byKey(const Key('pad-sessions-sidebar'))).width, closeTo(400.0, 0.5));
-    expect(find.byKey(const Key('tools-horizontal-swipe-zone')), findsOneWidget);
+    expect(find.byKey(const Key('tools-tab-content')), findsOneWidget);
     expect(tester.takeException(), isNull);
 
     // Resize to 1080x768 (wideDesktop: 336pt right inspector + 400pt left sidebar -> 344pt canvas)
@@ -197,7 +197,7 @@ void main() {
     await tester.tap(find.byKey(const Key('open-inspector-drawer-btn')));
     await tester.pumpAndSettle();
     expect(tester.getSize(find.byKey(const Key('pad-sessions-sidebar'))).width, closeTo(400.0, 0.5));
-    expect(find.byKey(const Key('tools-horizontal-swipe-zone')), findsOneWidget);
+    expect(find.byKey(const Key('tools-tab-content')), findsOneWidget);
     expect(tester.takeException(), isNull);
 
     // Measure feed/PTY rebuilds strictly during continuous drag updates

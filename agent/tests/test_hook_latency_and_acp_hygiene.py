@@ -27,6 +27,8 @@ def test_four_subsystem_registry_and_13_mcp_configs() -> None:
     assert sub["missing_mapped_scripts"] == []
     assert sub["duplicate_mappings"] == []
     assert sub["omo_paths_byte_identical"] is True
+    for mod in ("dag_locks.py", "dag_launch.py", "canvas_approval.py"):
+        assert mod in fabric_subsystems.SUBSYSTEM_OWNERS["fabric"]
 
     mcp = fabric_subsystems.audit_mcp_configs()
     assert mcp["ok"] is True, mcp

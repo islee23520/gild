@@ -170,12 +170,12 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.byKey(const Key('dag-invalidate-failed-btn')), findsNothing);
 
-    // Switch to merged Git tab (defaulting to Diff '변경' subtab), then open '그래프' subtab for Vector Git Graph
-    await tester.tap(find.textContaining('Git'));
+    // Topbar Diff buttons are removed and Git tab opens directly on Vector Git Graph without duplicate Diff subtab
+    expect(find.byKey(const Key('mobile-header-diff-btn')), findsNothing);
+    expect(find.byKey(const Key('pad-header-diff-btn')), findsNothing);
+    await tester.tap(find.text('Git'));
     await tester.pumpAndSettle();
-    expect(find.textContaining('변경 ('), findsOneWidget);
-    await tester.tap(find.textContaining('그래프'));
-    await tester.pumpAndSettle();
+    expect(find.textContaining('변경 ('), findsNothing);
     expect(find.text('Uncommitted changes (2)'), findsOneWidget);
     expect(find.byWidgetPredicate((w) => w is CustomPaint && w.painter is GitRowBezierPainter), findsWidgets);
     await tester.tap(find.byKey(const ValueKey('git-graph-row-1')));

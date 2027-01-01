@@ -1,0 +1,205 @@
+{
+  "schema": "gild-approval-v1",
+  "fields": {
+    "challengeId": "ap-0123456789abcdef",
+    "workflowKey": "deploy-wf",
+    "nodeId": "gate_prod",
+    "checkpointSeq": 1,
+    "decision": "approve",
+    "actionDigestSha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "previewSha256": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+    "targetHost": "local",
+    "nonce": "00112233445566778899aabbccddeeff",
+    "expiresAt": "2099-01-01T00:00:00+00:00"
+  },
+  "canonical": "{\"actionDigestSha256\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"challengeId\":\"ap-0123456789abcdef\",\"checkpointSeq\":1,\"decision\":\"approve\",\"expiresAt\":\"2099-01-01T00:00:00+00:00\",\"nodeId\":\"gate_prod\",\"nonce\":\"00112233445566778899aabbccddeeff\",\"previewSha256\":\"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\",\"schema\":\"gild-approval-v1\",\"targetHost\":\"local\",\"workflowKey\":\"deploy-wf\"}",
+  "canonicalSha256": "1b194ffb35d0bf75ec84d1dbceca45078aedc5d8e84f2ba7f4abcf6c0d883e7e",
+  "challengeB64u": "GxlP-zXQv3XshNHbzspFB4rtxdjoTyun9KvPbA2IPn4",
+  "keys": {
+    "ecP256SpkiPem": "-----BEGIN PUBLIC KEY-----\nMFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEEKLZogZLp8gK2DMdlVwiBjszGA5X\ndt2FuaIdPd1VwiWnc3KD907n07/IJ+YxX2fMm7ESZRo1hNTbo+45MP+EDw==\n-----END PUBLIC KEY-----\n",
+    "ed25519SpkiPem": "-----BEGIN PUBLIC KEY-----\nMCowBQYDK2VwAyEAn847MNQEImeph6CPxbwUjW8gHLRlIdqQXRZD0EktxjY=\n-----END PUBLIC KEY-----\n"
+  },
+  "cases": [
+    {
+      "name": "ec_der_biometric_ok",
+      "platform": "apple_secure_enclave",
+      "publicKeySpkiPem": "-----BEGIN PUBLIC KEY-----\nMFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEEKLZogZLp8gK2DMdlVwiBjszGA5X\ndt2FuaIdPd1VwiWnc3KD907n07/IJ+YxX2fMm7ESZRo1hNTbo+45MP+EDw==\n-----END PUBLIC KEY-----\n",
+      "signatureB64": "MEUCIQDwlrA1jbnnUZd3h5+mn/+k77eSJW0Z/QM9DY1ZIvgs8wIgeX4l3qCkbdkVpnzt5rhwpN48SgCePr5C0eiM0m/rIDc=",
+      "biometryOnly": true,
+      "requireBiometricOnly": true,
+      "expectOk": true,
+      "expectAssurance": "biometric_hardware"
+    },
+    {
+      "name": "ec_p1363_android_ok",
+      "platform": "android_keystore",
+      "publicKeySpkiPem": "-----BEGIN PUBLIC KEY-----\nMFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEEKLZogZLp8gK2DMdlVwiBjszGA5X\ndt2FuaIdPd1VwiWnc3KD907n07/IJ+YxX2fMm7ESZRo1hNTbo+45MP+EDw==\n-----END PUBLIC KEY-----\n",
+      "signatureB64": "yEAat9lco1nKtw3pUZbY4SoJJvivpPvKEvuJei36jlh0cWjG8yjEMDdGF8u8wHqbGFuxz5Wv6HiG3nOhVI4Qig==",
+      "biometryOnly": true,
+      "requireBiometricOnly": true,
+      "expectOk": true,
+      "expectAssurance": "biometric_hardware"
+    },
+    {
+      "name": "ed25519_passcode_rejected",
+      "platform": "apple_secure_enclave",
+      "publicKeySpkiPem": "-----BEGIN PUBLIC KEY-----\nMCowBQYDK2VwAyEAn847MNQEImeph6CPxbwUjW8gHLRlIdqQXRZD0EktxjY=\n-----END PUBLIC KEY-----\n",
+      "signatureB64": "4KwGuv/zbYLP5DJ1lFl5ScdU2NvR32Pmvb1hLYWMOEQDAy9hUuvr+lFVAVqN4xFhOYoGEk2Y4IUnDqCCrHMCAw==",
+      "biometryOnly": false,
+      "requireBiometricOnly": false,
+      "expectOk": false,
+      "expectCode": "ASSURANCE_INSUFFICIENT"
+    },
+    {
+      "name": "ec_omitted_biometry_fails_closed",
+      "platform": "apple_secure_enclave",
+      "publicKeySpkiPem": "-----BEGIN PUBLIC KEY-----\nMFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEEKLZogZLp8gK2DMdlVwiBjszGA5X\ndt2FuaIdPd1VwiWnc3KD907n07/IJ+YxX2fMm7ESZRo1hNTbo+45MP+EDw==\n-----END PUBLIC KEY-----\n",
+      "signatureB64": "MEUCIQDwlrA1jbnnUZd3h5+mn/+k77eSJW0Z/QM9DY1ZIvgs8wIgeX4l3qCkbdkVpnzt5rhwpN48SgCePr5C0eiM0m/rIDc=",
+      "requireBiometricOnly": false,
+      "expectOk": false,
+      "expectCode": "ASSURANCE_INSUFFICIENT"
+    },
+    {
+      "name": "ed25519_biometric_ok",
+      "platform": "apple_secure_enclave",
+      "publicKeySpkiPem": "-----BEGIN PUBLIC KEY-----\nMCowBQYDK2VwAyEAn847MNQEImeph6CPxbwUjW8gHLRlIdqQXRZD0EktxjY=\n-----END PUBLIC KEY-----\n",
+      "signatureB64": "4KwGuv/zbYLP5DJ1lFl5ScdU2NvR32Pmvb1hLYWMOEQDAy9hUuvr+lFVAVqN4xFhOYoGEk2Y4IUnDqCCrHMCAw==",
+      "biometryOnly": true,
+      "requireBiometricOnly": true,
+      "expectOk": true,
+      "expectAssurance": "biometric_hardware"
+    },
+    {
+      "name": "empty_sig_rejected",
+      "platform": "apple_secure_enclave",
+      "publicKeySpkiPem": "-----BEGIN PUBLIC KEY-----\nMFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEEKLZogZLp8gK2DMdlVwiBjszGA5X\ndt2FuaIdPd1VwiWnc3KD907n07/IJ+YxX2fMm7ESZRo1hNTbo+45MP+EDw==\n-----END PUBLIC KEY-----\n",
+      "signatureB64": "",
+      "biometryOnly": true,
+      "requireBiometricOnly": false,
+      "expectOk": false,
+      "expectCode": "INVALID_SIGNATURE"
+    },
+    {
+      "name": "bool_sig_rejected",
+      "platform": "apple_secure_enclave",
+      "publicKeySpkiPem": "-----BEGIN PUBLIC KEY-----\nMFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEEKLZogZLp8gK2DMdlVwiBjszGA5X\ndt2FuaIdPd1VwiWnc3KD907n07/IJ+YxX2fMm7ESZRo1hNTbo+45MP+EDw==\n-----END PUBLIC KEY-----\n",
+      "signatureB64": true,
+      "biometryOnly": true,
+      "requireBiometricOnly": false,
+      "expectOk": false,
+      "expectCode": "INVALID_SIGNATURE"
+    },
+    {
+      "name": "tampered_sig_rejected",
+      "platform": "apple_secure_enclave",
+      "publicKeySpkiPem": "-----BEGIN PUBLIC KEY-----\nMFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEEKLZogZLp8gK2DMdlVwiBjszGA5X\ndt2FuaIdPd1VwiWnc3KD907n07/IJ+YxX2fMm7ESZRo1hNTbo+45MP+EDw==\n-----END PUBLIC KEY-----\n",
+      "signatureB64": "yEAat9lco1nKtw3pUZbY4SoJJvivpPvKEvuJei36jlh0cWjG8yjEMDdGF8u8wHqbGFuxz5Wv6HiG3nOhVI4QAAAA",
+      "biometryOnly": true,
+      "requireBiometricOnly": false,
+      "expectOk": false,
+      "expectCode": "INVALID_SIGNATURE"
+    },
+    {
+      "name": "webauthn_uv_ok",
+      "platform": "webauthn",
+      "publicKeySpkiPem": "-----BEGIN PUBLIC KEY-----\nMFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEEKLZogZLp8gK2DMdlVwiBjszGA5X\ndt2FuaIdPd1VwiWnc3KD907n07/IJ+YxX2fMm7ESZRo1hNTbo+45MP+EDw==\n-----END PUBLIC KEY-----\n",
+      "signatureB64": "MEQCIBo5ehzRwElAm7lfovTjJbiMEz39U7txgMT9jSN1jt5mAiBE5gcuNoPLc4H09jGClhD1wcDAUvZzIFoiJ3dNtSrZtQ==",
+      "webauthnMaterial": {
+        "authenticatorDataB64": "hym2d49BfQ2ylKJggHUTfgesuT_k4I5wBsMVwZUNl2cFAAAABw",
+        "clientDataJSONB64": "eyJ0eXBlIjoid2ViYXV0aG4uZ2V0IiwiY2hhbGxlbmdlIjoiR3hsUC16WFF2M1hzaE5IYnpzcEZCNHJ0eGRqb1R5dW45S3ZQYkEySVBuNCIsIm9yaWdpbiI6Imh0dHBzOi8vZ2lsZC5leGFtcGxlIn0"
+      },
+      "expectedRpId": "gild.example",
+      "expectedOrigins": [
+        "https://gild.example"
+      ],
+      "requireBiometricOnly": false,
+      "expectOk": true,
+      "expectAssurance": "webauthn_uv_hardware"
+    },
+    {
+      "name": "webauthn_uv_rejected_for_biometric_only",
+      "platform": "webauthn",
+      "publicKeySpkiPem": "-----BEGIN PUBLIC KEY-----\nMFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEEKLZogZLp8gK2DMdlVwiBjszGA5X\ndt2FuaIdPd1VwiWnc3KD907n07/IJ+YxX2fMm7ESZRo1hNTbo+45MP+EDw==\n-----END PUBLIC KEY-----\n",
+      "signatureB64": "MEQCIBo5ehzRwElAm7lfovTjJbiMEz39U7txgMT9jSN1jt5mAiBE5gcuNoPLc4H09jGClhD1wcDAUvZzIFoiJ3dNtSrZtQ==",
+      "webauthnMaterial": {
+        "authenticatorDataB64": "hym2d49BfQ2ylKJggHUTfgesuT_k4I5wBsMVwZUNl2cFAAAABw",
+        "clientDataJSONB64": "eyJ0eXBlIjoid2ViYXV0aG4uZ2V0IiwiY2hhbGxlbmdlIjoiR3hsUC16WFF2M1hzaE5IYnpzcEZCNHJ0eGRqb1R5dW45S3ZQYkEySVBuNCIsIm9yaWdpbiI6Imh0dHBzOi8vZ2lsZC5leGFtcGxlIn0"
+      },
+      "expectedRpId": "gild.example",
+      "expectedOrigins": [
+        "https://gild.example"
+      ],
+      "requireBiometricOnly": true,
+      "expectOk": false,
+      "expectCode": "BIOMETRIC_HARDWARE_REQUIRED"
+    },
+    {
+      "name": "webauthn_missing_uv_rejected",
+      "platform": "webauthn",
+      "publicKeySpkiPem": "-----BEGIN PUBLIC KEY-----\nMFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEEKLZogZLp8gK2DMdlVwiBjszGA5X\ndt2FuaIdPd1VwiWnc3KD907n07/IJ+YxX2fMm7ESZRo1hNTbo+45MP+EDw==\n-----END PUBLIC KEY-----\n",
+      "signatureB64": "MEUCIGr1t1l+LLhRB7SwFz6NWCdMlng8A58qMgf7qUQ++2s3AiEAmy5rhwqXgJNdhPMxVww+ovuXC2mHUewLIIQr2UBvAhI=",
+      "webauthnMaterial": {
+        "authenticatorDataB64": "hym2d49BfQ2ylKJggHUTfgesuT_k4I5wBsMVwZUNl2cBAAAABw",
+        "clientDataJSONB64": "eyJ0eXBlIjoid2ViYXV0aG4uZ2V0IiwiY2hhbGxlbmdlIjoiR3hsUC16WFF2M1hzaE5IYnpzcEZCNHJ0eGRqb1R5dW45S3ZQYkEySVBuNCIsIm9yaWdpbiI6Imh0dHBzOi8vZ2lsZC5leGFtcGxlIn0"
+      },
+      "expectedRpId": "gild.example",
+      "expectedOrigins": [
+        "https://gild.example"
+      ],
+      "requireBiometricOnly": false,
+      "expectOk": false,
+      "expectCode": "ASSURANCE_INSUFFICIENT"
+    },
+    {
+      "name": "webauthn_wrong_origin_rejected",
+      "platform": "webauthn",
+      "publicKeySpkiPem": "-----BEGIN PUBLIC KEY-----\nMFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEEKLZogZLp8gK2DMdlVwiBjszGA5X\ndt2FuaIdPd1VwiWnc3KD907n07/IJ+YxX2fMm7ESZRo1hNTbo+45MP+EDw==\n-----END PUBLIC KEY-----\n",
+      "signatureB64": "MEUCIQDUK70x5nfgTQppXHBHyIitYG70gFIWSQobqsOMy2/oxgIgXiz6fl5BBNH3kIAPS1Ww9TvreE5fVCD7OxI78I+HGKE=",
+      "webauthnMaterial": {
+        "authenticatorDataB64": "hym2d49BfQ2ylKJggHUTfgesuT_k4I5wBsMVwZUNl2cFAAAABw",
+        "clientDataJSONB64": "eyJ0eXBlIjoid2ViYXV0aG4uZ2V0IiwiY2hhbGxlbmdlIjoiR3hsUC16WFF2M1hzaE5IYnpzcEZCNHJ0eGRqb1R5dW45S3ZQYkEySVBuNCIsIm9yaWdpbiI6Imh0dHBzOi8vZXZpbC5leGFtcGxlIn0"
+      },
+      "expectedRpId": "gild.example",
+      "expectedOrigins": [
+        "https://gild.example"
+      ],
+      "requireBiometricOnly": false,
+      "expectOk": false,
+      "expectCode": "INVALID_ORIGIN"
+    },
+    {
+      "name": "webauthn_wrong_rp_rejected",
+      "platform": "webauthn",
+      "publicKeySpkiPem": "-----BEGIN PUBLIC KEY-----\nMFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEEKLZogZLp8gK2DMdlVwiBjszGA5X\ndt2FuaIdPd1VwiWnc3KD907n07/IJ+YxX2fMm7ESZRo1hNTbo+45MP+EDw==\n-----END PUBLIC KEY-----\n",
+      "signatureB64": "MEYCIQDixS8AW/vX2TeCn0+BAGmYz8lm+1FgvwgebwwfSmrjVAIhAOb3WVGlGX/VV2Z17hka8T9lJVqp+3LnEmu8Rj+youUs",
+      "webauthnMaterial": {
+        "authenticatorDataB64": "6e-yH3QOSH9Sm0SbsRl8QPNuRD-r_Y8AFKDl7FGoxYwFAAAABw",
+        "clientDataJSONB64": "eyJ0eXBlIjoid2ViYXV0aG4uZ2V0IiwiY2hhbGxlbmdlIjoiR3hsUC16WFF2M1hzaE5IYnpzcEZCNHJ0eGRqb1R5dW45S3ZQYkEySVBuNCIsIm9yaWdpbiI6Imh0dHBzOi8vZ2lsZC5leGFtcGxlIn0"
+      },
+      "expectedRpId": "gild.example",
+      "expectedOrigins": [
+        "https://gild.example"
+      ],
+      "requireBiometricOnly": false,
+      "expectOk": false,
+      "expectCode": "INVALID_RP_ID"
+    },
+    {
+      "name": "webauthn_wrong_challenge_rejected",
+      "platform": "webauthn",
+      "publicKeySpkiPem": "-----BEGIN PUBLIC KEY-----\nMFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEEKLZogZLp8gK2DMdlVwiBjszGA5X\ndt2FuaIdPd1VwiWnc3KD907n07/IJ+YxX2fMm7ESZRo1hNTbo+45MP+EDw==\n-----END PUBLIC KEY-----\n",
+      "signatureB64": "MEQCIHDGk0udSYxkD6hY8S12eCPpnoBpGHlRvx5knFt8x3O7AiAPkPael9+hWoDhzyff6jTe4o/o0hCiWqNfbCvBCeiobQ==",
+      "webauthnMaterial": {
+        "authenticatorDataB64": "hym2d49BfQ2ylKJggHUTfgesuT_k4I5wBsMVwZUNl2cFAAAABw",
+        "clientDataJSONB64": "eyJ0eXBlIjoid2ViYXV0aG4uZ2V0IiwiY2hhbGxlbmdlIjoib0Q4amhxNEdzaEVKVjNBZ2hFM3paNFY3Y3NMOHpqaE1HSmItMllxSnlDcyIsIm9yaWdpbiI6Imh0dHBzOi8vZ2lsZC5leGFtcGxlIn0"
+      },
+      "expectedRpId": "gild.example",
+      "expectedOrigins": [
+        "https://gild.example"
+      ],
+      "requireBiometricOnly": false,
+      "expectOk": false,
+      "expectCode": "INVALID_CHALLENGE"
+    }
+  ]
+}

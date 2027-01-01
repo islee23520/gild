@@ -374,10 +374,10 @@ def test_new_dag_and_workflow_auto_supersede_prior_running_runs(
     assert mirrored["nodes"]["wf-node"]["status"] == "completed"
 
     # 4. Packaged worker module set boots cleanly isolated; JSON null journal rejected without superseding siblings
-    import shutil, subprocess as sp  # noqa: E401
+    import dag_launch, shutil, subprocess as sp  # noqa: E401
     pkg = tmp_path / "pkg"
     pkg.mkdir()
-    for mod in ("dag_orchestration.py", "dag_run.py", "dag_store.py", "dag_swarm_observer.py", "omo_workspace_scan.py"):
+    for mod in dag_launch.WORKFLOW_RUNTIME_MODULES:
         shutil.copyfile(SCRIPTS_DIR / mod, pkg / mod)
     pkg_res = sp.run([sys.executable, "-X", "utf8", "-I", "-c", f"import sys; sys.path.insert(0, {str(pkg)!r}); from dag_store import DagCache; c = DagCache('iso-run', cwd={str(tmp_path)!r}); print(c.key)"], capture_output=True, text=True, timeout=10)
     assert pkg_res.returncode == 0 and pkg_res.stdout.strip() == "iso-run", pkg_res.stderr

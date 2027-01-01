@@ -57,7 +57,7 @@ void main() {
     ctrl.dispose();
   });
 
-  testWidgets('Slack + Discord 1-tap Split View opens both simultaneously, focuses panes, and persists across restarts', (tester) async {
+  testWidgets('Start page omits Slack+Discord split CTA and opens sites in separate tabs cleanly', (tester) async {
     final demo = DemoHerdrTransport();
     final ctrl = HerdrAppController(demoTransport: demo);
     await ctrl.init();
@@ -68,24 +68,26 @@ void main() {
     ));
     await tester.pumpAndSettle();
 
-    await tester.tap(find.byKey(const Key('mb-br-slack-discord')));
-    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('mb-br-slack-discord')), findsNothing);
 
-    expect(ctrl.browserSession.splitMode, isTrue);
-    expect(find.byKey(const Key('mb-br-split-view')), findsOneWidget);
+    await tester.tap(find.text('Slack'));
+    await tester.pumpAndSettle();
     expect(ctrl.browserSession.activeTab.url, kSlackWebUrl);
-    expect(ctrl.browserSession.secondaryTab.url, kDiscordWebUrl);
+    expect(ctrl.browserSession.splitMode, isFalse);
 
-    await tester.tap(find.byKey(const Key('mb-br-pane-header-1')));
+    await tester.tap(find.byKey(const Key('mb-br-new-tab')));
     await tester.pumpAndSettle();
-    expect(ctrl.browserSession.focusedPane, 1);
-    expect(ctrl.browserSession.url, kDiscordWebUrl);
+    await tester.tap(find.text('Discord'));
+    await tester.pumpAndSettle();
+    expect(ctrl.browserSession.tabs.length, 2);
+    expect(ctrl.browserSession.tabs[0].url, kSlackWebUrl);
+    expect(ctrl.browserSession.tabs[1].url, kDiscordWebUrl);
 
     // Verify session restores cleanly on a fresh controller instance
     final ctrl2 = HerdrAppController(demoTransport: demo);
     await ctrl2.init();
     await ctrl2.browserSession.ensureLoaded();
-    expect(ctrl2.browserSession.splitMode, isTrue);
+    expect(ctrl2.browserSession.splitMode, isFalse);
     expect(ctrl2.browserSession.tabs.length, 2);
     expect(ctrl2.browserSession.tabs[0].url, kSlackWebUrl);
     expect(ctrl2.browserSession.tabs[1].url, kDiscordWebUrl);

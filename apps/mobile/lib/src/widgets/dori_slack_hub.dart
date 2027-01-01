@@ -1,5 +1,4 @@
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart';
 import '../app_controller.dart';
 import '../dori_inbox_policy.dart';
 import '../theme.dart';
@@ -19,7 +18,6 @@ class DoriSlackHubView extends StatefulWidget {
 
 class _DoriSlackHubViewState extends State<DoriSlackHubView> {
   int _subTab = 0; // 0 = 허브, 1 = 스레드, 2 = HC 세션
-  double _dragDx = 0.0;
 
   @override
   Widget build(BuildContext context) {
@@ -97,26 +95,9 @@ class _DoriSlackHubViewState extends State<DoriSlackHubView> {
           ),
         ),
         Expanded(
-          child: GestureDetector(
-            behavior: HitTestBehavior.translucent,
-            onHorizontalDragStart: (_) => _dragDx = 0.0,
-            onHorizontalDragUpdate: (d) => _dragDx += d.delta.dx,
-            onHorizontalDragCancel: () => _dragDx = 0.0,
-            onHorizontalDragEnd: (d) {
-              final dx = _dragDx;
-              _dragDx = 0.0;
-              final vx = d.primaryVelocity ?? 0.0;
-              if (dx.abs() < 48 && vx.abs() < 300) return;
-              final step = (dx != 0 ? dx : vx) < 0 ? 1 : -1;
-              final next = (_subTab + step).clamp(0, 3);
-              if (next != _subTab) {
-                HapticFeedback.selectionClick();
-                setState(() => _subTab = next);
-              }
-            },
-            child: _subTab == 3
-                ? BrowserInspectorPanel(controller: controller, forceGlobal: true)
-                : (_subTab == 2
+          child: _subTab == 3
+              ? BrowserInspectorPanel(controller: controller, forceGlobal: true)
+              : (_subTab == 2
                 ? ListView(
                     padding: const EdgeInsets.all(12),
                     children: [
@@ -183,7 +164,6 @@ class _DoriSlackHubViewState extends State<DoriSlackHubView> {
                           ),
                         ],
                       )),
-          ),
         ),
       ],
     );

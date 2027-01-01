@@ -153,19 +153,25 @@ void main() {
     expect(sanitizePublicAttributionText('<thought>x</thought>\n공개 응답'), '공개 응답');
     expect(find.byType(DoriAvatarBadge), findsWidgets);
 
-    // 2. Switch to Tools tab and swipe LEFT -> moves from overview -> artifacts -> dag
+    // 2. Switch to Tools tab: horizontal drag must NOT hijack tab switching (so inner horizontal scroll works)
     await tester.tap(find.byKey(const Key('mobile-nav-changes')));
     await tester.pumpAndSettle();
     expect(ctrl.inspectorTab, InspectorTab.overview);
-    final swipeRect = tester.getRect(find.byKey(const Key('tools-horizontal-swipe-zone')));
-    await tester.dragFrom(swipeRect.center, const Offset(-140, 0));
+    expect(find.byKey(const Key('tools-horizontal-swipe-zone')), findsNothing);
+    final contentRect = tester.getRect(find.byKey(const Key('tools-tab-content')));
+    await tester.dragFrom(contentRect.center, const Offset(-140, 0));
+    await tester.pumpAndSettle();
+    expect(ctrl.inspectorTab, InspectorTab.overview);
+    await tester.dragFrom(contentRect.center, const Offset(140, 0));
+    await tester.pumpAndSettle();
+    expect(ctrl.inspectorTab, InspectorTab.overview);
+
+    // Tapping explicit Tools tab headers switches tabs reliably
+    await tester.tap(find.textContaining('Art'));
     await tester.pumpAndSettle();
     expect(ctrl.inspectorTab, InspectorTab.artifacts);
-    await tester.dragFrom(swipeRect.center, const Offset(-140, 0));
+    await tester.tap(find.textContaining('DAG'));
     await tester.pumpAndSettle();
     expect(ctrl.inspectorTab, InspectorTab.dag);
-    await tester.dragFrom(swipeRect.center, const Offset(140, 0));
-    await tester.pumpAndSettle();
-    expect(ctrl.inspectorTab, InspectorTab.artifacts);
   });
 }

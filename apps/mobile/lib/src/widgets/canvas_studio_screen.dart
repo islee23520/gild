@@ -4,6 +4,7 @@ import 'package:flutter/services.dart';
 import 'package:webview_flutter/webview_flutter.dart';
 import '../api_client.dart';
 import '../app_controller.dart';
+import '../biometric_lock.dart';
 import '../e2ee_v2.dart';
 import '../models.dart';
 import '../theme.dart';
@@ -42,8 +43,9 @@ class CanvasOriginSnapshot {
 
 /// Pure-Dart handler for the `GildCanvasBridge` WebView JavaScriptChannel.
 /// Strictly allowlists `/api/canvas` and `/api/canvas/*` routes, forwards GET/POST
-/// through [HerdrTransport] (transparently using E2EE v2 `/api/e2ee/rpc` on remote
-/// hosts), injects workspace `cwd`, and handles `send_to_chat` composer handoffs.
+/// (and DELETE for `/api/canvas/approvers/*`) through [HerdrTransport] (transparently
+/// using E2EE v2 `/api/e2ee/rpc` on remote hosts), injects workspace `cwd`, handles
+/// `send_to_chat` composer handoffs, and bridges hardware biometric approval signing.
 class CanvasBridgeHandler {
   CanvasBridgeHandler({
     required this.transport,
@@ -52,7 +54,8 @@ class CanvasBridgeHandler {
     this.isOriginValid,
     this.onSendToChat,
     this.onReply,
-  });
+    BiometricLockChannel? biometricChannel,
+  }) : biometricChannel = biometricChannel ?? const BiometricLockChannel();
 
   final HerdrTransport transport;
   final GatewayProfile profile;
@@ -60,6 +63,7 @@ class CanvasBridgeHandler {
   final bool Function()? isOriginValid;
   final void Function(String text, {bool closeAfterSend})? onSendToChat;
   final Future<void> Function(Map<String, dynamic> reply)? onReply;
+  final BiometricLockChannel biometricChannel;
 
   static String? normalizeCanvasPath(String rawPath) {
     final trimmed = rawPath.trim();
@@ -136,6 +140,14 @@ class CanvasBridgeHandler {
       ..['cwd'] = cleanCwd;
     final encoded = Uri(queryParameters: params).query;
     return '${uri.path}?$encoded';
+  }
+
+  static bool isApproverRevokePath(String normalizedPath) {
+    final qIdx = normalizedPath.indexOf('?');
+    final pathOnly = qIdx >= 0 ? normalizedPath.substring(0, qIdx) : normalizedPath;
+    if (!pathOnly.startsWith('/api/canvas/approvers/')) return false;
+    final credId = pathOnly.substring('/api/canvas/approvers/'.length);
+    return credId.isNotEmpty && !credId.contains('/');
   }
 
   static bool isSendToChatPath(String normalizedPath) {
@@ -238,6 +250,117 @@ class CanvasBridgeHandler {
         });
       }
 
+      if (type == 'enroll_approval_key' || type == 'canvas.enroll_approval_key') {
+        final challenge = '${msg['challenge'] ?? ''}'.trim();
+        if (challenge.isEmpty) {
+          return _emitReply(reqId, const {
+            'ok': false,
+            'code': 'MISSING_CHALLENGE',
+            'error': 'MISSING_CHALLENGE',
+          });
+        }
+        final principalId = '${msg['principalId'] ?? ''}'.trim();
+        final rawTag = '${msg['keyTag'] ?? ''}'.trim();
+        final rawReason = '${msg['reason'] ?? ''}'.trim();
+        final enrolled = await biometricChannel.enrollApprovalKey(
+          keyTag: rawTag.isEmpty ? null : rawTag,
+          challenge: challenge,
+          principalId: principalId,
+          reason: rawReason.isEmpty
+              ? '고위험 워크플로 승인용 하드웨어 생체 서명 키를 등록합니다.'
+              : rawReason,
+        );
+        if (!enrolled.ok ||
+            enrolled.credentialId.isEmpty ||
+            enrolled.publicKeySpkiPem.isEmpty ||
+            enrolled.enrollmentSignature.trim().isEmpty) {
+          return _emitReply(reqId, {
+            'ok': false,
+            'code': 'BIOMETRIC_ENROLL_FAILED',
+            'error': enrolled.error.isNotEmpty
+                ? enrolled.error
+                : 'BIOMETRIC_ENROLL_FAILED',
+          });
+        }
+        return _emitReply(reqId, {
+          'ok': true,
+          'data': {
+            'credentialId': enrolled.credentialId,
+            'platform': enrolled.platform,
+            'publicKeySpkiPem': enrolled.publicKeySpkiPem,
+            'enrollmentSignature': enrolled.enrollmentSignature,
+            if (enrolled.attestation != null) 'attestation': enrolled.attestation,
+          },
+        });
+      }
+
+      if (type == 'sign_approval_challenge' ||
+          type == 'canvas.sign_approval_challenge') {
+        final credId = '${msg['credentialId'] ?? ''}'.trim();
+        final payloadCanonical = '${msg['payloadCanonical'] ?? ''}';
+        if (credId.isEmpty || payloadCanonical.trim().isEmpty) {
+          return _emitReply(reqId, const {
+            'ok': false,
+            'code': 'BIOMETRIC_SIGN_FAILED',
+            'error': 'credentialId and payloadCanonical are required',
+          });
+        }
+        final rawReason = '${msg['reason'] ?? ''}'.trim();
+        final signed = await biometricChannel.signApprovalChallenge(
+          credentialId: credId,
+          payloadCanonical: payloadCanonical,
+          reason: rawReason.isEmpty
+              ? '워크플로 승인 요청에 하드웨어 생체 서명합니다.'
+              : rawReason,
+        );
+        if (!signed.ok || signed.signatureB64.trim().isEmpty) {
+          return _emitReply(reqId, {
+            'ok': false,
+            'code': 'BIOMETRIC_SIGN_FAILED',
+            'error': signed.error.isNotEmpty
+                ? signed.error
+                : 'BIOMETRIC_SIGN_FAILED',
+          });
+        }
+        return _emitReply(reqId, {
+          'ok': true,
+          'data': {
+            'credentialId':
+                signed.credentialId.isNotEmpty ? signed.credentialId : credId,
+            'platform': signed.platform,
+            'signatureB64': signed.signatureB64,
+          },
+        });
+      }
+
+      if (type == 'revoke_approval_key' ||
+          type == 'canvas.revoke_approval_key') {
+        final credId = '${msg['credentialId'] ?? ''}'.trim();
+        if (credId.isEmpty) {
+          return _emitReply(reqId, const {
+            'ok': false,
+            'code': 'BIOMETRIC_REVOKE_FAILED',
+            'error': 'credentialId is required',
+          });
+        }
+        final revoked = await biometricChannel.revokeApprovalKey(
+          credentialId: credId,
+        );
+        if (!revoked.ok) {
+          return _emitReply(reqId, {
+            'ok': false,
+            'code': 'BIOMETRIC_REVOKE_FAILED',
+            'error': revoked.error.isNotEmpty
+                ? revoked.error
+                : 'BIOMETRIC_REVOKE_FAILED',
+          });
+        }
+        return _emitReply(reqId, {
+          'ok': true,
+          'data': {'ok': true, 'credentialId': credId},
+        });
+      }
+
       final rawPath = '${msg['path'] ?? ''}';
       final normalizedPath = normalizeCanvasPath(rawPath);
       if (normalizedPath == null) {
@@ -263,6 +386,19 @@ class CanvasBridgeHandler {
           'ok': true,
           'data': {'ok': true, 'quoted': formatted},
         });
+      }
+
+      if (method == 'DELETE') {
+        if (!isApproverRevokePath(normalizedPath)) {
+          return _emitReply(reqId, const {
+            'ok': false,
+            'code': 'METHOD_NOT_ALLOWED',
+            'error': 'METHOD_NOT_ALLOWED',
+          });
+        }
+        final pathWithCwd = withCwdQuery(normalizedPath, cwd);
+        final data = await transport.deleteJson(profile, pathWithCwd);
+        return _emitReply(reqId, {'ok': true, 'data': data});
       }
 
       if (method != 'GET' && method != 'POST') {
@@ -320,6 +456,7 @@ class CanvasStudioScreen extends StatefulWidget {
     this.canvasId,
     this.cwd,
     this.transport,
+    this.biometricChannel,
     this.onClose,
   });
 
@@ -328,6 +465,7 @@ class CanvasStudioScreen extends StatefulWidget {
   final String? canvasId;
   final String? cwd;
   final HerdrTransport? transport;
+  final BiometricLockChannel? biometricChannel;
   final VoidCallback? onClose;
 
   static MaterialPageRoute<void> route(
@@ -386,6 +524,7 @@ class _CanvasStudioScreenState extends State<CanvasStudioScreen> {
       isOriginValid: _isOriginCurrent,
       onSendToChat: _handleSendToChat,
       onReply: _sendReplyToWebView,
+      biometricChannel: widget.biometricChannel,
     );
     if (_hasNativeWebView) {
       _bootCanvasWebView();

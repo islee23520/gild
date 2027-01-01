@@ -4,8 +4,8 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="color-scheme" content="dark">
-  <title>Gild — AI Agent Team Chat Workspace</title>
-  <meta name="description" content="Connect coding agent sessions across macOS, Linux, and Windows into one E2EE v2 team chat workspace on desktop, iPad, and mobile.">
+  <title>Gild — AI Agent Team Chat &amp; Unified Canvas Workspace</title>
+  <meta name="description" content="Connect coding agent sessions across macOS, Linux, and Windows into one E2EE v2 workspace with Unified Canvas, embedded MIT Agent Suite, live terminals, and hardware biometric approvals.">
   <link rel="icon" type="image/png" href="assets/gild-icon.png">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -21,8 +21,8 @@
       </a>
       <nav class="nav-links" aria-label="Primary">
         <a href="#architecture" data-i18n="nav.architecture">Architecture</a>
+        <a href="#canvas" data-i18n="nav.canvas">Canvas</a>
         <a href="#preview" data-i18n="nav.preview">Preview</a>
-        <a href="#cast" data-i18n="nav.cast">Crew</a>
         <a href="#security" data-i18n="nav.security">E2EE</a>
         <a href="#stack" data-i18n="nav.stack">Stack</a>
         <a href="#self-host" data-i18n="nav.selfhost">Self-Host</a>
@@ -51,12 +51,12 @@
     <section class="hero">
       <div class="container hero-grid">
         <div class="hero-copy">
-          <p class="eyebrow" data-i18n="hero.eyebrow">Desktop, iPad, and Mobile · E2EE v2</p>
+          <p class="eyebrow" data-i18n="hero.eyebrow">Desktop, iPad, Mobile &amp; Canvas · E2EE v2</p>
           <h1 data-i18n-html="hero.titleHtml">Every machine's<br>agent sessions,<br>in one encrypted room.</h1>
           <p class="lead" data-i18n-html="hero.leadHtml">
             Bring coding agents running across macOS, Linux, and Windows into
-            <strong>Gild</strong> — one shared team-chat workspace.
-            Chat, inspect tables and diffs, switch to a live terminal, and approve work from desktop, iPad, or mobile with end-to-end encrypted payloads (<strong>E2EE v2</strong>).
+            <strong>Gild</strong> — one shared team-chat and <strong>Unified Canvas</strong> workspace.
+            Orchestrate DAG × Swarm pipelines, inspect tables and diffs, switch to a scroll-first live terminal, and sign approval gates with hardware biometrics over <strong>E2EE v2</strong>.
           </p>
 
           <div class="installer-card" id="install" aria-label="One-shot installer">
@@ -110,21 +110,21 @@
                 <img class="av av-sora" src="assets/teammate-sora.png" alt="Sora" width="40" height="40">
                 <div class="msg-body">
                   <div class="msg-head"><strong>Sora</strong><span>Architect · host-alpha</span></div>
-                  <p data-i18n="stage.msg1">Finished verifying the Swarm × DAG layered graph and Markdown table renderer. Ready to merge?</p>
+                  <p data-i18n="stage.msg1">Staged a Ghost Diff on the Mina node in Gild Unified Canvas and published [Canvas Delta] to chat.</p>
                 </div>
               </article>
               <article class="msg">
                 <img class="av av-mina" src="assets/teammate-mina.png" alt="Mina" width="40" height="40">
                 <div class="msg-body">
                   <div class="msg-head"><strong>Mina</strong><span>Fast Builder · host-beta</span></div>
-                  <p data-i18n="stage.msg2">Desktop, iPad, and mobile UI tests and chunked encrypted media transfers are all green.</p>
+                  <p data-i18n="stage.msg2">Scroll-first mobile PTY, chat↔terminal sync, and offline Canvas Studio over E2EE v2 are all green.</p>
                 </div>
               </article>
               <article class="msg">
                 <img class="av av-leo" src="assets/teammate-leo.png" alt="Leo" width="40" height="40">
                 <div class="msg-body">
                   <div class="msg-head"><strong>Leo</strong><span>Auth · Security</span></div>
-                  <p data-i18n="stage.msg3">Device session keys verified. Revoked hosts are removed from the trusted host list on disconnect.</p>
+                  <p data-i18n="stage.msg3">HotL gate signature verified via hardware attestation. Self-review stays blocked on approval nodes.</p>
                 </div>
               </article>
             </div>
@@ -147,20 +147,188 @@
       <div class="container">
         <div class="arch-ledger">
           <div class="arch-item is-primary">
-            <h2 data-i18n="arch.1.title">Multi-Machine Team Chat</h2>
-            <p data-i18n-html="arch.1.descHtml">Follow coding agents and <code>hc</code> terminal sessions across multiple computers in one room, and switch into a live terminal whenever you need direct control.</p>
+            <h2 data-i18n="arch.1.title">Multi-Machine Team Chat &amp; Sync</h2>
+            <p data-i18n-html="arch.1.descHtml">Follow coding agents and <code>hc</code> sessions across hosts with reconciled status and chat ↔ terminal sync, switching straight into raw PTY control whenever needed.</p>
           </div>
           <div class="arch-item">
-            <h2 data-i18n="arch.2.title">End-to-End Encryption (E2EE v2)</h2>
-            <p data-i18n="arch.2.desc">X25519 key exchange and AES-256-GCM encrypt chat, terminal, and media payloads between paired hosts and client devices. The relay forwards ciphertext envelopes.</p>
+            <h2 data-i18n="arch.2.title">Unified Canvas &amp; Spatial C2</h2>
+            <p data-i18n-html="arch.2.descHtml">Plan OmO DAG × AGY Swarm pipelines offline with <code>gild-canvas-v1</code>, bidirectional <code>omo-native_canvas</code> MCP, Ghost Diff staging, and <code>[Canvas Delta]</code> chat bridges.</p>
           </div>
           <div class="arch-item">
-            <h2 data-i18n="arch.3.title">Omarchy Theme Sync</h2>
-            <p data-i18n="arch.3.desc">Live theme tokens verified for WCAG AA 4.5:1 contrast stay consistent across desktop, iPad, and mobile clients.</p>
+            <h2 data-i18n="arch.3.title">E2EE v2 &amp; Biometric Gates</h2>
+            <p data-i18n="arch.3.desc">X25519 and AES-256-GCM protect every payload while WebAuthn L2, Secure Enclave, Touch ID, and Android Keystore X.509 attest Human-on-the-Loop approvals.</p>
           </div>
           <div class="arch-item">
-            <h2 data-i18n="arch.4.title">One Workspace Across Devices</h2>
-            <p data-i18n="arch.4.desc">Desktop chat layout, iPad split workspace, Android APK, and iOS TestFlight share the same sessions, diffs, artifacts, and crew roster.</p>
+            <h2 data-i18n="arch.4.title">Desktop, iPad &amp; Scroll-First Mobile</h2>
+            <p data-i18n="arch.4.desc">Share reconciled sessions, distraction-free composer, scroll-first PTY terminal, offline Canvas Studio, and WCAG AA Omarchy themes across every device.</p>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section class="canvas-section" id="canvas" data-i18n-aria="canvas.sectionAria" aria-label="Gild Unified Canvas and Spatial C2">
+      <div class="container">
+        <div class="canvas-head">
+          <div class="section-head">
+            <p class="eyebrow" data-i18n="canvas.eyebrow">Spatial C2 · gild-canvas-v1</p>
+            <h2 data-i18n="canvas.title">Plan in Canvas. Stage with Ghost Diff. Approve with hardware.</h2>
+            <p data-i18n="canvas.subtitle">An offline, zero-dependency visual whiteboard unifying OmO DAG and AGY Swarm pipelines with Gild teammate nodes, bidirectional MCP edits, and cryptographic biometric approval gates.</p>
+          </div>
+          <div class="canvas-controls">
+            <div class="preview-switch" role="tablist" data-i18n-aria="canvas.modeAria" aria-label="Canvas visualization mode">
+              <button class="preview-tab canvas-mode-btn is-active" data-canvas-mode="hybrid" role="tab" aria-selected="true" type="button">Hybrid</button>
+              <button class="preview-tab canvas-mode-btn" data-canvas-mode="dag" role="tab" aria-selected="false" type="button">OmO DAG</button>
+              <button class="preview-tab canvas-mode-btn" data-canvas-mode="swarm" role="tab" aria-selected="false" type="button">AGY Swarm</button>
+            </div>
+            <button id="canvas-ghost-toggle" class="theme-pill is-active" type="button" aria-pressed="true" data-i18n="canvas.ghostToggle">Ghost Diff On</button>
+          </div>
+        </div>
+
+        <figure id="canvas-stage-panel" class="canvas-board show-ghost" data-canvas-mode="hybrid" data-gestalt-domain-medium="true" data-i18n-aria="canvas.stageAria" aria-label="Interactive Gild Unified Canvas pipeline diagram">
+          <div class="canvas-bar">
+            <div class="canvas-bar-left">
+              <strong>release-pipeline</strong>
+              <code class="canvas-meta-code">gild-canvas-v1 · rev 4</code>
+            </div>
+            <div class="canvas-bar-right">
+              <code id="canvas-mode-readout" class="canvas-meta-code">mode: hybrid</code>
+              <span class="canvas-state-text" data-i18n="canvas.offlineLabel">Offline · E2EE v2 Sync</span>
+            </div>
+          </div>
+
+          <div class="canvas-flow">
+            <div class="canvas-node is-dag" data-node="sora">
+              <div class="canvas-node-head">
+                <img class="av av-sora" src="assets/teammate-sora.png" alt="Sora" width="32" height="32">
+                <div class="canvas-node-id">
+                  <strong>Sora</strong>
+                  <span data-i18n="canvas.n1Role">Architect · dag</span>
+                </div>
+                <span class="canvas-status is-done" data-i18n="canvas.stDone">done</span>
+              </div>
+              <div class="canvas-node-body">
+                <strong data-i18n="canvas.n1Title">Plan &amp; Compile DAG</strong>
+                <code data-i18n="canvas.n1Code">compile_dag · wave 1</code>
+              </div>
+            </div>
+
+            <div class="canvas-edge" aria-hidden="true">
+              <svg viewBox="0 0 40 16" width="40" height="16" focusable="false">
+                <line x1="1" y1="8" x2="31" y2="8" stroke="currentColor" stroke-width="1.5"/>
+                <polygon points="39,8 30,3.5 30,12.5" fill="currentColor"/>
+              </svg>
+            </div>
+
+            <div class="canvas-node is-swarm is-pointed" data-node="mina">
+              <div class="canvas-node-head">
+                <img class="av av-mina" src="assets/teammate-mina.png" alt="Mina" width="32" height="32">
+                <div class="canvas-node-id">
+                  <strong>Mina</strong>
+                  <span data-i18n="canvas.n2Role">Builder · swarm</span>
+                </div>
+                <span class="canvas-status is-run" data-i18n="canvas.stRun">running</span>
+              </div>
+              <div class="canvas-node-body">
+                <strong data-i18n="canvas.n2Title">Patch &amp; Verify Build</strong>
+                <code data-i18n="canvas.n2Code">pointed · host-beta</code>
+              </div>
+              <div class="canvas-ghost-box" id="canvas-ghost-box">
+                <span class="canvas-ghost-label" data-i18n="canvas.ghostLabel">Ghost Diff · Staged</span>
+                <code>+ retry_guard · → Sion</code>
+              </div>
+            </div>
+
+            <div class="canvas-edge is-ghost-edge" aria-hidden="true">
+              <svg viewBox="0 0 40 16" width="40" height="16" focusable="false">
+                <line x1="1" y1="8" x2="31" y2="8" stroke="currentColor" stroke-width="1.5" stroke-dasharray="4 3"/>
+                <polygon points="39,8 30,3.5 30,12.5" fill="currentColor"/>
+              </svg>
+            </div>
+
+            <div class="canvas-node is-dag" data-node="sion">
+              <div class="canvas-node-head">
+                <img class="av av-sion" src="assets/teammate-sion.png" alt="Sion" width="32" height="32">
+                <div class="canvas-node-id">
+                  <strong>Sion</strong>
+                  <span data-i18n="canvas.n3Role">Review · dag</span>
+                </div>
+                <span class="canvas-status" data-i18n="canvas.stQueued">queued</span>
+              </div>
+              <div class="canvas-node-body">
+                <strong data-i18n="canvas.n3Title">Skeptical Gate Review</strong>
+                <code data-i18n="canvas.n3Code">claim_receipt · wave 2</code>
+              </div>
+            </div>
+
+            <div class="canvas-edge" aria-hidden="true">
+              <svg viewBox="0 0 40 16" width="40" height="16" focusable="false">
+                <line x1="1" y1="8" x2="31" y2="8" stroke="currentColor" stroke-width="1.5"/>
+                <polygon points="39,8 30,3.5 30,12.5" fill="currentColor"/>
+              </svg>
+            </div>
+
+            <div class="canvas-node is-gate" data-node="leo">
+              <div class="canvas-node-head">
+                <img class="av av-leo" src="assets/teammate-leo.png" alt="Leo" width="32" height="32">
+                <div class="canvas-node-id">
+                  <strong>Leo</strong>
+                  <span data-i18n="canvas.n4Role">HotL · gate</span>
+                </div>
+                <span class="canvas-status is-wait" data-i18n="canvas.stWait">awaiting</span>
+              </div>
+              <div class="canvas-node-body">
+                <strong data-i18n="canvas.n4Title">Biometric Approval Gate</strong>
+                <code>preventSelfReview: true</code>
+              </div>
+            </div>
+          </div>
+
+          <div class="canvas-bridge">
+            <div class="canvas-delta">
+              <span class="canvas-delta-tag">[Canvas Delta]</span>
+              <span id="canvas-delta-copy" data-i18n="canvas.deltaStaged">Voice + pointed node staged non-destructively on Mina (+ retry_guard → Sion). Review Ghost Diff before commit.</span>
+            </div>
+            <div class="canvas-attest-row" data-i18n-aria="canvas.attestAria" aria-label="Supported biometric approval platforms">
+              <div class="canvas-attest-item">
+                <strong>WebAuthn L2</strong>
+                <span data-i18n="canvas.att1">Passkey · webauthn.get</span>
+              </div>
+              <div class="canvas-attest-item">
+                <strong>macOS Touch ID</strong>
+                <span data-i18n="canvas.att2">Secure Enclave signer</span>
+              </div>
+              <div class="canvas-attest-item">
+                <strong>iOS Secure Enclave</strong>
+                <span data-i18n="canvas.att3">Face ID / Touch ID P-256</span>
+              </div>
+              <div class="canvas-attest-item">
+                <strong>Android Keystore</strong>
+                <span data-i18n="canvas.att4">BiometricPrompt + X.509</span>
+              </div>
+            </div>
+          </div>
+        </figure>
+
+        <div class="canvas-pillars">
+          <div class="canvas-pillar">
+            <span class="canvas-phase" data-i18n="canvas.p1.phase">Phase 01</span>
+            <h3 data-i18n="canvas.p1.title">Offline DAG × Swarm Whiteboard</h3>
+            <p data-i18n-html="canvas.p1.descHtml">Zero-dependency offline canvas with Gild teammate pipeline nodes and deterministic <code>gild-canvas-v1</code> compilation across desktop and mobile.</p>
+          </div>
+          <div class="canvas-pillar">
+            <span class="canvas-phase" data-i18n="canvas.p2.phase">Phase 02</span>
+            <h3 data-i18n="canvas.p2.title">Bidirectional MCP &amp; Chat Delta</h3>
+            <p data-i18n-html="canvas.p2.descHtml"><code>omo-native_canvas</code> lets agents create, patch, and compile graphs while emitting normalized <code>[Canvas Delta]</code> summaries straight into chat.</p>
+          </div>
+          <div class="canvas-pillar">
+            <span class="canvas-phase" data-i18n="canvas.p3.phase">Phase 03</span>
+            <h3 data-i18n="canvas.p3.title">Voice + Pointed-Node Ghost Diff</h3>
+            <p data-i18n="canvas.p3.desc">Point to any node and steer by voice or text. Graph edits stage non-destructively as Ghost Diff previews before touching the committed run.</p>
+          </div>
+          <div class="canvas-pillar">
+            <span class="canvas-phase" data-i18n="canvas.p4.phase">Phase 04</span>
+            <h3 data-i18n="canvas.p4.title">Hardware Biometric Approvals</h3>
+            <p data-i18n-html="canvas.p4.descHtml">Approval nodes pause at <code>awaiting_approval</code> with self-review blocked until signed by WebAuthn L2, Secure Enclave, or Android X.509 attestation.</p>
           </div>
         </div>
       </div>
@@ -391,10 +559,10 @@
                     </div>
                   </div>
                   <div class="mock-card">
-                    <div class="mock-card-head"><strong>Swarm × DAG</strong><span class="mp">3 runs</span></div>
-                    <div class="mock-swarm-row"><span>✓ core</span><em>pass</em></div>
-                    <div class="mock-swarm-row"><span>✓ relay-e2ee</span><em>pass</em></div>
-                    <div class="mock-swarm-row"><span>✓ ui-theme</span><em>pass</em></div>
+                    <div class="mock-card-head"><strong>Swarm × DAG</strong><span class="mp">rev 4</span></div>
+                    <div class="mock-swarm-row"><span>✓ gild-canvas-v1</span><em>sync</em></div>
+                    <div class="mock-swarm-row"><span>✓ chat↔term</span><em>pass</em></div>
+                    <div class="mock-swarm-row"><span>✓ hotl-gate</span><em>ready</em></div>
                   </div>
                   <div class="mock-card">
                     <div class="mock-card-head"><strong data-i18n="mock.gitWorktree">Git · Worktrees</strong><span class="mp is-blue">main</span></div>
@@ -467,11 +635,11 @@
                   <div class="mock-m-work">3 reads · 2 edits · 1 command</div>
                   <div class="mock-phone-bubble">
                     <strong data-i18n-html="mock.mConnTitleHtml">Connected (<code>E2EE v2</code>)</strong>
-                    <p data-i18n="mock.mConnDesc">X25519 key exchange and encrypted media decryption run identically on mobile.</p>
+                    <p data-i18n="mock.mConnDesc">Scroll-first PTY terminal, physical keyboard routing, and offline Canvas Studio stay encrypted end to end.</p>
                     <div class="mock-m-table">
                       <div><span data-i18n="mock.mTblCol1">Area</span><span data-i18n="mock.mTblCol2">Status</span></div>
-                      <div><span data-i18n="mock.mTblRow1">Host Link</span><span>Gild · hc</span></div>
-                      <div><span data-i18n="mock.mTblRow2">Cipher</span><span>AES-256-GCM</span></div>
+                      <div><span data-i18n="mock.mTblRow1">Canvas Studio</span><span>E2EE · Offline</span></div>
+                      <div><span data-i18n="mock.mTblRow2">Terminal PTY</span><span>Scroll-first</span></div>
                     </div>
                   </div>
                 </div>
@@ -565,8 +733,8 @@
 
         <div class="principles-grid">
           <div class="principle">
-            <h3 data-i18n="sec.p1.title">End-to-End Encryption (E2EE v2)</h3>
-            <p data-i18n="sec.p1.desc">X25519 key exchange, HKDF-SHA256, and AES-256-GCM encrypt session payloads between paired hosts and clients. Unencrypted legacy connections are rejected when E2EE is enforced.</p>
+            <h3 data-i18n="sec.p1.title">End-to-End Encryption &amp; Attestation</h3>
+            <p data-i18n="sec.p1.desc">X25519 key exchange, HKDF-SHA256, and AES-256-GCM protect every session payload, while hardware-attested approval signatures (WebAuthn L2, Secure Enclave, Android Keystore X.509) bind decisions to human principals.</p>
           </div>
           <div class="principle">
             <h3 data-i18n="sec.p2.title">Invite-Gated GitHub Access</h3>
@@ -584,8 +752,8 @@
       <div class="container">
         <div class="section-head">
           <p class="eyebrow" data-i18n="stack.eyebrow">Architecture &amp; Open Source</p>
-          <h2 data-i18n="stack.title">Built on Herdr, Rust, Node.js, and Flutter.</h2>
-          <p data-i18n="stack.subtitle">Inspectable from native GPUI terminal shell and Doriterm mesh down to the zero-dependency relay and Flutter client.</p>
+          <h2 data-i18n="stack.title">Built on Herdr, Rust, Node.js, Flutter, and MIT Agent Suite.</h2>
+          <p data-i18n="stack.subtitle">Inspectable from native GPUI terminal shell, Doriterm mesh, and embedded agent runtime down to the zero-dependency relay and Flutter client.</p>
         </div>
 
         <div class="stack-grid">
@@ -595,7 +763,7 @@
               <span class="license-pill">Apache-2.0</span>
             </div>
             <h3 data-i18n="stack.c1.title">Herdr (herdr-app &amp; herdr-core hc)</h3>
-            <p data-i18n-html="stack.c1.descHtml">Gild's desktop client runs as a modular layout inside <strong>herdr-app</strong> (GPUI + QuickJS) directly over <strong>herdr-core (<code>hc</code>)</strong> persistent PTY sessions — keeping native terminals first-class.</p>
+            <p data-i18n-html="stack.c1.descHtml">Gild's desktop client runs as a modular layout inside <strong>herdr-app</strong> (GPUI + QuickJS) directly over <strong>herdr-core (<code>hc</code>)</strong> persistent PTY sessions with reconciled status and chat ↔ terminal sync.</p>
             <div class="stack-tags"><span>GPUI</span><span>QuickJS</span><span>hc PTY</span><span>ES Modules</span></div>
           </article>
 
@@ -625,18 +793,18 @@
               <span class="license-pill">Zero-Dep Node ESM</span>
             </div>
             <h3 data-i18n="stack.c4.title">gild-relay (Node.js 22+)</h3>
-            <p data-i18n-html="stack.c4.descHtml">Zero external npm runtime dependencies — built strictly on Node.js HTTP/WebSocket, <code>node:crypto</code>, and built-in SQLite WAL with GitHub Device Flow and invite approval.</p>
-            <div class="stack-tags"><span>Node.js ESM</span><span>node:crypto</span><span>SQLite WAL</span><span>WebSocket</span></div>
+            <p data-i18n-html="stack.c4.descHtml">Zero external npm runtime dependencies — built strictly on Node.js HTTP/WebSocket, <code>node:crypto</code>, and built-in SQLite WAL with GitHub Device Flow, Canvas delta bus, and pure-JS WebAuthn / X.509 attestation verification.</p>
+            <div class="stack-tags"><span>Node.js ESM</span><span>node:crypto</span><span>WebAuthn L2</span><span>SQLite WAL</span></div>
           </article>
 
           <article class="stack-card is-wide">
             <div class="stack-card-top">
-              <span class="wire-role">Probes &amp; Media Studio</span>
+              <span class="wire-role">Probes, Canvas &amp; Studio</span>
               <span class="license-pill">Python 3 · Three.js MIT</span>
             </div>
-            <h3 data-i18n="stack.c5.title">Stdlib Probes &amp; 3D / AV Studio</h3>
-            <p data-i18n-html="stack.c5.descHtml">Stdlib-only Python 3 probes read agent transcripts, Git graphs/diffs, and Swarm × DAG runs. Media Studio uses <strong>Three.js</strong> for 3D mesh/rig inspection and optional host <code>ffmpeg</code>/<code>ffprobe</code> for video keyframes.</p>
-            <div class="stack-tags"><span>Python 3 stdlib</span><span>Three.js 0.180</span><span>Web Audio</span><span>ffmpeg</span></div>
+            <h3 data-i18n="stack.c5.title">Stdlib Probes, Canvas &amp; 3D Studio</h3>
+            <p data-i18n-html="stack.c5.descHtml">Stdlib-only Python 3 probes drive transcripts, Git graphs/diffs, and <code>gild-canvas-v1</code> offline DAG × Swarm studio alongside <strong>Three.js</strong> 3D mesh/rig inspection and optional host <code>ffmpeg</code>/<code>ffprobe</code>.</p>
+            <div class="stack-tags"><span>Python 3 stdlib</span><span>gild-canvas-v1</span><span>Three.js 0.180</span><span>ffmpeg</span></div>
           </article>
 
           <article class="stack-card is-narrow">
@@ -645,8 +813,33 @@
               <span class="license-pill">BSD-3 · MIT · Apache-2.0</span>
             </div>
             <h3 data-i18n="stack.c6.title">Flutter Native Client</h3>
-            <p data-i18n-html="stack.c6.descHtml">Single native codebase for iOS, iPadOS, and Android built with <strong>Flutter</strong>, <code>xterm</code> ANSI/VT terminal emulation, <code>cryptography</code> E2EE v2, and <code>webview_flutter</code>.</p>
-            <div class="stack-tags"><span>Flutter</span><span>xterm.dart</span><span>cryptography</span><span>webview_flutter</span></div>
+            <p data-i18n-html="stack.c6.descHtml">Native iOS, iPadOS, and Android app with scroll-first <code>xterm</code> PTY (physical keyboard routing), distraction-free composer, offline Canvas Studio, Secure Enclave, and Android <code>BiometricPrompt.CryptoObject</code>.</p>
+            <div class="stack-tags"><span>Flutter</span><span>xterm.dart</span><span>Secure Enclave</span><span>BiometricPrompt</span></div>
+          </article>
+
+          <article class="stack-card is-wide">
+            <div class="stack-card-top">
+              <span class="wire-role">Embedded Agent Runtime</span>
+              <span class="license-pill">MIT Standalone</span>
+            </div>
+            <h3 data-i18n="stack.c7.title">Gild Agent Suite (agent/)</h3>
+            <p data-i18n-html="stack.c7.descHtml">Embedded directly in the monorepo with zero proprietary dependency: standardized <code>gild</code> CLI, <strong>31</strong> subagents, <strong>41</strong> native + <strong>23</strong> bundle skills, <strong>13</strong> MCP servers (including <code>omo-native_canvas</code>), <code>agy-omo-core</code> Rust hot-path binary, and cross-OS <code>hc</code> fleet sync.</p>
+            <div class="stack-tags"><span>gild CLI</span><span>31 Agents</span><span>64 Skills</span><span>13 MCPs</span><span>agy-omo-core</span></div>
+          </article>
+
+          <article class="stack-card is-narrow">
+            <div class="stack-card-top">
+              <span class="wire-role">Monorepo Releases</span>
+              <span class="license-pill">Independent Tracks</span>
+            </div>
+            <h3 data-i18n="stack.c8.title">Component Release Tracks</h3>
+            <p data-i18n="stack.c8.desc">Verified locally with deterministic tarballs and non-colliding tag prefixes per component:</p>
+            <dl class="release-ledger">
+              <div><dt>gild-agent</dt><dd>agent-v5.1.0</dd></div>
+              <div><dt>gild-desktop</dt><dd>desktop-v0.1.116</dd></div>
+              <div><dt>gild-core / relay</dt><dd>v0.3.0</dd></div>
+              <div><dt>gild-mobile</dt><dd>v0.2.84+97</dd></div>
+            </dl>
           </article>
         </div>
 
@@ -671,6 +864,7 @@
             <li><strong>cryptography &amp; cryptography_flutter</strong><span data-i18n="oss.r6">X25519 + HKDF-SHA256 + AES-256-GCM E2EE v2 in Dart</span><em>Apache-2.0</em></li>
             <li><strong>Rust Crates (tokio, axum, rustls, x25519-dalek, aes-gcm, rusqlite)</strong><span data-i18n="oss.r7">Compiled host daemon networking, TLS, crypto, and SQLite</span><em>MIT / Apache-2.0 / BSD-3</em></li>
             <li><strong>Simple Icons · LobeHub Icons · IBM Plex · JetBrains Mono</strong><span data-i18n="oss.r8">Runtime brand marks via herdr-app &amp; web typography</span><em>CC0 / MIT / OFL-1.1</em></li>
+            <li><strong>Gild Agent Suite (agent/ · agy-omo-core)</strong><span data-i18n="oss.r9">Standalone Antigravity plugin suite, 31 agents, 64 skills &amp; 13 MCPs</span><em>MIT</em></li>
           </ul>
           <p class="oss-footnote" data-i18n="oss.footnote">Compatibility and integration references to Herdr, Doriterm, GitHub, Apple, and other projects do not imply official endorsement or affiliation. Full license texts are included inside both the mobile and desktop apps and in THIRD-PARTY-NOTICES.</p>
         </div>

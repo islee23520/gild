@@ -419,6 +419,7 @@ class TerminalDirectInput extends StatefulWidget {
     required this.onOutput,
     required this.composingNotifier,
     required this.child,
+    this.hardwareKeyboard = true,
     this.consumeStickyModifiers,
     this.onKeyboardClosed,
     this.autofocus = false,
@@ -427,6 +428,7 @@ class TerminalDirectInput extends StatefulWidget {
   });
 
   final bool enabled;
+  final bool hardwareKeyboard;
   final FocusNode focusNode;
   final ValueChanged<String> onOutput;
   final ValueNotifier<String> composingNotifier;
@@ -455,7 +457,9 @@ class TerminalDirectInputState extends State<TerminalDirectInput> {
   );
 
   bool get hasInputConnection => _connection != null && _connection!.attached;
-  bool get _active => widget.enabled && !widget.paused;
+  bool get _softKeyboardActive => widget.enabled && !widget.paused;
+  bool get _hardwareKeyActive => widget.hardwareKeyboard && !widget.paused;
+  bool get _canDispatch => _softKeyboardActive || _hardwareKeyActive;
   int get inputGeneration => _tracker.generation;
 
   TextInputConfiguration get _inputConfig => TextInputConfiguration(
@@ -473,9 +477,9 @@ class TerminalDirectInputState extends State<TerminalDirectInput> {
   void initState() {
     super.initState();
     widget.focusNode.addListener(_onFocusChange);
-    if (_active && widget.autofocus) {
+    if (_softKeyboardActive && widget.autofocus) {
       WidgetsBinding.instance.addPostFrameCallback((_) {
-        if (mounted && _active) requestKeyboard();
+        if (mounted && _softKeyboardActive) requestKeyboard();
       });
     }
   }
@@ -487,13 +491,20 @@ class TerminalDirectInputState extends State<TerminalDirectInput> {
       oldWidget.focusNode.removeListener(_onFocusChange);
       widget.focusNode.addListener(_onFocusChange);
     }
-    final wasActive = oldWidget.enabled && !oldWidget.paused;
-    if (!_active && wasActive) {
-      closeKeyboard();
-    } else if (_active && !wasActive && widget.autofocus) {
+    final wasSoftActive = oldWidget.enabled && !oldWidget.paused;
+    final wasHardwareActive = oldWidget.hardwareKeyboard && !oldWidget.paused;
+    if (!_softKeyboardActive && wasSoftActive) {
+      _closeConnection(deferComposingClear: true);
+      if (!_hardwareKeyActive && widget.focusNode.hasFocus) {
+        widget.focusNode.unfocus();
+      }
+    } else if (_softKeyboardActive && !wasSoftActive && (widget.autofocus || widget.focusNode.hasFocus)) {
       WidgetsBinding.instance.addPostFrameCallback((_) {
-        if (mounted && _active) requestKeyboard();
+        if (mounted && _softKeyboardActive) requestKeyboard();
       });
+    }
+    if (!_hardwareKeyActive && wasHardwareActive && !_softKeyboardActive && widget.focusNode.hasFocus) {
+      widget.focusNode.unfocus();
     }
   }
 
@@ -505,20 +516,17 @@ class TerminalDirectInputState extends State<TerminalDirectInput> {
   }
 
   void requestKeyboard() {
-    if (!_active || !mounted) return;
+    if (!_softKeyboardActive || !mounted) return;
     if (!widget.focusNode.hasFocus) {
       widget.focusNode.requestFocus();
     }
     _openConnection();
   }
 
-  void closeKeyboard() {
+  void closeKeyboard({bool unfocus = false}) {
     _closeConnection();
-    if (widget.focusNode.hasFocus) {
+    if ((unfocus || !_hardwareKeyActive) && widget.focusNode.hasFocus) {
       widget.focusNode.unfocus();
-    }
-    if (widget.composingNotifier.value.isNotEmpty) {
-      widget.composingNotifier.value = '';
     }
   }
 
@@ -531,7 +539,7 @@ class TerminalDirectInputState extends State<TerminalDirectInput> {
     if (widget.composingNotifier.value.isNotEmpty) {
       widget.composingNotifier.value = '';
     }
-    if (hasInputConnection) {
+    if (_softKeyboardActive && hasInputConnection) {
       _connection = TextInput.attach(_GenTextInputProxy(this, nextGen), _inputConfig);
       _connection!.setEditingState(_kInitState);
       _connection!.show();
@@ -562,7 +570,7 @@ class TerminalDirectInputState extends State<TerminalDirectInput> {
   /// so composition cancel/commit, sticky modifiers, and destructive buffer rotation behave
   /// identically across every input source.
   void dispatchSequence(String seq, {bool applySticky = false}) {
-    if (!_active || seq.isEmpty) return;
+    if (!_canDispatch || seq.isEmpty) return;
     final out = applySticky ? _applySticky(seq) : seq;
     if (out.isEmpty) return;
     if (out == '\r' || out == '\n') {
@@ -579,19 +587,23 @@ class TerminalDirectInputState extends State<TerminalDirectInput> {
       widget.composingNotifier.value = '';
     }
     widget.onOutput('$commitPayload$out');
-    _rotateConnectionForReset();
+    if (hasInputConnection) {
+      _rotateConnectionForReset();
+    }
   }
 
   /// Flushes any pending Hangul/IME composition at its exact cursor position before emitting `\r`
   /// and rotating the buffer cleanly. Shared by IME `performAction`, keybar Enter, and hardware Enter.
   void submitEnter() {
-    if (!_active) return;
+    if (!_canDispatch) return;
     final commitPayload = _computePendingCompositionCommitPayload();
     if (widget.composingNotifier.value.isNotEmpty) {
       widget.composingNotifier.value = '';
     }
     widget.onOutput('$commitPayload\r');
-    _rotateConnectionForReset();
+    if (hasInputConnection) {
+      _rotateConnectionForReset();
+    }
   }
 
   /// Commits any pending Hangul/IME composition at its exact cursor position before sending
@@ -600,17 +612,17 @@ class TerminalDirectInputState extends State<TerminalDirectInput> {
 
   /// Cancels any pending composition (without committing it) and emits Escape/Ctrl-C cleanly.
   void cancelCompositionAndSend(String seq) {
-    if (!_active) return;
+    if (!_canDispatch) return;
     final hadComp = widget.composingNotifier.value.isNotEmpty;
-    if (hadComp || (seq.isNotEmpty && seq.codeUnitAt(0) < 0x20)) {
+    if (hasInputConnection && (hadComp || (seq.isNotEmpty && seq.codeUnitAt(0) < 0x20))) {
       _rotateConnectionForReset();
     }
     widget.onOutput(seq);
   }
 
   void _onFocusChange() {
-    if (!_active) {
-      _closeConnection();
+    if (!_softKeyboardActive) {
+      if (hasInputConnection) _closeConnection();
       return;
     }
     if (widget.focusNode.hasFocus) {
@@ -621,7 +633,7 @@ class TerminalDirectInputState extends State<TerminalDirectInput> {
   }
 
   void _openConnection() {
-    if (!_active) return;
+    if (!_softKeyboardActive) return;
     if (hasInputConnection) {
       _connection!.show();
       return;
@@ -633,7 +645,7 @@ class TerminalDirectInputState extends State<TerminalDirectInput> {
     _connection!.show();
   }
 
-  void _closeConnection() {
+  void _closeConnection({bool deferComposingClear = false}) {
     final conn = _connection;
     _connection = null;
     _tracker.rotateGeneration();
@@ -642,14 +654,22 @@ class TerminalDirectInputState extends State<TerminalDirectInput> {
     }
     _currentValue = _kInitState;
     if (widget.composingNotifier.value.isNotEmpty) {
-      widget.composingNotifier.value = '';
+      if (deferComposingClear) {
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          if (mounted && widget.composingNotifier.value.isNotEmpty) {
+            widget.composingNotifier.value = '';
+          }
+        });
+      } else {
+        widget.composingNotifier.value = '';
+      }
     }
   }
 
   TextEditingValue? _currentValueForGen(int gen) => gen == _tracker.generation ? _currentValue : null;
 
   void _onEditingValueForGen(int gen, TextEditingValue value) {
-    if (!_active || gen != _tracker.generation) return;
+    if (!_softKeyboardActive || gen != _tracker.generation) return;
     _currentValue = value;
     final diff = _tracker.apply(value, generation: gen);
     if (diff == null) return;
@@ -674,7 +694,7 @@ class TerminalDirectInputState extends State<TerminalDirectInput> {
   }
 
   void _onPerformActionForGen(int gen, TextInputAction action) {
-    if (!_active || gen != _tracker.generation) return;
+    if (!_softKeyboardActive || gen != _tracker.generation) return;
     dispatchSequence('\r', applySticky: true);
   }
 
@@ -690,22 +710,34 @@ class TerminalDirectInputState extends State<TerminalDirectInput> {
   }
 
   KeyEventResult _handleHardwareKey(FocusNode node, KeyEvent event) {
-    if (!_active) return KeyEventResult.ignored;
+    if (!_hardwareKeyActive) return KeyEventResult.ignored;
     if (event is! KeyDownEvent && event is! KeyRepeatEvent) return KeyEventResult.ignored;
     final key = event.logicalKey;
     // During active IME composition, let IME own Backspace so jamo deletion works naturally.
     if (key == LogicalKeyboardKey.backspace && widget.composingNotifier.value.isNotEmpty) {
       return KeyEventResult.ignored;
     }
+    final ctrl = HardwareKeyboard.instance.isControlPressed;
+    final alt = HardwareKeyboard.instance.isAltPressed;
+    final shift = HardwareKeyboard.instance.isShiftPressed;
+    final meta = HardwareKeyboard.instance.isMetaPressed;
     final seq = resolveDirectHardwareKeySequence(
       event,
-      ctrlPressed: HardwareKeyboard.instance.isControlPressed,
-      altPressed: HardwareKeyboard.instance.isAltPressed,
-      shiftPressed: HardwareKeyboard.instance.isShiftPressed,
+      ctrlPressed: ctrl,
+      altPressed: alt,
+      shiftPressed: shift,
     );
     if (seq != null) {
       dispatchSequence(seq, applySticky: true);
       return KeyEventResult.handled;
+    }
+    // Without an attached soft TextInputConnection, forward printable physical keys directly to PTY.
+    if (!hasInputConnection && !ctrl && !alt && !meta) {
+      final ch = event.character;
+      if (ch != null && ch.isNotEmpty && ch.runes.every((r) => r >= 0x20 && r != 0x7f)) {
+        dispatchSequence(ch, applySticky: true);
+        return KeyEventResult.handled;
+      }
     }
     return KeyEventResult.ignored;
   }
@@ -714,7 +746,7 @@ class TerminalDirectInputState extends State<TerminalDirectInput> {
   Widget build(BuildContext context) {
     return Focus(
       focusNode: widget.focusNode,
-      autofocus: _active && widget.autofocus,
+      autofocus: _canDispatch && widget.autofocus,
       onKeyEvent: _handleHardwareKey,
       child: widget.child,
     );

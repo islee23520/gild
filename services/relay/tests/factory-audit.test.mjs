@@ -434,6 +434,50 @@ test('Gild-native embedded agent + .omo signals pass health rows and bridge sess
 
       const blocked = await reqJson(port, `/api/factory/audit?path=${encodeURIComponent(forbiddenRepo)}`);
       assert.equal(blocked.status, 400);
+
+      const remoteSession = await reqJson(port, `/api/factory/audit?path=${encodeURIComponent('C:\\Users\\dev\\remote-repo')}&address=${encodeURIComponent('windows/t99')}`);
+      assert.equal(remoteSession.status, 200);
+      assert.equal(remoteSession.json.ok, true);
+      assert.equal(remoteSession.json.remoteUnavailable, true);
+      assert.equal(remoteSession.json.machine, 'windows');
+      assert.equal(remoteSession.json.repoName, 'remote-repo');
+
+      // R5-M01: remote terminal with empty cwd OR cwd matching local directory MUST NOT audit local defaultRepoRoot
+      const remoteEmpty = await reqJson(port, `/api/factory/audit?address=${encodeURIComponent('omarchy/t7')}`);
+      assert.equal(remoteEmpty.status, 200);
+      assert.equal(remoteEmpty.json.remoteUnavailable, true);
+      assert.equal(remoteEmpty.json.machine, 'omarchy');
+      assert.deepEqual(remoteEmpty.json.rows, []);
+
+      const remoteCollision = await reqJson(port, `/api/factory/audit?path=${encodeURIComponent(defaultRoot)}&address=${encodeURIComponent('omarchy/t7')}`);
+      assert.equal(remoteCollision.status, 200);
+      assert.equal(remoteCollision.json.remoteUnavailable, true);
+      assert.equal(remoteCollision.json.machine, 'omarchy');
+      assert.deepEqual(remoteCollision.json.rows, []);
+
+      // R6 & R7-M01: match hc-bridge canonical address parsing + local hostname alias semantics
+      const localScheme = await reqJson(port, `/api/factory/audit?address=${encodeURIComponent('dori://local')}`);
+      assert.equal(localScheme.status, 200);
+      assert.equal(localScheme.json.remoteUnavailable, undefined);
+      assert.equal(localScheme.json.rows.length, 9);
+
+      const remoteDori = await reqJson(port, `/api/factory/audit?address=${encodeURIComponent('dori://remote-node')}`);
+      assert.equal(remoteDori.status, 200);
+      assert.equal(remoteDori.json.remoteUnavailable, true);
+      assert.equal(remoteDori.json.machine, 'remote-node');
+      assert.deepEqual(remoteDori.json.rows, []);
+
+      const prevHostLabel = process.env.HERDR_HOST_LABEL;
+      process.env.HERDR_HOST_LABEL = 'relay-test';
+      try {
+        const localAlias = await reqJson(port, `/api/factory/audit?address=${encodeURIComponent('relay-test/t1')}`);
+        assert.equal(localAlias.status, 200);
+        assert.equal(localAlias.json.remoteUnavailable, undefined);
+        assert.equal(localAlias.json.rows.length, 9);
+      } finally {
+        if (prevHostLabel === undefined) delete process.env.HERDR_HOST_LABEL;
+        else process.env.HERDR_HOST_LABEL = prevHostLabel;
+      }
     } finally {
       await new Promise((resolve) => server.close(resolve));
     }

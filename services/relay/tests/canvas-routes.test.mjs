@@ -4,6 +4,7 @@ import http from 'node:http';
 import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
+import { createCanvasRouteHandler } from '../server/canvas-routes.mjs';
 import { createRouter } from '../server/routes.mjs';
 
 const makeBridge = () => ({
@@ -279,15 +280,18 @@ test('canvas REST routes enforce auth/cwd isolation, RFC 6902 patching, voice st
     assert.equal(compileJson.ok, true);
     assert.ok(Array.isArray(compileJson.waves) && compileJson.waves.length >= 2);
 
-    // 11. Run --dry-run -> emits canvas.run_update
+    // 11. Run --dry-run -> returns 202 { ok, runKey, status } and emits canvas.run_update
     const runRes = await fetch(`${base}/api/canvas/flow-alpha/run`, {
       method: 'POST',
       headers: auth,
       body: JSON.stringify({ dryRun: true, timeout: 60, cwd: workDir }),
     });
-    assert.equal(runRes.status, 200);
+    assert.equal(runRes.status, 202);
     const runJson = await runRes.json();
     assert.equal(runJson.ok, true);
+    assert.equal(runJson.runKey, 'flow-alpha');
+    assert.equal(runJson.status, 'running');
+    assert.equal(runJson.outcome, 'dry_run');
     assert.equal(runJson.dryRun, true);
     const runFrame = await sse.waitFrame((f) => f.includes('event: canvas.run_update'));
     assert.match(runFrame, /"canvasId":"flow-alpha"/);
@@ -373,5 +377,38 @@ test('standalone relay serves /api/studio/canvas, canvas static assets, and /api
     else process.env.GILD_RELAY_STANDALONE_STUDIO = prevStandalone;
     srv.close();
     fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('R2-M03 run and resume endpoints normalize top-level 202 status strictly to running or paused', async (t) => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'gild-canvas-m03-'));
+  let nextStatus = 'paused';
+  const fakeStore = {
+    validateCwd: (c) => c || dir,
+    run: async ({ id, dryRun }) => ({ key: id, dryRun, status: nextStatus }),
+    resume: async ({ id }) => ({ key: id, status: nextStatus }),
+  };
+  const handler = createCanvasRouteHandler({ store: fakeStore, allowedRoots: [dir], defaultCwd: dir });
+  const srv = http.createServer(async (req, res) => {
+    const url = new URL(req.url || '/', 'http://127.0.0.1');
+    const sendJson = (r, st, body) => { r.writeHead(st, { 'content-type': 'application/json' }); r.end(JSON.stringify(body)); };
+    const readBodyJson = async () => ({ cwd: dir });
+    if (!await handler({ req, res, url, pathname: url.pathname, readBodyJson, sendJson, authUser: { login: 'alice', id: 'dev-a', isLocalOwner: true } })) sendJson(res, 404, { ok: false });
+  });
+  await new Promise((r) => srv.listen(0, '127.0.0.1', r));
+  const base = `http://127.0.0.1:${srv.address().port}`;
+  t.after(() => { srv.close(); fs.rmSync(dir, { recursive: true, force: true }); });
+
+  for (const [cliStatus, expectedStatus] of [['paused', 'paused'], ['completed', 'running'], ['dry_run', 'running']]) {
+    nextStatus = cliStatus;
+    for (const action of ['run', 'resume']) {
+      const res = await fetch(`${base}/api/canvas/wf-1/${action}`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: '{}' });
+      assert.equal(res.status, 202);
+      const json = await res.json();
+      assert.equal(json.ok, true);
+      assert.equal(json.runKey, 'wf-1');
+      assert.equal(json.status, expectedStatus);
+      assert.equal(json.outcome, cliStatus);
+    }
   }
 });

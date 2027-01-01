@@ -233,7 +233,7 @@ export const createRouter = ({ bridge, dataDir, authToken = '', githubAuth = nul
       if (p.startsWith('/api/e2ee/')) {
         return sendJson(res, 503, { ok: false, code: 'host_offline', error: 'No connected host tunnel' }, req);
       }
-      if (await handleCanvasRoutes({ req, res, url, pathname: p, readBodyJson, sendJson })) return undefined;
+      if (await handleCanvasRoutes({ req, res, url, pathname: p, readBodyJson, sendJson, authUser })) return undefined;
       if (p === '/api/state' && req.method === 'GET') {
         const forceSync = url.searchParams.get('forceSync') === '1';
         const machines = await bridge.listMachines(forceSync);
@@ -398,12 +398,14 @@ export const createRouter = ({ bridge, dataDir, authToken = '', githubAuth = nul
 
       if (p === '/api/git' && req.method === 'GET') {
         const tm = await resolveTerminal(String(url.searchParams.get('address') || '').trim());
-        return sendJson(res, 200, await bridge.probeGit(tm, { scope: url.searchParams.get('scope') === 'current' ? 'current' : 'all', remotes: url.searchParams.get('remotes') === '0' ? '0' : '1' }));
+        const subRepo = String(url.searchParams.get('subRepo') || '').trim();
+        return sendJson(res, 200, await bridge.probeGit(tm, { scope: url.searchParams.get('scope') === 'current' ? 'current' : 'all', remotes: url.searchParams.get('remotes') === '0' ? '0' : '1', ...(subRepo ? { subRepo } : {}) }));
       }
       if (p === '/api/git/commit' && req.method === 'GET') {
         const sha = String(url.searchParams.get('sha') || '').trim();
         if (!sha) return sendJson(res, 400, { error: 'sha required' });
-        return sendJson(res, 200, await bridge.probeGitCommit(await resolveTerminal(String(url.searchParams.get('address') || '').trim()), sha));
+        const subRepo = String(url.searchParams.get('subRepo') || '').trim();
+        return sendJson(res, 200, await bridge.probeGitCommit(await resolveTerminal(String(url.searchParams.get('address') || '').trim()), sha, ...(subRepo ? [subRepo] : [])));
       }
       if (p === '/api/dags' && req.method === 'GET') return sendJson(res, 200, await bridge.probeDags(await resolveTerminal(String(url.searchParams.get('address') || '').trim())));
       if (p === '/api/dags/invalidate' && req.method === 'POST') {

@@ -88,14 +88,23 @@ void main() {
     expect(find.text('붙여넣기'), findsOneWidget);
     expect(find.byKey(const Key('terminal-send-enter')), findsOneWidget);
 
-    // Mobile terminal opens in Direct Input mode by default (!embedded) with auto-keyboard bridge enabled.
+    // Mobile terminal opens in read/scroll-first mode: no soft keyboard popup on entry,
+    // while physical hardware keyboard routing stays active.
     expect(find.byKey(const Key('terminal-ime-input-bar')), findsNothing);
     expect(find.byType(TerminalDirectInput), findsOneWidget);
-    expect(tester.widget<TerminalDirectInput>(find.byType(TerminalDirectInput)).enabled, isTrue);
+    expect(tester.widget<TerminalDirectInput>(find.byType(TerminalDirectInput)).enabled, isFalse);
+    expect(tester.widget<TerminalDirectInput>(find.byType(TerminalDirectInput)).hardwareKeyboard, isTrue);
     expect(tester.widget<TerminalDirectInput>(find.byType(TerminalDirectInput)).autofocus, isTrue);
+    expect(tester.state<TerminalDirectInputState>(find.byType(TerminalDirectInput)).hasInputConnection, isFalse);
 
     // Distinct Direct Terminal Keyboard vs Chat-style IME Input Bar toggle
     expect(find.byKey(const Key('terminal-direct-kbd-toggle')), findsOneWidget);
+
+    // Tapping Direct keyboard toggle explicitly opens direct input mode
+    await tester.tap(find.byKey(const Key('terminal-direct-kbd-toggle')));
+    await tester.pump();
+    expect(tester.widget<TerminalDirectInput>(find.byType(TerminalDirectInput)).enabled, isTrue);
+    expect(tester.state<TerminalDirectInputState>(find.byType(TerminalDirectInput)).hasInputConnection, isTrue);
 
     // Switching to IME Input Bar turns off direct mode and opens the line composer bar
     await tester.tap(find.byKey(const Key('terminal-kbd-toggle')));
@@ -711,8 +720,12 @@ void main() {
     ));
     await tester.pumpAndSettle();
 
-    // Permanent tablet left sidebar is visible alongside TerminalDirectInput and virtualizes all 300 expanded children.
+    // Permanent tablet left sidebar is visible alongside TerminalDirectInput (never paused,
+    // does not auto-open soft keyboard on entry, attaches cleanly on explicit toggle) and virtualizes 300 children.
     final directState = tester.state<TerminalDirectInputState>(find.byType(TerminalDirectInput));
+    expect(directState.hasInputConnection, isFalse);
+    await tester.tap(find.byKey(const Key('terminal-direct-kbd-toggle')));
+    await tester.pump();
     expect(directState.hasInputConnection, isTrue);
     expect(find.byKey(const Key('drawer-tab-spaces')), findsOneWidget);
     // Virtualized inside single expanded workspace: tail agent #299 is NOT built offscreen!

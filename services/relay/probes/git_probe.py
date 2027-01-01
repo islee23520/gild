@@ -201,27 +201,44 @@ def inspect_commit(top: str, sha: str) -> dict:
     return {"hash": parts[0].strip() if parts else clean[:7], "author": parts[1].strip() if len(parts) > 1 else "", "date": parts[2].strip() if len(parts) > 2 else "", "message": (parts[3].strip() if len(parts) > 3 else "")[:1200], "statLines": [ln.rstrip() for ln in stat.strip().splitlines()[:32] if ln.strip()]}
 
 
-def parse_cli_args(argv: list[str]) -> tuple[str, str, str, str, str, int]:
-    pos, opts, i = [], {"scope": "", "remotes": "", "limit": ""}, 1
+def parse_cli_args(argv: list[str]) -> tuple[str, str, str, str, str, int, str]:
+    pos, opts, i = [], {"scope": "", "remotes": "", "limit": "", "sub-repo": ""}, 1
     while i < len(argv):
         a = argv[i]
         if a == "--no-remotes":
             opts["remotes"] = "0"
-        elif a in ("--scope", "--remotes", "--limit", "-n") and i + 1 < len(argv):
+        elif a in ("--scope", "--remotes", "--limit", "--sub-repo", "-n") and i + 1 < len(argv):
             opts["limit" if a == "-n" else a[2:]] = argv[i + 1]
             i += 1
-        elif a.startswith(("--scope=", "--remotes=", "--limit=")):
+        elif a.startswith(("--scope=", "--remotes=", "--limit=", "--sub-repo=")):
             k, v = a[2:].split("=", 1)
             opts[k] = v
         else:
             pos.append(a)
         i += 1
     arg1, rest = (pos[0] if pos else ""), pos[1:]
+    sub_repo = opts["sub-repo"].strip()
     if rest[:1] in (["gh"], ["commit"]):
-        return arg1, rest[0], (rest[1] if len(rest) > 1 else ""), "all", "1", 120
+        return arg1, rest[0], (rest[1] if len(rest) > 1 else ""), "all", "1", 120, sub_repo
     rest = rest[1:] if rest[:1] == ["overview"] else rest
     raw_s, raw_r, raw_l = opts["scope"] or (rest[0] if rest else "all"), opts["remotes"] or (rest[1] if len(rest) > 1 else "1"), opts["limit"] or (rest[2] if len(rest) > 2 else "120")
-    return arg1, "overview", "", ("current" if raw_s == "current" else "all"), ("0" if str(raw_r).lower() in ("0", "false", "no") else "1"), (max(1, min(500, int(raw_l))) if str(raw_l).isdigit() else 120)
+    return arg1, "overview", "", ("current" if raw_s == "current" else "all"), ("0" if str(raw_r).lower() in ("0", "false", "no") else "1"), (max(1, min(500, int(raw_l))) if str(raw_l).isdigit() else 120), sub_repo
+
+
+def resolve_sub_repo(top: str, raw_sub: str) -> str:
+    clean = (raw_sub or "").strip().replace("\\", "/").strip("/")
+    if not clean or "\x00" in clean or re.match(r"^[A-Za-z]:", clean):
+        return top
+    segs = [s for s in clean.split("/") if s]
+    if not segs or any(s in (".", "..") for s in segs):
+        return top
+    real_top = os.path.realpath(top)
+    cand = os.path.realpath(os.path.join(real_top, *segs))
+    if cand != real_top and cand.startswith(real_top + os.sep) and os.path.isdir(cand):
+        rc_s, sub_top = run_cmd(["git", "rev-parse", "--show-toplevel"], cwd=cand, timeout=3.0)
+        if rc_s == 0 and sub_top.strip():
+            return sub_top.strip()
+    return top
 
 
 def collect_dirty_count(top: str) -> int:
@@ -229,8 +246,56 @@ def collect_dirty_count(top: str) -> int:
     return sum(1 for ln in out.splitlines() if ln.strip()) if rc == 0 else 0
 
 
+def _inspect_submodule(top: str, item: tuple[str, str, str]) -> dict:
+    prefix, sha, rel = item
+    status = {"-": "uninitialized", "+": "modified", "U": "conflict"}.get(prefix, "clean")
+    full_path = os.path.join(top, *rel.split("/"))
+    if status == "uninitialized" or not os.path.isdir(full_path):
+        return {
+            "name": rel, "relPath": rel, "path": full_path, "head": sha[:7],
+            "status": status, "branch": "", "dirty": 0, "isSubmodule": True,
+        }
+    rc_b, br_out = run_cmd(["git", "--no-optional-locks", "symbolic-ref", "--short", "HEAD"], cwd=full_path, timeout=2.5)
+    branch = br_out.strip() if rc_b == 0 else ""
+    if not branch:
+        _, h_out = run_cmd(["git", "--no-optional-locks", "rev-parse", "--short", "HEAD"], cwd=full_path, timeout=2.5)
+        branch = f"HEAD@{h_out.strip()}" if h_out.strip() else f"HEAD@{sha[:7]}"
+    dirty = collect_dirty_count(full_path)
+    return {
+        "name": rel, "relPath": rel, "path": full_path, "head": sha[:7],
+        "status": status, "branch": branch, "dirty": dirty, "isSubmodule": True,
+    }
+
+
+def collect_submodules(top: str) -> list[dict]:
+    rc, out = run_cmd(["git", "--no-optional-locks", "submodule", "status", "--recursive"], cwd=top, timeout=4.0)
+    if rc != 0 or not out.strip():
+        return []
+    parsed: list[tuple[str, str, str]] = []
+    for raw in out.splitlines():
+        if len(raw) < 9:
+            continue
+        prefix = raw[0] if raw[0] in (" ", "-", "+", "U") else " "
+        rest = raw[1:].strip() if raw[0] in (" ", "-", "+", "U") else raw.strip()
+        parts = rest.split(None, 1)
+        if len(parts) < 2:
+            continue
+        sha = parts[0].strip()
+        rel = parts[1].strip()
+        if " (" in rel and rel.endswith(")"):
+            rel = rel.rsplit(" (", 1)[0].strip()
+        rel_posix = rel.replace("\\", "/").strip("/")
+        if rel_posix and ".." not in rel_posix.split("/"):
+            parsed.append((prefix, sha, rel_posix))
+    picked = parsed[:30]
+    if not picked:
+        return []
+    with ThreadPoolExecutor(max_workers=min(6, len(picked))) as pool:
+        return list(pool.map(lambda it: _inspect_submodule(top, it), picked))
+
+
 def main() -> None:
-    raw_arg1, mode, sha, scope, remotes, limit = parse_cli_args(sys.argv)
+    raw_arg1, mode, sha, scope, remotes, limit, sub_repo = parse_cli_args(sys.argv)
     if mode == "gh":
         prs, issues, src = collect_github(raw_arg1, None)
         sys.stdout.write(json.dumps({"prs": prs, "issues": issues, "ghSource": src, "ghAvailable": src != "none"}, ensure_ascii=False))
@@ -244,6 +309,8 @@ def main() -> None:
     if rc != 0 or not top:
         sys.stdout.write(json.dumps({"isRepo": False}))
         return
+    if sub_repo:
+        top = resolve_sub_repo(top, sub_repo)
     if mode == "commit":
         sys.stdout.write(json.dumps(inspect_commit(top, sha), ensure_ascii=False))
         return
@@ -256,14 +323,16 @@ def main() -> None:
     if rc_ab == 0 and len(ab_out.split()) == 2 and all(x.isdigit() for x in ab_out.split()):
         ahead, behind = int(ab_out.split()[0]), int(ab_out.split()[1])
     slug = parse_repo_slug(run_cmd(["git", "config", "--get", "remote.origin.url"], cwd=top, timeout=2.5)[1])
-    with ThreadPoolExecutor(max_workers=4) as pool:
+    with ThreadPoolExecutor(max_workers=5) as pool:
         f_c, f_d = pool.submit(collect_commits, top, head_hash, scope, remotes, limit), pool.submit(collect_dirty_count, top)
         f_w, f_g = pool.submit(collect_worktrees, top), pool.submit(collect_github, slug, top)
-        commits, dirty_count, worktrees, (prs, issues, gh_src) = f_c.result(), f_d.result(), f_w.result(), f_g.result()
+        f_s = pool.submit(collect_submodules, top)
+        commits, dirty_count, worktrees, (prs, issues, gh_src), submodules = f_c.result(), f_d.result(), f_w.result(), f_g.result(), f_s.result()
     sys.stdout.write(json.dumps({
         "isRepo": True, "root": top, "repoName": os.path.basename(top.rstrip("/\\")) or top,
         "repoSlug": slug, "branch": branch, "headHash": head_hash, "dirtyCount": dirty_count,
         "ahead": ahead, "behind": behind, "commits": commits, "worktrees": worktrees,
+        "submodules": submodules,
         "prs": prs, "issues": issues, "ghSource": gh_src, "ghAvailable": bool(find_gh_bin()) or gh_src != "none",
     }, ensure_ascii=False))
 

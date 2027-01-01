@@ -54,23 +54,30 @@ test('resolveComposerAutoGrow and toggleComposerExpanded switch cleanly between 
   assert.equal(syncComposerAutoGrow(view), false); // idempotent
   assert.deepEqual(calls, [[1, 4]]);
 
-  assert.equal(toggleComposerExpanded(view, { notify: () => { notified += 1; } }), true);
+  const persisted = [];
+  assert.equal(toggleComposerExpanded(view, { notify: () => { notified += 1; } }, (v) => persisted.push(v)), true);
   assert.equal(focused, 1);
   assert.equal(notified, 1);
   assert.equal(calls.length, 2);
   assert.equal(calls[1][0], 3);
+  assert.deepEqual(persisted, [true]);
 });
 
-test('Desktop composer.js, composer-controls.js, and main.js wire slim bar and expand toggle cleanly', () => {
+test('Desktop composer.js, composer-controls.js, settings-store.js, and main.js persist composerExpanded across clears, sends, and restarts', () => {
   const readMod = (rel) => fs.readFileSync(path.join(ROOT, 'mods', 'chat-layout', rel), 'utf8');
   const composerJs = readMod('ui/composer.js');
   const controlsJs = readMod('ui/composer-controls.js');
+  const settingsJs = readMod('lib/settings-store.js');
   const mainJs = readMod('main.js');
 
   assert.equal(composerJs.includes('isSlimComposerMode'), true);
   assert.equal(composerJs.includes('renderComposerSlimRow'), true);
+  assert.equal(composerJs.includes('isComposerExpanded'), true);
   assert.equal(controlsJs.includes('composer-slim-row'), true);
   assert.equal(controlsJs.includes('composer-expand-btn'), true);
+  assert.equal(controlsJs.includes('setComposerExpanded'), true);
+  assert.equal(settingsJs.includes('composerExpanded'), true);
   assert.equal(mainJs.includes('composerNeedsLayoutNotify'), true);
   assert.equal(mainJs.includes('syncComposerAutoGrow'), true);
+  assert.equal(mainJs.includes('this.composerExpanded = false'), false);
 });

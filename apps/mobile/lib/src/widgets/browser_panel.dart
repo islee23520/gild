@@ -589,18 +589,11 @@ class _BrowserInspectorPanelState extends State<BrowserInspectorPanel> {
               Text('Gild 내장 브라우저', style: TextStyle(color: p.fg, fontSize: 14, fontWeight: FontWeight.w700)),
               const SizedBox(height: 4),
               Text(
-                '로그인·쿠키·캐시가 자동 유지되며, 2분할로 슬랙과 디스코드를 동시에 볼 수 있습니다.',
+                '로그인·쿠키·캐시가 자동 유지됩니다. 필요한 사이트를 탭으로 열어 사용하세요.',
                 textAlign: TextAlign.center,
                 style: TextStyle(color: p.muted, fontSize: 11.5),
               ),
-              const SizedBox(height: 12),
-              FilledButton.icon(
-                key: const Key('mb-br-slack-discord'),
-                onPressed: () => _st.openSlackAndDiscordSplit(),
-                icon: const Icon(Icons.view_column_rounded, size: 16),
-                label: const Text('슬랙 + 디코 동시 열기', style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600)),
-              ),
-              const SizedBox(height: 12),
+              const SizedBox(height: 14),
               Wrap(
                 spacing: 8,
                 runSpacing: 8,

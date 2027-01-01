@@ -93,14 +93,32 @@ class _DagInspectorTabState extends State<DagInspectorTab> {
     });
   }
 
-  ({String icon, String label, Color color}) _statusMeta(HerdrPalette p, String st) => switch (st) {
-        'running' => (icon: '●', label: 'RUNNING', color: p.yellow),
-        'completed' => (icon: '✓', label: 'DONE', color: p.green),
-        'failed' => (icon: '✕', label: 'FAILED', color: p.red),
-        'paused' => (icon: '❚❚', label: 'PAUSED', color: p.yellow),
-        'skipped' => (icon: '⊘', label: 'SKIPPED', color: p.dim),
-        _ => (icon: '○', label: 'PENDING', color: p.muted),
-      };
+  bool _isAwaitingApproval(Map<String, dynamic> item) =>
+      '${item['status'] ?? ''}' == 'paused' &&
+      '${item['pauseReason'] ?? ''}' == 'awaiting_approval';
+
+  bool _runAwaitingApproval(Map<String, dynamic> run) =>
+      _isAwaitingApproval(run) ||
+      ('${run['status'] ?? ''}' == 'paused' &&
+          asListVal(run['nodes']).any(_isAwaitingApproval));
+
+  ({String icon, String label, Color color}) _statusMeta(
+    HerdrPalette p,
+    String st, {
+    String pauseReason = '',
+  }) {
+    if (st == 'paused' && pauseReason == 'awaiting_approval') {
+      return (icon: '❚❚', label: '승인 대기', color: p.yellow);
+    }
+    return switch (st) {
+      'running' => (icon: '●', label: 'RUNNING', color: p.yellow),
+      'completed' => (icon: '✓', label: 'DONE', color: p.green),
+      'failed' => (icon: '✕', label: 'FAILED', color: p.red),
+      'paused' => (icon: '❚❚', label: 'PAUSED', color: p.yellow),
+      'skipped' => (icon: '⊘', label: 'SKIPPED', color: p.dim),
+      _ => (icon: '○', label: 'PENDING', color: p.muted),
+    };
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -127,7 +145,7 @@ class _DagInspectorTabState extends State<DagInspectorTab> {
         ? _selectedNode.substring('$runKey:'.length)
         : (hintNode.isNotEmpty && nodes.any((n) => '${n['id']}' == hintNode)
             ? hintNode
-            : (nodes.where((n) => n['status'] == 'running' || n['status'] == 'failed').firstOrNull?['id'] ?? nodes.firstOrNull?['id'] ?? '').toString());
+            : (nodes.where((n) => n['status'] == 'paused' || n['status'] == 'running' || n['status'] == 'failed').firstOrNull?['id'] ?? nodes.firstOrNull?['id'] ?? '').toString());
     final selNode = nodes.where((n) => '${n['id']}' == selId).firstOrNull;
 
     return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
@@ -239,21 +257,46 @@ class _DagInspectorTabState extends State<DagInspectorTab> {
   Widget _buildRunHeader(HerdrPalette p, Map<String, dynamic> run) {
     final counts = asMapVal(run['counts']);
     final failed = asIntVal(counts['failed']), running = asIntVal(counts['running']), done = asIntVal(counts['completed']);
+    final awaitingApproval = _runAwaitingApproval(run);
+    final runKey = '${run['key'] ?? ''}';
     final act = run['status'] == 'running' ? asMapVal(run['activity']) : const <String, dynamic>{};
     final actLabel = ['${act['phase'] ?? ''}'.trim(), '${act['tool'] ?? ''}'.trim()].where((s) => s.isNotEmpty).join(' · ');
-    return _box(p, borderColor: running > 0 ? p.accent : p.border, child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+    return _box(p, borderColor: awaitingApproval ? p.yellow : (running > 0 ? p.accent : p.border), child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
       Wrap(spacing: 6, runSpacing: 4, crossAxisAlignment: WrapCrossAlignment.center, children: [
         _chip(run['source'] == 'factory' ? 'FACTORY WORKFLOW' : 'SWARM × DAG', run['source'] == 'factory' ? p.purple : p.accent),
+        if (awaitingApproval)
+          KeyedSubtree(
+            key: const Key('dag-run-awaiting-approval-badge'),
+            child: _chip('승인 대기', p.yellow),
+          ),
         if (actLabel.isNotEmpty) _chip(actLabel, p.yellow),
         Text('${run['name'] ?? run['key']}', maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(color: p.fg, fontSize: 12, fontWeight: FontWeight.w700)),
         if (failed > 0)
-          InkWell(key: const Key('dag-invalidate-failed-btn'), onTap: () => widget.controller.invalidateDagRun('${run['key']}'), child: Padding(padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2), child: Text('↻ 실패 캐시 초기화', style: TextStyle(color: p.accent, fontSize: 10.5, fontWeight: FontWeight.w700)))),
+          InkWell(key: const Key('dag-invalidate-failed-btn'), onTap: () => widget.controller.invalidateDagRun(runKey), child: Padding(padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2), child: Text('↻ 실패 캐시 초기화', style: TextStyle(color: p.accent, fontSize: 10.5, fontWeight: FontWeight.w700)))),
       ]),
       const SizedBox(height: 4),
-      Wrap(spacing: 8, children: [
+      Wrap(spacing: 8, runSpacing: 4, crossAxisAlignment: WrapCrossAlignment.center, children: [
         Text('완료 $done/${asIntVal(run['total'])}', style: TextStyle(color: p.green, fontSize: 10.5, fontWeight: FontWeight.w600)),
         if (running > 0) Text('● 실행 중 $running', style: TextStyle(color: p.yellow, fontSize: 10.5, fontWeight: FontWeight.w600)),
         if (failed > 0) Text('✕ 실패 $failed', style: TextStyle(color: p.red, fontSize: 10.5, fontWeight: FontWeight.w600)),
+        if (awaitingApproval)
+          ActionChip(
+            key: const Key('dag-biometric-approve-canvas'),
+            visualDensity: VisualDensity.compact,
+            backgroundColor: p.yellow.withValues(alpha: 0.16),
+            side: BorderSide(color: p.yellow.withValues(alpha: 0.55)),
+            avatar: Icon(Icons.fingerprint_rounded, size: 14, color: p.yellow),
+            label: Text(
+              '생체 승인 → 캔버스',
+              style: TextStyle(color: p.yellow, fontSize: 10.5, fontWeight: FontWeight.w700),
+            ),
+            onPressed: () => Navigator.of(context).push(
+              CanvasStudioScreen.route(
+                widget.controller,
+                canvasId: runKey,
+              ),
+            ),
+          ),
       ]),
     ]));
   }
@@ -273,7 +316,10 @@ class _DagInspectorTabState extends State<DagInspectorTab> {
       ]);
 
   Widget _buildNodeBox(HerdrPalette p, String runKey, Map<String, dynamic> n, String selId) {
-    final nid = '${n['id'] ?? ''}', st = '${n['status'] ?? 'pending'}', meta = _statusMeta(p, st);
+    final nid = '${n['id'] ?? ''}', st = '${n['status'] ?? 'pending'}';
+    final pauseReason = '${n['pauseReason'] ?? ''}';
+    final awaiting = _isAwaitingApproval(n);
+    final meta = _statusMeta(p, st, pauseReason: pauseReason);
     final selected = nid == selId;
     final deps = (n['deps'] is List) ? (n['deps'] as List).map((e) => '$e').toList() : const <String>[];
     final line2 = ['${n['route'] ?? ''}'.isNotEmpty ? '${n['route']}' : meta.label, if (n['elapsedSec'] != null) '${n['elapsedSec']}s'].join(' · ');
@@ -282,7 +328,7 @@ class _DagInspectorTabState extends State<DagInspectorTab> {
       borderRadius: BorderRadius.circular(7),
       child: Container(
         padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 6),
-        decoration: BoxDecoration(color: selected ? p.accent.withValues(alpha: 0.14) : p.raised, borderRadius: BorderRadius.circular(7), border: Border.all(color: selected ? p.accent : (st == 'failed' ? p.red : (st == 'running' ? p.yellow : p.border)))),
+        decoration: BoxDecoration(color: selected ? p.accent.withValues(alpha: 0.14) : p.raised, borderRadius: BorderRadius.circular(7), border: Border.all(color: selected ? p.accent : (st == 'failed' ? p.red : (awaiting || st == 'running' ? p.yellow : p.border)))),
         child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
           Row(children: [
             Text(meta.icon, style: TextStyle(color: meta.color, fontSize: 10, fontWeight: FontWeight.w700)),
@@ -290,8 +336,15 @@ class _DagInspectorTabState extends State<DagInspectorTab> {
             Expanded(child: Text(nid, maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(color: p.fg, fontSize: 11, fontWeight: FontWeight.w700))),
             if (n['cached'] == true) Text('⚡', style: TextStyle(color: p.green, fontSize: 9.5)),
           ]),
+          if (awaiting) ...[
+            const SizedBox(height: 3),
+            KeyedSubtree(
+              key: Key('dag-node-awaiting-approval-$nid'),
+              child: _chip('승인 대기', p.yellow),
+            ),
+          ],
           const SizedBox(height: 2),
-          Text(line2, maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(color: st == 'failed' ? p.red : p.muted, fontSize: 9.5)),
+          Text(line2, maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(color: st == 'failed' ? p.red : (awaiting ? p.yellow : p.muted), fontSize: 9.5)),
           Text(deps.isNotEmpty ? '← ${deps.join(', ')}' : 'Start node', maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(color: p.dim, fontSize: 9)),
         ]),
       ),
@@ -299,9 +352,11 @@ class _DagInspectorTabState extends State<DagInspectorTab> {
   }
 
   Widget _buildSelectedDetails(HerdrPalette p, String runKey, Map<String, dynamic> n) {
-    final nid = '${n['id'] ?? ''}', st = '${n['status'] ?? 'pending'}', meta = _statusMeta(p, st);
+    final nid = '${n['id'] ?? ''}', st = '${n['status'] ?? 'pending'}';
+    final awaiting = _isAwaitingApproval(n);
+    final meta = _statusMeta(p, st, pauseReason: '${n['pauseReason'] ?? ''}');
     final detail = '${n['error'] ?? ''}'.isNotEmpty ? '${n['error']}' : '${n['preview'] ?? ''}';
-    return _box(p, borderColor: p.accent.withValues(alpha: 0.5), child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+    return _box(p, borderColor: (awaiting ? p.yellow : p.accent).withValues(alpha: 0.5), child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
       Row(children: [
         Text('${meta.icon} ${meta.label}', style: TextStyle(color: meta.color, fontSize: 10.5, fontWeight: FontWeight.w700)),
         const SizedBox(width: 6),
@@ -310,6 +365,7 @@ class _DagInspectorTabState extends State<DagInspectorTab> {
       ]),
       const SizedBox(height: 5),
       Wrap(spacing: 5, runSpacing: 4, children: [
+        if (awaiting) _chip('승인 대기', p.yellow),
         if ('${n['mode'] ?? ''}'.isNotEmpty) _chip('${n['mode']}'.toUpperCase(), p.accent),
         if ('${n['route'] ?? ''}'.isNotEmpty) _chip('${n['route']}', p.muted),
         if ('${n['model'] ?? ''}'.isNotEmpty) _chip('${n['model']}', p.fg),

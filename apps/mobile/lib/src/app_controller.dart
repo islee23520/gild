@@ -581,6 +581,9 @@ class HerdrAppController extends ChangeNotifier {
   }
   NativeInspectorState? inspector;
   GitRepoState gitState = const GitRepoState();
+  String selectedGitSubmodule = '';
+  String rootGitRepoName = '';
+  List<Map<String, dynamic>> rootGitSubmodules = const [];
   DagWorkspaceState dagState = const DagWorkspaceState();
   Map<String, dynamic>? selectedCommitDetail;
   List<Map<String, dynamic>> diffFiles = const [], configFields = const [], slashCommands = const [];
@@ -1181,6 +1184,7 @@ class HerdrAppController extends ChangeNotifier {
       turns = const []; rawScreen = ''; pendingPrompt = null; inspector = null;
     }
     selectedCommitSha = ''; selectedCommitDetail = null;
+    selectedGitSubmodule = ''; rootGitRepoName = ''; rootGitSubmodules = const [];
     gitState = const GitRepoState(); dagState = const DagWorkspaceState();
     diffFiles = const []; configFields = const []; slashCommands = const []; workspaceFiles = const [];
     _lastChatSig = ''; _lastSideSig = ''; doriThreadKey = null; doriInlineReplyKey = null;
@@ -1341,16 +1345,33 @@ class HerdrAppController extends ChangeNotifier {
   Future<void> refreshSidePanels() async {
     final cur = activeSession; if (cur == null || cur.isDori || _disposed) return;
     final addr = cur.address;
+    final subRepo = selectedGitSubmodule;
     final sideSeq = ++_sideReqSeq;
     try {
-      final snap = await fetchSidePanelsSnapshot(_transport, activeProfile, addr, allBranches: gitAllBranches, showRemotes: gitShowRemotes);
-      if (_disposed || sideSeq != _sideReqSeq || activeAddress != addr) return;
-      final sig = '$addr|${sidePanelsSignature(gitState: snap.gitState, dagState: snap.dagState, diffFiles: snap.diffFiles, configFields: snap.configFields, slashCommands: snap.slashCommands, workspaceFiles: snap.workspaceFiles)}|${snap.configPath}|${snap.configOrchestrationGraph?.length ?? 0}';
+      final snap = await fetchSidePanelsSnapshot(_transport, activeProfile, addr, allBranches: gitAllBranches, showRemotes: gitShowRemotes, subRepo: subRepo);
+      if (_disposed || sideSeq != _sideReqSeq || activeAddress != addr || selectedGitSubmodule != subRepo) return;
+      final sig = '$addr|$subRepo|${sidePanelsSignature(gitState: snap.gitState, dagState: snap.dagState, diffFiles: snap.diffFiles, configFields: snap.configFields, slashCommands: snap.slashCommands, workspaceFiles: snap.workspaceFiles)}|${snap.configPath}|${snap.configOrchestrationGraph?.length ?? 0}';
       if (sig == _lastSideSig) return;
       final compChanged = snap.slashCommands.length != slashCommands.length || snap.workspaceFiles.length != workspaceFiles.length;
       _lastSideSig = sig; gitState = snap.gitState; dagState = dagState.chooseNewer(snap.dagState); diffFiles = snap.diffFiles; configFields = snap.configFields; configPath = snap.configPath; configExtraPaths = snap.configExtraPaths; configOrchestrationGraph = snap.configOrchestrationGraph; slashCommands = snap.slashCommands; workspaceFiles = snap.workspaceFiles;
+      if (subRepo.isEmpty) {
+        rootGitRepoName = snap.gitState.repoName;
+        rootGitSubmodules = snap.gitState.submodules;
+      }
       channels.onSide(composerChanged: compChanged); _emit();
     } catch (_) {}
+  }
+
+  Future<void> selectGitSubmodule(String relPath) async {
+    final next = relPath.trim();
+    if (selectedGitSubmodule == next) return;
+    selectedGitSubmodule = next;
+    selectedCommitSha = '';
+    selectedCommitDetail = null;
+    _lastSideSig = '';
+    channels.bump(channels.inspector);
+    _emit();
+    await refreshSidePanels();
   }
 
   Future<void> setGitGraphFilter({bool? allBranches, bool? showRemotes}) async { if (allBranches != null) gitAllBranches = allBranches; if (showRemotes != null) gitShowRemotes = showRemotes; channels.bump(channels.inspector); await refreshSidePanels(); }
@@ -1358,7 +1379,7 @@ class HerdrAppController extends ChangeNotifier {
     if (sha.isEmpty || sha == '*' || selectedCommitSha == sha) { selectedCommitSha = ''; selectedCommitDetail = null; channels.bump(channels.inspector); return; }
     final addr = activeSession?.address; if (addr == null) return;
     selectedCommitSha = sha; loadingCommit = true; channels.bump(channels.inspector);
-    try { final detail = await fetchGitCommitDetail(_transport, activeProfile, address: addr, sha: sha); if (!_disposed && activeAddress == addr && selectedCommitSha == sha) selectedCommitDetail = detail; }
+    try { final detail = await fetchGitCommitDetail(_transport, activeProfile, address: addr, sha: sha, subRepo: selectedGitSubmodule); if (!_disposed && activeAddress == addr && selectedCommitSha == sha) selectedCommitDetail = detail; }
     catch (err) { if (!_disposed && activeAddress == addr && selectedCommitSha == sha) selectedCommitDetail = {'hash': sha, 'error': '$err'}; }
     finally { loadingCommit = false; channels.bump(channels.inspector); }
   }
@@ -2564,11 +2585,53 @@ class HerdrAppController extends ChangeNotifier {
     final active = activeSession;
     final targetCwd = (cwd ?? active?.cwd ?? '').trim();
     final targetAddr = (address ?? active?.address ?? '').trim();
+    final remoteMachine = (active?.machine ?? '').trim().isNotEmpty
+        ? active!.machine!.trim()
+        : (!targetAddr.contains('://') && targetAddr.contains('/') ? targetAddr.split('/').first.trim() : '');
     final params = <String>[];
     if (targetCwd.isNotEmpty) params.add('path=${Uri.encodeQueryComponent(targetCwd)}');
     if (targetAddr.isNotEmpty) params.add('address=${Uri.encodeQueryComponent(targetAddr)}');
     final endpoint = params.isEmpty ? '/api/factory/audit' : '/api/factory/audit?${params.join('&')}';
-    return _transport.getJson(activeProfile, endpoint);
+    try {
+      return await _transport.getJson(activeProfile, endpoint);
+    } catch (err) {
+      final msg = '$err';
+      final isRemotePathErr = remoteMachine.isNotEmpty &&
+          (msg.contains('400') || msg.contains('directory not found') || msg.contains('outside allowed root'));
+      if (isRemotePathErr) {
+        final cleanPath = targetCwd.replaceAll(RegExp(r'[\\/]+$'), '');
+        final repoName = cleanPath.isEmpty ? '' : cleanPath.split(RegExp(r'[\\/]')).where((s) => s.isNotEmpty).lastOrNull ?? '';
+        return {
+          'ok': true,
+          'schemaVersion': 1,
+          'remoteUnavailable': true,
+          'machine': remoteMachine,
+          'repoName': repoName,
+          'summary': const {'pass': 0, 'warn': 0, 'missing': 0, 'ask': 0, 'problem': 0, 'total': 9},
+          'rows': const [],
+          'factory': const {'present': false, 'roles': [], 'workflows': []},
+        };
+      }
+      if (msg.contains('404') || msg.contains('Not found')) {
+        return {
+          'ok': false,
+          'error': '연결된 호스트가 Repo Health API를 아직 지원하지 않습니다. 릴레이/호스트를 업데이트해 주세요.',
+        };
+      }
+      if (msg.contains('directory not found')) {
+        return {
+          'ok': false,
+          'error': '현재 세션의 작업 경로를 릴레이 호스트에서 찾을 수 없습니다.',
+        };
+      }
+      if (msg.contains('path outside allowed root')) {
+        return {
+          'ok': false,
+          'error': '현재 세션 경로는 허용된 워크스페이스 범위 밖입니다.',
+        };
+      }
+      rethrow;
+    }
   }
 
   Future<Map<String, dynamic>> fetchHarnessesStatus({bool refresh = false}) async {

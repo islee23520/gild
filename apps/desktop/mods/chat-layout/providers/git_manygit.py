@@ -64,3 +64,47 @@ def scan_manygit(root_dir: str, max_depth: int = 3, show_tags: bool = True) -> l
         return []
     with ThreadPoolExecutor(max_workers=min(6, len(picked))) as pool:
         return list(pool.map(lambda it: _inspect_subrepo(it, bool(show_tags)), picked))
+
+
+def _inspect_submodule(top: str, item: tuple[str, str, str], show_tags: bool) -> dict:
+    prefix, sha, rel = item
+    status_map = {"-": "uninitialized", "+": "modified", "U": "conflict"}
+    status = status_map.get(prefix, "clean")
+    full_path = os.path.join(top, *rel.split("/"))
+    if status == "uninitialized" or not os.path.isdir(full_path):
+        return {
+            "name": rel, "relPath": rel, "path": full_path, "head": sha[:7],
+            "status": status, "branch": "", "dirty": 0, "tag": "", "isSubmodule": True,
+        }
+    info = _inspect_subrepo((rel, full_path), show_tags)
+    info.update({"relPath": rel, "head": sha[:7], "status": status, "isSubmodule": True})
+    return info
+
+
+def collect_submodules(top: str, show_tags: bool = True) -> list[dict]:
+    if not top or not os.path.isdir(top):
+        return []
+    rc, out = _git_out(["submodule", "status", "--recursive"], top)
+    if rc != 0 or not out.strip():
+        return []
+    parsed: list[tuple[str, str, str]] = []
+    for raw in out.splitlines():
+        if len(raw) < 9:
+            continue
+        prefix = raw[0] if raw[0] in (" ", "-", "+", "U") else " "
+        rest = raw[1:].strip() if raw[0] in (" ", "-", "+", "U") else raw.strip()
+        parts = rest.split(None, 1)
+        if len(parts) < 2:
+            continue
+        sha = parts[0].strip()
+        rel = parts[1].strip()
+        if " (" in rel and rel.endswith(")"):
+            rel = rel.rsplit(" (", 1)[0].strip()
+        rel_posix = rel.replace("\\", "/").strip("/")
+        if rel_posix and ".." not in rel_posix.split("/"):
+            parsed.append((prefix, sha, rel_posix))
+    picked = parsed[:30]
+    if not picked:
+        return []
+    with ThreadPoolExecutor(max_workers=min(6, len(picked))) as pool:
+        return list(pool.map(lambda it: _inspect_submodule(top, it, bool(show_tags)), picked))

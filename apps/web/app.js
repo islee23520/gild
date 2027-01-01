@@ -171,6 +171,51 @@
     });
   });
 
+  const canvasBoard = document.getElementById('canvas-stage-panel');
+  const canvasModeButtons = Array.from(document.querySelectorAll('.canvas-mode-btn'));
+  const canvasModeReadout = document.getElementById('canvas-mode-readout');
+  const canvasGhostToggle = document.getElementById('canvas-ghost-toggle');
+  const canvasDeltaCopy = document.getElementById('canvas-delta-copy');
+
+  const syncCanvasGhostUi = () => {
+    if (!canvasBoard || !canvasGhostToggle || typeof canvasBoard.classList?.contains !== 'function') return;
+    const on = canvasBoard.classList.contains('show-ghost');
+    canvasGhostToggle.classList.toggle('is-active', on);
+    canvasGhostToggle.setAttribute('aria-pressed', on ? 'true' : 'false');
+    canvasGhostToggle.textContent = on ? t('canvas.ghostToggle') : t('canvas.ghostToggleOff');
+    if (canvasDeltaCopy) {
+      canvasDeltaCopy.textContent = on ? t('canvas.deltaStaged') : t('canvas.deltaClean');
+    }
+  };
+
+  const syncCanvasModeUi = (mode) => {
+    const attrMode = typeof canvasBoard?.getAttribute === 'function' ? canvasBoard.getAttribute('data-canvas-mode') : '';
+    const activeMode = mode || attrMode || 'hybrid';
+    if (canvasModeReadout) canvasModeReadout.textContent = t('canvas.modeReadout', { mode: activeMode });
+  };
+
+  canvasModeButtons.forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const mode = btn.dataset.canvasMode || 'hybrid';
+      canvasModeButtons.forEach((b) => {
+        const active = b === btn;
+        b.classList.toggle('is-active', active);
+        b.setAttribute('aria-selected', active ? 'true' : 'false');
+      });
+      canvasBoard?.setAttribute('data-canvas-mode', mode);
+      syncCanvasModeUi(mode);
+    });
+  });
+
+  canvasGhostToggle?.addEventListener('click', () => {
+    if (!canvasBoard) return;
+    canvasBoard.classList.toggle('show-ghost');
+    syncCanvasGhostUi();
+  });
+
+  syncCanvasModeUi();
+  syncCanvasGhostUi();
+
   document.querySelectorAll('.copy-btn').forEach((btn) => {
     btn.addEventListener('click', async () => {
       const el = document.getElementById(btn.dataset.copy);
@@ -738,6 +783,8 @@
     if (lastHealth) applyHealthUi(lastHealth);
     else if (!isHttp) setIosUnavailable(t('install.iosOffline'));
     updateSessionChrome();
+    syncCanvasModeUi();
+    syncCanvasGhostUi();
     if (Array.isArray(lastUsers) && session.authorized && session.isAdmin) renderUsers(lastUsers);
   });
 

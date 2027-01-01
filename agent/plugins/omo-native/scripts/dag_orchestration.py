@@ -2,23 +2,24 @@
 """Swarm x Dynamic Workflow (agy-dag / run_workflow) superset schema & orchestration mirror."""
 from __future__ import annotations
 
-import contextlib, datetime, hashlib, json, os, re, tempfile, threading, time  # noqa: E401
-from typing import Dict, Final, Iterator, List, Mapping, Optional, Tuple, Union
+import contextlib, datetime, hashlib, json, os, re, tempfile  # noqa: E401
+from typing import Dict, Final, List, Mapping, Optional, Tuple
+
+from dag_locks import (
+    _LOCK_GUARD, _LOCK_OWNERS, _PATH_LOCKS, _PENDING_RELEASES,
+    JsonMap, JsonVal, _atomic_write_0600, _ctl_lock, _drain_pending_release_locked,
+    _os_lock_fd, _read_lock_owner, _read_lock_owner_checked, _reclaim_stale_locked,
+    _rm_lock_dir, _safe_rm, _try_reclaim_stale_lock, _write_owner_locked,
+    acquire_lock_dir, atomic_write_text, release_lock_dir,
+)
 
 SCHEMA_VERSION: Final[int] = 1
-VALID_MODES: Final[Tuple[str, ...]] = ("agent", "hc_lane", "swarm_group")
+VALID_MODES: Final[Tuple[str, ...]] = ("agent", "hc_lane", "swarm_group", "approval_gate")
 VALID_KINDS: Final[Tuple[str, ...]] = ("dag", "swarm", "hybrid")
 BOARD_TAIL_LIMIT: Final[int] = 30
 BOARD_TEXT_MAX: Final[int] = 280
 MAX_SWARM_BATCH: Final[int] = 32
 _VALID_ID_RE: Final[re.Pattern[str]] = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_-]{0,79}$")
-_LOCK_OWNERS: Dict[str, Tuple[int, int, str]] = {}
-_PENDING_RELEASES: Dict[str, Tuple[int, int, str]] = {}
-_PATH_LOCKS: Dict[str, threading.Lock] = {}
-_LOCK_GUARD = threading.Lock()
-
-JsonVal = Union[None, bool, int, float, str, list, dict]
-JsonMap = Dict[str, JsonVal]
 
 
 class OrchestrationError(ValueError):
@@ -30,7 +31,7 @@ def utc_now() -> str: return datetime.datetime.now(datetime.timezone.utc).isofor
 
 def normalize_mode(raw: Optional[str]) -> str:
     val = str(raw or "").strip().lower()
-    return "swarm_group" if val in ("swarm", "swarm_group", "swarm-group") else ("hc_lane" if val in ("hc", "hc_lane", "hc-lane") else "agent")
+    return "swarm_group" if val in ("swarm", "swarm_group", "swarm-group") else ("hc_lane" if val in ("hc", "hc_lane", "hc-lane") else ("approval_gate" if val == "approval_gate" else "agent"))
 
 
 def _num(val: JsonVal) -> Optional[float]: return float(val) if isinstance(val, (int, float)) and not isinstance(val, bool) else None
@@ -41,9 +42,9 @@ def normalize_budget(raw: Optional[Mapping[str, JsonVal]]) -> JsonMap:
 
 
 def compute_counts(nodes: Mapping[str, JsonVal]) -> Dict[str, int]:
-    c = {"total": 0, "completed": 0, "running": 0, "pending": 0, "failed": 0, "skipped": 0, "other": 0}
+    c = {"total": 0, "completed": 0, "running": 0, "pending": 0, "paused": 0, "failed": 0, "skipped": 0, "other": 0}
     for e in nodes.values():
-        if isinstance(e, Mapping): c["total"] += 1; st = str(e.get("status") or "other").lower(); c[st if st in ("completed", "running", "pending", "failed", "skipped") else "other"] += 1
+        if isinstance(e, Mapping): c["total"] += 1; st = str(e.get("status") or "other").lower(); c[st if st in ("completed", "running", "pending", "paused", "failed", "skipped") else "other"] += 1
     return c
 
 
@@ -83,6 +84,10 @@ def enrich_run_doc(doc: JsonMap) -> JsonMap:
     doc["schemaVersion"], doc["board_tail"] = SCHEMA_VERSION, tail
     doc["budget"], doc["counts"] = normalize_budget(doc.get("budget") if isinstance(doc.get("budget"), Mapping) else None), compute_counts(nodes)
     doc["kind"], doc["status"], doc["phase"] = derive_kind(nodes, tail, str(doc.get("kind") or "")), derive_status(nodes, str(doc.get("status") or ""), budget_exceeded=bool(doc.get("budget_exceeded"))), str(doc.get("phase") or "")
+    if isinstance(doc.get("pauseReason"), str) and doc["pauseReason"].strip(): doc["pauseReason"] = doc["pauseReason"].strip()
+    if isinstance(doc.get("pendingApprovalId"), str) and doc["pendingApprovalId"].strip(): doc["pendingApprovalId"] = doc["pendingApprovalId"].strip()
+    if isinstance(doc.get("pending_approvals"), Mapping): doc["pending_approvals"] = dict(doc["pending_approvals"])
+    if isinstance(doc.get("approvals"), list): doc["approvals"] = list(doc["approvals"])
     return doc
 
 
@@ -90,148 +95,6 @@ def surface_orchestration_path(conv_id: str) -> Optional[str]:
     cid, override = str(conv_id or "").strip(), os.environ.get("OMO_SURFACE_BASE", "").strip()
     if not cid or (os.environ.get("PYTEST_CURRENT_TEST", "").strip() and not override): return None
     return os.path.join(override or os.path.join(tempfile.gettempdir(), "omo-native-surface"), hashlib.sha256(cid.encode("utf-8", errors="replace")).hexdigest()[:24], "orchestration.json")
-
-
-def atomic_write_text(path: str, text: str, mode: int = 0o600) -> None:
-    """Atomically write UTF-8 text via an exclusive unique sibling temp file with Windows lock retry."""
-    raw, parent = text.encode("utf-8"), os.path.dirname(os.path.abspath(path))
-    os.makedirs(parent, mode=(0o700 if mode == 0o600 else 0o755), exist_ok=True)
-    fd, tmp = tempfile.mkstemp(prefix=f".{os.path.basename(path)}.", suffix=".tmp", dir=parent); replaced = False
-    try:
-        with os.fdopen(fd, "wb") as fh: fh.write(raw)
-        for attempt in range(5):
-            try: os.replace(tmp, path); replaced = True; return
-            except OSError as exc:
-                if os.name == "nt" and isinstance(exc, PermissionError) and attempt < 4: time.sleep(0.02 * (attempt + 1)); continue
-                raise
-    finally:
-        if not replaced and os.path.exists(tmp): os.remove(tmp)
-
-
-def _atomic_write_0600(path: str, payload: Mapping[str, JsonVal]) -> None: atomic_write_text(path, json.dumps(dict(payload), indent=2, ensure_ascii=False) + "\n", mode=0o600)
-
-
-def _read_lock_owner_checked(lock_path: str) -> Tuple[str, Optional[JsonMap]]:
-    try:
-        with open(os.path.join(lock_path, "owner.json"), "r", encoding="utf-8") as fh: return ("ok", m) if isinstance(m := json.load(fh), dict) else ("error", None)
-    except FileNotFoundError: return "absent", None
-    except (OSError, ValueError, UnicodeDecodeError): return "error", None
-
-
-def _read_lock_owner(lock_path: str) -> Optional[JsonMap]: return _read_lock_owner_checked(lock_path)[1]
-
-
-def _safe_rm(path: str, dfd: Optional[int] = None) -> None:
-    try: (os.unlink(path, dir_fd=dfd) if dfd is not None else os.remove(path))
-    except OSError: pass
-
-
-def _rm_lock_dir(path: str) -> None:
-    try:
-        for name in os.listdir(path):
-            if name in ("owner.json", "owner.tmp") or (name.startswith("owner.") and name.endswith(".tmp")): _safe_rm(os.path.join(path, name))
-        os.rmdir(path)
-    except OSError: pass
-
-
-def _os_lock_fd(fd: int, unlock: bool = False) -> None:
-    if os.name == "nt":
-        import msvcrt  # noqa: PLC0415
-        os.lseek(fd, 0, os.SEEK_SET); msvcrt.locking(fd, msvcrt.LK_UNLCK if unlock else msvcrt.LK_NBLCK, 1)
-    else:
-        import fcntl  # noqa: PLC0415
-        fcntl.flock(fd, fcntl.LOCK_UN if unlock else (fcntl.LOCK_EX | fcntl.LOCK_NB))
-
-
-@contextlib.contextmanager
-def _ctl_lock(lock_path: str, deadline: float) -> Iterator[bool]:
-    key = os.path.abspath(lock_path)
-    with _LOCK_GUARD: tlock = _PATH_LOCKS.setdefault(key, threading.Lock())
-    if not tlock.acquire(timeout=max(0.01, deadline - time.monotonic())): yield False; return
-    fd, locked_os = None, False
-    try:
-        os.makedirs(os.path.dirname(key), mode=0o700, exist_ok=True); fd = os.open(f"{key}.ctl", os.O_CREAT | os.O_RDWR, 0o600)
-        while True:
-            try: _os_lock_fd(fd, unlock=False); locked_os = True; break
-            except OSError:
-                if time.monotonic() >= deadline: yield False; return
-                time.sleep(0.005)
-        yield True
-    except OSError: yield False
-    finally:
-        if fd is not None:
-            if locked_os:
-                try: _os_lock_fd(fd, unlock=True)
-                except OSError: pass
-            try: os.close(fd)
-            except OSError: pass
-        tlock.release()
-
-
-def _reclaim_stale_locked(lock_path: str, stale_sec: float = 30.0) -> bool:
-    try: st0 = os.stat(lock_path)
-    except OSError: return False
-    age, (ost, meta) = (time.time() - st0.st_mtime), _read_lock_owner_checked(lock_path)
-    if ost == "error": return False
-    if ost == "ok":
-        pid, tok = (meta.get("pid") if isinstance(meta, dict) else None), (meta.get("token") if isinstance(meta, dict) else None)
-        if not isinstance(pid, int) or isinstance(pid, bool) or pid <= 0 or pid > 0x7FFFFFFF or not isinstance(tok, str) or not tok.strip() or pid == os.getpid() or age < 1.0 or __import__("proc_liveness").is_pid_alive(pid): return False
-    elif age < stale_sec: return False
-    _rm_lock_dir(lock_path); return not os.path.exists(lock_path)
-
-
-def _try_reclaim_stale_lock(lock_path: str, stale_sec: float = 30.0) -> bool:
-    with _ctl_lock(lock_path, time.monotonic() + 1.0) as ok: return _reclaim_stale_locked(lock_path, stale_sec=stale_sec) if ok else False
-
-
-def _write_owner_locked(lock_path: str, tok: str, key: str) -> bool:
-    tmp_p, dst_p = os.path.join(lock_path, f"owner.{tok}.tmp"), os.path.join(lock_path, "owner.json")
-    try:
-        raw = json.dumps({"pid": os.getpid(), "tid": threading.get_ident(), "token": tok, "ts": time.time()}).encode("utf-8")
-        with os.fdopen(os.open(tmp_p, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600), "wb") as fh: fh.write(raw)
-        os.replace(tmp_p, dst_p)
-        with _LOCK_GUARD: _LOCK_OWNERS[key] = (os.getpid(), threading.get_ident(), tok)
-        return True
-    except OSError: _rm_lock_dir(lock_path); return False
-
-
-def _drain_pending_release_locked(lock_path: str, key: str) -> None:
-    with _LOCK_GUARD: pend = _PENDING_RELEASES.get(key)
-    if not pend: return
-    ost, meta = _read_lock_owner_checked(lock_path)
-    if ost == "ok" and meta is not None and str(meta.get("token") or "") == pend[2]: _rm_lock_dir(lock_path)
-    if not os.path.exists(lock_path) or (ost == "ok" and meta is not None and str(meta.get("token") or "") != pend[2]):
-        with _LOCK_GUARD:
-            if _PENDING_RELEASES.get(key) == pend: _PENDING_RELEASES.pop(key, None)
-            if _LOCK_OWNERS.get(key) == pend: _LOCK_OWNERS.pop(key, None)
-
-
-def acquire_lock_dir(lock_path: str, timeout: float = 2.0, stale_sec: float = 30.0) -> bool:
-    key, deadline, tok = os.path.abspath(lock_path), time.monotonic() + max(0.05, timeout), os.urandom(8).hex()
-    try: os.makedirs(os.path.dirname(key), mode=0o700, exist_ok=True)
-    except OSError: return False
-    while True:
-        with _ctl_lock(lock_path, deadline) as got_ctl:
-            if not got_ctl: return False
-            _drain_pending_release_locked(lock_path, key)
-            try: os.mkdir(lock_path, 0o700)
-            except FileExistsError:
-                if _reclaim_stale_locked(lock_path, stale_sec=stale_sec):
-                    try: os.mkdir(lock_path, 0o700); return _write_owner_locked(lock_path, tok, key)
-                    except OSError: pass
-            except OSError: return False
-            else: return _write_owner_locked(lock_path, tok, key)
-        if time.monotonic() >= deadline: return False
-        time.sleep(0.02)
-
-
-def release_lock_dir(lock_path: str) -> None:
-    key, pid, tid = os.path.abspath(lock_path), os.getpid(), threading.get_ident()
-    with _LOCK_GUARD:
-        if not (owned := _LOCK_OWNERS.get(key)) or owned[0] != pid or owned[1] != tid: return
-        tok = owned[2]; _PENDING_RELEASES[key] = owned
-    with _ctl_lock(lock_path, time.monotonic() + 3.0) as ok:
-        if ok: _drain_pending_release_locked(lock_path, key)
 
 
 def read_prev_mirror_checked(path: str) -> Tuple[str, Optional[JsonMap]]:

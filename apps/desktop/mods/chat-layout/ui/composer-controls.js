@@ -4,6 +4,7 @@ import { hc } from 'herdr';
 import { pickAndAttachFiles } from '../lib/composer-actions.js';
 import { pasteClipboardImage } from '../lib/clipboard.js';
 import { toggleComposerExpanded } from '../lib/composer-layout.js';
+import { isComposerExpanded, setComposerExpanded } from '../lib/settings-store.js';
 import { alpha } from '../lib/format.js';
 import { canPreview, openPreview } from './preview.js';
 import { uiIcon, uiSpinner, withChild } from './primitives.js';
@@ -30,13 +31,13 @@ export const renderComposerActionButton = ({
 };
 
 export const renderComposerExpandButton = ({ view, t }) => {
-  const expanded = Boolean(view.composerExpanded);
+  const expanded = typeof view.composerExpanded === 'boolean' ? view.composerExpanded : isComposerExpanded();
   return h_flex().id('composer-expand-btn').tooltip(expanded ? '입력창 축소' : '긴 글 입력창 확장')
     .size(26).flex_shrink(0).rounded(6).items_center().justify_center().cursor_pointer()
     .bg(expanded ? alpha(t.accent, 0.14) : '#00000000')
     .hover((st) => st.bg(t.hover))
     .on_mouse_down('left', (_e, cx) => cx.stop_propagation())
-    .on_click((_e, cx) => { cx.stop_propagation(); toggleComposerExpanded(view, cx); })
+    .on_click((_e, cx) => { cx.stop_propagation(); if (typeof view.composerExpanded !== 'boolean') view.composerExpanded = expanded; toggleComposerExpanded(view, cx, setComposerExpanded); })
     .child(uiIcon(expanded ? 'chevron-down' : 'maximize', 12.5, expanded ? t.accent : t.muted));
 };
 

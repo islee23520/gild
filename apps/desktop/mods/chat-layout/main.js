@@ -104,7 +104,7 @@ export default class Chat extends View {
     this.ta.on('change', (_e, cx) => {
       if (this.syncingDraft) return;
       const prev = this.draft || '', next = this.ta.value(), addr = this.lastAddr || own()?.address || '';
-      this.draft = next; this._draftDirty = true; if (addr) this.draftsByAddr?.set?.(addr, next); resetComposerDraftMentions(this); if (!next && this.composerExpanded) { this.composerExpanded = false; syncComposerAutoGrow(this); }
+      this.draft = next; this._draftDirty = true; if (addr) this.draftsByAddr?.set?.(addr, next); resetComposerDraftMentions(this);
       const cur = resolveCursorOffset(this.ta, next), hasTrigger = /(?:^|\s)[/@$#]/.test(next) || /(?:^|\s)[/@$#]/.test(prev) || this.slashManualOpen || this.fileManualOpen || this.personaMentionManualOpen;
       if (hasTrigger) { const tgt = own(); if (detectSlashQuery(next, false, null, cur).open) this.refreshSlash(cx, tgt, false); else if (!tgt?.isRoom && !tgt?.isDori && detectFileMention(next, false, null, cur).open) refreshFileCatalog(this, cx, tgt, activeSpace()?.folder || '', false); }
       if (!this._draftFlushArmed && cx?.timer?.after) { this._draftFlushArmed = true; cx.timer.after(300, () => { this._draftFlushArmed = false; if (this._draftDirty) updateActiveDraft(this, this.lastAddr || own()?.address || '', this.draft, { setShared }); }); }
@@ -210,7 +210,7 @@ export default class Chat extends View {
   send(cx) { runSafely('send', 'feed', cx, () => {
     const target = this.ownTarget(), allSp = spaces(), sp = (target?.spaceId && allSp.find((s) => s.id === target.spaceId)) || activeSpace();
     const rc = resolveRoomViewContext({ channel: sp, activeTarget: target, allSpaces: allSp, allPanes: panes(), allAgents: agents(), liveTerminals: terminals().filter((tm) => tm.state === 'live') });
-    runSendMessage(this, target, cx, { ...rc, refreshRoom: (nCx, force) => runRoomRefresh(this, nCx, rc.roomSessions, force) }); if (this.composerExpanded) { this.composerExpanded = false; syncComposerAutoGrow(this); }
+    runSendMessage(this, target, cx, { ...rc, refreshRoom: (nCx, force) => runRoomRefresh(this, nCx, rc.roomSessions, force) });
   }); }
 
   render(cx) { this._renderCx = cx; const role = props()?.role, baseT = theme(), nowT = Date.now(), tm = Chat._themeMemo; const t = (tm && tm.base === baseT && (nowT - tm.at) < 800) ? tm.val : (Chat._themeMemo = { at: nowT, base: baseT, val: applyGlassTheme(resolveActiveTheme(baseT, shared(GILDD_THEME_KEY)), shared(GLASS_MODE_KEY) ?? (layout()?.window_blur ? 'medium' : 'off')) }).val; return safeRender(this, role, t, () => this.renderRole(cx, role, t), cx); }

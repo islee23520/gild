@@ -97,7 +97,9 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(find.byKey(const Key('composer-plus-btn')), findsOneWidget);
-    expect(find.byKey(const Key('composer-inline-context')), findsOneWidget);
+    expect(find.byKey(const Key('composer-inline-context')), findsNothing);
+    expect(find.byKey(const Key('composer-mode-cycle-pill')), findsNothing);
+    expect(find.byKey(const Key('composer-expand-btn')), findsNothing);
     expect(find.descendant(of: find.byType(ComposerBar), matching: find.text('@')), findsNothing);
     expect(find.descendant(of: find.byType(ComposerBar), matching: find.text('/')), findsNothing);
 
@@ -207,7 +209,7 @@ void main() {
 
     await tester.tap(find.byKey(const Key('open-inspector-drawer-btn')));
     await tester.pumpAndSettle();
-    expect(find.byKey(const Key('tools-horizontal-swipe-zone')), findsOneWidget);
+    expect(find.byKey(const Key('tools-tab-content')), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
 

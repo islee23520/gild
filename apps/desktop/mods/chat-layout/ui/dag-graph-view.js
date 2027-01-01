@@ -4,6 +4,7 @@ import { settings } from 'herdr';
 import { filterDagNodes, formatDagDetail, layoutDagGraph2D, partitionDagRuns } from '../lib/dag-layout.js';
 import { alpha, fmtElapsedSec, middleEllipsis, semanticTokens } from '../lib/format.js';
 import { copyTextToClipboard } from '../lib/message-copy.js';
+import { renderCanvasApprovalBar } from './canvas-approval-bar.js';
 import { badge, chipBtn, miniBtn, quoteToChat, uiIcon, withChild } from './primitives.js';
 
 export const DAG_STATUS_META = {
@@ -176,6 +177,7 @@ export const renderDagGraphView = ({ view, insp, t, query, runs, curRun, st, foc
         .child(div().text_size(10).text_color(t.muted).child('/swarm 또는 워크플로가 실행되면 2D 레이어 그래프와 노드 상세가 이곳에 렌더링됩니다.'))
     ))
     .when(Boolean(curRun), (e) => e
+      .when(curRun?.status === 'paused' && curRun?.pauseReason === 'awaiting_approval', (x) => withChild(x, renderCanvasApprovalBar({ curRun, insp, t, sem })))
       .child(v_flex().p(8).gap(4).rounded(8).bg(t.surface).border(1).border_color(curRun.status === 'running' ? t.accent : t.border)
         .child(h_flex().w_full().gap(5).items_center().flex_wrap()
           .child(badge(kindLabel, t, curRun.status === 'running'))

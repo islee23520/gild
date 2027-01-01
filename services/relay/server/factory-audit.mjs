@@ -1,6 +1,7 @@
 import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
-import { defaultExec } from './hc-bridge.mjs';
+import { defaultExec, isLocalMachineName, splitAddress } from './hc-bridge.mjs';
 
 const MAX_READ_BYTES = 256 * 1024;
 const MS_PER_DAY = 86_400_000;
@@ -869,13 +870,36 @@ export const auditRepositoryFactory = async (
 const isWithinRoot = (candidate, root) =>
   candidate === root || candidate.startsWith(`${root}${path.sep}`);
 
+const expandHomePath = (raw) => {
+  const s = String(raw || '').trim();
+  if (s === '~') return os.homedir();
+  if (s.startsWith('~/')) return path.join(os.homedir(), s.slice(2));
+  return s;
+};
+
+const resolveRemoteMachine = (requestedPath, requestedAddr, matchedTerminal) => {
+  if (matchedTerminal) {
+    if (matchedTerminal.local === true || matchedTerminal.isLocal === true) return null;
+    const m = matchedTerminal.machine || splitAddress(matchedTerminal.address).machine;
+    return m && !isLocalMachineName(m) ? String(m).trim() : null;
+  }
+  const addr = String(requestedAddr || '').trim();
+  if (addr) {
+    if (addr.startsWith('room://')) return null;
+    const { machine } = splitAddress(addr);
+    if (machine) return isLocalMachineName(machine) ? null : String(machine).trim();
+  }
+  if (process.platform !== 'win32' && /^[A-Za-z]:[\\/]/.test(String(requestedPath || '').trim())) return 'remote';
+  return null;
+};
+
 const resolveAllowedDirectory = (defaultRepoRoot, requestedPath, extraRoots = []) => {
   const baseAbs = path.resolve(defaultRepoRoot || process.cwd());
   let allowedRoot = baseAbs;
   try { allowedRoot = fs.realpathSync(baseAbs); } catch {}
   const allowedRoots = [allowedRoot];
   for (const extra of extraRoots) {
-    const rawExtra = String(extra || '').trim();
+    const rawExtra = expandHomePath(extra);
     if (!rawExtra || rawExtra.includes('\0')) continue;
     try {
       const realExtra = fs.realpathSync(path.resolve(rawExtra));
@@ -885,7 +909,7 @@ const resolveAllowedDirectory = (defaultRepoRoot, requestedPath, extraRoots = []
     } catch {}
   }
 
-  const raw = String(requestedPath || '').trim();
+  const raw = expandHomePath(requestedPath);
   if (!raw) {
     const st = safeStat(allowedRoot);
     if (!st?.isDirectory()) return { ok: false, error: 'default repository directory not found' };
@@ -938,17 +962,40 @@ export const createFactoryAuditHandler = ({
     const extraRoots = [];
     let requested = url.searchParams.get('path') || url.searchParams.get('repo') || '';
     const requestedAddr = String(url.searchParams.get('address') || '').trim();
+    let matchedTerminal = null;
     if (bridge && typeof bridge.listTerminals === 'function') {
       try {
         const terms = await bridge.listTerminals();
         for (const tm of (Array.isArray(terms) ? terms : [])) {
           const cwd = String(tm?.cwd || tm?.folder || '').trim();
           if (cwd) extraRoots.push(cwd);
-          if (!requested && requestedAddr && String(tm?.address || '') === requestedAddr && cwd) {
-            requested = cwd;
+          if (requestedAddr && String(tm?.address || '') === requestedAddr) {
+            matchedTerminal = tm;
+            if (!requested && cwd) requested = cwd;
           }
         }
       } catch {}
+    }
+
+    const remoteMachine = resolveRemoteMachine(requested, requestedAddr, matchedTerminal);
+    if (remoteMachine) {
+      const cleanReq = String(requested || '').replace(/[\\/]+$/, '');
+      const repoName = cleanReq ? cleanReq.split(/[\\/]/).filter(Boolean).pop() || '' : '';
+      respond(res, 200, {
+        ok: true,
+        schemaVersion: 1,
+        checkedAt: Math.floor(Date.now() / 1000),
+        remoteUnavailable: true,
+        machine: remoteMachine,
+        repoName,
+        message: `Remote session (${remoteMachine}) cannot be scanned directly from the local relay host.`,
+        summary: { pass: 0, warn: 0, missing: 0, ask: 0, problem: 0, total: FACTORY_SPEC_ROWS.length },
+        rows: [],
+        factory: { present: false, roles: [], workflows: [] },
+        noodle: { present: false, orders: [], reviews: [], events: [] },
+        deliveryPace: buildEmptyDeliveryPace(Date.now()),
+      });
+      return true;
     }
 
     const target = resolveAllowedDirectory(defaultRepoRoot, requested, extraRoots);

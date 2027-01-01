@@ -30,7 +30,7 @@ agy-omo-plugins/
 ├── install.sh / install.ps1    # Zero-prereq standalone bootstrap wrappers
 ├── crates/agy-omo-core/        # Rust multicall hot-path binary (v4.6.0: pre-tool, post-tool, stop, statusline + model.quota_bucket; unsafe_code="forbid")
 ├── plugins/
-│   ├── omo-native/             # 31 agents, 41 skills, 5 hooks, 10 MCPs, 152 scripts + default_model_chains.json
+│   ├── omo-native/             # 31 agents, 41 skills, 5 hooks, 10 MCPs, 155 scripts + default_model_chains.json
 │   └── omo-bundle/             # 23 tracked MIT skills, 3 MCPs (bsk, ast-grep, omo-memory), 18 scripts (hookless)
 ├── statusline/                 # Live quota bar, model.quota_bucket native dedupe, GOAL badge, TUI cockpit & Claude bridge (24 .py + 1 .sh)
 ├── templates/herdr-core/       # 19 persistent `hc` agent templates (agy/codex/claude/grok)
@@ -45,6 +45,7 @@ agy-omo-plugins/
 | Single-source path resolver | `plugins/*/scripts/omo_paths.py` | Byte-identical in `omo-native` & `omo-bundle` for `python3 -I` isolation |
 | Standalone MIT engine wrappers | `lsp_mcp.py`, `lsp_installer.py`, `computer_use_mcp.py`, `engine_installer.py`, `sessions_mcp.py`, `gh_shortcut.py`, `query_shortcut.py` | `agent-lsp v0.30.1`, `cua-driver-rs-v0.88.0`, pure-Python `sessions`, `gh`, DuckDB |
 | Auto-Goal, Discipline & Nested `AGENTS.md` | `auto_goal_enforcer.py`, `nested_agents_md.py`, `doom_loop_guard.py`, `post_edit_syntax.py` | Unified refusal/approval Stop arbiter, heading-aware `nested_q/`, 3-strike doom-loop advisory, `<50ms` in-process syntax diagnostics |
+| DAG, Canvas & HotL approvals | `dag_locks.py`, `dag_launch.py`, `dag_run.py`, `dag_store.py`, `canvas_approval.py`, `canvas_eval.py`, `canvas_mcp.py` | Atomic rwlock/journal primitives, isolated `run_workflow` launcher, hardware-signed HotL approval lifecycle & read-only MCP |
 | CLI & short aliases | `plugins/omo-native/scripts/agy_omo.py`, `agy_omo_shortcuts.py`, `macos_permissions.py` | Dispatches `gh`, `query`, `sessions`, `browser`, `lsp`, `desktop`, `permissions`, `fap`, `memory`, `loop`, `ledger`, `dag`, `gui`, `logs`, `init-deep` |
 | Hooks, routing, `hc` fleet | `plugins/omo-native/scripts/` | See `plugins/omo-native/scripts/AGENTS.md` |
 | Memfs, `ast-grep`, `bsk` MCP | `plugins/omo-bundle/scripts/` | See `plugins/omo-bundle/scripts/AGENTS.md` |

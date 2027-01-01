@@ -201,6 +201,8 @@ class NativeInspectorState {
 class GitRepoState {
   const GitRepoState({
     this.isRepo = false,
+    this.root = '',
+    this.repoName = '',
     this.branch = '',
     this.headHash = '',
     this.dirtyCount = 0,
@@ -208,11 +210,14 @@ class GitRepoState {
     this.behind = 0,
     this.commits = const [],
     this.worktrees = const [],
+    this.submodules = const [],
     this.prs = const [],
     this.issues = const [],
   });
 
   final bool isRepo;
+  final String root;
+  final String repoName;
   final String branch;
   final String headHash;
   final int dirtyCount;
@@ -220,11 +225,14 @@ class GitRepoState {
   final int behind;
   final List<Map<String, dynamic>> commits;
   final List<Map<String, dynamic>> worktrees;
+  final List<Map<String, dynamic>> submodules;
   final List<Map<String, dynamic>> prs;
   final List<Map<String, dynamic>> issues;
 
   factory GitRepoState.fromJson(Map<String, dynamic> j) => GitRepoState(
         isRepo: j['isRepo'] == true,
+        root: '${j['root'] ?? ''}',
+        repoName: '${j['repoName'] ?? ''}',
         branch: '${j['branch'] ?? ''}',
         headHash: '${j['headHash'] ?? ''}',
         dirtyCount: asIntVal(j['dirtyCount']),
@@ -232,6 +240,7 @@ class GitRepoState {
         behind: asIntVal(j['behind']),
         commits: asListVal(j['commits']),
         worktrees: asListVal(j['worktrees']),
+        submodules: asListVal(j['submodules']),
         prs: asListVal(j['prs']),
         issues: asListVal(j['issues']),
       );

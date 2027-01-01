@@ -15,6 +15,7 @@ import { saveSidebarState } from './sidebar-projects.js';
 import { probeWorkspaceGit } from '../providers/tui-probes.js';
 import { renderDiffPanel } from './diff-panel.js';
 import { ensureGitGraphPrefs, renderVectorGitGraphView } from './git-graph-table.js';
+import { renderGitSubmodulesBar } from './git-submodules-bar.js';
 import { badge, chipBtn, miniBtn, quoteToChat, reloadBtn, uiIcon } from './primitives.js';
 
 export const ensureWorkspaceGitLoaded = (view, insp, cx, force = false) => {
@@ -27,7 +28,7 @@ export const ensureWorkspaceGitLoaded = (view, insp, cx, force = false) => {
     commitSha: '', selectedCommit: null, fileDiff: null, commitDetail: null, commitLoading: false,
   });
   if (st.baseKey && st.baseKey !== baseKey) {
-    st.openedSubRepo = '';
+    st.openedSubRepo = ''; st.rootSubmodules = []; st.rootRepoName = '';
     st.commitSha = ''; st.selectedCommit = null; st.fileDiff = null; st.commitDetail = null;
   }
   st.baseKey = baseKey;
@@ -150,8 +151,8 @@ export const renderGitPanel = (view, insp, t, query = '', cx = null) => {
   const wtSbState = wtLiveCtx ? shared(SIDEBAR_STATE_KEY) : null;
   const hasManygit = Boolean(data && !data.isRepo && Array.isArray(data.subRepos) && data.subRepos.length > 0);
   const effInsp = st.openedSubRepo ? { ...insp, cwd: st.openedSubRepo } : insp;
-  const ab = data ? formatAheadBehind(data.ahead, data.behind) : '';
-  const cnt = (label, n) => (n > 0 ? `${label} ${n}` : label);
+  const subBar = renderGitSubmodulesBar(view, insp, data, t, (ncx) => ensureWorkspaceGitLoaded(view, insp, ncx, true));
+  const ab = data ? formatAheadBehind(data.ahead, data.behind) : '', cnt = (label, n) => (n > 0 ? `${label} ${n}` : label);
   const iconLabel = (iconName, label, color) => h_flex().gap(3).items_center().child(uiIcon(iconName, 10, color)).when(Boolean(label), (e) => e.child(label));
 
   return v_flex().size_full().min_w(0).min_h(0).p(10).gap(7)
@@ -165,6 +166,7 @@ export const renderGitPanel = (view, insp, t, query = '', cx = null) => {
       .when(Boolean(data?.repoSlug || data?.repoName), (e) => e.child(badge(data.repoSlug || data.repoName, t, false)))
       .child(div().flex_1())
       .child(reloadBtn('git-reload', st.loading, t, (_e, nextCx) => ensureWorkspaceGitLoaded(view, insp, nextCx, true))))
+    .when(Boolean(subBar), (e) => e.child(subBar))
     .child(h_flex().w_full().min_w(0).flex_shrink(0).gap(4).items_center().flex_wrap()
       .child(chipBtn('git-st-diff', cnt('변경', diffCount), subTab === 'diff', t, (_e, nextCx) => { view.gitSubTab = 'diff'; nextCx.notify(); }))
       .child(chipBtn('git-st-graph', cnt('그래프', commitCount), subTab === 'graph', t, (_e, nextCx) => { view.gitSubTab = 'graph'; nextCx.notify(); }))

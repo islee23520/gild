@@ -105,7 +105,7 @@ class _NativeTerminalViewState extends State<NativeTerminalView> with WidgetsBin
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
-    _directInput = !widget.embedded;
+    _directInput = false;
     _imeOpen = false;
     _zoomFontSize = widget.controller.terminalFontSize;
     _fitWidth = widget.controller.terminalFitWidth;
@@ -205,7 +205,7 @@ class _NativeTerminalViewState extends State<NativeTerminalView> with WidgetsBin
     final wasKbVisible = oldWidget.viewport?.keyboardVisible ?? false;
     final isKbVisible = widget.viewport?.keyboardVisible ?? false;
     if (wasKbVisible && !isKbVisible) {
-      _onSoftKeyboardDismissed();
+      _onSoftKeyboardDismissed(fromDidUpdateWidget: true);
     }
     _syncDisplayPrefs();
     _syncSession();
@@ -660,11 +660,10 @@ class _NativeTerminalViewState extends State<NativeTerminalView> with WidgetsBin
     _lastSentRows = grid.rows;
     if (viewGridChanged) {
       _terminal.resize(grid.cols, grid.rows);
-      setState(() {
-        _cols = grid.cols;
-        _rows = grid.rows;
-      });
-    } else if (forceRepaint && mounted) {
+      _cols = grid.cols;
+      _rows = grid.rows;
+    }
+    if (forceRepaint && mounted) {
       setState(() {});
     }
     if (gridChanged && _linkState == PtyLinkState.live && _isAttachmentCurrent()) {
@@ -677,8 +676,16 @@ class _NativeTerminalViewState extends State<NativeTerminalView> with WidgetsBin
     }
   }
 
-  void _onSoftKeyboardDismissed() {
+  void _onSoftKeyboardDismissed({bool fromDidUpdateWidget = false}) {
     if (!mounted) return;
+    if (_directInput) {
+      if (fromDidUpdateWidget) {
+        _directInput = false;
+      } else {
+        _directInputKey.currentState?.closeKeyboard();
+        setState(() => _directInput = false);
+      }
+    }
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (mounted) {
         _scheduleViewportResize(majorChange: true, widthChanged: false, keyboardDismissed: true);
@@ -803,10 +810,15 @@ class _NativeTerminalViewState extends State<NativeTerminalView> with WidgetsBin
       _imeFocus.unfocus();
       SystemChannels.textInput.invokeMethod('TextInput.hide');
       _onSoftKeyboardDismissed();
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted && !_imeOpen && !_directInput && !widget.paused && !_directFocus.hasPrimaryFocus) {
+          _directFocus.requestFocus();
+        }
+      });
     } else {
-      _directInputKey.currentState?.closeKeyboard();
+      _directInputKey.currentState?.closeKeyboard(unfocus: true);
       _focusNode.unfocus();
-      WidgetsBinding.instance.addPostFrameCallback((_) { if (mounted) _imeFocus.requestFocus(); });
+      WidgetsBinding.instance.addPostFrameCallback((_) { if (mounted && _imeOpen) _imeFocus.requestFocus(); });
     }
   }
 
@@ -874,6 +886,7 @@ class _NativeTerminalViewState extends State<NativeTerminalView> with WidgetsBin
     return TerminalDirectInput(
       key: _directInputKey,
       enabled: _directInput,
+      hardwareKeyboard: !_imeOpen,
       paused: widget.paused,
       autofocus: !widget.embedded,
       focusNode: _directFocus,
@@ -936,18 +949,9 @@ class _NativeTerminalViewState extends State<NativeTerminalView> with WidgetsBin
                             _termCtrl.clearSelection();
                             return;
                           }
-                          if (_imeOpen) {
-                            _imeFocus.requestFocus();
-                            return;
+                          if (!_directInput && !_imeOpen && !widget.paused && !_directFocus.hasFocus) {
+                            _directFocus.requestFocus();
                           }
-                          if (!_directInput) {
-                            setState(() => _directInput = true);
-                            WidgetsBinding.instance.addPostFrameCallback((_) {
-                              if (mounted && _directInput) _directInputKey.currentState?.requestKeyboard();
-                            });
-                            return;
-                          }
-                          _directInputKey.currentState?.requestKeyboard();
                         },
                       ),
                     ),

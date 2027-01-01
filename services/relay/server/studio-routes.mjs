@@ -280,10 +280,7 @@ export const handleMediaAndStudioRoutes = async ({ req, res, url, pathname, brid
     const html = rawHtml
       .replaceAll('"./canvas.css"', `"${prefix}/api/studio/static/canvas.css"`)
       .replaceAll("'./canvas.css'", `'${prefix}/api/studio/static/canvas.css'`)
-      .replaceAll('"./canvas-interact.js"', `"${prefix}/api/studio/static/canvas-interact.js"`)
-      .replaceAll("'./canvas-interact.js'", `'${prefix}/api/studio/static/canvas-interact.js'`)
-      .replaceAll('"./canvas-chat-bridge.js"', `"${prefix}/api/studio/static/canvas-chat-bridge.js"`)
-      .replaceAll("'./canvas-chat-bridge.js'", `'${prefix}/api/studio/static/canvas-chat-bridge.js'`)
+      .replace(/src=(["'])\.\/(canvas-[a-z0-9-]+\.js)\1/g, (_, q, file) => `src=${q}${prefix}/api/studio/static/${file}${q}`)
       .replace('__STUDIO_CONFIG__', safeJsonForHtml(cfg));
     res.writeHead(200, {
       ...buildCorsHeaders(req),

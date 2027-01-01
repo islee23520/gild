@@ -201,7 +201,13 @@ class _FactoryAuditCardState extends State<FactoryAuditCard> {
             const SizedBox(height: 8),
             Text(_error!, style: TextStyle(color: p.red, fontSize: 11.5)),
           ],
-          if (_report != null) ...[
+          if (_report != null && _report?['remoteUnavailable'] == true) ...[
+            const SizedBox(height: 8),
+            Text(
+              '원격 머신(${_report?['machine'] ?? 'remote'}) 세션은 로컬 릴레이 파일시스템에서 직접 스캔할 수 없습니다.',
+              style: TextStyle(color: p.muted, fontSize: 11.5, height: 1.35),
+            ),
+          ] else if (_report != null) ...[
             const SizedBox(height: 10),
             _buildStationStrip(p, rows, passCount, totalCount),
             if (workflows.isNotEmpty) ...[

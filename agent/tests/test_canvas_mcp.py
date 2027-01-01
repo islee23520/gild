@@ -280,3 +280,66 @@ def test_canvas_mcp_pending_approvals_readonly_and_symlink_blocked(tmp_path: Pat
     r_sym = _call_mcp([_tool_req(4, "canvas_pending_approvals", {"cwd": str(sym_ws)})])
     is_err, sym_data = _payload(r_sym[0])
     assert is_err is True and sym_data["ok"] is False and sym_data["code"] == "INVALID_ID"
+
+
+def test_canvas_mcp_pending_approvals_reads_real_run_journals_and_skips_continuations(tmp_path: Path) -> None:
+    scripts_dir = str(CANVAS_MCP.parent)
+    if scripts_dir not in sys.path:
+        sys.path.insert(0, scripts_dir)
+    import canvas_approval as approval  # noqa: PLC0415
+    from dag_store import DagCache  # noqa: PLC0415
+
+    ws = tmp_path / "run_ws"
+    ws.mkdir()
+    cache_a = DagCache("wf_run_a", cwd=str(ws))
+    cache_b = DagCache("wf_run_b", cwd=str(ws))
+    node_a = {"id": "gate_a", "kind": "approval_gate", "mode": "approval_gate", "prompt": "Deploy A"}
+    node_b = {"id": "gate_b", "kind": "approval_gate", "mode": "approval_gate", "prompt": "Deploy B"}
+    node_done = {"id": "gate_done", "kind": "approval_gate", "mode": "approval_gate", "prompt": "Old"}
+    node_exp = {"id": "gate_exp", "kind": "approval_gate", "mode": "approval_gate", "prompt": "Exp"}
+    ch_a = approval.create_challenge(cache_a, node_a, approval.compute_action_digest(node_a, {}), "Deploy A", 1)
+    ch_b = approval.create_challenge(cache_b, node_b, approval.compute_action_digest(node_b, {}), "Deploy B", 1)
+    ch_done = approval.create_challenge(cache_a, node_done, approval.compute_action_digest(node_done, {"n": 2}), "Old", 2)
+    ch_exp = approval.create_challenge(cache_a, node_exp, approval.compute_action_digest(node_exp, {"n": 3}), "Exp", 3)
+
+    run_a_path = ws / ".omo" / "dags" / "runs" / "wf_run_a.json"
+    doc_a = json.loads(run_a_path.read_text(encoding="utf-8"))
+    doc_a["pending_approvals"][ch_done["challengeId"]]["status"] = "approved"
+    doc_a["pending_approvals"][ch_exp["challengeId"]]["expiresAt"] = "2000-01-01T00:00:00+00:00"
+    run_a_path.write_text(json.dumps(doc_a, indent=2), encoding="utf-8")
+    approval.save_continuation(
+        str(ws / ".omo" / "dags" / "runs"),
+        "wf_run_a",
+        canvas_id="wf_run_a",
+        canvas_rev=0,
+        kind="dag",
+        waves=[],
+        budget_baseline={},
+        pending_challenge_ids=[ch_a["challengeId"]],
+    )
+
+    hash_a_before = _sha256(run_a_path)
+    resps = _call_mcp(
+        [
+            _tool_req(1, "canvas_pending_approvals", {"cwd": str(ws)}),
+            _tool_req(2, "canvas_pending_approvals", {"canvasId": "wf_run_b", "cwd": str(ws)}),
+        ]
+    )
+    assert _sha256(run_a_path) == hash_a_before
+
+    is_err, all_data = _payload(resps[0])
+    assert is_err is False
+    assert {item["challengeId"] for item in all_data["items"]} == {ch_a["challengeId"], ch_b["challengeId"]}
+    assert all(item["status"] == "pending" for item in all_data["items"])
+
+    is_err, b_data = _payload(resps[1])
+    assert is_err is False and len(b_data["items"]) == 1
+    assert b_data["items"][0]["challengeId"] == ch_b["challengeId"]
+    assert b_data["items"][0]["canvasId"] == "wf_run_b"
+
+    sym_runs_ws = tmp_path / "sym_runs_ws"
+    (sym_runs_ws / ".omo" / "dags").mkdir(parents=True)
+    os.symlink(str(ws / ".omo" / "dags" / "runs"), str(sym_runs_ws / ".omo" / "dags" / "runs"))
+    r_sym = _call_mcp([_tool_req(3, "canvas_pending_approvals", {"cwd": str(sym_runs_ws)})])
+    is_err, sym_err = _payload(r_sym[0])
+    assert is_err is True and sym_err["ok"] is False and sym_err["code"] == "INVALID_ID"

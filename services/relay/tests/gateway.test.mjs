@@ -177,6 +177,61 @@ test('git_probe.py and dag_probe.py extract parents/dirtyCount/refItems and inva
   }
 });
 
+test('git_probe.py discovers Git submodules (VS Code style) and probeGit(subRepo) switches safely', async () => {
+  const base = fs.mkdtempSync(path.join(os.tmpdir(), 'hcm-submod-test-'));
+  const subSrc = path.join(base, 'sub-origin');
+  const superDir = path.join(base, 'super');
+  fs.mkdirSync(subSrc, { recursive: true });
+  fs.mkdirSync(superDir, { recursive: true });
+  try {
+    const gitEnv = { ...process.env, GIT_AUTHOR_NAME: 'Dev', GIT_AUTHOR_EMAIL: 'dev@example.com', GIT_COMMITTER_NAME: 'Dev', GIT_COMMITTER_EMAIL: 'dev@example.com' };
+    const runG = (cwd, ...args) => execFileSync('git', args, { cwd, env: gitEnv });
+    runG(subSrc, 'init', '-b', 'main');
+    fs.writeFileSync(path.join(subSrc, 'lib.txt'), 'sub v1\n');
+    runG(subSrc, 'add', 'lib.txt');
+    runG(subSrc, 'commit', '-m', 'submodule initial commit');
+
+    runG(superDir, 'init', '-b', 'main');
+    fs.writeFileSync(path.join(superDir, 'root.txt'), 'root\n');
+    runG(superDir, 'add', 'root.txt');
+    runG(superDir, 'commit', '-m', 'superproject initial commit');
+    runG(superDir, '-c', 'protocol.file.allow=always', 'submodule', 'add', subSrc, 'libs/sub');
+    runG(superDir, 'commit', '-m', 'add libs/sub submodule');
+
+    const bridge = createHcBridge();
+    const tm = { address: 't-submod', provider: 'generic', cwd: superDir };
+    const rootOut = await bridge.probeGit(tm, { scope: 'all', remotes: '0' });
+    assert.equal(rootOut.isRepo, true);
+    assert.equal(Array.isArray(rootOut.submodules), true);
+    assert.equal(rootOut.submodules.length, 1);
+    assert.equal(rootOut.submodules[0].relPath, 'libs/sub');
+    assert.equal(rootOut.submodules[0].branch, 'main');
+    assert.equal(rootOut.submodules[0].status, 'clean');
+
+    const subOut = await bridge.probeGit(tm, { scope: 'all', remotes: '0', subRepo: 'libs/sub' });
+    assert.equal(subOut.isRepo, true);
+    assert.equal(subOut.repoName, 'sub');
+    assert.equal(subOut.commits.some((c) => String(c.subject || '').includes('submodule initial commit')), true);
+
+    // R5-M02: terminal opened in nested subdirectory (super/src) still resolves libs/sub relative to superproject root for overview AND commit detail
+    const nestedDir = path.join(superDir, 'src');
+    fs.mkdirSync(nestedDir, { recursive: true });
+    const tmNested = { address: 't-submod-nested', provider: 'generic', cwd: nestedDir };
+    const nestedSubOut = await bridge.probeGit(tmNested, { scope: 'all', remotes: '0', subRepo: 'libs/sub' });
+    assert.equal(nestedSubOut.isRepo, true);
+    assert.equal(nestedSubOut.repoName, 'sub');
+    const subCommit = nestedSubOut.commits.find((c) => String(c.subject || '').includes('submodule initial commit'));
+    assert.ok(subCommit?.hash);
+    const nestedDetail = await bridge.probeGitCommit(tmNested, subCommit.hash, 'libs/sub');
+    assert.equal(String(nestedDetail.message || '').includes('submodule initial commit'), true);
+
+    const traversalOut = await bridge.probeGit(tm, { scope: 'all', remotes: '0', subRepo: '../../etc' });
+    assert.equal(traversalOut.repoName, 'super');
+  } finally {
+    fs.rmSync(base, { recursive: true, force: true });
+  }
+});
+
 test('createHcBridge coalesces concurrent listTerminals and probeNative calls within TTL', async () => {
   let lsCalls = 0;
   let pyCalls = 0;

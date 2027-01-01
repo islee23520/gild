@@ -64,6 +64,9 @@ cat >"$APP_DIR/Contents/Info.plist" <<EOF
 </plist>
 EOF
 
+TOUCHID_SRC="$SCRIPT_DIR/GildTouchIdSign.swift"
+TOUCHID_OUT="$APP_DIR/Contents/MacOS/GildTouchIdSign"
+NEEDS_SIGN=0
 if [[ "${GILD_FORCE_REBUILD:-0}" == "1" || ! -x "$APP_DIR/Contents/MacOS/GildHost" || "$SCRIPT_DIR/GildRemoteHost.swift" -nt "$APP_DIR/Contents/MacOS/GildHost" ]]; then
   BIN_OUT="$APP_DIR/Contents/MacOS/GildHost"
   if [[ "${GILD_UNIVERSAL:-0}" == "1" ]] && command -v lipo >/dev/null 2>&1; then
@@ -78,7 +81,27 @@ if [[ "${GILD_FORCE_REBUILD:-0}" == "1" || ! -x "$APP_DIR/Contents/MacOS/GildHos
     swiftc -O -framework AppKit -framework CoreGraphics -framework ApplicationServices -framework Carbon -framework ScreenCaptureKit -framework CoreMedia -framework AVFoundation \
       "$SCRIPT_DIR/GildRemoteHost.swift" -o "$BIN_OUT"
   fi
+  NEEDS_SIGN=1
+fi
 
+if [[ -f "$TOUCHID_SRC" && ( "${GILD_FORCE_REBUILD:-0}" == "1" || ! -x "$TOUCHID_OUT" || "$TOUCHID_SRC" -nt "$TOUCHID_OUT" ) ]]; then
+  if [[ "${GILD_UNIVERSAL:-0}" == "1" ]] && command -v lipo >/dev/null 2>&1; then
+    TMP_T="$(mktemp -d)"
+    swiftc -O -target arm64-apple-macos13.0 -framework Foundation -framework LocalAuthentication -framework Security \
+      "$TOUCHID_SRC" -o "$TMP_T/GildTouchIdSign-arm64"
+    swiftc -O -target x86_64-apple-macos13.0 -framework Foundation -framework LocalAuthentication -framework Security \
+      "$TOUCHID_SRC" -o "$TMP_T/GildTouchIdSign-x86_64"
+    lipo -create -output "$TOUCHID_OUT" "$TMP_T/GildTouchIdSign-arm64" "$TMP_T/GildTouchIdSign-x86_64"
+    rm -rf "$TMP_T"
+  else
+    swiftc -O -framework Foundation -framework LocalAuthentication -framework Security \
+      "$TOUCHID_SRC" -o "$TOUCHID_OUT"
+  fi
+  chmod +x "$TOUCHID_OUT"
+  NEEDS_SIGN=1
+fi
+
+if [[ "$NEEDS_SIGN" == "1" ]]; then
   SIGN_ID="${GILD_CODESIGN_IDENTITY:-}"
   if [[ -z "$SIGN_ID" ]]; then
     IDS="$(security find-identity -v -p codesigning 2>/dev/null || true)"
@@ -89,18 +112,22 @@ if [[ "${GILD_FORCE_REBUILD:-0}" == "1" || ! -x "$APP_DIR/Contents/MacOS/GildHos
   fi
   SIGN_ID="${SIGN_ID:--}"
   if [[ "$SIGN_ID" == "-" ]]; then
+    [[ -x "$TOUCHID_OUT" ]] && codesign --force --sign - "$TOUCHID_OUT"
     codesign --force --deep --sign - "$APP_DIR"
   else
     TEAM_OU="$(printf '%s' "$SIGN_ID" | sed -n 's/.*(\([A-Z0-9]\{10\}\))$/\1/p')"
     if [[ "$SIGN_ID" == Developer\ ID\ Application:* && -n "$TEAM_OU" ]]; then
+      [[ -x "$TOUCHID_OUT" ]] && codesign --force --options runtime --timestamp --sign "$SIGN_ID" "$TOUCHID_OUT"
       codesign --force --deep --options runtime --timestamp --sign "$SIGN_ID" \
         -r="designated => identifier \"${BUNDLE_ID}\" and anchor apple generic and certificate leaf[subject.OU] = \"${TEAM_OU}\"" \
         "$APP_DIR"
     elif [[ -n "$TEAM_OU" ]]; then
+      [[ -x "$TOUCHID_OUT" ]] && codesign --force --sign "$SIGN_ID" "$TOUCHID_OUT"
       codesign --force --deep --sign "$SIGN_ID" \
         -r="designated => identifier \"${BUNDLE_ID}\" and anchor apple generic and certificate leaf[subject.OU] = \"${TEAM_OU}\"" \
         "$APP_DIR"
     else
+      [[ -x "$TOUCHID_OUT" ]] && codesign --force --sign "$SIGN_ID" "$TOUCHID_OUT"
       codesign --force --deep --sign "$SIGN_ID" "$APP_DIR"
     fi
   fi

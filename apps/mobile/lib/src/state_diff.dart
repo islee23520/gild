@@ -96,13 +96,21 @@ String sidePanelsSignature({
 }) {
   final sb = StringBuffer()
     ..write(gitState.isRepo ? '1' : '0')..write(':')
-    ..write(gitState.branch)..write(':')..write(gitState.headHash)..write(':')
+    ..write(gitState.root)..write(':')..write(gitState.branch)..write(':')..write(gitState.headHash)..write(':')
     ..write(gitState.dirtyCount)..write(':')..write(gitState.commits.length)..write(':')
-    ..write(gitState.worktrees.length)..write(':')..write(gitState.prs.length)..write(':')..write(gitState.issues.length)..write('|')
+    ..write(gitState.worktrees.length)..write(':')..write(gitState.submodules.length)..write(':')..write(gitState.prs.length)..write(':')..write(gitState.issues.length)..write('|')
     ..write(dagState.activeCount)..write(':')..write(dagState.runs.length)..write(':')..write(dagState.headline)..write('|')
     ..write(dagState.runs.map((r) => '${r['key']}:${r['status']}:${asMapVal(r['counts'])['failed']}:${asMapVal(r['counts'])['completed']}').join(','))..write('|')
     ..write(diffFiles.length)..write(':')..write(configFields.length)..write(':')
     ..write(slashCommands.length)..write(':')..write(workspaceFiles.length);
+  for (final sm in gitState.submodules.take(30)) {
+    sb
+      ..write('|sm:')..write(sm['relPath'] ?? sm['name'] ?? '')
+      ..write(':')..write(sm['head'] ?? '')
+      ..write(':')..write(sm['branch'] ?? '')
+      ..write(':')..write(sm['status'] ?? '')
+      ..write(':')..write(sm['dirty'] ?? 0);
+  }
   for (final d in diffFiles.take(20)) {
     sb..write('|')..write(d['path'] ?? '')..write(':')..write(d['additions'] ?? 0)..write(':')..write(d['deletions'] ?? 0);
   }

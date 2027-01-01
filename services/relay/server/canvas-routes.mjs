@@ -1,4 +1,6 @@
-import { CanvasHttpError, createCanvasEventBus, createCanvasStore } from './canvas-store.mjs';
+import { createProductionHardwareAttestationVerifier } from './canvas-approval-attest.mjs';
+import { createCanvasApprovalService } from './canvas-approval.mjs';
+import { CanvasHttpError, createCanvasEventBus, createCanvasStore, validateWorkspaceCwd } from './canvas-store.mjs';
 import { normalizeCanvasSelectionContext } from './voice-protocol.mjs';
 export { createCanvasEventBus };
 
@@ -121,17 +123,44 @@ export const buildCanvasDeltaEvent = ({
   };
 };
 
+const deriveInitiatorPrincipal = (authUser) => {
+  if (!authUser || typeof authUser !== 'object' || authUser.id === 'open') return '';
+  const login = typeof authUser.login === 'string' ? authUser.login.trim() : '';
+  const pid = (login && login !== '__local__') ? login : String(authUser.id || '').trim();
+  if (pid && pid !== 'open') return pid.slice(0, 128);
+  return (authUser.isLocalOwner === true || authUser.isAccountOwner === true) ? 'local-owner' : '';
+};
+
 export const createCanvasRouteHandler = ({
   store = null,
   events = null,
   allowedRoots = null,
   cliPath = '',
   defaultCwd = process.cwd(),
+  resumeFn = null,
+  rpId = '',
+  trustedOrigins = null,
+  autoResume = true,
+  verifyHardwareAttestation = createProductionHardwareAttestationVerifier(),
 } = {}) => {
   const canvasStore = store || createCanvasStore({ cliPath, allowedRoots, defaultCwd, eventBus: events });
   const bus = events || canvasStore.events;
+  const effResumeFn = typeof resumeFn === 'function'
+    ? resumeFn
+    : (typeof canvasStore.resume === 'function' ? (args) => canvasStore.resume(args) : null);
+  const approvalService = createCanvasApprovalService({
+    validateCwd: (cwd) => (typeof canvasStore.validateCwd === 'function'
+      ? canvasStore.validateCwd(cwd)
+      : validateWorkspaceCwd(cwd, { allowedRoots, defaultCwd })),
+    events: bus,
+    resumeFn: effResumeFn,
+    rpId,
+    trustedOrigins,
+    autoResume,
+    verifyHardwareAttestation,
+  });
 
-  return async ({ req, res, url, pathname, readBodyJson, sendJson }) => {
+  return async ({ req, res, url, pathname, readBodyJson, sendJson, authUser = null }) => {
     if (pathname !== '/api/canvas' && !pathname.startsWith('/api/canvas/')) return false;
 
     const respondError = (err) => {
@@ -188,6 +217,34 @@ export const createCanvasRouteHandler = ({
         return true;
       }
 
+      if (pathname === '/api/canvas/approvers/enroll/options' && method === 'POST') {
+        const opts = approvalService.createEnrollOptions({ req, authUser });
+        sendJson(res, 200, { ok: true, ...opts }, req);
+        return true;
+      }
+
+      if (pathname === '/api/canvas/approvers/enroll/verify' && method === 'POST') {
+        const body = await readJsonOrEmpty(req, readBodyJson);
+        const approver = await approvalService.verifyEnrollment({ req, body, authUser, cwd: resolveCwdParam(body, url) });
+        sendJson(res, 201, { ok: true, approver }, req);
+        return true;
+      }
+
+      if (pathname === '/api/canvas/approvers' && method === 'GET') {
+        const approvers = approvalService.listApprovers({ authUser, cwd: String(url.searchParams.get('cwd') || '').trim() });
+        sendJson(res, 200, { ok: true, approvers }, req);
+        return true;
+      }
+
+      if (pathname === '/api/canvas/approvals' && method === 'GET') {
+        const approvals = approvalService.listPendingApprovals({
+          cwd: String(url.searchParams.get('cwd') || '').trim(),
+          workflowKey: String(url.searchParams.get('workflowKey') || url.searchParams.get('id') || '').trim(),
+        });
+        sendJson(res, 200, { ok: true, approvals }, req);
+        return true;
+      }
+
       const rest = pathname.slice('/api/canvas/'.length);
       const parts = rest.split('/').filter((s) => s.length > 0);
       if (parts.length === 0) {
@@ -195,21 +252,40 @@ export const createCanvasRouteHandler = ({
         return true;
       }
 
+      if (parts.length === 2 && parts[0] === 'approvers' && method === 'DELETE') {
+        const credentialId = decodeSegment(parts[1]).trim();
+        const approver = approvalService.revokeApprover({ credentialId, authUser, cwd: String(url.searchParams.get('cwd') || '').trim() });
+        sendJson(res, 200, { ok: true, approver }, req);
+        return true;
+      }
+
+      if (parts.length === 3 && parts[0] === 'approvals' && parts[2] === 'resolve' && method === 'POST') {
+        const challengeId = parseCanvasId(parts[1]);
+        const body = await readJsonOrEmpty(req, readBodyJson);
+        const out = approvalService.resolveApproval({ req, challengeId, body, authUser, cwd: resolveCwdParam(body, url) });
+        sendJson(res, 200, { ok: true, ...out }, req);
+        return true;
+      }
+
       const id = parseCanvasId(parts[0]);
 
       if (parts.length === 1 && method === 'GET') {
+        const reqCwd = String(url.searchParams.get('cwd') || '').trim();
         const out = await canvasStore.get({
           id,
-          cwd: String(url.searchParams.get('cwd') || '').trim(),
+          cwd: reqCwd,
           session: String(url.searchParams.get('session') || '').trim(),
         });
+        const pendingApprovals = Array.isArray(out.pendingApprovals) && out.pendingApprovals.length > 0
+          ? out.pendingApprovals
+          : approvalService.listPendingApprovals({ cwd: out.cwd || reqCwd, workflowKey: id });
         sendJson(res, 200, {
           ok: true,
           canvas: out.canvas,
           staged: out.staged ?? null,
           stagedPatch: out.staged ?? null,
           runSummary: out.runSummary ?? null,
-          pendingApprovals: Array.isArray(out.pendingApprovals) ? out.pendingApprovals : [],
+          pendingApprovals,
         }, req);
         return true;
       }
@@ -335,13 +411,15 @@ export const createCanvasRouteHandler = ({
 
       if (parts.length === 2 && parts[1] === 'run' && method === 'POST') {
         const body = await readJsonOrEmpty(req, readBodyJson);
+        const initiator = deriveInitiatorPrincipal(authUser);
         const out = await canvasStore.run({
           id,
           dryRun: Boolean(body.dryRun),
           timeout: body.timeout ?? 300,
+          initiator,
           cwd: resolveCwdParam(body, url),
         });
-        const { cwd: _dropCwd, ...payload } = out;
+        const { cwd: _dropCwd, ...payload } = out && typeof out === 'object' ? out : {};
         bus?.emit({
           type: 'canvas.run_update',
           canvasId: id,
@@ -349,7 +427,32 @@ export const createCanvasRouteHandler = ({
           run: payload,
           overlay: payload.overlay || {},
         });
-        sendJson(res, 200, { ok: true, ...payload }, req);
+        const runKey = String(payload.key || id);
+        const outcome = String(payload.status || (payload.dryRun ? 'dry_run' : 'completed'));
+        const status = payload.status === 'paused' ? 'paused' : 'running';
+        sendJson(res, 202, { ...payload, ok: true, runKey, key: runKey, status, outcome }, req);
+        return true;
+      }
+
+      if (parts.length === 2 && parts[1] === 'resume' && method === 'POST') {
+        const body = await readJsonOrEmpty(req, readBodyJson);
+        const rawCwd = resolveCwdParam(body, url);
+        const timeout = body.timeout ?? 300;
+        const out = effResumeFn
+          ? await effResumeFn({ id, timeout, cwd: rawCwd })
+          : await canvasStore.resume({ id, timeout, cwd: rawCwd });
+        const { cwd: _dropCwd, ...payload } = out && typeof out === 'object' ? out : {};
+        bus?.emit({
+          type: 'canvas.run_update',
+          canvasId: id,
+          resumed: true,
+          run: payload,
+          overlay: payload.overlay || {},
+        });
+        const runKey = String(payload.key || id);
+        const outcome = String(payload.status || (payload.dryRun ? 'dry_run' : 'completed'));
+        const status = payload.status === 'paused' ? 'paused' : 'running';
+        sendJson(res, 202, { ...payload, ok: true, runKey, key: runKey, status, outcome }, req);
         return true;
       }
 

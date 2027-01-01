@@ -131,6 +131,7 @@ def normalize_node(nid: str, raw: dict, log_meta: dict | None, now_ts: float) ->
         "conversationId": str(raw.get("conversation_id") or (log_meta or {}).get("conversationId") or ""),
         "laneAddress": str(raw.get("lane_address") or ""), "channel": str(raw.get("channel") or ""),
         "elapsedSec": elapsed, "error": str(raw.get("error") or "")[:500] if raw.get("error") else "",
+        "pauseReason": str(raw.get("pauseReason") or ""), "pendingApprovalId": str(raw.get("pendingApprovalId") or ""),
         "preview": raw_preview[:2000], "previewTruncated": len(raw_preview) > 2000, "summary": summarize_result(res_val),
     }
 
@@ -140,7 +141,7 @@ def collect_runs(root: str, conv_id: str) -> list[dict]:
     log_by_node, synth_runs = parse_workflow_task_logs(conv_id)
     seen_nodes, by_key, cand_files = set(), {}, []
     if root:
-        cand_files.extend((p, False) for p in glob.glob(os.path.join(root, ".omo", "dags", "runs", "*.json")))
+        cand_files.extend((p, False) for p in glob.glob(os.path.join(root, ".omo", "dags", "runs", "*.json")) if not p.endswith(".continuation.json"))
     if conv_id:
         surface_base = os.environ.get("OMO_SURFACE_BASE", "").strip() or os.path.join(tempfile.gettempdir(), "omo-native-surface")
         chash = hashlib.sha256(conv_id.encode("utf-8", "replace")).hexdigest()[:24]
@@ -180,6 +181,7 @@ def collect_runs(root: str, conv_id: str) -> list[dict]:
         by_key[rkey] = {
             "key": rkey, "name": str(doc.get("name") or rkey), "kind": str(doc.get("kind") or "dag"),
             "phase": str(doc.get("phase") or ""), "status": overall, "superseded": doc_st == "superseded",
+            "pauseReason": str(doc.get("pauseReason") or ""), "pendingApprovalId": str(doc.get("pendingApprovalId") or ""),
             "seq": int(doc.get("seq") or 0), "focusHint": sanitize_focus_hint(doc.get("focus_hint")),
             "activity": sanitize_activity(doc.get("activity"), overall),
             "schemaVersion": int(doc.get("schemaVersion") or 1),

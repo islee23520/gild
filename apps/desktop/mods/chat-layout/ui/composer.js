@@ -5,6 +5,7 @@ import { appHome, checking, exec, hc, notify, setShared, shared } from 'herdr';
 import { handlePasteAction } from '../lib/clipboard.js';
 import { appendAttachments } from '../lib/composer-actions.js';
 import { composerNeedsLayoutNotify, isSlimComposerMode, syncComposerAutoGrow } from '../lib/composer-layout.js';
+import { isComposerExpanded } from '../lib/settings-store.js';
 import { formatComposerTelemetry } from '../lib/crafted-telemetry.js';
 import { openLauncherOverlay } from './launcher.js';
 import { formatDoriSourceLabel } from '../lib/dori-state.js';
@@ -99,10 +100,12 @@ export const renderComposer = (ctx) => {
         }))
     : null;
 
+  const expanded = typeof view.composerExpanded === 'boolean' ? view.composerExpanded : isComposerExpanded();
+  syncComposerAutoGrow(view, { composerExpanded: expanded });
   const slimMode = isSlimComposerMode({
     draft: view.draft,
     attachmentsCount: view.attachments.length,
-    composerExpanded: Boolean(view.composerExpanded),
+    composerExpanded: expanded,
     anyMenu,
   });
   const telemetryText = slimMode ? '' : String(formatComposerTelemetry(ctx.nativeState) || '');

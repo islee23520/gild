@@ -12,7 +12,7 @@ import urllib.error
 import urllib.request
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from git_manygit import scan_manygit
+from git_manygit import collect_submodules, scan_manygit
 
 SLUG_RE = re.compile(r"github\.com[:/]([^/\s]+/[^/\s]+?)(?:\.git)?/?$", re.I)
 
@@ -261,14 +261,16 @@ def main() -> None:
     if rc_ab == 0 and len(ab_out.split()) == 2 and all(x.isdigit() for x in ab_out.split()):
         ahead, behind = int(ab_out.split()[0]), int(ab_out.split()[1])
     slug = parse_repo_slug(run_cmd(["git", "config", "--get", "remote.origin.url"], cwd=top, timeout=2.5)[1])
-    with ThreadPoolExecutor(max_workers=4) as pool:
+    with ThreadPoolExecutor(max_workers=5) as pool:
         f_c, f_d = pool.submit(collect_commits, top, head_hash, scope, remotes, limit), pool.submit(collect_dirty_count, top)
         f_w, f_g = pool.submit(collect_worktrees, top), pool.submit(collect_github, slug, top)
-        commits, dirty_count, worktrees, (prs, issues, gh_src) = f_c.result(), f_d.result(), f_w.result(), f_g.result()
+        f_s = pool.submit(collect_submodules, top, show_tags)
+        commits, dirty_count, worktrees, (prs, issues, gh_src), submodules = f_c.result(), f_d.result(), f_w.result(), f_g.result(), f_s.result()
     sys.stdout.write(json.dumps({
         "isRepo": True, "root": top, "repoName": os.path.basename(top.rstrip("/\\")) or top,
         "repoSlug": slug, "branch": branch, "headHash": head_hash, "dirtyCount": dirty_count,
         "ahead": ahead, "behind": behind, "commits": commits, "worktrees": worktrees,
+        "submodules": submodules,
         "prs": prs, "issues": issues, "ghSource": gh_src, "ghAvailable": bool(find_gh_bin()) or gh_src != "none",
     }, ensure_ascii=False))
 

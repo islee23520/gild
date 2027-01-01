@@ -503,34 +503,18 @@ class _HerdrHomeScreenState extends State<HerdrHomeScreen> with WidgetsBindingOb
                   },
                 ),
               ),
-              if (canTerminal) ...[
-                if (!ultraCompact)
-                  TextButton(
-                    key: const Key('pad-header-diff-btn'),
-                    style: TextButton.styleFrom(
-                      padding: const EdgeInsets.symmetric(horizontal: 6),
-                      minimumSize: const Size(0, 28),
-                      tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                    ),
-                    onPressed: () => _openInspector(InspectorTab.diff, true, isWideDesktop),
-                    child: Text(
-                      c.diffFiles.isNotEmpty ? 'Diff · ${c.diffFiles.length}' : 'Diff',
-                      style: TextStyle(color: p.muted, fontSize: 11.5, fontWeight: FontWeight.w500),
-                    ),
+              if (canTerminal && session.isAgent)
+                Padding(
+                  padding: const EdgeInsets.only(right: 2),
+                  child: TopChatTerminalToggle(
+                    mode: c.activeViewMode,
+                    compact: compact,
+                    onChanged: (m) {
+                      _closePadMainView();
+                      c.setViewMode(m);
+                    },
                   ),
-                if (session.isAgent)
-                  Padding(
-                    padding: const EdgeInsets.only(right: 2),
-                    child: TopChatTerminalToggle(
-                      mode: c.activeViewMode,
-                      compact: compact,
-                      onChanged: (m) {
-                        _closePadMainView();
-                        c.setViewMode(m);
-                      },
-                    ),
-                  ),
-              ],
+                ),
               if (session != null && !session.isDori && !ultraCompact)
                 IconButton(
                   key: const Key('session-actions-more-btn'),
@@ -830,13 +814,7 @@ class _HerdrHomeScreenState extends State<HerdrHomeScreen> with WidgetsBindingOb
             child: PopScope(
           canPop: !canInAppBack,
           onPopInvokedWithResult: (didPop, _) { if (!didPop) _runBack(isPad); },
-          child: GestureDetector(
-            behavior: HitTestBehavior.translucent,
-            onTap: () {
-              final inTerm = !isPad && _mobileTab == MobileShellTab.thread && canTerminal && c.activeViewMode == ChatViewMode.terminal;
-              if (!inTerm) FocusManager.instance.primaryFocus?.unfocus();
-            },
-            child: Stack(
+          child: Stack(
               children: [
                 Scaffold(
               key: _scaffoldKey,
@@ -941,26 +919,11 @@ class _HerdrHomeScreenState extends State<HerdrHomeScreen> with WidgetsBindingOb
                 ),
                 actions: isPad
                     ? [
-                        if (canTerminal) ...[
-                          TextButton(
-                            key: const Key('pad-header-diff-btn'),
-                            style: TextButton.styleFrom(
-                              padding: const EdgeInsets.symmetric(horizontal: 8),
-                              minimumSize: const Size(0, 32),
-                              tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                            ),
-                            onPressed: () => _openInspector(InspectorTab.diff, true, isWideDesktop),
-                            child: Text(
-                              c.diffFiles.isNotEmpty ? 'Diff · ${c.diffFiles.length}' : 'Diff',
-                              style: TextStyle(color: Theme.of(context).colorScheme.onSurface.withValues(alpha: 0.72), fontSize: 12, fontWeight: FontWeight.w500),
-                            ),
+                        if (canTerminal && session.isAgent)
+                          Padding(
+                            padding: const EdgeInsets.only(right: 6),
+                            child: Center(child: TopChatTerminalToggle(mode: c.activeViewMode, onChanged: c.setViewMode)),
                           ),
-                          if (session.isAgent)
-                            Padding(
-                              padding: const EdgeInsets.only(right: 6),
-                              child: Center(child: TopChatTerminalToggle(mode: c.activeViewMode, onChanged: c.setViewMode)),
-                            ),
-                        ],
                         if (session != null && !session.isDori)
                           IconButton(key: const Key('session-actions-more-btn'), tooltip: '세션 메뉴', onPressed: () => showSessionActionsSheet(context, c, session), icon: const Icon(Icons.more_horiz_rounded)),
                         ValueListenableBuilder<int>(valueListenable: ch.chrome, builder: (_, _, _) => TopbarGithubPill(controller: c)),
@@ -978,17 +941,6 @@ class _HerdrHomeScreenState extends State<HerdrHomeScreen> with WidgetsBindingOb
                           Padding(
                             padding: const EdgeInsets.only(right: 2),
                             child: Center(child: TopChatTerminalToggle(mode: c.activeViewMode, onChanged: c.setViewMode, compact: vp.compactTopToggle)),
-                          ),
-                        if (_mobileTab == MobileShellTab.thread && canTerminal && !vp.isCover)
-                          TextButton(
-                            key: const Key('mobile-header-diff-btn'),
-                            style: TextButton.styleFrom(
-                              padding: const EdgeInsets.symmetric(horizontal: 6),
-                              minimumSize: const Size(0, 30),
-                              tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                            ),
-                            onPressed: () => _openInspector(InspectorTab.diff, false, false),
-                            child: Text('Diff', style: TextStyle(color: Theme.of(context).colorScheme.onSurface.withValues(alpha: 0.72), fontSize: 12, fontWeight: FontWeight.w500)),
                           ),
                         if (vp.isCover && _coverFullUiOverride)
                           TextButton(
@@ -1184,7 +1136,6 @@ class _HerdrHomeScreenState extends State<HerdrHomeScreen> with WidgetsBindingOb
                 BiometricLockOverlay(controller: c),
               ],
             ),
-          ),
         ),
           ),
         );

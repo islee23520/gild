@@ -102,18 +102,9 @@ InspectorTab? resolveAdjacentToolsTab(InspectorTab current, int delta) {
 
 class _RightInspectorDrawerState extends State<RightInspectorDrawer> {
   final Set<String> _collapsed = <String>{};
-  double _tabDragDx = 0.0;
 
   HerdrAppController get controller => widget.controller;
   bool get isPermanent => widget.isPermanent;
-
-  void _stepToolsTab(int delta) {
-    final next = resolveAdjacentToolsTab(controller.inspectorTab, delta);
-    if (next == null) return;
-    HapticFeedback.selectionClick();
-    controller.setInspectorTab(next);
-    controller.refreshSidePanels();
-  }
 
   @override
   Widget build(BuildContext context) {
@@ -139,7 +130,7 @@ class _RightInspectorDrawerState extends State<RightInspectorDrawer> {
                         _tabBtn(p, InspectorTab.browser, '브라우저', Icons.public_rounded),
                         _tabBtn(p, InspectorTab.artifacts, 'Art ${controller.inspector?.artifacts.length ?? 0}', Icons.description_outlined),
                         _tabBtn(p, InspectorTab.dag, controller.dagState.activeCount > 0 ? 'DAG ${controller.dagState.activeCount}' : (controller.inspector?.swarmMembers.isNotEmpty == true ? 'DAG·Sw' : 'DAG'), Icons.auto_awesome_outlined),
-                        _tabBtn(p, InspectorTab.git, controller.diffFiles.isNotEmpty ? 'Git · ${controller.diffFiles.length}' : 'Git', Icons.account_tree_outlined),
+                        _tabBtn(p, InspectorTab.git, 'Git', Icons.account_tree_outlined),
                         _tabBtn(p, InspectorTab.todos, 'Todo ${controller.inspector?.todoDone ?? 0}/${controller.inspector?.todoTotal ?? 0}', Icons.checklist_rounded),
                         _tabBtn(p, InspectorTab.subagents, 'Sub ${controller.inspector?.subagents.length ?? 0}', Icons.memory_rounded),
                         _tabBtn(p, InspectorTab.config, '설정', Icons.tune_rounded),
@@ -148,20 +139,8 @@ class _RightInspectorDrawerState extends State<RightInspectorDrawer> {
                   ),
                 ),
                 Expanded(
-                  child: GestureDetector(
-                    key: const Key('tools-horizontal-swipe-zone'),
-                    behavior: HitTestBehavior.translucent,
-                    onHorizontalDragStart: (_) => _tabDragDx = 0.0,
-                    onHorizontalDragUpdate: (d) => _tabDragDx += d.delta.dx,
-                    onHorizontalDragCancel: () => _tabDragDx = 0.0,
-                    onHorizontalDragEnd: (d) {
-                      final dx = _tabDragDx;
-                      _tabDragDx = 0.0;
-                      final vx = d.primaryVelocity ?? 0.0;
-                      final strong = dx.abs() >= 54 || (vx.abs() >= 340 && dx.abs() >= 24);
-                      if (!strong) return;
-                      _stepToolsTab((dx != 0 ? dx : vx) < 0 ? 1 : -1);
-                    },
+                  child: KeyedSubtree(
+                    key: const Key('tools-tab-content'),
                     child: _buildTabContent(context, p, closeIfOverlay),
                   ),
                 ),
@@ -271,7 +250,7 @@ class _RightInspectorDrawerState extends State<RightInspectorDrawer> {
             _overviewCard(p, '서브에이전트 & HC 레인 (${st?.subagents.length ?? 0})', st != null && st.subagents.isNotEmpty ? st.subagents.map((s) => '${s['name']}').join(', ') : '활성 서브에이전트 없음', InspectorTab.subagents, Icons.memory_rounded),
             const SizedBox(height: 8),
             FactoryAuditCard(
-              key: ValueKey('factory-audit-${controller.activeSession?.cwd ?? controller.activeSession?.address ?? ''}'),
+              key: ValueKey('factory-audit-${controller.activeSession?.address ?? ''}|${controller.activeSession?.cwd ?? ''}'),
               loadAudit: () => controller.fetchFactoryAudit(),
             ),
           ],
@@ -289,8 +268,9 @@ class _RightInspectorDrawerState extends State<RightInspectorDrawer> {
                   widget.onOpenBrowserInMain!();
                 },
         );
-      case InspectorTab.git: return GitInspectorTab(controller: controller, onCloseDrawer: closeIfOverlay);
-      case InspectorTab.diff: return GitInspectorTab(controller: controller, onCloseDrawer: closeIfOverlay, initialSubTab: 'diff');
+      case InspectorTab.git:
+      case InspectorTab.diff:
+        return GitInspectorTab(controller: controller, onCloseDrawer: closeIfOverlay);
       case InspectorTab.config: return ConfigInspectorTab(controller: controller);
       case InspectorTab.todos:
         final todos = st?.todos ?? const [];

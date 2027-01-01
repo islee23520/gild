@@ -5,7 +5,7 @@ import 'orchestration_graph_card.dart';
 import 'git_graph_painter.dart';
 
 class GitInspectorTab extends StatefulWidget {
-  const GitInspectorTab({super.key, required this.controller, required this.onCloseDrawer, this.initialSubTab = 'diff'});
+  const GitInspectorTab({super.key, required this.controller, required this.onCloseDrawer, this.initialSubTab = 'graph'});
   final HerdrAppController controller;
   final VoidCallback onCloseDrawer;
   final String initialSubTab;
@@ -15,27 +15,56 @@ class GitInspectorTab extends StatefulWidget {
 }
 
 class _GitInspectorTabState extends State<GitInspectorTab> {
-  late String _subTab = widget.initialSubTab;
+  late String _subTab = widget.initialSubTab == 'diff' ? 'graph' : widget.initialSubTab;
 
   @override
   Widget build(BuildContext context) {
     final p = HerdrPalette.of(context);
-    final g = widget.controller.gitState;
-    final diffCount = widget.controller.diffFiles.length;
-    if (!g.isRepo && diffCount == 0) {
+    final ctrl = widget.controller;
+    final g = ctrl.gitState;
+    final submodules = ctrl.selectedGitSubmodule.isEmpty ? g.submodules : ctrl.rootGitSubmodules;
+    final hasSubmodules = submodules.isNotEmpty || ctrl.selectedGitSubmodule.isNotEmpty;
+    if (!g.isRepo && !hasSubmodules) {
       return Center(child: Text('Git 저장소가 아닙니다.', style: TextStyle(color: p.dim, fontSize: 13)));
     }
+    final rootLabel = ctrl.rootGitRepoName.isNotEmpty
+        ? ctrl.rootGitRepoName
+        : (g.repoName.isNotEmpty ? g.repoName : '루트 저장소');
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
+        if (hasSubmodules)
+          Padding(
+            padding: const EdgeInsets.fromLTRB(12, 8, 12, 0),
+            child: SingleChildScrollView(
+              key: const Key('git-submodules-switcher'),
+              scrollDirection: Axis.horizontal,
+              child: Row(
+                children: [
+                  ChoiceChip(
+                    key: const Key('git-repo-root-chip'),
+                    avatar: Icon(Icons.folder_outlined, size: 14, color: ctrl.selectedGitSubmodule.isEmpty ? p.accent : p.muted),
+                    label: Text(rootLabel, style: const TextStyle(fontSize: 11.5, fontWeight: FontWeight.w600)),
+                    selected: ctrl.selectedGitSubmodule.isEmpty,
+                    onSelected: (_) => ctrl.selectGitSubmodule(''),
+                  ),
+                  for (final sm in submodules) ...[
+                    const SizedBox(width: 6),
+                    _submoduleQuickChip(p, ctrl, sm),
+                  ],
+                ],
+              ),
+            ),
+          ),
         Padding(
           padding: const EdgeInsets.fromLTRB(12, 8, 12, 6),
           child: Wrap(
             spacing: 6,
             runSpacing: 6,
             children: [
-              ChoiceChip(label: Text('변경 ($diffCount)', style: const TextStyle(fontSize: 11.5)), selected: _subTab == 'diff', onSelected: (_) => setState(() => _subTab = 'diff')),
               ChoiceChip(label: Text('그래프 (${g.commits.length})', style: const TextStyle(fontSize: 11.5)), selected: _subTab == 'graph', onSelected: (_) => setState(() => _subTab = 'graph')),
+              if (hasSubmodules)
+                ChoiceChip(label: Text('서브모듈 (${submodules.length})', style: const TextStyle(fontSize: 11.5)), selected: _subTab == 'submodules', onSelected: (_) => setState(() => _subTab = 'submodules')),
               ChoiceChip(label: Text('워크트리 (${g.worktrees.length})', style: const TextStyle(fontSize: 11.5)), selected: _subTab == 'wt', onSelected: (_) => setState(() => _subTab = 'wt')),
               ChoiceChip(label: Text('PR (${g.prs.length})', style: const TextStyle(fontSize: 11.5)), selected: _subTab == 'prs', onSelected: (_) => setState(() => _subTab = 'prs')),
               ChoiceChip(label: Text('이슈 (${g.issues.length})', style: const TextStyle(fontSize: 11.5)), selected: _subTab == 'issues', onSelected: (_) => setState(() => _subTab = 'issues')),
@@ -43,13 +72,13 @@ class _GitInspectorTabState extends State<GitInspectorTab> {
           ),
         ),
         Expanded(
-          child: _subTab == 'diff'
-              ? DiffInspectorTab(controller: widget.controller)
-              : _subTab == 'graph'
-              ? VectorGitGraphView(controller: widget.controller, onCloseDrawer: widget.onCloseDrawer)
+          child: _subTab == 'graph'
+              ? VectorGitGraphView(controller: ctrl, onCloseDrawer: widget.onCloseDrawer)
               : ListView(
                   padding: const EdgeInsets.all(12),
                   children: [
+                    if (_subTab == 'submodules')
+                      for (final sm in submodules) _submoduleCard(p, ctrl, sm),
                     if (_subTab == 'wt')
                       for (final wt in g.worktrees)
                         ListTile(
@@ -59,7 +88,7 @@ class _GitInspectorTabState extends State<GitInspectorTab> {
                           title: Text('${wt['branch'] ?? 'detached'}', style: TextStyle(color: p.accent, fontWeight: FontWeight.w700)),
                           subtitle: Text('${wt['path'] ?? ''}', style: TextStyle(color: p.muted, fontSize: 11.5, fontFamily: 'monospace')),
                           trailing: FilledButton.tonal(
-                            onPressed: () => widget.controller.launchSession(machine: widget.controller.activeSession?.machine, cwd: '${wt['path'] ?? ''}'),
+                            onPressed: () => ctrl.launchSession(machine: ctrl.activeSession?.machine, cwd: '${wt['path'] ?? ''}'),
                             child: const Text('열기', style: TextStyle(fontSize: 11)),
                           ),
                         ),
@@ -73,6 +102,94 @@ class _GitInspectorTabState extends State<GitInspectorTab> {
                 ),
         ),
       ],
+    );
+  }
+
+  Widget _submoduleQuickChip(HerdrPalette p, HerdrAppController ctrl, Map<String, dynamic> sm) {
+    final rel = '${sm['relPath'] ?? sm['name'] ?? ''}'.trim();
+    final status = '${sm['status'] ?? 'clean'}';
+    final dirty = sm['dirty'] is num ? (sm['dirty'] as num).toInt() : 0;
+    final selected = ctrl.selectedGitSubmodule == rel;
+    final uninit = status == 'uninitialized';
+    final tone = status == 'conflict'
+        ? p.red
+        : (uninit ? p.dim : (dirty > 0 || status == 'modified' ? p.yellow : p.accent));
+    final badge = uninit ? ' 미초기화' : (dirty > 0 ? ' *$dirty' : (status == 'modified' ? ' +' : ''));
+    return ChoiceChip(
+      key: ValueKey('git-sm-chip-$rel'),
+      avatar: Container(width: 7, height: 7, decoration: BoxDecoration(color: tone, shape: BoxShape.circle)),
+      label: Text('$rel$badge', style: const TextStyle(fontSize: 11.5)),
+      selected: selected,
+      onSelected: uninit
+          ? null
+          : (_) {
+              ctrl.selectGitSubmodule(rel);
+              if (_subTab == 'submodules') setState(() => _subTab = 'graph');
+            },
+    );
+  }
+
+  Widget _submoduleCard(HerdrPalette p, HerdrAppController ctrl, Map<String, dynamic> sm) {
+    final rel = '${sm['relPath'] ?? sm['name'] ?? ''}'.trim();
+    final branch = '${sm['branch'] ?? ''}'.trim();
+    final head = '${sm['head'] ?? ''}'.trim();
+    final status = '${sm['status'] ?? 'clean'}';
+    final dirty = sm['dirty'] is num ? (sm['dirty'] as num).toInt() : 0;
+    final selected = ctrl.selectedGitSubmodule == rel;
+    final uninit = status == 'uninitialized';
+    final (Color tone, String statusText) = switch (status) {
+      'uninitialized' => (p.dim, '미초기화'),
+      'conflict' => (p.red, '충돌'),
+      'modified' => (p.yellow, dirty > 0 ? '수정됨 · 변경 $dirty' : '커밋 포인터 변경'),
+      _ => (dirty > 0 ? p.yellow : p.green, dirty > 0 ? '변경 $dirty' : '정상'),
+    };
+    return Container(
+      key: ValueKey('git-sm-card-$rel'),
+      margin: const EdgeInsets.only(bottom: 8),
+      padding: const EdgeInsets.all(10),
+      decoration: BoxDecoration(
+        color: selected ? p.accent.withValues(alpha: 0.10) : p.raised,
+        borderRadius: BorderRadius.circular(8),
+        border: Border.all(color: selected ? p.accent : p.border),
+      ),
+      child: Row(
+        children: [
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Row(
+                  children: [
+                    Icon(Icons.subdirectory_arrow_right_rounded, size: 14, color: tone),
+                    const SizedBox(width: 4),
+                    Expanded(
+                      child: Text(rel, maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(color: p.fg, fontSize: 12.5, fontFamily: 'monospace', fontWeight: FontWeight.w700)),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 4),
+                Wrap(
+                  spacing: 6,
+                  runSpacing: 4,
+                  children: [
+                    if (branch.isNotEmpty) Text(branch, style: TextStyle(color: p.accent, fontSize: 11, fontWeight: FontWeight.w600)),
+                    if (head.isNotEmpty) Text(head, style: TextStyle(color: p.dim, fontSize: 11, fontFamily: 'monospace')),
+                    Text(statusText, style: TextStyle(color: tone, fontSize: 11, fontWeight: FontWeight.w600)),
+                  ],
+                ),
+              ],
+            ),
+          ),
+          if (!uninit)
+            FilledButton.tonal(
+              onPressed: () {
+                ctrl.selectGitSubmodule(rel);
+                setState(() => _subTab = 'graph');
+              },
+              child: Text(selected ? '보는 중' : '보기', style: const TextStyle(fontSize: 11)),
+            ),
+        ],
+      ),
     );
   }
 

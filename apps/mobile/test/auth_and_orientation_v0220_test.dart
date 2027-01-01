@@ -174,16 +174,16 @@ void main() {
     expect(find.byKey(const Key('topbar-chat-term-toggle')), findsOneWidget);
     expect(find.byKey(const Key('pad-settings-btn')), findsOneWidget);
     // Right Inspector starts closed by default on iPad
-    expect(find.byKey(const Key('tools-horizontal-swipe-zone')), findsNothing);
+    expect(find.byKey(const Key('tools-tab-content')), findsNothing);
     expect(tester.takeException(), isNull);
 
     // Toggle Right Inspector open & closed
     await tester.tap(find.byKey(const Key('open-inspector-drawer-btn')));
     await tester.pumpAndSettle();
-    expect(find.byKey(const Key('tools-horizontal-swipe-zone')), findsOneWidget);
+    expect(find.byKey(const Key('tools-tab-content')), findsOneWidget);
     await tester.tap(find.byKey(const Key('open-inspector-drawer-btn')));
     await tester.pumpAndSettle();
-    expect(find.byKey(const Key('tools-horizontal-swipe-zone')), findsNothing);
+    expect(find.byKey(const Key('tools-tab-content')), findsNothing);
 
     // Collapse & restore left sidebar like Desktop (shows top quick strip when collapsed)
     await tester.tap(find.byKey(const Key('pad-toggle-sidebar-btn')));

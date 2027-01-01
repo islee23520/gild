@@ -25,10 +25,15 @@ export const mapCliErrorToStatus = (code) => {
     c === 'STALE_STAGED_PATCH' ||
     c === 'SESSION_MISMATCH' ||
     c === 'ALREADY_EXISTS' ||
+    c === 'ALREADY_RESOLVED' ||
+    c === 'APPROVAL_PENDING' ||
+    c === 'APPROVAL_DENIED' ||
+    c === 'APPROVAL_EXPIRED' ||
     c === 'LOCK_TIMEOUT'
   ) {
     return 409;
   }
+  if (c === 'INVALID_SIGNATURE') return 401;
   if (
     c === 'PATCH_TEST_FAILED' ||
     c === 'PORT_TYPE_MISMATCH' ||
@@ -40,8 +45,8 @@ export const mapCliErrorToStatus = (code) => {
   ) {
     return 422;
   }
-  if (c === 'NOT_FOUND') return 404;
-  if (c === 'FORBIDDEN') return 403;
+  if (c === 'NOT_FOUND' || c === 'CONTINUATION_NOT_FOUND' || c === 'CHALLENGE_NOT_FOUND' || c === 'CREDENTIAL_NOT_FOUND') return 404;
+  if (c === 'FORBIDDEN' || c === 'SELF_REVIEW_FORBIDDEN' || c === 'BIOMETRIC_HARDWARE_REQUIRED' || c === 'ASSURANCE_INSUFFICIENT') return 403;
   if (c === 'CLI_NOT_FOUND' || c === 'CLI_ERROR' || c === 'CLI_TIMEOUT') return 500;
   return 400;
 };
@@ -361,11 +366,25 @@ export const createCanvasStore = ({
     return { ...result, cwd: validCwd };
   };
 
-  const run = async ({ id, dryRun = false, timeout = 300, cwd = '' } = {}) => {
+  const run = async ({ id, dryRun = false, timeout = 300, initiator = '', cwd = '' } = {}) => {
     const sec = Number.isFinite(Number(timeout)) ? Math.max(1, Math.min(570, Math.floor(Number(timeout)))) : 300;
     const args = ['run', String(id || ''), '--timeout', String(sec)];
     if (dryRun) args.push('--dry-run');
+    const cleanInit = String(initiator || '').replace(/[\x00-\x1f\x7f]+/g, '').trim().slice(0, 128);
+    if (cleanInit) args.push(`--initiator=${cleanInit}`);
     const { result, cwd: validCwd } = await execCli(args, { cwd, timeout: Math.max(timeoutMs, (sec + 15) * 1000) });
+    return { ...result, cwd: validCwd };
+  };
+
+  const resume = async ({ id, timeout = 300, cwd = '' } = {}) => {
+    const sec = Number.isFinite(Number(timeout)) ? Math.max(1, Math.min(570, Math.floor(Number(timeout)))) : 300;
+    const args = ['resume', String(id || ''), '--timeout', String(sec)];
+    const { result, cwd: validCwd } = await execCli(args, { cwd, timeout: Math.max(timeoutMs, (sec + 15) * 1000) });
+    return { ...result, cwd: validCwd };
+  };
+
+  const approvals = async ({ id, cwd = '' } = {}) => {
+    const { result, cwd: validCwd } = await execCli(['approvals', String(id || '')], { cwd });
     return { ...result, cwd: validCwd };
   };
 
@@ -381,5 +400,7 @@ export const createCanvasStore = ({
     redo,
     compile,
     run,
+    resume,
+    approvals,
   };
 };

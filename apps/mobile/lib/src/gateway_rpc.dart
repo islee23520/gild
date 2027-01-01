@@ -179,12 +179,14 @@ Future<SidePanelsSnapshot> fetchSidePanelsSnapshot(
   String address, {
   bool allBranches = true,
   bool showRemotes = true,
+  String subRepo = '',
 }) async {
   final qp = Uri(queryParameters: {'address': address}).query;
   final gitQp = Uri(queryParameters: {
     'address': address,
     'scope': allBranches ? 'all' : 'current',
     'remotes': showRemotes ? '1' : '0',
+    if (subRepo.trim().isNotEmpty) 'subRepo': subRepo.trim(),
   }).query;
   final r = await Future.wait([
     transport.getJson(profile, '/api/git?$gitQp').catchError((_) => <String, dynamic>{}),
@@ -214,8 +216,13 @@ Future<Map<String, dynamic>> fetchGitCommitDetail(
   GatewayProfile profile, {
   required String address,
   required String sha,
+  String subRepo = '',
 }) {
-  final qp = Uri(queryParameters: {'address': address, 'sha': sha}).query;
+  final qp = Uri(queryParameters: {
+    'address': address,
+    'sha': sha,
+    if (subRepo.trim().isNotEmpty) 'subRepo': subRepo.trim(),
+  }).query;
   return transport.getJson(profile, '/api/git/commit?$qp');
 }
 

@@ -72,9 +72,10 @@ export function createCanvasStore(initialDoc, config = {}, envWin = (typeof wind
   const pendingRpc = new Map();
   let rpcSeq = 0, es = null;
   if (bridge && envWin) {
+    const prevRecv = typeof envWin.__gildCanvasReceive === 'function' ? envWin.__gildCanvasReceive : null;
     envWin.__gildCanvasReceive = (raw) => {
-      const msg = typeof raw === 'string' ? JSON.parse(raw) : raw, item = pendingRpc.get(msg?.reqId);
-      if (!item) return;
+      let msg = raw; try { msg = typeof raw === 'string' ? JSON.parse(raw) : raw; } catch {}
+      const item = pendingRpc.get(msg?.reqId); if (!item) return prevRecv?.(raw);
       pendingRpc.delete(msg.reqId);
       if (msg.ok === false) item.reject(Object.assign(new Error(msg.error || 'RPC_ERROR'), { code: msg.code || 'RPC_ERROR', status: msg.status || 500 }));
       else item.resolve(msg.data ?? msg);
@@ -88,8 +89,8 @@ export function createCanvasStore(initialDoc, config = {}, envWin = (typeof wind
     stagedPatch: null, undoStack: [], redoStack: [], toast: null,
     transport: initTransport, connected: false, ready: initTransport === 'offline' || Boolean(initialDoc),
   };
-  const listeners = new Set();
-  const emit = () => { for (const fn of listeners) fn(state); };
+  const listeners = new Set(), emit = () => { for (const fn of listeners) fn(state); };
+  const notifyRunUpdate = (ev) => { envWin?.__gildCanvasOnRunUpdate?.(ev); if (typeof CustomEvent === 'function') envWin?.dispatchEvent?.(new CustomEvent('gild:canvas-run-updated', { detail: ev })); };
   const setToast = (text, kind = 'info') => { state = { ...state, toast: text ? { text, kind, at: Date.now() } : null }; emit(); };
   const rpc = async (method, path, body) => {
     if (bridge) { const reqId = `c-${++rpcSeq}`; return new Promise((resolve, reject) => { pendingRpc.set(reqId, { resolve, reject }); bridge.postMessage(JSON.stringify({ reqId, type: 'canvas.rpc', method, path, body: body ?? null })); }); }
@@ -215,8 +216,9 @@ export function createCanvasStore(initialDoc, config = {}, envWin = (typeof wind
       if (action === 'confirm' && Array.isArray(staged.ops)) return applyPatch(staged.ops, { summary: 'staged confirm', source: 'ui' });
       emit(); return { ok: true, cancelled: true };
     },
-    undo: () => stepHistory('undo'),
-    redo: () => stepHistory('redo'),
+    undo: () => stepHistory('undo'), redo: () => stepHistory('redo'),
+    async run(opts = {}) { const cid = state.doc?.id || '', out = await rpc('POST', `/canvas/${encodeURIComponent(cid)}/run`, opts); if (out) notifyRunUpdate({ type: 'canvas.run_update', canvasId: cid, run: out, overlay: out?.overlay || out }); return out; },
+    async resume(opts = {}) { const cid = state.doc?.id || '', out = await rpc('POST', `/canvas/${encodeURIComponent(cid)}/resume`, opts); if (out) notifyRunUpdate({ type: 'canvas.run_update', canvasId: cid, run: out, overlay: out?.overlay || out }); return out; },
     connectEdge(fnId, fpId, tnId, tpId, kind = 'data') {
       const fn = state.doc.nodes[fnId], tn = state.doc.nodes[tnId];
       if (!fn || !tn || fnId === tnId) return { ok: false, code: 'INVALID_EDGE' };
@@ -237,13 +239,14 @@ export function createCanvasStore(initialDoc, config = {}, envWin = (typeof wind
       if (ev?.type === 'canvas.run_update') { state = { ...state, runOverlay: { ...state.runOverlay, ...ev.overlay } }; emit(); }
       if (ev?.type === 'canvas.staged') { state = { ...state, stagedPatch: ev.staged }; emit(); }
       if (ev?.type === 'canvas.approval_required' && ev.approval) { state = { ...state, runOverlay: { ...state.runOverlay, pendingApprovals: [...state.runOverlay.pendingApprovals, ev.approval] } }; emit(); }
+      if (ev?.type === 'canvas.approval_resolved' && ev.challengeId) { state = { ...state, runOverlay: { ...state.runOverlay, pendingApprovals: state.runOverlay.pendingApprovals.filter((a) => a.challengeId !== ev.challengeId) } }; emit(); }
+      if (['canvas.run_update', 'canvas.approval_required', 'canvas.approval_resolved'].includes(ev?.type)) notifyRunUpdate(ev);
       return { ok: true };
     },
     connectEvents() {
       const base = normApiBase(cfg.apiBase); if ((!cfg.eventsUrl && !base) || typeof EventSource === 'undefined' || bridge) return;
-      es = new EventSource(cfg.eventsUrl || `${base}/events${cfg.token ? `?ticket=${encodeURIComponent(cfg.token)}` : ''}`);
-      es.onopen = () => { state = { ...state, connected: true }; emit(); };
-      ['canvas.delta', 'canvas.run_update', 'canvas.staged', 'canvas.approval_required'].forEach((t) => es.addEventListener(t, (m) => { try { this.applyServerDelta({ type: t, ...JSON.parse(m.data) }); } catch {} }));
+      es = new EventSource(cfg.eventsUrl || `${base}/events${cfg.token ? `?ticket=${encodeURIComponent(cfg.token)}` : ''}`); es.onopen = () => { state = { ...state, connected: true }; emit(); };
+      ['canvas.delta', 'canvas.run_update', 'canvas.staged', 'canvas.approval_required', 'canvas.approval_resolved'].forEach((t) => es.addEventListener(t, (m) => { try { this.applyServerDelta({ type: t, ...JSON.parse(m.data) }); } catch {} }));
     },
     disconnect() { if (es) { es.close(); es = null; } },
   };

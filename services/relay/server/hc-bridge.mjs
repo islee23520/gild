@@ -25,7 +25,13 @@ const LOCAL_HOST_ALIASES = new Set([
   os.hostname().replace(/\.local$/i, '').toLowerCase(),
   String(process.env.HERDR_HOST_LABEL || '').trim().toLowerCase(),
 ].filter(Boolean));
-const isLocalMachineName = (m) => !m || LOCAL_HOST_ALIASES.has(String(m).trim().toLowerCase());
+export const isLocalMachineName = (m) => {
+  const clean = String(m || '').trim().toLowerCase();
+  if (!clean) return true;
+  if (LOCAL_HOST_ALIASES.has(clean)) return true;
+  const envLabel = String(process.env.HERDR_HOST_LABEL || '').trim().toLowerCase();
+  return Boolean(envLabel && clean === envLabel);
+};
 
 export const defaultExec = (cmd, args, opts = {}) =>
   new Promise((resolve) => {
@@ -329,17 +335,28 @@ export const createHcBridge = (execFn = defaultExec) => {
         return Array.isArray(parsed) ? parsed : (Array.isArray(parsed?.commands) ? parsed.commands : []);
       });
 
+  const normalizeSubRepo = (subRepoRaw = '') => {
+    const clean = String(subRepoRaw || '').trim().replace(/\\/g, '/').replace(/^\/+|\/+$/g, '');
+    if (!clean || clean.includes('\0') || /^[A-Za-z]:/.test(clean)) return '';
+    const segs = clean.split('/').filter(Boolean);
+    return (!segs.length || segs.some((s) => s === '.' || s === '..')) ? '' : segs.join('/');
+  };
   const probeGit = (tm, opts = {}) => {
     const scope = opts.scope === 'current' ? 'current' : 'all';
     const remotes = String(opts.remotes ?? '1') === '0' || opts.remotes === false ? '0' : '1';
-    return cache.getOrLoad(`git:${tm?.address || ''}|${scope}|${remotes}`, 5000, async () => parseJsonSafe(
-      await runPy(splitAddress(tm?.address).machine, await loadProbe('git_probe'), [await resolveEffectiveCwd(tm), 'overview', scope, remotes], 20000),
-      { isRepo: false, dirtyCount: 0, commits: [], worktrees: [], prs: [], issues: [] },
+    const subRepo = normalizeSubRepo(opts.subRepo);
+    const extra = subRepo ? ['--sub-repo', subRepo] : [];
+    return cache.getOrLoad(`git:${tm?.address || ''}|${scope}|${remotes}|${subRepo}`, 5000, async () => parseJsonSafe(
+      await runPy(splitAddress(tm?.address).machine, await loadProbe('git_probe'), [await resolveEffectiveCwd(tm), 'overview', scope, remotes, ...extra], 20000),
+      { isRepo: false, dirtyCount: 0, commits: [], worktrees: [], submodules: [], prs: [], issues: [] },
     ));
   };
-  const probeGitCommit = (tm, sha) =>
-    cache.getOrLoad(`gitc:${tm?.address || ''}|${sha}`, 60000, async () =>
-      parseJsonSafe(await runPy(splitAddress(tm?.address).machine, await loadProbe('git_probe'), [await resolveEffectiveCwd(tm), 'commit', String(sha || '')], 12000), { error: 'commit not found' }));
+  const probeGitCommit = (tm, sha, subRepoRaw = '') => {
+    const subRepo = normalizeSubRepo(subRepoRaw);
+    const extra = subRepo ? ['--sub-repo', subRepo] : [];
+    return cache.getOrLoad(`gitc:${tm?.address || ''}|${subRepo}|${sha}`, 60000, async () =>
+      parseJsonSafe(await runPy(splitAddress(tm?.address).machine, await loadProbe('git_probe'), [await resolveEffectiveCwd(tm), 'commit', String(sha || ''), ...extra], 12000), { error: 'commit not found' }));
+  };
   const probeDags = (tm) => cache.getOrLoad(`dags:${tm?.address || ''}`, 3000, async () => {
     const { cwd, convId } = await resolveContext(tm);
     return parseJsonSafe(await runPy(splitAddress(tm?.address).machine, await loadProbe('dag_probe'), [cwd, 'list', convId], 15000), { root: '', activeCount: 0, runs: [], library: [] });

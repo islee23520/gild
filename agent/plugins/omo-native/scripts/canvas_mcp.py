@@ -5,12 +5,14 @@ from __future__ import annotations
 import json
 import os
 import sys
+import time
 from typing import Dict, Final, List, Optional, Sequence, Tuple
 
 SCRIPT_DIR: Final[str] = os.path.dirname(os.path.abspath(__file__))
 if SCRIPT_DIR not in sys.path:
     sys.path.insert(0, SCRIPT_DIR)
 
+import canvas_approval  # noqa: E402
 import mcp_jsonrpc_server as rpc  # noqa: E402
 from canvas_compiler import compile_canvas, project_dag_summary_to_canvas, to_pure_dag_spec  # noqa: E402
 from canvas_schema import CanvasValidationError, JsonMap, validate_id  # noqa: E402
@@ -32,63 +34,30 @@ TOOLS: Final[List[Dict[str, object]]] = [  # noqa: OBJECT_OK
     {
         "name": "canvas_get",
         "description": "Read a canonical canvas, active staged preview, and projected DAG run summary (if present).",
-        "inputSchema": {
-            "type": "object",
-            "properties": {"canvasId": {"type": "string"}, "cwd": {"type": "string"}, "sessionId": {"type": "string"}},
-            "required": ["canvasId"],
-        },
+        "inputSchema": {"type": "object", "properties": {"canvasId": {"type": "string"}, "cwd": {"type": "string"}, "sessionId": {"type": "string"}}, "required": ["canvasId"]},
         "outputSchema": _out_schema({"canvas": {"type": "object"}, "staged": {"type": ["object", "null"]}, "runSummary": {"type": ["object", "null"]}}),
     },
     {
         "name": "canvas_create",
         "description": "Create and atomically persist a validated gild-canvas-v1 graph from a template or custom nodes/edges.",
-        "inputSchema": {
-            "type": "object",
-            "properties": {
-                "canvasId": {"type": "string"},
-                "title": {"type": "string"},
-                "template": {"type": "string", "enum": ["default", "branch-join", "hybrid-swarm", "cron-branch"]},
-                "nodes": {"type": "object"},
-                "edges": {"type": "object"},
-                "cwd": {"type": "string"},
-            },
-            "required": ["canvasId"],
-        },
+        "inputSchema": {"type": "object", "properties": {"canvasId": {"type": "string"}, "title": {"type": "string"}, "template": {"type": "string", "enum": ["default", "branch-join", "hybrid-swarm", "cron-branch"]}, "nodes": {"type": "object"}, "edges": {"type": "object"}, "cwd": {"type": "string"}}, "required": ["canvasId"]},
         "outputSchema": _out_schema({"canvas": {"type": "object"}}),
     },
     {
         "name": "canvas_patch",
         "description": "Apply or stage an RFC 6902 patch against a canvas with baseRev CAS; voice patches always force staging.",
-        "inputSchema": {
-            "type": "object",
-            "properties": {
-                "canvasId": {"type": "string"},
-                "baseRev": {"type": "integer"},
-                "ops": {"type": "array", "items": {"type": "object"}},
-                "patch": {"type": "array", "items": {"type": "object"}},
-                "stageOnly": {"type": "boolean"},
-                "source": {"type": "string"},
-                "sessionId": {"type": "string"},
-                "summary": {"type": "string"},
-                "cwd": {"type": "string"},
-            },
-            "required": ["canvasId", "baseRev"],
-        },
+        "inputSchema": {"type": "object", "properties": {"canvasId": {"type": "string"}, "baseRev": {"type": "integer"}, "ops": {"type": "array", "items": {"type": "object"}}, "patch": {"type": "array", "items": {"type": "object"}}, "stageOnly": {"type": "boolean"}, "source": {"type": "string"}, "sessionId": {"type": "string"}, "summary": {"type": "string"}, "cwd": {"type": "string"}}, "required": ["canvasId", "baseRev"]},
         "outputSchema": _out_schema({"canvas": {"type": "object"}, "staged": {"type": ["object", "null"]}, "delta": {"type": "object"}, "stageOnly": {"type": "boolean"}}),
     },
     {
         "name": "canvas_compile_dag",
         "description": "Compile a gild-canvas-v1 graph into executable waves and optional pure DAG spec.",
-        "inputSchema": {
-            "type": "object",
-            "properties": {"canvasId": {"type": "string"}, "pureDag": {"type": "boolean"}, "cwd": {"type": "string"}},
-            "required": ["canvasId"],
-        },
+        "inputSchema": {"type": "object", "properties": {"canvasId": {"type": "string"}, "pureDag": {"type": "boolean"}, "cwd": {"type": "string"}}, "required": ["canvasId"]},
         "outputSchema": _out_schema({"compiled": {"type": "object"}, "pureDagSpec": {"type": "object"}}),
     },
     {
         "name": "canvas_pending_approvals",
-        "description": "Read-only listing of pending approval pause files under <cwd>/.omo/dags/*/paused.json.",
+        "description": "Read-only listing of pending approval challenges under <cwd>/.omo/dags/runs/*.json.",
         "inputSchema": {"type": "object", "properties": {"canvasId": {"type": "string"}, "cwd": {"type": "string"}}},
         "outputSchema": _out_schema({"items": {"type": "array", "items": {"type": "object"}}}),
     },
@@ -97,19 +66,15 @@ TOOLS: Final[List[Dict[str, object]]] = [  # noqa: OBJECT_OK
 
 def _opt_str(args: ToolArgs, key: str, default: str = "") -> str:
     val = args.get(key)
-    if val is None:
-        return default
-    if not isinstance(val, str):
-        raise CanvasValidationError(f"{key} must be a string", code="INVALID_SCHEMA")
+    if val is None: return default
+    if not isinstance(val, str): raise CanvasValidationError(f"{key} must be a string", code="INVALID_SCHEMA")
     return val
 
 
 def _opt_bool(args: ToolArgs, key: str, default: bool = False) -> bool:
     val = args.get(key)
-    if val is None:
-        return default
-    if not isinstance(val, bool):
-        raise CanvasValidationError(f"{key} must be a boolean", code="INVALID_SCHEMA")
+    if val is None: return default
+    if not isinstance(val, bool): raise CanvasValidationError(f"{key} must be a boolean", code="INVALID_SCHEMA")
     return val
 
 
@@ -147,6 +112,61 @@ def _load_run_summary(cwd: str, cid: str, canvas_doc: JsonMap) -> Optional[JsonM
     return project_dag_summary_to_canvas(canvas_doc, raw) if isinstance(raw, dict) else None
 
 
+def _read_safe_json(path: str, parent_real: str, label: str, strict_symlink: bool) -> Optional[JsonMap]:
+    if os.path.islink(path):
+        if strict_symlink: raise CanvasValidationError(f"symlink rejected for {label}", code="INVALID_ID")
+        return None
+    if not os.path.isfile(path): return None
+    path_real = os.path.realpath(path)
+    if os.path.dirname(path_real) != parent_real: return None
+    try:
+        with open(path_real, "r", encoding="utf-8") as fh: data = json.load(fh)
+    except (OSError, ValueError): return None
+    return data if isinstance(data, dict) else None
+
+
+def _collect_run_approvals(dags_dir: str, dags_real: str, filter_cid: Optional[str]) -> List[JsonMap]:
+    runs_dir = os.path.join(dags_dir, "runs")
+    if os.path.islink(runs_dir):
+        raise CanvasValidationError("symlink rejected for .omo/dags/runs", code="INVALID_ID")
+    if not os.path.isdir(runs_dir):
+        return []
+    runs_real = os.path.realpath(runs_dir)
+    if os.path.commonpath([dags_real, runs_real]) != dags_real:
+        raise CanvasValidationError("path escape rejected for .omo/dags/runs", code="INVALID_ID")
+    items: List[JsonMap] = []
+    now_ts = time.time()
+    for entry in sorted(os.listdir(runs_dir)):
+        if entry.startswith(".") or not entry.endswith(".json") or entry.endswith(".continuation.json"):
+            continue
+        stem = entry[:-5]
+        data = _read_safe_json(os.path.join(runs_dir, entry), runs_real, f"run:{stem}", not filter_cid or filter_cid == stem)
+        if data is None or str(data.get("status") or "").strip().lower() in ("superseded", "cancelled", "canceled"):
+            continue
+        pa = data.get("pending_approvals")
+        if not isinstance(pa, dict):
+            continue
+        doc_key = str(data.get("key") or stem)
+        doc_cid = str(data.get("canvasId") or doc_key)
+        for cid_key, ch in sorted(pa.items()):
+            if not isinstance(ch, dict) or str(ch.get("status") or "") != "pending" or ch.get("nonceConsumed") is True:
+                continue
+            exp = canvas_approval._parse_iso(ch.get("expiresAt"))
+            if exp is not None and exp <= now_ts:
+                continue
+            wf_key = str(ch.get("workflowKey") or doc_key)
+            item_cid = str(ch.get("canvasId") or doc_cid or wf_key)
+            if filter_cid and filter_cid not in (stem, wf_key, item_cid):
+                continue
+            rec: JsonMap = dict(ch)
+            rec.setdefault("challengeId", str(cid_key))
+            rec.setdefault("canvasId", item_cid)
+            rec.setdefault("workflowKey", wf_key)
+            rec.setdefault("dagKey", wf_key)
+            items.append(rec)
+    return items
+
+
 def _list_pending_approvals(cwd: str, canvas_id: Optional[str]) -> List[JsonMap]:
     cwd_abs = os.path.abspath(cwd)
     cwd_real = os.path.realpath(cwd_abs)
@@ -160,27 +180,22 @@ def _list_pending_approvals(cwd: str, canvas_id: Optional[str]) -> List[JsonMap]
     dags_real = os.path.realpath(dags_dir)
     if os.path.commonpath([cwd_real, dags_real]) != cwd_real:
         raise CanvasValidationError("path escape rejected for .omo/dags", code="INVALID_ID")
-    items: List[JsonMap] = []
+    items = _collect_run_approvals(dags_dir, dags_real, filter_cid)
     for entry in sorted(os.listdir(dags_dir)):
-        if entry.startswith("."):
+        if entry.startswith(".") or entry == "runs":
             continue
         entry_dir = os.path.join(dags_dir, entry)
-        paused_path = os.path.join(entry_dir, "paused.json")
-        if os.path.islink(entry_dir) or os.path.islink(paused_path):
+        if os.path.islink(entry_dir):
             if filter_cid and entry == filter_cid:
                 raise CanvasValidationError(f"symlink rejected for paused approval: {entry}", code="INVALID_ID")
             continue
-        if not os.path.isdir(entry_dir) or not os.path.isfile(paused_path):
+        if not os.path.isdir(entry_dir):
             continue
-        entry_real, paused_real = os.path.realpath(entry_dir), os.path.realpath(paused_path)
-        if os.path.commonpath([dags_real, entry_real]) != dags_real or os.path.dirname(paused_real) != entry_real:
+        entry_real = os.path.realpath(entry_dir)
+        if os.path.commonpath([dags_real, entry_real]) != dags_real:
             continue
-        try:
-            with open(paused_real, "r", encoding="utf-8") as fh:
-                data = json.load(fh)
-        except (OSError, ValueError):
-            continue
-        if not isinstance(data, dict):
+        data = _read_safe_json(os.path.join(entry_dir, "paused.json"), entry_real, f"paused approval: {entry}", bool(filter_cid and entry == filter_cid))
+        if data is None:
             continue
         item_cid = str(data.get("canvasId") or data.get("key") or entry)
         if filter_cid and filter_cid not in (entry, item_cid):

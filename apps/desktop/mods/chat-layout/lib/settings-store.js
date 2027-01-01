@@ -1,6 +1,6 @@
 import * as fs from 'fs/promises';
 import { appHome, checking, exec, layout, machines, notify, readTextFile, run, setShared, shared, writeTextFile } from 'herdr';
-import { APPEARANCE_KEY, NOTIFICATIONS_KEY, SOUNDS_KEY, VERBOSE_KEY, VIEW_MODE_KEY, resolveVerboseMode, resolveViewMode } from './channels.js';
+import { APPEARANCE_KEY, COMPOSER_EXPANDED_KEY, NOTIFICATIONS_KEY, SOUNDS_KEY, VERBOSE_KEY, VIEW_MODE_KEY, resolveVerboseMode, resolveViewMode } from './channels.js';
 import { GLASS_MODE_KEY, normalizeGlassMode, patchLayoutTreeForGlass } from './glass-mode.js';
 import { LOCALE_KEY, normalizeLocale, tr } from './i18n.js';
 import { isWindowsTarget } from './py-transport.js';
@@ -45,6 +45,8 @@ const cachedPref = (k, ttl, readFn) => {
 const setPrefCache = (k, val) => { _prefCache[k] = { at: Date.now(), val }; };
 
 export const isVerboseOn = () => cachedPref('verbose', 1500, () => resolveVerboseMode(shared(VERBOSE_KEY)));
+export const isComposerExpanded = () => cachedPref('composerExpanded', 1500, () => shared(COMPOSER_EXPANDED_KEY) === true);
+export const setComposerExpanded = (on, cx) => { const next = Boolean(on); setPrefCache('composerExpanded', next); setShared(COMPOSER_EXPANDED_KEY, next); cx?.notify?.(); savePrefsPatch({ composerExpanded: next }, cx); return next; };
 export const isNotificationsOn = () => cachedPref('notif', 1500, () => shared(NOTIFICATIONS_KEY) !== false);
 export const isSoundsOn = () => cachedPref('sounds', 1500, () => shared(SOUNDS_KEY) !== false);
 export const getGlassMode = () => normalizeGlassMode(shared(GLASS_MODE_KEY), layout?.()?.window_blur ? 'medium' : 'off');
@@ -86,6 +88,10 @@ export const hydrateChatPrefs = async () => {
   const parsed = await readPrefsObject();
   if (typeof parsed.verbose === 'boolean' && typeof shared(VERBOSE_KEY) !== 'boolean') {
     setShared(VERBOSE_KEY, parsed.verbose);
+  }
+  if (typeof parsed.composerExpanded === 'boolean' && typeof shared(COMPOSER_EXPANDED_KEY) !== 'boolean') {
+    setPrefCache('composerExpanded', parsed.composerExpanded);
+    setShared(COMPOSER_EXPANDED_KEY, parsed.composerExpanded);
   }
   if (typeof parsed.notificationsEnabled === 'boolean' && typeof shared(NOTIFICATIONS_KEY) !== 'boolean') {
     setPrefCache('notif', parsed.notificationsEnabled);

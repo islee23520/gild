@@ -31,11 +31,12 @@ export const resolveComposerAutoGrow = ({ feedHeight = 0, composerExpanded = fal
   return { minRows: 1, maxRows };
 };
 
-export const syncComposerAutoGrow = (view, { feedHeight = view?.feedHeight || 0 } = {}) => {
+export const syncComposerAutoGrow = (view, { feedHeight = view?.feedHeight || 0, composerExpanded } = {}) => {
   if (!view?.ta?.set_auto_grow) return false;
+  const expanded = typeof composerExpanded === 'boolean' ? composerExpanded : Boolean(view.composerExpanded);
   const { minRows, maxRows } = resolveComposerAutoGrow({
     feedHeight,
-    composerExpanded: Boolean(view.composerExpanded),
+    composerExpanded: expanded,
   });
   const sig = `${minRows}:${maxRows}`;
   if (view._composerGrowSig === sig) return false;
@@ -44,10 +45,11 @@ export const syncComposerAutoGrow = (view, { feedHeight = view?.feedHeight || 0 
   return true;
 };
 
-export const toggleComposerExpanded = (view, cx = null) => {
+export const toggleComposerExpanded = (view, cx = null, persistFn = null) => {
   if (!view) return false;
   view.composerExpanded = !Boolean(view.composerExpanded);
   syncComposerAutoGrow(view);
+  persistFn?.(view.composerExpanded, cx);
   view.ta?.focus?.();
   cx?.notify?.();
   return view.composerExpanded;

@@ -220,6 +220,8 @@ def test_do_not_take_kill_guards() -> None:
     assert sub["ok"] is True, sub
     assert "doom_loop_guard.py" in fabric_subsystems.SUBSYSTEM_OWNERS["hooks"]
     assert "post_edit_syntax.py" in fabric_subsystems.SUBSYSTEM_OWNERS["hooks"]
+    for mod in ("dag_locks.py", "dag_launch.py", "canvas_approval.py"):
+        assert mod in fabric_subsystems.SUBSYSTEM_OWNERS["fabric"]
     assert "doom_loop_guard" in doctor.REQUIRED_SCRIPTS
     assert "post_edit_syntax" in doctor.REQUIRED_SCRIPTS
     ready = install_profile.detect_mcp_readiness(omo_ai_root="/nonexistent", omo_ai_installed=False)
