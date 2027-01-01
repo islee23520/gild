@@ -271,9 +271,25 @@ button, input, select { font-family: inherit; font-size: 12px; color: var(--ink)
 .node-card.failed .node-bg { fill: var(--danger); stroke: var(--danger); }
 .node-card.failed text { fill: var(--white); }
 .node-card.diff-add .node-bg { fill: var(--emerald-soft); stroke: var(--emerald); stroke-dasharray: 6 4; stroke-width: 2; }
-.node-card.diff-mod .node-bg { stroke: var(--amber); stroke-width: 2.2; }
+.node-card.diff-mod .node-bg { fill: var(--amber-soft); stroke: var(--amber); stroke-width: 2.2; }
+.node-card.diff-mod .n-role { fill: var(--amber); }
 .node-card.diff-del .node-bg { fill: var(--danger); stroke: var(--danger); }
 .node-card.diff-del text { fill: var(--white); }
+.ghost-node-add { pointer-events: none; }
+.ghost-node-add .n-role { fill: var(--emerald-ink); }
+.ghost-edge-add { fill: none; stroke: var(--emerald); stroke-width: 2; stroke-dasharray: 6 4; stroke-linecap: round; stroke-linejoin: round; pointer-events: none; }
+.ghost-edge-del { fill: none; stroke: var(--danger); stroke-width: 2; stroke-dasharray: 5 4; stroke-linecap: round; stroke-linejoin: round; pointer-events: none; }
+.ghost-pill { pointer-events: none; }
+.ghost-pill-bg { stroke-width: 1; rx: 5; }
+.ghost-pill-txt { font-size: 11px; font-weight: 700; font-family: var(--font-mono); }
+.ghost-pill-add .ghost-pill-bg { fill: var(--emerald-soft); stroke: var(--emerald); stroke-dasharray: 3 2; }
+.ghost-pill-add .ghost-pill-txt { fill: var(--emerald-ink); }
+.ghost-pill-mod .ghost-pill-bg { fill: var(--amber-soft); stroke: var(--amber); }
+.ghost-pill-mod .ghost-pill-txt { fill: var(--amber); }
+.ghost-pill-del { background: var(--danger); color: var(--white); }
+.ghost-pill-del .ghost-pill-bg { fill: var(--danger); stroke: var(--danger); }
+.ghost-pill-del .ghost-pill-txt { fill: var(--white); }
+.node-card.diff-del .ghost-pill-del .ghost-pill-bg { stroke: var(--white); stroke-width: 1.2; }
 .node-card.note-card .node-bg { fill: var(--panel); stroke: var(--border-strong); stroke-dasharray: 4 3; }
 
 .n-role { font-size: 11px; font-weight: 600; fill: var(--ink-muted); font-family: var(--font-mono); }

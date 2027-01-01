@@ -136,6 +136,12 @@ export const validateWorkspaceCwd = (rawCwd, { allowedRoots = null, defaultCwd =
 export const createCanvasEventBus = () => {
   const emitter = new EventEmitter();
   emitter.setMaxListeners(0);
+  const selections = new Map();
+  const normScopeCwd = (raw) => {
+    const s = String(raw || '').trim();
+    if (!s) return '';
+    try { return fs.realpathSync(path.resolve(s)); } catch { return path.resolve(s); }
+  };
   const emit = (evt) => {
     const payload = { ...(evt && typeof evt === 'object' ? evt : {}), ts: Number(evt?.ts) || Date.now() };
     emitter.emit('canvas', payload);
@@ -149,7 +155,45 @@ export const createCanvasEventBus = () => {
     emitter.on('canvas', wrapped);
     return () => { emitter.off('canvas', wrapped); };
   };
-  return { emit, subscribe };
+  const setSelection = (sel, { cwd = '', sessionId = '' } = {}) => {
+    if (!sel || typeof sel !== 'object') return null;
+    const normCwd = normScopeCwd(cwd || sel.cwd);
+    const sid = String(sessionId || '').trim();
+    const record = { ...sel, ...(normCwd ? { cwd: normCwd } : {}), ...(sid ? { sessionId: sid } : {}) };
+    if (sid) {
+      selections.set(`sid:${sid}`, record);
+    } else if (normCwd) {
+      selections.set(`cwd:${normCwd}`, record);
+      if (sel.canvasId) selections.set(`cwd:${normCwd}|cid:${sel.canvasId}`, record);
+    } else if (sel.canvasId) {
+      selections.set(`cid:${sel.canvasId}`, record);
+    }
+    while (selections.size > 128) selections.delete(selections.keys().next().value);
+    return { ...record };
+  };
+  const matchesScope = (rec, { normCwd, sid, cid }) => {
+    if (!rec) return false;
+    if (rec.sessionId && rec.sessionId !== sid) return false;
+    if (normCwd && rec.cwd && rec.cwd !== normCwd) return false;
+    if (normCwd && !rec.cwd && !sid) return false;
+    if (cid && rec.canvasId && rec.canvasId !== cid) return false;
+    return true;
+  };
+  const getSelection = ({ cwd = '', sessionId = '', canvasId = '' } = {}) => {
+    const sid = String(sessionId || '').trim();
+    const normCwd = normScopeCwd(cwd);
+    const cid = String(canvasId || '').trim();
+    const candidates = [];
+    if (sid) candidates.push(selections.get(`sid:${sid}`));
+    if (normCwd && cid) candidates.push(selections.get(`cwd:${normCwd}|cid:${cid}`));
+    if (normCwd) candidates.push(selections.get(`cwd:${normCwd}`));
+    if (!normCwd && !sid && cid) candidates.push(selections.get(`cid:${cid}`));
+    for (const rec of candidates) {
+      if (matchesScope(rec, { normCwd, sid, cid })) return { ...rec };
+    }
+    return null;
+  };
+  return { emit, subscribe, setSelection, getSelection };
 };
 
 export const createCanvasStore = ({

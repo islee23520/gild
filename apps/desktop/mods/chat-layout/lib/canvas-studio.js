@@ -76,11 +76,41 @@ export const applyCanvasDeltaToComposer = (result, addr, cx, {
   return false;
 };
 
+const normWsCwd = (raw) => String(raw || '').trim().replace(/[\\/]+$/, '');
+
+export const matchCanvasSelectionForTarget = (sel, target) => {
+  if (!sel || typeof sel !== 'object' || !String(sel.canvasId || '').trim()) return null;
+  const tCwd = normWsCwd(target?.cwd);
+  const sCwd = normWsCwd(sel.cwd);
+  if (tCwd && sCwd && tCwd !== sCwd) return null;
+  return sel;
+};
+
+export const readLiveCanvasSelection = async (target, deps = {}) => {
+  const cwd = normWsCwd(target?.cwd || deps?.cwd);
+  if (cwd && typeof deps?.readTextFile === 'function') {
+    const raw = await deps.readTextFile(`${cwd}/.omo/canvas/.selection.json`).catch(() => null);
+    if (raw) {
+      try {
+        const parsed = JSON.parse(String(raw));
+        if (parsed && typeof parsed === 'object' && typeof parsed.canvasId === 'string' && parsed.canvasId.trim()) {
+          const scoped = { ...parsed, cwd: normWsCwd(parsed.cwd) || cwd };
+          deps.setShared?.('canvas_selection', scoped);
+          return scoped;
+        }
+      } catch {}
+    }
+  }
+  const fallback = deps?.shared?.('canvas_selection') || deps?.canvasSelection || null;
+  return matchCanvasSelectionForTarget(fallback, target);
+};
+
 export const openCanvasStudio = (opts = {}, cx = null) => {
   const { cwd = '', canvasId = '', addr = '', appHome, exec, shared, setShared, targetKey, notify } = opts;
   const run = async (nextCx) => {
     try {
       const result = await launchCanvasStudio({ cwd, canvasId, appHome, exec });
+      if (result?.selection?.canvasId) setShared?.('canvas_selection', result.selection);
       if (result) applyCanvasDeltaToComposer(result, addr, nextCx, { shared, setShared, targetKey, notify });
     } catch (error) {
       notify?.({ level: 'error', title: 'Canvas Studio', body: String(error?.message || error) });

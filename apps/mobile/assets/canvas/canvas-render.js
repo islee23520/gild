@@ -1,4 +1,5 @@
 import { allCharacters, avatarUrlFor, resolveCharacterForNode } from './canvas-avatars.js';
+import { computeStagedGhostDiff, renderStagedDiffOverlay } from './canvas-diff.js';
 import { computeColumnHeaders, getPortCoords, mentionArcPath, nodeDimensions, orthogonalPath } from './canvas-layout.js';
 
 const SVG_NS = 'http://www.w3.org/2000/svg';
@@ -31,20 +32,6 @@ const domEl = (tag, cls, text) => {
 };
 const trunc = (s, n) => { const t = String(s || ''); return t.length > n ? `${t.slice(0, n - 1)}…` : t; };
 const stClass = (st) => (['running', 'working', 'paused', 'waiting', 'idle', 'failed', 'done'].includes(st) ? st : 'waiting');
-
-function diffMarksFor(staged) {
-  const map = new Map();
-  let add = 0, mod = 0, del = 0;
-  for (const op of staged?.ops || []) {
-    const m = /^\/nodes\/([^/]+)(\/.*)?$/.exec(String(op?.path || ''));
-    if (!m) continue;
-    const id = decodeURIComponent(m[1].replace(/~1/g, '/').replace(/~0/g, '~'));
-    if (!m[2] && op.op === 'add') { map.set(id, 'diff-add'); add += 1; }
-    else if (!m[2] && op.op === 'remove') { map.set(id, 'diff-del'); del += 1; }
-    else if (!map.has(id)) { map.set(id, 'diff-mod'); mod += 1; }
-  }
-  return { map, add, mod, del };
-}
 
 export function createCanvasRenderer(config = {}, cb = {}) {
   const avatarBase = config.avatarBaseUrl || '';
@@ -108,7 +95,7 @@ export function createCanvasRenderer(config = {}, cb = {}) {
 
   function renderStage(state) {
     const { doc, viewMode, selection, runOverlay, stagedPatch } = state;
-    const diffs = diffMarksFor(stagedPatch);
+    const diff = computeStagedGhostDiff(doc, stagedPatch);
     const nodes = doc.nodes || {};
     svg.querySelectorAll('clipPath[id^="cp-n-"]').forEach((n) => n.remove());
     [lHeaders, lClusters, lDag, lSwarm, lPackets, lNodes].forEach((g) => { g.textContent = ''; });
@@ -150,7 +137,7 @@ export function createCanvasRenderer(config = {}, cb = {}) {
       }
     });
     for (const n of Object.values(nodes)) {
-      const { w, h } = nodeDimensions(n), st = stClass(runOverlay.statuses[n.id]), dc = diffs.map.get(n.id) || '', ch = resolveCharacterForNode(n);
+      const { w, h } = nodeDimensions(n), st = stClass(runOverlay.statuses[n.id]), dc = diff.nodeStatus.get(n.id) || '', ch = resolveCharacterForNode(n);
       const g = svgEl('g', {
         class: `node-card ${st}${selection.nodeIds.includes(n.id) ? ' selected' : ''}${dc ? ` ${dc}` : ''}${n.kind === 'note' ? ' note-card' : ''}`,
         transform: `translate(${n.position.x} ${n.position.y})`, 'data-node-id': n.id, tabindex: '0', role: 'button', 'aria-label': `${n.label || n.id} (${st})`,
@@ -184,6 +171,9 @@ export function createCanvasRenderer(config = {}, cb = {}) {
       addPorts(n.inputs, 'in'); addPorts(n.outputs, 'out');
       lNodes.appendChild(g);
     }
+    if (stagedPatch?.ops?.length) {
+      renderStagedDiffOverlay({ svgEl, lNodes, lDag, doc, stagedPatch, diff, nodeDimensions, getPortCoords, orthogonalPath, resolveCharacterForNode, avatarUrlFor, avatarBase });
+    }
     updateViewport(state.viewport);
   }
 
@@ -216,8 +206,9 @@ export function createCanvasRenderer(config = {}, cb = {}) {
     posts.slice(-5).forEach((m) => { const d = domEl('div', 'board-msg'); d.append(domEl('b', '', `${m.who} `), document.createTextNode(m.text)); bList.appendChild(d); });
     const sBar = q('staged-bar'); sBar.hidden = !stagedPatch?.ops?.length;
     if (!sBar.hidden) {
-      const dm = diffMarksFor(stagedPatch); set('staged-summary', stagedPatch.summary || '스테이징 패치 미리보기 (정규 파일 0바이트 변경)');
-      set('diff-add-cnt', `+${dm.add}`); set('diff-mod-cnt', `~${dm.mod}`); set('diff-del-cnt', `-${dm.del}`);
+      const { counts: dm } = computeStagedGhostDiff(doc, stagedPatch);
+      set('staged-summary', stagedPatch.summary || '스테이징 패치 미리보기 (정규 파일 0바이트 변경)');
+      set('diff-add-cnt', `+${dm.add + (dm.addEdges || 0)}`); set('diff-mod-cnt', `~${dm.mod + (dm.modEdges || 0)}`); set('diff-del-cnt', `-${dm.del + (dm.delEdges || 0)}`);
     }
     const sel = doc.nodes?.[selection.nodeIds?.[0]];
     if (sel) {

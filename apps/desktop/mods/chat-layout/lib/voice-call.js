@@ -1,9 +1,9 @@
 import { stripAnsi } from './format.js';
 import {
-  buildVoiceBridgeDirective, normalizeVoiceLocale, resolveVoiceLocale,
+  buildVoiceBridgeDirective, formatCanvasSelectionLines, normalizeVoiceLocale, resolveVoiceLocale,
 } from './voice-bridge-directive.js';
 
-export { buildVoiceBridgeDirective, normalizeVoiceLocale, resolveVoiceLocale };
+export { buildVoiceBridgeDirective, formatCanvasSelectionLines, normalizeVoiceLocale, resolveVoiceLocale };
 
 export const VOICE_CALL_KEY = 'chat-layout.voice-call';
 export const DEFAULT_MIC_SERVE_ADDR = '127.0.0.1:4713';
@@ -207,6 +207,7 @@ export const buildVoiceHandoffPlan = (prevRaw, target, provider, opts = {}) => {
       recentTurns: opts.recentTurns,
       isSwitch: keepLiveCall,
       locale: opts.locale,
+      canvasSelection: opts.canvasSelection,
     })
     : '';
   const nextState = {

@@ -1,9 +1,13 @@
+import crypto from 'node:crypto';
+import fs from 'node:fs';
+import path from 'node:path';
 import { extractBearer, stripRelayBasePath } from './auth-routes.mjs';
 import { createGithubAuth } from './github-auth.mjs';
 import { defaultExec } from './hc-bridge.mjs';
 import { startHostAgyLiveSession } from './voice-host-audio.mjs';
 import {
-  buildTargetSwitchNotice, buildVoiceLangLockLines, isCommandOk, normalizeVoiceLang, resolveDoriInfo,
+  buildTargetSwitchNotice, buildVoiceLangLockLines, formatCanvasSelectionLines,
+  isCommandOk, normalizeCanvasSelectionContext, normalizeVoiceLang, resolveDoriInfo,
 } from './voice-protocol.mjs';
 import { computeWsAccept, createWsFrameParser, encodeWsFrame } from './ws-codec.mjs';
 
@@ -20,7 +24,12 @@ export const resolveVoiceLiveCapabilities = (env = process.env) => {
   };
 };
 
-const GEMINI_LIVE_TOOLS = [
+const makeVoiceSessionId = (raw = '') => {
+  const clean = String(raw || '').trim();
+  return clean || `voice-${crypto.randomBytes(6).toString('hex')}`;
+};
+
+export const GEMINI_LIVE_TOOLS = [
   {
     functionDeclarations: [
       {
@@ -62,6 +71,25 @@ const GEMINI_LIVE_TOOLS = [
             query: { type: 'STRING', description: '이동할 세션·워크스페이스·머신 이름' },
           },
           required: ['query'],
+        },
+      },
+      {
+        name: 'stage_canvas_patch',
+        description: '활성 캔버스에 RFC 6902 패치를 프리뷰 diff로 스테이징합니다. 음성 편집은 서버가 항상 stageOnly=true로 강제합니다.',
+        parameters: {
+          type: 'OBJECT',
+          properties: {
+            canvasId: { type: 'STRING', description: '대상 캔버스 ID (생략 시 현재 선택된 캔버스 사용)' },
+            baseRev: { type: 'INTEGER', description: '현재 캔버스 리비전 번호 (0 이상의 정수)' },
+            ops: {
+              type: 'ARRAY',
+              description: 'RFC 6902 패치 연산 목록',
+              items: { type: 'OBJECT' },
+            },
+            summary: { type: 'STRING', description: '패치 변경 요약' },
+            stageOnly: { type: 'BOOLEAN', description: '서버가 항상 true로 덮어씁니다 (프리뷰 스테이징 전용)' },
+          },
+          required: ['baseRev', 'ops'],
         },
       },
     ],
@@ -160,9 +188,10 @@ const buildInitialRelaySessionContext = async ({ address, bridge }) => {
   return lines.join('\n').slice(0, 2400);
 };
 
-const buildGeminiSetupPayload = ({ model, voiceName, address, lang, sessionContext = '' }) => {
+const buildGeminiSetupPayload = ({ model, voiceName, address, lang, sessionContext = '', canvasSelection = null }) => {
   const normLang = normalizeVoiceLang(lang, 'ko-KR');
   const langLines = buildVoiceLangLockLines(normLang);
+  const canvasLines = formatCanvasSelectionLines(canvasSelection, normLang);
   const roleLine = normLang === 'en-US'
     ? `You are the Gild connected voice bridge for the live host session (${address || 'unspecified'}). You are NOT an independent chatbot.`
     : (normLang === 'ja-JP'
@@ -214,7 +243,15 @@ const buildGeminiSetupPayload = ({ model, voiceName, address, lang, sessionConte
       systemInstruction: {
         parts: [
           {
-            text: [roleLine, groundingLine, continuousQaLine, ...langLines, toolLine, ...(contextBlock ? [contextBlock] : [])].join('\n'),
+            text: [
+              roleLine,
+              groundingLine,
+              continuousQaLine,
+              ...langLines,
+              toolLine,
+              ...canvasLines,
+              ...(contextBlock ? [contextBlock] : []),
+            ].join('\n'),
           },
         ],
       },
@@ -223,9 +260,83 @@ const buildGeminiSetupPayload = ({ model, voiceName, address, lang, sessionConte
   };
 };
 
-const executeLiveToolCall = async (fnCall, { address, bridge, onSwitchTarget }) => {
+export const executeLiveToolCall = async (fnCall, {
+  address,
+  bridge,
+  onSwitchTarget,
+  canvasStore = null,
+  canvasEvents = null,
+  canvasSelection = null,
+  voiceSessionId = '',
+  defaultCwd = '',
+  workspaceUnresolved = false,
+} = {}) => {
   const name = String(fnCall?.name || '').trim();
   const args = fnCall?.args && typeof fnCall.args === 'object' ? fnCall.args : {};
+  if (name === 'stage_canvas_patch') {
+    if (!canvasStore || typeof canvasStore.patch !== 'function') {
+      return { ok: false, code: 'CANVAS_UNAVAILABLE', error: 'canvasStore unavailable' };
+    }
+    const sel = normalizeCanvasSelectionContext(canvasSelection);
+    const rawCanvasId = typeof args.canvasId === 'string' && args.canvasId.trim()
+      ? args.canvasId.trim()
+      : (sel?.canvasId || '');
+    const idCheck = normalizeCanvasSelectionContext({ canvasId: rawCanvasId });
+    if (!idCheck) {
+      return { ok: false, code: 'INVALID_ID', error: 'Valid canvasId is required' };
+    }
+    const baseRev = args.baseRev;
+    if (typeof baseRev !== 'number' || !Number.isSafeInteger(baseRev) || baseRev < 0) {
+      return { ok: false, code: 'INVALID_SCHEMA', error: 'baseRev must be a non-negative safe integer' };
+    }
+    if (!Array.isArray(args.ops)) {
+      return { ok: false, code: 'INVALID_SCHEMA', error: 'ops must be an array of RFC 6902 patch operations' };
+    }
+    const effSessionId = makeVoiceSessionId(voiceSessionId);
+    if (workspaceUnresolved) {
+      return { ok: false, code: 'WORKSPACE_UNRESOLVED', error: 'Target workspace could not be resolved' };
+    }
+    const cwd = (typeof args.cwd === 'string' && args.cwd.trim()) ? args.cwd.trim() : (sel?.cwd || String(defaultCwd || '').trim());
+    const summary = typeof args.summary === 'string' ? args.summary.trim().slice(0, 200) : '';
+    try {
+      // Security boundary: voice edits ALWAYS force stageOnly=true, source='voice', and bound sessionId.
+      const out = await canvasStore.patch({
+        id: idCheck.canvasId,
+        baseRev,
+        patch: args.ops,
+        stageOnly: true,
+        source: 'voice',
+        sessionId: effSessionId,
+        summary,
+        cwd,
+      });
+      const bus = canvasEvents || canvasStore.events || null;
+      bus?.emit?.({
+        type: 'canvas.staged',
+        canvasId: idCheck.canvasId,
+        rev: out.canvas?.rev,
+        staged: out.staged || null,
+        delta: out.delta || null,
+        source: 'voice',
+        sessionId: effSessionId,
+      });
+      return {
+        ok: true,
+        stageOnly: true,
+        source: 'voice',
+        sessionId: effSessionId,
+        staged: out.staged,
+        delta: out.delta,
+        canvasRev: out.canvas?.rev,
+      };
+    } catch (err) {
+      return {
+        ok: false,
+        code: String(err?.code || 'CANVAS_PATCH_FAILED'),
+        error: String(err?.message || err),
+      };
+    }
+  }
   if (!bridge) return { ok: false, error: 'bridge unavailable' };
   const addr = String(address || '').trim();
   if (name === 'list_sessions' || name === 'switch_session') {
@@ -322,11 +433,23 @@ const startGeminiLiveSession = ({
   lang,
   initialAddress,
   bridge,
+  canvasStore = null,
+  canvasEvents = null,
+  initialCanvasSelection = null,
+  voiceSessionId = '',
+  onTargetChange = null,
+  canAcceptCanvasSelection = null,
+  getDefaultCwd = null,
+  getWorkspaceUnresolved = null,
+  awaitTargetReady = null,
   sendJson,
   sendBinary,
   upstreamFactory = (url) => new WebSocket(url),
 }) => {
   let targetAddress = String(initialAddress || '').trim();
+  let canvasSelection = normalizeCanvasSelectionContext(initialCanvasSelection);
+  let targetGen = 0;
+  const effVoiceSessionId = makeVoiceSessionId(voiceSessionId);
   let closed = false;
   let muted = false;
   let setupComplete = false;
@@ -359,7 +482,9 @@ const startGeminiLiveSession = ({
       .finally(() => { if (timer) clearTimeout(timer); })
       .then((sessionContext) => {
         if (closed) return;
-        sendUpstream(buildGeminiSetupPayload({ model, voiceName, address: targetAddress, lang, sessionContext }));
+        sendUpstream(buildGeminiSetupPayload({
+          model, voiceName, address: targetAddress, lang, sessionContext, canvasSelection,
+        }));
       });
   };
 
@@ -376,7 +501,15 @@ const startGeminiLiveSession = ({
 
     if (msg.setupComplete) {
       setupComplete = true;
-      sendJson({ type: 'ready', mode: 'gemini', inputRate: 16000, outputRate: 24000, session: targetAddress, model });
+      sendJson({
+        type: 'ready',
+        mode: 'gemini',
+        inputRate: 16000,
+        outputRate: 24000,
+        session: targetAddress,
+        model,
+        voiceSessionId: effVoiceSessionId,
+      });
       return;
     }
 
@@ -411,14 +544,38 @@ const startGeminiLiveSession = ({
 
     const calls = msg.toolCall?.functionCalls;
     if (Array.isArray(calls) && calls.length > 0) {
+      const batchGen = targetGen;
       const responses = [];
       for (const fc of calls) {
+        if (closed) return;
         sendJson({ type: 'tool_call', name: String(fc.name || ''), summary: `${fc.name}(${targetAddress || 'session'})` });
+        if (String(fc?.name || '').trim() === 'stage_canvas_patch') {
+          if (typeof awaitTargetReady === 'function') {
+            await awaitTargetReady().catch(() => {});
+            if (closed) return;
+          }
+          if (batchGen !== targetGen) {
+            responses.push({ id: fc.id, name: fc.name, response: { ok: false, code: 'TARGET_CHANGED', error: 'Target session changed before staging completed' } });
+            continue;
+          }
+        }
         const result = await executeLiveToolCall(fc, {
           address: targetAddress,
           bridge,
+          canvasStore,
+          canvasEvents,
+          canvasSelection,
+          voiceSessionId: effVoiceSessionId,
+          defaultCwd: typeof getDefaultCwd === 'function' ? getDefaultCwd() : '',
+          workspaceUnresolved: typeof getWorkspaceUnresolved === 'function' ? Boolean(getWorkspaceUnresolved()) : false,
           onSwitchTarget: (nextAddr, nextName) => {
+            const gen = ++targetGen;
             targetAddress = nextAddr;
+            canvasSelection = null;
+            Promise.resolve(onTargetChange?.(nextAddr)).then((res) => {
+              const nextSel = res && typeof res === 'object' && 'selection' in res ? (res.stale ? null : res.selection) : res;
+              if (!closed && gen === targetGen && nextSel) canvasSelection = normalizeCanvasSelectionContext(nextSel);
+            }).catch(() => {});
             sendJson({ type: 'switch_session', address: nextAddr, name: nextName });
           },
         }).catch((e) => ({ ok: false, error: String(e?.message || e) }));
@@ -478,7 +635,13 @@ const startGeminiLiveSession = ({
       } else if (msg.type === 'set_target' && typeof msg.address === 'string') {
         const nextAddr = msg.address.trim();
         if (nextAddr && !nextAddr.startsWith('room://')) {
+          const gen = ++targetGen;
           targetAddress = nextAddr;
+          canvasSelection = null;
+          Promise.resolve(onTargetChange?.(nextAddr)).then((res) => {
+            const nextSel = res && typeof res === 'object' && 'selection' in res ? (res.stale ? null : res.selection) : res;
+            if (!closed && gen === targetGen && nextSel) canvasSelection = normalizeCanvasSelectionContext(nextSel);
+          }).catch(() => {});
           if (setupComplete) {
             const extraCtx = typeof msg.context === 'string' && msg.context.trim() ? `\n${msg.context.trim().slice(0, 2400)}` : '';
             sendUpstream({
@@ -488,6 +651,22 @@ const startGeminiLiveSession = ({
               },
             });
           }
+        }
+      } else if (msg.type === 'canvas_selection') {
+        const nextSel = normalizeCanvasSelectionContext(msg);
+        if (nextSel && typeof canAcceptCanvasSelection === 'function' && !canAcceptCanvasSelection(nextSel)) return;
+        canvasSelection = nextSel;
+        if (setupComplete && canvasSelection) {
+          const notice = [
+            '[Canvas Selection Updated]',
+            ...formatCanvasSelectionLines(canvasSelection, lang),
+          ].join('\n');
+          sendUpstream({
+            clientContent: {
+              turns: [{ role: 'user', parts: [{ text: notice }] }],
+              turnComplete: false,
+            },
+          });
         }
       } else if (msg.type === 'text' && typeof msg.text === 'string' && msg.text.trim()) {
         sendUpstream({
@@ -515,6 +694,10 @@ export const attachVoiceLiveUpgrade = (server, {
   ticketStore = null,
   saasGuard = null,
   bridge = null,
+  canvasStore = null,
+  canvasEvents = null,
+  initialCanvasSelection = null,
+  voiceSessionId = '',
   basePath = process.env.HERDR_BASE_PATH || '',
   execFn = defaultExec,
   upstreamFactory = null,
@@ -577,12 +760,78 @@ export const attachVoiceLiveUpgrade = (server, {
     const sendJson = (obj) => sendFrame(JSON.stringify(obj), 0x1);
     const sendBinary = (buf) => sendFrame(buf, 0x2);
 
+    const rawUrlCwd = String(url.searchParams.get('cwd') || '').trim();
+    const rawUrlCanvasId = String(url.searchParams.get('canvasId') || '').trim();
+    const boundVoiceSessionId = makeVoiceSessionId(voiceSessionId);
+    const normScopePath = (p) => {
+      const s = String(p || '').trim();
+      if (!s) return '';
+      try { return fs.realpathSync(path.resolve(s)); } catch { return path.resolve(s); }
+    };
+    const lookupTerminalCwd = async (addr) => {
+      const a = String(addr || '').trim();
+      if (!a || a.startsWith('dori://') || a.startsWith('room://') || typeof bridge?.listTerminals !== 'function') return '';
+      const terms = await bridge.listTerminals().catch(() => []);
+      const meta = (Array.isArray(terms) ? terms : []).find((t) => String(t?.address || '') === a);
+      return meta?.cwd ? String(meta.cwd).trim() : '';
+    };
+    const voiceScope = {
+      cwd: normScopePath(rawUrlCwd || initialCanvasSelection?.cwd || (await lookupTerminalCwd(address))),
+      canvasId: rawUrlCanvasId || String(initialCanvasSelection?.canvasId || '').trim(),
+      sessionId: boundVoiceSessionId,
+      switchGen: 0,
+      pendingSwitch: false,
+      workspaceUnresolved: false,
+    };
+    let targetReadyPromise = Promise.resolve();
+    const onTargetChange = (nextAddr, { commit = true } = {}) => {
+      const gen = ++voiceScope.switchGen;
+      if (commit) {
+        voiceScope.pendingSwitch = true;
+        voiceScope.workspaceUnresolved = false;
+        voiceScope.cwd = '';
+        voiceScope.canvasId = '';
+      }
+      const p = (async () => {
+        let nextCwd = '';
+        try { nextCwd = normScopePath(await lookupTerminalCwd(nextAddr)); } catch { nextCwd = ''; }
+        if (gen !== voiceScope.switchGen) return { stale: true, cwd: '', selection: null };
+        if (commit) {
+          voiceScope.cwd = nextCwd;
+          voiceScope.workspaceUnresolved = !nextCwd;
+          voiceScope.pendingSwitch = false;
+        }
+        const selection = nextCwd ? (canvasEvents?.getSelection?.({ cwd: nextCwd, sessionId: boundVoiceSessionId }) || null) : null;
+        return { stale: false, gen, cwd: nextCwd, selection };
+      })();
+      if (commit) targetReadyPromise = p.catch(() => {});
+      return p;
+    };
+    const awaitTargetReady = async () => {
+      while (voiceScope.pendingSwitch) {
+        const cur = targetReadyPromise;
+        await cur;
+        if (cur === targetReadyPromise) break;
+      }
+    };
+    const canAcceptCanvasSelection = (sel) => {
+      if (!sel || voiceScope.pendingSwitch || voiceScope.workspaceUnresolved) return false;
+      if (voiceScope.canvasId && sel.canvasId && sel.canvasId !== voiceScope.canvasId) return false;
+      const selCwd = normScopePath(sel.cwd);
+      if (voiceScope.cwd && selCwd && selCwd !== voiceScope.cwd) return false;
+      return true;
+    };
+    const effInitSelection = initialCanvasSelection
+      || ((voiceScope.cwd || voiceScope.canvasId)
+        ? (canvasEvents?.getSelection?.({ cwd: voiceScope.cwd, sessionId: boundVoiceSessionId, canvasId: voiceScope.canvasId }) || null)
+        : null);
     let session = null;
     if (mode === 'host_agy' || mode === 'agy') {
       session = startHostAgyLiveSession({
         address,
         lang,
         bridge,
+        canvasSelection: effInitSelection,
         execFn,
         ...(spawnHostAudio ? { spawnAudio: spawnHostAudio } : {}),
         sendJson,
@@ -605,12 +854,38 @@ export const attachVoiceLiveUpgrade = (server, {
           lang,
           initialAddress: address,
           bridge,
+          canvasStore,
+          canvasEvents,
+          initialCanvasSelection: effInitSelection,
+          voiceSessionId: boundVoiceSessionId,
+          onTargetChange,
+          canAcceptCanvasSelection,
+          getDefaultCwd: () => voiceScope.cwd,
+          getWorkspaceUnresolved: () => voiceScope.workspaceUnresolved,
+          awaitTargetReady,
           sendJson,
           sendBinary,
           ...(upstreamFactory ? { upstreamFactory } : {}),
         });
       }
     }
+
+    const unsubCanvasSel = canvasEvents?.subscribe?.((evt) => {
+      if (evt?.type !== 'canvas.selection' || !evt.selection || voiceScope.pendingSwitch || voiceScope.workspaceUnresolved) return;
+      const evSid = String(evt.sessionId || evt.selection.sessionId || '').trim();
+      const evCwd = normScopePath(evt.cwd || evt.selection.cwd);
+      const myCwd = voiceScope.cwd;
+      const evCid = String(evt.canvasId || evt.selection.canvasId || '').trim();
+      if (evSid && evSid !== boundVoiceSessionId) return;
+      if (voiceScope.canvasId && evCid && evCid !== voiceScope.canvasId) return;
+      if (myCwd && evCwd && evCwd !== myCwd) return;
+      if (myCwd && !evCwd && !evSid) return;
+      const matched = evSid
+        ? evSid === boundVoiceSessionId
+        : (myCwd ? evCwd === myCwd : Boolean(voiceScope.canvasId && evCid && evCid === voiceScope.canvasId && !evCwd));
+      if (!matched) return;
+      Promise.resolve(session?.handleControl?.({ type: 'canvas_selection', ...evt.selection })).catch(() => {});
+    }) || null;
 
     const pingTimer = setInterval(() => sendFrame(Buffer.alloc(0), 0x9), 20000);
     pingTimer.unref?.();
@@ -619,9 +894,11 @@ export const attachVoiceLiveUpgrade = (server, {
       if (closed) return;
       closed = true;
       clearInterval(pingTimer);
+      try { unsubCanvasSel?.(); } catch {}
       Promise.resolve(session?.close?.()).catch(() => {});
     };
 
+    let retargetChain = Promise.resolve();
     const parse = createWsFrameParser((opcode, payload) => {
       if (opcode === 0x8) { teardown(); socket.end(); return; }
       if (opcode === 0x9) { sendFrame(payload, 0xa); return; }
@@ -632,7 +909,28 @@ export const attachVoiceLiveUpgrade = (server, {
       if (opcode === 0x1) {
         try {
           const msg = JSON.parse(payload.toString('utf8'));
-          Promise.resolve(session?.handleControl?.(msg)).catch(() => {});
+          if (msg?.type === 'canvas_selection') {
+            const norm = normalizeCanvasSelectionContext(msg);
+            if (!norm || !canAcceptCanvasSelection(norm)) return;
+            const boundMsg = !norm.cwd && voiceScope.cwd ? { ...msg, cwd: voiceScope.cwd } : msg;
+            Promise.resolve(session?.handleControl?.(boundMsg)).catch(() => {});
+          } else if (msg?.type === 'set_target' && typeof msg.address === 'string' && (mode === 'host_agy' || mode === 'agy')) {
+            const targetAddr = msg.address.trim();
+            const gen = ++voiceScope.switchGen;
+            retargetChain = retargetChain.catch(() => {}).then(async () => {
+              if (closed || gen !== voiceScope.switchGen) return;
+              const nextCwd = normScopePath(await lookupTerminalCwd(targetAddr));
+              if (closed || gen !== voiceScope.switchGen) return;
+              const nextSel = nextCwd ? (canvasEvents?.getSelection?.({ cwd: nextCwd, sessionId: boundVoiceSessionId }) || null) : null;
+              const ctrlRes = await session?.handleControl?.({ ...msg, canvasSelection: nextSel });
+              if (!closed && ctrlRes?.switched === true) {
+                voiceScope.cwd = nextCwd;
+                voiceScope.canvasId = '';
+              }
+            });
+          } else {
+            Promise.resolve(session?.handleControl?.(msg)).catch(() => {});
+          }
         } catch {}
       }
     });

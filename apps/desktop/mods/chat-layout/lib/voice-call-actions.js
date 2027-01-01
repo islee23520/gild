@@ -1,4 +1,5 @@
 import { sendWithForceRetry } from './answer-dispatch.js';
+import { matchCanvasSelectionForTarget, readLiveCanvasSelection } from './canvas-studio.js';
 import { DORI_INFO_KEY } from './dori-state.js';
 import { LOCALE_KEY } from './i18n.js';
 import { toggleVoiceInput } from './voice.js';
@@ -10,6 +11,7 @@ let liveConfirmedOwner = '';
 
 const resolveCallLocale = (deps) =>
   deps?.locale || resolveVoiceLocale(deps?.shared?.(LOCALE_KEY), deps?.systemLocale);
+const resolveCanvasSel = (deps, target) => matchCanvasSelectionForTarget(deps?.shared?.('canvas_selection') || deps?.canvasSelection || null, target);
 
 const liveTermsOf = (deps) => {
   const list = typeof deps.terminals === 'function' ? deps.terminals() : deps.liveTerminals;
@@ -100,7 +102,11 @@ const executeCallPlan = (plan, view, target, cx, deps) => {
         }
       }
       if (plan.bridgeDirective && ownerAddr && deps.hc) {
-        const dirRes = await sendWithForceRetry(deps.hc, ownerAddr, plan.bridgeDirective, { force: true }).catch(() => ({ code: 1 }));
+        const liveSel = await readLiveCanvasSelection(target, deps);
+        if (!isCurrent()) return;
+        const recentTurns = target?.address ? (view?.transcripts?.get?.(target.address)?.turns || []) : [];
+        const effDir = liveSel ? buildVoiceBridgeDirective(target, { doriInfo: deps.shared?.(DORI_INFO_KEY) || null, recentTurns, isSwitch: plan.op === 'retarget-bridge', locale: callLocale, canvasSelection: liveSel }) : plan.bridgeDirective;
+        const dirRes = await sendWithForceRetry(deps.hc, ownerAddr, effDir, { force: true }).catch(() => ({ code: 1 }));
         if (!isCurrent()) return;
         if (dirRes?.code !== 0) {
           const keepLive = prevSnap.active && !plan.stopOwnerAddress && prevSnap.voiceOwnerAddress === ownerAddr;
@@ -124,8 +130,9 @@ const executeCallPlan = (plan, view, target, cx, deps) => {
           if (!isCurrent()) return;
           if (bridgeAddr) {
             ownerAddr = bridgeAddr; usedBridge = true;
+            const liveSel = await readLiveCanvasSelection(target, deps);
             const recentTurns = target?.address ? (view?.transcripts?.get?.(target.address)?.turns || []) : [];
-            const dir = buildVoiceBridgeDirective(target, { doriInfo: deps.shared?.(DORI_INFO_KEY) || null, recentTurns, locale: callLocale });
+            const dir = buildVoiceBridgeDirective(target, { doriInfo: deps.shared?.(DORI_INFO_KEY) || null, recentTurns, locale: callLocale, canvasSelection: liveSel });
             const brDir = await sendWithForceRetry(deps.hc, ownerAddr, dir, { force: true }).catch(() => ({ code: 1 }));
             if (!isCurrent()) return;
             if (brDir?.code !== 0) { started = { ok: false, needsBridge: false, err: brDir?.stderr || '브리지 지시문 전송 실패' }; }
@@ -180,7 +187,7 @@ export const startOrToggleCallMode = (view, target, provider, cx, deps = {}) => 
   if (deps.checking?.()) return;
   const prev = normalizeVoiceCallState(deps.shared?.(VOICE_CALL_KEY)), recentTurns = target?.address ? (view?.transcripts?.get?.(target.address)?.turns || []) : [];
   const screenVoice = deps.screenVoice ?? (target?.address ? (view?.nativeData?.get?.(target.address)?.voiceState || null) : null);
-  const plan = buildVoiceHandoffPlan(prev, target, provider, { action: 'toggle-call', liveTerminals: liveTermsOf(deps), doriInfo: deps.shared?.(DORI_INFO_KEY) || null, recentTurns, screenVoice, remoteMicServe: deps.remoteMicServe, forceRestart: Boolean(deps.forceRestart), locale: resolveCallLocale(deps) });
+  const plan = buildVoiceHandoffPlan(prev, target, provider, { action: 'toggle-call', liveTerminals: liveTermsOf(deps), doriInfo: deps.shared?.(DORI_INFO_KEY) || null, recentTurns, screenVoice, remoteMicServe: deps.remoteMicServe, forceRestart: Boolean(deps.forceRestart), locale: resolveCallLocale(deps), canvasSelection: resolveCanvasSel(deps, target) });
   if (plan.op === 'hangup' && !prev.active && plan.stopOwnerAddress) {
     const opSeq = ++activeCallOpSeq; liveConfirmedOwner = '';
     deps.setShared?.(VOICE_CALL_KEY, plan.nextState); cx?.notify?.();
@@ -200,7 +207,7 @@ export const syncVoiceCallOnTargetSwitch = (view, target, provider, cx, deps = {
   const prev = normalizeVoiceCallState(deps.shared?.(VOICE_CALL_KEY));
   if (!prev.active || !prev.autoFollow || prev.targetAddress === target.address) return false;
   const recentTurns = view?.transcripts?.get?.(target.address)?.turns || [];
-  const plan = buildVoiceHandoffPlan(prev, target, provider, { action: 'switch', liveTerminals: liveTermsOf(deps), doriInfo: deps.shared?.(DORI_INFO_KEY) || null, recentTurns, locale: resolveCallLocale(deps) });
+  const plan = buildVoiceHandoffPlan(prev, target, provider, { action: 'switch', liveTerminals: liveTermsOf(deps), doriInfo: deps.shared?.(DORI_INFO_KEY) || null, recentTurns, locale: resolveCallLocale(deps), canvasSelection: resolveCanvasSel(deps, target) });
   executeCallPlan(plan, view, target, cx, deps);
   return true;
 };

@@ -7,6 +7,7 @@ import { attachPtyUpgrade } from './pty-ws.mjs';
 import { attachRemoteViewWsUpgrade } from './rv-ws.mjs';
 import { attachVoiceLiveUpgrade } from './voice-live-ws.mjs';
 import { createDeviceControlHub } from './device-control.mjs';
+import { createCanvasEventBus, createCanvasStore } from './canvas-store.mjs';
 import { createRelayHub } from './relay-hub.mjs';
 import { createRouter } from './routes.mjs';
 import { createSaasGuard } from './saas-guard.mjs';
@@ -42,7 +43,7 @@ const rewriteLegacyRelayAlias = (req, basePath) => {
   }
 };
 
-export const startServer = ({ host = HOST, port = PORT, bridge = createHcBridge(), dataDir = DATA_DIR, authToken = TOKEN, githubAuth = null, relayHub = null, saasGuard = null, saasStore = null, basePath = process.env.HERDR_BASE_PATH || '' } = {}) => {
+export const startServer = ({ host = HOST, port = PORT, bridge = createHcBridge(), dataDir = DATA_DIR, authToken = TOKEN, githubAuth = null, relayHub = null, saasGuard = null, saasStore = null, basePath = process.env.HERDR_BASE_PATH || '', canvasStore = null, canvasEvents = null, canvasAllowedRoots = null } = {}) => {
   const normBase = String(basePath || '').trim().replace(/\/+$/, '');
   const effBase = normBase ? (normBase.startsWith('/') ? normBase : `/${normBase}`) : '';
   const guard = saasGuard || createSaasGuard();
@@ -52,14 +53,19 @@ export const startServer = ({ host = HOST, port = PORT, bridge = createHcBridge(
   const deviceControl = createDeviceControlHub();
   const hostTrustStore = createHostTrustStore(dataDir, { saasStore: store });
   const hub = relayHub || createRelayHub({ hostTrustStore, saasGuard: guard });
-  const router = createRouter({ bridge, dataDir, authToken, githubAuth: ghAuth, relayHub: hub, deviceControl, ticketStore, hostTrustStore, saasGuard: guard, saasStore: store, basePath: effBase });
+  const cEvents = canvasEvents || canvasStore?.events || createCanvasEventBus();
+  const cStore = canvasStore || createCanvasStore({
+    eventBus: cEvents,
+    ...(canvasAllowedRoots ? { allowedRoots: canvasAllowedRoots } : {}),
+  });
+  const router = createRouter({ bridge, dataDir, authToken, githubAuth: ghAuth, relayHub: hub, deviceControl, ticketStore, hostTrustStore, saasGuard: guard, saasStore: store, basePath: effBase, canvasStore: cStore, canvasEvents: cEvents, canvasAllowedRoots });
   const server = http.createServer((req, res) => {
     rewriteLegacyRelayAlias(req, effBase);
     return router(req, res);
   });
   attachPtyUpgrade(server, { dataDir, authToken, githubAuth: ghAuth, relayHub: hub, ticketStore, saasGuard: guard, basePath: effBase });
   attachRemoteViewWsUpgrade(server, { dataDir, authToken, githubAuth: ghAuth, ticketStore, basePath: effBase });
-  attachVoiceLiveUpgrade(server, { dataDir, authToken, githubAuth: ghAuth, ticketStore, saasGuard: guard, bridge, basePath: effBase });
+  attachVoiceLiveUpgrade(server, { dataDir, authToken, githubAuth: ghAuth, ticketStore, saasGuard: guard, bridge, canvasStore: cStore, canvasEvents: cEvents, basePath: effBase });
   server.prependListener('upgrade', (req) => rewriteLegacyRelayAlias(req, effBase));
   server.on('close', () => { if (!saasStore && store) store.close(); });
   return new Promise((resolve) => {

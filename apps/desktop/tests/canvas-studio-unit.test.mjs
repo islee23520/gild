@@ -258,7 +258,7 @@ test('createCanvasStore handles undo/redo, REV_CONFLICT, modes, port mismatch, a
 });
 
 test('studio canvas files obey <=250 pure LOC, zero external URLs, and strict DESIGN.md palette', () => {
-  const files = ['canvas.html', 'canvas.css', 'canvas-avatars.js', 'canvas-demo.js', 'canvas-layout.js', 'canvas-state.js', 'canvas-render.js', 'canvas-interact.js', 'canvas-chat-bridge.js'];
+  const files = ['canvas.html', 'canvas.css', 'canvas-avatars.js', 'canvas-demo.js', 'canvas-layout.js', 'canvas-state.js', 'canvas-diff.js', 'canvas-render.js', 'canvas-interact.js', 'canvas-chat-bridge.js'];
   for (const name of files) {
     const txt = fs.readFileSync(path.join(STUDIO_DIR, name), 'utf8');
     if (name.endsWith('.js')) {

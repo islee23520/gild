@@ -1,4 +1,5 @@
 import { CanvasHttpError, createCanvasEventBus, createCanvasStore } from './canvas-store.mjs';
+import { normalizeCanvasSelectionContext } from './voice-protocol.mjs';
 export { createCanvasEventBus };
 
 const decodeSegment = (seg) => {
@@ -162,6 +163,28 @@ export const createCanvasRouteHandler = ({
       if (pathname === '/api/canvas/list' && method === 'GET') {
         const out = await canvasStore.list({ cwd: String(url.searchParams.get('cwd') || '').trim() });
         sendJson(res, 200, { ok: true, items: out.items || [] }, req);
+        return true;
+      }
+
+      if (pathname === '/api/canvas/selection' && method === 'GET') {
+        const cwd = String(url.searchParams.get('cwd') || '').trim();
+        const sessionId = String(url.searchParams.get('sessionId') || url.searchParams.get('session') || '').trim();
+        const canvasId = String(url.searchParams.get('canvasId') || url.searchParams.get('id') || '').trim();
+        sendJson(res, 200, { ok: true, selection: bus?.getSelection?.({ cwd, sessionId, canvasId }) || null }, req);
+        return true;
+      }
+
+      if (pathname === '/api/canvas/selection' && method === 'POST') {
+        const body = await readJsonOrEmpty(req, readBodyJson);
+        const rawCwd = resolveCwdParam(body, url);
+        const sessionId = String(body.sessionId || body.session || url.searchParams.get('sessionId') || '').trim().slice(0, 64);
+        const sel = normalizeCanvasSelectionContext({ ...body, cwd: rawCwd });
+        if (!sel) {
+          throw new CanvasHttpError(422, 'INVALID_ID', 'Valid canvasId is required for selection');
+        }
+        const stored = bus?.setSelection?.(sel, { cwd: sel.cwd, sessionId }) || sel;
+        bus?.emit?.({ type: 'canvas.selection', canvasId: sel.canvasId, cwd: stored.cwd || sel.cwd || '', sessionId, selection: stored });
+        sendJson(res, 200, { ok: true, selection: stored }, req);
         return true;
       }
 

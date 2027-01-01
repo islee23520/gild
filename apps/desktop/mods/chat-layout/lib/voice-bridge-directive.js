@@ -39,7 +39,54 @@ export const buildVoiceLangLockLines = (locale = DEFAULT_VOICE_LOCALE) => {
 };
 
 const cleanSingleLine = (raw, maxLen = 120) =>
-  String(raw || '').replace(/[\r\n]+/g, ' ').replace(/\s+/g, ' ').trim().slice(0, maxLen);
+  String(raw || '').replace(/[\x00-\x1f\x7f]+/g, ' ').replace(/\s+/g, ' ').trim().slice(0, maxLen);
+
+const cleanSelectionIds = (rawList) => {
+  if (!Array.isArray(rawList)) return [];
+  const out = [];
+  const seen = new Set();
+  for (const item of rawList) {
+    if (typeof item !== 'string' && typeof item !== 'number') continue;
+    const tok = cleanSingleLine(item, 64);
+    if (!tok || seen.has(tok)) continue;
+    seen.add(tok);
+    out.push(tok);
+    if (out.length >= 16) break;
+  }
+  return out;
+};
+
+export const normalizeCanvasSelectionContext = (raw) => {
+  if (!raw || typeof raw !== 'object') return null;
+  const rawId = typeof raw.canvasId === 'string' ? raw.canvasId.trim() : '';
+  if (!rawId || /[\/\\]|\.\.|[\x00-\x1f\x7f]/.test(rawId)) return null;
+  return {
+    canvasId: rawId.slice(0, 64),
+    selectedNodeIds: cleanSelectionIds(raw.selectedNodeIds),
+    selectedEdgeIds: cleanSelectionIds(raw.selectedEdgeIds),
+    cwd: typeof raw.cwd === 'string' ? cleanSingleLine(raw.cwd, 260) : '',
+  };
+};
+
+export const formatCanvasSelectionLines = (canvasSelection, locale = DEFAULT_VOICE_LOCALE) => {
+  const sel = normalizeCanvasSelectionContext(canvasSelection);
+  if (!sel) return [];
+  const lang = normalizeVoiceLocale(locale, DEFAULT_VOICE_LOCALE);
+  const lines = [
+    '[Canvas Selection Context]',
+    `Canvas: ${sel.canvasId}`,
+    `Selected Nodes: ${sel.selectedNodeIds.length ? sel.selectedNodeIds.join(', ') : 'none'}`,
+    `Selected Edges: ${sel.selectedEdgeIds.length ? sel.selectedEdgeIds.join(', ') : 'none'}`,
+  ];
+  if (lang === 'en-US') {
+    lines.push('Voice canvas edits MUST be staged as preview diffs via stage_canvas_patch before user confirmation; never commit directly.');
+  } else if (lang === 'ja-JP') {
+    lines.push('音声によるキャンバス編集は必ず stage_canvas_patch でプレビュー差分としてステージングし、ユーザー確認前に直接コミットしないでください。');
+  } else {
+    lines.push('음성 캔버스 편집은 반드시 stage_canvas_patch로 프리뷰 diff를 스테이징해야 하며, 사용자 확인 전에는 직접 커밋하지 마세요.');
+  }
+  return lines;
+};
 
 export const resolveDoriTargetHost = (target, doriInfo = null) => {
   const addr = String(target?.address || '').trim();
@@ -82,7 +129,7 @@ export const buildDoriBridgeContract = (target, doriInfo = null, locale = DEFAUL
   return lines;
 };
 
-export const buildVoiceBridgeDirective = (target, { doriInfo = null, recentTurns = [], isSwitch = false, locale = DEFAULT_VOICE_LOCALE } = {}) => {
+export const buildVoiceBridgeDirective = (target, { doriInfo = null, recentTurns = [], isSwitch = false, locale = DEFAULT_VOICE_LOCALE, canvasSelection = null } = {}) => {
   const lang = normalizeVoiceLocale(locale, DEFAULT_VOICE_LOCALE);
   const label = cleanSingleLine(target?.name || target?.spaceName || target?.address || 'session', 64) || 'session';
   const lines = [
@@ -117,6 +164,9 @@ export const buildVoiceBridgeDirective = (target, { doriInfo = null, recentTurns
     : (lang === 'ja-JP'
       ? '破壊的操作や外部送信の前には必ず日本語で簡潔にユーザー確認を取ってください。'
       : 'Keep replies brief for live voice and ask confirmation before destructive or external-send actions.'));
+
+  const canvasLines = formatCanvasSelectionLines(canvasSelection, lang);
+  if (canvasLines.length) lines.push(...canvasLines);
 
   const snippet = (Array.isArray(recentTurns) ? recentTurns : [])
     .slice(-2)

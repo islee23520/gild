@@ -187,6 +187,7 @@ def build_canvas_handler(ctx, studio_dir):
                 if not self._authed(qs): self.send_error(403); return
                 ap = _norm_api_path(raw_path)
                 if ap == "/api/canvas/events": self._serve_sse(); return
+                if ap == "/api/canvas/selection": self._json(200, {"ok": True, "selection": ctx.get("selection")}); return
                 if ap == "/api/canvas/list": code, data = run_canvas_cli(ctx, studio_dir, ["list"]); self._json(code, data); return
                 if ap.startswith("/api/canvas/"):
                     cid = ap[12:]
@@ -205,15 +206,32 @@ def build_canvas_handler(ctx, studio_dir):
             if ap == "/api/close":
                 with ctx["lock"]:
                     if ctx["status"] is None: ctx["status"] = "closed"
+                    if ctx.get("selection") and ctx.get("result") is None:
+                        ctx["result"] = {"mode": "canvas", "canvasId": ctx["selection"].get("canvasId", ""), "selection": ctx["selection"]}
                 try: self._json(200, {"ok": True})
                 finally: ctx["done"].set()
                 return
             body = self._read_json()
             if body is None: return
+            if ap == "/api/canvas/selection":
+                cid = str(body.get("canvasId") or ctx.get("canvas_id") or "").strip()[:64]
+                if not cid or "/" in cid or "\\" in cid or ".." in cid:
+                    self._json(422, {"ok": False, "code": "INVALID_ID", "error": "invalid canvasId"}); return
+                sel = {"canvasId": cid, "selectedNodeIds": [str(x)[:64] for x in (body.get("selectedNodeIds") or [])[:16] if x], "selectedEdgeIds": [str(x)[:64] for x in (body.get("selectedEdgeIds") or [])[:16] if x], "cwd": str(body.get("cwd") or ctx["cwd"])[:260]}
+                with ctx["lock"]: ctx["selection"] = sel
+                try:
+                    cdir = pathlib.Path(ctx["cwd"]).resolve() / ".omo" / "canvas"
+                    cdir.mkdir(parents=True, exist_ok=True)
+                    tmp_p = cdir / ".selection.json.tmp"
+                    tmp_p.write_text(json.dumps(sel, ensure_ascii=False), encoding="utf-8")
+                    os.replace(tmp_p, cdir / ".selection.json")
+                except OSError: pass
+                broadcast_sse(ctx, "canvas.selection", {"canvasId": cid, "selection": sel})
+                self._json(200, {"ok": True, "selection": sel}); return
             if ap == "/api/canvas/send-to-chat" or (ap.startswith("/api/canvas/") and ap.endswith("/send-to-chat")):
                 cid_path = ap[12:-13].strip("/") if ap != "/api/canvas/send-to-chat" else ""
                 cid = str(body.get("canvasId") or cid_path or ctx.get("canvas_id") or "")
-                res_obj = {"mode": "canvas", "canvasId": cid, "summary": str(body.get("summary") or "")[:4000], "delta": body.get("delta")}
+                res_obj = {"mode": "canvas", "canvasId": cid, "summary": str(body.get("summary") or "")[:4000], "delta": body.get("delta"), "selection": ctx.get("selection")}
                 with ctx["lock"]:
                     ctx["result"] = res_obj
                     if body.get("closeAfterSend"): ctx["status"] = "submitted"

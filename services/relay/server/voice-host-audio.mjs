@@ -1,6 +1,9 @@
 import { spawn } from 'node:child_process';
 import { defaultExec } from './hc-bridge.mjs';
-import { buildVoiceBridgeDirective, isCommandOk, normalizeVoiceLang } from './voice-protocol.mjs';
+import {
+  buildVoiceBridgeDirective, formatCanvasSelectionLines, isCommandOk,
+  normalizeCanvasSelectionContext, normalizeVoiceLang,
+} from './voice-protocol.mjs';
 
 const HC_BIN = process.env.HERDR_HC_BIN || 'hc';
 const AGY_IN_PROCESS_ERR_RE = /live\s+voice\s+needs\s+the\s+in-process\s+language\s+server|live\s+mode\s+isn['’]t\s+available\s+in\s+this\s+session/i;
@@ -140,6 +143,7 @@ export const startHostAgyLiveSession = ({
   address,
   lang = 'ko-KR',
   bridge = null,
+  canvasSelection = null,
   execFn = defaultExec,
   spawnAudio = spawnHostAudioBridge,
   sendJson,
@@ -151,6 +155,7 @@ export const startHostAgyLiveSession = ({
 }) => {
   const normLang = normalizeVoiceLang(lang, 'ko-KR');
   const machine = parseTargetMachine(address);
+  let currentCanvasSelection = normalizeCanvasSelectionContext(canvasSelection);
   let closed = false;
   let muted = false;
   let voiceStarted = false;
@@ -303,7 +308,7 @@ export const startHostAgyLiveSession = ({
       }
       spawnedBridgeAddr = bridgeAddr;
       activeVoiceAddr = bridgeAddr;
-      const dir = buildVoiceBridgeDirective(address, { lang: normLang, isSwitch: false });
+      const dir = buildVoiceBridgeDirective(address, { lang: normLang, isSwitch: false, canvasSelection: currentCanvasSelection });
       const dirRes = await sendTextTo(bridgeAddr, dir);
       await sleep(200);
       if (closed) return;
@@ -353,15 +358,28 @@ export const startHostAgyLiveSession = ({
         sendJson({ type: 'interrupted' });
       } else if (msg.type === 'set_target' && typeof msg.address === 'string') {
         const nextAddr = msg.address.trim();
-        if (!nextAddr || nextAddr.startsWith('dori://') || nextAddr.startsWith('room://')) return;
+        if (!nextAddr || nextAddr.startsWith('dori://') || nextAddr.startsWith('room://')) return { switched: false };
         if (spawnedBridgeAddr && activeVoiceAddr === spawnedBridgeAddr) {
-          await sendTextTo(spawnedBridgeAddr, buildVoiceBridgeDirective(nextAddr, { lang: normLang, isSwitch: true }));
-        } else {
-          sendJson({
-            type: 'error',
-            code: 'retarget_requires_restart',
-            message: '직접 연결된 호스트 AGY 세션은 통화를 다시 시작해야 대상을 전환할 수 있습니다.',
-          });
+          const nextSel = normalizeCanvasSelectionContext(msg.canvasSelection || null);
+          const sendRes = await sendTextTo(spawnedBridgeAddr, buildVoiceBridgeDirective(nextAddr, { lang: normLang, isSwitch: true, canvasSelection: nextSel }));
+          if (!isCommandOk(sendRes)) return { switched: false };
+          currentCanvasSelection = nextSel;
+          return { switched: true };
+        }
+        sendJson({
+          type: 'error',
+          code: 'retarget_requires_restart',
+          message: '직접 연결된 호스트 AGY 세션은 통화를 다시 시작해야 대상을 전환할 수 있습니다.',
+        });
+        return { switched: false };
+      } else if (msg.type === 'canvas_selection') {
+        currentCanvasSelection = normalizeCanvasSelectionContext(msg);
+        if (voiceStarted && activeVoiceAddr && currentCanvasSelection) {
+          const notice = [
+            '[Canvas Selection Updated]',
+            ...formatCanvasSelectionLines(currentCanvasSelection, normLang),
+          ].join('\n');
+          await sendTextTo(activeVoiceAddr, notice);
         }
       } else if (msg.type === 'text' && typeof msg.text === 'string' && msg.text.trim()) {
         await sendTextTo(activeVoiceAddr, msg.text.trim());
