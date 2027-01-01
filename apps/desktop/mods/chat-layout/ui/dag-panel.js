@@ -1,18 +1,17 @@
 import { div } from 'gpui-kit';
 import { h_flex, v_flex } from 'gpui-base';
 import { layout, run, setShared, terminals } from 'herdr';
-import { FEED_ARTIFACT_KEY, FEED_MAIN_VIEW_KEY, SIDEBAR_PANEL_KEY } from '../lib/channels.js';
+import { FEED_ARTIFACT_KEY, FEED_MAIN_VIEW_KEY } from '../lib/channels.js';
 import { chooseNewerDagSnapshot, resolveDagFocus } from '../lib/dag-focus.js';
 import { filterDagNodes, mergeSupersetRuns } from '../lib/dag-layout.js';
-import { alpha, fmtElapsedSec, semanticTokens } from '../lib/format.js';
+import { alpha, semanticTokens } from '../lib/format.js';
 import { mergeLiveWorkspaceRuns } from '../lib/live-workflow-projector.js';
 import { ensureNoodlePipelineLoaded, projectNoodleOrders } from '../lib/noodle-pipeline.js';
-import { isSectionCollapsed, toggleSectionCollapsed } from '../lib/overview-state.js';
 import { findFeedAreaRootId } from '../lib/split-layout.js';
-import { DAG_STATUS_META, renderDagGraphView, renderSelectedNodeDetails, resolveSelectedDagNode } from './dag-graph-view.js';
+import { renderDagGraphView, renderSelectedNodeDetails, resolveSelectedDagNode } from './dag-graph-view.js';
 import { renderFactoryInlineProgress, renderFactoryInspectorTabs, renderFactoryModeSwitch } from './factory-canvas-chrome.js';
 import { renderUnifiedLibrarySection, renderUnifiedLiveBoardAndThreads, renderUnifiedPipelineSection } from './factory-sections.js';
-import { badge, dot, miniBtn, phaseDot, reloadBtn, uiIcon, withChild } from './primitives.js';
+import { miniBtn, reloadBtn, uiIcon, withChild } from './primitives.js';
 import { ensureWorkerLoaded, renderSwarmWorkerView } from './swarm-worker-view.js';
 
 export const openMainFactoryView = () => {
@@ -59,47 +58,6 @@ export const ensureWorkspaceDagsLoaded = (view, insp, probeFn, cx, force = false
     }
   });
   return st;
-};
-
-export const renderOverviewDagCard = (view, dagSum, swarmSum, insp, t, onOpenWorker = null, searching = false) => {
-  const sem = semanticTokens(t);
-  const sw = swarmSum?.state || null;
-  const swLive = sw?.counts?.live || 0;
-  const collapsed = isSectionCollapsed(view, 'dag', searching);
-  const jump = () => (_e, nextCx) => {
-    nextCx.stop_propagation?.();
-    setShared(SIDEBAR_PANEL_KEY, 'dag');
-    nextCx.notify();
-  };
-  return v_flex().w_full().min_w(0).overflow_hidden().p(9).gap(5).rounded(8).bg(t.surface).border(1).border_color(dagSum.activeCount > 0 || swLive > 0 ? t.accent : t.border)
-    .child(h_flex().id('ov-sec-dag').w_full().min_w(0).gap(5).items_center().flex_wrap().cursor_pointer()
-      .on_click((_ev, nextCx) => { toggleSectionCollapsed(view, 'dag'); nextCx.notify(); })
-      .child(uiIcon(collapsed ? 'chevron-right' : 'chevron-down', 11, t.muted))
-      .child(uiIcon('sparkles', 12, t.accent))
-      .child(div().text_size(10).font_semibold().text_color(t.muted).child('팩토리'))
-      .when(dagSum.activeCount > 0, (e) => e.child(badge(`${dagSum.activeCount} RUNNING`, t, true)))
-      .when(swLive > 0, (e) => e.child(badge(`Sw live ${swLive}`, t, true)))
-      .child(div().flex_1())
-      .child(miniBtn('ov-jump-dag', h_flex().gap(3).items_center().child('열기').child(uiIcon('chevron-right', 10, t.accent)), true, t, jump())))
-    .when(!collapsed, (body) => body
-      .child(div().text_size(10.5).text_color(dagSum.activeCount > 0 || sw ? t.foreground : sem.subtleText).child(dagSum.headline))
-      .when(swarmSum?.members?.length > 0, (e) => e.child(
-        h_flex().gap(4).flex_wrap().children(swarmSum.members.map((m) =>
-          h_flex().id(`ov-sw-m-${m.name}`).px(6).py(2).gap(4).items_center().rounded(5).bg(t.raised)
-            .when(Boolean(m.conversationId && onOpenWorker), (el) => el.cursor_pointer().hover((s) => s.bg(t.hover)).on_click((_ev, ncx) => onOpenWorker(m, ncx)))
-            .child(dot(phaseDot(m.phase), t))
-            .child(div().text_size(9.5).font_medium().text_color(t.foreground).child(m.name))
-        ))
-      ))
-      .when(dagSum.primaryNodes?.length > 0, (e) => e.children(dagSum.primaryNodes.map((n, idx) => {
-        const meta = DAG_STATUS_META[n.status] || DAG_STATUS_META.pending;
-        const dur = n.elapsedSec != null ? fmtElapsedSec(n.elapsedSec) : '';
-        return h_flex().id(`ov-dag-n-${idx}`).px(7).py(4).gap(6).items_center().rounded(5).bg(t.raised).cursor_pointer()
-          .hover((s) => s.bg(t.hover)).on_click(jump())
-          .child(uiIcon(meta.icon, 11, meta.tone(t)))
-          .child(div().flex_1().min_w(0).truncate().text_size(10).font_medium().text_color(t.foreground).child(n.id))
-          .when(Boolean(dur), (x) => x.child(div().text_size(9).text_color(sem.subtleText).child(dur)));
-      }))));
 };
 
 export const renderDagPanel = (view, insp, t, query, cx, { probeDags, invalidateDag, mainPanel = false }) => {
@@ -162,6 +120,7 @@ export const renderDagPanel = (view, insp, t, query, cx, { probeDags, invalidate
   ];
   const activeTab = inspTabs.some((tb) => tb.id === view.factoryInspTab) ? view.factoryInspTab : (inspTabs[0]?.id || '');
   const showModeSwitch = Boolean(curRun && (curRun.kind === 'hybrid' || (view._dagGraphMemo?.pipe?.mentionEdges?.length || 0) > 0));
+  const wideSplit = mainPanel && (view.feedWidth || 920) >= 820;
 
   const inspectorEl = inspTabs.length > 0 ? v_flex().w_full().min_w(0).gap(6)
     .when(inspTabs.length > 1, (e) => withChild(e, renderFactoryInspectorTabs({
@@ -189,14 +148,14 @@ export const renderDagPanel = (view, insp, t, query, cx, { probeDags, invalidate
         }, '메인 패널에서 팩토리 캔버스 넓게 보기')
       ))
       .child(reloadBtn('dag-reload-btn', st.loading, t, (_e, ncx) => ensureWorkspaceDagsLoaded(view, insp, probeDags, ncx, true))))
-    .when(mainPanel, (e) => e.child(
+    .when(wideSplit, (e) => e.child(
       h_flex().w_full().min_w(0).gap(0).items_start()
         .child(v_flex().flex_1().min_w(0).pr(inspectorEl ? 12 : 0).child(graphEl))
         .when(Boolean(inspectorEl), (x) => x.child(
           v_flex().w(292).flex_shrink(0).pl(12).border_l(1).border_color(alpha(t.border, 0.55)).child(inspectorEl)
         ))
     ))
-    .when(!mainPanel, (e) => e
+    .when(!wideSplit, (e) => e
       .child(graphEl)
       .when(Boolean(inspectorEl), (x) => x.child(inspectorEl)));
 };

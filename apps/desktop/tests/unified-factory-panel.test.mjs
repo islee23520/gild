@@ -184,6 +184,37 @@ test('Theme-native Factory chrome, live result/composer dock, and agy quick-cont
 
   const planStrip = await fs.readFile(path.join(ROOT, 'mods/chat-layout/ui/plan-strip.js'), 'utf8');
   assert.ok(planStrip.includes('plan-strip-timeline') && !planStrip.includes("openRightPanel('todos'"));
+
+  const rs = await fs.readFile(path.join(ROOT, 'mods/chat-layout/ui/right-sidebar.js'), 'utf8');
+  assert.equal(rs.includes('rs-back-work'), false, 'Legacy rs-back-work bar must be removed');
+  assert.equal(rs.includes('renderOverviewPanel'), false, 'Legacy overview-panel route must be removed');
+  for (const dead of ['overview-panel.js', 'overview-config-card.js', 'right-sidebar-panels.js']) {
+    await assert.rejects(fs.access(path.join(ROOT, 'mods/chat-layout/ui', dead)), `${dead} must be deleted`);
+  }
+});
+
+test('layoutHorizontalPipeline adapts cleanly across narrow (<450px), medium (450..759px), and wide (>=760px) widths', () => {
+  const nodes = [
+    { id: 'hair-concept-prep', mode: 'swarm_group', route: 'swarm', status: 'running', wave: 1, channel: '#default' },
+    { id: 'facial-pilot', mode: 'swarm_group', route: 'swarm', status: 'running', wave: 1, channel: '#default' },
+    { id: 'hair-builder', mode: 'swarm_group', route: 'swarm', status: 'running', wave: 1, channel: '#default' },
+    { id: 'verifier', mode: 'swarm_group', route: 'swarm', status: 'running', wave: 1, channel: '#default' },
+    { id: 'monitor', mode: 'swarm_group', route: 'swarm', status: 'running', wave: 1, channel: '#default' },
+  ];
+  const narrow = layoutHorizontalPipeline(nodes, { kind: 'swarm' }, { canvasW: 340 });
+  assert.equal(narrow.orientation, 'vertical');
+  assert.equal(narrow.stageW, 340);
+  assert.equal(narrow.verticalLinks.length, 2);
+
+  const medium = layoutHorizontalPipeline(nodes, { kind: 'swarm' }, { canvasW: 580 });
+  assert.equal(medium.orientation, 'horizontal');
+  assert.ok(medium.stageW <= 580);
+  assert.ok(medium.columns[0].w <= 172);
+
+  const wide = layoutHorizontalPipeline(nodes, { kind: 'swarm' }, { canvasW: 960 });
+  assert.equal(wide.orientation, 'horizontal');
+  assert.ok(wide.busTransitions.length >= 1);
+  assert.ok(wide.feedbackRail);
 });
 
 test('uploadFileToRemoteTerminal falls back to hc exec chunked upload on doriface-host invalid_request and chunkHcKeys bounds batches', async () => {

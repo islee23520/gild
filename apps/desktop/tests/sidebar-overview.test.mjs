@@ -37,7 +37,7 @@ test('right-sidebar, overview, git, dag, and diff panels enforce structural & hy
   assert.match(dagPanel, /renderUnifiedLiveBoardAndThreads/);
   assert.match(dagPanel, /openMainFactoryView/);
   assert.doesNotMatch(dagPanel, /if \(view\.swarmSubTab === 'board'\) view\.swarmSubTab = 'overview'/);
-  assert.match(dagPanel, /fmtElapsedSec/);
+  assert.doesNotMatch(dagPanel, /renderOverviewDagCard/);
 
   const dagGraph = fs.readFileSync(path.join(UI_DIR, 'dag-graph-view.js'), 'utf8');
   assert.doesNotMatch(dagGraph, /계속/);
@@ -49,14 +49,10 @@ test('right-sidebar, overview, git, dag, and diff panels enforce structural & hy
   assert.match(gitDetails, /overflow_x_scroll\(\)/);
   assert.match(gitDetails, /Scrollbar\.horizontal/);
 
-  const panels = fs.readFileSync(path.join(UI_DIR, 'right-sidebar-panels.js'), 'utf8');
-  assert.doesNotMatch(panels, /RECENT DELEGATIONS/);
-  assert.match(panels, /최근 위임 기록/);
-
   const rawEmojiRe = /[⚙⚡🖼📄💬🏷✦◈◧◨◫⤢⧉✕↻↺✎▸▾▴▶▼●✓✗⊘❚]/;
   for (const name of [
-    'right-sidebar.js', 'right-sidebar-panels.js', 'overview-panel.js', 'overview-config-card.js',
-    'dag-panel.js', 'dag-graph-view.js', 'git-panel.js', 'git-graph-table.js', 'git-details-pane.js', 'diff-panel.js',
+    'right-sidebar.js', 'dag-panel.js', 'dag-graph-view.js', 'factory-canvas-chrome.js', 'factory-sections.js', 'plan-strip.js',
+    'git-panel.js', 'git-graph-table.js', 'git-details-pane.js', 'diff-panel.js',
   ]) {
     const src = fs.readFileSync(path.join(UI_DIR, name), 'utf8');
     assert.equal(rawEmojiRe.test(src), false, `Raw emoji/Unicode icon found in ${name}`);

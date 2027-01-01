@@ -24,10 +24,7 @@ import { renderDoriOverviewPanel } from './dori-sidebar-panel.js';
 import { countDoriThreads, renderDoriSlackPanel } from './dori-slack-panel.js';
 import { renderGitPanel } from './git-panel.js';
 import { renderMembersPanel } from './members-panel.js';
-import { renderOverviewPanel } from './overview-panel.js';
-import { renderSubagentsPanel, renderTodoPanel } from './right-sidebar-panels.js';
 import { renderRightSidebarDropOverlay, renderSidePanelSessionShell } from './side-panel-drop.js';
-import { renderSwarmWorkerView } from './swarm-worker-view.js';
 import { renderArtifactViewer } from './viewers.js';
 import { uiIcon, withChild } from './primitives.js';
 
@@ -93,7 +90,8 @@ export const renderRightSidebar = (ctx) => {
     ? SIDE_PANEL_TAB_ID
     : (isDori
       ? (isDoriTab || rawTab === 'artifacts' || rawTab === 'browser' ? rawTab : DEFAULT_SIDEBAR_TAB)
-      : (isDoriTab || rawTab === 'tools' || rawTab === 'slack' || rawTab === 'discord' || rawTab === 'telegram' || rawTab === SIDE_PANEL_TAB_ID ? DEFAULT_SIDEBAR_TAB : (rawTab === 'swarm' || rawTab === 'factory' ? 'dag' : (rawTab === 'diff' ? 'git' : rawTab))));
+      : (rawTab === 'diff' ? 'git'
+        : (rawTab === 'git' || rawTab === 'artifacts' || rawTab === 'browser' || rawTab === 'config' || (rawTab === 'members' && insp.isRoom) ? rawTab : 'dag')));
   markRenderStage('artifact-sidebar', `rs:${activeTab}`);
   if (!isDori && rawTab === 'diff' && view.gitSubTab !== 'diff') view.gitSubTab = 'diff';
   if (view.rsLastAddr !== insp.address) {
@@ -116,10 +114,9 @@ export const renderRightSidebar = (ctx) => {
     onDock: (drag, nextCx) => dockTabToSidePanel(drag, { view, layout, run, shared, setShared, openOverlay, closeOverlay, currentMainAddr: insp.address || '', cx: nextCx }),
     onCancel: (nextCx) => cancelTabDrag(view, { shared, setShared, run, cx: nextCx }),
   }) : null;
-  const workSubTabs = new Set(['overview', 'todos', 'subagents', 'members']);
   const rsCompact = (view.rightSidebarWidth || 420) < 380;
   const tabBtn = (id, label, iconName = '') => {
-    const on = activeTab === id || (id === 'overview' && !isDori && workSubTabs.has(activeTab));
+    const on = activeTab === id;
     return h_flex().id(`rs-tab-${id}`).tooltip(TAB_TIPS[id] || label).h(39).px(rsCompact ? 6 : 8).gap(rsCompact ? 3 : 4).flex_shrink(0).items_center().justify_center().cursor_pointer()
       .bg('#00000000').border_b(2).border_color(on ? t.accent : '#00000000').text_size(10.5).font_semibold().text_color(on ? t.foreground : t.muted)
       .hover((st) => st.text_color(t.foreground))
@@ -231,29 +228,12 @@ export const renderRightSidebar = (ctx) => {
         : activeTab === 'hc' ? renderDoriHcPanel(view, insp, doriHcState, t, q, cx)
         : activeTab === 'rooms' ? renderDoriAgentRoomPanel(view, insp, t, q, cx)
         : renderDoriOverviewPanel(view, insp, artItems, t, q, cx, doriHcState))
-      : activeTab === 'overview'
-        ? (view.subSelectedWorker
-          ? renderSwarmWorkerView({ view, worker: view.subSelectedWorker, insp, t, onBack: (nextCx) => { view.subSelectedWorker = null; nextCx.notify(); } })
-          : renderOverviewPanel(view, insp, artItems, 'all', t, q, cx))
-        : activeTab === 'members' ? renderMembersPanel(view, insp, t, q, cx)
-        : activeTab === 'todos' ? renderTodoPanel(insp, t, q)
-        : activeTab === 'subagents'
-          ? (view.subSelectedWorker
-            ? renderSwarmWorkerView({ view, worker: view.subSelectedWorker, insp, t, onBack: (nextCx) => { view.subSelectedWorker = null; nextCx.notify(); } })
-            : renderSubagentsPanel(view, insp, t, q))
-          : activeTab === 'dag' ? renderDagPanel(view, insp, t, q, cx, { probeDags: probeWorkspaceDags, invalidateDag: invalidateWorkspaceDag })
-          : renderConfigPanel(view, insp, t, q, cx));
+      : activeTab === 'members' ? renderMembersPanel(view, insp, t, q, cx)
+        : activeTab === 'dag' ? renderDagPanel(view, insp, t, q, cx, { probeDags: probeWorkspaceDags, invalidateDag: invalidateWorkspaceDag })
+        : renderConfigPanel(view, insp, t, q, cx));
 
-  const isWorkSubView = !isDori && activeTab !== 'overview' && workSubTabs.has(activeTab);
   return v_flex().relative().size_full().bg(t.background).text_color(t.foreground).border_l(1).border_color(alpha(t.border, 0.75)).overflow_hidden().on_size_change(measureWidth)
     .child(tabBar)
-    .when(isWorkSubView, (e) => e.child(
-      h_flex().id('rs-back-work').h(28).px(10).gap(5).flex_shrink(0).items_center().cursor_pointer()
-        .bg(t.surface).border_b(1).border_color(alpha(t.border, 0.55)).hover((st) => st.bg(t.hover).text_color(t.foreground))
-        .on_click((_ev, nextCx) => { setShared(SIDEBAR_PANEL_KEY, 'overview'); nextCx.notify(); })
-        .child(uiIcon('chevron-right', 10, t.muted))
-        .child(div().text_size(10.5).font_medium().text_color(t.muted).child(tStr('rs.backWork')))
-    ))
     .when(Boolean(searchBar), (e) => e.child(searchBar))
     .child(v_flex().id(scrollId).track_scroll(view.sideScroll).flex_1().min_w(0).min_h(0).w_full().overflow_y_scrollbar().bg(t.background)
       .child(body))

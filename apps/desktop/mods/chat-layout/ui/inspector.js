@@ -131,7 +131,7 @@ export const renderStatusInspector = (ctx) => {
     const modeLbl = formatActiveModeBadge(st);
     if (modeLbl) items.push({ id: 'ulw', priority: 3, width: estimateChipWidth(modeLbl, 28), render: () => statusChip(t, { bg: alpha(sem.working, 0.16) }).child(uiIcon('sparkles', 10, sem.working)).child(div().text_size(9.5).font_semibold().text_color(sem.working).child(modeLbl)) });
     const trustLbl = formatTrustAlertBadge(st);
-    if (trustLbl) items.push({ id: 'trust', label: trustLbl, priority: 2, width: estimateChipWidth(trustLbl, 22), render: () => statusChip(t, { id: 'insp-trust-pill', bg: alpha(sem.blocked, 0.18), clickable: true, onClick: (_e, cx) => { cx.stop_propagation(); openRightTab(target, st, 'overview', cx); } }).child(uiIcon('alert', 10, sem.blocked)).child(div().text_size(9.5).font_semibold().text_color(sem.blocked).child(trustLbl)) });
+    if (trustLbl) items.push({ id: 'trust', label: trustLbl, priority: 2, width: estimateChipWidth(trustLbl, 22), render: () => statusChip(t, { id: 'insp-trust-pill', bg: alpha(sem.blocked, 0.18), clickable: true, onClick: (_e, cx) => { cx.stop_propagation(); openRightTab(target, st, 'config', cx); } }).child(uiIcon('alert', 10, sem.blocked)).child(div().text_size(9.5).font_semibold().text_color(sem.blocked).child(trustLbl)) });
     if (st.swarm?.counts) {
       const working = (st.swarm.counts.working || 0) > 0;
       const txt = `swarm ${st.swarm.counts.working || 0}w/${st.swarm.counts.live || 0}a`;
@@ -149,7 +149,7 @@ export const renderStatusInspector = (ctx) => {
         id: 'goal', priority: 3, width: estimateChipWidth(txt, 16),
         render: () => statusChip(t, {
           id: 'insp-goal-pill', bg: alpha(t.accent, 0.18), clickable: true,
-          onClick: (_e, cx) => { cx.stop_propagation(); openRightTab(target, st, 'todos', cx); },
+          onClick: (_e, cx) => { cx.stop_propagation(); if (isTerminalBar) openRightTab(target, st, 'dag', cx); else { view.planStripOpen = !view.planStripOpen; cx.notify(); } },
         }).child(div().text_size(9.5).font_medium().text_color(t.accent).child(txt)),
       });
     }
@@ -159,7 +159,7 @@ export const renderStatusInspector = (ctx) => {
         id: 'plan', priority: 3, width: estimateChipWidth(txt, 16),
         render: () => statusChip(t, {
           id: 'insp-plan-pill', clickable: true,
-          onClick: (_e, cx) => { cx.stop_propagation(); openRightTab(target, st, 'todos', cx); },
+          onClick: (_e, cx) => { cx.stop_propagation(); if (isTerminalBar) openRightTab(target, st, 'dag', cx); else { view.planStripOpen = !view.planStripOpen; cx.notify(); } },
         }).child(div().text_size(9.5).font_medium().text_color(t.muted).child(txt)),
       });
     }
@@ -245,7 +245,7 @@ export const renderStatusInspector = (ctx) => {
       .when(overflowCount > 0, (e) => e.child(
         statusChip(t, {
           id: 'insp-overflow-pill', bg: t.raised, clickable: true,
-          onClick: (_e, cx) => { cx.stop_propagation(); openRightTab(target, st, 'overview', cx); },
+          onClick: (_e, cx) => { cx.stop_propagation(); openRightTab(target, st, 'dag', cx); },
         }).tooltip(hiddenTip).child(div().text_size(9.5).font_semibold().text_color(t.muted).child(`+${overflowCount}`))
       )));
 };

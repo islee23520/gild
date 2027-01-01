@@ -36,16 +36,21 @@ export const resolveSelectedDagNode = (visibleNodes, curRun, st, focus = null) =
 };
 
 const renderPipelineEdgesLayer = (pipe, stageW, stageH, pal, { selectedId = '', mode = 'hybrid' } = {}) => {
-  const { edges = [], busTransitions = [], mentionEdges = [], feedbackRail = null } = pipe;
+  const { orientation = 'horizontal', edges = [], busTransitions = [], verticalLinks = [], mentionEdges = [], feedbackRail = null } = pipe;
   const directEdges = edges.filter((e) => !e.viaBus);
-  const activeMentions = mode === 'dag' ? [] : mentionEdges.filter((m) => (mode === 'swarm' || (selectedId && (m.fromId === selectedId || m.toId === selectedId)))).slice(0, 2);
-  if (!directEdges.length && !busTransitions.length && !activeMentions.length && !feedbackRail) return null;
+  const activeMentions = (orientation === 'vertical' || mode === 'dag') ? [] : mentionEdges.filter((m) => (mode === 'swarm' || (selectedId && (m.fromId === selectedId || m.toId === selectedId)))).slice(0, 2);
+  if (!directEdges.length && !busTransitions.length && !verticalLinks.length && !activeMentions.length && !feedbackRail) return null;
   if (!globalThis.window?.paint_path) return null;
   const z = dgScale(), paths = [];
   const pushArrow = (tx, ty, col) => {
     const arr = PathBuilder.stroke(1.6 * z).move_to(tx - 7, ty - 3.5).line_to(tx - 2, ty).line_to(tx - 7, ty + 3.5).build();
     paths.push(globalThis.window.paint_path(arr, col).absolute().top(0).left(0).size_full());
   };
+  for (const vl of verticalLinks) {
+    const col = edgeTone(vl.status, pal);
+    paths.push(globalThis.window.paint_path(PathBuilder.stroke(1.6 * z).move_to(vl.x, vl.fromY).line_to(vl.x, vl.toY - 2).build(), col).absolute().top(0).left(0).size_full());
+    paths.push(globalThis.window.paint_path(PathBuilder.stroke(1.6 * z).move_to(vl.x - 4, vl.toY - 6).line_to(vl.x, vl.toY - 1).line_to(vl.x + 4, vl.toY - 6).build(), col).absolute().top(0).left(0).size_full());
+  }
   for (const e of directEdges.slice(0, 32)) {
     const col = edgeTone(e.status, pal);
     const live = e.status === 'running' || e.status === 'completed';
@@ -56,35 +61,21 @@ const renderPipelineEdgesLayer = (pipe, stageW, stageH, pal, { selectedId = '', 
     pushArrow(e.toX, e.toY, col);
   }
   for (const bus of busTransitions) {
-    const col = edgeTone(bus.status, pal);
-    const trunk = PathBuilder.stroke(1.6 * z).move_to(bus.busX, bus.minY).line_to(bus.busX, bus.maxY).build();
-    paths.push(globalThis.window.paint_path(trunk, col).absolute().top(0).left(0).size_full());
-    for (const s of bus.sources) {
-      const stub = PathBuilder.stroke(1.6 * z).move_to(s.x, s.y).line_to(bus.busX, s.y).build();
-      paths.push(globalThis.window.paint_path(stub, edgeTone(s.status, pal)).absolute().top(0).left(0).size_full());
-    }
+    paths.push(globalThis.window.paint_path(PathBuilder.stroke(1.6 * z).move_to(bus.busX, bus.minY).line_to(bus.busX, bus.maxY).build(), edgeTone(bus.status, pal)).absolute().top(0).left(0).size_full());
+    for (const s of bus.sources) paths.push(globalThis.window.paint_path(PathBuilder.stroke(1.6 * z).move_to(s.x, s.y).line_to(bus.busX, s.y).build(), edgeTone(s.status, pal)).absolute().top(0).left(0).size_full());
     for (const dst of bus.targets) {
       const dCol = edgeTone(dst.status, pal);
-      const stub = PathBuilder.stroke(1.6 * z).move_to(bus.busX, dst.y).line_to(dst.x - 4, dst.y).build();
-      paths.push(globalThis.window.paint_path(stub, dCol).absolute().top(0).left(0).size_full());
+      paths.push(globalThis.window.paint_path(PathBuilder.stroke(1.6 * z).move_to(bus.busX, dst.y).line_to(dst.x - 4, dst.y).build(), dCol).absolute().top(0).left(0).size_full());
       pushArrow(dst.x, dst.y, dCol);
     }
   }
   for (const m of activeMentions) {
-    let pb = PathBuilder.stroke(1.4 * z).dash_array([5 * z, 3 * z]).move_to(m.fromX, m.fromY);
-    if (m.sameCol) pb = pb.cubic_bezier_to(m.toX, m.toY, m.fromX + 34, m.fromY, m.toX + 34, m.toY);
-    else {
-      const mx = Math.round((m.fromX + m.toX) / 2), lift = Math.max(m.fromY, m.toY) + 26;
-      pb = pb.cubic_bezier_to(m.toX, m.toY, mx, lift, mx, lift);
-    }
+    const mx = Math.round((m.fromX + m.toX) / 2), lift = Math.max(m.fromY, m.toY) + 26;
+    const pb = PathBuilder.stroke(1.4 * z).dash_array([5 * z, 3 * z]).move_to(m.fromX, m.fromY).cubic_bezier_to(m.toX, m.toY, m.sameCol ? m.fromX + 34 : mx, m.sameCol ? m.fromY : lift, m.sameCol ? m.toX + 34 : mx, m.sameCol ? m.toY : lift);
     paths.push(globalThis.window.paint_path(pb.build(), alpha(pal.amber, 0.85)).absolute().top(0).left(0).size_full());
   }
   if (feedbackRail) {
-    const fb = PathBuilder.stroke(1.1 * z).dash_array([5 * z, 4 * z])
-      .move_to(feedbackRail.fromX, feedbackRail.fromY)
-      .line_to(feedbackRail.fromX, feedbackRail.railY)
-      .line_to(feedbackRail.toX, feedbackRail.railY)
-      .line_to(feedbackRail.toX, feedbackRail.toY).build();
+    const fb = PathBuilder.stroke(1.1 * z).dash_array([5 * z, 4 * z]).move_to(feedbackRail.fromX, feedbackRail.fromY).line_to(feedbackRail.fromX, feedbackRail.railY).line_to(feedbackRail.toX, feedbackRail.railY).line_to(feedbackRail.toX, feedbackRail.toY).build();
     paths.push(globalThis.window.paint_path(fb, alpha(pal.muted, 0.55)).absolute().top(0).left(0).size_full());
   }
   return div().absolute().top(0).left(0).w(stageW).h(stageH).overflow_hidden().children(paths);
@@ -102,18 +93,19 @@ const renderNodeCard = (n, { curRun, insp, selected, t, pal, onSelect }) => {
   const avatarPersona = { address: n.laneAddress || n.conversationId || n.id, name: n.label || n.id, role: n.route || n.mode || '', provider: n.mode === 'hc_lane' ? 'codex' : (insp?.provider || 'agy') };
   const litPill = isDone ? 3 : (isRun ? 2 : (isPause ? 3 : 0));
 
+  const avSize = n.compact ? 26 : 34;
   return v_flex().id(`dag-gnode-${curRun.key}-${n.id}`).absolute().left(n.x).top(n.y).w(n.w).h(n.h)
-    .px(9).py(7).gap(5).rounded(10).cursor_pointer().bg(bgCol).border(selected ? 1.5 : 1).border_color(borderCol)
+    .px(n.compact ? 7 : 9).py(n.compact ? 5 : 7).gap(n.compact ? 4 : 5).rounded(10).cursor_pointer().bg(bgCol).border(selected ? 1.5 : 1).border_color(borderCol)
     .hover((s) => s.border_color(pal.accent)).on_click(onSelect)
-    .when(n.hasIn, (e) => e.child(div().absolute().left(-4).top(Math.round(n.h / 2) - 3).size(6).rounded(99).bg(isRun || isDone ? pal.emerald : pal.panel).border(1).border_color(ringCol)))
-    .when(n.hasOut, (e) => e.child(div().absolute().right(-4).top(Math.round(n.h / 2) - 3).size(6).rounded(99).bg(isRun || isDone ? pal.emerald : pal.panel).border(1).border_color(ringCol)))
-    .child(h_flex().w_full().min_w(0).gap(8).items_center()
+    .when(n.hasIn && !n.compact, (e) => e.child(div().absolute().left(-4).top(Math.round(n.h / 2) - 3).size(6).rounded(99).bg(isRun || isDone ? pal.emerald : pal.panel).border(1).border_color(ringCol)))
+    .when(n.hasOut && !n.compact, (e) => e.child(div().absolute().right(-4).top(Math.round(n.h / 2) - 3).size(6).rounded(99).bg(isRun || isDone ? pal.emerald : pal.panel).border(1).border_color(ringCol)))
+    .child(h_flex().w_full().min_w(0).gap(n.compact ? 6 : 8).items_center()
       .child(div().relative().flex_shrink(0).p(1.5).rounded(99).border(1.5).border_color(ringCol).bg(pal.panel)
-        .child(personaAvatar(avatarPersona, nodeAvatarStatus(n.status), t, { size: 34, showTool: false, bgCutout: pal.panel }))
+        .child(personaAvatar(avatarPersona, nodeAvatarStatus(n.status), t, { size: avSize, showTool: false, bgCutout: pal.panel }))
         .when(isWait, (e) => e.child(div().absolute().top(-4).right(-4).px(3).rounded(99).bg(pal.chrome).border(1).border_color(pal.border).text_size(7).font_semibold().text_color(pal.muted).child('zzz'))))
-      .child(v_flex().flex_1().min_w(0).gap(2)
-        .child(div().w_full().min_w(0).truncate().text_size(11).font_bold().text_color(pal.ink).child(middleEllipsis(n.label || n.id, 17)))
-        .child(div().w_full().min_w(0).truncate().text_size(9).text_color(isFail ? pal.danger : pal.ink2).child(middleEllipsis(subLine, 22)))))
+      .child(v_flex().flex_1().min_w(0).gap(1)
+        .child(div().w_full().min_w(0).truncate().text_size(n.compact ? 10 : 11).font_bold().text_color(pal.ink).child(middleEllipsis(n.label || n.id, n.compact ? 14 : 17)))
+        .child(div().w_full().min_w(0).truncate().text_size(n.compact ? 8.5 : 9).text_color(isFail ? pal.danger : pal.ink2).child(middleEllipsis(subLine, n.compact ? 16 : 22)))))
     .when(n.showPills, (e) => e.child(
       h_flex().w_full().gap(3).items_center()
         .children(LOOP_PILLS.map((lbl, idx) => {
@@ -187,19 +179,22 @@ export const renderDagGraphView = ({ view, insp, t, query, runs, curRun, st, foc
   const mode = view.factoryCanvasMode || 'hybrid';
   const board = Array.isArray(insp?.swarm?.recentBoard) && insp.swarm.recentBoard.length > 0 ? insp.swarm.recentBoard : (curRun?.boardTail || []);
   const boardSig = `${board.length}:${board[board.length - 1]?.seq ?? ''}`;
-  const canvasW = mainPanel ? Math.min(1120, Math.max(460, (view.feedWidth || 920) - 340)) : Math.min(760, Math.max(240, (view.rightSidebarWidth || 420) - 24));
+  const feedW = view.feedWidth || 920;
+  const canvasW = mainPanel ? Math.max(280, feedW - (feedW >= 820 ? 336 : 36)) : Math.min(760, Math.max(240, (view.rightSidebarWidth || 380) - 24));
+  const widthBucket = Math.round(canvasW / 16) * 16;
   const dm = view._dagGraphMemo;
   let visibleNodes, pipe;
-  if (dm && dm.curRun === curRun && dm.query === query && dm.mode === mode && dm.boardSig === boardSig) ({ visibleNodes, pipe } = dm);
+  if (dm && dm.curRun === curRun && dm.query === query && dm.mode === mode && dm.boardSig === boardSig && dm.widthBucket === widthBucket) ({ visibleNodes, pipe } = dm);
   else {
     visibleNodes = curRun ? filterDagNodes(curRun.nodes || [], query) : [];
-    pipe = curRun ? layoutHorizontalPipeline(visibleNodes, curRun, { board, mode }) : { columns: [], edges: [], mentionEdges: [], feedbackRail: null, stageW: 320, stageH: 132 };
-    view._dagGraphMemo = { curRun, query, mode, boardSig, visibleNodes, pipe };
+    pipe = curRun ? layoutHorizontalPipeline(visibleNodes, curRun, { board, mode, canvasW }) : { orientation: 'horizontal', columns: [], edges: [], busTransitions: [], verticalLinks: [], mentionEdges: [], feedbackRail: null, stageW: Math.min(canvasW, 320), stageH: 132 };
+    view._dagGraphMemo = { curRun, query, mode, boardSig, widthBucket, visibleNodes, pipe };
   }
   const selectedId = resolveSelectedDagNode(visibleNodes, curRun, st, focus)?.id || '';
   const runChip = (id, label, active, activeDot, onClick) => chipBtn(id, h_flex().gap(4).items_center().when(activeDot, (e) => e.child(uiIcon('circle-half', 9.5, pal.amber))).child(div().max_w(180).truncate().child(label)), active, t, onClick);
   const pinRun = (key) => (_ev, ncx) => { st.selectedRun = key; st.follow = false; st.lastUserInputAt = Date.now(); ncx.notify(); };
-  const stageW = Math.max(canvasW, pipe.stageW);
+  const stageW = pipe.orientation === 'vertical' ? canvasW : Math.max(canvasW, pipe.stageW);
+  const needsHScroll = pipe.orientation !== 'vertical' && pipe.stageW > canvasW + 4;
   const scrollId = mainPanel ? 'dag-stage-scroll-main' : 'dag-stage-scroll-side';
 
   return v_flex().w_full().min_w(0).gap(6)
@@ -228,22 +223,24 @@ export const renderDagGraphView = ({ view, insp, t, query, runs, curRun, st, foc
         )
       ))
       .child(div().relative().w_full().min_w(0).rounded(10).bg(alpha(pal.panel, 0.52)).border(1).border_color(pal.border).overflow_hidden()
-        .child(div().id(scrollId).w_full().min_w(0).overflow_x_scroll().pb(pipe.stageW > canvasW ? 12 : 0)
+        .child(div().id(scrollId).w_full().min_w(0).overflow_x_scroll().pb(needsHScroll ? 12 : 0)
           .child(div().relative().w(stageW).h(pipe.stageH)
             .when(pipe.columns.length === 0, (x) => x.child(div().p(12).text_size(10).text_color(pal.muted).child('필터와 일치하는 노드가 없습니다.')))
             .children(pipe.columns.filter((c) => c.isSwarmCluster).map((c) =>
-              div().absolute().left(c.x - 10).top(c.y - 22).w(c.w + 20).h(c.h + 32).rounded(12)
-                .bg(alpha(pal.accent, 0.04)).border(1).border_color(alpha(pal.accent, 0.28))
+              pipe.orientation === 'vertical'
+                ? div().absolute().left(c.x - 6).top(c.y - 19).w(c.w + 12).h(c.h + 25).rounded(10).bg(alpha(pal.accent, 0.04)).border(1).border_color(alpha(pal.accent, 0.28))
+                : div().absolute().left(c.x - 10).top(c.y - 22).w(c.w + 20).h(c.h + 32).rounded(12).bg(alpha(pal.accent, 0.04)).border(1).border_color(alpha(pal.accent, 0.28))
             ))
             .children(pipe.columns.map((c) =>
-              div().absolute().left(c.x).top(10).w(c.w).text_center().text_size(8.5).font_semibold()
-                .text_color(c.isSwarmCluster ? pal.accent : pal.muted).child(c.label)
+              pipe.orientation === 'vertical'
+                ? div().absolute().left(c.x).top(c.y - 16).w(c.w).text_size(8.5).font_semibold().text_color(c.isSwarmCluster ? pal.accent : pal.muted).child(c.label)
+                : div().absolute().left(c.x).top(10).w(c.w).text_center().text_size(8.5).font_semibold().text_color(c.isSwarmCluster ? pal.accent : pal.muted).child(c.label)
             ))
-            .when(pipe.edges.length > 0 || (pipe.busTransitions?.length || 0) > 0 || pipe.mentionEdges.length > 0 || Boolean(pipe.feedbackRail), (x) => withChild(x, renderPipelineEdgesLayer(pipe, stageW, pipe.stageH, pal, { selectedId, mode })))
+            .when(pipe.edges.length > 0 || (pipe.busTransitions?.length || 0) > 0 || (pipe.verticalLinks?.length || 0) > 0 || pipe.mentionEdges.length > 0 || Boolean(pipe.feedbackRail), (x) => withChild(x, renderPipelineEdgesLayer(pipe, stageW, pipe.stageH, pal, { selectedId, mode })))
             .children(pipe.columns.flatMap((c) => c.nodes.map((n) => renderNodeCard(n, {
               curRun, insp, selected: n.id === selectedId, t, pal,
               onSelect: (_ev, ncx) => { st.selectedNode = `${curRun.key}:${n.id}`; st.selectedRun = curRun.key; st.follow = false; st.lastUserInputAt = Date.now(); view.factoryInspTab = 'node'; ncx.notify(); },
             }))))
           ))
-        .when(pipe.stageW > canvasW, (x) => x.child(div().absolute().left(0).right(0).bottom(0).h(10).child(Scrollbar.horizontal(scrollId).mode('always'))))));
+        .when(needsHScroll, (x) => x.child(div().absolute().left(0).right(0).bottom(0).h(10).child(Scrollbar.horizontal(scrollId).mode('always'))))));
 };

@@ -9,7 +9,6 @@ import {
 } from '../lib/git-state.js';
 import { copyTextToClipboard } from '../lib/message-copy.js';
 import { claimSync, findWorktreeLive, isWorktreeArchived, toggleWorktreeArchive } from '../lib/workspace-sync.js';
-import { isSectionCollapsed, toggleSectionCollapsed } from '../lib/overview-state.js';
 import { persistSidebarState } from '../lib/sidebar-archive.js';
 import { saveSidebarState } from './sidebar-projects.js';
 import { probeWorkspaceGit } from '../providers/tui-probes.js';
@@ -99,37 +98,6 @@ const gitStatPill = (id, label, count, t, onClick) =>
     .when(count > 0, (e) => e.child(
       div().text_size(10).font_semibold().text_color(t.accent).child(`${count}`)
     ));
-
-export const renderOverviewGitCard = (view, git, t, searching = false) => {
-  const sem = semanticTokens(t), ab = formatAheadBehind(git.ahead, git.behind), collapsed = isSectionCollapsed(view, 'git', searching);
-  const jump = (sub) => (_ev, nextCx) => { nextCx.stop_propagation?.(); view.gitSubTab = sub; setShared(SIDEBAR_PANEL_KEY, 'git'); nextCx.notify(); };
-  return v_flex().w_full().min_w(0).px(12).py(10).gap(5).border_b(1).border_color(alpha(t.border, 0.5))
-    .child(h_flex().id('ov-sec-git').w_full().min_w(0).pb(2).gap(5).items_center().flex_wrap().cursor_pointer()
-      .on_click((_ev, nextCx) => { toggleSectionCollapsed(view, 'git'); nextCx.notify(); })
-      .child(uiIcon(collapsed ? 'chevron-right' : 'chevron-down', 11, t.dim))
-      .child(uiIcon('git-branch', 11.5, t.muted))
-      .child(div().text_size(10.5).font_semibold().text_color(t.muted).child('Git · 변경 · 워크트리'))
-      .when(Boolean(git.branch), (e) => e.child(div().text_size(10).font_semibold().text_color(t.accent).child(git.branch)))
-      .when(Boolean(ab), (e) => e.child(div().text_size(10).text_color(t.dim).child(ab)))
-      .child(div().flex_1())
-      .child(h_flex().id('ov-jump-git').h(22).px(6).gap(3).rounded(5).items_center().cursor_pointer()
-        .text_size(10).font_medium().text_color(t.muted).hover((s) => s.bg(t.hover).text_color(t.foreground))
-        .on_click(jump('diff')).child('Git').child(uiIcon('chevron-right', 10, t.dim))))
-    .when(!collapsed && !git.isRepo, (e) => e.child(
-      div().text_size(10.5).text_color(sem.subtleText).child(view.gitState?.loading ? 'Git 저장소 정보를 불러오는 중…' : 'Git 저장소가 아닙니다.')
-    ))
-    .when(!collapsed && git.isRepo, (e) => e
-      .child(h_flex().gap(4).flex_wrap().items_center()
-        .child(gitStatPill('ov-git-df', 'Diff', view.diffState?.data?.files?.length || 0, t, jump('diff')))
-        .child(gitStatPill('ov-git-gr', '그래프', git.commitTotal, t, jump('graph')))
-        .child(gitStatPill('ov-git-wt', '워크트리', git.worktreeTotal, t, jump('worktrees')))
-        .child(gitStatPill('ov-git-pr', 'PR', git.openPrCount, t, jump('prs')))
-        .child(gitStatPill('ov-git-is', '이슈', git.openIssueCount, t, jump('issues'))))
-      .children(git.recentCommits.map((c, idx) =>
-        h_flex().id(`ov-git-c-${idx}`).px(6).py(4).gap(6).items_center().rounded(5).bg('#00000000').cursor_pointer().hover((s) => s.bg(t.hover)).on_click(jump('graph'))
-          .child(uiIcon('git-commit', 11, t.dim)).child(div().flex_shrink(0).text_size(10).font_semibold().text_color(t.accent).child(c.hash)).child(div().flex_1().min_w(0).truncate().text_size(10.5).text_color(t.foreground).child(c.subject))
-      )));
-};
 
 const openWorktreeLive = (live, nextCx) => { setShared(TARGET_KEY, live.address); run('space.select', { id: live.spaceId }); if (live.tabId) run('tab.select', { id: live.tabId }); run('chat-layout.refresh'); nextCx.notify(); };
 
