@@ -224,7 +224,7 @@ export const renderFeedMainPanel = (ctx) => {
 
   if (mv.kind === 'factory') {
     if (view?._mainRvActive) { releaseRemoteView(view); view._mainRvActive = false; view._mainRvSeq = 0; }
-    return renderFactoryMainPanel({ view, t, cx, target, onCloseMain: (ncx) => closeMainPanelView(view, ncx, target), onToggleFullscreen: (ncx) => setMainPanelFullscreen(view, !view._mainPanelFull, ncx), onToggleSidebar: (ncx) => { toggleFullscreenPanel('sidebar'); ncx?.notify?.(); }, onToggleRightPanel: (ncx) => { toggleFullscreenPanel('artifact-pane'); ncx?.notify?.(); } });
+    return renderFactoryMainPanel({ view, t, cx, target, feedCtx: ctx, onCloseMain: (ncx) => closeMainPanelView(view, ncx, target), onToggleFullscreen: (ncx) => setMainPanelFullscreen(view, !view._mainPanelFull, ncx), onToggleSidebar: (ncx) => { toggleFullscreenPanel('sidebar'); ncx?.notify?.(); }, onToggleRightPanel: (ncx) => { toggleFullscreenPanel('artifact-pane'); ncx?.notify?.(); } });
   }
 
   if (mv.kind === 'remote-view') {

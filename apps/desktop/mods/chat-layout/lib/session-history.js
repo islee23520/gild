@@ -13,21 +13,57 @@ const executable = (path) => String(path || '').split(/[\\/]/).pop().toLowerCase
 
 export const RESUME_PROVIDERS = ['claude', 'codex', 'agy', 'omo', 'opencode'];
 
+const VALUE_FLAGS = new Set([
+  '--model', '-m', '--effort', '--agent', '--project', '--profile', '--cwd', '--dir', '-c', '-C',
+  '--add-dir', '--settings', '--log-file', '--mode', '--hub-port', '--output-format',
+  '--input-format', '--json-schema', '--print-timeout', '--session-dir', '--permission-mode',
+]);
+
+function extractLeadingResumeId(provider, argv) {
+  if (provider === 'codex') {
+    for (let i = 1; i < argv.length; i += 1) {
+      const a = String(argv[i] || '');
+      if (a === 'resume') return argv[i + 1] === '--all' ? argv[i + 2] : argv[i + 1];
+      if (!a.startsWith('-')) return '';
+      if (VALUE_FLAGS.has(a) && !a.includes('=')) i += 1;
+    }
+    return '';
+  }
+  if (provider === 'claude' && argv.includes('--fork-session')) return '';
+  const matchFlags = provider === 'claude'
+    ? ['--resume', '-r', '--session-id']
+    : (provider === 'agy' ? ['--resume', '-r', '--conversation'] : ['--session', '-s']);
+  for (let i = 1; i < argv.length; i += 1) {
+    const a = String(argv[i] || '');
+    if (!a.startsWith('-')) return '';
+    for (const f of matchFlags) {
+      if (a === f) return argv[i + 1] || '';
+      if (a.startsWith(f + '=')) return a.slice(f.length + 1);
+    }
+    if (VALUE_FLAGS.has(a) && !a.includes('=')) i += 1;
+  }
+  return '';
+}
+
 function identify(tm) {
   for (const argv of [tm.argv, tm.foreground?.argv]) {
     if (!Array.isArray(argv)) continue;
     const provider = executable(argv[0]);
     if (!RESUME_PROVIDERS.includes(provider)) continue;
-    let id = '';
-    if (provider === 'codex' && argv[1] === 'resume') id = argv[2] === '--all' ? argv[3] : argv[2];
-    if (provider === 'claude' && ['--resume', '-r', '--session-id'].includes(argv[1]) && !argv.includes('--fork-session')) id = argv[2];
-    if (provider === 'agy' && ['--resume', '-r', '--conversation'].includes(argv[1])) id = argv[2];
-    if ((provider === 'omo' || provider === 'opencode') && ['--session', '-s'].includes(argv[1])) id = argv[2];
+    const id = extractLeadingResumeId(provider, argv);
     return { provider, id: validId(id, provider) ? id.toLowerCase() : '' };
   }
   const app = tm.report?.app || tm.program?.key || tm.template || '';
   const provider = /^(claude|codex|agy|omo|opencode)(?:-|$)/.exec(app)?.[1];
   return provider ? { provider, id: '' } : null;
+}
+
+export function buildContinueArgv(provider, cwd = '') {
+  const prov = String(provider || '').trim().toLowerCase();
+  if (prov === 'agy') return ['agy', '--continue'];
+  if (prov === 'claude') return ['claude', '--continue'];
+  if (prov === 'codex') return cwd ? ['codex', 'resume', '--last', '-C', cwd] : ['codex', 'resume', '--last'];
+  return null;
 }
 
 export function buildResumeArgv(provider, id, cwd = '', sessionFile = '') {
@@ -75,11 +111,14 @@ export function resumeArgs(row, cwd, history, binary) {
   if (row.state === 'live' || history.some(other => other.state === 'live' && other.provider === row.provider && other.id === row.id))
     throw Error('이미 실행 중인 세션입니다.');
   if (!/^(?:[a-z]:[\\/]|\/)/i.test(binary) || executable(binary) !== row.provider) throw Error('CLI 경로를 확인하세요.');
+  const env = globalThis.process?.env || {};
+  const agyFullPerm = row.provider === 'agy' && (row.fullPermissions === true
+    || ['1', 'true'].includes(String(env.AGY_DANGEROUSLY_SKIP_PERMISSIONS || env.AGY_OMO_FULL_PERMISSIONS || '').toLowerCase()));
   const args = row.provider === 'codex'
     ? [binary, 'resume', '--all', row.id, '-C', cwd]
     : (row.provider === 'omo' || row.provider === 'opencode')
       ? [binary, '--session', row.provider === 'omo' && row.sessionFile ? row.sessionFile : row.id]
-      : [binary, '--resume', row.id];
+      : (agyFullPerm ? [binary, '--dangerously-skip-permissions', '--resume', row.id] : [binary, '--resume', row.id]);
   return ['run', '--json', '--bg', '--keep', '--no-parent', '--name', 'resume-' + row.id.slice(0, 18), '--cwd', cwd, '--', ...args];
 }
 

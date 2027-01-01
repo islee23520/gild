@@ -10,6 +10,7 @@ import { ensureNoodlePipelineLoaded, projectNoodleOrders } from '../lib/noodle-p
 import { isSectionCollapsed, toggleSectionCollapsed } from '../lib/overview-state.js';
 import { findFeedAreaRootId } from '../lib/split-layout.js';
 import { DAG_STATUS_META, renderDagGraphView } from './dag-graph-view.js';
+import { renderFactoryLeftRail } from './factory-canvas-chrome.js';
 import { renderUnifiedLibrarySection, renderUnifiedLiveBoardAndThreads, renderUnifiedPipelineSection } from './factory-sections.js';
 import { badge, dot, miniBtn, phaseDot, quoteToChat, reloadBtn, uiIcon } from './primitives.js';
 import { ensureWorkerLoaded, renderSwarmWorkerView } from './swarm-worker-view.js';
@@ -177,6 +178,14 @@ export const renderDagPanel = (view, insp, t, query, cx, { probeDags, invalidate
   });
   const libSection = renderUnifiedLibrarySection({ view, insp, library, t, query });
 
+  const graphEl = renderDagGraphView({
+    view, insp, t, query, runs, curRun, st, focus, invalidateDag, mainPanel,
+    probeDags: (ncx) => ensureWorkspaceDagsLoaded(view, insp, probeDags, ncx, true),
+    onOpenWorker: openWorker,
+    onOpenCanvas: () => { if (!mainPanel) openMainFactoryView(); },
+  });
+  const hasThreads = Boolean(insp?.swarm?.threads?.length);
+
   return v_flex().w_full().min_w(0).p(mainPanel ? 14 : 10).gap(9)
     .child(h_flex().w_full().min_w(0).gap(5).items_center().flex_wrap()
       .child(uiIcon('sparkles', 12, t.accent))
@@ -197,13 +206,18 @@ export const renderDagPanel = (view, insp, t, query, cx, { probeDags, invalidate
         quoteToChat(insp, 'mass-ulw DAG 워크플로로 병렬 실행해줘: '); ncx.notify();
       }))
       .child(reloadBtn('dag-reload-btn', st.loading, t, (_e, ncx) => ensureWorkspaceDagsLoaded(view, insp, probeDags, ncx, true))))
-    .child(renderDagGraphView({
-      view, insp, t, query, runs, curRun, st, focus, invalidateDag, mainPanel,
-      probeDags: (ncx) => ensureWorkspaceDagsLoaded(view, insp, probeDags, ncx, true),
-      onOpenWorker: openWorker,
-      onOpenCanvas: () => { if (!mainPanel) openMainFactoryView(); },
-    }))
-    .when(Boolean(boardSection), (e) => e.child(boardSection))
-    .when(Boolean(pipeSection), (e) => e.child(pipeSection))
-    .when(Boolean(libSection), (e) => e.child(libSection));
+    .when(mainPanel, (e) => e.child(
+      h_flex().w_full().min_w(0).gap(12).items_start()
+        .child(renderFactoryLeftRail({ view, insp, curRun, t, sem, onOpenWorker: openWorker }))
+        .child(v_flex().flex_1().min_w(0).gap(9)
+          .child(graphEl)
+          .when(Boolean(boardSection && hasThreads), (x) => x.child(boardSection))
+          .when(Boolean(pipeSection), (x) => x.child(pipeSection))
+          .when(Boolean(libSection), (x) => x.child(libSection)))
+    ))
+    .when(!mainPanel, (e) => e
+      .child(graphEl)
+      .when(Boolean(boardSection), (x) => x.child(boardSection))
+      .when(Boolean(pipeSection), (x) => x.child(pipeSection))
+      .when(Boolean(libSection), (x) => x.child(libSection)));
 };

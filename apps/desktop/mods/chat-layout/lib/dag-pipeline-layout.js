@@ -8,9 +8,11 @@ export const ROW_GAP = 16;
 export const STAGE_PAD_X = 20;
 export const STAGE_PAD_TOP = 38;
 export const STAGE_PAD_BOT = 18;
+const FEEDBACK_EXTRA_H = 28;
 
 const PREP_RE = /\b(?:coord|orchestr|plan|design|arch|prep|concept|spec|trigger|owner|research|explore)/i;
 const VERIFY_RE = /\b(?:verif|review|gate|audit|monitor|qa|test|check|ship|approv|rollback)/i;
+const MENTION_RE = /@([a-z0-9][a-z0-9_-]{1,31})/gi;
 
 export const isLoopCardNode = (n) =>
   Boolean(n && (n.mode === 'loop' || VERIFY_RE.test(`${n.id || ''} ${n.label || ''} ${n.route || ''}`)));
@@ -33,18 +35,69 @@ const stageHeaderLabel = (colIdx, totalCols, items, isSwarm) => {
   return `STAGE ${colIdx + 1} · ${items.length}`;
 };
 
-export const layoutHorizontalPipeline = (nodes = [], curRun = null) => {
-  const list = Array.isArray(nodes) ? nodes.filter((n) => n && n.id) : [];
-  if (!list.length) return { columns: [], edges: [], stageW: 320, stageH: 140 };
+const buildNodeNameLookup = (posById) => {
+  const lookup = new Map();
+  for (const n of posById.values()) {
+    const keys = [n.id, n.label, String(n.id || '').split(':').pop(), String(n.label || '').split(/\s+/)[0]];
+    for (const raw of keys) {
+      const k = String(raw || '').trim().toLowerCase().replace(/^@+/, '');
+      if (k && !lookup.has(k)) lookup.set(k, n);
+    }
+  }
+  return lookup;
+};
 
+const extractMentionEdges = (board, posById) => {
+  if (!Array.isArray(board) || !board.length || posById.size < 2) return [];
+  const lookup = buildNodeNameLookup(posById);
+  const seen = new Set();
+  const out = [];
+  for (const msg of board) {
+    const senderKey = String(msg?.agent || msg?.sender || '').trim().toLowerCase().replace(/^@+/, '');
+    const fn = lookup.get(senderKey);
+    if (!fn) continue;
+    const text = String(msg?.text || msg?.preview || '');
+    if (!text.includes('@')) continue;
+    MENTION_RE.lastIndex = 0;
+    let m;
+    while ((m = MENTION_RE.exec(text)) !== null) {
+      const tok = m[1].toLowerCase();
+      const tn = lookup.get(tok);
+      if (!tn || tn.id === fn.id) continue;
+      const pairKey = `${fn.id}->${tn.id}`;
+      if (seen.has(pairKey)) continue;
+      seen.add(pairKey);
+      const sameCol = fn.colIdx === tn.colIdx;
+      const fromRight = sameCol || fn.colIdx <= tn.colIdx;
+      out.push({
+        fromId: fn.id,
+        toId: tn.id,
+        fromX: fromRight ? fn.x + fn.w : fn.x,
+        fromY: fn.y + Math.round(fn.h / 2),
+        toX: sameCol ? tn.x + tn.w : (fromRight ? tn.x : tn.x + tn.w),
+        toY: tn.y + Math.round(tn.h / 2),
+        label: `@${tok}`,
+        sameCol,
+        isMention: true,
+        status: 'mention',
+      });
+      if (out.length >= 12) return out;
+    }
+  }
+  return out;
+};
+
+export const layoutHorizontalPipeline = (nodes = [], curRun = null, opts = {}) => {
+  const list = Array.isArray(nodes) ? nodes.filter((n) => n && n.id) : [];
+  if (!list.length) return { columns: [], edges: [], mentionEdges: [], feedbackRail: null, stageW: 320, stageH: 140 };
+
+  const mode = String(opts?.mode || 'hybrid').toLowerCase();
+  const board = Array.isArray(opts?.board) ? opts.board : (Array.isArray(curRun?.boardTail) ? curRun.boardTail : []);
   const waveData = layoutDagWaves(list);
   const rawWaves = waveData.waves || [];
   let rawCols = [];
   let syntheticEdges = [];
 
-  // If a real Swarm/flat run has >2 nodes all in a single wave with zero explicit deps,
-  // group semantically into left->right columns (PREP/ORCH -> SWARM WORKERS -> VERIFY/MONITOR)
-  // without inventing any fake nodes.
   const isFlat = rawWaves.length === 1 && list.length >= 3 && (waveData.edges || []).length === 0;
   if (isFlat) {
     const buckets = [[], [], []];
@@ -74,15 +127,12 @@ export const layoutHorizontalPipeline = (nodes = [], curRun = null) => {
 
   const colHeights = rawCols.map((items) => {
     let h = 0;
-    items.forEach((n, idx) => {
-      h += (isLoopCardNode(n) ? CARD_H_LOOP : CARD_H) + (idx > 0 ? ROW_GAP : 0);
-    });
+    items.forEach((n, idx) => { h += (isLoopCardNode(n) ? CARD_H_LOOP : CARD_H) + (idx > 0 ? ROW_GAP : 0); });
     return h;
   });
   const maxBodyH = Math.max(CARD_H, ...colHeights);
-  const stageH = STAGE_PAD_TOP + maxBodyH + STAGE_PAD_BOT;
-
   const isSwarmRun = curRun?.kind === 'swarm' || curRun?.kind === 'hybrid' || list.some((n) => n.mode === 'swarm_group');
+  const wsBadge = curRun?.branch ? `branch: ${curRun.branch}` : ((curRun?.worktree || isSwarmRun) ? 'workspace: share' : '');
   const posById = new Map();
   const columns = rawCols.map((items, ci) => {
     const colX = STAGE_PAD_X + ci * (CARD_W + COL_GAP);
@@ -92,15 +142,7 @@ export const layoutHorizontalPipeline = (nodes = [], curRun = null) => {
     const placed = items.map((n) => {
       const showPills = isLoopCardNode(n);
       const h = showPills ? CARD_H_LOOP : CARD_H;
-      const item = {
-        ...n,
-        x: colX,
-        y: curY,
-        w: CARD_W,
-        h,
-        showPills,
-        colIdx: ci,
-      };
+      const item = { ...n, x: colX, y: curY, w: CARD_W, h, showPills, colIdx: ci };
       posById.set(String(n.id), item);
       curY += h + ROW_GAP;
       return item;
@@ -114,6 +156,7 @@ export const layoutHorizontalPipeline = (nodes = [], curRun = null) => {
       w: CARD_W,
       h: Math.max(CARD_H, botY - topY),
       isSwarmCluster: isCluster,
+      workspaceBadge: isCluster ? wsBadge : '',
       label: stageHeaderLabel(ci, rawCols.length, items, isCluster),
       nodes: placed,
     };
@@ -145,6 +188,20 @@ export const layoutHorizontalPipeline = (nodes = [], curRun = null) => {
       n.hasOut = hasOut.has(n.id);
     }
   }
-  const stageW = Math.max(320, STAGE_PAD_X * 2 + columns.length * CARD_W + Math.max(0, columns.length - 1) * COL_GAP);
-  return { columns, edges, stageW, stageH };
+  const mentionEdges = mode === 'dag' ? [] : extractMentionEdges(board, posById);
+  const lastCol = columns[columns.length - 1];
+  const firstCol = columns[0];
+  const hasVerifierLast = columns.length >= 3 && Boolean(lastCol?.nodes?.some((n) => n.showPills));
+  const baseStageH = STAGE_PAD_TOP + maxBodyH + STAGE_PAD_BOT;
+  const feedbackRail = hasVerifierLast ? {
+    fromX: lastCol.x + Math.round(lastCol.w / 2),
+    fromY: lastCol.y + lastCol.h + 4,
+    toX: firstCol.x + Math.round(firstCol.w / 2),
+    toY: firstCol.y + firstCol.h + 4,
+    railY: baseStageH + 6,
+  } : null;
+  const stageH = feedbackRail ? baseStageH + FEEDBACK_EXTRA_H : baseStageH;
+  const mentionPad = mentionEdges.some((e) => e.sameCol) ? 44 : 0;
+  const stageW = Math.max(320, STAGE_PAD_X * 2 + columns.length * CARD_W + Math.max(0, columns.length - 1) * COL_GAP + mentionPad);
+  return { columns, edges, mentionEdges, feedbackRail, stageW, stageH };
 };

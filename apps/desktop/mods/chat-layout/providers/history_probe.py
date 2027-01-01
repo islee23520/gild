@@ -127,7 +127,7 @@ def _agy_candidates(cwd, created=None):
         except (ValueError, TypeError):
             pass
         ts_ms = _parse_iso_ms(lm)
-        if (cwd and not matched) or (created is not None and (ts_ms <= 0 or not (created - 15000 <= ts_ms <= created + 20000))):
+        if (cwd and not matched) or (created is not None and (ts_ms <= 0 or ts_ms < created - 15000)):
             continue
         yield {"id": str(cid), "time": ts_ms, "title": str(title or "").strip()[:120], "cwd": ws_path, "provider": "agy"}
 

@@ -123,7 +123,7 @@ test('Desktop unified Factory panel is default top-level side tab with native ma
   const dgv = await fs.readFile(path.join(ROOT, 'mods/chat-layout/ui/dag-graph-view.js'), 'utf8');
   assert.ok(dgv.includes('personaAvatar('));
   assert.ok(dgv.includes('layoutHorizontalPipeline('));
-  assert.ok(dgv.includes('renderWaffleStrip('));
+  assert.ok(dgv.includes('renderFactoryWaffleCard('));
   assert.ok(dgv.includes("replace(/^#+/, '')"), 'Channel badge must not emit duplicate ## prefix');
 });
 
@@ -144,4 +144,28 @@ test('layoutHorizontalPipeline organizes flat live Swarm workers into L->R colum
   assert.equal(pipe.columns[2].nodes[0].showPills, true);
   assert.ok(pipe.edges.length >= 4);
   assert.ok(pipe.edges.every((e) => e.fromX < e.toX));
+  assert.ok(pipe.feedbackRail && pipe.feedbackRail.railY > 0);
+  assert.equal(pipe.columns[1].workspaceBadge, 'workspace: share');
+
+  const board = [
+    { agent: 'facial-pilot', text: 'UI wired, @verifier please check and @hair-builder sync.' },
+  ];
+  const hybridPipe = layoutHorizontalPipeline(nodes, { kind: 'hybrid' }, { board, mode: 'hybrid' });
+  assert.equal(hybridPipe.mentionEdges.length, 2);
+  assert.ok(hybridPipe.mentionEdges.some((e) => e.toId === 'verifier' && e.label === '@verifier'));
+  assert.ok(hybridPipe.mentionEdges.some((e) => e.toId === 'hair-builder' && e.sameCol === true));
+
+  const dagOnlyPipe = layoutHorizontalPipeline(nodes, { kind: 'dag' }, { board, mode: 'dag' });
+  assert.equal(dagOnlyPipe.mentionEdges.length, 0);
+});
+
+test('Obsidian Factory chrome, live result/composer dock, and agy quick-continue are wired cleanly', async () => {
+  const chrome = await fs.readFile(path.join(ROOT, 'mods/chat-layout/ui/factory-canvas-chrome.js'), 'utf8');
+  assert.ok(chrome.includes('factoryCanvasPalette') && chrome.includes('renderFactoryModeBar') && chrome.includes('renderFactoryLeftRail'));
+
+  const mainView = await fs.readFile(path.join(ROOT, 'mods/chat-layout/ui/factory-main-view.js'), 'utf8');
+  assert.ok(mainView.includes('renderComposer(feedCtx)') && mainView.includes('renderAnswerCard(feedCtx)') && mainView.includes('feed-main-fac-result'));
+
+  const resumeUi = await fs.readFile(path.join(ROOT, 'mods/chat-layout/ui/launcher-resume.js'), 'utf8');
+  assert.ok(resumeUi.includes('buildContinueArgv') && resumeUi.includes('ln-res-agy-continue'));
 });

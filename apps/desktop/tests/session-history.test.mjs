@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import assert from 'node:assert/strict';
-import { updateHistory, resumeArgs, waitForTerminal, codexReconnectId, lookupCodexId, uniqueLaunchId, historyJobs } from '../mods/chat-layout/lib/session-history.js';
+import { updateHistory, resumeArgs, buildContinueArgv, waitForTerminal, codexReconnectId, lookupCodexId, uniqueLaunchId, historyJobs } from '../mods/chat-layout/lib/session-history.js';
 
 const id = '12345678-1234-1234-1234-123456789abc';
 const binary = 'F:\\tools\\claude.exe';
@@ -166,4 +166,53 @@ test('history work stays bounded and does not overlap repeated ticks for the sam
   await assert.rejects(pending.shift()(), /offline/);
   assert.ok(schedule(cx, 'c', noop));
   await Promise.all(pending.map(fn => fn()));
+});
+
+test('identify extracts agy resume ID past leading flags and buildContinueArgv supports quick continue', () => {
+  const [r1] = updateHistory([], [{ ...tm, argv: ['agy', '--dangerously-skip-permissions', '--resume', id] }], 10);
+  assert.equal(r1.provider, 'agy');
+  assert.equal(r1.id, id);
+  const [r2] = updateHistory([], [{ ...tm, argv: ['agy', '--model', 'gemini-4-neon-high', '-r', id] }], 11);
+  assert.equal(r2.id, id);
+  const [r3] = updateHistory([], [{ ...tm, argv: ['agy', `--conversation=${id}`] }], 12);
+  assert.equal(r3.id, id);
+  assert.deepEqual(buildContinueArgv('agy'), ['agy', '--continue']);
+  assert.deepEqual(buildContinueArgv('claude'), ['claude', '--continue']);
+  assert.deepEqual(buildContinueArgv('codex', '/repo'), ['codex', 'resume', '--last', '-C', '/repo']);
+  assert.equal(buildContinueArgv('unknown'), null);
+  const agyPerm = resumeArgs({ ...r1, state: 'finished', fullPermissions: true }, '/tmp', [], '/bin/agy');
+  assert.deepEqual(agyPerm.slice(-4), ['/bin/agy', '--dangerously-skip-permissions', '--resume', id]);
+});
+
+test('history_probe.py started agy matches long-running sessions modified >20s after launch', () => {
+  const tmp = mkdtempSync(join(tmpdir(), 'hc-agy-start-'));
+  const cwd = join(tmp, 'proj');
+  const created = Date.now() - 600000;
+  const freshMod = new Date(created + 550000).toISOString();
+  const staleMod = new Date(created - 60000).toISOString();
+  const freshId = id.slice(0, -1) + 'a';
+  const staleId = id.slice(0, -1) + 'b';
+  try {
+    mkdirSync(cwd, { recursive: true });
+    execFileSync('python3', ['-B', '-c', `
+import json, sqlite3, sys
+db, cwd, fid, sid, fmod, smod = sys.argv[1:]
+conn = sqlite3.connect(db)
+conn.execute("""CREATE TABLE conversation_summaries (
+  conversation_id TEXT PRIMARY KEY, title TEXT, workspace_uris TEXT,
+  last_modified_time TEXT, killed INTEGER, non_top_level INTEGER, parent_conversation_id TEXT
+)""")
+uris = json.dumps(["file://" + cwd])
+conn.execute("INSERT INTO conversation_summaries VALUES (?,?,?,?,0,0,'')", (fid, "Active session", uris, fmod))
+conn.execute("INSERT INTO conversation_summaries VALUES (?,?,?,?,0,0,'')", (sid, "Old session", uris, smod))
+conn.commit()
+conn.close()
+`, join(tmp, 'conversation_summaries.db'), cwd, freshId, staleId, freshMod, staleMod], { encoding: 'utf8' });
+    const out = JSON.parse(execFileSync('python3', ['-B', probe, 'started', 'agy', cwd, String(created)], {
+      env: { ...process.env, AGY_DATA_DIR: tmp }, encoding: 'utf8',
+    }));
+    assert.deepEqual(out.map((item) => item.id), [freshId]);
+  } finally {
+    rmSync(tmp, { recursive: true, force: true });
+  }
 });

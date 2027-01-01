@@ -9,7 +9,7 @@ import {
   rememberSpaceFolder, resolveWorkspaceFolder,
 } from '../lib/launcher.js';
 import { execPythonProbe } from '../lib/py-transport.js';
-import { buildResumeArgv } from '../lib/session-history.js';
+import { buildContinueArgv, buildResumeArgv } from '../lib/session-history.js';
 import { badge, dot, uiIcon, uiSpinner } from './primitives.js';
 
 const fmtTime = (ms) => {
@@ -91,6 +91,20 @@ export const renderLauncherResumeTab = ({ view, t, selectedNorm, activeSpaceObj,
     if (overlayId) closeOverlay(overlayId);
   };
 
+  const launchContinueAgy = () => {
+    const argv = buildContinueArgv('agy', effFolder);
+    if (!argv) return;
+    if (effFolder) {
+      rememberSpaceFolder(
+        { machine: selectedNorm, spaceId: activeSpaceObj?.id || '', spaceName: activeSpaceObj?.name || '', folder: effFolder },
+        { appHome, fs, shared, setShared, checking },
+      );
+    }
+    const cmd = buildLaunchCommand({ machine: selectedNorm, spaceId: activeSpaceObj ? activeSpaceObj.id : '', folder: effFolder, argv });
+    run(cmd.command, cmd.args);
+    if (overlayId) closeOverlay(overlayId);
+  };
+
   const sendInPlaceResume = (nextCx) => {
     if (!activeAddress) return;
     nextCx.spawn(async () => {
@@ -107,6 +121,14 @@ export const renderLauncherResumeTab = ({ view, t, selectedNorm, activeSpaceObj,
     .on_click(onClick).child(label);
 
   return v_flex().gap(8)
+    .child(
+      h_flex().id('ln-res-agy-continue').px(10).py(7).gap(8).items_center().rounded(8).cursor_pointer()
+        .bg(alpha(sem.done, 0.14)).border(1).border_color(alpha(sem.done, 0.65)).hover((st) => st.bg(alpha(sem.done, 0.22)))
+        .on_click(() => launchContinueAgy())
+        .child(uiIcon('sparkles', 12, sem.done))
+        .child(div().flex_1().min_w(0).truncate().text_size(11.5).font_semibold().text_color(t.foreground).child('AGY 최근 대화 바로 이어가기 (agy --continue)'))
+        .child(badge('-c', t, true))
+    )
     .when(Boolean(activeAddress && ['agy', 'claude', 'codex'].includes(activeProvider)), (e) => e.child(
       h_flex().id('ln-res-inplace').px(10).py(7).gap(8).items_center().rounded(8).cursor_pointer()
         .bg(alpha(t.accent, 0.14)).border(1).border_color(t.accent).hover((st) => st.bg(alpha(t.accent, 0.22)))

@@ -115,6 +115,7 @@ test('fullscreen HUD and side-panel toggle helpers allow toggling panels without
               export const settings = () => ({ zoom: 1 });
               export const machines = () => [];
               export const agents = () => [];
+              export const knownAgents = async () => [];
               export const panes = () => [];
               export const spaces = () => [];
               export const terminals = () => [];

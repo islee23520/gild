@@ -236,6 +236,10 @@ export const renderLauncherOverlay = (ctx) => {
             .on_click(() => launch(defArgv))
             .child(uiIcon('sparkles', 13, t.accent))
             .child(div().flex_1().min_w(0).truncate().text_size(12).font_semibold().text_color(t.foreground).child(`기본 에이전트로 바로 실행: ${savedDef.name || savedDef.key}`))
+            .when(/^(?:agy|antigravity)$/i.test(String(savedDef.key || savedDef.name || '')), (x) => x.child(
+              h_flex().id('ln-run-default-continue').px(7).py(3).rounded(5).cursor_pointer().bg(alpha(sem.done, 0.2)).border(1).border_color(sem.done).text_size(10).font_semibold().text_color(sem.done)
+                .hover((st) => st.bg(alpha(sem.done, 0.3))).on_click((_e, ncx) => { ncx.stop_propagation(); launch(['agy', '--continue']); }).child('최근 이어가기 -c')
+            ))
             .child(badge(defArgv.join(' '), t, true))
         ))
         .when(Boolean(view.launcherError), (e) => e.child(div().text_size(11).text_color(sem.blocked).child(view.launcherError)))
