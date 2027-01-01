@@ -420,6 +420,7 @@ class TerminalDirectInput extends StatefulWidget {
     required this.composingNotifier,
     required this.child,
     this.consumeStickyModifiers,
+    this.onKeyboardClosed,
     this.autofocus = false,
     this.paused = false,
     this.keyboardAppearance = Brightness.dark,
@@ -431,6 +432,7 @@ class TerminalDirectInput extends StatefulWidget {
   final ValueNotifier<String> composingNotifier;
   final Widget child;
   final String Function(String raw)? consumeStickyModifiers;
+  final VoidCallback? onKeyboardClosed;
   final bool autofocus;
   final bool paused;
   final Brightness keyboardAppearance;
@@ -684,6 +686,7 @@ class TerminalDirectInputState extends State<TerminalDirectInput> {
     if (widget.composingNotifier.value.isNotEmpty) {
       widget.composingNotifier.value = '';
     }
+    widget.onKeyboardClosed?.call();
   }
 
   KeyEventResult _handleHardwareKey(FocusNode node, KeyEvent event) {

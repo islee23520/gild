@@ -44,7 +44,7 @@ class NativeTerminalView extends StatefulWidget {
   State<NativeTerminalView> createState() => _NativeTerminalViewState();
 }
 
-class _NativeTerminalViewState extends State<NativeTerminalView> {
+class _NativeTerminalViewState extends State<NativeTerminalView> with WidgetsBindingObserver {
   static const double _fitBaseFont = 13.0;
   late final Terminal _terminal;
   late final TerminalController _termCtrl;
@@ -84,6 +84,7 @@ class _NativeTerminalViewState extends State<NativeTerminalView> {
   bool _selectionMode = false, _draggingSelectionHandle = false;
   double _zoomFontSize = 12.5, _pinchStartSize = 12.5, _pinchStartDist = 0, _fitZoomScale = 1.0;
   double _lastViewportW = 390.0, _lastViewportH = 560.0;
+  double _lastKeyboardInset = 0.0;
   double _cachedCellFont = -1;
   ({double w, double h}) _cachedCell = (w: 7.5, h: 16.0);
   int _cachedThemeSig = 0;
@@ -98,10 +99,12 @@ class _NativeTerminalViewState extends State<NativeTerminalView> {
   Timer? _badgeTimer;
   Timer? _resizeDebounce;
   bool _deferredResizeMajor = false;
+  bool _pendingForceRepaint = false;
 
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
     _directInput = !widget.embedded;
     _imeOpen = false;
     _zoomFontSize = widget.controller.terminalFontSize;
@@ -199,12 +202,29 @@ class _NativeTerminalViewState extends State<NativeTerminalView> {
     if (widget.paused && !oldWidget.paused && _imeFocus.hasFocus) {
       _imeFocus.unfocus();
     }
+    final wasKbVisible = oldWidget.viewport?.keyboardVisible ?? false;
+    final isKbVisible = widget.viewport?.keyboardVisible ?? false;
+    if (wasKbVisible && !isKbVisible) {
+      _onSoftKeyboardDismissed();
+    }
     _syncDisplayPrefs();
     _syncSession();
   }
 
   @override
+  void didChangeMetrics() {
+    if (!mounted) return;
+    final inset = View.maybeOf(context)?.viewInsets.bottom ?? 0.0;
+    final dismissed = _lastKeyboardInset > 0 && inset <= 0;
+    _lastKeyboardInset = inset;
+    if (dismissed) {
+      _onSoftKeyboardDismissed();
+    }
+  }
+
+  @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
     widget.controller.channels.chrome.removeListener(_syncSession);
     widget.controller.channels.feed.removeListener(_syncDisplayPrefs);
     widget.resizeDeferredCount?.removeListener(_onResizeDeferredChanged);
@@ -561,34 +581,109 @@ class _NativeTerminalViewState extends State<NativeTerminalView> {
     _scheduleViewportResize(majorChange: major, widthChanged: true);
   }
 
-  void _scheduleViewportResize({required bool majorChange, required bool widthChanged}) {
+  void _scheduleViewportResize({
+    required bool majorChange,
+    required bool widthChanged,
+    bool keyboardDismissed = false,
+  }) {
     if (_isResizeDeferred) {
       _resizeDebounce?.cancel();
       _deferredResizeMajor = _deferredResizeMajor || majorChange;
       return;
     }
-    if (_fitWidth && majorChange && _fitZoomScale != 1.0) {
-      _zoomCtrl.value = Matrix4.identity();
-      _fitZoomScale = 1.0;
+    if (_fitWidth) {
+      var needRepaint = keyboardDismissed || (!widthChanged && majorChange);
+      if (majorChange && widthChanged && _fitZoomScale != 1.0) {
+        _zoomCtrl.value = Matrix4.identity();
+        _fitZoomScale = 1.0;
+        needRepaint = true;
+      } else if (needRepaint && _fitZoomScale <= 1.01) {
+        _zoomCtrl.value = Matrix4.identity();
+      }
+      if (needRepaint && mounted) {
+        setState(() {});
+        _forceTerminalCanvasRepaint();
+      }
+      return;
     }
-    if (_fitWidth) return;
-    if ((_directInput || _imeOpen) && !widthChanged) return;
     _resizeDebounce?.cancel();
-    _resizeDebounce = Timer(Duration(milliseconds: (_directInput || _imeOpen) ? 320 : 120), () {
-      if (mounted && !_fitWidth) _applyMobileReflow();
+    _pendingForceRepaint = _pendingForceRepaint || keyboardDismissed;
+    final delayMs = _pendingForceRepaint ? 90 : ((_directInput || _imeOpen) ? 320 : 120);
+    _resizeDebounce = Timer(Duration(milliseconds: delayMs), () {
+      if (mounted && !_fitWidth) {
+        final force = _pendingForceRepaint;
+        _pendingForceRepaint = false;
+        _applyMobileReflow(forceRepaint: force);
+      }
     });
   }
 
-  void _applyMobileReflow() {
+  void _forceTerminalCanvasRepaint() {
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      final state = _termViewKey.currentState;
+      if (state != null) {
+        try {
+          state.renderTerminal.markNeedsPaint();
+          return;
+        } catch (_) {}
+      }
+      _termViewKey.currentContext?.findRenderObject()?.markNeedsPaint();
+    });
+    _snapScrollBottomIfFollowing();
+  }
+
+  void _snapScrollBottomIfFollowing() {
+    if (_scrolledUp) return;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted || _scrolledUp || !_vScroll.hasClients) return;
+      final maxExt = _vScroll.position.maxScrollExtent;
+      if ((_vScroll.offset - maxExt).abs() > 1.0) {
+        _vScroll.jumpTo(maxExt);
+      }
+    });
+  }
+
+  void _applyMobileReflow({bool forceRepaint = false}) {
     final cell = _measureCell(_zoomFontSize);
     final grid = computeMobileGridSize(_lastViewportW, _lastViewportH, cell.w, cell.h);
-    if (grid.cols == _lastSentCols && grid.rows == _lastSentRows) return;
-    _lastSentCols = grid.cols; _lastSentRows = grid.rows;
-    if (_cols != grid.cols || _rows != grid.rows) {
-      setState(() { _cols = grid.cols; _rows = grid.rows; });
-      _terminal.resize(grid.cols, grid.rows);
+    final gridChanged = grid.cols != _lastSentCols || grid.rows != _lastSentRows;
+    final viewGridChanged = _cols != grid.cols || _rows != grid.rows;
+    if (!gridChanged && !viewGridChanged) {
+      if (forceRepaint && mounted) {
+        setState(() {});
+        _forceTerminalCanvasRepaint();
+      }
+      return;
     }
-    if (_linkState == PtyLinkState.live && _isAttachmentCurrent()) _pty.sendResize(grid.cols, grid.rows);
+    _lastSentCols = grid.cols;
+    _lastSentRows = grid.rows;
+    if (viewGridChanged) {
+      _terminal.resize(grid.cols, grid.rows);
+      setState(() {
+        _cols = grid.cols;
+        _rows = grid.rows;
+      });
+    } else if (forceRepaint && mounted) {
+      setState(() {});
+    }
+    if (gridChanged && _linkState == PtyLinkState.live && _isAttachmentCurrent()) {
+      _pty.sendResize(grid.cols, grid.rows);
+    }
+    if (forceRepaint) {
+      _forceTerminalCanvasRepaint();
+    } else {
+      _snapScrollBottomIfFollowing();
+    }
+  }
+
+  void _onSoftKeyboardDismissed() {
+    if (!mounted) return;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) {
+        _scheduleViewportResize(majorChange: true, widthChanged: false, keyboardDismissed: true);
+      }
+    });
   }
 
   void _disarmOneShotStickyModifiers() {
@@ -694,6 +789,7 @@ class _NativeTerminalViewState extends State<NativeTerminalView> {
     } else {
       _directInputKey.currentState?.closeKeyboard();
       SystemChannels.textInput.invokeMethod('TextInput.hide');
+      _onSoftKeyboardDismissed();
     }
   }
 
@@ -706,6 +802,7 @@ class _NativeTerminalViewState extends State<NativeTerminalView> {
     if (!next) {
       _imeFocus.unfocus();
       SystemChannels.textInput.invokeMethod('TextInput.hide');
+      _onSoftKeyboardDismissed();
     } else {
       _directInputKey.currentState?.closeKeyboard();
       _focusNode.unfocus();
@@ -783,6 +880,7 @@ class _NativeTerminalViewState extends State<NativeTerminalView> {
       keyboardAppearance: Theme.of(context).brightness,
       composingNotifier: _composingText,
       consumeStickyModifiers: _consumeStickyModifiers,
+      onKeyboardClosed: _onSoftKeyboardDismissed,
       onOutput: _emitRawTerminalOutput,
       child: Column(children: [
       Expanded(
