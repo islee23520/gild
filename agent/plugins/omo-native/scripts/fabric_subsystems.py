@@ -8,7 +8,7 @@ from typing import Dict, Final, Iterable, List, Mapping, Optional, Set, Tuple
 
 SUBSYSTEM_OWNERS: Final[Dict[str, Tuple[str, ...]]] = {
     "hooks": (
-        "auto_goal_enforcer.py", "capabilities_guardrails.py", "capabilities_memory_surface.py", "capability_routing.py", "claim_cmd_classify.py", "claim_receipt.py", "dag_swarm_observer.py",
+        "action_guard_ext.py", "auto_goal_enforcer.py", "capabilities_guardrails.py", "capabilities_memory_surface.py", "capability_routing.py", "claim_cmd_classify.py", "claim_receipt.py", "dag_swarm_observer.py",
         "doom_loop_guard.py", "dori_handshake.py", "hook_post_tool.py", "hook_pre_invoke.py",
         "hook_pre_tool.py", "hook_session_start.py", "hook_state.py", "hook_stop.py",
         "init_deep_advisor.py", "init_deep_drift.py", "native_substrate.py", "nested_agents_md.py",
@@ -21,20 +21,20 @@ SUBSYSTEM_OWNERS: Final[Dict[str, Tuple[str, ...]]] = {
     "compile": (
         "agent_frontmatter.py", "omo_agent_specs.py", "omo_catalog_data.py", "omo_harness_catalog.py",
         "omo_memory_admin.py", "omo_memory_bridge.py", "omo_memory_core.py", "omo_memory_doctor.py",
-        "omo_memory_git.py", "omo_memory_mcp.py", "omo_memory_mcp_schema.py", "omo_memory_memfs.py",
+        "omo_memory_git.py", "omo_memory_maintenance.py", "omo_memory_mcp.py", "omo_memory_mcp_schema.py", "omo_memory_memfs.py",
         "omo_memory_mutations.py", "omo_memory_notes.py", "omo_memory_ops.py",
-        "omo_memory_projection.py", "omo_memory_recall.py", "omo_memory_runner.py",
+        "omo_memory_projection.py", "omo_memory_recall.py", "omo_memory_runner.py", "omo_memory_secrets.py",
         "omo_memory_win.py", "omo_paths.py", "omo_skills_installer.py",
     ),
     "fabric": (
         "agent_cache.py", "agent_routing.py", "agent_routing_data.py", "agy_omo_config.py",
         "agy_omo_config_defaults.py", "agy_print_runner.py", "ast_grep_mcp.py", "ast_grep_runner.py",
         "bsk_mcp.py", "bundle_mcp_stdio.py", "canvas_approval.py", "canvas_cli.py", "canvas_compiler.py", "canvas_eval.py", "canvas_mcp.py",
-        "canvas_schema.py", "canvas_store.py", "child_fabric.py", "computer_use_mcp.py",
+        "canvas_schema.py", "canvas_store.py", "child_fabric.py", "completion_check.py", "computer_use_mcp.py",
         "dag_launch.py", "dag_locks.py", "dag_orchestration.py", "dag_run.py", "dag_store.py", "external_agents.py",
-        "external_agents_mcp.py", "external_agents_mcp_tools.py", "failure_envelope.py", "fap_installer.py", "fap_mcp.py",
+        "external_agents_mcp.py", "external_agents_mcp_tools.py", "failed_turn_evidence.py", "failure_envelope.py", "fap_installer.py", "fap_mcp.py",
         "harness_probe.py", "harness_registry.py", "hc_lane_runner.py", "hc_lanes.py", "hc_lifecycle.py",
-        "headless_cli_runner.py", "lsp_mcp.py", "mcp_jsonrpc_server.py", "mcp_stdio_proxy.py",
+        "headless_cli_runner.py", "lane_governor.py", "lsp_mcp.py", "mcp_jsonrpc_server.py", "mcp_stdio_proxy.py", "monitor_contract.py",
         "omo_effective_models.py", "omo_hybrid_policy.py", "omo_ledger.py", "omo_model_policy.py",
         "omo_session_sync.py", "orchestration_focus.py", "quota_allocator.py", "relay_core.py", "relay_mcp.py",
         "relay_mcp_tools.py", "relay_threads.py", "sessions_cli.py", "sessions_mcp.py",
@@ -49,17 +49,17 @@ SUBSYSTEM_OWNERS: Final[Dict[str, Tuple[str, ...]]] = {
         "issue_report_fmt.py", "issue_reporter.py", "log_redactor.py", "log_redactor_core.py",
         "log_redactor_shell.py", "lsp_installer.py", "macos_permissions.py", "maintainer_dispatch.py", "native_core_bin.py", "native_core_hooks.py",
         "omo_installer.py", "omo_upstream_adapter.py", "orchestrator_ctl.py", "orchestrator_metrics.py", "orchestrator_telemetry.py", "palace_data.py", "palace_diff_render.py", "palace_html.py", "plugin_error_log.py",
-        "plugin_self_update.py", "plugin_update_ctl.py", "proc_liveness.py", "query_shortcut.py", "sl_instant.py",
+        "plugin_self_update.py", "plugin_update_ctl.py", "proc_liveness.py", "query_shortcut.py", "repo_onboard.py", "runtime_secret_guard.py", "sl_instant.py",
         "tool_updates.py", "tool_updates_fleet.py", "visualize_lint.py", "visualize_mcp.py", "worktree_hygiene.py",
     ),
 }
 
 BUNDLE_ONLY_SCRIPTS: Final[frozenset[str]] = frozenset({
     "ast_grep_mcp.py", "ast_grep_runner.py", "bsk_mcp.py", "bundle_mcp_stdio.py",
-    "omo_memory_admin.py", "omo_memory_core.py", "omo_memory_doctor.py", "omo_memory_git.py",
+    "omo_memory_admin.py", "omo_memory_core.py", "omo_memory_doctor.py", "omo_memory_git.py", "omo_memory_maintenance.py",
     "omo_memory_mcp.py", "omo_memory_mcp_schema.py", "omo_memory_memfs.py",
     "omo_memory_mutations.py", "omo_memory_notes.py", "omo_memory_ops.py",
-    "omo_memory_projection.py", "omo_memory_recall.py", "omo_memory_win.py",
+    "omo_memory_projection.py", "omo_memory_recall.py", "omo_memory_secrets.py", "omo_memory_win.py",
 })
 
 EXPECTED_NATIVE_SOURCE_MCPS: Final[frozenset[str]] = frozenset({

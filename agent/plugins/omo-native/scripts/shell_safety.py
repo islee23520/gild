@@ -227,6 +227,12 @@ def _check_segment(tokens: List[str], depth: int = 0, cwd: str = "") -> Optional
     for hit in (_check_tos_violation(raw_cmd, base, args), _check_rm_segment(base, args)):
         if hit:
             return hit
+    if base in ("rm", "rm.exe", "gh", "gh.exe"):
+        import action_guard_ext as age  # noqa: PLC0415
+
+        ext_hit = age.check_rm_path_scope(base, args, cwd=cwd) if base in ("rm", "rm.exe") else age.check_gh_destructive(args)
+        if ext_hit:
+            return ext_hit
     if base.startswith("mkfs") or base in ("mke2fs", "format", "format.com"):
         return {"decision": "deny", "reason": f"DestructiveCommandGuard blocked disk format command `{base}`."}
     if base == "diskutil" and args and strip_quotes(args[0]).lower().startswith("erasedisk"):

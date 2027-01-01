@@ -27,6 +27,11 @@ CLASS_DEFAULTS: Final[Dict[str, Tuple[str, str, str]]] = {
     "no_turn_completed": ("worker", "session", "recoverable"),
     "no_work_produced": ("worker", "session", "recoverable"),
     "no_events_emitted": ("runtime", "session", "recoverable"),
+    "context_exhausted": ("worker", "session", "recoverable"),
+    "provider_quota_exhausted": ("runtime", "system", "degrade"),
+    "provider_rate_limited": ("runtime", "session", "recoverable"),
+    "provider_refusal": ("worker", "session", "hard"),
+    "unsupported_input": ("worker", "stage", "hard"),
     "policy_blocked": ("plugin", "stage", "hard"),
     "io_error": ("runtime", "stage", "recoverable"),
     "unknown": ("runtime", "system", "hard"),
@@ -75,6 +80,22 @@ def build_failure_envelope(
     )
 
 
+def envelope_from_evidence(evidence: object) -> FailureEnvelope:  # noqa: OBJECT_OK
+    """Build a FailureEnvelope from a structured `FailedTurnEvidence` object."""
+    reason_cls = str(getattr(evidence, "reason", "") or "").strip().lower()
+    retry_ms = getattr(evidence, "retry_after_ms", None)
+    ref_cat = getattr(evidence, "refusal_category", None)
+    http_st = getattr(evidence, "http_status", None)
+    parts = [reason_cls or "unknown"]
+    if isinstance(http_st, int) and not isinstance(http_st, bool):
+        parts.append(f"http={http_st}")
+    if isinstance(retry_ms, int) and not isinstance(retry_ms, bool):
+        parts.append(f"retry_after_ms={retry_ms}")
+    if isinstance(ref_cat, str) and ref_cat.strip():
+        parts.append(f"category={ref_cat.strip()}")
+    return build_failure_envelope(reason_cls, " ".join(parts))
+
+
 def classify_worker_outcome(
     *,
     exit_code: Optional[int],
@@ -84,6 +105,7 @@ def classify_worker_outcome(
     cancelled: bool = False,
     killed: bool = False,
     timed_out: bool = False,
+    evidence: Optional[object] = None,  # noqa: OBJECT_OK
 ) -> Tuple[str, Optional[FailureEnvelope]]:
     """Crash-only outcome classifier: drain stream first, then classify deterministically.
 
@@ -93,6 +115,8 @@ def classify_worker_outcome(
         return "completed", None
     if cancelled:
         return "cancelled", build_failure_envelope("cancelled", "worker cancelled before completion", owner="orchestrator", scope="session")
+    if evidence is not None and str(getattr(evidence, "reason", "") or "").strip().lower() in CLASS_DEFAULTS:
+        return "failed", envelope_from_evidence(evidence)
     if timed_out:
         return "failed", build_failure_envelope("timeout", "worker timed out before emitting terminal result", owner="worker", scope="session")
     if killed or (isinstance(exit_code, int) and not isinstance(exit_code, bool) and exit_code < 0):

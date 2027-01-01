@@ -11,6 +11,7 @@ SCRIPT_DIR = os.path.dirname(os.path.abspath(__file__))
 if SCRIPT_DIR not in sys.path:
     sys.path.insert(0, SCRIPT_DIR)
 
+from completion_check import cmd_verify  # noqa: E402, F401
 from ulw_loop_ops import (  # noqa: E402, F401
     cmd_add_goal,
     cmd_checkpoint,
@@ -98,6 +99,13 @@ def _build_parser() -> argparse.ArgumentParser:
     p_dr = sub.add_parser("dori-receipt")
     p_dr.add_argument("--session", required=True)
     p_dr.add_argument("--cwd", default=None)
+
+    p_vf = sub.add_parser("verify")
+    for flag in ("--session", "--goal-id", "--criterion-id"):
+        p_vf.add_argument(flag, required=True)
+    p_vf.add_argument("--timeout", type=float, default=60.0)
+    p_vf.add_argument("--cwd", default=None)
+    p_vf.add_argument("cmd", nargs=argparse.REMAINDER)
     return parser
 
 
@@ -116,6 +124,7 @@ def main() -> int:
         "sessions": cmd_sessions,
         "ledger-tail": cmd_ledger_tail,
         "dori-receipt": cmd_dori_receipt,
+        "verify": cmd_verify,
     }
     try:
         out, code = handlers[args.command](args)

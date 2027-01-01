@@ -228,7 +228,12 @@ def _redact_json_node(val: JsonVal, depth: int = 0) -> JsonVal:
 
 def redact_text(text: str, depth: int = 0, truncated: bool = False, sh_depth: int = 0) -> str:
     """Scrub tokens, headers, UUIDs, emails, private IPs, paths, terminal IDs, and JSON secrets."""
-    try: return _redact_text(text, depth, truncated, sh_depth)
+    try:
+        res = _redact_text(text, depth, truncated, sh_depth)
+        if depth == 0 and sh_depth == 0:
+            try: return __import__("runtime_secret_guard").redact_dynamic_secrets(res)
+            except ImportError: return res
+        return res
     finally: _c._clear_tls() if (depth == 0 and sh_depth == 0) else None
 
 

@@ -17,7 +17,9 @@ if SCRIPT_DIR not in sys.path:
 
 import omo_memory_core as core  # noqa: E402
 import omo_memory_doctor as doc  # noqa: E402
+import omo_memory_maintenance as maint  # noqa: E402
 import omo_memory_memfs as memfs  # noqa: E402
+import omo_memory_ops as ops  # noqa: E402
 import omo_memory_recall as recall  # noqa: E402
 import omo_paths  # noqa: E402
 
@@ -192,6 +194,16 @@ def _dispatch_cli(ns: argparse.Namespace, identity: Dict[str, object]) -> Tuple[
     if cmd == "doctor":
         res = doc.run_memory_doctor(identity, fix=ns.fix)
         return (0 if res.get("ok") else 1), res
+    if cmd == "autolink":
+        res = maint.autolink_corpus(identity, dry_run=ns.dry_run)
+        return (0 if res.get("ok") else 1), res
+    if cmd == "debloat":
+        items = maint.find_oversized_files(str(identity["repo"]), threshold_bytes=ns.threshold)
+        return 0, {"ok": True, "agent_id": identity["agent_id"], "threshold_bytes": ns.threshold, "oversized": items}
+    if cmd == "audit":
+        res = ops.audit_memfs(identity)
+        has_issues = bool(res.get("issues"))
+        return (1 if has_issues else 0), {"ok": not has_issues, **res}
     if cmd == "adopt":
         return 0, memfs.adopt_external_edits(identity)
     if cmd == "unlock":
@@ -233,13 +245,15 @@ def _dispatch_cli(ns: argparse.Namespace, identity: Dict[str, object]) -> Tuple[
 def main(argv: Optional[List[str]] = None) -> int:
     """CLI entrypoint for `agy-omo memory` administration."""
     p = argparse.ArgumentParser(prog="agy-omo memory", description="OmO memory admin CLI.")
-    p.add_argument("cmd", choices=("status", "doctor", "adopt", "unlock", "memfs", "repo", "recompile", "sleeptime", "facts", "people", "agreements"))
+    p.add_argument("cmd", choices=("status", "doctor", "audit", "autolink", "debloat", "adopt", "unlock", "memfs", "repo", "recompile", "sleeptime", "facts", "people", "agreements"))
     p.add_argument("sub", nargs="?", default=None)
     p.add_argument("target", nargs="?", default=None)
     p.add_argument("extra", nargs="*")
     p.add_argument("--cwd", default=os.getcwd())
     p.add_argument("--agent-id", default=None)
     p.add_argument("--fix", action="store_true")
+    p.add_argument("--dry-run", action="store_true")
+    p.add_argument("--threshold", type=int, default=maint.DEFAULT_DEBLOAT_BYTES)
     p.add_argument("--force", action="store_true")
     p.add_argument("--project", action="store_true")
     p.add_argument("--json", action="store_true")

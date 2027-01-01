@@ -258,10 +258,11 @@ def safe_rel_path(repo: str, raw_path: str | None) -> tuple[str, str]:
 
 
 def check_no_secrets(*texts: str | None) -> None:
+    dyn_fn = __import__("omo_memory_secrets").detect_dynamic_secret
     for t in (x for x in texts if x):
-        for kind, pat in SECRET_PATTERNS:
-            if pat.search(t):
-                raise MemoryError(f"Refusing to write secret-like content ({kind}) into plaintext OmO git memory.")
+        hit = next((k for k, p in SECRET_PATTERNS if p.search(t)), None) or dyn_fn(t)
+        if hit:
+            raise MemoryError(f"Refusing to write secret-like content ({hit}) into plaintext OmO git memory.")
 
 
 class RepoWriteLock:

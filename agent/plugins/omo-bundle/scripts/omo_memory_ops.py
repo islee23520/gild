@@ -190,6 +190,12 @@ def audit_memfs(identity: Dict[str, object]) -> Dict[str, object]:  # noqa: OBJE
             if target and target not in path_set and f"{target}.md" not in path_set:
                 issues.append({"code": "link_dangling", "path": rel, "detail": f"Dangling wikilink [[{link}]]", "related": [target]})
                 counts["link_dangling"] = counts.get("link_dangling", 0) + 1
+    import omo_memory_maintenance as maint  # noqa: PLC0415
+
+    for extra in maint.extended_audit_issues(repo):
+        issues.append(extra)
+        code = str(extra.get("code") or "unknown")
+        counts[code] = counts.get(code, 0) + 1
     return {"version": 1, "generatedAt": datetime.datetime.now(datetime.timezone.utc).isoformat(), "issues": issues, "counts": counts}
 
 
