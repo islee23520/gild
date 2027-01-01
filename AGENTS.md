@@ -1,5 +1,11 @@
 # Gild Monorepo Agent Rules
 
+## Architecture North Star
+- Canonical architecture anchor: [docs/NORTH_STAR.md](docs/NORTH_STAR.md) (`agy`-native-first).
+- **Orchestration**: `agy` native is the primary runtime; `hc` Codex auxiliary lanes are reserved for independent cross-model reviews (`gate-reviewer`, `plan-reviewer`, `code-reviewer`) and high-difficulty/remote-machine work (`omo-hybrid`).
+- **Background Operations**: 2-tier split — Tier 1 project/task monitors use `agy /schedule` + `gild monitor` (`changeOnly`); Tier 2 reboot-persistent maintenance (memory `autolink`/`debloat`/`audit`, fleet health, persistent canvas triggers) uses `gildd` + OS scheduler. Never add a duplicate cron daemon in Relay or bypass HotL `approval_gate`.
+- **UI & CLI Boundaries**: Desktop (`apps/desktop/`) is the full operator cockpit and Mobile (`apps/mobile/`) is the chat/voice/biometric-HotL/alerts companion — zero orchestration logic in UI. Standardize on one canonical CLI per concern (`gild lanes`, `gild init-deep`, `gild memory`, `gild loop`, `gild monitor`, `gild canvas`) while keeping legacy compatibility aliases.
+
 ## Structure & Ownership
 - `core/`: Rust `gildd` / `gonowd` binary, 5 core crates, and canonical specs (`core/spec/wire-v2.md`, `e2ee-v2-vectors.json`, `theme-tokens-v1.schema.json`).
 - `agent/`: Embedded Gild Agent Plugin Suite (migrated from `agy-omo-plugins`, MIT) — Antigravity plugins (`plugins/omo-native`, `plugins/omo-bundle`), Rust hot-path core (`crates/gild-agent-core`), `statusline/`, `templates/herdr-core/`, `install.py`, and `gild` CLI (+ `agy-omo` compat shim).
