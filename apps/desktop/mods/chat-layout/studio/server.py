@@ -114,6 +114,7 @@ def build_handler(ctx):
                         "bone": data.get("bone"), "clip": str(data.get("clip") or ""),
                         "surfaceMode": str(data.get("surfaceMode") or ""),
                         "skeleton": bool(data.get("skeleton")),
+                        "pins": data.get("pins") if isinstance(data.get("pins"), list) else [],
                         "note": str(data.get("note") or "")[:2000],
                     }
                     ctx["status"] = "submitted"

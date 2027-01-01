@@ -4,6 +4,7 @@ import { appHome, checking, exec, notify } from 'herdr';
 import { ensureAudioMeta, toggleInlineAudio } from '../lib/audio-player.js';
 import { alpha, baseName, semanticTokens } from '../lib/format.js';
 import { formatMediaShortDuration, formatMediaTime, mediaKindOf } from '../lib/media-kinds.js';
+import { ensureModel3dMeta } from '../lib/model3d-meta.js';
 import { ensureVideoPreview, openExternalVideoPlayer, toggleInlineVideoLoop, videoCacheKey } from '../lib/video-preview.js';
 import { openMediaStudio } from './preview.js';
 import { badge, uiIcon, uiSpinner } from './primitives.js';
@@ -136,17 +137,27 @@ export const renderMediaArtifactCard = ({
           (_ev, nextCx) => { nextCx.stop_propagation(); onOpenFull(); }))));
   }
 
-  return v_flex().id(`${idPrefix}-model3d-card`).w_full().min_w(0).p(isSidebar ? 14 : 20).gap(12).rounded(10)
-    .bg(t.surface).border(1).border_color(alpha(t.border, 0.8))
-    .child(h_flex().w_full().min_w(0).gap(10).items_center()
-      .child(h_flex().size(36).rounded(8).flex_shrink(0).items_center().justify_center()
-        .bg(alpha(t.accent, 0.16)).border(1).border_color(alpha(t.accent, 0.4))
-        .child(uiIcon('sparkles', 16, t.accent)))
-      .child(v_flex().flex_1().min_w(0).gap(2)
-        .child(div().min_w(0).truncate().text_size(13).font_semibold().text_color(t.foreground).child('3D 메쉬 · 리깅 · 본 인스펙터'))
-        .child(div().min_w(0).truncate().text_size(10.5).text_color(t.muted).child(name))))
-    .child(div().text_size(11.5).text_color(t.muted).child('와이어프레임·X-Ray·Skeleton 오버레이, 본 계층 트리, 스킨 웨이트, 애니메이션 키프레임을 확인하고 수정 피드백을 드래프트로 전송합니다.'))
-    .child(h_flex().gap(8).flex_wrap().items_center()
-      .child(actionPill(`${idPrefix}-model3d-studio`, 'pencil', '3D 리깅 · 본 스튜디오 열기', true, t,
-        (_ev, nextCx) => { nextCx.stop_propagation(); openMediaStudio(view, nextCx, targetArt); })));
+  const m3 = ensureModel3dMeta(view, targetArt, cx, { appHome, exec, checking });
+  const m3Bits = [
+    m3?.bones > 0 ? `${m3.bones} bones` : '',
+    m3?.tris > 0 ? `${Math.round(m3.tris).toLocaleString()} tris` : '',
+    m3?.meshes > 0 ? `${m3.meshes} meshes` : '',
+    m3?.clips > 0 ? `${m3.clips} clips` : '',
+    m3?.draco ? 'Draco' : '',
+    m3?.ext ? String(m3.ext).toUpperCase() : '',
+  ].filter(Boolean);
+
+  return h_flex().id(`${idPrefix}-model3d-card`).w_full().min_w(0).p(isSidebar ? 10 : 14).gap(12).items_center().rounded(10)
+    .bg(t.surface).border(1).border_color(alpha(t.border, 0.78))
+    .child(h_flex().w(isSidebar ? 72 : 104).h(isSidebar ? 52 : 68).rounded(7).flex_shrink(0).overflow_hidden()
+      .items_center().justify_center().bg(t.background).border(1).border_color(alpha(t.border, 0.6))
+      .when(Boolean(m3?.thumbRel), (e) => e.child(image(m3.thumbRel).size_full()))
+      .when(!m3?.thumbRel, (e) => e.child(m3?.status === 'loading' ? uiSpinner(13, t.accent) : uiIcon('sparkles', 16, t.accent))))
+    .child(v_flex().flex_1().min_w(0).gap(3)
+      .child(div().min_w(0).truncate().text_size(12.5).font_semibold().text_color(t.foreground).child(name))
+      .child(div().min_w(0).truncate().text_size(10.5).text_color(t.muted).child(
+        m3Bits.length > 0 ? m3Bits.join(' · ') : (m3?.status === 'loading' ? '3D 메쉬·리깅 분석 중…' : 'GLB/glTF/FBX 3D 메쉬 · 스켈레톤')
+      )))
+    .child(actionPill(`${idPrefix}-model3d-studio`, 'pencil', isSidebar ? '3D' : '3D 스튜디오', true, t,
+      (_ev, nextCx) => { nextCx.stop_propagation(); openMediaStudio(view, nextCx, targetArt); }));
 };

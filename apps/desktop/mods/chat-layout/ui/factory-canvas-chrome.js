@@ -21,44 +21,22 @@ export const factoryCanvasPalette = (t, sem) => ({
   danger: sem?.blocked || t.accent,
 });
 
-const MODE_DEFS = [
-  { id: 'hybrid', label: '통합' },
-  { id: 'dag', label: 'DAG' },
-  { id: 'swarm', label: 'Swarm' },
-];
-
 export const renderFactoryInlineProgress = ({ curRun, t, sem }) => {
   if (!curRun) return null;
   const pal = factoryCanvasPalette(t, sem);
   const total = Math.max(1, curRun.total || 1);
-  const done = curRun.counts?.completed || 0;
+  const done = Math.min(total, curRun.counts?.completed || 0);
   const running = curRun.counts?.running || 0;
-  const cells = 10;
-  const doneCells = Math.min(cells, Math.round((done / total) * cells));
-  const runCells = running > 0 ? Math.min(cells - doneCells, Math.max(1, Math.round((running / total) * cells))) : 0;
+  const trackW = 52;
+  const doneW = Math.round((done / total) * trackW);
+  const runW = running > 0 ? Math.min(trackW - doneW, Math.max(6, Math.round((running / total) * trackW))) : 0;
   const statLabel = `${running > 0 ? `${running} live · ` : ''}${done}/${curRun.total || 0}`;
 
-  return h_flex().gap(6).items_center().flex_shrink(0)
-    .child(h_flex().gap(2).items_center().children(Array.from({ length: cells }, (_, i) => {
-      const col = i < doneCells ? pal.emerald : (i < doneCells + runCells ? pal.amber : alpha(pal.ink, 0.12));
-      return div().w(6).h(5).rounded(2).bg(col);
-    })))
+  return h_flex().gap(7).items_center().flex_shrink(0)
+    .child(h_flex().w(trackW).h(2.5).rounded(99).overflow_hidden().bg(alpha(pal.ink, 0.12))
+      .when(doneW > 0, (e) => e.child(div().w(doneW).h_full().bg(pal.emerald)))
+      .when(runW > 0, (e) => e.child(div().w(runW).h_full().bg(pal.amber))))
     .child(div().text_size(9.5).font_medium().text_color(running > 0 ? pal.emeraldInk : pal.muted).child(statLabel));
-};
-
-export const renderFactoryModeSwitch = ({ view, t, sem }) => {
-  const pal = factoryCanvasPalette(t, sem);
-  const mode = view.factoryCanvasMode || 'hybrid';
-  return h_flex().p(2).gap(2).items_center().rounded(6).bg(pal.raised).border(1).border_color(pal.border)
-    .children(MODE_DEFS.map((m) => {
-      const on = m.id === mode;
-      return h_flex().id(`fac-mode-${m.id}`).h(18).px(6).rounded(4).items_center().cursor_pointer()
-        .bg(on ? alpha(pal.accent, 0.18) : '#00000000')
-        .text_size(9).font_semibold().text_color(on ? pal.ink : pal.muted)
-        .hover((s) => s.text_color(pal.ink))
-        .on_click((_e, ncx) => { view.factoryCanvasMode = m.id; ncx.notify(); })
-        .child(m.label);
-    }));
 };
 
 export const renderFactoryInspectorTabs = ({ activeTab, tabs = [], onSelect, t, sem }) => {

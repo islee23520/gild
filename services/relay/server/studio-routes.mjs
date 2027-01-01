@@ -184,13 +184,16 @@ export const handlePublicStudioAssets = async ({ req, res, pathname, dataDir, st
   if (pathname.startsWith('/api/studio/three/') && req.method === 'GET') {
     const studioDir = await resolveStudioDir('studio_assets.py', studioDirs);
     const rel = safeDecode(pathname.slice('/api/studio/three/'.length));
-    if (!studioDir || !rel || rel.includes('..') || rel.includes('\\') || !rel.endsWith('.js')) {
+    const isJs = rel.endsWith('.js') || rel.endsWith('.mjs');
+    const isWasm = rel.endsWith('.wasm');
+    if (!studioDir || !rel || rel.includes('..') || rel.includes('\\') || (!isJs && !isWasm)) {
       sendJson(res, 404, { error: 'Not found' }); return true;
     }
     try {
       const threeDir = await ensureThreeDir(studioDir, dataDir);
       const buf = await fs.readFile(path.join(threeDir, ...rel.split('/')));
-      res.writeHead(200, { ...buildCorsHeaders(req), 'content-type': 'text/javascript; charset=utf-8', 'cache-control': 'public, max-age=86400' });
+      const mime = isWasm ? 'application/wasm' : 'text/javascript; charset=utf-8';
+      res.writeHead(200, { ...buildCorsHeaders(req), 'content-type': mime, 'cache-control': 'public, max-age=86400' });
       res.end(buf);
     } catch (err) {
       sendJson(res, 502, { error: String(err?.message || err) });
@@ -313,6 +316,7 @@ export const handleMediaAndStudioRoutes = async ({ req, res, url, pathname, brid
       source: filePath,
       ext: path.posix.extname(filePath.replace(/\\/g, '/')).toLowerCase().replace(/^\./, ''),
       assetUrl: `${prefix}/api/media?${assetQs.toString()}`,
+      dracoBase: `${prefix}/api/studio/three/examples/jsm/libs/draco/gltf/`,
       keyframesUrl: '',
       relBase: `${prefix}/api/media?${relQs.toString()}${relQs.toString() ? '&' : ''}path=${encodeURIComponent(`${baseDir}/`)}`,
     };

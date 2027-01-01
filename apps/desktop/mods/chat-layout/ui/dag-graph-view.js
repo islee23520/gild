@@ -3,7 +3,7 @@ import { Scrollbar, h_flex, v_flex } from 'gpui-base';
 import { run, settings } from 'herdr';
 import { filterDagNodes, formatDagDetail, partitionDagRuns } from '../lib/dag-layout.js';
 import { layoutHorizontalPipeline } from '../lib/dag-pipeline-layout.js';
-import { alpha, fmtElapsedSec, middleEllipsis, semanticTokens } from '../lib/format.js';
+import { alpha, fmtElapsedSec, semanticTokens } from '../lib/format.js';
 import { copyTextToClipboard } from '../lib/message-copy.js';
 import { renderCanvasApprovalBar } from './canvas-approval-bar.js';
 import { factoryCanvasPalette } from './factory-canvas-chrome.js';
@@ -89,23 +89,26 @@ const renderNodeCard = (n, { curRun, insp, selected, t, pal, onSelect }) => {
   const borderCol = selected ? pal.accent : (isFail ? pal.danger : (isRun ? alpha(pal.emerald, 0.55) : pal.border));
   const bgCol = selected ? alpha(pal.accent, 0.1) : (isFail ? alpha(pal.danger, 0.1) : pal.raised);
   const dur = n.elapsedSec != null ? fmtElapsedSec(n.elapsedSec) : '';
-  const subLine = [n.model || (n.route && n.route !== 'swarm' ? n.route : ''), dur || meta.label].filter(Boolean).join(' · ');
+  const detailMeta = [dur, n.model || (n.route && n.route !== 'swarm' ? n.route : '')].filter(Boolean).join(' · ');
+  const statusCol = isFail ? pal.danger : (isPause ? pal.amber : (isRun ? pal.amber : (isDone ? pal.emeraldInk : pal.muted)));
   const avatarPersona = { address: n.laneAddress || n.conversationId || n.id, name: n.label || n.id, role: n.route || n.mode || '', provider: n.mode === 'hc_lane' ? 'codex' : (insp?.provider || 'agy') };
   const litPill = isDone ? 3 : (isRun ? 2 : (isPause ? 3 : 0));
 
-  const avSize = n.compact ? 26 : 34;
+  const avSize = n.compact ? 24 : 30;
   return v_flex().id(`dag-gnode-${curRun.key}-${n.id}`).absolute().left(n.x).top(n.y).w(n.w).h(n.h)
-    .px(n.compact ? 7 : 9).py(n.compact ? 5 : 7).gap(n.compact ? 4 : 5).rounded(10).cursor_pointer().bg(bgCol).border(selected ? 1.5 : 1).border_color(borderCol)
+    .px(n.compact ? 8 : 10).py(n.compact ? 6 : 7).gap(n.compact ? 4 : 5).justify_center().rounded(10).cursor_pointer().bg(bgCol).border(selected ? 1.5 : 1).border_color(borderCol)
     .hover((s) => s.border_color(pal.accent)).on_click(onSelect)
     .when(n.hasIn && !n.compact, (e) => e.child(div().absolute().left(-4).top(Math.round(n.h / 2) - 3).size(6).rounded(99).bg(isRun || isDone ? pal.emerald : pal.panel).border(1).border_color(ringCol)))
     .when(n.hasOut && !n.compact, (e) => e.child(div().absolute().right(-4).top(Math.round(n.h / 2) - 3).size(6).rounded(99).bg(isRun || isDone ? pal.emerald : pal.panel).border(1).border_color(ringCol)))
-    .child(h_flex().w_full().min_w(0).gap(n.compact ? 6 : 8).items_center()
+    .child(h_flex().w_full().min_w(0).gap(n.compact ? 7 : 8).items_center()
       .child(div().relative().flex_shrink(0).p(1.5).rounded(99).border(1.5).border_color(ringCol).bg(pal.panel)
-        .child(personaAvatar(avatarPersona, nodeAvatarStatus(n.status), t, { size: avSize, showTool: false, bgCutout: pal.panel }))
+        .child(personaAvatar(avatarPersona, null, t, { size: avSize, showTool: false, bgCutout: pal.panel }))
         .when(isWait, (e) => e.child(div().absolute().top(-4).right(-4).px(3).rounded(99).bg(pal.chrome).border(1).border_color(pal.border).text_size(7).font_semibold().text_color(pal.muted).child('zzz'))))
-      .child(v_flex().flex_1().min_w(0).gap(1)
-        .child(div().w_full().min_w(0).truncate().text_size(n.compact ? 10 : 11).font_bold().text_color(pal.ink).child(middleEllipsis(n.label || n.id, n.compact ? 14 : 17)))
-        .child(div().w_full().min_w(0).truncate().text_size(n.compact ? 8.5 : 9).text_color(isFail ? pal.danger : pal.ink2).child(middleEllipsis(subLine, n.compact ? 16 : 22)))))
+      .child(v_flex().flex_1().min_w(0).gap(2)
+        .child(div().w_full().min_w(0).truncate().text_size(n.compact ? 10 : 11).font_bold().text_color(pal.ink).child(n.label || n.id))
+        .child(h_flex().w_full().min_w(0).gap(4).items_center()
+          .child(div().flex_shrink(0).text_size(n.compact ? 8.5 : 9).font_semibold().text_color(statusCol).child(meta.label))
+          .when(Boolean(detailMeta), (e) => e.child(div().flex_1().min_w(0).truncate().text_size(n.compact ? 8.5 : 9).text_color(pal.muted).child(`· ${detailMeta}`))))))
     .when(n.showPills, (e) => e.child(
       h_flex().w_full().gap(3).items_center()
         .children(LOOP_PILLS.map((lbl, idx) => {
@@ -176,7 +179,7 @@ export const renderSelectedNodeDetails = (view, n, { curRun, insp, t, sem, onOpe
 export const renderDagGraphView = ({ view, insp, t, query, runs, curRun, st, focus = null, invalidateDag, probeDags, mainPanel = false, onOpenCanvas = null }) => {
   const sem = semanticTokens(t), pal = factoryCanvasPalette(t, sem);
   const { activeRuns, completedRuns } = partitionDagRuns(runs), showCompleted = Boolean(st.showCompleted) || activeRuns.length === 0;
-  const mode = view.factoryCanvasMode || 'hybrid';
+  const mode = 'hybrid';
   const board = Array.isArray(insp?.swarm?.recentBoard) && insp.swarm.recentBoard.length > 0 ? insp.swarm.recentBoard : (curRun?.boardTail || []);
   const boardSig = `${board.length}:${board[board.length - 1]?.seq ?? ''}`;
   const feedW = view.feedWidth || 920;
@@ -193,7 +196,7 @@ export const renderDagGraphView = ({ view, insp, t, query, runs, curRun, st, foc
   const selectedId = resolveSelectedDagNode(visibleNodes, curRun, st, focus)?.id || '';
   const runChip = (id, label, active, activeDot, onClick) => chipBtn(id, h_flex().gap(4).items_center().when(activeDot, (e) => e.child(uiIcon('circle-half', 9.5, pal.amber))).child(div().max_w(180).truncate().child(label)), active, t, onClick);
   const pinRun = (key) => (_ev, ncx) => { st.selectedRun = key; st.follow = false; st.lastUserInputAt = Date.now(); ncx.notify(); };
-  const stageW = pipe.orientation === 'vertical' ? canvasW : Math.max(canvasW, pipe.stageW);
+  const stageW = pipe.orientation === 'vertical' ? canvasW : Math.max(320, pipe.stageW);
   const needsHScroll = pipe.orientation !== 'vertical' && pipe.stageW > canvasW + 4;
   const scrollId = mainPanel ? 'dag-stage-scroll-main' : 'dag-stage-scroll-side';
 

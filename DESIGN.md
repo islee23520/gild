@@ -75,3 +75,11 @@ The embedded `#preview-stage` showcases Gild's live Omarchy WCAG AA theme synchr
 - No unmotivated pill-badge spam or fake pulsing dots on static headings
 - Avoid off-palette rainbow accents outside declared Color Tokens in page chrome
 - Never ship low-contrast muted text below WCAG AA 4.5:1 or opacity-dimmed labels
+
+## Ground-Up Product UI System (Hybrid B+C — Locked)
+Selected at OpenGestalt Epoch 0 Human Checkpoint combining **Variant B (Muse Warm Obsidian Spatial Depth + Surgical Floating Liquid Glass Pill)** with **Variant C (Linear Ultra-Crisp Hairline List Rows & Zero Nested-Card Clutter)**:
+- **Spatial & List Hierarchy**: Use clean `1px` hairline-separated rows for Session Inbox and pin/step lists (no nested card-inside-card boxes, no `2px`/`3px` colored left accent stripes, no raw `t1xx` monospace IDs, no Material `ChoiceChip` spam). Reserve surgical translucent glass pills strictly for floating interactive toolbars (e.g., Image Markup zoom/tool pill).
+- **Single Unified Live Pipeline**: Present ONE unified live Factory Pipeline view (`Swarm × DAG` together). Never split the header into redundant `[통합 | DAG | Swarm]` mode tabs and never render dot-block waffle bars (`●●● ●●●●●`) — use a clean `2px–2.5px` continuous linear progress track plus tabular counters (`2 live · 2/4`).
+- **Pixel-Aligned Pipeline Cards**: Vertically center avatar + text inside compact cards (`align-items: center`, zero dead bottom space). Encode status cleanly on the outer circular ring without colliding corner status dots. Separate non-truncating status labels (`DONE`, `RUNNING`, `WAIT`, `FAILED`) from truncated model/title text so status words are never sliced.
+- **Calm Plan / Todo Strip**: Use a `2px` continuous linear progress bar with subtle active-row tint — zero `01/02/03` zero-padded indices, zero `• ━ • • •` dot-dash progress toys, zero duplicated active-step titles.
+- **Image Feedback / Markup UX+AX**: Always provide Zoom/Pan (`Fit`, `50%–400%`) before and during drawing, object-based `Select / Move / Resize / Delete` for boxes and arrows, numbered callout pins (`#1`, `#2`, ...) with per-pin comments, and structured agent `bbox [x, y, w, h]` output.

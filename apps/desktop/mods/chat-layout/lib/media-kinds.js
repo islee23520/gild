@@ -145,6 +145,14 @@ export const formatStudioReviewDraft = (draft, result) => {
   const context = src + (result.time ? ` @ ${result.time}` : '');
   lines.push(context);
   if (result.actionTag) lines.push(`Edit type: ${result.actionTag}`);
+  if (Array.isArray(result.pins) && result.pins.length > 0) {
+    for (const p of result.pins) {
+      if (!p || typeof p !== 'object') continue;
+      const bb = Array.isArray(p.bbox) ? p.bbox.map((v) => Number(v).toFixed(3)).join(',') : '';
+      const head = `- #${p.id ?? '?'} [${p.tool || 'box'}${bb ? ` bbox=${bb}` : ''}]`;
+      lines.push(p.note ? `${head} ${p.note}` : head);
+    }
+  }
   if (result.note) lines.push(String(result.note));
   if (Array.isArray(result.paths) && result.paths.length >= 2) lines.push('Attached: marked reference + mask (white = edit area).');
   return lines.filter(Boolean).join('\n');

@@ -41,7 +41,7 @@ test('right-sidebar, overview, git, dag, and diff panels enforce structural & hy
 
   const dagGraph = fs.readFileSync(path.join(UI_DIR, 'dag-graph-view.js'), 'utf8');
   assert.doesNotMatch(dagGraph, /계속/);
-  assert.match(dagGraph, /middleEllipsis/);
+  assert.match(dagGraph, /justify_center\(\)/);
   assert.match(dagGraph, /formatDagDetail/);
   assert.match(dagGraph, /Math\.min\(760/);
 

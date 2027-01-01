@@ -101,6 +101,20 @@ String formatMobileStudioDraft(String existingDraft, Map<String, dynamic> data, 
   } else {
     lines.add(timeStr.isNotEmpty ? '$src @ $timeStr' : src);
     if (tag.isNotEmpty) lines.add('Edit type: $tag');
+    final pins = data['pins'];
+    if (pins is List) {
+      for (final raw in pins) {
+        if (raw is! Map) continue;
+        final id = raw['id'] ?? '?';
+        final tool = '${raw['tool'] ?? 'box'}';
+        final bbList = raw['bbox'] is List
+            ? (raw['bbox'] as List).map((v) => (v is num ? v.toDouble() : 0.0).toStringAsFixed(3)).join(',')
+            : '';
+        final pNote = '${raw['note'] ?? ''}'.trim();
+        final head = '- #$id [$tool${bbList.isNotEmpty ? ' bbox=$bbList' : ''}]';
+        lines.add(pNote.isNotEmpty ? '$head $pNote' : head);
+      }
+    }
     if (note.isNotEmpty) lines.add(note);
   }
   for (final up in uploadedPaths) {

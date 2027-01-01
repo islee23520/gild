@@ -188,15 +188,8 @@ class _AgentRadarStripState extends State<AgentRadarStrip> {
 
   Widget _buildSummaryChip(HerdrPalette p, String label, int count, Color color) {
     final active = count > 0;
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-      decoration: BoxDecoration(
-        color: active ? color.withValues(alpha: p.isDark ? 0.16 : 0.12) : p.quietWash,
-        borderRadius: BorderRadius.circular(999),
-        border: Border.all(
-          color: active ? color.withValues(alpha: p.isDark ? 0.45 : 0.32) : p.hairline,
-        ),
-      ),
+    return Padding(
+      padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 2),
       child: Row(
         mainAxisSize: MainAxisSize.min,
         children: [
@@ -204,7 +197,7 @@ class _AgentRadarStripState extends State<AgentRadarStrip> {
             width: 6,
             height: 6,
             decoration: BoxDecoration(
-              color: active ? color : p.dim.withValues(alpha: 0.55),
+              color: active ? color : p.dim.withValues(alpha: 0.45),
               shape: BoxShape.circle,
             ),
           ),
@@ -212,9 +205,10 @@ class _AgentRadarStripState extends State<AgentRadarStrip> {
           Text(
             '$label $count',
             style: TextStyle(
-              color: active ? p.fg : p.muted,
+              color: active ? p.fg : p.dim,
               fontSize: 11.5,
-              fontWeight: active ? FontWeight.w700 : FontWeight.w500,
+              fontWeight: active ? FontWeight.w600 : FontWeight.w500,
+              fontFeatures: const [FontFeature.tabularFigures()],
             ),
           ),
         ],

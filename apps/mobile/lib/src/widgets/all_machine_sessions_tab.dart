@@ -1145,7 +1145,6 @@ class _AllMachineSessionsTabState extends State<AllMachineSessionsTab> {
   }) {
     final prov = '${it['provider'] ?? 'agy'}'.trim().toLowerCase();
     final chip = _providerChipLabel(prov);
-    final chipTone = _providerChipTone(p, prov);
     final id = '${it['id'] ?? ''}'.trim();
     final shortId = id.length >= 8 ? id.substring(0, 8) : id;
     final rawTitle = '${it['title'] ?? ''}'.trim();
@@ -1166,20 +1165,20 @@ class _AllMachineSessionsTabState extends State<AllMachineSessionsTab> {
     ];
 
     return Padding(
-      padding: EdgeInsets.fromLTRB((widget.compact ? 0 : 8) + indent, 1, widget.compact ? 0 : 8, 1),
+      padding: EdgeInsets.fromLTRB((widget.compact ? 0 : 10) + indent, 1, widget.compact ? 0 : 10, 1),
       child: InkWell(
         key: Key('fleet-session-$machKey-$id'),
         onTap: _busyKey != null ? null : () => _onTapItem(it),
         onLongPress: _busyKey != null ? null : () => _enterSelectWith(archKey),
-        borderRadius: BorderRadius.circular(8),
+        borderRadius: BorderRadius.circular(10),
         child: Container(
           padding: EdgeInsets.symmetric(
-            horizontal: veryNarrow ? 6 : (widget.compact ? 7 : 10),
-            vertical: widget.compact ? 6.5 : 8,
+            horizontal: veryNarrow ? 6 : (widget.compact ? 8 : 10),
+            vertical: widget.compact ? 7 : 10,
           ),
           decoration: BoxDecoration(
-            color: checked ? p.accent.withValues(alpha: 0.14) : (selected ? p.tonalWash : Colors.transparent),
-            borderRadius: BorderRadius.circular(8),
+            color: checked ? p.accent.withValues(alpha: 0.14) : (selected ? p.activeSessionFill : Colors.transparent),
+            borderRadius: BorderRadius.circular(10),
           ),
           child: Row(
             crossAxisAlignment: CrossAxisAlignment.center,
@@ -1189,23 +1188,14 @@ class _AllMachineSessionsTabState extends State<AllMachineSessionsTab> {
                 SizedBox(width: veryNarrow ? 6 : 8),
               ],
               Container(
-                padding: EdgeInsets.symmetric(horizontal: veryNarrow ? 4 : 5.5, vertical: 2),
+                width: 7,
+                height: 7,
                 decoration: BoxDecoration(
-                  color: chipTone.withValues(alpha: 0.14),
-                  borderRadius: BorderRadius.circular(5),
-                  border: Border.all(color: chipTone.withValues(alpha: 0.3)),
-                ),
-                child: Text(
-                  chip,
-                  style: TextStyle(
-                    color: chipTone,
-                    fontSize: 9.5,
-                    fontWeight: FontWeight.w800,
-                    letterSpacing: 0.2,
-                  ),
+                  color: live ? p.green : p.dim.withValues(alpha: 0.45),
+                  shape: BoxShape.circle,
                 ),
               ),
-              SizedBox(width: veryNarrow ? 6 : 8),
+              SizedBox(width: veryNarrow ? 7 : 10),
               Expanded(
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
@@ -1217,24 +1207,40 @@ class _AllMachineSessionsTabState extends State<AllMachineSessionsTab> {
                       overflow: TextOverflow.ellipsis,
                       style: TextStyle(
                         color: p.fg,
-                        fontSize: widget.compact ? 12 : 13,
+                        fontSize: widget.compact ? 12.5 : 13.5,
+                        letterSpacing: -0.15,
                         fontWeight: selected ? FontWeight.w700 : FontWeight.w600,
                       ),
                     ),
-                    if (subParts.isNotEmpty) ...[
-                      const SizedBox(height: 2),
-                      Text(
-                        subParts.join(' · '),
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: TextStyle(
-                          color: p.dim,
-                          fontSize: 10.5,
-                          fontWeight: FontWeight.w500,
-                          fontFeatures: const [FontFeature.tabularFigures()],
+                    const SizedBox(height: 2),
+                    Row(
+                      children: [
+                        Text(
+                          chip,
+                          style: TextStyle(
+                            color: p.muted,
+                            fontSize: 11,
+                            fontWeight: FontWeight.w600,
+                          ),
                         ),
-                      ),
-                    ],
+                        if (subParts.isNotEmpty) ...[
+                          const SizedBox(width: 4),
+                          Expanded(
+                            child: Text(
+                              '· ${subParts.join(' · ')}',
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: TextStyle(
+                                color: p.dim,
+                                fontSize: 11.5,
+                                fontWeight: FontWeight.w500,
+                                fontFeatures: const [FontFeature.tabularFigures()],
+                              ),
+                            ),
+                          ),
+                        ],
+                      ],
+                    ),
                   ],
                 ),
               ),
@@ -1246,24 +1252,17 @@ class _AllMachineSessionsTabState extends State<AllMachineSessionsTab> {
                   child: CircularProgressIndicator(strokeWidth: 1.8, color: p.fg),
                 )
               else if (!_selectMode) ...[
-                Container(
-                  padding: EdgeInsets.symmetric(horizontal: veryNarrow ? 5.5 : 7.5, vertical: 3),
-                  decoration: BoxDecoration(
-                    color: live ? p.green.withValues(alpha: 0.14) : p.tonalWash,
-                    borderRadius: BorderRadius.circular(999),
-                    border: Border.all(
-                      color: live ? p.green.withValues(alpha: 0.42) : p.hairline,
-                    ),
-                  ),
-                  child: Text(
-                    live ? '열림' : '연결',
+                if (live)
+                  Text(
+                    '열림',
                     style: TextStyle(
-                      color: live ? p.green : p.fg,
-                      fontSize: 10,
-                      fontWeight: FontWeight.w700,
+                      color: p.green,
+                      fontSize: 11,
+                      fontWeight: FontWeight.w600,
                     ),
-                  ),
-                ),
+                  )
+                else
+                  Icon(Icons.chevron_right_rounded, size: 16, color: p.dim.withValues(alpha: 0.5)),
                 if (!veryNarrow) ...[
                   const SizedBox(width: 4),
                   Tooltip(
@@ -1274,7 +1273,7 @@ class _AllMachineSessionsTabState extends State<AllMachineSessionsTab> {
                       borderRadius: BorderRadius.circular(6),
                       child: Padding(
                         padding: const EdgeInsets.all(4),
-                        child: Icon(Icons.archive_outlined, size: 14.5, color: p.dim),
+                        child: Icon(Icons.archive_outlined, size: 14.5, color: p.dim.withValues(alpha: 0.55)),
                       ),
                     ),
                   ),

@@ -1160,33 +1160,23 @@ class _SessionsDrawerState extends State<SessionsDrawer> {
       if (machLabel.isNotEmpty) machLabel,
     ];
     final metaLine = metaParts.join(' · ');
-    final shortId = bareAddress(s.address);
 
     return InkWell(
       key: Key('drawer-priority-sess-${s.address}'),
       onTap: onTap,
       onLongPress: () => showSessionActionsSheet(context, c, s),
-      borderRadius: BorderRadius.circular(7),
+      borderRadius: BorderRadius.circular(8),
       child: Container(
         margin: const EdgeInsets.symmetric(vertical: 1),
-        padding: EdgeInsets.symmetric(horizontal: compact ? 6 : 8, vertical: metaLine.isNotEmpty ? 5.5 : 6),
+        padding: EdgeInsets.symmetric(horizontal: compact ? 7 : 9, vertical: metaLine.isNotEmpty ? 6 : 6.5),
         decoration: BoxDecoration(
           color: active ? p.activeSessionFill : Colors.transparent,
-          borderRadius: BorderRadius.circular(7),
-          border: active ? Border.all(color: p.activeSessionBorder) : null,
+          borderRadius: BorderRadius.circular(8),
         ),
         child: Row(
           children: [
-            if (active) ...[
-              Container(
-                width: 3,
-                height: metaLine.isNotEmpty ? 22 : 14,
-                decoration: BoxDecoration(color: p.accent, borderRadius: BorderRadius.circular(99)),
-              ),
-              const SizedBox(width: 6),
-            ],
             Container(width: 6, height: 6, decoration: BoxDecoration(color: p.statusColor(s.status), shape: BoxShape.circle)),
-            const SizedBox(width: 7),
+            const SizedBox(width: 8),
             Expanded(
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
@@ -1198,8 +1188,8 @@ class _SessionsDrawerState extends State<SessionsDrawer> {
                     overflow: TextOverflow.ellipsis,
                     style: TextStyle(
                       color: active ? p.fg : p.fg.withValues(alpha: 0.9),
-                      fontSize: 12,
-                      fontWeight: active ? FontWeight.w600 : FontWeight.w500,
+                      fontSize: 12.5,
+                      fontWeight: active ? FontWeight.w700 : FontWeight.w500,
                     ),
                   ),
                   if (metaLine.isNotEmpty) ...[
@@ -1214,10 +1204,6 @@ class _SessionsDrawerState extends State<SessionsDrawer> {
                 ],
               ),
             ),
-            if (!compact && shortId.isNotEmpty) ...[
-              const SizedBox(width: 4),
-              Text(shortId, style: TextStyle(color: p.dim, fontSize: 9.5, fontFamily: 'monospace')),
-            ],
             if (!compact)
               ConfirmCloseButton(
                 key: Key('drawer-priority-close-${s.address}'),
@@ -1242,55 +1228,41 @@ class _SessionsDrawerState extends State<SessionsDrawer> {
     final active = c.activeAddress == s.address;
     final isShell = !s.isAgent;
     final label = isShell ? (s.effectiveName.isNotEmpty ? s.effectiveName : bareAddress(s.address)) : resolveMobileAgentDetail(s);
-    final shortId = bareAddress(s.address);
     final machLabel = showMachine ? shortMobileMachineLabel(s.machine) : '';
     return InkWell(
       key: Key('drawer-space-sess-${s.address}'),
       onTap: onTap,
       onLongPress: () => showSessionActionsSheet(context, c, s),
-      borderRadius: BorderRadius.circular(6),
+      borderRadius: BorderRadius.circular(8),
       child: Container(
         margin: const EdgeInsets.symmetric(vertical: 1),
-        padding: EdgeInsets.symmetric(horizontal: compact ? 5 : 7, vertical: 5),
+        padding: EdgeInsets.symmetric(horizontal: compact ? 6 : 8, vertical: 6),
         decoration: BoxDecoration(
           color: active ? p.activeSessionFill : Colors.transparent,
-          borderRadius: BorderRadius.circular(6),
-          border: active ? Border.all(color: p.activeSessionBorder) : null,
+          borderRadius: BorderRadius.circular(8),
         ),
         child: Row(
           children: [
-            if (active) ...[
-              Container(
-                width: 3,
-                height: 14,
-                decoration: BoxDecoration(color: p.accent, borderRadius: BorderRadius.circular(99)),
-              ),
-              const SizedBox(width: 5),
-            ],
             if (isShell)
               Text('>_', style: TextStyle(color: active ? p.fg : p.dim, fontSize: 10, fontFamily: 'monospace', fontWeight: FontWeight.w600))
             else
               Container(width: 6, height: 6, decoration: BoxDecoration(color: p.statusColor(s.status), shape: BoxShape.circle)),
-            const SizedBox(width: 7),
+            const SizedBox(width: 8),
             Expanded(
               child: Text(
                 label,
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
                 style: TextStyle(
-                  color: active ? p.fg : (isShell ? p.muted : p.fg.withValues(alpha: 0.86)),
-                  fontSize: 11.5,
-                  fontWeight: active ? FontWeight.w600 : FontWeight.w500,
+                  color: active ? p.fg : (isShell ? p.muted : p.fg.withValues(alpha: 0.88)),
+                  fontSize: 12,
+                  fontWeight: active ? FontWeight.w700 : FontWeight.w500,
                 ),
               ),
             ),
             if (!compact && machLabel.isNotEmpty) ...[
               const SizedBox(width: 4),
-              Text(machLabel, style: TextStyle(color: p.dim, fontSize: 9.5)),
-            ],
-            if (!compact && shortId.isNotEmpty) ...[
-              const SizedBox(width: 4),
-              Text(shortId, style: TextStyle(color: p.dim, fontSize: 9.5, fontFamily: 'monospace')),
+              Text(machLabel, style: TextStyle(color: p.dim, fontSize: 10)),
             ],
             if (!compact)
               ConfirmCloseButton(

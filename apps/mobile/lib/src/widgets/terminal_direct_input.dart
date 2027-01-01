@@ -39,6 +39,8 @@ int _leadingSentinelCount(List<String> clusters) {
   return i;
 }
 
+bool _isNonAsciiComposing(String s) => s.runes.any((r) => r > 0x7F);
+
 bool _isGraphemeAlignedRange(String text, TextRange range) {
   if (!range.isValid || range.isCollapsed) return false;
   if (range.start < 0 || range.end > text.length || range.start >= range.end) return false;
@@ -187,36 +189,40 @@ DirectInputDiff computeDirectInputDiff(
   }
 
   if (hasComposing) {
-    // Exclude only the validated grapheme-aligned composing range so committed suffixes are preserved.
-    final withoutComposing = text.substring(0, comp.start) + text.substring(comp.end);
     final composingNow = text.substring(comp.start, comp.end);
-    // Defer ANY provisional deletion while composing (full-buffer replacement, sentinel-preserved
-    // replacement, or mid-text replacement like S+abc -> S+a[한]c) so destructive DEL bytes
-    // are never emitted before commitment.
-    if (withoutComposing.isEmpty) {
+    // Only defer non-ASCII IME composition (Korean Hangul, CJK, accented IME).
+    // Pure ASCII word-underlining from Android/iOS keyboards must stream immediately with 0ms delay.
+    if (_isNonAsciiComposing(composingNow)) {
+      // Exclude only the validated grapheme-aligned composing range so committed suffixes are preserved.
+      final withoutComposing = text.substring(0, comp.start) + text.substring(comp.end);
+      // Defer ANY provisional deletion while composing (full-buffer replacement, sentinel-preserved
+      // replacement, or mid-text replacement like S+abc -> S+a[한]c) so destructive DEL bytes
+      // are never emitted before commitment.
+      if (withoutComposing.isEmpty) {
+        return DirectInputDiff(
+          payload: '',
+          nextCommitted: prevCommitted,
+          composing: composingNow,
+          shouldResetBuffer: false,
+        );
+      }
+      final nextClusters = withoutComposing.characters.toList();
+      final res = _buildDiffPayload(prevClusters, nextClusters, sentinelLen: sentinelLen, prevSelection: prevSelection);
+      if (res.delCount > 0 || res.sentinelReplaced) {
+        return DirectInputDiff(
+          payload: '',
+          nextCommitted: prevCommitted,
+          composing: composingNow,
+          shouldResetBuffer: false,
+        );
+      }
       return DirectInputDiff(
-        payload: '',
-        nextCommitted: prevCommitted,
+        payload: res.payload,
+        nextCommitted: withoutComposing,
         composing: composingNow,
         shouldResetBuffer: false,
       );
     }
-    final nextClusters = withoutComposing.characters.toList();
-    final res = _buildDiffPayload(prevClusters, nextClusters, sentinelLen: sentinelLen, prevSelection: prevSelection);
-    if (res.delCount > 0 || res.sentinelReplaced) {
-      return DirectInputDiff(
-        payload: '',
-        nextCommitted: prevCommitted,
-        composing: composingNow,
-        shouldResetBuffer: false,
-      );
-    }
-    return DirectInputDiff(
-      payload: res.payload,
-      nextCommitted: withoutComposing,
-      composing: composingNow,
-      shouldResetBuffer: false,
-    );
   }
 
   final nextClusters = text.characters.toList();
@@ -566,6 +572,12 @@ class TerminalDirectInputState extends State<TerminalDirectInput> {
 
   String _applySticky(String raw) => widget.consumeStickyModifiers?.call(raw) ?? raw;
 
+  bool get _needsNativeBufferReset =>
+      widget.composingNotifier.value.isNotEmpty ||
+      _tracker.committed != kDirectInputSentinel ||
+      _currentValue.text != kDirectInputSentinel ||
+      (_currentValue.composing.isValid && !_currentValue.composing.isCollapsed);
+
   /// Centralized dispatch for hardware keys, auxiliary keybar buttons, and clipboard paste
   /// so composition cancel/commit, sticky modifiers, and destructive buffer rotation behave
   /// identically across every input source.
@@ -582,12 +594,13 @@ class TerminalDirectInputState extends State<TerminalDirectInput> {
       return;
     }
     final hadComp = widget.composingNotifier.value.isNotEmpty;
+    final needsReset = _needsNativeBufferReset;
     final commitPayload = hadComp ? _computePendingCompositionCommitPayload() : '';
     if (hadComp) {
       widget.composingNotifier.value = '';
     }
     widget.onOutput('$commitPayload$out');
-    if (hasInputConnection) {
+    if (hasInputConnection && needsReset) {
       _rotateConnectionForReset();
     }
   }
@@ -596,12 +609,13 @@ class TerminalDirectInputState extends State<TerminalDirectInput> {
   /// and rotating the buffer cleanly. Shared by IME `performAction`, keybar Enter, and hardware Enter.
   void submitEnter() {
     if (!_canDispatch) return;
+    final needsReset = _needsNativeBufferReset;
     final commitPayload = _computePendingCompositionCommitPayload();
     if (widget.composingNotifier.value.isNotEmpty) {
       widget.composingNotifier.value = '';
     }
     widget.onOutput('$commitPayload\r');
-    if (hasInputConnection) {
+    if (hasInputConnection && needsReset) {
       _rotateConnectionForReset();
     }
   }
@@ -614,7 +628,8 @@ class TerminalDirectInputState extends State<TerminalDirectInput> {
   void cancelCompositionAndSend(String seq) {
     if (!_canDispatch) return;
     final hadComp = widget.composingNotifier.value.isNotEmpty;
-    if (hasInputConnection && (hadComp || (seq.isNotEmpty && seq.codeUnitAt(0) < 0x20))) {
+    final needsReset = _needsNativeBufferReset;
+    if (hasInputConnection && (hadComp || needsReset)) {
       _rotateConnectionForReset();
     }
     widget.onOutput(seq);

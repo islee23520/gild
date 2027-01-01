@@ -1,6 +1,7 @@
 import { stageMediaFileLocally } from './audio-player.js';
 import { emitComposerInsert } from './composer-insert.js';
 import { formatStudioReviewDraft, mediaKindOf } from './media-kinds.js';
+import { stageGltfSiblings } from './model3d-meta.js';
 import { execPythonProbe } from './py-transport.js';
 
 const resolveBase = (appHome) => String(typeof appHome === 'function' ? appHome() : (appHome || '')).replace(/[\\/]+$/, '');
@@ -32,6 +33,9 @@ export const launchMediaStudio = async ({
   const base = resolveBase(appHome);
   const staged = await stageMediaFileLocally({ path, machine, appHome: base, exec });
   if (!staged.ok) throw new Error(staged.error || '미디어 파일을 준비하지 못했습니다.');
+  if (machine && String(staged.localPath || '').toLowerCase().endsWith('.gltf')) {
+    await stageGltfSiblings({ remotePath: path, localPath: staged.localPath, machine, appHome: base, exec });
+  }
   const effMode = mode === 'auto' ? mediaKindOf(path) : mode;
   const scriptPath = studioServerScriptPath(base);
   const args = [

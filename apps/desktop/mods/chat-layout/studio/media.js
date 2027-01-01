@@ -1,12 +1,16 @@
-const cfg = window.__STUDIO__ || {}, $ = (id) => document.getElementById(id), isVideo = cfg.mode === 'video';
-const media = isVideo ? $('vidEl') : $('imgEl'), canvas = $('drawCanvas'), ctx = canvas.getContext('2d'), frame = document.createElement('canvas');
+import { createMarkupEngine } from './media-markup.js';
 
-let fps = 30, duration = 0, strokes = [], tool = 'pen', drawing = false, submitting = false, finalized = false, openingMarkup = false;
+const cfg = window.__STUDIO__ || {}, $ = (id) => document.getElementById(id), isVideo = cfg.mode === 'video';
+const media = isVideo ? $('vidEl') : $('imgEl'), canvas = $('drawCanvas'), frame = document.createElement('canvas');
+
+let fps = 30, duration = 0, submitting = false, finalized = false, openingMarkup = false;
 let rangeStart = null, rangeEnd = null, loopRange = false, activeTag = '', activeKf = '', markupTime = null, markupKf = '';
+let reqSeq = 0;
+const pendingNative = new Map(), assetUrl = cfg.assetUrl || '/asset', kfUrl = cfg.keyframesUrl || '/api/keyframes?count=10';
 
 const fmtTime = (sec) => {
-  const totalMs = Math.round(Math.max(0, Number(sec) || 0) * 1000), ms = totalMs % 1000, ts = Math.floor(totalMs / 1000);
-  return `${String(Math.floor(ts / 60)).padStart(2, '0')}:${String(ts % 60).padStart(2, '0')}.${String(ms).padStart(3, '0')}`;
+  const msTot = Math.round(Math.max(0, Number(sec) || 0) * 1000), ts = Math.floor(msTot / 1000);
+  return `${String(Math.floor(ts / 60)).padStart(2, '0')}:${String(ts % 60).padStart(2, '0')}.${String(msTot % 1000).padStart(3, '0')}`;
 };
 const waitSeeked = () => {
   if (!isVideo) return Promise.resolve();
@@ -17,10 +21,6 @@ const waitSeeked = () => {
     media.addEventListener('seeked', onSeek, { once: true });
   });
 };
-
-const assetUrl = cfg.assetUrl || '/asset', kfUrl = cfg.keyframesUrl || '/api/keyframes?count=10';
-let reqSeq = 0;
-const pendingNative = new Map();
 window.__gildStudioAck = (id, ok, error) => {
   const p = pendingNative.get(id); if (!p) return;
   clearTimeout(p.t); pendingNative.delete(id);
@@ -57,15 +57,58 @@ const postStudioClose = async () => {
   updateSaveState();
 };
 
-$('title').textContent = cfg.fileName || 'Media Review Studio';
-media.hidden = false;
-if (isVideo) $('videoBar').hidden = false;
+const renderPinsPanel = (st) => {
+  $('pinCount').textContent = `${st.items.length} pins`;
+  $('zoomFit').textContent = `${Math.round(st.zoom * 100)}%`;
+  canvas.classList.toggle('drawing', st.tool !== 'select');
+  for (const [id, name] of [['selTool', 'select'], ['box', 'box'], ['arrow', 'arrow'], ['pen', 'pen']]) {
+    $(id).setAttribute('aria-pressed', String(!canvas.hidden && st.tool === name));
+  }
+  const list = $('pinList');
+  if (!st.items.length) {
+    list.innerHTML = '<div style="padding:14px 12px;color:var(--muted);font-size:12px">휠로 확대·드래그로 이동한 뒤 사각형·화살표를 그려 핀별 수정 지시를 남기세요.</div>';
+    $('axOut').textContent = 'AX bbox: 핀을 추가하면 정규화 좌표가 표시됩니다.';
+    return;
+  }
+  const activeEl = document.activeElement?.dataset?.pinId;
+  if (!activeEl || list.children.length !== st.items.length) {
+    list.replaceChildren(...st.items.map((it, idx) => {
+      const p = st.pins[idx], row = document.createElement('div');
+      row.className = 'pin-row' + (it.id === st.selectedId ? ' active' : '');
+      row.onclick = () => markup.select(it.id);
+      const top = document.createElement('div'); top.className = 'pin-row-top';
+      const dot = document.createElement('span'); dot.className = 'pin-dot'; dot.textContent = String(idx + 1);
+      const lbl = document.createElement('strong'); lbl.textContent = it.kind.toUpperCase();
+      const bb = document.createElement('span'); bb.className = 'pin-bbox'; bb.textContent = `[${p.bbox.join(', ')}]`;
+      top.append(dot, lbl, bb);
+      const inp = document.createElement('input');
+      inp.className = 'pin-input'; inp.type = 'text'; inp.dataset.pinId = String(it.id);
+      inp.placeholder = `#${idx + 1} 영역 수정 지시 입력…`; inp.value = it.note || '';
+      inp.onclick = (ev) => { ev.stopPropagation(); markup.select(it.id); };
+      inp.oninput = () => { markup.setNote(it.id, inp.value); $('axOut').textContent = JSON.stringify({ pins: markup.exportPins() }); updateSaveState(); };
+      row.append(top, inp);
+      return row;
+    }));
+  } else {
+    [...list.children].forEach((row, idx) => {
+      const it = st.items[idx], p = st.pins[idx];
+      if (!it || !p) return;
+      row.classList.toggle('active', it.id === st.selectedId);
+      const bb = row.querySelector('.pin-bbox'); if (bb) bb.textContent = `[${p.bbox.join(', ')}]`;
+    });
+  }
+  $('axOut').textContent = JSON.stringify({ pins: st.pins });
+};
+
+const markup = createMarkupEngine({ canvas, frame, onChange: (st) => { renderPinsPanel(st); updateSaveState(); } });
 
 const updateSaveState = () => {
-  const hasRange = rangeStart != null && rangeEnd != null && rangeEnd > rangeStart;
-  $('undo').disabled = $('clear').disabled = submitting || !strokes.length;
+  const st = markup.getState(), hasRange = rangeStart != null && rangeEnd != null && rangeEnd > rangeStart;
+  const hasPins = st.items.length > 0;
+  $('undo').disabled = $('clear').disabled = submitting || !hasPins;
+  $('delPin').disabled = submitting || st.selectedId == null;
   $('closeBtn').disabled = submitting || finalized;
-  $('save').disabled = submitting || finalized || !(strokes.length || hasRange || $('note').value.trim() || activeTag);
+  $('save').disabled = submitting || finalized || !(hasPins || hasRange || $('note').value.trim() || activeTag);
 };
 
 const updateRangeUi = () => {
@@ -80,46 +123,23 @@ const updateRangeUi = () => {
   updateSaveState();
 };
 
-const paint = (mask = false) => {
-  ctx.fillStyle = '#000'; ctx.fillRect(0, 0, canvas.width, canvas.height);
-  if (!mask) ctx.drawImage(frame, 0, 0);
-  ctx.lineCap = ctx.lineJoin = 'round';
-  ctx.strokeStyle = mask ? '#fff' : 'rgba(244,63,94,0.85)';
-  ctx.fillStyle = mask ? '#fff' : 'rgba(244,63,94,0.18)';
-  for (const st of strokes) {
-    ctx.lineWidth = st.size;
-    if (st.kind === 'box') {
-      const [x0, y0, x1, y1] = st.rect, rx = Math.min(x0, x1), ry = Math.min(y0, y1), rw = Math.abs(x1 - x0), rh = Math.abs(y1 - y0);
-      ctx.fillRect(rx, ry, rw, rh); if (!mask) ctx.strokeRect(rx, ry, rw, rh);
-    } else {
-      ctx.beginPath(); for (const [x, y] of st.points) ctx.lineTo(x, y); ctx.stroke();
-    }
-  }
-  updateSaveState();
-};
-
 const discardMarkup = (msg = '그린 마크업을 지우고 이동할까요?') => {
   if (canvas.hidden) return true;
-  if (strokes.length && !confirm(msg)) return false;
-  drawing = false; strokes = []; markupTime = null; markupKf = ''; canvas.hidden = true;
-  $('pen').setAttribute('aria-pressed', 'false'); $('box').setAttribute('aria-pressed', 'false');
-  updateSaveState(); return true;
+  if (markup.count() && !confirm(msg)) return false;
+  markup.clear(); markupTime = null; markupKf = ''; canvas.hidden = true; updateSaveState(); return true;
 };
 
 const openMarkup = async (nextTool) => {
   if (openingMarkup) return;
-  if (!canvas.hidden && tool === nextTool) { discardMarkup('그린 마크업을 지우고 재생으로 돌아갈까요?'); return; }
-  tool = nextTool;
   if (canvas.hidden) {
     openingMarkup = true;
     try {
       if (isVideo) { media.pause(); await waitSeeked(); markupTime = media.currentTime || 0; markupKf = activeKf; }
       const fctx = frame.getContext('2d'); fctx.clearRect(0, 0, frame.width, frame.height); fctx.drawImage(media, 0, 0, frame.width, frame.height);
-      canvas.hidden = false;
+      canvas.hidden = false; markup.fit();
     } catch (err) { $('dims').textContent = `프레임 캡처 실패: ${err?.message || err}`; return; } finally { openingMarkup = false; }
   }
-  $('pen').setAttribute('aria-pressed', String(tool === 'pen')); $('box').setAttribute('aria-pressed', String(tool === 'box'));
-  paint();
+  markup.setTool(nextTool);
 };
 
 const clearActiveKf = () => { if (!activeKf) return; activeKf = ''; $('filmstrip').querySelectorAll('.kf-card').forEach((el) => el.classList.remove('active')); };
@@ -135,7 +155,6 @@ const renderFilmstrip = (frames) => {
     const span = document.createElement('span'); span.textContent = `#${num} · ${fmtTime(t)}`; btn.append(img, span);
     btn.onclick = () => {
       if (!discardMarkup('그린 마크업을 지우고 키프레임으로 이동할까요?')) return;
-      if (loopRange && (rangeStart == null || rangeEnd == null || t < rangeStart || t >= rangeEnd)) { loopRange = false; $('loopBtn').setAttribute('aria-pressed', 'false'); }
       media.pause(); media.currentTime = t; activeKf = `#${num} (f${f})`;
       strip.querySelectorAll('.kf-card').forEach((el) => el.classList.remove('active')); btn.classList.add('active');
     };
@@ -144,41 +163,25 @@ const renderFilmstrip = (frames) => {
   return true;
 };
 
-const sampleBrowserKeyframes = async () => {
-  if (!isVideo || !duration || duration <= 0 || finalized) return;
-  const v = document.createElement('video'); v.src = assetUrl; v.muted = true; v.preload = 'auto';
-  try {
-    await new Promise((res) => { const tm = setTimeout(res, 4000); v.onloadeddata = v.onerror = () => { clearTimeout(tm); res(); }; });
-    if (!v.videoWidth || finalized) return;
-    const tmp = document.createElement('canvas'); tmp.width = 160; tmp.height = Math.max(60, Math.round(160 * (v.videoHeight / v.videoWidth)));
-    const tctx = tmp.getContext('2d'), count = 8, frames = [];
-    for (let i = 0; i < count && !finalized; i += 1) {
-      const t = count === 1 ? 0 : (duration * i / (count - 1)) * 0.96;
-      v.currentTime = t;
-      await new Promise((res) => { const tm = setTimeout(res, 600); v.onseeked = () => { clearTimeout(tm); res(); }; });
-      tctx.drawImage(v, 0, 0, tmp.width, tmp.height);
-      frames.push({ index: i + 1, time: t, frame: Math.round(t * fps), dataUrl: tmp.toDataURL('image/jpeg', 0.72) });
-    }
-    if (!finalized) renderFilmstrip(frames);
-  } finally { v.src = ''; v.load(); }
-};
+$('title').textContent = cfg.fileName || 'Media Review Studio';
+media.hidden = false;
+if (isVideo) $('videoBar').hidden = false;
 
 const onReady = async () => {
   const w = isVideo ? media.videoWidth : media.naturalWidth, h = isVideo ? media.videoHeight : media.naturalHeight;
   const scale = Math.min(1, 3840 / Math.max(w || 1, h || 1));
-  canvas.width = frame.width = Math.max(1, Math.round(w * scale)); canvas.height = frame.height = Math.max(1, Math.round(h * scale));
-  $('pen').disabled = $('box').disabled = false; $('dims').textContent = `${w} × ${h}`;
+  frame.width = Math.max(1, Math.round(w * scale)); frame.height = Math.max(1, Math.round(h * scale));
+  for (const id of ['selTool', 'box', 'arrow', 'pen']) $(id).disabled = false;
+  $('dims').textContent = `${w} × ${h}`;
   if (isVideo) {
     duration = media.duration || 0; $('scrubber').max = String(duration || 1); $('timeLbl').textContent = `${fmtTime(0)} / ${fmtTime(duration)}`;
     const kf = cfg.keyframesUrl === '' ? null : await fetchWithTimeout(kfUrl, {}, 12000, true).catch(() => null);
-    if (finalized) return;
-    if (kf?.fps) fps = kf.fps;
-    if (!(kf?.available && renderFilmstrip(kf.frames))) sampleBrowserKeyframes().catch(() => {});
-  } else { await openMarkup('pen'); }
+    if (!finalized && kf?.fps) fps = kf.fps;
+    if (!finalized && kf?.available) renderFilmstrip(kf.frames);
+  } else { await openMarkup('box'); }
   updateSaveState();
 };
 window.addEventListener('pagehide', () => { if (!finalized && !submitting && !window.GildStudio?.postMessage && navigator.sendBeacon) navigator.sendBeacon(`/api/close?token=${encodeURIComponent(cfg.token || '')}`); });
-
 media.addEventListener(isVideo ? 'loadeddata' : 'load', () => { onReady().catch(() => {}); });
 media.onerror = () => { $('dims').textContent = '미디어를 디코딩할 수 없습니다'; };
 media.src = assetUrl;
@@ -190,8 +193,10 @@ if (isVideo) {
     $('scrubber').value = String(cur); $('timeLbl').textContent = `${fmtTime(cur)} · f${Math.round(cur * fps)}`;
   };
   media.addEventListener('timeupdate', syncTime);
-  media.addEventListener('play', () => { clearActiveKf(); $('playBtn').textContent = '⏸ Pause'; }); media.addEventListener('pause', () => { $('playBtn').textContent = '▶ Play'; });
-  $('playBtn').onclick = () => { if (media.paused) { if (!discardMarkup()) return; clearActiveKf(); media.play().catch(() => {}); } else media.pause(); }; $('rate').onchange = () => { media.playbackRate = Number($('rate').value) || 1; };
+  media.addEventListener('play', () => { clearActiveKf(); $('playBtn').textContent = '⏸ Pause'; });
+  media.addEventListener('pause', () => { $('playBtn').textContent = '▶ Play'; });
+  $('playBtn').onclick = () => { if (media.paused) { if (!discardMarkup()) return; clearActiveKf(); media.play().catch(() => {}); } else media.pause(); };
+  $('rate').onchange = () => { media.playbackRate = Number($('rate').value) || 1; };
   $('scrubber').oninput = () => { if (!discardMarkup()) { $('scrubber').value = String(media.currentTime || 0); return; } clearActiveKf(); media.pause(); media.currentTime = Number($('scrubber').value) || 0; syncTime(); };
   const stepFrame = (d) => { if (!discardMarkup()) return; clearActiveKf(); media.pause(); media.currentTime = Math.max(0, Math.min(duration, (media.currentTime || 0) + d / fps)); syncTime(); };
   $('prevFrame').onclick = () => stepFrame(-1); $('nextFrame').onclick = () => stepFrame(1);
@@ -199,42 +204,28 @@ if (isVideo) {
   $('setOut').onclick = () => { rangeEnd = Number(media.currentTime.toFixed(3)); if (rangeStart == null || rangeStart >= rangeEnd) rangeStart = 0; updateRangeUi(); };
   $('loopBtn').onclick = () => { loopRange = !loopRange; $('loopBtn').setAttribute('aria-pressed', String(loopRange)); };
   $('clearRange').onclick = () => { rangeStart = rangeEnd = null; loopRange = false; $('loopBtn').setAttribute('aria-pressed', 'false'); updateRangeUi(); };
-  window.addEventListener('keydown', (ev) => {
-    if (document.activeElement === $('note')) return;
-    const k = ev.key.toLowerCase();
-    if (ev.code === 'Space') { ev.preventDefault(); $('playBtn').click(); }
-    else if (ev.key === ',' || ev.key === '.') stepFrame(ev.key === ',' ? -1 : 1);
-    else if (k === 'i') $('setIn').click(); else if (k === 'o') $('setOut').click(); else if (k === 'l') $('loopBtn').click();
-  });
 }
 
-const point = (e) => {
-  const r = canvas.getBoundingClientRect();
-  const s = Math.min(r.width / canvas.width, r.height / canvas.height);
-  return [(e.clientX - r.left - r.width / 2) / s + canvas.width / 2, (e.clientY - r.top - r.height / 2) / s + canvas.height / 2];
-};
-
-canvas.onpointerdown = (e) => {
-  const [x, y] = point(e);
-  if (!e.isPrimary || e.button !== 0 || x < 0 || y < 0 || x > canvas.width || y > canvas.height) return;
-  canvas.setPointerCapture(e.pointerId);
-  drawing = true;
-  if (tool === 'box') strokes.push({ kind: 'box', size: Math.max(3, +$('size').value / 2), rect: [x, y, x, y] });
-  else strokes.push({ kind: 'pen', size: +$('size').value, points: [[x, y], [x + 0.01, y]] });
-  paint();
-};
-canvas.onpointermove = (e) => {
-  if (!drawing || !e.isPrimary) return;
-  const [x, y] = point(e), cur = strokes[strokes.length - 1];
-  if (!cur) { drawing = false; return; }
-  if (cur.kind === 'box') { cur.rect[2] = x; cur.rect[3] = y; }
-  else cur.points.push([x, y]);
-  paint();
-};
-canvas.onlostpointercapture = () => { drawing = false; };
-$('pen').onclick = () => { openMarkup('pen').catch(() => {}); }; $('box').onclick = () => { openMarkup('box').catch(() => {}); };
-$('undo').onclick = () => { strokes.pop(); paint(); }; $('clear').onclick = () => { drawing = false; strokes = []; paint(); };
-$('note').oninput = updateSaveState; $('closeBtn').onclick = postStudioClose;
+window.addEventListener('keydown', (ev) => {
+  if (ev.target?.tagName === 'INPUT') return;
+  if (ev.code === 'Space') { markup.setSpace(true); if (isVideo) { ev.preventDefault(); $('playBtn').click(); } }
+  else if (ev.key === 'Backspace' || ev.key === 'Delete') markup.removeSelected();
+  else if (ev.key === '0') markup.fit();
+});
+window.addEventListener('keyup', (ev) => { if (ev.code === 'Space') markup.setSpace(false); });
+$('selTool').onclick = () => { openMarkup('select').catch(() => {}); };
+$('box').onclick = () => { openMarkup('box').catch(() => {}); };
+$('arrow').onclick = () => { openMarkup('arrow').catch(() => {}); };
+$('pen').onclick = () => { openMarkup('pen').catch(() => {}); };
+$('size').oninput = () => markup.setSize($('size').value);
+$('zoomIn').onclick = () => markup.setZoom(markup.getState().zoom * 1.25);
+$('zoomOut').onclick = () => markup.setZoom(markup.getState().zoom / 1.25);
+$('zoomFit').onclick = () => markup.fit();
+$('undo').onclick = () => markup.undo();
+$('delPin').onclick = () => markup.removeSelected();
+$('clear').onclick = () => markup.clear();
+$('note').oninput = updateSaveState;
+$('closeBtn').onclick = postStudioClose;
 $('tags').querySelectorAll('.chip').forEach((btn) => {
   btn.onclick = () => {
     activeTag = activeTag === btn.dataset.tag ? '' : btn.dataset.tag;
@@ -246,17 +237,17 @@ $('save').onclick = async () => {
   if (submitting || finalized || openingMarkup) return;
   submitting = true; updateSaveState();
   try {
-    let png = '', mask = '', exportSec = media.currentTime || 0, exportKf = activeKf;
+    let png = '', mask = '', pins = [], exportSec = media.currentTime || 0, exportKf = activeKf;
     if (!canvas.hidden) {
       exportSec = markupTime ?? exportSec; exportKf = markupKf;
-      if (strokes.length > 0) { paint(false); png = canvas.toDataURL('image/png').split(',')[1]; paint(true); mask = canvas.toDataURL('image/png').split(',')[1]; paint(false); }
-      else if (frame.width > 0) { png = frame.toDataURL('image/png').split(',')[1]; }
+      if (markup.count() > 0) ({ png, mask, pins } = markup.exportImages());
+      else if (frame.width > 0) png = frame.toDataURL('image/png').split(',')[1];
     } else if (isVideo && frame.width > 0) {
       await waitSeeked(); exportSec = media.currentTime || 0; exportKf = activeKf;
       frame.getContext('2d').drawImage(media, 0, 0, frame.width, frame.height); png = frame.toDataURL('image/png').split(',')[1];
     }
     const validRange = rangeStart != null && rangeEnd != null && rangeEnd > rangeStart;
-    await postStudioResult({ png, mask, time: isVideo ? fmtTime(exportSec) : '', rangeStart: validRange ? rangeStart : null, rangeEnd: validRange ? rangeEnd : null, keyframe: exportKf, actionTag: activeTag, note: $('note').value.trim() });
+    await postStudioResult({ png, mask, pins, time: isVideo ? fmtTime(exportSec) : '', rangeStart: validRange ? rangeStart : null, rangeEnd: validRange ? rangeEnd : null, keyframe: exportKf, actionTag: activeTag, note: $('note').value.trim() });
   } catch (err) {
     submitting = false; $('dims').textContent = `저장 실패: ${err?.message || err}`; updateSaveState();
   }

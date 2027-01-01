@@ -3,33 +3,10 @@ import '../app_controller.dart';
 import '../inspector_models.dart';
 import '../theme.dart';
 import 'canvas_studio_screen.dart';
-import 'git_graph_painter.dart';
+import 'dag_pipeline_canvas.dart';
 import 'noodle_pipeline_view.dart';
 
-class DagWaveConnectorPainter extends CustomPainter {
-  const DagWaveConnectorPainter({required this.waveIdx, required this.edges, required this.palette});
-  final int waveIdx;
-  final List<DagEdge> edges;
-  final HerdrPalette palette;
-
-  @override
-  void paint(Canvas canvas, Size size) {
-    double colX(int idx, int count) => count <= 1 ? size.width / 2 : (size.width * (idx + 0.5)) / count;
-    final curveEndY = size.height - 5, tipY = size.height - 1;
-    for (final e in edges.where((x) => x.toWaveIndex == waveIdx)) {
-      final x1 = colX(e.fromColIndex, e.fromColCount), x2 = colX(e.toColIndex, e.toColCount);
-      final path = Path()..moveTo(x1, 0)..cubicTo(x1, curveEndY * 0.55, x2, curveEndY * 0.45, x2, curveEndY);
-      final color = switch (e.status) { 'running' => palette.yellow, 'completed' => palette.green, 'failed' => palette.red, _ => palette.dim };
-      final paint = Paint()..color = color..style = PaintingStyle.stroke..strokeCap = StrokeCap.round..strokeWidth = e.status == 'running' ? 2.0 : 1.6;
-      e.status == 'pending' ? drawDashedPath(canvas, path, paint) : canvas.drawPath(path, paint);
-      final arrow = Path()..moveTo(x2 - 4, tipY - 5)..lineTo(x2, tipY)..lineTo(x2 + 4, tipY - 5);
-      canvas.drawPath(arrow, Paint()..color = color..style = PaintingStyle.stroke..strokeCap = StrokeCap.round..strokeWidth = 1.6);
-    }
-  }
-
-  @override
-  bool shouldRepaint(covariant DagWaveConnectorPainter old) => old.edges != edges || old.waveIdx != waveIdx;
-}
+export 'dag_pipeline_canvas.dart' show DagWaveConnectorPainter;
 
 class DagInspectorTab extends StatefulWidget {
   const DagInspectorTab({
@@ -221,24 +198,42 @@ class _DagInspectorTabState extends State<DagInspectorTab> {
           if (_subTab == 'runs' && !_autoFollow && activeRuns.isNotEmpty)
             Padding(
               padding: const EdgeInsets.only(bottom: 8),
-              child: ActionChip(
+              child: _hairlinePill(
+                p,
                 key: const Key('dag-mobile-follow-rearm'),
-                avatar: Icon(Icons.my_location_rounded, size: 14, color: p.accent),
-                label: Text('● 활성 실행 추적 (${activeRuns.first['name'] ?? activeRuns.first['key']})', style: TextStyle(color: p.fg, fontSize: 11, fontWeight: FontWeight.w600)),
-                onPressed: () => setState(() { _autoFollow = true; _selectedRun = ''; _selectedNode = ''; }),
+                icon: Icons.my_location_rounded,
+                iconColor: p.accent,
+                label: '● 활성 실행 추적 (${activeRuns.first['name'] ?? activeRuns.first['key']})',
+                active: true,
+                onTap: () => setState(() { _autoFollow = true; _selectedRun = ''; _selectedNode = ''; }),
               ),
             ),
           if (_subTab == 'runs' && runs.length > 1)
             Padding(
               padding: const EdgeInsets.only(bottom: 8),
-              child: Wrap(spacing: 5, runSpacing: 5, children: [
+              child: Wrap(spacing: 6, runSpacing: 5, children: [
                 for (final r in activeRuns)
-                  ChoiceChip(label: Text('● ${r['name'] ?? r['key']}', style: const TextStyle(fontSize: 10.5)), selected: runKey == '${r['key']}', onSelected: (_) => setState(() { _autoFollow = false; _selectedRun = '${r['key']}'; })),
+                  _hairlinePill(
+                    p,
+                    label: '● ${r['name'] ?? r['key']}',
+                    active: runKey == '${r['key']}',
+                    onTap: () => setState(() { _autoFollow = false; _selectedRun = '${r['key']}'; }),
+                  ),
                 if (completedRuns.isNotEmpty && activeRuns.isNotEmpty)
-                  ActionChip(label: Text('완료 ${completedRuns.length} [${_showCompleted ? '−' : '+'}]', style: const TextStyle(fontSize: 10.5)), onPressed: () => setState(() => _showCompleted = !_showCompleted)),
+                  _hairlinePill(
+                    p,
+                    label: '완료 ${completedRuns.length} [${_showCompleted ? '−' : '+'}]',
+                    active: _showCompleted,
+                    onTap: () => setState(() => _showCompleted = !_showCompleted),
+                  ),
                 if (_showCompleted || activeRuns.isEmpty)
                   for (final r in completedRuns)
-                    ChoiceChip(label: Text('${r['name'] ?? r['key']}', style: const TextStyle(fontSize: 10.5)), selected: runKey == '${r['key']}', onSelected: (_) => setState(() { _autoFollow = false; _selectedRun = '${r['key']}'; })),
+                    _hairlinePill(
+                      p,
+                      label: '${r['name'] ?? r['key']}',
+                      active: runKey == '${r['key']}',
+                      onTap: () => setState(() { _autoFollow = false; _selectedRun = '${r['key']}'; }),
+                    ),
               ]),
             ),
           if (_subTab == 'runs' && curRun == null)
@@ -248,31 +243,19 @@ class _DagInspectorTabState extends State<DagInspectorTab> {
             const SizedBox(height: 8),
             Container(
               padding: const EdgeInsets.all(8),
-              decoration: BoxDecoration(color: p.chrome, borderRadius: BorderRadius.circular(8), border: Border.all(color: p.border)),
-              child: LayoutBuilder(
-                builder: (context, constraints) {
-                  const minNodeWidth = 96.0;
-                  const gap = 6.0;
-                  var maxCols = 1;
-                  for (final w in waveGraph.waves) {
-                    if (w.nodes.length > maxCols) maxCols = w.nodes.length;
-                  }
-                  final minGraphW = maxCols * minNodeWidth + (maxCols > 1 ? (maxCols - 1) * gap : 0.0);
-                  final availW = constraints.maxWidth.isFinite ? constraints.maxWidth : minGraphW;
-                  final graphW = minGraphW > availW ? minGraphW : availW;
-                  final graphCol = SizedBox(
-                    width: graphW,
-                    child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-                      for (var wIdx = 0; wIdx < waveGraph.waves.length; wIdx++) ...[
-                        if (wIdx > 0) SizedBox(height: 26, width: graphW, child: CustomPaint(key: ValueKey('dag-wave-connector-$wIdx'), painter: DagWaveConnectorPainter(waveIdx: wIdx, edges: waveGraph.edges, palette: p))),
-                        _buildHorizontalWaveRow(p, runKey, waveGraph.waves[wIdx], selId),
-                      ],
-                    ]),
-                  );
-                  return graphW > availW
-                      ? SingleChildScrollView(scrollDirection: Axis.horizontal, child: graphCol)
-                      : graphCol;
-                },
+              decoration: BoxDecoration(color: p.chrome, borderRadius: BorderRadius.circular(10), border: Border.all(color: p.border)),
+              child: DagPipelineCanvas(
+                run: curRun,
+                runKey: runKey,
+                nodes: nodes,
+                waveGraph: waveGraph,
+                selectedNodeId: selId,
+                palette: p,
+                onSelectNode: (nid) => setState(() {
+                  _autoFollow = false;
+                  _selectedRun = runKey;
+                  _selectedNode = '$runKey:$nid';
+                }),
               ),
             ),
             if (selNode != null) ...[const SizedBox(height: 8), _buildSelectedDetails(p, runKey, selNode)],
@@ -357,55 +340,49 @@ class _DagInspectorTabState extends State<DagInspectorTab> {
     ]));
   }
 
-  Widget _buildHorizontalWaveRow(HerdrPalette p, String runKey, DagWave wave, String selId) => Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-        Padding(
-          padding: const EdgeInsets.only(bottom: 4),
-          child: Row(children: [
-            _chip('WAVE ${wave.waveNum}', wave.nodes.any((n) => n['status'] == 'running') ? p.yellow : p.accent),
-            const SizedBox(width: 6),
-            Text(wave.nodes.length > 1 ? '병렬 ${wave.nodes.length}' : '단일', style: TextStyle(color: p.dim, fontSize: 9.5)),
-          ]),
+  Widget _hairlinePill(
+    HerdrPalette p, {
+    Key? key,
+    IconData? icon,
+    Color? iconColor,
+    required String label,
+    required bool active,
+    required VoidCallback onTap,
+  }) =>
+      InkWell(
+        key: key,
+        onTap: onTap,
+        borderRadius: BorderRadius.circular(99),
+        child: Container(
+          padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 4),
+          decoration: BoxDecoration(
+            color: active ? p.fg.withValues(alpha: 0.08) : Colors.transparent,
+            borderRadius: BorderRadius.circular(99),
+            border: Border.all(color: active ? p.accent.withValues(alpha: 0.5) : p.hairline),
+          ),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              if (icon != null) ...[
+                Icon(icon, size: 13, color: iconColor ?? p.muted),
+                const SizedBox(width: 4),
+              ],
+              Flexible(
+                child: Text(
+                  label,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                    color: active ? p.fg : p.muted,
+                    fontSize: 10.5,
+                    fontWeight: active ? FontWeight.w600 : FontWeight.w500,
+                  ),
+                ),
+              ),
+            ],
+          ),
         ),
-        Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
-          for (var i = 0; i < wave.nodes.length; i++) ...[if (i > 0) const SizedBox(width: 6), Expanded(child: _buildNodeBox(p, runKey, wave.nodes[i], selId))],
-        ]),
-      ]);
-
-  Widget _buildNodeBox(HerdrPalette p, String runKey, Map<String, dynamic> n, String selId) {
-    final nid = '${n['id'] ?? ''}', st = '${n['status'] ?? 'pending'}';
-    final pauseReason = '${n['pauseReason'] ?? ''}';
-    final awaiting = _isAwaitingApproval(n);
-    final meta = _statusMeta(p, st, pauseReason: pauseReason);
-    final selected = nid == selId;
-    final deps = (n['deps'] is List) ? (n['deps'] as List).map((e) => '$e').toList() : const <String>[];
-    final line2 = ['${n['route'] ?? ''}'.isNotEmpty ? '${n['route']}' : meta.label, if (n['elapsedSec'] != null) '${n['elapsedSec']}s'].join(' · ');
-    return InkWell(
-      onTap: () => setState(() { _autoFollow = false; _selectedRun = runKey; _selectedNode = '$runKey:$nid'; }),
-      borderRadius: BorderRadius.circular(7),
-      child: Container(
-        padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 6),
-        decoration: BoxDecoration(color: selected ? p.accent.withValues(alpha: 0.14) : p.raised, borderRadius: BorderRadius.circular(7), border: Border.all(color: selected ? p.accent : (st == 'failed' ? p.red : (awaiting || st == 'running' ? p.yellow : p.border)))),
-        child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-          Row(children: [
-            Text(meta.icon, style: TextStyle(color: meta.color, fontSize: 10, fontWeight: FontWeight.w700)),
-            const SizedBox(width: 4),
-            Expanded(child: Text(nid, maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(color: p.fg, fontSize: 11, fontWeight: FontWeight.w700))),
-            if (n['cached'] == true) Text('⚡', style: TextStyle(color: p.green, fontSize: 9.5)),
-          ]),
-          if (awaiting) ...[
-            const SizedBox(height: 3),
-            KeyedSubtree(
-              key: Key('dag-node-awaiting-approval-$nid'),
-              child: _chip('승인 대기', p.yellow),
-            ),
-          ],
-          const SizedBox(height: 2),
-          Text(line2, maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(color: st == 'failed' ? p.red : (awaiting ? p.yellow : p.muted), fontSize: 9.5)),
-          Text(deps.isNotEmpty ? '← ${deps.join(', ')}' : 'Start node', maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(color: p.dim, fontSize: 9)),
-        ]),
-      ),
-    );
-  }
+      );
 
   Widget _buildSelectedDetails(HerdrPalette p, String runKey, Map<String, dynamic> n) {
     final nid = '${n['id'] ?? ''}', st = '${n['status'] ?? 'pending'}';

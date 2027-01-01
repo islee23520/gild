@@ -3,29 +3,76 @@
 <title>Gild Media Review Studio</title>
 <link rel="stylesheet" href="/static/studio.css">
 <style>
-.stage img, .stage video, .stage canvas { position: absolute; width: 100%; height: 100%; object-fit: contain; }
-.stage canvas { cursor: crosshair; touch-action: none; }
+.stage { background: #111114; }
+.stage img, .stage video { position: absolute; width: 100%; height: 100%; object-fit: contain; }
+.stage canvas { position: absolute; inset: 0; width: 100%; height: 100%; cursor: default; touch-action: none; }
+.stage canvas.drawing { cursor: crosshair; }
+.float-dock {
+  position: absolute; bottom: 14px; left: 50%; transform: translateX(-50%); z-index: 6;
+  display: inline-flex; align-items: center; gap: 3px; height: 36px; padding: 0 6px; border-radius: 999px;
+  background: rgba(28, 28, 33, 0.82); backdrop-filter: blur(18px) saturate(185%);
+  -webkit-backdrop-filter: blur(18px) saturate(185%);
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.22), 0 10px 26px rgba(0, 0, 0, 0.45);
+}
+.float-dock button {
+  height: 26px; padding: 0 9px; border-radius: 999px; border: 0; background: transparent;
+  color: #d6d4d8; font-size: 11.5px; font-weight: 600;
+}
+.float-dock button:hover:not(:disabled) { background: rgba(255, 255, 255, 0.1); color: #fff; }
+.float-dock button[aria-pressed="true"] { background: #8c63f5; color: #fff; }
+.float-sep { width: 1px; height: 14px; background: rgba(255, 255, 255, 0.16); margin: 0 3px; }
+.pin-panel { width: 286px; flex-shrink: 0; display: flex; flex-direction: column; background: #131316; border-left: 1px solid var(--border); min-height: 0; }
+.pin-hdr { padding: 10px 12px; border-bottom: 1px solid var(--border); display: flex; align-items: center; justify-content: space-between; font-size: 12px; font-weight: 600; }
+.pin-list { flex: 1; overflow-y: auto; }
+.pin-row { padding: 10px 12px; border-bottom: 1px solid var(--border); display: flex; flex-direction: column; gap: 6px; cursor: pointer; }
+.pin-row.active { background: rgba(140, 99, 245, 0.11); }
+.pin-row-top { display: flex; align-items: center; gap: 7px; font-size: 11.5px; }
+.pin-dot { width: 19px; height: 19px; border-radius: 99px; background: #8c63f5; color: #fff; font: 700 10.5px ui-monospace, monospace; display: grid; place-items: center; flex-shrink: 0; }
+.pin-bbox { margin-left: auto; font: 500 10px ui-monospace, monospace; color: var(--muted); }
+.pin-input { width: 100%; padding: 6px 8px; border-radius: 6px; border: 1px solid var(--border); background: #0c0c0f; color: var(--fg); font-size: 12px; }
+.ax-code { padding: 8px 12px; border-top: 1px solid var(--border); background: #0c0c0f; font: 500 10px/1.45 ui-monospace, monospace; color: var(--muted); max-height: 76px; overflow: auto; }
 .timeline-wrap { flex: 1; min-width: 180px; position: relative; display: flex; align-items: center; }
 .timeline-wrap input[type="range"] { width: 100%; position: relative; z-index: 2; }
 .range-band { position: absolute; height: 10px; border-radius: 5px; background: rgba(245, 158, 11, 0.35); border: 1px solid #f59e0b; pointer-events: none; z-index: 1; }
+@media (max-width: 780px) { .pin-panel { display: none; } }
 </style>
 <header class="topbar">
   <span class="title" id="title">Media Studio</span>
   <span class="pill" id="dims">Loading…</span>
   <span class="pill amber" id="rangePill" hidden></span>
   <span class="spacer"></span>
-  <button id="pen" disabled>✎ Pen</button>
-  <button id="box" disabled>▢ Box</button>
-  <input id="size" type="range" min="2" max="72" value="14" style="width:76px" title="Brush size">
-  <button id="undo" disabled>Undo</button>
-  <button id="clear" disabled>Clear</button>
+  <input id="size" type="range" min="4" max="64" value="14" style="width:72px" title="Brush size">
   <button id="closeBtn">닫기</button>
 </header>
-<main class="stage">
-  <img id="imgEl" hidden alt="preview">
-  <video id="vidEl" hidden playsinline preload="auto"></video>
-  <canvas id="drawCanvas" hidden></canvas>
-</main>
+<div class="split">
+  <main class="stage">
+    <img id="imgEl" hidden alt="preview">
+    <video id="vidEl" hidden playsinline preload="auto"></video>
+    <canvas id="drawCanvas" hidden></canvas>
+    <div class="float-dock" id="floatDock" role="toolbar" aria-label="마크업 및 줌 도구">
+      <button id="selTool" aria-pressed="true" disabled>선택</button>
+      <button id="box" disabled>사각형</button>
+      <button id="arrow" disabled>화살표</button>
+      <button id="pen" disabled>펜</button>
+      <span class="float-sep"></span>
+      <button id="zoomOut" title="축소">−</button>
+      <button id="zoomFit" title="화면 맞춤">100%</button>
+      <button id="zoomIn" title="확대">+</button>
+      <span class="float-sep"></span>
+      <button id="undo" disabled>Undo</button>
+      <button id="delPin" disabled>삭제</button>
+      <button id="clear" disabled>Clear</button>
+    </div>
+  </main>
+  <aside class="pin-panel" aria-label="핀별 피드백 목록">
+    <div class="pin-hdr"><span>피드백 핀</span><span class="pill" id="pinCount">0 pins</span></div>
+    <div class="pin-list" id="pinList">
+      <div style="padding:14px 12px;color:var(--muted);font-size:12px">휠로 확대·드래그로 이동한 뒤 사각형·화살표를 그려 핀별 수정 지시를 남기세요.</div>
+    </div>
+    <div class="ax-code" id="axOut">AX bbox: 핀을 추가하면 정규화 좌표가 표시됩니다.</div>
+  </aside>
+</div>
 <section class="filmstrip" id="filmstrip" hidden></section>
 <section class="toolbar" id="videoBar" hidden>
   <button id="playBtn">▶ Play</button>
@@ -45,13 +92,12 @@
 <footer class="footer">
   <div class="chips" id="tags">
     <button class="chip" data-tag="영역 수정">영역 수정</button>
-    <button class="chip" data-tag="구간 컷/트림">구간 컷/트림</button>
-    <button class="chip" data-tag="키프레임 모션">키프레임 모션</button>
-    <button class="chip" data-tag="타이밍 조정">타이밍 조정</button>
+    <button class="chip" data-tag="정렬/레이아웃">정렬/레이아웃</button>
+    <button class="chip" data-tag="텍스트/복사">텍스트/복사</button>
     <button class="chip" data-tag="색감/조명">색감/조명</button>
   </div>
-  <input id="note" type="text" placeholder="수정·편집 제안을 입력하세요…" maxlength="2000">
+  <input id="note" type="text" placeholder="전체 수정·피드백 요약 (또는 우측 핀별 코멘트 입력)…" maxlength="2000">
   <button id="save" class="primary" disabled>드래프트에 추가</button>
 </footer>
 <script>window.__STUDIO__ = __STUDIO_CONFIG__;</script>
-<script src="/static/media.js"></script>
+<script type="module" src="/static/media.js"></script>

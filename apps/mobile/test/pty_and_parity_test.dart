@@ -338,6 +338,38 @@ void main() {
     expect(e1.nextCommitted, kDirectInputSentinel);
   });
 
+  test('computeDirectInputDiff streams pure-ASCII keyboard composing immediately with 0ms delay', () {
+    var committed = kDirectInputSentinel;
+    // Android/iOS soft keyboards wrap English words in value.composing for spell-check/autocorrect.
+    // Pure-ASCII composing must stream immediately instead of stalling until Space/Enter.
+    final a1 = computeDirectInputDiff(
+      committed,
+      TextEditingValue(text: '${committed}g', composing: TextRange(start: committed.length, end: committed.length + 1)),
+    );
+    expect(a1.payload, 'g');
+    expect(a1.composing, '');
+    expect(a1.shouldResetBuffer, isFalse);
+    committed = a1.nextCommitted;
+
+    final a2 = computeDirectInputDiff(
+      committed,
+      TextEditingValue(text: '${committed}it', composing: TextRange(start: kDirectInputSentinel.length, end: committed.length + 2)),
+    );
+    expect(a2.payload, 'it');
+    expect(a2.composing, '');
+    expect(a2.shouldResetBuffer, isFalse);
+    committed = a2.nextCommitted;
+
+    // Backspace inside an ASCII composing word must still emit \x7f immediately.
+    final a3 = computeDirectInputDiff(
+      committed,
+      TextEditingValue(text: committed.substring(0, committed.length - 1), composing: TextRange(start: kDirectInputSentinel.length, end: committed.length - 1)),
+    );
+    expect(a3.payload, '\x7f');
+    expect(a3.composing, '');
+    expect(a3.shouldResetBuffer, isFalse);
+  });
+
   testWidgets('SessionFeedBar displays Desktop-assigned session name instead of teammate persona name while keeping portrait avatar', (tester) async {
     final c = HerdrAppController(initialDemoMode: true);
     await c.init(enablePolling: false);
@@ -1085,6 +1117,17 @@ void main() {
       isDegenerateMarkupBox(MarkupStroke(tool: MarkupTool.box, color: Colors.red, strokeWidthNorm: 0.01, points: const [Offset(0.1, 0.1), Offset(0.4, 0.4)])),
       isFalse,
     );
+
+    // 8b. Structured Agent AX pins + bbox formatting
+    final pins = exportMarkupPins([
+      MarkupStroke(tool: MarkupTool.box, color: Colors.red, strokeWidthNorm: 0.01, points: const [Offset(0.2, 0.1), Offset(0.6, 0.4)], note: '수직 중앙 정렬'),
+      MarkupStroke(tool: MarkupTool.arrow, color: Colors.amber, strokeWidthNorm: 0.01, points: const [Offset(0.1, 0.7), Offset(0.3, 0.5)], note: '배지 분리'),
+    ]);
+    expect(pins.length, 2);
+    expect(pins.first['bbox'], [0.2, 0.1, 0.4, 0.3]);
+    final axDraft = formatMobileStudioDraft('', {'mode': 'image', 'source': '/tmp/ui.png', 'pins': pins, 'note': '전체 확인'});
+    expect(axDraft, contains('#1 [box bbox=0.200,0.100,0.400,0.300] 수직 중앙 정렬'));
+    expect(axDraft, contains('#2 [arrow bbox=0.100,0.500,0.200,0.200] 배지 분리'));
 
     // 9. Multi-machine identical artifact paths remain distinct & blank-machine items stay pinned (no dynamic fallback to newly switched machine)
     expect(

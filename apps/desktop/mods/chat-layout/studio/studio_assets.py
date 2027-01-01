@@ -5,12 +5,16 @@ THREE_SHA512 = "o+qycAMZrh+TsE01GqWUxUIKR1AL0S8pq7zDkYOQw8GqfX8b8VoCKYUoHbhiX5j+
 THREE_FILES = (
     "LICENSE", "build/three.module.js", "build/three.core.js",
     "examples/jsm/controls/OrbitControls.js", "examples/jsm/loaders/GLTFLoader.js",
-    "examples/jsm/loaders/FBXLoader.js", "examples/jsm/loaders/OBJLoader.js",
+    "examples/jsm/loaders/DRACOLoader.js", "examples/jsm/loaders/FBXLoader.js", "examples/jsm/loaders/OBJLoader.js",
+    "examples/jsm/environments/RoomEnvironment.js",
+    "examples/jsm/libs/draco/gltf/draco_decoder.js", "examples/jsm/libs/draco/gltf/draco_decoder.wasm",
+    "examples/jsm/libs/draco/gltf/draco_wasm_wrapper.js", "examples/jsm/libs/meshopt_decoder.module.js",
     "examples/jsm/utils/BufferGeometryUtils.js", "examples/jsm/curves/NURBSCurve.js",
     "examples/jsm/curves/NURBSUtils.js", "examples/jsm/libs/fflate.module.js",
 )
 MIME_EXTRA = {
     ".js": "text/javascript; charset=utf-8", ".mjs": "text/javascript; charset=utf-8",
+    ".wasm": "application/wasm",
     ".css": "text/css; charset=utf-8", ".html": "text/html; charset=utf-8",
     ".glb": "model/gltf-binary", ".gltf": "model/gltf+json", ".vrm": "model/gltf-binary",
     ".fbx": "application/octet-stream", ".obj": "text/plain; charset=utf-8",
@@ -33,7 +37,12 @@ def detect_mode(path_str, explicit="auto"):
 
 def ensure_three_assets(app_home):
     dest = pathlib.Path(app_home) / "data" / "chat-layout" / "studio-assets" / "three"
-    if (dest / "examples" / "jsm" / "loaders" / "OBJLoader.js").is_file() and (dest / "build" / "three.module.js").is_file():
+    if (
+        (dest / "examples" / "jsm" / "loaders" / "DRACOLoader.js").is_file()
+        and (dest / "examples" / "jsm" / "environments" / "RoomEnvironment.js").is_file()
+        and (dest / "examples" / "jsm" / "libs" / "draco" / "gltf" / "draco_decoder.wasm").is_file()
+        and (dest / "build" / "three.module.js").is_file()
+    ):
         return dest
     dest.mkdir(parents=True, exist_ok=True)
     with urllib.request.urlopen(THREE_URL, timeout=60) as resp:

@@ -1,8 +1,8 @@
 import { layoutDagWaves } from './dag-layout.js';
 
-export const CARD_W = 182;
-export const CARD_H = 72;
-export const CARD_H_LOOP = 96;
+export const CARD_W = 188;
+export const CARD_H = 62;
+export const CARD_H_LOOP = 86;
 export const COL_GAP = 56;
 export const ROW_GAP = 12;
 export const STAGE_PAD_X = 16;
@@ -144,7 +144,7 @@ export const layoutHorizontalPipeline = (nodes = [], curRun = null, opts = {}) =
   const nCols = Math.max(1, rawCols.length);
   const fitW = Math.floor((availW - STAGE_PAD_X * 2 - colGap * Math.max(0, nCols - 1)) / nCols);
   const cardW = isMedium ? Math.max(126, Math.min(172, fitW)) : Math.min(204, Math.max(CARD_W, fitW));
-  const cardH = isMedium ? 66 : CARD_H, cardHLoop = isMedium ? 90 : CARD_H_LOOP;
+  const cardH = isMedium ? 58 : CARD_H, cardHLoop = isMedium ? 82 : CARD_H_LOOP;
   const colHeights = rawCols.map((items) => items.reduce((acc, n, idx) => acc + (isLoopCardNode(n) ? cardHLoop : cardH) + (idx > 0 ? ROW_GAP : 0), 0));
   const maxBodyH = Math.max(cardH, ...colHeights);
   const posById = new Map();

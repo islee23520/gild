@@ -10,7 +10,7 @@ import '../app_controller.dart';
 import '../theme.dart';
 import 'media_studio_viewer.dart';
 
-enum MarkupTool { pen, box }
+enum MarkupTool { select, pen, box, arrow }
 
 class MarkupStroke {
   MarkupStroke({
@@ -18,6 +18,7 @@ class MarkupStroke {
     required this.color,
     required this.strokeWidthNorm,
     required this.points,
+    this.note = '',
   });
 
   final MarkupTool tool;
@@ -26,26 +27,53 @@ class MarkupStroke {
   final double strokeWidthNorm;
   /// Normalized coordinates in `[0.0, 1.0]` relative to the image bounds.
   final List<Offset> points;
+  String note;
 
   MarkupStroke copy() => MarkupStroke(
         tool: tool,
         color: color,
         strokeWidthNorm: strokeWidthNorm,
         points: List<Offset>.from(points),
+        note: note,
       );
 }
 
-/// Computes the exact `BoxFit.contain` destination rectangle of an image inside [canvasSize].
-Rect computeContainedImageRect(Size canvasSize, Size imageSize) {
+/// Computes normalized `[x, y, w, h]` bounding box in `[0..1]` for structured Agent AX output.
+List<double> normalizedBboxOf(MarkupStroke stroke) {
+  if (stroke.points.isEmpty) return const [0, 0, 0, 0];
+  var minX = 1.0, minY = 1.0, maxX = 0.0, maxY = 0.0;
+  for (final pt in stroke.points) {
+    if (pt.dx < minX) minX = pt.dx;
+    if (pt.dy < minY) minY = pt.dy;
+    if (pt.dx > maxX) maxX = pt.dx;
+    if (pt.dy > maxY) maxY = pt.dy;
+  }
+  double r3(double v) => (v.clamp(0.0, 1.0) * 1000).round() / 1000;
+  return [r3(minX), r3(minY), r3(maxX - minX), r3(maxY - minY)];
+}
+
+List<Map<String, dynamic>> exportMarkupPins(List<MarkupStroke> strokes) => [
+      for (var i = 0; i < strokes.length; i++)
+        <String, dynamic>{
+          'id': i + 1,
+          'tool': strokes[i].tool.name,
+          'bbox': normalizedBboxOf(strokes[i]),
+          'note': strokes[i].note.trim(),
+        },
+    ];
+
+/// Computes the exact `BoxFit.contain` destination rectangle of an image inside [canvasSize],
+/// optionally transformed by [zoom] and [pan].
+Rect computeContainedImageRect(Size canvasSize, Size imageSize, {double zoom = 1.0, Offset pan = Offset.zero}) {
   if (canvasSize.width <= 0 || canvasSize.height <= 0 || imageSize.width <= 0 || imageSize.height <= 0) {
     return Rect.zero;
   }
-  final scale = math.min(canvasSize.width / imageSize.width, canvasSize.height / imageSize.height);
+  final scale = math.min(canvasSize.width / imageSize.width, canvasSize.height / imageSize.height) * zoom;
   final drawW = imageSize.width * scale;
   final drawH = imageSize.height * scale;
   return Rect.fromLTWH(
-    (canvasSize.width - drawW) / 2,
-    (canvasSize.height - drawH) / 2,
+    (canvasSize.width - drawW) / 2 + pan.dx,
+    (canvasSize.height - drawH) / 2 + pan.dy,
     drawW,
     drawH,
   );
@@ -68,17 +96,48 @@ double computeProportionalStrokeWidth(double strokeWidthNorm, Rect dst) {
   return strokeWidthNorm * minDim;
 }
 
-void _paintStrokesOnCanvas(Canvas canvas, Rect dst, List<MarkupStroke> strokes, {required bool maskOnly}) {
-  for (final st in strokes) {
+void _drawArrowHead(Canvas canvas, Offset p0, Offset p1, Paint paint, double sw) {
+  final ang = math.atan2(p1.dy - p0.dy, p1.dx - p0.dx);
+  final len = math.max(10.0, sw * 3.0);
+  final head = Path()
+    ..moveTo(p1.dx - len * math.cos(ang - 0.45), p1.dy - len * math.sin(ang - 0.45))
+    ..lineTo(p1.dx, p1.dy)
+    ..lineTo(p1.dx - len * math.cos(ang + 0.45), p1.dy - len * math.sin(ang + 0.45));
+  canvas.drawPath(head, paint);
+}
+
+void _drawPinBadge(Canvas canvas, Offset anchor, int num, Color color, double radius) {
+  canvas.drawCircle(anchor, radius, Paint()..color = color);
+  final tp = TextPainter(
+    text: TextSpan(
+      text: '$num',
+      style: TextStyle(color: Colors.white, fontSize: radius * 1.15, fontWeight: FontWeight.w800),
+    ),
+    textDirection: TextDirection.ltr,
+  )..layout();
+  tp.paint(canvas, Offset(anchor.dx - tp.width / 2, anchor.dy - tp.height / 2));
+}
+
+void _paintStrokesOnCanvas(
+  Canvas canvas,
+  Rect dst,
+  List<MarkupStroke> strokes, {
+  required bool maskOnly,
+  int? selectedIndex,
+}) {
+  final pinRadius = (math.min(dst.width, dst.height) * 0.028).clamp(9.0, 18.0);
+  for (var idx = 0; idx < strokes.length; idx++) {
+    final st = strokes[idx];
     if (st.points.isEmpty) continue;
     final sw = computeProportionalStrokeWidth(st.strokeWidthNorm, dst);
     final strokePaint = Paint()
       ..color = maskOnly ? Colors.white : st.color
       ..style = PaintingStyle.stroke
-      ..strokeWidth = sw
+      ..strokeWidth = st.tool == MarkupTool.pen ? sw : math.max(2.0, sw * 0.5)
       ..strokeCap = StrokeCap.round
       ..strokeJoin = StrokeJoin.round;
 
+    Offset pinAnchor;
     if (st.tool == MarkupTool.box) {
       final p0 = Offset(dst.left + st.points.first.dx * dst.width, dst.top + st.points.first.dy * dst.height);
       final p1 = Offset(dst.left + st.points.last.dx * dst.width, dst.top + st.points.last.dy * dst.height);
@@ -88,6 +147,27 @@ void _paintStrokesOnCanvas(Canvas canvas, Rect dst, List<MarkupStroke> strokes, 
         ..style = PaintingStyle.fill;
       canvas.drawRect(rect, fillPaint);
       if (!maskOnly) canvas.drawRect(rect, strokePaint);
+      pinAnchor = rect.topLeft;
+      if (!maskOnly && selectedIndex == idx) {
+        for (final corner in [rect.topLeft, rect.topRight, rect.bottomLeft, rect.bottomRight]) {
+          final r = Rect.fromCenter(center: corner, width: 9, height: 9);
+          canvas.drawRect(r, Paint()..color = Colors.white);
+          canvas.drawRect(r, Paint()..color = st.color..style = PaintingStyle.stroke..strokeWidth = 1.6);
+        }
+      }
+    } else if (st.tool == MarkupTool.arrow) {
+      final p0 = Offset(dst.left + st.points.first.dx * dst.width, dst.top + st.points.first.dy * dst.height);
+      final p1 = Offset(dst.left + st.points.last.dx * dst.width, dst.top + st.points.last.dy * dst.height);
+      canvas.drawLine(p0, p1, strokePaint);
+      _drawArrowHead(canvas, p0, p1, strokePaint, strokePaint.strokeWidth);
+      pinAnchor = p0;
+      if (!maskOnly && selectedIndex == idx) {
+        for (final end in [p0, p1]) {
+          final r = Rect.fromCenter(center: end, width: 9, height: 9);
+          canvas.drawRect(r, Paint()..color = Colors.white);
+          canvas.drawRect(r, Paint()..color = st.color..style = PaintingStyle.stroke..strokeWidth = 1.6);
+        }
+      }
     } else {
       final path = Path();
       final first = Offset(dst.left + st.points.first.dx * dst.width, dst.top + st.points.first.dy * dst.height);
@@ -100,6 +180,11 @@ void _paintStrokesOnCanvas(Canvas canvas, Rect dst, List<MarkupStroke> strokes, 
         }
       }
       canvas.drawPath(path, strokePaint);
+      pinAnchor = first;
+    }
+
+    if (!maskOnly) {
+      _drawPinBadge(canvas, pinAnchor, idx + 1, st.color, pinRadius);
     }
   }
 }
@@ -147,15 +232,25 @@ Future<({Uint8List annotatedPng, Uint8List maskPng})> renderMarkupExportPngs({
 }
 
 class _MarkupCanvasPainter extends CustomPainter {
-  _MarkupCanvasPainter({required this.image, required this.strokes});
+  _MarkupCanvasPainter({
+    required this.image,
+    required this.strokes,
+    required this.zoom,
+    required this.pan,
+    required this.selectedIndex,
+  });
 
   final ui.Image image;
   final List<MarkupStroke> strokes;
+  final double zoom;
+  final Offset pan;
+  final int? selectedIndex;
 
   @override
   void paint(Canvas canvas, Size size) {
+    canvas.clipRect(Offset.zero & size);
     final imgSize = Size(image.width.toDouble(), image.height.toDouble());
-    final dst = computeContainedImageRect(size, imgSize);
+    final dst = computeContainedImageRect(size, imgSize, zoom: zoom, pan: pan);
     if (dst.isEmpty) return;
     canvas.drawImageRect(
       image,
@@ -163,14 +258,13 @@ class _MarkupCanvasPainter extends CustomPainter {
       dst,
       Paint()..filterQuality = FilterQuality.medium,
     );
-    _paintStrokesOnCanvas(canvas, dst, strokes, maskOnly: false);
+    _paintStrokesOnCanvas(canvas, dst, strokes, maskOnly: false, selectedIndex: selectedIndex);
   }
 
   @override
   bool shouldRepaint(covariant _MarkupCanvasPainter oldDelegate) => true;
 }
 
-/// 100% native in-app photo markup editor (zero WebView, zero external redirect, full E2EE v2 support).
 /// Returns true for box strokes whose normalized width OR height is degenerate (0D point or 1D line).
 bool isDegenerateMarkupBox(MarkupStroke stroke) {
   if (stroke.tool != MarkupTool.box) return false;
@@ -206,17 +300,17 @@ class NativeImageMarkupEditor extends StatefulWidget {
 
 class _NativeImageMarkupEditorState extends State<NativeImageMarkupEditor> {
   static const List<Color> _kPalette = [
+    Color(0xFF8C63F5),
     Color(0xFFF43F5E),
     Color(0xFFF59E0B),
     Color(0xFF38BDF8),
-    Color(0xFFFFFFFF),
   ];
   static const List<({String label, double norm})> _kSizes = [
     (label: 'S', norm: 0.006),
     (label: 'M', norm: 0.014),
     (label: 'L', norm: 0.026),
   ];
-  static const List<String> _kTags = ['영역 수정', '색감/조명', '텍스트/레이아웃', '제거/정리'];
+  static const List<String> _kTags = ['영역 수정', '정렬/레이아웃', '색감/조명', '제거/정리'];
 
   ui.Image? _image;
   bool _loading = true;
@@ -225,10 +319,20 @@ class _NativeImageMarkupEditorState extends State<NativeImageMarkupEditor> {
   String? _error;
   MarkupTool _tool = MarkupTool.pen;
   Color _color = _kPalette.first;
-  int _sizeIdx = 1;
+  final int _sizeIdx = 1;
   String _activeTag = '';
+  double _zoom = 1.0;
+  Offset _pan = Offset.zero;
+  double _gestureStartZoom = 1.0;
+  Offset _gestureStartPan = Offset.zero;
+  Offset _gestureStartFocal = Offset.zero;
+  int? _selectedIdx;
+  String _dragMode = 'none'; // none | draw | pan | move | nw | ne | sw | se | p0 | p1
+  Offset _dragStartNorm = Offset.zero;
+  List<Offset> _dragOrigPts = const [];
   final List<MarkupStroke> _strokes = <MarkupStroke>[];
   final TextEditingController _noteCtrl = TextEditingController();
+  final TextEditingController _pinNoteCtrl = TextEditingController();
   Size _canvasSize = Size.zero;
   late final StudioOriginSnapshot _origin;
   late final String _sourceMachine;
@@ -249,7 +353,16 @@ class _NativeImageMarkupEditorState extends State<NativeImageMarkupEditor> {
   void dispose() {
     _image?.dispose();
     _noteCtrl.dispose();
+    _pinNoteCtrl.dispose();
     super.dispose();
+  }
+
+  void _syncSelectedPinField() {
+    final idx = _selectedIdx;
+    final txt = (idx != null && idx >= 0 && idx < _strokes.length) ? _strokes[idx].note : '';
+    if (_pinNoteCtrl.text != txt) {
+      _pinNoteCtrl.value = TextEditingValue(text: txt, selection: TextSelection.collapsed(offset: txt.length));
+    }
   }
 
   Future<ui.Image> _buildDemoPlaceholderImage() async {
@@ -367,14 +480,84 @@ class _NativeImageMarkupEditorState extends State<NativeImageMarkupEditor> {
   Rect get _currentImageRect {
     final img = _image;
     if (img == null || _canvasSize.isEmpty) return Rect.zero;
-    return computeContainedImageRect(_canvasSize, Size(img.width.toDouble(), img.height.toDouble()));
+    return computeContainedImageRect(_canvasSize, Size(img.width.toDouble(), img.height.toDouble()), zoom: _zoom, pan: _pan);
   }
 
-  void _onPanStart(DragStartDetails d) {
+  ({int index, String part})? _hitTest(Offset local) {
+    final dst = _currentImageRect;
+    if (dst.isEmpty) return null;
+    const tol = 18.0;
+    for (var i = _strokes.length - 1; i >= 0; i--) {
+      final st = _strokes[i];
+      if (st.points.length < 2) continue;
+      final p0 = Offset(dst.left + st.points.first.dx * dst.width, dst.top + st.points.first.dy * dst.height);
+      final p1 = Offset(dst.left + st.points.last.dx * dst.width, dst.top + st.points.last.dy * dst.height);
+      if (st.tool == MarkupTool.box) {
+        final r = Rect.fromPoints(p0, p1);
+        final corners = [('nw', r.topLeft), ('ne', r.topRight), ('sw', r.bottomLeft), ('se', r.bottomRight)];
+        for (final c in corners) {
+          if ((local - c.$2).distance <= tol) return (index: i, part: c.$1);
+        }
+        if (r.inflate(8).contains(local)) return (index: i, part: 'move');
+      } else if (st.tool == MarkupTool.arrow) {
+        if ((local - p0).distance <= tol) return (index: i, part: 'p0');
+        if ((local - p1).distance <= tol) return (index: i, part: 'p1');
+        final d = p1 - p0;
+        final l2 = d.dx * d.dx + d.dy * d.dy;
+        final t = l2 > 0 ? (((local.dx - p0.dx) * d.dx + (local.dy - p0.dy) * d.dy) / l2).clamp(0.0, 1.0) : 0.0;
+        final proj = Offset(p0.dx + t * d.dx, p0.dy + t * d.dy);
+        if ((local - proj).distance <= tol) return (index: i, part: 'move');
+      }
+    }
+    return null;
+  }
+
+  void _setZoom(double next) {
+    setState(() {
+      _zoom = next.clamp(1.0, 4.0);
+      if (_zoom <= 1.01) _pan = Offset.zero;
+    });
+  }
+
+  void _onScaleStart(ScaleStartDetails d) {
     if (_submitting) return;
-    final norm = localPointToNormalizedImage(d.localPosition, _currentImageRect);
+    _gestureStartZoom = _zoom;
+    _gestureStartPan = _pan;
+    _gestureStartFocal = d.localFocalPoint;
+    if (d.pointerCount >= 2) {
+      _activeStroke = null;
+      _dragMode = 'pinch';
+      return;
+    }
+    final local = d.localFocalPoint;
+    if (_tool == MarkupTool.select) {
+      final hit = _hitTest(local);
+      if (hit != null) {
+        final rect = _currentImageRect;
+        final norm = Offset(
+          ((local.dx - rect.left) / rect.width).clamp(0.0, 1.0),
+          ((local.dy - rect.top) / rect.height).clamp(0.0, 1.0),
+        );
+        setState(() {
+          _selectedIdx = hit.index;
+          _dragMode = hit.part;
+          _dragStartNorm = norm;
+          _dragOrigPts = List<Offset>.from(_strokes[hit.index].points);
+          _syncSelectedPinField();
+        });
+      } else {
+        setState(() {
+          _selectedIdx = null;
+          _dragMode = 'pan';
+          _syncSelectedPinField();
+        });
+      }
+      return;
+    }
+    final norm = localPointToNormalizedImage(local, _currentImageRect);
     if (norm == null) {
       _activeStroke = null;
+      _dragMode = 'none';
       return;
     }
     final stroke = MarkupStroke(
@@ -386,46 +569,89 @@ class _NativeImageMarkupEditorState extends State<NativeImageMarkupEditor> {
     setState(() {
       _activeStroke = stroke;
       _strokes.add(stroke);
+      _selectedIdx = _strokes.length - 1;
+      _dragMode = 'draw';
+      _syncSelectedPinField();
     });
   }
 
-  void _onPanUpdate(DragUpdateDetails d) {
-    final cur = _activeStroke;
-    if (_submitting || cur == null || !_strokes.contains(cur)) return;
+  void _onScaleUpdate(ScaleUpdateDetails d) {
+    if (_submitting) return;
+    if (_dragMode == 'pinch' || d.pointerCount >= 2) {
+      setState(() {
+        _zoom = (_gestureStartZoom * d.scale).clamp(1.0, 4.0);
+        _pan = _zoom <= 1.01 ? Offset.zero : _gestureStartPan + (d.localFocalPoint - _gestureStartFocal);
+      });
+      return;
+    }
+    if (_dragMode == 'pan') {
+      if (_zoom > 1.01) {
+        setState(() => _pan = _gestureStartPan + (d.localFocalPoint - _gestureStartFocal));
+      }
+      return;
+    }
     final rect = _currentImageRect;
     if (rect.isEmpty) return;
     final norm = Offset(
-      ((d.localPosition.dx - rect.left) / rect.width).clamp(0.0, 1.0),
-      ((d.localPosition.dy - rect.top) / rect.height).clamp(0.0, 1.0),
+      ((d.localFocalPoint.dx - rect.left) / rect.width).clamp(0.0, 1.0),
+      ((d.localFocalPoint.dy - rect.top) / rect.height).clamp(0.0, 1.0),
     );
-    setState(() {
-      if (cur.tool == MarkupTool.box) {
-        if (cur.points.length == 1) {
-          cur.points.add(norm);
+    if (_dragMode == 'draw') {
+      final cur = _activeStroke;
+      if (cur == null || !_strokes.contains(cur)) return;
+      setState(() {
+        if (cur.tool == MarkupTool.box || cur.tool == MarkupTool.arrow) {
+          if (cur.points.length == 1) {
+            cur.points.add(norm);
+          } else {
+            cur.points[1] = norm;
+          }
         } else {
-          cur.points[1] = norm;
+          cur.points.add(norm);
         }
+      });
+      return;
+    }
+    final idx = _selectedIdx;
+    if (idx == null || idx < 0 || idx >= _strokes.length || _dragOrigPts.length < 2) return;
+    final st = _strokes[idx];
+    setState(() {
+      if (_dragMode == 'move') {
+        final delta = norm - _dragStartNorm;
+        st.points[0] = Offset((_dragOrigPts[0].dx + delta.dx).clamp(0.0, 1.0), (_dragOrigPts[0].dy + delta.dy).clamp(0.0, 1.0));
+        st.points[1] = Offset((_dragOrigPts[1].dx + delta.dx).clamp(0.0, 1.0), (_dragOrigPts[1].dy + delta.dy).clamp(0.0, 1.0));
+      } else if (_dragMode == 'p0') {
+        st.points[0] = norm;
+      } else if (_dragMode == 'p1') {
+        st.points[1] = norm;
       } else {
-        cur.points.add(norm);
+        final minX = math.min(_dragOrigPts[0].dx, _dragOrigPts[1].dx);
+        final maxX = math.max(_dragOrigPts[0].dx, _dragOrigPts[1].dx);
+        final minY = math.min(_dragOrigPts[0].dy, _dragOrigPts[1].dy);
+        final maxY = math.max(_dragOrigPts[0].dy, _dragOrigPts[1].dy);
+        final x0 = _dragMode.contains('w') ? norm.dx : minX;
+        final x1 = _dragMode.contains('e') ? norm.dx : maxX;
+        final y0 = _dragMode.contains('n') ? norm.dy : minY;
+        final y1 = _dragMode.contains('s') ? norm.dy : maxY;
+        st.points[0] = Offset(x0, y0);
+        st.points[1] = Offset(x1, y1);
       }
     });
   }
 
-  void _onPanEnd() {
+  void _onScaleEnd() {
     final cur = _activeStroke;
-    if (cur == null) return;
     setState(() {
-      if (isDegenerateMarkupBox(cur)) _strokes.remove(cur);
-      _activeStroke = null;
-    });
-  }
-
-  void _onPanCancel() {
-    final cur = _activeStroke;
-    if (cur == null) return;
-    setState(() {
-      _strokes.remove(cur);
-      _activeStroke = null;
+      if (cur != null) {
+        if (isDegenerateMarkupBox(cur) ||
+            (cur.tool == MarkupTool.arrow && (cur.points.length < 2 || (cur.points[0] - cur.points[1]).distance < 0.006))) {
+          _strokes.remove(cur);
+          _selectedIdx = _strokes.isEmpty ? null : _strokes.length - 1;
+          _syncSelectedPinField();
+        }
+        _activeStroke = null;
+      }
+      _dragMode = 'none';
     });
   }
 
@@ -443,6 +669,7 @@ class _NativeImageMarkupEditorState extends State<NativeImageMarkupEditor> {
       return;
     }
     final strokesSnapshot = [for (final s in _strokes) s.copy()];
+    final pinsPayload = exportMarkupPins(strokesSnapshot);
     final noteText = _noteCtrl.text.trim();
     final tagText = _activeTag;
 
@@ -485,6 +712,7 @@ class _NativeImageMarkupEditorState extends State<NativeImageMarkupEditor> {
           'mode': 'image',
           'source': widget.path,
           'actionTag': tagText,
+          'pins': pinsPayload,
           'note': noteText,
         },
         uploadedPaths: uploaded,
@@ -510,21 +738,20 @@ class _NativeImageMarkupEditorState extends State<NativeImageMarkupEditor> {
     return InkWell(
       key: key,
       onTap: onTap,
-      borderRadius: BorderRadius.circular(7),
+      borderRadius: BorderRadius.circular(99),
       child: Container(
         height: 28,
-        padding: const EdgeInsets.symmetric(horizontal: 8),
+        padding: const EdgeInsets.symmetric(horizontal: 9),
         decoration: BoxDecoration(
-          color: active ? p.accent.withValues(alpha: 0.18) : p.surface,
-          borderRadius: BorderRadius.circular(7),
-          border: Border.all(color: active ? p.accent : p.hairline),
+          color: active ? p.accent : Colors.transparent,
+          borderRadius: BorderRadius.circular(99),
         ),
         child: Row(
           mainAxisSize: MainAxisSize.min,
           children: [
-            Icon(icon, size: 14, color: active ? p.accent : p.muted),
+            Icon(icon, size: 13.5, color: active ? Colors.white : p.muted),
             const SizedBox(width: 4),
-            Text(label, style: TextStyle(color: active ? p.accent : p.fg, fontSize: 11, fontWeight: FontWeight.w600)),
+            Text(label, style: TextStyle(color: active ? Colors.white : p.fg, fontSize: 11, fontWeight: FontWeight.w600)),
           ],
         ),
       ),
@@ -534,6 +761,7 @@ class _NativeImageMarkupEditorState extends State<NativeImageMarkupEditor> {
   @override
   Widget build(BuildContext context) {
     final p = HerdrPalette.of(context);
+    final selValid = _selectedIdx != null && _selectedIdx! >= 0 && _selectedIdx! < _strokes.length;
     return Column(
       key: const Key('native-image-markup-editor'),
       children: [
@@ -544,10 +772,46 @@ class _NativeImageMarkupEditorState extends State<NativeImageMarkupEditor> {
             scrollDirection: Axis.horizontal,
             child: Row(
               children: [
-                _toolBtn(p, key: const Key('markup-tool-pen'), icon: Icons.edit_rounded, label: '펜', active: _tool == MarkupTool.pen, onTap: _submitting ? null : () => setState(() => _tool = MarkupTool.pen)),
+                Container(
+                  padding: const EdgeInsets.all(2),
+                  decoration: BoxDecoration(
+                    color: p.surface,
+                    borderRadius: BorderRadius.circular(99),
+                    border: Border.all(color: p.hairline),
+                  ),
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      _toolBtn(p, key: const Key('markup-tool-select'), icon: Icons.near_me_rounded, label: '선택', active: _tool == MarkupTool.select, onTap: _submitting ? null : () => setState(() => _tool = MarkupTool.select)),
+                      _toolBtn(p, key: const Key('markup-tool-box'), icon: Icons.crop_square_rounded, label: '사각형', active: _tool == MarkupTool.box, onTap: _submitting ? null : () => setState(() => _tool = MarkupTool.box)),
+                      _toolBtn(p, key: const Key('markup-tool-arrow'), icon: Icons.north_east_rounded, label: '화살표', active: _tool == MarkupTool.arrow, onTap: _submitting ? null : () => setState(() => _tool = MarkupTool.arrow)),
+                      _toolBtn(p, key: const Key('markup-tool-pen'), icon: Icons.edit_rounded, label: '펜', active: _tool == MarkupTool.pen, onTap: _submitting ? null : () => setState(() => _tool = MarkupTool.pen)),
+                    ],
+                  ),
+                ),
+                const SizedBox(width: 8),
+                InkWell(
+                  key: const Key('markup-zoom-out'),
+                  onTap: () => _setZoom(_zoom / 1.25),
+                  borderRadius: BorderRadius.circular(6),
+                  child: Padding(padding: const EdgeInsets.all(4), child: Icon(Icons.remove_rounded, size: 15, color: p.muted)),
+                ),
+                InkWell(
+                  key: const Key('markup-zoom-fit'),
+                  onTap: () => _setZoom(1.0),
+                  borderRadius: BorderRadius.circular(6),
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 3),
+                    child: Text('${(_zoom * 100).round()}%', style: TextStyle(color: p.fg, fontSize: 11, fontWeight: FontWeight.w600)),
+                  ),
+                ),
+                InkWell(
+                  key: const Key('markup-zoom-in'),
+                  onTap: () => _setZoom(_zoom * 1.25),
+                  borderRadius: BorderRadius.circular(6),
+                  child: Padding(padding: const EdgeInsets.all(4), child: Icon(Icons.add_rounded, size: 15, color: p.muted)),
+                ),
                 const SizedBox(width: 6),
-                _toolBtn(p, key: const Key('markup-tool-box'), icon: Icons.crop_square_rounded, label: '사각형', active: _tool == MarkupTool.box, onTap: _submitting ? null : () => setState(() => _tool = MarkupTool.box)),
-                const SizedBox(width: 10),
                 for (final col in _kPalette)
                   Padding(
                     padding: const EdgeInsets.only(right: 5),
@@ -555,37 +819,16 @@ class _NativeImageMarkupEditorState extends State<NativeImageMarkupEditor> {
                       onTap: _submitting ? null : () => setState(() => _color = col),
                       customBorder: const CircleBorder(),
                       child: Container(
-                        width: 20,
-                        height: 20,
+                        width: 18,
+                        height: 18,
                         decoration: BoxDecoration(
                           color: col,
                           shape: BoxShape.circle,
-                          border: Border.all(color: _color == col ? p.fg : p.hairline, width: _color == col ? 2.2 : 1),
+                          border: Border.all(color: _color == col ? p.fg : p.hairline, width: _color == col ? 2 : 1),
                         ),
                       ),
                     ),
                   ),
-                const SizedBox(width: 6),
-                for (var i = 0; i < _kSizes.length; i++)
-                  Padding(
-                    padding: const EdgeInsets.only(right: 4),
-                    child: InkWell(
-                      onTap: _submitting ? null : () => setState(() => _sizeIdx = i),
-                      borderRadius: BorderRadius.circular(5),
-                      child: Container(
-                        width: 24,
-                        height: 24,
-                        alignment: Alignment.center,
-                        decoration: BoxDecoration(
-                          color: _sizeIdx == i ? p.accent.withValues(alpha: 0.18) : p.surface,
-                          borderRadius: BorderRadius.circular(5),
-                          border: Border.all(color: _sizeIdx == i ? p.accent : p.hairline),
-                        ),
-                        child: Text(_kSizes[i].label, style: TextStyle(color: _sizeIdx == i ? p.accent : p.muted, fontSize: 10, fontWeight: FontWeight.w700)),
-                      ),
-                    ),
-                  ),
-                const SizedBox(width: 6),
                 IconButton(
                   key: const Key('markup-undo-btn'),
                   tooltip: '실행 취소',
@@ -595,8 +838,10 @@ class _NativeImageMarkupEditorState extends State<NativeImageMarkupEditor> {
                       : () => setState(() {
                             _activeStroke = null;
                             _strokes.removeLast();
+                            _selectedIdx = _strokes.isEmpty ? null : _strokes.length - 1;
+                            _syncSelectedPinField();
                           }),
-                  icon: Icon(Icons.undo_rounded, size: 17, color: (_submitting || _activeStroke != null || _strokes.isEmpty) ? p.dim : p.fg),
+                  icon: Icon(Icons.undo_rounded, size: 16, color: (_submitting || _activeStroke != null || _strokes.isEmpty) ? p.dim : p.fg),
                 ),
                 IconButton(
                   key: const Key('markup-clear-btn'),
@@ -607,8 +852,10 @@ class _NativeImageMarkupEditorState extends State<NativeImageMarkupEditor> {
                       : () => setState(() {
                             _activeStroke = null;
                             _strokes.clear();
+                            _selectedIdx = null;
+                            _syncSelectedPinField();
                           }),
-                  icon: Icon(Icons.delete_outline_rounded, size: 17, color: (_submitting || _activeStroke != null || _strokes.isEmpty) ? p.dim : p.red),
+                  icon: Icon(Icons.delete_outline_rounded, size: 16, color: (_submitting || _activeStroke != null || _strokes.isEmpty) ? p.dim : p.red),
                 ),
               ],
             ),
@@ -616,7 +863,7 @@ class _NativeImageMarkupEditorState extends State<NativeImageMarkupEditor> {
         ),
         Expanded(
           child: Container(
-            color: const Color(0xFF0B0E14),
+            color: const Color(0xFF111114),
             width: double.infinity,
             child: _loading
                 ? const Center(child: CircularProgressIndicator(strokeWidth: 2))
@@ -642,19 +889,70 @@ class _NativeImageMarkupEditorState extends State<NativeImageMarkupEditor> {
                           return GestureDetector(
                             key: const Key('markup-draw-surface'),
                             behavior: HitTestBehavior.opaque,
-                            onPanStart: _onPanStart,
-                            onPanUpdate: _onPanUpdate,
-                            onPanEnd: (_) => _onPanEnd(),
-                            onPanCancel: _onPanCancel,
+                            onScaleStart: _onScaleStart,
+                            onScaleUpdate: _onScaleUpdate,
+                            onScaleEnd: (_) => _onScaleEnd(),
                             child: CustomPaint(
                               size: _canvasSize,
-                              painter: _MarkupCanvasPainter(image: _image!, strokes: _strokes),
+                              painter: _MarkupCanvasPainter(
+                                image: _image!,
+                                strokes: _strokes,
+                                zoom: _zoom,
+                                pan: _pan,
+                                selectedIndex: _selectedIdx,
+                              ),
                             ),
                           );
                         },
                       ),
           ),
         ),
+        if (selValid)
+          Container(
+            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+            decoration: BoxDecoration(color: p.surface, border: Border(top: BorderSide(color: p.hairline))),
+            child: Row(
+              children: [
+                Container(
+                  width: 20,
+                  height: 20,
+                  alignment: Alignment.center,
+                  decoration: BoxDecoration(color: _strokes[_selectedIdx!].color, shape: BoxShape.circle),
+                  child: Text('${_selectedIdx! + 1}', style: const TextStyle(color: Colors.white, fontSize: 10.5, fontWeight: FontWeight.w800)),
+                ),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: TextField(
+                    key: const Key('markup-pin-note-input'),
+                    controller: _pinNoteCtrl,
+                    enabled: !_submitting,
+                    onChanged: (v) => _strokes[_selectedIdx!].note = v,
+                    style: TextStyle(color: p.fg, fontSize: 12),
+                    decoration: InputDecoration(
+                      hintText: '#${_selectedIdx! + 1} 핀 수정 지시 입력…',
+                      hintStyle: TextStyle(color: p.dim, fontSize: 11.5),
+                      isDense: true,
+                      border: InputBorder.none,
+                      contentPadding: const EdgeInsets.symmetric(vertical: 4),
+                    ),
+                  ),
+                ),
+                IconButton(
+                  key: const Key('markup-delete-pin-btn'),
+                  visualDensity: VisualDensity.compact,
+                  tooltip: '선택 핀 삭제',
+                  onPressed: _submitting
+                      ? null
+                      : () => setState(() {
+                            _strokes.removeAt(_selectedIdx!);
+                            _selectedIdx = _strokes.isEmpty ? null : math.min(_selectedIdx!, _strokes.length - 1);
+                            _syncSelectedPinField();
+                          }),
+                  icon: Icon(Icons.close_rounded, size: 16, color: p.red),
+                ),
+              ],
+            ),
+          ),
         Container(
           padding: const EdgeInsets.fromLTRB(10, 8, 10, 10),
           decoration: BoxDecoration(color: p.chrome, border: Border(top: BorderSide(color: p.hairline))),
@@ -669,14 +967,18 @@ class _NativeImageMarkupEditorState extends State<NativeImageMarkupEditor> {
                     for (final tag in _kTags)
                       Padding(
                         padding: const EdgeInsets.only(right: 6),
-                        child: ChoiceChip(
-                          label: Text(tag, style: TextStyle(fontSize: 11, color: _activeTag == tag ? p.bg : p.fg)),
-                          selected: _activeTag == tag,
-                          selectedColor: p.accent,
-                          backgroundColor: p.surface,
-                          visualDensity: VisualDensity.compact,
-                          materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                          onSelected: _submitting ? null : (on) => setState(() => _activeTag = on ? tag : ''),
+                        child: InkWell(
+                          onTap: _submitting ? null : () => setState(() => _activeTag = _activeTag == tag ? '' : tag),
+                          borderRadius: BorderRadius.circular(99),
+                          child: Container(
+                            padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 4),
+                            decoration: BoxDecoration(
+                              color: _activeTag == tag ? p.accent.withValues(alpha: 0.16) : Colors.transparent,
+                              borderRadius: BorderRadius.circular(99),
+                              border: Border.all(color: _activeTag == tag ? p.accent : p.hairline),
+                            ),
+                            child: Text(tag, style: TextStyle(fontSize: 11, fontWeight: FontWeight.w600, color: _activeTag == tag ? p.accent : p.muted)),
+                          ),
                         ),
                       ),
                   ],

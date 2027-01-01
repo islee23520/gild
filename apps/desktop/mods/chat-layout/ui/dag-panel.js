@@ -9,7 +9,7 @@ import { mergeLiveWorkspaceRuns } from '../lib/live-workflow-projector.js';
 import { ensureNoodlePipelineLoaded, projectNoodleOrders } from '../lib/noodle-pipeline.js';
 import { findFeedAreaRootId } from '../lib/split-layout.js';
 import { renderDagGraphView, renderSelectedNodeDetails, resolveSelectedDagNode } from './dag-graph-view.js';
-import { renderFactoryInlineProgress, renderFactoryInspectorTabs, renderFactoryModeSwitch } from './factory-canvas-chrome.js';
+import { renderFactoryInlineProgress, renderFactoryInspectorTabs } from './factory-canvas-chrome.js';
 import { renderUnifiedLibrarySection, renderUnifiedLiveBoardAndThreads, renderUnifiedPipelineSection } from './factory-sections.js';
 import { miniBtn, reloadBtn, uiIcon, withChild } from './primitives.js';
 import { ensureWorkerLoaded, renderSwarmWorkerView } from './swarm-worker-view.js';
@@ -119,7 +119,6 @@ export const renderDagPanel = (view, insp, t, query, cx, { probeDags, invalidate
     ...((pipeSection || libSection) ? [{ id: 'orders', label: '오더', count: orderCount || '' }] : []),
   ];
   const activeTab = inspTabs.some((tb) => tb.id === view.factoryInspTab) ? view.factoryInspTab : (inspTabs[0]?.id || '');
-  const showModeSwitch = Boolean(curRun && (curRun.kind === 'hybrid' || (view._dagGraphMemo?.pipe?.mentionEdges?.length || 0) > 0));
   const wideSplit = mainPanel && (view.feedWidth || 920) >= 820;
 
   const inspectorEl = inspTabs.length > 0 ? v_flex().w_full().min_w(0).gap(6)
@@ -140,7 +139,6 @@ export const renderDagPanel = (view, insp, t, query, cx, { probeDags, invalidate
       .child(uiIcon('sparkles', 12, t.accent))
       .child(div().flex_1().min_w(0).truncate().text_size(11).font_semibold().text_color(t.foreground).child(curRun?.name || '팩토리'))
       .when(Boolean(curRun), (e) => withChild(e, renderFactoryInlineProgress({ curRun, t, sem })))
-      .when(showModeSwitch, (e) => e.child(renderFactoryModeSwitch({ view, t, sem })))
       .when(!mainPanel, (e) => e.child(
         miniBtn('dag-expand-main', h_flex().gap(3).items_center().child(uiIcon('maximize', 10, t.accent)).child('넓게 보기'), false, t, (_e, ncx) => {
           openMainFactoryView();

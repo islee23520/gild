@@ -8,10 +8,12 @@ const $ = (id) => document.getElementById(id);
 const glCanvas = $('glCanvas');
 const scene = new T.Scene(), camera = new T.PerspectiveCamera(42, 1, 0.01, 1000);
 const renderer = new T.WebGLRenderer({ canvas: glCanvas, antialias: true, alpha: true, preserveDrawingBuffer: true });
-const controls = new OrbitControls(camera, glCanvas);
-const sun = new T.DirectionalLight(0xffeedb, 2.5);
-sun.position.set(4, 6, 3);
-scene.add(new T.HemisphereLight(0xeaf4ff, 0x80758c, 2), sun);
+renderer.toneMapping = T.ACESFilmicToneMapping; renderer.toneMappingExposure = 1.15;
+const controls = new OrbitControls(camera, glCanvas), sun = new T.DirectionalLight(0xffeedb, 2.5);
+sun.position.set(4, 6, 3); scene.add(new T.HemisphereLight(0xeaf4ff, 0x80758c, 2), sun);
+import('addons/environments/RoomEnvironment.js').then(({ RoomEnvironment }) => {
+  const pmrem = new T.PMREMGenerator(renderer); scene.environment = pmrem.fromScene(new RoomEnvironment(), 0.04).texture; pmrem.dispose(); request();
+}).catch(() => {});
 const grid = new T.GridHelper(4, 20, 0x64748b, 0x2a3345);
 scene.add(grid);
 
@@ -214,7 +216,10 @@ async function loadModel() {
     root = await new OBJLoader(manager).loadAsync(assetUrl);
   } else {
     const { GLTFLoader } = await import('addons/loaders/GLTFLoader.js');
-    const res = await new GLTFLoader(manager).loadAsync(assetUrl);
+    const loader = new GLTFLoader(manager);
+    try { const { DRACOLoader } = await import('addons/loaders/DRACOLoader.js'); const d = new DRACOLoader(); d.setDecoderPath(cfg.dracoBase || '/three/examples/jsm/libs/draco/gltf/'); loader.setDRACOLoader(d); } catch {}
+    try { const { MeshoptDecoder } = await import('addons/libs/meshopt_decoder.module.js'); if (MeshoptDecoder) loader.setMeshoptDecoder(MeshoptDecoder); } catch {}
+    const res = await loader.loadAsync(assetUrl);
     root = res.scene; animations = res.animations || [];
   }
   model = root; model.animations = animations;
