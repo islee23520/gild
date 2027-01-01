@@ -7,6 +7,7 @@ import { RIGHT_DRAWER_KEY, closeRightPanel, getActiveDrawerOverlayId, toggleRigh
 import { getGlobalViewMode, tStr } from '../lib/settings-store.js';
 import { findFeedAreaRootId } from '../lib/split-layout.js';
 import { initBrowserInputs, renderBrowserPanel } from './browser-panel.js';
+import { renderFactoryMainPanel } from './factory-main-view.js';
 import { uiIcon } from './primitives.js';
 import { renderFullscreenEdgeHandles } from './remote-view-bar.js';
 import { initRemoteView, openRemoteViewOverlay, releaseRemoteView, renderRemoteView } from './remote-view.js';
@@ -219,6 +220,11 @@ export const renderFeedMainPanel = (ctx) => {
         onToggleSidebar: (ncx) => { toggleFullscreenPanel('sidebar'); ncx?.notify?.(); },
         onToggleRightPanel: (ncx) => { toggleFullscreenPanel('artifact-pane'); ncx?.notify?.(); },
       })));
+  }
+
+  if (mv.kind === 'factory') {
+    if (view?._mainRvActive) { releaseRemoteView(view); view._mainRvActive = false; view._mainRvSeq = 0; }
+    return renderFactoryMainPanel({ view, t, cx, target, onCloseMain: (ncx) => closeMainPanelView(view, ncx, target), onToggleFullscreen: (ncx) => setMainPanelFullscreen(view, !view._mainPanelFull, ncx), onToggleSidebar: (ncx) => { toggleFullscreenPanel('sidebar'); ncx?.notify?.(); }, onToggleRightPanel: (ncx) => { toggleFullscreenPanel('artifact-pane'); ncx?.notify?.(); } });
   }
 
   if (mv.kind === 'remote-view') {

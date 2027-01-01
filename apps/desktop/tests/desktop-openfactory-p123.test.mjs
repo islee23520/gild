@@ -121,6 +121,8 @@ test('fullscreen HUD and side-panel toggle helpers allow toggling panels without
               export const focused = () => null;
               export const readTextFile = async () => '';
               export const writeTextFile = async () => {};
+              export const pickFiles = async () => [];
+              export const pickFolder = async () => null;
               export const watchFolder = () => {};
               export const window = () => ({});
               export const themes = () => [];
@@ -130,12 +132,12 @@ test('fullscreen HUD and side-panel toggle helpers allow toggling panels without
           };
         }
         if (name === 'gpui-kit') {
-          return { format: 'module', shortCircuit: true, source: 'export const div = () => ({}); export const image = () => ({}); export const svg = () => ({});' };
+          return { format: 'module', shortCircuit: true, source: 'export class PathBuilder {} export const div = () => ({}); export const image = () => ({}); export const svg = () => ({});' };
         }
         return {
           format: 'module',
           shortCircuit: true,
-          source: 'export const InputState = {}; export const Input = {}; export const h_flex = () => ({}); export const v_flex = () => ({});',
+          source: 'export const InputState = {}; export const Input = {}; export const ScrollHandle = class {}; export const Scrollbar = () => ({}); export const TextView = () => ({}); export const Textarea = () => ({}); export const TextareaState = class {}; export const h_flex = () => ({}); export const v_flex = () => ({});',
         };
       }
       return next(url, ctx);

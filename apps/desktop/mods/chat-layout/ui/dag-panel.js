@@ -1,18 +1,26 @@
 import { div } from 'gpui-kit';
 import { h_flex, v_flex } from 'gpui-base';
-import { appHome, exec, hc, notify, setShared, shared } from 'herdr';
-import { openCanvasStudio } from '../lib/canvas-studio.js';
-import { SIDEBAR_PANEL_KEY, TARGET_KEY } from '../lib/channels.js';
+import { hc, layout, notify, run, setShared, terminals } from 'herdr';
+import { FEED_ARTIFACT_KEY, FEED_MAIN_VIEW_KEY, SIDEBAR_PANEL_KEY } from '../lib/channels.js';
 import { chooseNewerDagSnapshot, resolveDagFocus } from '../lib/dag-focus.js';
-import { filterDagBoardTail, filterDagLibrary, mergeSupersetRuns } from '../lib/dag-layout.js';
+import { mergeSupersetRuns } from '../lib/dag-layout.js';
 import { alpha, fmtElapsedSec, semanticTokens } from '../lib/format.js';
+import { mergeLiveWorkspaceRuns } from '../lib/live-workflow-projector.js';
 import { ensureNoodlePipelineLoaded, projectNoodleOrders } from '../lib/noodle-pipeline.js';
 import { isSectionCollapsed, toggleSectionCollapsed } from '../lib/overview-state.js';
+import { findFeedAreaRootId } from '../lib/split-layout.js';
 import { DAG_STATUS_META, renderDagGraphView } from './dag-graph-view.js';
-import { renderNoodlePipelineView } from './noodle-pipeline-view.js';
-import { badge, chipBtn, dot, miniBtn, phaseDot, quoteToChat, reloadBtn, uiIcon } from './primitives.js';
-import { renderSwarmDrawer } from './swarm-drawer.js';
+import { renderUnifiedLibrarySection, renderUnifiedLiveBoardAndThreads, renderUnifiedPipelineSection } from './factory-sections.js';
+import { badge, dot, miniBtn, phaseDot, quoteToChat, reloadBtn, uiIcon } from './primitives.js';
 import { ensureWorkerLoaded, renderSwarmWorkerView } from './swarm-worker-view.js';
+
+export const openMainFactoryView = () => {
+  setShared(FEED_ARTIFACT_KEY, null);
+  setShared(FEED_MAIN_VIEW_KEY, { kind: 'factory', seq: Date.now() });
+  const fid = findFeedAreaRootId(layout());
+  run('layout.hide', { id: 'thread' });
+  run('layout.show', { id: fid });
+};
 
 export const ensureWorkspaceDagsLoaded = (view, insp, probeFn, cx, force = false) => {
   const cwd = String(insp?.cwd || insp?.folder || '').trim();
@@ -119,7 +127,7 @@ export const renderOverviewDagCard = (view, dagSum, swarmSum, insp, t, onOpenWor
       ))));
 };
 
-export const renderDagPanel = (view, insp, t, query, cx, { probeDags, invalidateDag }) => {
+export const renderDagPanel = (view, insp, t, query, cx, { probeDags, invalidateDag, mainPanel = false }) => {
   if (view?.swarmSelectedWorker) {
     return renderSwarmWorkerView({
       view, worker: view.swarmSelectedWorker, insp, t,
@@ -131,7 +139,7 @@ export const renderDagPanel = (view, insp, t, query, cx, { probeDags, invalidate
     ensureNoodlePipelineLoaded(view, insp, cx, false);
   }
   const sem = semanticTokens(t);
-  const st = view.dagState || (view.dagState = { key: '', loading: false, data: null, error: null, lastAt: 0, selectedRun: '', selectedNode: '', follow: true, lastUserInputAt: 0, seenHintSeq: null, subTab: 'runs', showCompleted: false });
+  const st = view.dagState || (view.dagState = { key: '', loading: false, data: null, error: null, lastAt: 0, selectedRun: '', selectedNode: '', follow: true, lastUserInputAt: 0, seenHintSeq: null, showCompleted: false });
   const rawRuns = st.data?.runs || null, rawSwarm = insp?.swarm || null;
   const rm = view._dagRunsMemo;
   const baseRuns = (rm && rm.rawRuns === rawRuns && rm.rawSwarm === rawSwarm)
@@ -143,98 +151,59 @@ export const renderDagPanel = (view, insp, t, query, cx, { probeDags, invalidate
     gitWorktrees: view.gitState?.data?.worktrees || [],
     ulwGoals: insp?.goal ? [insp.goal] : [],
   });
-  const extraRuns = [...(noodleModel.topologyRun ? [noodleModel.topologyRun] : []), ...(noodleModel.workflowRuns || [])];
-  const runs = [...baseRuns, ...extraRuns.filter((r) => !baseRuns.some((b) => b.key === r.key))];
+  const liveTerms = typeof terminals === 'function' ? terminals().filter((tm) => tm.state === 'live') : [];
+  const runs = mergeLiveWorkspaceRuns({
+    dagRuns: rawRuns || [],
+    swarm: rawSwarm,
+    insp,
+    liveTerminals: liveTerms,
+    noodleModel: baseRuns.length > 0 ? { ...noodleModel, topologyRun: null } : noodleModel,
+  });
   const library = st.data?.library || [];
-  const filteredLibrary = filterDagLibrary(library, query);
   const searching = Boolean(String(query || '').trim());
-  const subTab = st.subTab || 'runs';
   const focus = resolveDagFocus({ runs, st, nowMs: Date.now(), mayTakeFocus: !searching && !view.modalOpen });
   const curRun = focus.curRun;
-  const swBoardCount = insp?.swarm?.boardTotal || insp?.swarm?.recentBoard?.length || curRun?.boardTail?.length || 0;
-  const swThreadCount = (insp?.swarm?.threads?.length || 0) + (insp?.swarm?.screenshots?.length || 0);
-  const cnt = (label, n) => (n > 0 ? `${label} ${n}` : label);
+  const activeCnt = runs.filter((r) => r.status === 'running' || r.status === 'paused').length;
   const openWorker = (w, ncx) => {
     if (!w?.conversationId) return;
     view.swarmSelectedWorker = { ...w, _from: 'dag' };
     ensureWorkerLoaded(view, w, insp?.machine || null, ncx, false);
     ncx.notify();
   };
+  const boardSection = renderUnifiedLiveBoardAndThreads({ view, insp, curRun, t, sem, query, onOpenWorker: openWorker });
+  const pipeSection = renderUnifiedPipelineSection({
+    view, insp, noodleModel, baseRuns, t, query, cx, onOpenWorker: openWorker,
+    onJumpGraph: (targetRun, ncx) => { if (targetRun?.key) { st.selectedRun = targetRun.key; st.follow = false; } ncx.notify(); },
+  });
+  const libSection = renderUnifiedLibrarySection({ view, insp, library, t, query });
 
-  return v_flex().w_full().min_w(0).p(10).gap(8)
-    .child(h_flex().w_full().min_w(0).gap(4).items_center().flex_wrap()
-      .child(chipBtn('dag-tab-runs', cnt('그래프', runs.length), subTab === 'runs', t, (_e, ncx) => { st.subTab = 'runs'; ncx.notify(); }))
-      .child(chipBtn('dag-tab-pipeline', cnt('파이프라인', noodleModel.orders.length), subTab === 'pipeline', t, (_e, ncx) => { st.subTab = 'pipeline'; ncx.notify(); }))
-      .child(chipBtn('dag-tab-board', cnt('보드', swBoardCount), subTab === 'board', t, (_e, ncx) => { st.subTab = 'board'; ncx.notify(); }))
-      .when(Boolean(insp?.swarm || insp?.provider === 'agy'), (e) => e.child(
-        chipBtn('dag-tab-threads', cnt('스레드', swThreadCount), subTab === 'threads', t, (_e, ncx) => { st.subTab = 'threads'; ncx.notify(); })
-      ))
-      .child(chipBtn('dag-tab-lib', cnt('라이브러리', searching ? filteredLibrary.length : library.length), subTab === 'library', t, (_e, ncx) => { st.subTab = 'library'; ncx.notify(); }))
+  return v_flex().w_full().min_w(0).p(mainPanel ? 14 : 10).gap(9)
+    .child(h_flex().w_full().min_w(0).gap(5).items_center().flex_wrap()
+      .child(uiIcon('sparkles', 12, t.accent))
+      .child(div().text_size(11).font_semibold().text_color(t.foreground).child('통합 팩토리'))
+      .when(activeCnt > 0, (e) => e.child(badge(`${activeCnt} 실행 중`, t, true)))
+      .when(activeCnt === 0 && runs.length > 0, (e) => e.child(badge(`${runs.length}건`, t, false)))
       .child(div().flex_1())
+      .when(!mainPanel, (e) => e.child(
+        miniBtn('dag-expand-main', h_flex().gap(3).items_center().child(uiIcon('maximize', 10, t.accent)).child('넓게 보기'), false, t, (_e, ncx) => {
+          openMainFactoryView();
+          ncx.notify();
+        }, '메인 패널에서 팩토리 캔버스 넓게 보기')
+      ))
       .when(!insp?.swarm && Boolean(insp?.address && insp?.provider === 'agy'), (e) => e.child(
         miniBtn('dag-sw-start', h_flex().gap(3).items_center().child(uiIcon('sparkles', 10, sem.working)).child('/swarm'), false, t, (_e, ncx) => startSwarmCmd(insp, ncx))
       ))
-      .child(miniBtn('dag-canvas-btn', h_flex().gap(3).items_center().child(uiIcon('git-branch', 10, t.accent)).child('캔버스'), false, t, (_e, ncx) => {
-        openCanvasStudio({ cwd: insp?.cwd || '', canvasId: curRun?.key || '', addr: insp?.address, appHome, exec, shared, setShared, targetKey: TARGET_KEY, notify }, ncx);
-      }))
       .child(miniBtn('dag-new-btn', h_flex().gap(3).items_center().child(uiIcon('sparkles', 10, t.accent)).child('새 DAG'), true, t, (_e, ncx) => {
         quoteToChat(insp, 'mass-ulw DAG 워크플로로 병렬 실행해줘: '); ncx.notify();
       }))
       .child(reloadBtn('dag-reload-btn', st.loading, t, (_e, ncx) => ensureWorkspaceDagsLoaded(view, insp, probeDags, ncx, true))))
-    .when(subTab === 'runs', (e) => e.child(
-      renderDagGraphView({
-        view, insp, t, query, runs, curRun, st, focus, invalidateDag,
-        probeDags: (ncx) => ensureWorkspaceDagsLoaded(view, insp, probeDags, ncx, true),
-        onOpenWorker: openWorker,
-      })
-    ))
-    .when(subTab === 'pipeline', (e) => e.child(
-      renderNoodlePipelineView({
-        view, insp, t, query, dagRuns: baseRuns, cx,
-        onOpenWorker: openWorker,
-        onJumpGraph: (targetRun, ncx) => {
-          st.subTab = 'runs';
-          if (targetRun?.key) { st.selectedRun = targetRun.key; st.follow = false; }
-          ncx.notify();
-        },
-      })
-    ))
-    .when(subTab === 'board', (e) => {
-      if (insp?.swarm) {
-        view.swarmSubTab = 'board';
-        return e.child(renderSwarmDrawer(insp, t, true, query, view, { hideSubTabs: true }));
-      }
-      const tail = filterDagBoardTail(curRun?.boardTail || [], query);
-      return e.child(
-        v_flex().w_full().min_w(0).gap(5)
-          .when(tail.length === 0, (x) => x.child(div().p(10).rounded(7).bg(t.surface).border(1).border_color(t.border).text_size(10.5).text_color(sem.subtleText)
-            .child(searching ? '검색 결과가 없습니다.' : '기록된 Swarm / DAG 보드 메시지가 없습니다.')))
-          .children([...tail].reverse().map((b, idx) =>
-            v_flex().id(`dag-bt-${idx}`).w_full().min_w(0).px(8).py(6).gap(3).rounded(6).bg(t.surface).border(1).border_color(t.border)
-              .child(h_flex().gap(5).items_center()
-                .child(badge(b?.sender || b?.channel || 'board', t, false))
-                .when(Boolean(b?.channel && b.channel !== b.sender), (x) => x.child(badge(`#${b.channel}`, t, false)))
-                .child(div().flex_1())
-                .when(Boolean(b?.ts), (x) => x.child(div().text_size(9).text_color(sem.subtleText).child(String(b.ts).slice(11, 16)))))
-              .child(div().text_size(10.5).text_color(t.foreground).child(String(b?.text || b?.preview || '')))
-          ))
-      );
-    })
-    .when(subTab === 'threads', (e) => e.child(
-      renderSwarmDrawer(insp, t, true, query, view, { hideSubTabs: false, hideBoardTab: true })
-    ))
-    .when(subTab === 'library', (e) => e
-      .when(filteredLibrary.length === 0, (x) => x.child(div().p(12).rounded(8).bg(t.surface).border(1).border_color(t.border).text_size(10.5).text_color(sem.subtleText)
-        .child(searching ? '검색 결과가 없습니다.' : '.omo/dags/library 에 저장된 재사용 DAG 템플릿이 없습니다.')))
-      .children(filteredLibrary.map((item, idx) =>
-        v_flex().id(`dag-lib-${idx}`).w_full().p(8).gap(4).rounded(7).bg(t.surface).border(1).border_color(t.border)
-          .child(h_flex().gap(6).items_center()
-            .child(div().flex_1().min_w(0).truncate().text_size(11).font_semibold().text_color(t.foreground).child(item.name))
-            .when(item.nodeCount > 0, (x) => x.child(badge(`${item.nodeCount} nodes`, t, false)))
-            .child(miniBtn(`dag-lib-run-${idx}`, h_flex().gap(3).items_center().child(uiIcon('corner-up-right', 10, t.accent)).child('실행 인용'), true, t, (_ev, ncx) => {
-              quoteToChat(insp, item.scriptPath ? `run_workflow로 ${item.name} (${item.scriptPath}) 실행해줘` : `gild dag로 ${item.name} 워크플로 실행해줘`);
-              ncx.notify();
-            })))
-          .when(Boolean(item.description), (x) => x.child(div().text_size(10).text_color(t.muted).child(item.description)))
-      )));
+    .child(renderDagGraphView({
+      view, insp, t, query, runs, curRun, st, focus, invalidateDag, mainPanel,
+      probeDags: (ncx) => ensureWorkspaceDagsLoaded(view, insp, probeDags, ncx, true),
+      onOpenWorker: openWorker,
+      onOpenCanvas: () => { if (!mainPanel) openMainFactoryView(); },
+    }))
+    .when(Boolean(boardSection), (e) => e.child(boardSection))
+    .when(Boolean(pipeSection), (e) => e.child(pipeSection))
+    .when(Boolean(libSection), (e) => e.child(libSection));
 };

@@ -1,0 +1,125 @@
+import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
+import fs from 'node:fs/promises';
+import os from 'node:os';
+import path from 'node:path';
+import test from 'node:test';
+import { fileURLToPath } from 'node:url';
+import { buildLiveSessionRun, mergeLiveWorkspaceRuns } from '../mods/chat-layout/lib/live-workflow-projector.js';
+import { createCanvasStore } from '../mods/chat-layout/studio/canvas-state.js';
+
+const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+
+test('live-workflow-projector builds real session graph from subagents, hc lanes, and workspace peers with zero fake demo nodes', () => {
+  assert.equal(buildLiveSessionRun({ insp: { address: 'm/t1', provider: 'agy' }, liveTerminals: [] }), null);
+
+  const run = buildLiveSessionRun({
+    insp: {
+      address: 'm/t1',
+      name: 'gild-main',
+      provider: 'agy',
+      model: 'Gemini Neon (High)',
+      cwd: '/work/gild',
+      status: 'working',
+      liveSubagents: [{ name: 'explore-auth', role: 'explore', status: 'working', conversationId: 'conv-1' }],
+      hcLanes: [{ name: 'codex-reviewer', address: 'm/t228', status: 'working', model: 'gpt-6.3-astra' }],
+      recentSubagents: [{ name: 'qa-check', role: 'qa-executor', status: 'completed', conversationId: 'conv-2' }],
+    },
+    liveTerminals: [
+      { address: 'm/t1', state: 'live', cwd: '/work/gild' },
+      { address: 'm/t228', state: 'live', cwd: '/work/gild' },
+      { address: 'm/t99', state: 'live', cwd: '/work/gild/apps/desktop', name: 'peer-worker', status: 'working', report: { app: 'omo' } },
+      { address: 'm/other', state: 'live', cwd: '/work/unrelated', name: 'foreign' },
+    ],
+  });
+  assert.ok(run);
+  assert.equal(run.liveProjected, true);
+  assert.equal(run.status, 'running');
+  const ids = run.nodes.map((n) => n.id);
+  assert.ok(ids.includes('gild-main'));
+  assert.ok(ids.includes('explore-auth'));
+  assert.ok(ids.includes('codex-reviewer'));
+  assert.ok(ids.includes('peer-worker'));
+  assert.ok(ids.includes('qa-check'));
+  assert.equal(ids.includes('foreign'), false);
+
+  const merged = mergeLiveWorkspaceRuns({
+    dagRuns: [{ key: 'dag:done', name: 'Old DAG', status: 'completed', nodes: [{ id: 'a', status: 'completed', wave: 1 }] }],
+    swarm: null,
+    insp: { address: 'm/t1', name: 'gild-main', provider: 'agy', liveSubagents: [{ name: 'w1', status: 'working' }] },
+    liveTerminals: [],
+  });
+  assert.equal(merged[0].key, 'live:m/t1');
+  assert.equal(merged[1].key, 'dag:done');
+});
+
+test('dag_probe.py + dag_live_sources.py collect real .omo/canvas and .omo/ulw-loop runs without demo mocks', async () => {
+  const tmp = await fs.mkdtemp(path.join(os.tmpdir(), 'gild-dag-live-'));
+  try {
+    await fs.mkdir(path.join(tmp, '.omo', 'canvas'), { recursive: true });
+    await fs.mkdir(path.join(tmp, '.omo', 'ulw-loop', 'sess-123456'), { recursive: true });
+    await fs.writeFile(path.join(tmp, '.omo', 'canvas', 'real-flow.json'), JSON.stringify({
+      schema: 'gild-canvas-v1',
+      id: 'real-flow',
+      title: 'Real Deploy Flow',
+      rev: 3,
+      nodes: {
+        plan: { id: 'plan', kind: 'agent', label: 'Plan', status: 'completed', role: 'architect' },
+        ship: { id: 'ship', kind: 'hc_lane', label: 'Ship', status: 'running', role: 'ops' },
+      },
+      edges: {
+        e1: { id: 'e1', kind: 'data', from: { nodeId: 'plan' }, to: { nodeId: 'ship' } },
+      },
+    }));
+    await fs.writeFile(path.join(tmp, '.omo', 'ulw-loop', 'sess-123456', 'state.json'), JSON.stringify({
+      active: true,
+      goal: 'Ship unified factory',
+      iteration: 2,
+      goals: [
+        { id: 'G1', title: 'Wire projector', status: 'completed' },
+        { id: 'G2', title: 'Verify Desktop', status: 'in_progress' },
+      ],
+    }));
+
+    const out = execFileSync('python3', ['-B', path.join(ROOT, 'mods/chat-layout/providers/dag_probe.py'), tmp, 'list', 'sess-123456'], {
+      encoding: 'utf8',
+      env: { ...process.env, PYTHONDONTWRITEBYTECODE: '1' },
+    });
+    const parsed = JSON.parse(out);
+    const keys = (parsed.runs || []).map((r) => r.key);
+    assert.ok(keys.includes('canvas:real-flow'));
+    assert.ok(keys.includes('ulw:sess-123456'));
+    const canvasRun = parsed.runs.find((r) => r.key === 'canvas:real-flow');
+    assert.equal(canvasRun.nodes.find((n) => n.id === 'plan').wave, 1);
+    assert.equal(canvasRun.nodes.find((n) => n.id === 'ship').wave, 2);
+  } finally {
+    await fs.rm(tmp, { recursive: true, force: true });
+  }
+});
+
+test('canvas-state live transport starts with honest empty state (no fake demo nodes or approvals)', () => {
+  const liveStore = createCanvasStore(null, { apiBase: '/api/canvas' }, null);
+  const st = liveStore.getState();
+  assert.deepEqual(Object.keys(st.doc.nodes), []);
+  assert.deepEqual(st.runOverlay.pendingApprovals, []);
+  assert.deepEqual(st.runOverlay.boardTail, []);
+});
+
+test('Desktop unified Factory panel is default top-level side tab with native main-panel expansion and character avatars', async () => {
+  const layoutJson = JSON.parse(await fs.readFile(path.join(ROOT, 'layouts/chat.json'), 'utf8'));
+  const findById = (n, id) => (n?.id === id ? n : (n?.children || []).map((c) => findById(c, id)).find(Boolean));
+  assert.equal(findById(layoutJson, 'artifact-pane')?.hidden, false);
+
+  const rs = await fs.readFile(path.join(ROOT, 'mods/chat-layout/ui/right-sidebar.js'), 'utf8');
+  assert.ok(rs.includes("tabBtn('dag', cntTab(tStr('rs.factory')"));
+  assert.equal(rs.includes("'dag', 'members'"), false, 'Factory/dag must be a top-level tab, not a work sub-tab');
+
+  const dp = await fs.readFile(path.join(ROOT, 'mods/chat-layout/ui/dag-panel.js'), 'utf8');
+  assert.ok(dp.includes('openMainFactoryView') && !dp.includes('openCanvasStudio'));
+  assert.ok(dp.includes('renderUnifiedLiveBoardAndThreads') && !dp.includes('renderOverviewFactoryCard'));
+  assert.equal(dp.includes('dag-tab-runs'), false, 'Fragmented 5-subtab bar must be replaced by unified single stream');
+
+  const dgv = await fs.readFile(path.join(ROOT, 'mods/chat-layout/ui/dag-graph-view.js'), 'utf8');
+  assert.ok(dgv.includes('personaAvatar('));
+  assert.ok(dgv.includes("replace(/^#+/, '')"), 'Channel badge must not emit duplicate ## prefix');
+});

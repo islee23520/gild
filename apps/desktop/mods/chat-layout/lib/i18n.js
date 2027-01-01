@@ -28,6 +28,7 @@ const ROWS = {
   'top.rightOpen': ['Open right panel', '오른쪽 패널 열기 (Diff · Git · Todo · 아티팩트)', '右パネルを開く'],
   'top.rightClose': ['Close right panel', '오른쪽 패널 닫기', '右パネルを閉じる'],
   'top.language': ['LANGUAGE', '언어 / LANGUAGE', '言語 / LANGUAGE'],
+  'rs.factory': ['Factory', '팩토리', 'ファクトリー'],
   'rs.work': ['Work', '작업', '作業'],
   'rs.git': ['Git', 'Git', 'Git'],
   'rs.browser': ['Browser', '브라우저', 'ブラウザ'],

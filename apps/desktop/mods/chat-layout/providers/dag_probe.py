@@ -2,6 +2,10 @@
 from __future__ import annotations
 
 import datetime, glob, hashlib, json, os, re, sys, tempfile
+try:
+    from dag_live_sources import collect_extra_live_runs
+except ImportError:
+    def collect_extra_live_runs(_root: str, _conv_id: str) -> list[dict]: return []
 
 TASK_PHASE_RE = re.compile(r"^-\s+\[phase\]\s+(.+)$")
 TASK_AGENT_RE = re.compile(r"^-\s+\[agent:([^\]]+)\]\s+([^:]+):\s+(running|done|completed|failed|cancelled)(?:\s+\(([0-9a-f-]{8,})\))?(?::\s+(.*))?$", re.I)
@@ -192,6 +196,10 @@ def collect_runs(root: str, conv_id: str) -> list[dict]:
             "nodes": norm_nodes,
         }
     runs = list(by_key.values())
+    for er in collect_extra_live_runs(root, conv_id):
+        if isinstance(er, dict) and er.get("key") and er["key"] not in by_key:
+            by_key[er["key"]] = er
+            runs.append(er)
     for sr in synth_runs:
         unmatched = [n for nid, n in sr["nodes"].items() if nid not in seen_nodes]
         if not unmatched:

@@ -49,9 +49,15 @@ const loadGitScript = async () => {
 
 const loadDagScript = async () => {
   if (cache.has('dag')) return cache.get('dag');
-  const src = await readTextFile(`${providerDir(appHome)}/dag_probe.py`);
-  if (src) cache.set('dag', src);
-  return src || null;
+  const dir = providerDir(appHome);
+  const extra = await readTextFile(`${dir}/dag_live_sources.py`);
+  const src = await readTextFile(`${dir}/dag_probe.py`);
+  if (!src) return null;
+  const full = extra
+    ? `${extra}\n${src.replace(/^from __future__ import annotations\s*$/m, '').replace(/^try:\n\s+from dag_live_sources import collect_extra_live_runs\nexcept ImportError:\n[^\n]+\n?/m, '')}`
+    : src;
+  cache.set('dag', full);
+  return full;
 };
 
 const loadConfigScript = async () => {

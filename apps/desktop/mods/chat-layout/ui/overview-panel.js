@@ -9,7 +9,6 @@ import { copyArtifactAddress } from '../lib/message-copy.js';
 import { probeWorkspaceDags } from '../providers/tui-probes.js';
 import { ensureAgentConfigLoaded } from './config-panel.js';
 import { ensureWorkspaceDagsLoaded, renderOverviewDagCard } from './dag-panel.js';
-import { renderOverviewFactoryCard } from './factory-audit-panel.js';
 import { ensureWorkspaceGitLoaded, renderOverviewGitCard } from './git-panel.js';
 import { personaAvatar } from './persona-avatar.js';
 import { badge, dot, miniBtn, uiIcon } from './primitives.js';
@@ -210,12 +209,10 @@ export const renderOverviewPanel = (view, insp, artItems, artFilter, t, query = 
       : slimEmptyRow('ov-jump-arts', '아티팩트 & 이미지', '항목 없음', 'artifacts', 'Art', 'file-text', t, sem))
     : null;
 
-  const factoryCard = (insp?.cwd || insp?.folder) ? renderOverviewFactoryCard(view, insp, t, cx, summary.searching) : null;
   const sections = [
     { active: subsActive, el: subsCard },
     { active: dagActive, el: dagCard },
     { active: todosActive, el: todosCard },
-    { active: Boolean(view.factoryAuditState?.data?.factory?.present), el: factoryCard },
     { active: gitActive, el: gitCard },
     { active: artsActive, el: artsCard },
   ].filter((s) => Boolean(s.el));

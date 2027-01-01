@@ -1,10 +1,11 @@
 import { PathBuilder, div } from 'gpui-kit';
 import { h_flex, v_flex } from 'gpui-base';
-import { settings } from 'herdr';
+import { run, settings } from 'herdr';
 import { filterDagNodes, formatDagDetail, layoutDagGraph2D, partitionDagRuns } from '../lib/dag-layout.js';
 import { alpha, fmtElapsedSec, middleEllipsis, semanticTokens } from '../lib/format.js';
 import { copyTextToClipboard } from '../lib/message-copy.js';
 import { renderCanvasApprovalBar } from './canvas-approval-bar.js';
+import { personaAvatar } from './persona-avatar.js';
 import { badge, chipBtn, miniBtn, quoteToChat, uiIcon, withChild } from './primitives.js';
 
 export const DAG_STATUS_META = {
@@ -43,9 +44,10 @@ const renderRowConnectorCanvas = (incomingEdges, canvasW, t) => {
   return div().relative().w(canvasW).h(h).mx_auto().overflow_hidden().children(paths);
 };
 
-const renderGraphNodeBox = (n, { curRun, selected, skippedFrom, t, sem, onSelect }) => {
+const nodeAvatarStatus = (st) => (st === 'running' ? 'working' : (st === 'failed' || st === 'paused' ? 'blocked' : (st === 'completed' ? 'done' : 'idle')));
+
+const renderGraphNodeBox = (n, { curRun, insp, selected, skippedFrom, t, sem, onSelect }) => {
   const meta = DAG_STATUS_META[n.status] || DAG_STATUS_META.pending;
-  const tone = meta.tone(t);
   const dur = n.elapsedSec != null ? fmtElapsedSec(n.elapsedSec) : '';
   const line2 = [n.route || meta.label, dur].filter(Boolean).join(' · ');
   const line3 = skippedFrom?.length > 0
@@ -53,23 +55,23 @@ const renderGraphNodeBox = (n, { curRun, selected, skippedFrom, t, sem, onSelect
     : (n.deps?.length > 0
       ? `${n.deps.map((d) => middleEllipsis(d, 10)).join(', ')} →`
       : (n.model && n.model !== n.route ? n.model : ''));
-  const idCap = Math.min(28, Math.max(12, Math.floor((n.boxW - 32) / 6.2)));
-  const borderCol = selected ? t.accent : (n.status === 'running' ? alpha(t.accent, 0.8) : (n.status === 'failed' ? sem.blocked : (n.status === 'completed' ? alpha(tone, 0.55) : t.border)));
+  const idCap = Math.min(24, Math.max(10, Math.floor((n.boxW - 56) / 6.2)));
+  const borderCol = selected ? t.accent : (n.status === 'running' ? alpha(t.accent, 0.8) : (n.status === 'failed' ? sem.blocked : (n.status === 'completed' ? alpha(meta.tone(t), 0.55) : t.border)));
   const bgCol = selected ? t.selected : (n.status === 'running' ? alpha(t.accent, 0.1) : (n.status === 'failed' ? alpha(sem.blocked, 0.1) : t.raised));
+  const avatarPersona = { address: n.laneAddress || n.conversationId || n.id, name: n.label || n.id, role: n.route || n.mode || '', provider: n.mode === 'hc_lane' ? 'codex' : (insp?.provider || 'agy') };
 
-  return v_flex().id(`dag-gnode-${curRun.key}-${n.id}`).w(n.boxW).flex_shrink(0).px(7).py(5).gap(2).rounded(7).cursor_pointer()
-    .bg(bgCol).border(1).border_color(borderCol)
-    .hover((s) => s.border_color(t.accent))
-    .on_click(onSelect)
-    .child(h_flex().w_full().min_w(0).gap(4).items_center()
-      .child(uiIcon(meta.icon, 10, tone))
-      .child(div().flex_1().min_w(0).truncate().text_size(10.5).font_semibold().text_color(t.foreground).child(middleEllipsis(n.id, idCap)))
-      .when(Boolean(n.cached), (e) => e.child(div().flex_shrink(0).px(3).py(1).rounded(3).bg(alpha(t.accent, 0.16)).child(uiIcon('sparkles', 9, t.accent))))
-      .when(!n.cached && (n.mode === 'swarm_group' || n.mode === 'hc_lane'), (e) => e.child(
-        div().flex_shrink(0).px(3).rounded(3).bg(alpha(t.accent, 0.18)).text_size(8.5).font_semibold().text_color(t.accent).child(n.mode === 'swarm_group' ? 'SW' : 'HC')
-      )))
-    .child(div().w_full().min_w(0).truncate().text_size(9.5).text_color(n.status === 'failed' ? sem.blocked : t.muted).child(line2))
-    .when(Boolean(line3), (e) => e.child(div().w_full().min_w(0).truncate().text_size(8.5).text_color(skippedFrom?.length > 0 ? sem.info : sem.subtleText).child(line3)));
+  return h_flex().id(`dag-gnode-${curRun.key}-${n.id}`).w(n.boxW).flex_shrink(0).px(7).py(6).gap(7).items_center().rounded(8).cursor_pointer()
+    .bg(bgCol).border(1).border_color(borderCol).hover((s) => s.border_color(t.accent)).on_click(onSelect)
+    .child(personaAvatar(avatarPersona, nodeAvatarStatus(n.status), t, { size: 24, showTool: false, bgCutout: bgCol }))
+    .child(v_flex().flex_1().min_w(0).gap(2)
+      .child(h_flex().w_full().min_w(0).gap(4).items_center()
+        .child(div().flex_1().min_w(0).truncate().text_size(10.5).font_semibold().text_color(t.foreground).child(middleEllipsis(n.label || n.id, idCap)))
+        .when(Boolean(n.cached), (e) => e.child(div().flex_shrink(0).px(3).py(1).rounded(3).bg(alpha(t.accent, 0.16)).child(uiIcon('sparkles', 9, t.accent))))
+        .when(!n.cached && (n.mode === 'swarm_group' || n.mode === 'hc_lane'), (e) => e.child(
+          div().flex_shrink(0).px(3).rounded(3).bg(alpha(t.accent, 0.18)).text_size(8.5).font_semibold().text_color(t.accent).child(n.mode === 'swarm_group' ? 'SW' : 'HC')
+        )))
+      .child(div().w_full().min_w(0).truncate().text_size(9.5).text_color(n.status === 'failed' ? sem.blocked : t.muted).child(line2))
+      .when(Boolean(line3), (e) => e.child(div().w_full().min_w(0).truncate().text_size(8.5).text_color(skippedFrom?.length > 0 ? sem.info : sem.subtleText).child(line3))));
 };
 
 const renderSelectedNodeDetails = (view, n, { curRun, insp, t, sem, onOpenWorker }) => {
@@ -89,9 +91,12 @@ const renderSelectedNodeDetails = (view, n, { curRun, insp, t, sem, onOpenWorker
       .child(h_flex().gap(3).items_center().child(uiIcon(meta.icon, 11, tone)).child(div().text_size(10).font_semibold().text_color(tone).child(meta.label)))
       .child(div().flex_1().min_w(0).truncate().text_size(11).font_semibold().text_color(t.foreground).child(n.id))
       .when(Boolean(dur), (e) => e.child(badge(dur, t, false)))
+      .when(Boolean(n.laneAddress), (e) => e.child(
+        miniBtn('dag-det-peek', h_flex().gap(3).items_center().child(uiIcon('terminal', 10, t.accent)).child('터미널 보기'), false, t, () => run('terminal.peek', { terminal: n.laneAddress }))
+      ))
       .when(Boolean(n.conversationId && onOpenWorker), (e) => e.child(
         miniBtn('dag-det-worker', h_flex().gap(3).items_center().child(uiIcon('corner-up-right', 10, t.accent)).child('워커 기록'), true, t, (_ev, ncx) => {
-          onOpenWorker({ name: n.id, conversationId: n.conversationId, role: n.route, model: n.model }, ncx);
+          onOpenWorker({ name: n.label || n.id, conversationId: n.conversationId, role: n.route, model: n.model }, ncx);
         })
       ))
       .child(miniBtn('dag-det-quote', h_flex().gap(3).items_center().child(uiIcon('corner-up-right', 10, t.muted)).child('인용'), false, t, (_ev, ncx) => {
@@ -103,7 +108,7 @@ const renderSelectedNodeDetails = (view, n, { curRun, insp, t, sem, onOpenWorker
       .when(Boolean(n.route), (e) => e.child(badge(n.route, t, false)))
       .when(Boolean(n.model), (e) => e.child(badge(n.model, t, false)))
       .when(Boolean(n.laneAddress), (e) => e.child(badge(`hc:${n.laneAddress}`, t, true)))
-      .when(Boolean(n.channel), (e) => e.child(badge(`#${n.channel}`, t, true)))
+      .when(Boolean(n.channel), (e) => e.child(badge(`#${String(n.channel).replace(/^#+/, '')}`, t, true)))
       .when(Boolean(n.forkOf), (e) => e.child(badge(`fork:${n.forkOf}`, t, false)))
       .when(n.verifierFor?.length > 0, (e) => e.child(badge(`verify:${n.verifierFor.join(',')}`, t, true)))
       .when(n.cached, (e) => e.child(badge('캐시', t, false)))
@@ -138,9 +143,9 @@ const renderSelectedNodeDetails = (view, n, { curRun, insp, t, sem, onOpenWorker
     ));
 };
 
-export const renderDagGraphView = ({ view, insp, t, query, runs, curRun, st, focus = null, invalidateDag, probeDags, onOpenWorker }) => {
+export const renderDagGraphView = ({ view, insp, t, query, runs, curRun, st, focus = null, invalidateDag, probeDags, onOpenWorker, mainPanel = false, onOpenCanvas = null }) => {
   const sem = semanticTokens(t), { activeRuns, completedRuns } = partitionDagRuns(runs), showCompleted = Boolean(st.showCompleted) || activeRuns.length === 0;
-  const canvasW = Math.min(760, Math.max(240, (view.rightSidebarWidth || 420) - 36)), dm = view._dagGraphMemo;
+  const canvasW = mainPanel ? Math.min(1080, Math.max(460, (view.feedWidth || 880) - 48)) : Math.min(760, Math.max(240, (view.rightSidebarWidth || 420) - 36)), dm = view._dagGraphMemo;
   let visibleNodes, graph;
   if (dm && dm.curRun === curRun && dm.query === query && dm.canvasW === canvasW) ({ visibleNodes, graph } = dm);
   else {
@@ -177,7 +182,7 @@ export const renderDagGraphView = ({ view, insp, t, query, runs, curRun, st, foc
         .child(div().text_size(10).text_color(t.muted).child('/swarm 또는 워크플로가 실행되면 2D 레이어 그래프와 노드 상세가 이곳에 렌더링됩니다.'))
     ))
     .when(Boolean(curRun), (e) => e
-      .when(curRun?.status === 'paused' && curRun?.pauseReason === 'awaiting_approval', (x) => withChild(x, renderCanvasApprovalBar({ curRun, insp, t, sem })))
+      .when(curRun?.status === 'paused' && curRun?.pauseReason === 'awaiting_approval', (x) => withChild(x, renderCanvasApprovalBar({ curRun, insp, t, sem, onOpenCanvas })))
       .child(v_flex().p(8).gap(4).rounded(8).bg(t.surface).border(1).border_color(curRun.status === 'running' ? t.accent : t.border)
         .child(h_flex().w_full().gap(5).items_center().flex_wrap()
           .child(badge(kindLabel, t, curRun.status === 'running'))
@@ -226,7 +231,7 @@ export const renderDagGraphView = ({ view, insp, t, query, runs, curRun, st, foc
           els.push(
             h_flex().w(graph.canvasW).mx_auto().justify_center().gap(graph.gap)
               .children(row.nodes.map((n) => renderGraphNodeBox(n, {
-                curRun, selected: n.id === selectedId, skippedFrom: skippedByTo.get(n.id) || [], t, sem,
+                curRun, insp, selected: n.id === selectedId, skippedFrom: skippedByTo.get(n.id) || [], t, sem,
                 onSelect: (_ev, ncx) => { st.selectedNode = `${curRun.key}:${n.id}`; st.selectedRun = curRun.key; st.follow = false; st.lastUserInputAt = Date.now(); ncx.notify(); },
               })))
           );

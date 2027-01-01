@@ -85,7 +85,7 @@ export const initArtifactSidebar = (view, cx, { InputState, ScrollHandle, checki
   initBrowserInputs(view, InputState);
   view.artifactSearchInput = getTabSearchInput(view, DEFAULT_SIDEBAR_TAB);
   if (!checking()) {
-    if (!shared(SIDEBAR_PANEL_KEY)) setShared(SIDEBAR_PANEL_KEY, DEFAULT_SIDEBAR_TAB);
+    if (!shared(SIDEBAR_PANEL_KEY)) setShared(SIDEBAR_PANEL_KEY, 'dag');
     view.startArtifactSync(cx);
   }
 };
@@ -94,14 +94,14 @@ export const renderRightSidebar = (ctx) => {
   const { view, t, cx, isDrawerOverlay = false, onCloseDrawer = null } = ctx;
   const insp = shared(INSPECTOR_DATA_KEY) || {};
   const sideTab = getSidePanelTab({ shared }), sideDrag = getSidePanelDrag({ shared });
-  const rawTab = shared(SIDEBAR_PANEL_KEY) || (insp.isRoom ? 'members' : DEFAULT_SIDEBAR_TAB);
   const isDori = Boolean(insp.isDori || isDoriAddress(insp.address));
+  const rawTab = shared(SIDEBAR_PANEL_KEY) || (insp.isRoom ? 'members' : (isDori ? DEFAULT_SIDEBAR_TAB : 'dag'));
   const isDoriTab = rawTab === 'slack' || rawTab === 'hc' || rawTab === 'rooms';
   const activeTab = rawTab === SIDE_PANEL_TAB_ID && sideTab
     ? SIDE_PANEL_TAB_ID
     : (isDori
       ? (isDoriTab || rawTab === 'artifacts' || rawTab === 'browser' ? rawTab : DEFAULT_SIDEBAR_TAB)
-      : (isDoriTab || rawTab === 'tools' || rawTab === 'slack' || rawTab === 'discord' || rawTab === 'telegram' || rawTab === SIDE_PANEL_TAB_ID ? DEFAULT_SIDEBAR_TAB : (rawTab === 'swarm' ? 'dag' : (rawTab === 'diff' ? 'git' : rawTab))));
+      : (isDoriTab || rawTab === 'tools' || rawTab === 'slack' || rawTab === 'discord' || rawTab === 'telegram' || rawTab === SIDE_PANEL_TAB_ID ? DEFAULT_SIDEBAR_TAB : (rawTab === 'swarm' || rawTab === 'factory' ? 'dag' : (rawTab === 'diff' ? 'git' : rawTab))));
   markRenderStage('artifact-sidebar', `rs:${activeTab}`);
   if (!isDori && rawTab === 'diff' && view.gitSubTab !== 'diff') view.gitSubTab = 'diff';
   if (view.rsLastAddr !== insp.address) {
@@ -126,7 +126,7 @@ export const renderRightSidebar = (ctx) => {
     onDock: (drag, nextCx) => dockTabToSidePanel(drag, { view, layout, run, shared, setShared, openOverlay, closeOverlay, currentMainAddr: insp.address || '', cx: nextCx }),
     onCancel: (nextCx) => cancelTabDrag(view, { shared, setShared, run, cx: nextCx }),
   }) : null;
-  const workSubTabs = new Set(['overview', 'todos', 'subagents', 'dag', 'members']);
+  const workSubTabs = new Set(['overview', 'todos', 'subagents', 'members']);
   const rsCompact = (view.rightSidebarWidth || 420) < 380;
   const tabBtn = (id, label, iconName = '') => {
     const on = activeTab === id || (id === 'overview' && !isDori && workSubTabs.has(activeTab));
@@ -153,7 +153,8 @@ export const renderRightSidebar = (ctx) => {
   const searchOpen = Boolean(searching || (view.sideSearchOpen != null ? view.sideSearchOpen : defaultSearchOpen));
   const activeSearchInput = searchOpen ? getTabSearchInput(view, activeTab, cx) : null;
 
-  const workBadge = subTotal + dagActiveCount + (todoTotal > todoDone ? (todoTotal - todoDone) : 0);
+  const workBadge = subTotal + (todoTotal > todoDone ? (todoTotal - todoDone) : 0);
+  const facBadge = dagActiveCount + (insp.swarm?.counts?.working || insp.swarm?.counts?.live || 0);
   const tabsStrip = h_flex().id('rs-tabs-scroll').flex_1().min_w(0).overflow_x_scroll().gap(3).items_center()
     .when(Boolean(sideTab), (e) => e.child(tabBtn(SIDE_PANEL_TAB_ID, (sideTab.label || 'Side').slice(0, 12), 'panel-right')))
     .when(isDori, (e) => e
@@ -164,7 +165,8 @@ export const renderRightSidebar = (ctx) => {
       .child(tabBtn('browser', tStr(rsCompact ? 'rs.browserShort' : 'rs.browser'), 'globe'))
       .child(tabBtn('artifacts', cntTab(tStr('rs.artifacts'), searching || artFilter !== 'all' ? artFiltered : artCount), 'file-text')))
     .when(!isDori, (e) => e
-      .child(tabBtn('overview', cntTab(tStr('rs.work'), workBadge), 'sparkles'))
+      .child(tabBtn('dag', cntTab(tStr('rs.factory'), facBadge), 'sparkles'))
+      .child(tabBtn('overview', cntTab(tStr('rs.work'), workBadge), 'panel'))
       .child(tabBtn('git', tStr('rs.git'), 'git-branch'))
       .child(tabBtn('browser', tStr(rsCompact ? 'rs.browserShort' : 'rs.browser'), 'globe'))
       .child(tabBtn('artifacts', cntTab(tStr(rsCompact ? 'rs.artifactsShort' : 'rs.artifacts'), searching || artFilter !== 'all' ? artFiltered : artCount), 'file-text'))

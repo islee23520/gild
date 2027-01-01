@@ -34,7 +34,8 @@ test('right-sidebar, overview, git, dag, and diff panels enforce structural & hy
   assert.match(rs, /const hasArtFilter = activeTab === 'artifacts';/);
 
   const dagPanel = fs.readFileSync(path.join(UI_DIR, 'dag-panel.js'), 'utf8');
-  assert.match(dagPanel, /hideBoardTab:\s*true/);
+  assert.match(dagPanel, /renderUnifiedLiveBoardAndThreads/);
+  assert.match(dagPanel, /openMainFactoryView/);
   assert.doesNotMatch(dagPanel, /if \(view\.swarmSubTab === 'board'\) view\.swarmSubTab = 'overview'/);
   assert.match(dagPanel, /fmtElapsedSec/);
 

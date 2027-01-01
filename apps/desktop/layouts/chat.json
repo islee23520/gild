@@ -23,7 +23,7 @@
           { "id": "terminals", "type": "block", "content": { "tab": "active", "pane": { "gap": 5, "radius": 0, "background": "#00000000", "border": { "width": 1, "color": "border" }, "focus": { "width": 1, "color": "accent" }, "header": { "content": { "mod": "chat-layout", "props": { "role": "pane" } }, "height": 32, "position": "top", "reveal": "hover" } } } },
           { "id": "thread-status", "type": "block", "size": { "px": 32 }, "content": { "mod": "chat-layout", "props": { "role": "statusbar" } } }
         ] },
-        { "id": "artifact-pane", "type": "block", "hidden": true, "size": { "px": 400 }, "min": 320, "max": 960, "content": { "mod": "chat-layout", "props": { "role": "artifact-sidebar" } } }
+        { "id": "artifact-pane", "type": "block", "hidden": false, "size": { "px": 400 }, "min": 320, "max": 960, "content": { "mod": "chat-layout", "props": { "role": "artifact-sidebar" } } }
       ] }
     ] }
   ]
