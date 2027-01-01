@@ -74,7 +74,7 @@ def test_native_core_bin_fails_closed_on_build_timeout_stale_version_and_probe(
     assert native_core_bin.detect_remote_target_tag("win-box", "windows") is None
     assert native_core_bin.detect_remote_target_tag("nix-box", "unix") is None
 
-    assert native_core_bin.CORE_VERSION == "5.1.2"
+    assert native_core_bin.CORE_VERSION == "5.1.3"
     assert native_core_bin._version_matches("gild-agent-core 4.2.1\n", "4.9.0") is False
     assert native_core_bin._version_matches("gild-agent-core 3.5.7\n", None) is False
     assert native_core_bin._version_matches("gild-agent-core 4.9.0\n", "4.9.0") is True
@@ -704,3 +704,23 @@ def test_rust_and_python_differential_stop_hook_parity(tmp_path: Path) -> None:
             assert r_pipe.returncode != 0
         finally:
             os.close(wr_fd)
+
+
+def test_install_local_native_core_keeps_legacy_agy_omo_core_alias(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Live sessions caching `bin/agy-omo-core` must continue working with zero downtime after rename."""
+    dst = tmp_path / "omo-native"
+    dst.mkdir()
+    (dst / "hooks.json").write_text('{"PreToolUse":[{"command":"./bin/agy-omo-core hook pre-tool"}]}\n', encoding="utf-8")
+    fake_bin = tmp_path / "fake-gild-agent-core"
+    fake_bin.write_text("#!/bin/sh\necho 'gild-agent-core 5.1.3'\n", encoding="utf-8")
+    fake_bin.chmod(0o755)
+    monkeypatch.setattr(native_core_bin, "expected_core_version", lambda _r=None: "5.1.3")
+    monkeypatch.setattr(native_core_bin, "ensure_local_binary", lambda _r: str(fake_bin))
+
+    installed = native_core_bin.install_local_native_core(str(REPO_ROOT), str(dst), is_win=False)
+    assert installed is not None and installed.endswith("gild-agent-core")
+    legacy = dst / "bin" / "agy-omo-core"
+    assert legacy.is_symlink()
+    res = subprocess.run([str(legacy), "--version"], capture_output=True, text=True, timeout=5)
+    assert res.returncode == 0 and res.stdout.strip() == "gild-agent-core 5.1.3"
+    assert "./bin/gild-agent-core hook pre-tool" in (dst / "hooks.json").read_text(encoding="utf-8")

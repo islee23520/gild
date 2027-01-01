@@ -9,7 +9,7 @@ import hc_fleet_transport
 from native_core_hooks import render_hooks_for_os  # noqa: F401
 
 SCRIPT_DIR: Final[str] = os.path.dirname(os.path.abspath(__file__))
-CORE_VERSION: Final[str] = "5.1.2"
+CORE_VERSION: Final[str] = "5.1.3"
 _CARGO_VER_RE: Final[re.Pattern[str]] = re.compile(r'^\s*version\s*=\s*"([^"]+)"\s*$', re.MULTILINE)
 CACHE_ROOT: Final[str] = os.path.join(os.path.expanduser("~"), ".omo", "cache", "native-core")
 
@@ -199,10 +199,10 @@ def _cleanup_remote_new(machine: str, os_kind: str, rel_dst: str) -> None:
 
 def _win_swap_script(exp_ver: str) -> str:
     return (
-        "import os,subprocess,sys; "
+        "import os,shutil,subprocess,sys; "
         "d=os.path.expanduser('~/.gemini/config/plugins/omo-native/bin/gild-agent-core.exe'); "
-        f"n,o,a,e=d+'.new',d+'.old','--version','gild-agent-core {exp_ver}'; "
-        "exec('v=chr(0)[:0]\\ntry:\\n r=subprocess.run([n,a],capture_output=True,text=True,timeout=8)\\n v=(r.stdout or v).strip() if r.returncode==0 else v\\nexcept Exception:\\n pass\\nok=(v==e)\\nif ok:\\n mv=False\\n try:\\n  os.path.isfile(o) and os.remove(o)\\n  if os.path.isfile(d): os.replace(d,o); mv=True\\n  os.replace(n,d)\\n except Exception:\\n  if mv and os.path.isfile(o) and not os.path.isfile(d):\\n   try: os.replace(o,d)\\n   except Exception: pass\\n  ok=False\\nif not ok and os.path.isfile(n):\\n try: os.remove(n)\\n except Exception: pass\\nprint(v); sys.exit(0 if ok else 1)')"
+        f"n,o,a,e,l=d+'.new',d+'.old','--version','gild-agent-core {exp_ver}',os.path.join(os.path.dirname(d),'agy-omo-core.exe'); "
+        "exec('v=chr(0)[:0]\\ntry:\\n r=subprocess.run([n,a],capture_output=True,text=True,timeout=8)\\n v=(r.stdout or v).strip() if r.returncode==0 else v\\nexcept Exception:\\n pass\\nok=(v==e)\\nif ok:\\n mv=False\\n try:\\n  os.path.isfile(o) and os.remove(o)\\n  if os.path.isfile(d): os.replace(d,o); mv=True\\n  os.replace(n,d)\\n  try:\\n   t=l+chr(46)+chr(116)+chr(109)+chr(112); shutil.copy2(d,t); os.replace(t,l)\\n  except Exception:\\n   pass\\n except Exception:\\n  if mv and os.path.isfile(o) and not os.path.isfile(d):\\n   try: os.replace(o,d)\\n   except Exception: pass\\n  ok=False\\nif not ok and os.path.isfile(n):\\n try: os.remove(n)\\n except Exception: pass\\nprint(v); sys.exit(0 if ok else 1)')"
     )
 
 
@@ -230,7 +230,7 @@ def deploy_remote_binary(machine: str, os_kind: str, cache_root: str = CACHE_ROO
                 f'&& v=$("$HOME/{rel_dst}.new" --version 2>/dev/null) '
                 f'&& [ "$v" = "gild-agent-core {exp_ver}" ] '
                 f'&& mv -f "$HOME/{rel_dst}.new" "$HOME/{rel_dst}" '
-                f'&& rm -f "$HOME/.gemini/config/plugins/omo-native/bin/agy-omo-core" '
+                f'&& ln -sfn gild-agent-core "$HOME/.gemini/config/plugins/omo-native/bin/agy-omo-core" '
                 f'&& printf "%s\\n" "$v" '
                 f'|| {{ rm -f "$HOME/{rel_dst}.new"; exit 1; }}'
             )
@@ -240,6 +240,19 @@ def deploy_remote_binary(machine: str, os_kind: str, cache_root: str = CACHE_ROO
     except (OSError, subprocess.SubprocessError, hc_fleet_transport.FleetDeployError): return False
     finally:
         if uploaded and not ok: _cleanup_remote_new(machine, os_kind, rel_dst)
+
+
+def _sync_legacy_alias(dst_bin: str, is_win: bool) -> None:
+    """Keep a zero-downtime `agy-omo-core` alias beside `gild-agent-core` for live sessions during hot-reload."""
+    legacy = os.path.join(os.path.dirname(dst_bin), "agy-omo-core.exe" if is_win else "agy-omo-core")
+    tmp = f"{legacy}.tmp.{os.getpid()}"
+    try:
+        if os.path.lexists(tmp): os.remove(tmp)
+        if is_win: shutil.copy2(dst_bin, tmp)
+        else: os.symlink(os.path.basename(dst_bin), tmp)
+        os.replace(tmp, legacy)
+    except OSError:
+        _remove_stale_file(tmp)
 
 
 def install_local_native_core(repo_root: str, plugin_dst_dir: str, is_win: bool) -> Optional[str]:
@@ -270,7 +283,7 @@ def install_local_native_core(repo_root: str, plugin_dst_dir: str, is_win: bool)
     os.replace(tmp_bin, dst_bin)
     verified = _verify_local_binary(dst_bin, exp_ver)
     if verified:
-        _remove_stale_file(os.path.join(plugin_dst_dir, "bin", "agy-omo-core.exe" if is_win else "agy-omo-core"))
+        _sync_legacy_alias(dst_bin, is_win)
     if os.path.isfile(hooks_p):
         with open(hooks_p, encoding="utf-8") as fh:
             rendered = render_hooks_for_os(fh.read(), os_kind, has_native_bin=verified)
