@@ -273,13 +273,6 @@ class _ChatFeedViewState extends State<ChatFeedView> {
             Column(
               children: [
                 if (session?.isDori == true) DoriThreadFilterBar(controller: c),
-                if (c.chatRefreshing && entries.isNotEmpty)
-                  LinearProgressIndicator(
-                    key: const Key('chat-refreshing-bar'),
-                    minHeight: 2,
-                    color: p.accent,
-                    backgroundColor: p.border.withValues(alpha: 0.35),
-                  ),
                 Expanded(
                   child: (session?.isDori == true && c.doriSourceFilter == 'threads' && c.doriThreadKey == null)
                       ? DoriThreadsInbox(controller: c)
@@ -411,6 +404,20 @@ class _ChatFeedViewState extends State<ChatFeedView> {
                     child: Text('${(c.chatTextScale * 100).round()}%', style: TextStyle(color: p.bg, fontSize: 12, fontFamily: 'monospace', fontWeight: FontWeight.w800)),
                   ),
                 )),
+              ),
+            if (c.chatRefreshing && entries.isNotEmpty)
+              Positioned(
+                top: 0,
+                left: 0,
+                right: 0,
+                child: IgnorePointer(
+                  child: LinearProgressIndicator(
+                    key: const Key('chat-refreshing-bar'),
+                    minHeight: 2,
+                    color: p.accent,
+                    backgroundColor: p.border.withValues(alpha: 0.35),
+                  ),
+                ),
               ),
             if (!_stickToBottom)
               Positioned(

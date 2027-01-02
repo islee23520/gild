@@ -6,8 +6,9 @@ import '../voice_call_controller.dart';
 export 'voice_call_full_sheet.dart';
 
 class VoiceCallToggleChip extends StatelessWidget {
-  const VoiceCallToggleChip({super.key, required this.voiceCall});
+  const VoiceCallToggleChip({super.key, required this.voiceCall, this.iconButtonSize = 32});
   final MobileVoiceCallController voiceCall;
+  final double iconButtonSize;
 
   @override
   Widget build(BuildContext context) {
@@ -28,34 +29,48 @@ class VoiceCallToggleChip extends StatelessWidget {
                 ? (overlayVisible ? voiceCall.setExpanded(true) : voiceCall.endCall())
                 : voiceCall.startCall(),
             borderRadius: BorderRadius.circular(999),
-            child: Container(
-              padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 6),
-              decoration: BoxDecoration(
-                color: on ? p.green.withValues(alpha: 0.14) : Colors.transparent,
-                borderRadius: BorderRadius.circular(999),
-              ),
-              child: Row(mainAxisSize: MainAxisSize.min, children: [
-                Icon(
-                  on ? Icons.graphic_eq_rounded : (locked ? Icons.mic_off_rounded : Icons.mic_none_rounded),
-                  size: 19,
-                  color: on ? p.green : (locked ? p.dim.withValues(alpha: 0.55) : p.dim),
-                ),
-                if (locked)
-                  Icon(
-                    Icons.lock_outline_rounded,
-                    key: const Key('composer-voice-call-locked'),
-                    size: 11,
-                    color: p.yellow.withValues(alpha: 0.85),
+            child: on
+                ? Container(
+                    height: iconButtonSize,
+                    padding: const EdgeInsets.symmetric(horizontal: 10),
+                    decoration: BoxDecoration(
+                      color: p.green.withValues(alpha: 0.14),
+                      borderRadius: BorderRadius.circular(999),
+                    ),
+                    child: Row(mainAxisSize: MainAxisSize.min, children: [
+                      Icon(Icons.graphic_eq_rounded, size: 17, color: p.green),
+                      const SizedBox(width: 4),
+                      Text(
+                        overlayVisible ? '통화 중' : '통화 중 · 종료',
+                        style: TextStyle(color: p.green, fontSize: 11.5, fontWeight: FontWeight.w600),
+                      ),
+                    ]),
+                  )
+                : SizedBox(
+                    width: iconButtonSize,
+                    height: iconButtonSize,
+                    child: Stack(
+                      alignment: Alignment.center,
+                      children: [
+                        Icon(
+                          locked ? Icons.mic_off_rounded : Icons.mic_none_rounded,
+                          size: iconButtonSize <= 30 ? 17 : 19,
+                          color: locked ? p.dim.withValues(alpha: 0.6) : p.muted,
+                        ),
+                        if (locked)
+                          Positioned(
+                            right: 3,
+                            bottom: 3,
+                            child: Icon(
+                              Icons.lock_outline_rounded,
+                              key: const Key('composer-voice-call-locked'),
+                              size: 9,
+                              color: p.yellow.withValues(alpha: 0.9),
+                            ),
+                          ),
+                      ],
+                    ),
                   ),
-                if (on) ...[
-                  const SizedBox(width: 4),
-                  Text(
-                    overlayVisible ? '통화 중' : '통화 중 · 종료',
-                    style: TextStyle(color: p.green, fontSize: 11.5, fontWeight: FontWeight.w600),
-                  ),
-                ],
-              ]),
-            ),
           ),
         );
       },

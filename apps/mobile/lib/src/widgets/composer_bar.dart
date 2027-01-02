@@ -6,6 +6,7 @@ import 'guest_speaker_bar.dart';
 import '../app_controller.dart';
 import '../composer_layout.dart';
 import '../composer_tokens.dart';
+import '../desktop_platform.dart';
 import '../input_keys.dart';
 import '../teammate_avatars.dart';
 import '../theme.dart';
@@ -479,12 +480,17 @@ class _ComposerBarState extends State<ComposerBar> {
                     ? '$recipientName에게 메시지 입력'
                     : (session.isDori
                         ? '$recipientName에게 말 걸기…'
-                        : '$channelHint 메시지 입력…')),
+                        : (isDesktopHost
+                            ? '메시지 입력… (@ 파일 · / 명령 · # 세션)'
+                            : '$channelHint 메시지 입력…'))),
             hintMaxLines: 1,
             hintStyle: TextStyle(color: p.dim, fontSize: vp.compactComposer ? 12.5 : 13.5),
             isDense: true,
             border: InputBorder.none,
-            contentPadding: EdgeInsets.symmetric(horizontal: 2, vertical: isCover ? 4 : (vp.compactComposer ? 2 : 3)),
+            contentPadding: EdgeInsets.symmetric(
+              horizontal: 2,
+              vertical: isCover ? 4 : (isDesktopHost ? 4 : (vp.compactComposer ? 2 : 3)),
+            ),
           ),
         ),
       ),
@@ -498,7 +504,7 @@ class _ComposerBarState extends State<ComposerBar> {
         !_hasNonEmptyText &&
         _textCtrl.text.trim().isEmpty &&
         !c.sending;
-    final btnSize = vp.compactComposer ? 30.0 : 34.0;
+    final btnSize = (isDesktopHost || vp.compactComposer) ? 30.0 : 34.0;
 
     final stopButton = Tooltip(
       message: '에이전트 실행 중단 (Esc)',
@@ -510,8 +516,8 @@ class _ComposerBarState extends State<ComposerBar> {
           c.sendKeys(const ['esc']);
         },
         child: SizedBox(
-          width: 44,
-          height: 44,
+          width: isDesktopHost ? btnSize : 44,
+          height: isDesktopHost ? btnSize : 44,
           child: Center(
             child: Material(
               color: p.red.withValues(alpha: 0.18),
@@ -519,7 +525,7 @@ class _ComposerBarState extends State<ComposerBar> {
               child: SizedBox(
                 width: btnSize,
                 height: btnSize,
-                child: Icon(Icons.stop_rounded, size: vp.compactComposer ? 17 : 19, color: p.red),
+                child: Icon(Icons.stop_rounded, size: btnSize <= 30 ? 16 : 18, color: p.red),
               ),
             ),
           ),
@@ -532,8 +538,8 @@ class _ComposerBarState extends State<ComposerBar> {
       behavior: HitTestBehavior.opaque,
       onTap: c.sending ? null : _submit,
       child: SizedBox(
-        width: 44,
-        height: 44,
+        width: isDesktopHost ? btnSize : 44,
+        height: isDesktopHost ? btnSize : 44,
         child: Center(
           child: Material(
             color: c.sending ? p.secondaryBtn : tok.sendBg,
@@ -542,14 +548,30 @@ class _ComposerBarState extends State<ComposerBar> {
               width: btnSize,
               height: btnSize,
               child: c.sending
-                  ? Padding(padding: const EdgeInsets.all(8), child: CircularProgressIndicator(strokeWidth: 2, color: p.fg))
-                  : Icon(Icons.arrow_upward_rounded, size: vp.compactComposer ? 16 : 18, color: tok.sendFg),
+                  ? Padding(padding: const EdgeInsets.all(7), child: CircularProgressIndicator(strokeWidth: 2, color: p.fg))
+                  : Icon(Icons.arrow_upward_rounded, size: btnSize <= 30 ? 16 : 18, color: tok.sendFg),
             ),
           ),
         ),
       ),
     );
     final actionButton = canStopRunning ? stopButton : sendButton;
+
+    Widget desktopToolBtn({required String tooltip, required IconData icon, required VoidCallback onTap, Key? key}) {
+      return Tooltip(
+        message: tooltip,
+        child: InkWell(
+          key: key,
+          onTap: onTap,
+          borderRadius: BorderRadius.circular(999),
+          child: SizedBox(
+            width: btnSize,
+            height: btnSize,
+            child: Icon(icon, size: 17, color: tok.controlInk),
+          ),
+        ),
+      );
+    }
 
     return TextFieldTapRegion(
       child: GestureDetector(
@@ -741,20 +763,21 @@ class _ComposerBarState extends State<ComposerBar> {
               listenable: widget.voiceCall ?? ValueNotifier<int>(0),
               builder: (context, _) {
                 final callActive = widget.voiceCall?.active == true;
-                final slimMode = shouldUseSlimMobileComposer(
-                  text: _textCtrl.text,
-                  expandedEditor: false,
-                  callActive: callActive,
-                  menuOpen: _showSlash || _showFiles || _showSessions,
-                  isCover: isCover,
-                );
+                final slimMode = !isDesktopHost &&
+                    shouldUseSlimMobileComposer(
+                      text: _textCtrl.text,
+                      expandedEditor: false,
+                      callActive: callActive,
+                      menuOpen: _showSlash || _showFiles || _showSessions,
+                      isCover: isCover,
+                    );
                 final callBorderColor = callActive
                     ? ((widget.voiceCall?.muted == true ? p.red : p.green).withValues(alpha: 0.72))
                     : (_inputFocusNode.hasFocus ? p.accent.withValues(alpha: 0.65) : tok.hairline);
                 if (slimMode) {
                   return Container(
                     key: const Key('slim-single-row-composer'),
-                    padding: const EdgeInsets.fromLTRB(9, 5, 7, 5),
+                    padding: const EdgeInsets.fromLTRB(6, 2, 4, 2),
                     decoration: BoxDecoration(
                       color: tok.surfaceBg,
                       borderRadius: BorderRadius.circular(24),
@@ -770,28 +793,28 @@ class _ComposerBarState extends State<ComposerBar> {
                           key: const Key('composer-plus-btn'),
                           onTap: () => _openQuickActionsSheet(p, c, session?.isDori == true),
                           borderRadius: BorderRadius.circular(999),
-                          child: SizedBox(
-                            width: 30,
-                            height: 30,
-                            child: Icon(Icons.add_rounded, size: 19, color: tok.controlInk),
+                          child: const SizedBox(
+                            width: 38,
+                            height: 44,
+                            child: Center(child: Icon(Icons.add_rounded, size: 19)),
                           ),
                         ),
-                        const SizedBox(width: 6),
+                        const SizedBox(width: 4),
                         Expanded(child: inputFocus),
                         if (widget.voiceCall != null) ...[
-                          const SizedBox(width: 4),
-                          VoiceCallToggleChip(voiceCall: widget.voiceCall!),
+                          const SizedBox(width: 2),
+                          VoiceCallToggleChip(voiceCall: widget.voiceCall!, iconButtonSize: 38),
                         ],
-                        const SizedBox(width: 4),
                         actionButton,
                       ],
                     ),
                   );
                 }
                 return Container(
+                  key: isDesktopHost ? const Key('desktop-crafted-composer') : null,
                   decoration: BoxDecoration(
                     color: tok.surfaceBg,
-                    borderRadius: BorderRadius.circular(20),
+                    borderRadius: BorderRadius.circular(isDesktopHost ? 18 : 20),
                     border: Border.all(color: callBorderColor, width: callActive ? 1.4 : 1.0),
                     boxShadow: p.isDark
                         ? [BoxShadow(color: Colors.black.withValues(alpha: 0.32), blurRadius: 18, offset: const Offset(0, 6))]
@@ -802,29 +825,58 @@ class _ComposerBarState extends State<ComposerBar> {
                     children: [
                       if (widget.voiceCall != null) ComposerVoiceStatusStrip(call: widget.voiceCall!),
                       Padding(
-                        padding: EdgeInsets.fromLTRB(14, vp.compactComposer ? 7 : 9, 14, vp.compactComposer ? 5 : 6),
+                        padding: EdgeInsets.fromLTRB(14, isDesktopHost ? 10 : (vp.compactComposer ? 7 : 9), 14, isDesktopHost ? 8 : (vp.compactComposer ? 5 : 6)),
                         child: inputFocus,
                       ),
                       Container(
-                        padding: const EdgeInsets.fromLTRB(7, 4, 7, 5),
+                        padding: const EdgeInsets.fromLTRB(8, 5, 8, 6),
                         decoration: BoxDecoration(
-                          border: Border(top: BorderSide(color: tok.hairline.withValues(alpha: 0.7))),
+                          border: Border(top: BorderSide(color: tok.hairline.withValues(alpha: 0.65))),
                         ),
                         child: Row(
+                          crossAxisAlignment: CrossAxisAlignment.center,
                           children: [
-                            InkWell(
+                            desktopToolBtn(
                               key: const Key('composer-plus-btn'),
+                              tooltip: '빠른 작업 메뉴',
+                              icon: Icons.add_rounded,
                               onTap: () => _openQuickActionsSheet(p, c, session?.isDori == true),
-                              borderRadius: BorderRadius.circular(999),
-                              child: SizedBox(
-                                width: vp.compactComposer ? 28 : 32,
-                                height: vp.compactComposer ? 28 : 32,
-                                child: Icon(Icons.add_rounded, size: vp.compactComposer ? 18 : 20, color: tok.controlInk),
-                              ),
                             ),
+                            if (isDesktopHost) ...[
+                              const SizedBox(width: 2),
+                              desktopToolBtn(
+                                key: const Key('composer-desktop-slash-btn'),
+                                tooltip: '슬래시 명령 (/)',
+                                icon: Icons.terminal_rounded,
+                                onTap: () {
+                                  setState(() { _showSlash = !_showSlash; _showFiles = false; _showSessions = false; });
+                                  _inputFocusNode.requestFocus();
+                                },
+                              ),
+                              const SizedBox(width: 2),
+                              desktopToolBtn(
+                                key: const Key('composer-desktop-at-btn'),
+                                tooltip: '파일 · 에이전트 (@)',
+                                icon: Icons.alternate_email_rounded,
+                                onTap: () {
+                                  setState(() { _showFiles = !_showFiles; _showSlash = false; _showSessions = false; });
+                                  _inputFocusNode.requestFocus();
+                                },
+                              ),
+                              const SizedBox(width: 2),
+                              desktopToolBtn(
+                                key: const Key('composer-desktop-hash-btn'),
+                                tooltip: '다른 HC 세션 태그 (#)',
+                                icon: Icons.tag_rounded,
+                                onTap: () {
+                                  setState(() { _showSessions = !_showSessions; _showFiles = false; _showSlash = false; });
+                                  _inputFocusNode.requestFocus();
+                                },
+                              ),
+                            ],
                             const Spacer(),
                             if (widget.voiceCall != null) ...[
-                              VoiceCallToggleChip(voiceCall: widget.voiceCall!),
+                              VoiceCallToggleChip(voiceCall: widget.voiceCall!, iconButtonSize: btnSize),
                               const SizedBox(width: 6),
                             ],
                             actionButton,

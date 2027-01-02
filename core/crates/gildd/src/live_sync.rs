@@ -1,11 +1,11 @@
 //! Background live event bridges for `hc events.subscribe` and `gild-omarchy` theme updates.
 
 use std::sync::Arc;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use gild_hc::{HcClient, HcEvent};
 use gild_omarchy::{OmarchyPaths, OmarchyThemeWatcher};
-use serde_json::json;
+use serde_json::{json, Value};
 use tokio::sync::watch;
 
 use crate::events::now_epoch_ms;
@@ -38,6 +38,15 @@ pub fn spawn_live_sync_tasks(state: DaemonState, mut shutdown_rx: watch::Receive
     });
 }
 
+const STATE_EVENT_MIN_INTERVAL: Duration = Duration::from_millis(400);
+
+/// Filters high-frequency internal CRDT `doc` events and animated `title`
+/// spinner frames that do not change live terminal or session state.
+#[must_use]
+pub fn is_noisy_hc_event(ev: &Value) -> bool {
+    matches!(ev.get("type").and_then(Value::as_str), Some("doc" | "title"))
+}
+
 async fn run_hc_event_loop(
     state: &DaemonState,
     hc: Arc<HcClient>,
@@ -50,6 +59,7 @@ async fn run_hc_event_loop(
             return;
         }
     };
+    let mut last_state_emit: Option<Instant> = None;
     loop {
         tokio::select! {
             _ = shutdown_rx.changed() => {
@@ -59,12 +69,21 @@ async fn run_hc_event_loop(
             }
             next = sub.next_event() => match next {
                 Ok(Some(HcEvent::Snapshot { terminals })) => {
+                    last_state_emit = Some(Instant::now());
                     state.events.publish_json(
                         "state",
                         &json!({ "type": "state", "count": terminals.len(), "ts": now_epoch_ms() }),
                     );
                 }
                 Ok(Some(HcEvent::Event(ev))) => {
+                    if is_noisy_hc_event(&ev) {
+                        continue;
+                    }
+                    let now = Instant::now();
+                    if last_state_emit.is_some_and(|prev| now.duration_since(prev) < STATE_EVENT_MIN_INTERVAL) {
+                        continue;
+                    }
+                    last_state_emit = Some(now);
                     state.events.publish_json(
                         "state",
                         &json!({ "type": "state", "event": ev, "ts": now_epoch_ms() }),
@@ -140,5 +159,28 @@ async fn run_theme_sync(state: DaemonState, mut shutdown_rx: watch::Receiver<boo
                 None => break,
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn filters_noisy_doc_events_and_keeps_terminal_events() {
+        assert!(is_noisy_hc_event(&json!({
+            "type": "doc",
+            "data": { "name": "doriface-git", "version": 42 }
+        })));
+        assert!(is_noisy_hc_event(&json!({
+            "type": "title",
+            "terminal": "node-b/t2vw",
+            "data": { "title": "⠇ Working..." }
+        })));
+        assert!(!is_noisy_hc_event(&json!({
+            "type": "terminal",
+            "address": "t1yg",
+            "status": "working"
+        })));
     }
 }

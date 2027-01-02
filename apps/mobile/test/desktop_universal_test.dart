@@ -99,8 +99,9 @@ void main() {
     var spawnCount = 0;
     final mgr = DesktopDaemonManager(
       healthProbe: (url, _) async => url == 'http://127.0.0.1:4178',
+      gatewayScriptResolver: () => null,
       binaryResolver: () => '/usr/local/bin/gildd',
-      processStarter: (bin, args) async {
+      processStarter: (bin, args, {environment}) async {
         spawnCount++;
         return _FakeProcess(9999);
       },
@@ -116,16 +117,59 @@ void main() {
     expect(mgr.activeHandle?.baseUrl, 'http://127.0.0.1:4178');
   });
 
-  test('DesktopDaemonManager returns null gracefully when gildd binary is absent', () async {
+  test('DesktopDaemonManager prefers full local gateway script when available and cleans up on shutdown', () async {
+    var probeCalls = 0;
+    late _FakeProcess spawned;
+    String? spawnedBin;
+    List<String>? spawnedArgs;
+    Map<String, String>? spawnedEnv;
+    final mgr = DesktopDaemonManager(
+      healthProbe: (url, _) async {
+        probeCalls++;
+        return url == 'http://127.0.0.1:14178' && probeCalls >= 2;
+      },
+      gatewayScriptResolver: () => '/opt/gild/services/relay/server/index.mjs',
+      nodeResolver: () => '/opt/homebrew/bin/node',
+      binaryResolver: () => '/opt/gild/gildd',
+      portPicker: (_, _) async => 14178,
+      processStarter: (bin, args, {environment}) async {
+        spawnedBin = bin;
+        spawnedArgs = args;
+        spawnedEnv = environment;
+        spawned = _FakeProcess(5151);
+        return spawned;
+      },
+      pollInterval: const Duration(milliseconds: 10),
+      startupTimeout: const Duration(seconds: 2),
+    );
+
+    final handle = await mgr.ensureLocalDaemon();
+    expect(handle, isNotNull);
+    expect(handle!.managed, isTrue);
+    expect(handle.pid, 5151);
+    expect(handle.baseUrl, 'http://127.0.0.1:14178');
+    expect(spawnedBin, '/opt/homebrew/bin/node');
+    expect(spawnedArgs, ['/opt/gild/services/relay/server/index.mjs']);
+    expect(spawnedEnv?['HOST'], '127.0.0.1');
+    expect(spawnedEnv?['PORT'], '14178');
+    expect(spawnedEnv?['HERDR_MOBILE_TOKEN'], '');
+
+    await mgr.shutdown();
+    expect(spawned.killed, isTrue);
+    expect(mgr.activeHandle, isNull);
+  });
+
+  test('DesktopDaemonManager returns null gracefully when gateway and gildd binary are absent', () async {
     final mgr = DesktopDaemonManager(
       healthProbe: (_, _) async => false,
+      gatewayScriptResolver: () => null,
       binaryResolver: () => null,
     );
     final handle = await mgr.ensureLocalDaemon();
     expect(handle, isNull);
   });
 
-  test('DesktopDaemonManager spawns local gildd, waits for health, and terminates on shutdown', () async {
+  test('DesktopDaemonManager falls back to spawning local gildd when gateway script is absent', () async {
     var probeCalls = 0;
     late _FakeProcess spawned;
     List<String>? spawnedArgs;
@@ -134,9 +178,10 @@ void main() {
         probeCalls++;
         return url == 'http://127.0.0.1:14178' && probeCalls >= 2;
       },
+      gatewayScriptResolver: () => null,
       binaryResolver: () => '/opt/gild/gildd',
       portPicker: (_, _) async => 14178,
-      processStarter: (bin, args) async {
+      processStarter: (bin, args, {environment}) async {
         spawnedArgs = args;
         spawned = _FakeProcess(4242);
         return spawned;
@@ -183,6 +228,11 @@ void main() {
     expect(find.byType(SessionsDrawer), findsOneWidget);
     expect(find.byType(ChatFeedView), findsOneWidget);
     expect(find.byType(ComposerBar), findsOneWidget);
+    expect(find.byKey(const Key('desktop-crafted-composer')), findsOneWidget);
+    expect(find.byKey(const Key('composer-plus-btn')), findsOneWidget);
+    expect(find.byKey(const Key('composer-desktop-slash-btn')), findsOneWidget);
+    expect(find.byKey(const Key('composer-desktop-at-btn')), findsOneWidget);
+    expect(find.byKey(const Key('composer-desktop-hash-btn')), findsOneWidget);
     expect(find.byType(RightInspectorDrawer), findsOneWidget);
     expect(tester.takeException(), isNull);
     controller.dispose();

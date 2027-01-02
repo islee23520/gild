@@ -1,13 +1,24 @@
 //! Optional local Python probe bridge for rich native transcripts and Factory DAGs,
 //! with graceful pure-Rust fallback when probes or `python3` are unavailable.
 
+use std::collections::HashMap;
 use std::path::{Path, PathBuf};
-use std::time::Duration;
+use std::sync::{Mutex, OnceLock};
+use std::time::{Duration, Instant};
 
 use gild_probes::ScreenFooter;
 use serde_json::{json, Value};
 use tokio::process::Command;
 use tokio::time::timeout;
+
+const PROBE_FRESH_TTL: Duration = Duration::from_millis(2500);
+const PROBE_STALE_FALLBACK_TTL: Duration = Duration::from_secs(15);
+const MAX_PROBE_CACHE_ENTRIES: usize = 64;
+
+fn agy_probe_cache() -> &'static Mutex<HashMap<String, (Instant, Value)>> {
+    static CACHE: OnceLock<Mutex<HashMap<String, (Instant, Value)>>> = OnceLock::new();
+    CACHE.get_or_init(|| Mutex::new(HashMap::new()))
+}
 
 /// Resolves the directory containing `agy_probe.py` and `dag_probe.py`.
 #[must_use]
@@ -70,10 +81,30 @@ pub async fn probe_local_agy_chat(
     if address.contains('/') {
         return None;
     }
-    let probes_dir = resolve_probes_dir()?;
+    let turns_arg = if max_turns.trim().is_empty() { "32" } else { max_turns.trim() };
+    let cache_key = format!("{address}|{turns_arg}");
+    let stale_backup = if let Ok(guard) = agy_probe_cache().lock() {
+        if let Some((at, cached)) = guard.get(&cache_key) {
+            let age = at.elapsed();
+            if age < PROBE_FRESH_TTL {
+                return Some(cached.clone());
+            }
+            if age < PROBE_STALE_FALLBACK_TTL {
+                Some(cached.clone())
+            } else {
+                None
+            }
+        } else {
+            None
+        }
+    } else {
+        None
+    };
+    let Some(probes_dir) = resolve_probes_dir() else {
+        return stale_backup;
+    };
     let script = probes_dir.join("agy_probe.py");
     let screen_hint: String = screen_text.chars().take(600).collect();
-    let turns_arg = if max_turns.trim().is_empty() { "32" } else { max_turns.trim() };
     let args = vec![
         cwd.to_owned(),
         address.to_owned(),
@@ -86,9 +117,22 @@ pub async fn probe_local_agy_chat(
         String::new(),
         turns_arg.to_owned(),
     ];
-    let obj = run_probe_json(&script, &args, Duration::from_secs(4)).await?;
-    let has_provider = obj.get("provider").and_then(Value::as_str).is_some();
-    has_provider.then_some(obj)
+    let Some(obj) = run_probe_json(&script, &args, Duration::from_secs(4)).await else {
+        return stale_backup;
+    };
+    if obj.get("provider").and_then(Value::as_str).is_some() {
+        if let Ok(mut guard) = agy_probe_cache().lock() {
+            if guard.len() >= MAX_PROBE_CACHE_ENTRIES && !guard.contains_key(&cache_key) {
+                guard.retain(|_, (t, _)| t.elapsed() < PROBE_STALE_FALLBACK_TTL);
+                if guard.len() >= MAX_PROBE_CACHE_ENTRIES {
+                    guard.clear();
+                }
+            }
+            guard.insert(cache_key, (Instant::now(), obj.clone()));
+        }
+        return Some(obj);
+    }
+    stale_backup
 }
 
 /// Runs `dag_probe.py` for a workspace to discover live DAG runs and library templates.

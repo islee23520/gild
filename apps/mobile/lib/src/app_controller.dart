@@ -764,7 +764,7 @@ class HerdrAppController extends ChangeNotifier {
   List<String> configExtraPaths = const [];
   Map<String, dynamic>? configOrchestrationGraph;
   List<String> workspaceFiles = const [];
-  Timer? _pollTimer, _draftSaveTimer, _missingRecheckTimer, _presenceTimer, _presenceHeartbeat, _postSendTimer;
+  Timer? _pollTimer, _draftSaveTimer, _missingRecheckTimer, _presenceTimer, _presenceHeartbeat, _postSendTimer, _sseStateDebounceTimer;
   bool _disposed = false, _stateBusy = false, _chatBusy = false, _pollingEnabled = false, _appActive = true, _localPrefsLoaded = false, _hasSavedMainAgentIcon = false;
   int _stateBusySinceMs = 0, _chatBusySinceMs = 0;
   Future<void> _saveQueue = Future<void>.value();
@@ -1098,6 +1098,7 @@ class HerdrAppController extends ChangeNotifier {
     if (!active) {
       _pollTimer?.cancel(); _pollTimer = null;
       _presenceHeartbeat?.cancel(); _presenceHeartbeat = null;
+      _sseStateDebounceTimer?.cancel(); _sseStateDebounceTimer = null;
       _sseClient.stop();
     } else if (_pollingEnabled) {
       if (activeAddress != null && activeAddress!.isNotEmpty) {
@@ -1117,7 +1118,10 @@ class HerdrAppController extends ChangeNotifier {
     if (type == 'theme.changed') {
       handleIncomingThemeChanged(evt);
     } else if (type == 'state' || type == 'sessions' || type == 'session' || type == 'machines') {
-      unawaited(refreshStateOnly());
+      _sseStateDebounceTimer?.cancel();
+      _sseStateDebounceTimer = Timer(const Duration(milliseconds: 350), () {
+        if (!_disposed && _appActive) unawaited(refreshStateOnly());
+      });
     } else if (type == 'transcript' || type == 'chat' || type == 'feed') {
       final targetAddr = '${evt['address'] ?? ''}'.trim();
       if (targetAddr.isEmpty || targetAddr == activeAddress) {
@@ -1627,7 +1631,9 @@ class HerdrAppController extends ChangeNotifier {
           (_turnsGatewayKey.isEmpty || _turnsGatewayKey == gatewayKey) &&
           _turnsFgPid > 0 &&
           snap.terminalFgPid == 0;
-      final isRawOutputFallback = !snap.usingNative && snap.turns.length == 1 && snap.turns.first.role == 'output';
+      final isRawOutputFallback = !snap.usingNative &&
+          ((snap.turns.length == 1 && snap.turns.first.role == 'output') ||
+              (incomingConvId.isEmpty && _turnsConvId.isNotEmpty));
       final isTransientSameSessionRawFallback = isRawOutputFallback &&
           !fgPidDropped &&
           _turnsUsingNative &&
@@ -3808,6 +3814,7 @@ class HerdrAppController extends ChangeNotifier {
     _presenceTimer?.cancel();
     _presenceHeartbeat?.cancel();
     _postSendTimer?.cancel();
+    _sseStateDebounceTimer?.cancel();
     _sseClient.dispose();
     if (_ownsMediaCache) mediaCache.zeroizeAndClear();
     _liveTransport.close();
