@@ -78,9 +78,22 @@ test('install.py copies all themes/*.json including gild-obsidian.json', () => {
     const res = JSON.parse(out.trim());
     assert.equal(res.ok, true);
     assert.equal(fs.existsSync(path.join(tmpHome, 'themes', 'gild-obsidian.json')), true);
+    assert.equal(fs.existsSync(path.join(tmpHome, 'themes', 'gild-paper-light.json')), true);
+    assert.equal(fs.existsSync(path.join(tmpHome, 'themes', 'gild-optical-dark.json')), true);
     assert.equal(fs.existsSync(path.join(tmpHome, 'themes', 'tokyo-night.json')), true);
   } finally {
     fs.rmSync(tmpHome, { recursive: true, force: true });
+  }
+});
+
+test('gild-paper-light.json and gild-optical-dark.json pass WCAG AA semantic contrast', () => {
+  for (const [file, expectDark] of [['gild-paper-light.json', false], ['gild-optical-dark.json', true]]) {
+    const theme = JSON.parse(fs.readFileSync(path.join(ROOT, 'themes', file), 'utf8'));
+    const sem = semanticTokens({ background: theme.background, ...theme.colors });
+    assert.equal(sem.dark, expectDark, `${file} dark mode mismatch`);
+    for (const hex of [sem.working, sem.blocked, sem.done, theme.colors.accent, theme.foreground, theme.colors.muted]) {
+      assert.ok(contrastRatio(hex, theme.background) >= 4.5, `${file}: contrast < 4.5 for ${hex}`);
+    }
   }
 });
 

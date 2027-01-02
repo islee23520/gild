@@ -9,6 +9,7 @@ import 'package:herdr_chat_mobile/src/viewport_layout.dart';
 import 'package:herdr_chat_mobile/src/widgets/answer_card.dart';
 import 'package:herdr_chat_mobile/src/widgets/chat_feed_view.dart';
 import 'package:herdr_chat_mobile/src/widgets/composer_bar.dart';
+import 'package:herdr_chat_mobile/src/widgets/dag_inspector_tab.dart';
 import 'package:herdr_chat_mobile/src/widgets/markdown_view.dart';
 import 'package:herdr_chat_mobile/src/widgets/sessions_drawer.dart';
 
@@ -30,6 +31,40 @@ void main() {
     expect(pal.fg, const Color(0xFFF2F3F5));
     expect(HerdrPalette.dark.bg, pal.bg);
     expect(normalizeThemePresetId('gild-crafted'), 'gild-obsidian');
+  });
+
+  test('Grok Paper Light and Optical Glass Dark presets are registered alongside OS auto-follow', () {
+    final paper = findThemePreset('gild-paper-light');
+    final optical = findThemePreset('gild-optical-dark');
+    expect(paper, isNotNull);
+    expect(paper!.brightness, Brightness.light);
+    expect(paper.palette.bg, const Color(0xFFFFFFFF));
+    expect(paper.palette.chrome, const Color(0xFFF2F6F8));
+    expect(paper.palette.fg, const Color(0xFF131413));
+    expect(HerdrPalette.light.bg, paper.palette.bg);
+    expect(optical, isNotNull);
+    expect(optical!.brightness, Brightness.dark);
+    expect(optical.palette.bg, const Color(0xFF0E1014));
+  });
+
+  testWidgets('DagInspectorTab renders Grok Bot stage frames cleanly in Light & Dark at 280pt with 0 overflows', (tester) async {
+    final c = HerdrAppController(initialDemoMode: true);
+    await c.init(enablePolling: false);
+    addTearDown(c.dispose);
+    for (final brightness in [Brightness.light, Brightness.dark]) {
+      await tester.pumpWidget(MaterialApp(
+        theme: buildHerdrTheme(brightness),
+        home: Scaffold(
+          body: SizedBox(
+            width: 280,
+            height: 760,
+            child: DagInspectorTab(controller: c, onCloseDrawer: () {}),
+          ),
+        ),
+      ));
+      await tester.pumpAndSettle();
+      expect(tester.takeException(), isNull);
+    }
   });
 
   testWidgets('MarkdownBlockView uses monochrome inline code (not purple) and understated blue links even on warm presets', (tester) async {

@@ -754,14 +754,14 @@ class _ComposerBarState extends State<ComposerBar> {
                 if (slimMode) {
                   return Container(
                     key: const Key('slim-single-row-composer'),
-                    padding: const EdgeInsets.fromLTRB(8, 5, 7, 5),
+                    padding: const EdgeInsets.fromLTRB(9, 5, 7, 5),
                     decoration: BoxDecoration(
                       color: tok.surfaceBg,
-                      borderRadius: BorderRadius.circular(22),
+                      borderRadius: BorderRadius.circular(24),
                       border: Border.all(color: callBorderColor, width: 1.0),
                       boxShadow: p.isDark
-                          ? [BoxShadow(color: Colors.black.withValues(alpha: 0.28), blurRadius: 16, offset: const Offset(0, 6))]
-                          : [BoxShadow(color: Colors.black.withValues(alpha: 0.06), blurRadius: 12, offset: const Offset(0, 3))],
+                          ? [BoxShadow(color: Colors.black.withValues(alpha: 0.32), blurRadius: 18, offset: const Offset(0, 6))]
+                          : [BoxShadow(color: Colors.black.withValues(alpha: 0.07), blurRadius: 14, offset: const Offset(0, 4))],
                     ),
                     child: Row(
                       crossAxisAlignment: CrossAxisAlignment.center,
@@ -791,11 +791,11 @@ class _ComposerBarState extends State<ComposerBar> {
                 return Container(
                   decoration: BoxDecoration(
                     color: tok.surfaceBg,
-                    borderRadius: BorderRadius.circular(16),
+                    borderRadius: BorderRadius.circular(20),
                     border: Border.all(color: callBorderColor, width: callActive ? 1.4 : 1.0),
                     boxShadow: p.isDark
-                        ? [BoxShadow(color: Colors.black.withValues(alpha: 0.28), blurRadius: 16, offset: const Offset(0, 6))]
-                        : null,
+                        ? [BoxShadow(color: Colors.black.withValues(alpha: 0.32), blurRadius: 18, offset: const Offset(0, 6))]
+                        : [BoxShadow(color: Colors.black.withValues(alpha: 0.06), blurRadius: 14, offset: const Offset(0, 4))],
                   ),
                   child: Column(
                     mainAxisSize: MainAxisSize.min,

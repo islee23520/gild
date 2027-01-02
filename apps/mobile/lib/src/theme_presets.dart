@@ -57,6 +57,12 @@ HerdrPalette _derivePalette({
 final List<DesktopThemePreset> kDesktopThemePresets = List.unmodifiable([
   const DesktopThemePreset(id: 'gild-obsidian', label: 'Gild Obsidian', brightness: Brightness.dark, palette: HerdrPalette.dark),
   DesktopThemePreset(
+    id: 'gild-optical-dark',
+    label: 'Optical Glass Dark',
+    brightness: Brightness.dark,
+    palette: _derivePalette(bg: 0xFF0E1014, chrome: 0xFF14161C, raised: 0xFF1E2028, border: 0xFF262934, fg: 0xFFF7F8FA, accent: 0xFF8C63F5, red: 0xFFF43F5E, green: 0xFF34D399, yellow: 0xFFFBBF24, purple: 0xFFA78BFA, isDark: true),
+  ),
+  DesktopThemePreset(
     id: 'tokyo-night',
     label: 'Tokyo Night',
     brightness: Brightness.dark,
@@ -176,6 +182,7 @@ final List<DesktopThemePreset> kDesktopThemePresets = List.unmodifiable([
     brightness: Brightness.dark,
     palette: _derivePalette(bg: 0xFF000000, chrome: 0xFF090909, raised: 0xFF161616, border: 0xFF3A3A3A, fg: 0xFFFFFFFF, accent: 0xFFB6B6B6, red: 0xFFEF4444, green: 0xFF22C55E, yellow: 0xFFEAB308, purple: 0xFFC084FC, isDark: true),
   ),
+  const DesktopThemePreset(id: 'gild-paper-light', label: 'Grok Paper Light', brightness: Brightness.light, palette: HerdrPalette.light),
   const DesktopThemePreset(id: 'default-light', label: 'Clean Light', brightness: Brightness.light, palette: HerdrPalette.light),
   DesktopThemePreset(
     id: 'catppuccin-latte',

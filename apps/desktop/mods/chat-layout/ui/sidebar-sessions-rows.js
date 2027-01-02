@@ -66,9 +66,9 @@ export const renderFleetSessionRow = ({
   const timeText = formatFleetSessionTime(s.time, now);
   const tip = `${s.title}\n${s.machineLabel} · ${s.cwd || s.id}\n${selectMode ? '클릭해 다중 선택/해제' : (s.isLive ? '실행 중 (클릭해 바로 이동)' : '종료됨 (클릭해 워크스페이스 이어가기)')}`;
 
-  return h_flex().id(`sb-sess-row-${idx}`).tooltip(tip).ml(6 + indent).mr(6).px(8).py(5.5).gap(6).items_center().min_w(0).overflow_hidden().rounded(7).cursor_pointer()
-    .bg(checked ? alpha(t.accent, 0.12) : (isSel ? alpha(t.foreground, 0.09) : '#00000000'))
-    .hover((h) => h.bg(checked ? alpha(t.accent, 0.16) : (isSel ? alpha(t.foreground, 0.09) : alpha(t.foreground, 0.05))))
+  return h_flex().id(`sb-sess-row-${idx}`).tooltip(tip).ml(6 + indent).mr(6).px(8).py(6).gap(6).items_center().min_w(0).overflow_hidden().rounded(9).cursor_pointer()
+    .bg(checked ? alpha(t.accent, 0.12) : (isSel ? alpha(t.foreground, sem.dark ? 0.1 : 0.07) : '#00000000'))
+    .hover((h) => h.bg(checked ? alpha(t.accent, 0.16) : (isSel ? alpha(t.foreground, sem.dark ? 0.1 : 0.07) : alpha(t.foreground, 0.05))))
     .on_click((_e, ncx) => { if (selectMode) onToggleSelect(archKey, ncx); else onOpen(s, ncx); })
     .when(selectMode, (e) => e.child(checkGlyph(checked, false, t)))
     .child(h_flex().h(17).px(4).rounded(4).flex_shrink(0).items_center().justify_center()

@@ -83,3 +83,15 @@ Selected at OpenGestalt Epoch 0 Human Checkpoint combining **Variant B (Muse War
 - **Pixel-Aligned Pipeline Cards**: Vertically center avatar + text inside compact cards (`align-items: center`, zero dead bottom space). Encode status cleanly on the outer circular ring without colliding corner status dots. Separate non-truncating status labels (`DONE`, `RUNNING`, `WAIT`, `FAILED`) from truncated model/title text so status words are never sliced.
 - **Calm Plan / Todo Strip**: Use a `2px` continuous linear progress bar with subtle active-row tint — zero `01/02/03` zero-padded indices, zero `• ━ • • •` dot-dash progress toys, zero duplicated active-step titles.
 - **Image Feedback / Markup UX+AX**: Always provide Zoom/Pan (`Fit`, `50%–400%`) before and during drawing, object-based `Select / Move / Resize / Delete` for boxes and arrows, numbered callout pins (`#1`, `#2`, ...) with per-pin comments, and structured agent `bbox [x, y, w, h]` output.
+
+## Grok Bot × Optical Craft System (Epoch 1 — Locked)
+Approved at OpenGestalt Epoch 1 Human Checkpoint for live Desktop GPUI (`0.1.125`) and Mobile Flutter (`0.2.89+102`) parity:
+- **Dual First-Class Theme Presets + OS Auto-Follow**:
+  - **Grok Paper Light (`gild-paper-light`)**: `#FFFFFF` paper canvas, `#F2F6F8` subtle frosted vibrancy sidebar chrome, `#F4F4F6` soft surface, `#E5E7EB` crisp hairline border, `#131413` ink, `#0EA5E9` / `#6D4AFF` / `#047857` / `#B45309` / `#DC2626` WCAG AA semantic signals.
+  - **Optical Glass Dark (`gild-optical-dark`)**: `#0E1014` deep obsidian canvas, `#14161C` chrome, `#16181E` surface, `#1E2028` raised card, `#262934` border, `#F7F8FA` ink, `#9B7BFF` / `#34D399` / `#FBBF24` / `#FB7185` WCAG AA semantic signals (alongside legacy `gild-obsidian`).
+  - Mobile defaults to `auto` (`kDefaultThemePreset = 'auto'`), switching seamlessly with the OS theme between Light Paper and Dark Obsidian/Optical.
+- **Portrait Avatar Preservation Rule**: Always preserve Gild's signature portrait/character avatars (`personaAvatar` on Desktop GPUI, `TeammateAvatarBadge` / `DoriAvatarBadge` / `UserProfileAvatar` on Mobile Flutter). Never replace portrait avatars with generic geometric shapes.
+- **Semantic Thin-Outline DAG Stage Frames**: Wrap each pipeline stage in a semantic colored thin-outline rounded container (`14px` radius, subtle 4% tint fill) with a floating pill header (`999px` radius, status dot + crisp label) across both Desktop and Mobile (overflow-free down to `280pt`).
+- **Floating Capsule Composer & Circular Monochrome CTA**: Use a floating capsule composer (`24px` slim / `20px` expanded) paired with a high-contrast solid monochrome circular `↑` send button (`999px` / `CircleBorder`).
+- **Calm Conversational Approval Cards**: Replace heavy amber warning banners with clean surface cards displaying status, concise metadata, secondary `보기` (`Look`) action, and solid monochrome `생체 승인` (`Approve`) pill CTA.
+- **Airy Borderless Lists & Clean User Bubbles**: Remove cluttered per-row horizontal dividers in Mobile session lists and remove `2.5px` colored left accent stripes from Mobile user chat bubbles in favor of clean rounded tonal surfaces.

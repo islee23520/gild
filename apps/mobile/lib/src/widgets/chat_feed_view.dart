@@ -654,26 +654,18 @@ class _ChatFeedViewState extends State<ChatFeedView> {
                           const SizedBox(height: 6),
                           Container(
                             width: double.infinity,
+                            padding: const EdgeInsets.fromLTRB(13, 9, 13, 10),
                             decoration: BoxDecoration(
                               color: p.userBubble,
-                              borderRadius: BorderRadius.circular(13),
-                              border: Border.all(color: p.border),
+                              borderRadius: BorderRadius.circular(16),
+                              border: Border.all(color: p.hairline),
                             ),
-                            child: ClipRRect(
-                              borderRadius: BorderRadius.circular(12),
-                              child: Container(
-                                padding: const EdgeInsets.fromLTRB(12, 9, 12, 10),
-                                decoration: BoxDecoration(
-                                  border: Border(left: BorderSide(color: p.accent.withValues(alpha: 0.85), width: 2.5)),
-                                ),
-                                child: Column(
-                                  crossAxisAlignment: CrossAxisAlignment.start,
-                                  children: [
-                                    if (turn.text.isNotEmpty) MarkdownBlockView(text: turn.text),
-                                    TurnAttachmentsStrip(controller: c, turn: turn),
-                                  ],
-                                ),
-                              ),
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                if (turn.text.isNotEmpty) MarkdownBlockView(text: turn.text),
+                                TurnAttachmentsStrip(controller: c, turn: turn),
+                              ],
                             ),
                           ),
                         ],

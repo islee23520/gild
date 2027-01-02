@@ -17,6 +17,8 @@ BACKUP_TARGETS = (
     ("mods/chat-layout", "dir"),
     ("themes/tokyo-night.json", "file"),
     ("themes/gild-obsidian.json", "file"),
+    ("themes/gild-paper-light.json", "file"),
+    ("themes/gild-optical-dark.json", "file"),
     ("keys.json", "file"),
 )
 APP_INSTALL_SH = "https://releases.herdr.dev/app/install.sh"

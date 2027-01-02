@@ -196,8 +196,8 @@ export const renderComposer = (ctx) => {
     .when(Boolean(target?.address && !target.isDori && !target.isRoom), (e) => withChild(e, renderGuestReplyBanner(ctx)))
     .child(
       v_flex().w_full().min_w(0).items_center().px(22).pb(slimMode ? 12 : 14).pt(anyMenu ? 0 : 6).child(
-      v_flex().id('composer-drop').w_full().max_w(800).min_w(0).overflow_hidden().rounded(slimMode ? 16 : 18)
-        .border(1).border_color(view.inputFocused ? alpha(t.accent, 0.62) : alpha(t.border, 0.72)).bg(t.surface)
+      v_flex().id('composer-drop').w_full().max_w(800).min_w(0).overflow_hidden().rounded(slimMode ? 24 : 20)
+        .border(1).border_color(view.inputFocused ? alpha(t.accent, 0.65) : alpha(t.border, sem.dark ? 0.85 : 0.95)).bg(sem.dark ? t.surface : t.background)
         .on_drop((e, cx) => { if (e?.paths?.length) { cx.stop_propagation(); appendAttachments(view, e.paths, cx); } })
         .when(!anyMenu && !target?.isDori && !target?.isRoom, (el) => withChild(el, renderPlanStrip(ctx)))
         .when(showDoriToBar, (el) => withChild(el, renderDoriComposerToBar(ctx)))

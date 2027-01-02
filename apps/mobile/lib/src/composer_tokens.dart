@@ -25,7 +25,7 @@ class CraftedComposerTokens {
 
   factory CraftedComposerTokens.fromPalette(HerdrPalette p) => CraftedComposerTokens(
         canvasBg: p.bg,
-        surfaceBg: p.surface,
+        surfaceBg: p.isDark ? p.surface : p.bg,
         secondaryBg: p.secondaryBtn,
         hairline: p.hairline,
         controlInk: p.dim,
@@ -35,8 +35,8 @@ class CraftedComposerTokens {
         sendFg: p.monoPrimaryFg,
         approvalBar: p.yellow,
         quoteBar: p.accent,
-        inputRadius: 16.0,
-        coverPillRadius: 20.0,
+        inputRadius: 20.0,
+        coverPillRadius: 22.0,
       );
 
   final Color canvasBg;

@@ -243,7 +243,7 @@ class _DagInspectorTabState extends State<DagInspectorTab> {
             const SizedBox(height: 8),
             Container(
               padding: const EdgeInsets.all(8),
-              decoration: BoxDecoration(color: p.chrome, borderRadius: BorderRadius.circular(10), border: Border.all(color: p.border)),
+              decoration: BoxDecoration(color: p.chrome, borderRadius: BorderRadius.circular(14), border: Border.all(color: p.border)),
               child: DagPipelineCanvas(
                 run: curRun,
                 runKey: runKey,
@@ -285,10 +285,10 @@ class _DagInspectorTabState extends State<DagInspectorTab> {
     final act = run['status'] == 'running' ? asMapVal(run['activity']) : const <String, dynamic>{};
     final actLabel = ['${act['phase'] ?? ''}'.trim(), '${act['tool'] ?? ''}'.trim()].where((s) => s.isNotEmpty).join(' · ');
     final total = asIntVal(run['total']) > 0 ? asIntVal(run['total']) : 1;
-    const cells = 10;
-    final doneCells = ((done / total) * cells).round().clamp(0, cells);
-    final runCells = running > 0 ? ((running / total) * cells).round().clamp(1, cells - doneCells) : 0;
-    return _box(p, borderColor: awaitingApproval ? p.yellow.withValues(alpha: 0.55) : (running > 0 ? p.accent.withValues(alpha: 0.55) : p.hairline), child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+    const trackW = 56.0;
+    final doneW = ((done / total) * trackW).clamp(0.0, trackW);
+    final runW = running > 0 ? ((running / total) * trackW).clamp(6.0, trackW - doneW) : 0.0;
+    return _box(p, borderColor: awaitingApproval ? p.border : (running > 0 ? p.accent.withValues(alpha: 0.45) : p.hairline), child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
       Wrap(spacing: 6, runSpacing: 4, crossAxisAlignment: WrapCrossAlignment.center, children: [
         _chip(run['source'] == 'factory' ? 'FACTORY WORKFLOW' : 'SWARM × DAG', run['source'] == 'factory' ? p.purple : p.accent),
         if (awaitingApproval)
@@ -301,42 +301,80 @@ class _DagInspectorTabState extends State<DagInspectorTab> {
         if (failed > 0)
           InkWell(key: const Key('dag-invalidate-failed-btn'), onTap: () => widget.controller.invalidateDagRun(runKey), child: Padding(padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2), child: Text('↻ 실패 캐시 초기화', style: TextStyle(color: p.accent, fontSize: 10.5, fontWeight: FontWeight.w700)))),
       ]),
-      const SizedBox(height: 6),
-      Wrap(spacing: 8, runSpacing: 4, crossAxisAlignment: WrapCrossAlignment.center, children: [
-        Row(mainAxisSize: MainAxisSize.min, children: [
-          for (var i = 0; i < cells; i++)
-            Container(
-              width: 7,
-              height: 5,
-              margin: const EdgeInsets.only(right: 2),
-              decoration: BoxDecoration(
-                color: i < doneCells ? p.green : (i < doneCells + runCells ? p.yellow : p.fg.withValues(alpha: 0.12)),
-                borderRadius: BorderRadius.circular(2),
-              ),
+      const SizedBox(height: 7),
+      Wrap(spacing: 8, runSpacing: 5, crossAxisAlignment: WrapCrossAlignment.center, children: [
+        ClipRRect(
+          borderRadius: BorderRadius.circular(99),
+          child: Container(
+            width: trackW,
+            height: 3,
+            color: p.fg.withValues(alpha: 0.12),
+            child: Row(
+              children: [
+                if (doneW > 0) Container(width: doneW, height: 3, color: p.green),
+                if (runW > 0) Container(width: runW, height: 3, color: p.yellow),
+              ],
             ),
-        ]),
+          ),
+        ),
         Text('완료 $done/${asIntVal(run['total'])}', style: TextStyle(color: p.green, fontSize: 10.5, fontWeight: FontWeight.w600)),
         if (running > 0) Text('● 실행 중 $running', style: TextStyle(color: p.yellow, fontSize: 10.5, fontWeight: FontWeight.w600)),
         if (failed > 0) Text('✕ 실패 $failed', style: TextStyle(color: p.red, fontSize: 10.5, fontWeight: FontWeight.w600)),
-        if (awaitingApproval)
-          ActionChip(
-            key: const Key('dag-biometric-approve-canvas'),
-            visualDensity: VisualDensity.compact,
-            backgroundColor: p.yellow.withValues(alpha: 0.16),
-            side: BorderSide(color: p.yellow.withValues(alpha: 0.55)),
-            avatar: Icon(Icons.fingerprint_rounded, size: 14, color: p.yellow),
-            label: Text(
-              '생체 승인 → 캔버스',
-              style: TextStyle(color: p.yellow, fontSize: 10.5, fontWeight: FontWeight.w700),
-            ),
-            onPressed: () => Navigator.of(context).push(
-              CanvasStudioScreen.route(
-                widget.controller,
-                canvasId: runKey,
-              ),
-            ),
-          ),
       ]),
+      if (awaitingApproval) ...[
+        const SizedBox(height: 8),
+        Container(
+          padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 7),
+          decoration: BoxDecoration(
+            color: p.isDark ? p.surface : p.bg,
+            borderRadius: BorderRadius.circular(11),
+            border: Border.all(color: p.border),
+          ),
+          child: Row(
+            children: [
+              Container(width: 6, height: 6, decoration: BoxDecoration(color: p.yellow, shape: BoxShape.circle)),
+              const SizedBox(width: 7),
+              Expanded(
+                child: Text(
+                  '오너 생체 승인 대기 중',
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(color: p.fg, fontSize: 11, fontWeight: FontWeight.w600),
+                ),
+              ),
+              const SizedBox(width: 6),
+              InkWell(
+                key: const Key('dag-biometric-approve-canvas'),
+                borderRadius: BorderRadius.circular(999),
+                onTap: () => Navigator.of(context).push(
+                  CanvasStudioScreen.route(
+                    widget.controller,
+                    canvasId: runKey,
+                  ),
+                ),
+                child: Container(
+                  padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+                  decoration: BoxDecoration(
+                    color: p.monoPrimaryBg,
+                    borderRadius: BorderRadius.circular(999),
+                  ),
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Icon(Icons.fingerprint_rounded, size: 13, color: p.monoPrimaryFg),
+                      const SizedBox(width: 4),
+                      Text(
+                        '생체 승인 → 캔버스',
+                        style: TextStyle(color: p.monoPrimaryFg, fontSize: 10.5, fontWeight: FontWeight.w700),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ),
+      ],
     ]));
   }
 

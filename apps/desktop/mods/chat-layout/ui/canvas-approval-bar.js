@@ -4,7 +4,7 @@ import { appHome, exec, notify, setShared, shared } from 'herdr';
 import { openCanvasStudio } from '../lib/canvas-studio.js';
 import { TARGET_KEY } from '../lib/channels.js';
 import { alpha, middleEllipsis, semanticTokens } from '../lib/format.js';
-import { badge, miniBtn, uiIcon } from './primitives.js';
+import { badge, uiIcon } from './primitives.js';
 
 export const isAwaitingApproval = (curRun) =>
   Boolean(curRun && curRun.status === 'paused' && curRun.pauseReason === 'awaiting_approval');
@@ -58,43 +58,79 @@ export const renderCanvasApprovalBar = ({ curRun, insp = null, t, sem = null, on
     }, ncx);
   };
 
-  return v_flex()
+  return h_flex()
     .id(`dag-approval-bar-${curRun?.key || 'run'}`)
     .w_full()
     .min_w(0)
-    .px(9)
-    .py(7)
-    .gap(5)
-    .rounded(8)
-    .bg(alpha(s.working, 0.12))
+    .px(12)
+    .py(9)
+    .gap(10)
+    .items_center()
+    .rounded(12)
+    .bg(t.surface)
     .border(1)
-    .border_color(alpha(s.working, 0.65))
+    .border_color(alpha(t.border, 0.9))
     .child(
-      h_flex()
-        .w_full()
+      v_flex()
+        .flex_1()
         .min_w(0)
-        .gap(5)
-        .items_center()
-        .child(uiIcon('shield', 12, s.working))
-        .child(div().flex_1().min_w(0).truncate().text_size(10.5).font_semibold().text_color(t.foreground).child(meta.title))
-        .child(badge('AWAITING', t, true))
+        .gap(2)
+        .child(
+          h_flex()
+            .w_full()
+            .min_w(0)
+            .gap(6)
+            .items_center()
+            .child(div().size(6).rounded(99).flex_shrink(0).bg(s.working))
+            .child(div().flex_1().min_w(0).truncate().text_size(10.5).font_semibold().text_color(t.foreground).child(meta.title))
+            .child(badge('AWAITING', t, true))
+        )
+        .child(div().w_full().min_w(0).truncate().text_size(9.5).text_color(t.muted).child(meta.detail))
     )
     .child(
       h_flex()
-        .w_full()
-        .min_w(0)
+        .flex_shrink(0)
         .gap(6)
         .items_center()
-        .child(div().flex_1().min_w(0).truncate().text_size(9.5).text_color(t.muted).child(meta.detail))
         .child(
-          miniBtn(
-            `dag-open-canvas-approval-${curRun?.key || 'run'}`,
-            h_flex().gap(3).items_center().child(uiIcon('lock', 10, s.working)).child('캔버스에서 생체 승인'),
-            true,
-            t,
-            handleOpen,
-            'Canvas Studio에서 생체 서명 승인 열기',
-          )
+          h_flex()
+            .id(`dag-look-canvas-approval-${curRun?.key || 'run'}`)
+            .tooltip('Canvas Studio에서 상세 보기')
+            .h(26)
+            .px(10)
+            .rounded(99)
+            .items_center()
+            .justify_center()
+            .cursor_pointer()
+            .bg('#00000000')
+            .border(1)
+            .border_color(alpha(t.border, 0.9))
+            .text_size(10)
+            .font_semibold()
+            .text_color(t.foreground)
+            .hover((st) => st.bg(t.hover))
+            .on_click(handleOpen)
+            .child('보기')
+        )
+        .child(
+          h_flex()
+            .id(`dag-open-canvas-approval-${curRun?.key || 'run'}`)
+            .tooltip('Canvas Studio에서 생체 서명 승인 열기')
+            .h(26)
+            .px(11)
+            .gap(4)
+            .rounded(99)
+            .items_center()
+            .justify_center()
+            .cursor_pointer()
+            .bg(t.foreground)
+            .text_size(10)
+            .font_semibold()
+            .text_color(t.background)
+            .hover((st) => st.opacity(0.88))
+            .on_click(handleOpen)
+            .child(uiIcon('lock', 10, t.background))
+            .child('캔버스에서 생체 승인')
         )
     );
 };

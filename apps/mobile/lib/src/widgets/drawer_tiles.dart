@@ -25,13 +25,13 @@ Widget buildDrawerSessionTile({
   final isShell = !s.isDori && !s.isAgent;
   return InkWell(
     onTap: onTap,
-    borderRadius: BorderRadius.circular(8),
+    borderRadius: BorderRadius.circular(10),
     child: Container(
-      margin: const EdgeInsets.symmetric(vertical: 1),
-      padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 7),
+      margin: const EdgeInsets.symmetric(vertical: 1.5),
+      padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 7.5),
       decoration: BoxDecoration(
-        color: selected ? p.tonalWash : Colors.transparent,
-        borderRadius: BorderRadius.circular(8),
+        color: selected ? p.activeSessionFill : Colors.transparent,
+        borderRadius: BorderRadius.circular(10),
       ),
       child: Row(
         children: [

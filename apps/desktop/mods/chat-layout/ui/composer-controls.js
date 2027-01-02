@@ -16,13 +16,13 @@ export const renderComposerActionButton = ({
   const sz = compact ? 28 : 30;
   return canStopAgent
     ? h_flex().id('stop-agent-btn').tooltip('에이전트 실행 중단 (Esc)').size(sz).ml(compact ? 2 : 4).flex_shrink(0)
-        .rounded(compact ? 8 : 9).items_center().justify_center().cursor_pointer()
+        .rounded(99).items_center().justify_center().cursor_pointer()
         .bg(alpha(sem.blocked, 0.16)).border(1).border_color(alpha(sem.blocked, 0.45))
         .hover((st) => st.bg(alpha(sem.blocked, 0.26)).border_color(sem.blocked))
         .on_mouse_down('left', (_e, cx) => cx.stop_propagation()).on_click(stopAgent)
         .child(uiIcon('square', 11, sem.blocked))
     : h_flex().id('send-btn').tooltip(sendTooltip).size(sz).ml(compact ? 2 : 4).flex_shrink(0)
-        .rounded(compact ? 8 : 9).items_center().justify_center().cursor_pointer()
+        .rounded(99).items_center().justify_center().cursor_pointer()
         .bg(canSend ? t.foreground : alpha(t.foreground, sem.dark ? 0.08 : 0.07))
         .when(canSend, (e) => e.hover((st) => st.opacity(0.88)))
         .on_mouse_down('left', (_e, cx) => { cx.stop_propagation(); view.send(cx); })
@@ -33,7 +33,7 @@ export const renderComposerActionButton = ({
 export const renderComposerExpandButton = ({ view, t }) => {
   const expanded = typeof view.composerExpanded === 'boolean' ? view.composerExpanded : isComposerExpanded();
   return h_flex().id('composer-expand-btn').tooltip(expanded ? '입력창 축소' : '긴 글 입력창 확장')
-    .size(26).flex_shrink(0).rounded(6).items_center().justify_center().cursor_pointer()
+    .size(26).flex_shrink(0).rounded(99).items_center().justify_center().cursor_pointer()
     .bg(expanded ? alpha(t.accent, 0.14) : '#00000000')
     .hover((st) => st.bg(t.hover))
     .on_mouse_down('left', (_e, cx) => cx.stop_propagation())
@@ -44,8 +44,8 @@ export const renderComposerExpandButton = ({ view, t }) => {
 export const renderComposerSlimRow = ({
   ctx, view, t, sem, inputEl, canStopAgent, canSend, sendTooltip, stopAgent,
 }) =>
-  h_flex().id('composer-slim-row').w_full().min_w(0).px(8).py(5).gap(4).items_center()
-    .child(h_flex().id('attach-btn').tooltip('파일 첨부').size(26).flex_shrink(0).rounded(6).items_center().justify_center().cursor_pointer()
+  h_flex().id('composer-slim-row').w_full().min_w(0).px(10).py(6).gap(5).items_center()
+    .child(h_flex().id('attach-btn').tooltip('파일 첨부').size(26).flex_shrink(0).rounded(99).items_center().justify_center().cursor_pointer()
       .bg('#00000000').hover((st) => st.bg(t.hover))
       .on_click((_e, cx) => pickAndAttachFiles(view, cx))
       .child(uiIcon('plus', 14, t.muted)))

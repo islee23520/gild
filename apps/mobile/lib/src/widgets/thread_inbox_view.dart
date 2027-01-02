@@ -217,13 +217,13 @@ class _ThreadInboxViewState extends State<ThreadInboxView> {
                 const SizedBox(width: 4),
                 InkWell(
                   onTap: () => c.launchSession(machine: machineFilter == '__local__' ? null : machineFilter),
-                  borderRadius: BorderRadius.circular(8),
+                  borderRadius: BorderRadius.circular(999),
                   child: Container(
                     height: 30,
-                    padding: const EdgeInsets.symmetric(horizontal: 10),
+                    padding: const EdgeInsets.symmetric(horizontal: 11),
                     decoration: BoxDecoration(
                       color: p.tonalWash,
-                      borderRadius: BorderRadius.circular(8),
+                      borderRadius: BorderRadius.circular(999),
                     ),
                     child: Row(
                       mainAxisSize: MainAxisSize.min,
@@ -659,18 +659,15 @@ class _ThreadInboxViewState extends State<ThreadInboxView> {
         ? (c.doriInfo != null && c.doriInfo!.hcCount > 0 ? 'Direct · HC ${c.doriInfo!.hcCount} · $machineLabel' : 'Direct · $machineLabel')
         : (isTerminal ? '터미널 · $termProgBit$machineLabel' : '$provBit$titleBit$machineLabel');
 
-    return Column(
+    return Padding(
       key: _keyFor(s.address),
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 2),
-          child: Material(
-            color: active ? p.activeSessionFill : Colors.transparent,
-            borderRadius: BorderRadius.circular(12),
-            child: InkWell(
-              key: ValueKey('inbox-thread-${s.address}'),
-              borderRadius: BorderRadius.circular(12),
+      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 2.5),
+      child: Material(
+        color: active ? p.activeSessionFill : Colors.transparent,
+        borderRadius: BorderRadius.circular(11),
+        child: InkWell(
+          key: ValueKey('inbox-thread-${s.address}'),
+          borderRadius: BorderRadius.circular(11),
               onTap: () {
                 c.selectSession(s.address);
                 widget.onSelectThread?.call(s);
@@ -752,10 +749,6 @@ class _ThreadInboxViewState extends State<ThreadInboxView> {
               ),
             ),
           ),
-        ),
-        if (!active)
-          Divider(height: 1, indent: 60, endIndent: 16, color: p.hairline.withValues(alpha: 0.45)),
-      ],
-    );
+        );
   }
 }

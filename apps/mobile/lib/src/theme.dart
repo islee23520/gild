@@ -52,18 +52,18 @@ class HerdrPalette extends ThemeExtension<HerdrPalette> {
 
   static const light = HerdrPalette(
     bg: Color(0xFFFFFFFF),
-    chrome: Color(0xFFF7F7F9),
-    raised: Color(0xFFF0F1F4),
-    hover: Color(0xFFE5E7EC),
-    border: Color(0xFFE2E4EA),
-    fg: Color(0xFF0C0D10),
-    muted: Color(0xFF4B505C),
-    dim: Color(0xFF646A78),
-    accent: Color(0xFF2563EB),
-    green: Color(0xFF1F8A56),
-    yellow: Color(0xFFB7791F),
-    red: Color(0xFFC9353B),
-    purple: Color(0xFF6D28D9),
+    chrome: Color(0xFFF2F6F8),
+    raised: Color(0xFFF4F4F6),
+    hover: Color(0xFFEAECEF),
+    border: Color(0xFFE5E7EB),
+    fg: Color(0xFF131413),
+    muted: Color(0xFF4B5563),
+    dim: Color(0xFF71717A),
+    accent: Color(0xFF0EA5E9),
+    green: Color(0xFF10B981),
+    yellow: Color(0xFFF59E0B),
+    red: Color(0xFFEF4444),
+    purple: Color(0xFF7C5CFF),
   );
 
   bool get isDark => bg.computeLuminance() < 0.35;
@@ -84,18 +84,18 @@ class HerdrPalette extends ThemeExtension<HerdrPalette> {
   Color get tonalWash => fg.withValues(alpha: isDark ? 0.13 : 0.06);
 
   /// High-contrast active session row highlight clearly legible on dark OLED and light surfaces.
-  Color get activeSessionFill => isDark ? Color.alphaBlend(accent.withValues(alpha: 0.22), hover) : accent.withValues(alpha: 0.12);
+  Color get activeSessionFill => isDark ? Color.alphaBlend(accent.withValues(alpha: 0.22), hover) : fg.withValues(alpha: 0.075);
 
   /// Crisp active session outline border matching the active accent hue.
-  Color get activeSessionBorder => accent.withValues(alpha: isDark ? 0.65 : 0.42);
+  Color get activeSessionBorder => accent.withValues(alpha: isDark ? 0.65 : 0.35);
 
   /// Subtle 4% wash for low-emphasis chips and secondary strips.
   Color get quietWash => fg.withValues(alpha: isDark ? 0.045 : 0.035);
 
-  /// Borderless user message bubble surface (`#181A20` on default dark).
+  /// Borderless user message bubble surface (`#181A20` on default dark, `#F4F4F6` on light paper).
   Color get userBubble => isDark
       ? Color.lerp(raised, hover, 0.42)!
-      : Color.lerp(raised, border, 0.35)!;
+      : raised;
 
   /// High-contrast monochrome primary CTA fill (`#F2F3F5` on dark, `#0C0D10` on light).
   Color get monoPrimaryBg => fg;

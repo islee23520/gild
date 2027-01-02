@@ -6,7 +6,7 @@ import { layoutHorizontalPipeline } from '../lib/dag-pipeline-layout.js';
 import { alpha, fmtElapsedSec, semanticTokens } from '../lib/format.js';
 import { copyTextToClipboard } from '../lib/message-copy.js';
 import { renderCanvasApprovalBar } from './canvas-approval-bar.js';
-import { factoryCanvasPalette } from './factory-canvas-chrome.js';
+import { factoryCanvasPalette, renderDagStageFrame } from './factory-canvas-chrome.js';
 import { personaAvatar } from './persona-avatar.js';
 import { badge, chipBtn, miniBtn, quoteToChat, uiIcon, withChild } from './primitives.js';
 
@@ -96,7 +96,7 @@ const renderNodeCard = (n, { curRun, insp, selected, t, pal, onSelect }) => {
 
   const avSize = n.compact ? 24 : 30;
   return v_flex().id(`dag-gnode-${curRun.key}-${n.id}`).absolute().left(n.x).top(n.y).w(n.w).h(n.h)
-    .px(n.compact ? 8 : 10).py(n.compact ? 6 : 7).gap(n.compact ? 4 : 5).justify_center().rounded(10).cursor_pointer().bg(bgCol).border(selected ? 1.5 : 1).border_color(borderCol)
+    .px(n.compact ? 8 : 10).py(n.compact ? 6 : 7).gap(n.compact ? 4 : 5).justify_center().rounded(12).cursor_pointer().bg(bgCol).border(selected ? 1.5 : 1).border_color(borderCol)
     .hover((s) => s.border_color(pal.accent)).on_click(onSelect)
     .when(n.hasIn && !n.compact, (e) => e.child(div().absolute().left(-4).top(Math.round(n.h / 2) - 3).size(6).rounded(99).bg(isRun || isDone ? pal.emerald : pal.panel).border(1).border_color(ringCol)))
     .when(n.hasOut && !n.compact, (e) => e.child(div().absolute().right(-4).top(Math.round(n.h / 2) - 3).size(6).rounded(99).bg(isRun || isDone ? pal.emerald : pal.panel).border(1).border_color(ringCol)))
@@ -225,20 +225,11 @@ export const renderDagGraphView = ({ view, insp, t, query, runs, curRun, st, foc
           miniBtn('dag-inv-fail', h_flex().gap(3).items_center().child(uiIcon('rotate', 10, t.accent)).child('실패 초기화'), true, t, (_ev, ncx) => { ncx.spawn(async (icx) => { await invalidateDag(insp?.cwd || '', curRun.key, 'failed', insp?.machine || null); probeDags(icx); }); })
         )
       ))
-      .child(div().relative().w_full().min_w(0).rounded(10).bg(alpha(pal.panel, 0.52)).border(1).border_color(pal.border).overflow_hidden()
+      .child(div().relative().w_full().min_w(0).rounded(12).bg(alpha(pal.panel, 0.52)).border(1).border_color(pal.border).overflow_hidden()
         .child(div().id(scrollId).w_full().min_w(0).overflow_x_scroll().pb(needsHScroll ? 12 : 0)
           .child(div().relative().w(stageW).h(pipe.stageH)
             .when(pipe.columns.length === 0, (x) => x.child(div().p(12).text_size(10).text_color(pal.muted).child('필터와 일치하는 노드가 없습니다.')))
-            .children(pipe.columns.filter((c) => c.isSwarmCluster).map((c) =>
-              pipe.orientation === 'vertical'
-                ? div().absolute().left(c.x - 6).top(c.y - 19).w(c.w + 12).h(c.h + 25).rounded(10).bg(alpha(pal.accent, 0.04)).border(1).border_color(alpha(pal.accent, 0.28))
-                : div().absolute().left(c.x - 10).top(c.y - 22).w(c.w + 20).h(c.h + 32).rounded(12).bg(alpha(pal.accent, 0.04)).border(1).border_color(alpha(pal.accent, 0.28))
-            ))
-            .children(pipe.columns.map((c) =>
-              pipe.orientation === 'vertical'
-                ? div().absolute().left(c.x).top(c.y - 16).w(c.w).text_size(8.5).font_semibold().text_color(c.isSwarmCluster ? pal.accent : pal.muted).child(c.label)
-                : div().absolute().left(c.x).top(10).w(c.w).text_center().text_size(8.5).font_semibold().text_color(c.isSwarmCluster ? pal.accent : pal.muted).child(c.label)
-            ))
+            .children(pipe.columns.map((c) => renderDagStageFrame(c, pipe.orientation, pal)))
             .when(pipe.edges.length > 0 || (pipe.busTransitions?.length || 0) > 0 || (pipe.verticalLinks?.length || 0) > 0 || pipe.mentionEdges.length > 0 || Boolean(pipe.feedbackRail), (x) => withChild(x, renderPipelineEdgesLayer(pipe, stageW, pipe.stageH, pal, { selectedId, mode })))
             .children(pipe.columns.flatMap((c) => c.nodes.map((n) => renderNodeCard(n, {
               curRun, insp, selected: n.id === selectedId, t, pal,
