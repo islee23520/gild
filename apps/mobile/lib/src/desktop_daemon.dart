@@ -131,7 +131,7 @@ class DesktopDaemonManager {
   /// launches `gildd start --bind <host>:<port>` and waits for `/api/health`.
   Future<DesktopDaemonHandle?> ensureLocalDaemon({
     String host = '127.0.0.1',
-    int preferredPort = 4178,
+    int preferredPort = 8787,
   }) async {
     final existing = _activeHandle;
     if (existing != null) {

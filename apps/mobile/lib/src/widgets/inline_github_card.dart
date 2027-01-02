@@ -16,6 +16,9 @@ class InlineGithubCard extends StatelessWidget {
   Widget build(BuildContext context) {
     final p = HerdrPalette.of(context);
     final c = controller;
+    if (!c.demoMode && c.activeProfile.isLoopback && c.connectionError == null && !c.hasAuthError) {
+      return const SizedBox.shrink();
+    }
     if (!c.demoMode && c.activeProfile.token.isNotEmpty && c.connectionError == null && !c.hostConnected) {
       final cmd = 'curl -fsSL ${c.activeProfile.cleanBaseUrl}/install.sh | bash';
       return Container(

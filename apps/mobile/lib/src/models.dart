@@ -9,6 +9,11 @@ class GatewayProfile {
   final String token;
 
   String get cleanBaseUrl => baseUrl.trim().replaceAll(RegExp(r'/+$'), '');
+  bool get isLoopback {
+    final uri = Uri.tryParse(cleanBaseUrl);
+    final host = (uri?.host ?? '').toLowerCase();
+    return host == '127.0.0.1' || host == 'localhost' || host == '::1';
+  }
   Map<String, dynamic> toJson() => {'name': name, 'baseUrl': cleanBaseUrl, 'token': token};
   factory GatewayProfile.fromJson(Map<String, dynamic> j) => GatewayProfile(
         name: '${j['name'] ?? 'Gateway'}',

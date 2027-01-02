@@ -28,6 +28,10 @@ pub(crate) fn build_health_json(state: &DaemonState) -> Value {
         "dorifaceStatus": state.doriface_status().as_str(),
         "doriDetected": dori_detected,
         "hcConnected": state.is_hc_connected(),
+        "hostConnected": true,
+        "authRequired": false,
+        "authorized": true,
+        "githubAuthEnabled": false,
         "requireE2ee": state.config.require_e2ee,
     })
 }

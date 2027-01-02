@@ -11,7 +11,8 @@ use crate::events::now_epoch_ms;
 use crate::policy::is_control_plane_path;
 use crate::routes::build_health_json;
 use crate::rpc_extra::handle_extra_rpc;
-use crate::rpc_state::{extract_terminal_items, project_state_sessions};
+use crate::rpc_probes::try_local_agy_chat_body;
+use crate::rpc_state::{extract_terminal_items, project_hc_machines, project_state_sessions};
 use crate::rpc_terminal::{handle_keys, handle_launch, handle_send, query_param, split_path_query};
 use crate::runtime::{DaemonState, LEGACY_STATE_VERSION};
 
@@ -88,7 +89,7 @@ pub async fn dispatch_inner_rpc(
             RpcResponse::json(200, &serde_json::to_value(tokens).unwrap_or_else(|_| json!({})))
         }
         ("GET", "/api/chat") => handle_chat(state, query).await,
-        ("GET", "/api/machines/status") => handle_machines_status(state),
+        ("GET", "/api/machines/status") => handle_machines_status(state).await,
         ("GET", "/api/scheduler/status") => {
             let status = state.scheduler.status();
             RpcResponse::json(200, &serde_json::to_value(status).unwrap_or_else(|_| json!({ "ok": false })))
@@ -108,16 +109,27 @@ pub async fn dispatch_inner_rpc(
 }
 
 async fn handle_state(state: &DaemonState) -> RpcResponse {
-    let machines = state.transport_router().deduplicated_machines();
-    let raw_terminals = match state.hc() {
-        Some(hc) => match hc.terminal_list(false).await {
-            Ok(val) => extract_terminal_items(&val),
-            Err(err) => {
-                tracing::debug!(%err, "terminal.list failed while building /api/state");
-                Vec::new()
-            }
-        },
-        None => Vec::new(),
+    let (raw_terminals, hc_machines_val) = match state.hc() {
+        Some(hc) => {
+            let list_val = hc.terminal_list(false).await.unwrap_or(Value::Null);
+            let terms = extract_terminal_items(&list_val);
+            let has_machines = list_val
+                .get("machines")
+                .and_then(Value::as_array)
+                .is_some_and(|a| !a.is_empty());
+            let machines_src = if has_machines {
+                list_val
+            } else {
+                hc.machine_list().await.unwrap_or(Value::Null)
+            };
+            (terms, Some(machines_src))
+        }
+        None => (Vec::new(), None),
+    };
+    let machines: Value = match hc_machines_val {
+        Some(src) => Value::Array(project_hc_machines(&src, &state.config.host_label)),
+        None => serde_json::to_value(state.transport_router().deduplicated_machines())
+            .unwrap_or_else(|_| json!([])),
     };
     let projected = project_state_sessions(&raw_terminals);
     let dori_info = state.dori.detect().ok().flatten();
@@ -153,36 +165,22 @@ async fn handle_state(state: &DaemonState) -> RpcResponse {
 fn handle_dori(state: &DaemonState) -> RpcResponse {
     let info = state.dori.detect().ok().flatten();
     let detected = info.is_some();
-    let hc_state = if detected {
-        serde_json::to_value(state.dori.load_hc_state()).unwrap_or(Value::Null)
-    } else {
-        Value::Null
-    };
-    let room = if detected {
-        serde_json::to_value(state.dori.load_agent_room_state()).unwrap_or(Value::Null)
-    } else {
-        Value::Null
-    };
-    RpcResponse::json(
-        200,
-        &json!({ "ok": true, "detected": detected, "dori": info, "hcState": hc_state, "agentRoom": room }),
-    )
+    let hc_state = if detected { serde_json::to_value(state.dori.load_hc_state()).unwrap_or(Value::Null) } else { Value::Null };
+    let room = if detected { serde_json::to_value(state.dori.load_agent_room_state()).unwrap_or(Value::Null) } else { Value::Null };
+    RpcResponse::json(200, &json!({ "ok": true, "detected": detected, "dori": info, "hcState": hc_state, "agentRoom": room }))
 }
 
-fn handle_machines_status(state: &DaemonState) -> RpcResponse {
-    let machines = state.transport_router().deduplicated_machines();
-    let connected = machines.iter().filter(|m| m.healthy).count();
+async fn handle_machines_status(state: &DaemonState) -> RpcResponse {
+    let machines: Vec<Value> = match state.hc() {
+        Some(hc) => project_hc_machines(&hc.machine_list().await.unwrap_or(Value::Null), &state.config.host_label),
+        None => state.transport_router().deduplicated_machines().into_iter().filter_map(|m| serde_json::to_value(m).ok()).collect(),
+    };
+    let connected = machines.iter().filter(|m| m.get("healthy").and_then(Value::as_bool).unwrap_or(false)).count();
     let issues = machines.len().saturating_sub(connected);
-    RpcResponse::json(
-        200,
-        &json!({
-            "ok": true,
-            "machines": machines,
-            "devices": [],
-            "revoked": [],
-            "summary": { "total": machines.len(), "connected": connected, "issues": issues, "activeAgents": 0 }
-        }),
-    )
+    RpcResponse::json(200, &json!({
+        "ok": true, "machines": machines, "devices": [], "revoked": [],
+        "summary": { "total": machines.len(), "connected": connected, "issues": issues, "activeAgents": 0 }
+    }))
 }
 
 async fn handle_chat(state: &DaemonState, query: &str) -> RpcResponse {
@@ -210,19 +208,37 @@ async fn handle_chat(state: &DaemonState, query: &str) -> RpcResponse {
     let Some(hc) = state.hc() else {
         return RpcResponse::json(503, &DaemonState::hc_required_payload());
     };
-    match hc.terminal_read_with_history(&address, 140).await {
-        Ok(read) => RpcResponse::json(
-            200,
-            &json!({
-                "terminal": { "address": address, "status": "idle" },
-                "turns": extract_fallback_turns(&read.text),
-                "footer": parse_screen_footer(&read.text),
-                "usingNative": false,
-                "rawScreen": read.text,
-                "pendingPrompt": detect_agy_artifact_pending_prompt(&read.text),
-                "ts": now_epoch_ms(),
-            }),
-        ),
+    let terminal_meta = hc
+        .terminal_get(&address)
+        .await
+        .ok()
+        .and_then(|raw| project_state_sessions(&[raw]).terminals.into_iter().next())
+        .unwrap_or_else(|| json!({ "address": address, "status": "idle" }));
+    match hc.terminal_read_with_history(&address, 200).await {
+        Ok(read) => {
+            let footer = parse_screen_footer(&read.text);
+            let fallback_prompt = detect_agy_artifact_pending_prompt(&read.text);
+            let max_turns = query_param(query, "limit").unwrap_or_else(|| "32".to_owned());
+            if let Some(body) = try_local_agy_chat_body(
+                &address, &terminal_meta, &read.text, &footer, fallback_prompt.clone(), &max_turns, now_epoch_ms(),
+            )
+            .await
+            {
+                return RpcResponse::json(200, &body);
+            }
+            RpcResponse::json(
+                200,
+                &json!({
+                    "terminal": terminal_meta,
+                    "turns": extract_fallback_turns(&read.text),
+                    "footer": footer,
+                    "usingNative": false,
+                    "rawScreen": read.text,
+                    "pendingPrompt": fallback_prompt,
+                    "ts": now_epoch_ms(),
+                }),
+            )
+        }
         Err(err) => RpcResponse::json(502, &json!({ "ok": false, "error": err.to_string() })),
     }
 }

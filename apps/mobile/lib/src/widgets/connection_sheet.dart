@@ -51,9 +51,17 @@ Future<void> showConnectionSheet(BuildContext context, HerdrAppController contro
                           ),
                         ),
                         Builder(builder: (_) {
-                          final needsAuth = !controller.demoMode && (controller.connectionError != null || controller.activeProfile.token.isEmpty);
+                          final isLocalDirect = !controller.demoMode &&
+                              controller.activeProfile.isLoopback &&
+                              controller.connectionError == null &&
+                              !controller.hasAuthError;
+                          final needsAuth = !controller.demoMode &&
+                              !isLocalDirect &&
+                              (controller.connectionError != null || controller.activeProfile.token.isEmpty);
                           final badgeColor = controller.demoMode ? p.muted : (needsAuth ? p.yellow : p.green);
-                          final badgeText = controller.demoMode ? 'DEMO' : (needsAuth ? '인증 필요' : '연결됨');
+                          final badgeText = controller.demoMode
+                              ? 'DEMO'
+                              : (isLocalDirect ? '로컬 연결됨' : (needsAuth ? '인증 필요' : '연결됨'));
                           return Container(
                             padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
                             decoration: BoxDecoration(

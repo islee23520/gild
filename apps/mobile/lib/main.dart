@@ -26,12 +26,12 @@ Future<void> main() async {
   await controller.loadSavedPrefs();
   if (isDesktopHost && localDaemon != null) {
     final cur = controller.activeProfile;
-    if (cur.cleanBaseUrl.isEmpty || cur.cleanBaseUrl == 'http://127.0.0.1:4178') {
+    if (cur.cleanBaseUrl.isEmpty || cur.isLoopback || cur.token.isEmpty) {
       await controller.connectGateway(
         GatewayProfile(
-          name: 'Local Gild Daemon',
+          name: 'Local hc Mesh',
           baseUrl: localDaemon.baseUrl,
-          token: cur.token,
+          token: '',
         ),
         useDemo: false,
       );

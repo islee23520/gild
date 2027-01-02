@@ -14,6 +14,7 @@ use crate::remote_view_rpc::{
     handle_remote_view_pause, handle_remote_view_signal,
 };
 use crate::rpc_data::RpcResponse;
+use crate::rpc_probes::probe_local_dags;
 use crate::rpc_render::{handle_render_markdown, handle_render_prompt};
 use crate::rpc_terminal::{
     handle_device_control, handle_device_control_ack, handle_device_presence_get,
@@ -32,7 +33,7 @@ pub(crate) async fn handle_extra_rpc(
         ("GET", "/api/git") => Some(handle_git_status(query)),
         ("GET", "/api/git/commit") => Some(handle_git_log(query)),
         ("GET", "/api/diff") => Some(handle_git_diff(query)),
-        ("GET", "/api/dags") => Some(RpcResponse::json(200, &json!({ "ok": true, "dags": [] }))),
+        ("GET", "/api/dags") => Some(handle_dags(query).await),
         ("POST", "/api/dags/invalidate") => {
             let b = parse_json_body(body);
             if b.get("key").and_then(Value::as_str).unwrap_or("").is_empty() {
@@ -103,6 +104,27 @@ fn resolve_repo_dir(query: &str) -> PathBuf {
         .filter(|s| !s.is_empty())
         .map(PathBuf::from)
         .unwrap_or_else(|| PathBuf::from("."))
+}
+
+async fn handle_dags(query: &str) -> RpcResponse {
+    let cwd = query_param(query, "cwd").unwrap_or_default();
+    let conv_id = query_param(query, "convId").unwrap_or_default();
+    if let Some(val) = probe_local_dags(&cwd, &conv_id).await {
+        let runs = val.get("runs").cloned().unwrap_or_else(|| json!([]));
+        return RpcResponse::json(
+            200,
+            &json!({
+                "ok": true,
+                "root": val.get("root").cloned().unwrap_or_else(|| json!(cwd)),
+                "runs": runs,
+                "dags": runs,
+                "library": val.get("library").cloned().unwrap_or_else(|| json!([])),
+                "activeCount": val.get("activeCount").cloned().unwrap_or_else(|| json!(0)),
+                "maxSeq": val.get("maxSeq").cloned().unwrap_or_else(|| json!(0)),
+            }),
+        );
+    }
+    RpcResponse::json(200, &json!({ "ok": true, "runs": [], "dags": [], "library": [], "activeCount": 0, "maxSeq": 0 }))
 }
 
 fn handle_files(query: &str) -> RpcResponse {

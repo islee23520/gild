@@ -6,10 +6,13 @@ import 'package:herdr_chat_mobile/src/app_controller.dart';
 import 'package:herdr_chat_mobile/src/desktop_daemon.dart';
 import 'package:herdr_chat_mobile/src/desktop_platform.dart';
 import 'package:herdr_chat_mobile/src/home_screen.dart';
+import 'package:herdr_chat_mobile/src/models.dart';
 import 'package:herdr_chat_mobile/src/theme.dart';
 import 'package:herdr_chat_mobile/src/widgets/chat_feed_view.dart';
 import 'package:herdr_chat_mobile/src/widgets/composer_bar.dart';
 import 'package:herdr_chat_mobile/src/widgets/dag_pipeline_canvas.dart';
+import 'package:herdr_chat_mobile/src/widgets/inline_github_card.dart';
+import 'package:herdr_chat_mobile/src/widgets/mobile_nav_chrome.dart';
 import 'package:herdr_chat_mobile/src/widgets/remote_view_stream_pane.dart';
 import 'package:herdr_chat_mobile/src/widgets/right_inspector_drawer.dart';
 import 'package:herdr_chat_mobile/src/widgets/sessions_drawer.dart';
@@ -209,6 +212,75 @@ void main() {
 
     expect(fellBack, isTrue);
     expect(tester.takeException(), isNull);
+    controller.dispose();
+  });
+
+  test('GatewayProfile.isLoopback detects local loopback vs remote URLs', () {
+    expect(const GatewayProfile(name: 'L1', baseUrl: 'http://127.0.0.1:8787').isLoopback, isTrue);
+    expect(const GatewayProfile(name: 'L2', baseUrl: 'http://localhost:4178/').isLoopback, isTrue);
+    expect(const GatewayProfile(name: 'L3', baseUrl: 'http://[::1]:8787').isLoopback, isTrue);
+    expect(const GatewayProfile(name: 'R1', baseUrl: 'https://gild.example.com/gild-relay').isLoopback, isFalse);
+    expect(const GatewayProfile(name: 'Empty', baseUrl: '').isLoopback, isFalse);
+  });
+
+  testWidgets('Local loopback gildd hides InlineGithubCard and shows Local pill without token', (tester) async {
+    SharedPreferences.setMockInitialValues({});
+    final controller = HerdrAppController(initialDemoMode: false);
+    controller.activeProfile = const GatewayProfile(
+      name: 'Local hc Mesh',
+      baseUrl: 'http://127.0.0.1:8787',
+      token: '',
+    );
+    controller.connectionError = null;
+
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: buildHerdrTheme(Brightness.dark),
+        home: Scaffold(
+          body: Column(
+            children: [
+              TopbarGithubPill(controller: controller),
+              InlineGithubCard(controller: controller),
+            ],
+          ),
+        ),
+      ),
+    );
+
+    expect(find.byKey(const Key('inline-github-handoff-card')), findsNothing);
+    expect(find.text('GitHub 메시 연결'), findsNothing);
+    expect(find.text('Local'), findsOneWidget);
+    expect(find.text('GitHub'), findsNothing);
+    controller.dispose();
+  });
+
+  testWidgets('Remote unauthenticated profile still renders InlineGithubCard and GitHub pill', (tester) async {
+    SharedPreferences.setMockInitialValues({});
+    final controller = HerdrAppController(initialDemoMode: false);
+    controller.activeProfile = const GatewayProfile(
+      name: 'Remote Relay',
+      baseUrl: 'https://relay.example.com/gild-relay',
+      token: '',
+    );
+    controller.connectionError = null;
+
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: buildHerdrTheme(Brightness.dark),
+        home: Scaffold(
+          body: Column(
+            children: [
+              TopbarGithubPill(controller: controller),
+              InlineGithubCard(controller: controller),
+            ],
+          ),
+        ),
+      ),
+    );
+
+    expect(find.byKey(const Key('inline-github-handoff-card')), findsOneWidget);
+    expect(find.text('GitHub 메시 연결'), findsOneWidget);
+    expect(find.text('GitHub'), findsOneWidget);
     controller.dispose();
   });
 }

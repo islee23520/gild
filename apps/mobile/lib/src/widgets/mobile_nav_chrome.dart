@@ -57,10 +57,14 @@ class TopbarGithubPill extends StatelessWidget {
   Widget build(BuildContext context) {
     final p = HerdrPalette.of(context);
     final hasToken = controller.activeProfile.token.isNotEmpty;
-    final isLive = !controller.demoMode && hasToken && controller.connectionError == null;
+    final isLocalDirect = !controller.demoMode &&
+        controller.activeProfile.isLoopback &&
+        controller.connectionError == null &&
+        !controller.hasAuthError;
+    final isLive = isLocalDirect || (!controller.demoMode && hasToken && controller.connectionError == null);
     final isReconnecting = !controller.demoMode && hasToken && controller.connectionError != null && !controller.hasAuthError;
     final dotColor = isLive ? p.green : p.yellow;
-    final label = isLive ? 'Live' : (isReconnecting ? '재연결' : 'GitHub');
+    final label = isLocalDirect ? 'Local' : (isLive ? 'Live' : (isReconnecting ? '재연결' : 'GitHub'));
     return Padding(
       padding: const EdgeInsets.only(right: 8),
       child: Center(
