@@ -96,7 +96,7 @@ export const buildInspectorBundle = ({ target, nativeState, loading = false, pro
     return {
       address: '', convId: '', label: '', folder: '', cwd: '', machine: null, provider: 'generic', isDori: false, isRoom: false, spaceId: '', spaceName: '', loading: false,
       model: '', cycleMode: '', approvalPolicy: '', ctxPct: null, quotas: [], statuslinePrefs: null, keywords: [], ulwArmed: false,
-      mem: null, dags: [], dagReports: [], activeTodoPreview: '', capabilitiesMemory: null,
+      mem: null, dags: [], dagReports: [], activeTodoPreview: '', capabilitiesMemory: null, cockpitTelemetry: null,
       todos: [], todoDone: 0, todoTotal: 0, goal: null, plan: null,
       liveSubagents: [], hcLanes: [], recentSubagents: [], swarm: null,
     };
@@ -121,6 +121,7 @@ export const buildInspectorBundle = ({ target, nativeState, loading = false, pro
     ulwArmed: Boolean(st.ulwArmed),
     mem: st.mem || null,
     capabilitiesMemory: st.capabilitiesMemory || null,
+    cockpitTelemetry: st.cockpitTelemetry || null,
     dags: Array.isArray(st.dags) ? st.dags : [],
     dagReports: slimDagReportsForShared(st.dagReports),
     activeTodoPreview: activeTodo,

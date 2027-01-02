@@ -50,6 +50,7 @@ class NativeInspectorState {
     this.compoundMode = '',
     this.ulwArmed = false,
     this.capabilitiesMemory = const {},
+    this.cockpitTelemetry = const {},
     this.activeTodoPreview = '',
     this.todos = const [],
     this.todoDone = 0,
@@ -73,6 +74,7 @@ class NativeInspectorState {
   final String compoundMode;
   final bool ulwArmed;
   final Map<String, dynamic> capabilitiesMemory;
+  final Map<String, dynamic> cockpitTelemetry;
   final String activeTodoPreview;
   final List<Map<String, dynamic>> todos;
   final int todoDone;
@@ -129,6 +131,32 @@ class NativeInspectorState {
     return raw.map((e) => '$e'.trim()).where((s) => s.isNotEmpty).take(4).toList(growable: false);
   }
 
+  int get memoryOversizedCount {
+    final a = asIntVal(cockpitTelemetry['memoryOversizedCount']).clamp(0, 999);
+    final b = asIntVal(asMapVal(capabilitiesMemory['memfs'])['oversizedCount']).clamp(0, 999);
+    return a > b ? a : b;
+  }
+
+  int get pendingApprovalCount =>
+      asIntVal(asMapVal(cockpitTelemetry['laneGovernorSummary'])['pendingApprovals']).clamp(0, 999);
+
+  String get failedTurnBadge {
+    final fe = asMapVal(cockpitTelemetry['failedTurnEvidence']);
+    final cnt = asIntVal(fe['count']).clamp(0, 999);
+    if (cnt <= 0) return '';
+    final reason = '${fe['latestReason'] ?? ''}'.trim().replaceFirst('provider_', '');
+    return reason.isNotEmpty ? '!fail:$reason' : '!fail:$cnt';
+  }
+
+  String get monitorBadge {
+    final mc = asMapVal(cockpitTelemetry['monitorContractState']);
+    final pend = asIntVal(mc['pendingCount']).clamp(0, 999);
+    final mons = asIntVal(mc['monitorCount']).clamp(0, 999);
+    if (pend > 0) return 'mon:$pend pending';
+    if (mons > 0) return 'mon:$mons';
+    return '';
+  }
+
   String get cleanModel => sanitizeInspectorText(model);
 
   String get compactModel {
@@ -183,6 +211,7 @@ class NativeInspectorState {
       compoundMode: '${j['compoundMode'] ?? ''}',
       ulwArmed: j['ulwArmed'] == true,
       capabilitiesMemory: asMapVal(j['capabilitiesMemory']),
+      cockpitTelemetry: asMapVal(j['cockpitTelemetry']),
       activeTodoPreview: '${j['activeTodoPreview'] ?? ''}',
       todos: asListVal(j['todos']),
       todoDone: asIntVal(j['todoDone']),

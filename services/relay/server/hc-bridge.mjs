@@ -90,7 +90,7 @@ export const isAgentTerminal = (tm) => {
 };
 
 const PROBE_BUNDLES = {
-  agy_probe: ['agy_discover.py', 'agy_subagents.py', 'agy_transcript.py', 'agy_swarm.py', 'agy_probe.py'],
+  agy_probe: ['agy_discover.py', 'cockpit_telemetry.py', 'agy_subagents.py', 'agy_transcript.py', 'agy_swarm.py', 'agy_probe.py'],
   codex_probe: ['probe_common.py', 'codex_transcript.py', 'codex_probe.py'],
   omo_probe: ['probe_common.py', 'omo_transcript.py', 'omo_probe.py'],
   config_probe: ['config_helpers.py', 'omo_graph_helper.py', 'config_probe.py'],
@@ -100,7 +100,7 @@ const PROBE_BUNDLES = {
 const stripLocalImports = (code) =>
   code
     .replace(/^sys\.path\.insert\(.*$/gm, '')
-    .replace(/^from (?:probe_common|agy_discover|agy_subagents|agy_transcript|agy_swarm|codex_transcript|omo_transcript|config_helpers|omo_graph_helper|git_manygit|remote_view_consent|remote_view_displays|remote_view_input) import (?:\([\s\S]*?\)|[^\n]+)$/gm, '');
+    .replace(/^from (?:probe_common|cockpit_telemetry|agy_discover|agy_subagents|agy_transcript|agy_swarm|codex_transcript|omo_transcript|config_helpers|omo_graph_helper|git_manygit|remote_view_consent|remote_view_displays|remote_view_input) import (?:\([\s\S]*?\)|[^\n]+)$/gm, '');
 
 export const createHcBridge = (execFn = defaultExec) => {
   const scriptCache = new Map(), zipCache = new Map(), pyBinCache = new Map(), pinnedConvMap = new Map(), pinEpochMap = new Map(), addrBlankEpochMap = new Map();

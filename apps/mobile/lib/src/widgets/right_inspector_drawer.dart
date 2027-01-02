@@ -279,7 +279,7 @@ class _RightInspectorDrawerState extends State<RightInspectorDrawer> {
           padding: const EdgeInsets.all(12),
           children: [
             _quotaOverviewCard(p, st, visibleQuotas),
-            if (st != null && (st.activeModeBadge.isNotEmpty || st.trustAlertBadge.isNotEmpty || st.capabilitiesMemory.isNotEmpty))
+            if (st != null && (st.activeModeBadge.isNotEmpty || st.trustAlertBadge.isNotEmpty || st.capabilitiesMemory.isNotEmpty || st.failedTurnBadge.isNotEmpty || st.pendingApprovalCount > 0 || st.memoryOversizedCount > 0 || st.monitorBadge.isNotEmpty))
               _capabilitiesMemoryCard(p, st),
             if (controller.machines.isNotEmpty)
               _remoteViewQuickCard(context, p, closeIfOverlay),
@@ -642,6 +642,38 @@ class _RightInspectorDrawerState extends State<RightInspectorDrawer> {
         padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 3),
         decoration: BoxDecoration(color: p.red.withValues(alpha: 0.16), borderRadius: BorderRadius.circular(6), border: Border.all(color: p.red.withValues(alpha: 0.45))),
         child: Text(trustBadge, style: TextStyle(color: p.red, fontSize: 10.5, fontWeight: FontWeight.w700)),
+      ));
+    }
+    if (st.failedTurnBadge.isNotEmpty) {
+      chips.add(Container(
+        key: const Key('overview-failed-turn-pill'),
+        padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 3),
+        decoration: BoxDecoration(color: p.red.withValues(alpha: 0.16), borderRadius: BorderRadius.circular(6), border: Border.all(color: p.red.withValues(alpha: 0.45))),
+        child: Text(st.failedTurnBadge, style: TextStyle(color: p.red, fontSize: 10.5, fontWeight: FontWeight.w700)),
+      ));
+    }
+    if (st.pendingApprovalCount > 0) {
+      chips.add(Container(
+        key: const Key('overview-hotl-pending-pill'),
+        padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 3),
+        decoration: BoxDecoration(color: p.yellow.withValues(alpha: 0.16), borderRadius: BorderRadius.circular(6), border: Border.all(color: p.yellow.withValues(alpha: 0.45))),
+        child: Text('HotL ${st.pendingApprovalCount}', style: TextStyle(color: p.yellow, fontSize: 10.5, fontWeight: FontWeight.w700)),
+      ));
+    }
+    if (st.memoryOversizedCount > 0) {
+      chips.add(Container(
+        key: const Key('overview-mem-oversized-pill'),
+        padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 3),
+        decoration: BoxDecoration(color: p.yellow.withValues(alpha: 0.16), borderRadius: BorderRadius.circular(6), border: Border.all(color: p.yellow.withValues(alpha: 0.45))),
+        child: Text('debloat ${st.memoryOversizedCount}', style: TextStyle(color: p.yellow, fontSize: 10.5, fontWeight: FontWeight.w700)),
+      ));
+    }
+    if (st.monitorBadge.isNotEmpty) {
+      chips.add(Container(
+        key: const Key('overview-monitor-pill'),
+        padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 3),
+        decoration: BoxDecoration(color: p.tonalWash, borderRadius: BorderRadius.circular(6), border: Border.all(color: p.hairline)),
+        child: Text(st.monitorBadge, style: TextStyle(color: p.fg, fontSize: 10.5, fontWeight: FontWeight.w600)),
       ));
     }
     for (final e in byRole.entries.take(6)) {

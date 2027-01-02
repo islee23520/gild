@@ -4,6 +4,10 @@ import json
 import os
 import re
 
+if "collect_cockpit_telemetry" not in globals():
+    try: from cockpit_telemetry import collect_cockpit_telemetry
+    except ImportError: collect_cockpit_telemetry = lambda *_a, **_kw: None
+
 SUB_CID_RE = re.compile(r"conversation_?[Ii]d[\"'=:\s]+([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})")
 SYS_MSG_RE = re.compile(
     r"\[Message\]\s+timestamp=([^\s]+)\s+sender=([^\s]+)\s+priority=[^\s]+\s+content=([\s\S]+?)(?:\s*</SYSTEM_MESSAGE>\s*$|$)"

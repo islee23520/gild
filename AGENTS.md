@@ -1,7 +1,8 @@
 # Gild Monorepo Agent Rules
 
 ## Architecture North Star
-- Canonical architecture anchor: [docs/NORTH_STAR.md](docs/NORTH_STAR.md) (`agy`-native-first).
+- Canonical architecture anchor: [docs/NORTH_STAR.md](docs/NORTH_STAR.md) (`agy`-native-first), paired with [docs/DECISION_PRINCIPLES.md](docs/DECISION_PRINCIPLES.md) and [docs/VERIFICATION_MAP.md](docs/VERIFICATION_MAP.md).
+- **Deterministic Enforcement & Fast Checks**: Enforce monorepo guardrails via `python3 -B scripts/enforce-guardrails.py`, run parallel error-folded verification with SQLite FTS5 log querying via `python3 -B scripts/gild-check.py`, and evaluate skill/rule edits blind via `python3 -B scripts/blind_ab_eval.py`.
 - **Orchestration**: `agy` native is the primary runtime; `hc` Codex auxiliary lanes are reserved for independent cross-model reviews (`gate-reviewer`, `plan-reviewer`, `code-reviewer`) and high-difficulty/remote-machine work (`omo-hybrid`).
 - **Background Operations**: 2-tier split — Tier 1 project/task monitors use `agy /schedule` + `gild monitor` (`changeOnly`); Tier 2 reboot-persistent maintenance (memory `autolink`/`debloat`/`audit`, fleet health, persistent canvas triggers) uses `gildd` + OS scheduler. Never add a duplicate cron daemon in Relay or bypass HotL `approval_gate`.
 - **UI & CLI Boundaries**: Desktop (`apps/desktop/`) is the full operator cockpit and Mobile (`apps/mobile/`) is the chat/voice/biometric-HotL/alerts companion — zero orchestration logic in UI. Standardize on one canonical CLI per concern (`gild lanes`, `gild init-deep`, `gild memory`, `gild loop`, `gild monitor`, `gild canvas`) while keeping legacy compatibility aliases.

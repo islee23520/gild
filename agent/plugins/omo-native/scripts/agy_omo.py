@@ -224,7 +224,15 @@ def main() -> int:
     if argv[0] in start_flags:
         argv = ["start", *argv]
 
-    parser = argparse.ArgumentParser(prog="agy-omo", description="Antigravity (agy) standalone companion CLI.")
+    parser = argparse.ArgumentParser(
+        prog="agy-omo",
+        description="Gild (`gild` / `agy-omo`) standalone Antigravity (`agy`) companion CLI.",
+        epilog=(
+            "Canonical `gild` CLI surface (see docs/NORTH_STAR.md): "
+            "lanes (compat: governor, wt-prune), init-deep (compat: onboard), memory, "
+            "loop (compat: ulw), dag, canvas, monitor, orch, fleet, reload, logs, doctor."
+        ),
+    )
     sub = parser.add_subparsers(dest="cmd")
     p_start = sub.add_parser("start", help="Check agents and launch agy (default).")
     for fl in ("--no-update-check", "--auto-update", "--carbon", "--safe", "--no-auto-resume"):

@@ -1,9 +1,9 @@
 # agy-omo-plugins
 
-A **100% standalone MIT** companion plugin suite bringing multi-agent orchestration discipline natively into **Google Antigravity (`agy`)** — **Standalone `v4.9.0`**, with **zero external `omo-ai` or `bun` dependency required**. It enhances Antigravity's built-in harness without bypassing or restricting native capabilities, combining `omo-native` (`v4.9.0`, 10 MCP servers), hookless `omo-bundle` (`v4.9.0`, 3 MCPs), a Rust native multicall hot-path binary (`crates/gild-agent-core` `v4.9.0`: `pre-tool`, `post-tool`, `stop`, `statusline` with `model.quota_bucket` parity), 31 tracked clean-room MIT subagents, 64 skills (41 native + 23 tracked MIT bundle skills), 21 `herdr-core` (`hc`) templates, **monotonic Orchestration Focus Envelope (`orchestration_focus`: `seq`, advisory `focus_hint`, running-only `activity`, background-safe `run_workflow`)**, **transcript Context Breakdown (`agy-omo metrics context`)**, **crash-only Failure Envelope & `git cherry` patch-equivalence Worktree Hygiene (`agy-omo wt-prune`)**, **optimistic `expected_sha256` memory concurrency & monotonic DAG `generation`**, **unified pre-driver Stop arbiter & Organic Auto-Goal enforcement**, **Hierarchical Nested `AGENTS.md` lazy context injection**, **advisory Doom-Loop Breaker & fast Post-Edit Syntax Diagnostics**, **zero-nag subagent startup diet & slimmed customization budget (`<= 9,500` est. tok)**, standalone MIT OSS engines (`agent-lsp`, `cua-driver`, `bsk`, `ast-grep`, `gh`, DuckDB), pure-Python git-backed `omo-memory` & `sessions`, the `agy-omo` CLI wrapper, and a cross-platform `statusline`.
+A **100% standalone MIT** companion plugin suite bringing multi-agent orchestration discipline natively into **Google Antigravity (`agy`)** — **Standalone `v5.1.4`**, with **zero external `omo-ai` or `bun` dependency required**. It enhances Antigravity's built-in harness without bypassing or restricting native capabilities, combining `omo-native` (`v5.1.4`, 10 MCP servers), hookless `omo-bundle` (`v5.1.4`, 3 MCPs), a Rust native multicall hot-path binary (`crates/gild-agent-core` `v5.1.4`: `pre-tool`, `post-tool`, `stop`, `statusline` with `model.quota_bucket` parity and zero-downtime `bin/agy-omo-core -> gild-agent-core` compat alias), 31 tracked clean-room MIT subagents, 64 skills (41 native + 23 tracked MIT bundle skills), 21 `herdr-core` (`hc`) templates, **monotonic Orchestration Focus Envelope (`orchestration_focus`: `seq`, advisory `focus_hint`, running-only `activity`, background-safe `run_workflow`)**, **transcript Context Breakdown (`agy-omo metrics context`)**, **crash-only Failure Envelope & `git cherry` patch-equivalence Worktree Hygiene (`agy-omo wt-prune`)**, **optimistic `expected_sha256` memory concurrency & monotonic DAG `generation`**, **unified pre-driver Stop arbiter & Organic Auto-Goal enforcement**, **Hierarchical Nested `AGENTS.md` lazy context injection**, **advisory Doom-Loop Breaker & fast Post-Edit Syntax Diagnostics**, **zero-nag subagent startup diet & slimmed customization budget (`<= 9,500` est. tok)**, standalone MIT OSS engines (`agent-lsp`, `cua-driver`, `bsk`, `ast-grep`, `gh`, DuckDB), pure-Python git-backed `omo-memory` & `sessions`, the `gild` / `agy-omo` CLI wrapper, and a cross-platform `statusline`.
 
-> **100% Standalone MIT Architecture (`v4.9.0`)**
-> All 31 agents, 41 native skills, 23 bundle skills, hooks, MCP servers, `default_model_chains.json`, Rust hot-path core, and the AST quality gate (`tests/quality_ast_gate.py`) are authored clean-room under the MIT License and tracked directly in this repository — **no external `omo-ai` installation or compilation step is required**.
+> **100% Standalone MIT Architecture (`v5.1.4`)**
+> Canonical North Star: [`../docs/NORTH_STAR.md`](../docs/NORTH_STAR.md) (`agy`-native-first). All 31 agents, 41 native skills, 23 bundle skills, hooks, MCP servers, `default_model_chains.json`, Rust hot-path core, and the AST quality gate (`tests/quality_ast_gate.py`) are authored clean-room under the MIT License and tracked directly in this repository — **no external `omo-ai` installation or compilation step is required**.
 > Install once with `--profile standalone` (default: `omo-native` + `omo-bundle`), `--profile lite` (`--lite`: minimal `omo-native` only), or `--target-home <dir>` for isolated hermetic installs across all 13 local/remote MCP servers.
 
 ## Contents
@@ -132,9 +132,16 @@ Just type naturally — `omo-native`'s `PreInvocation` hook detects workflow key
 | **Memory & offline previews** | `/remember always use pnpm` · `/dream` · `/palace` · `/side-panel-diff` | Commits facts to local git `memfs`, consolidates memory via personas, or renders self-contained offline HTML views |
 | **Live hot-reload** | `/reload` · `/reload lanes` · `/reload fleet` | Reloads updated rules, skills, agents, and `.omo/` state in-place without restarting `agy` |
 
-### Companion CLI Reference (`agy-omo`)
+### Companion CLI Reference (`gild` / `agy-omo`)
 
-`~/.local/bin/agy-omo` (`%USERPROFILE%\.local\bin\agy-omo.cmd` on Windows) exposes standalone management, MIT engine installers, routing, and fleet commands:
+Per [`../docs/NORTH_STAR.md`](../docs/NORTH_STAR.md), each operational concern uses **one canonical `gild` command** while keeping legacy aliases (`gild governor`, `gild onboard`, `gild wt-prune`, `gild ulw`, `agy-omo`, `bin/agy-omo-core -> gild-agent-core`) intact for zero-downtime compatibility:
+- `gild lanes` (`list|audit|recover|check-op|prune`, compat: `governor`, `wt-prune`)
+- `gild init-deep` (`scan-repos`, drift index, compat: `onboard`)
+- `gild memory` + `omo-bundle_omo-memory` MCP (`autolink|debloat|audit|doctor`)
+- `gild loop` (`verify`, compat: `ulw`) · `gild dag` (`verifyCmd`, `procedureFiles`) · `gild canvas`
+- `gild monitor` (`changeOnly` paired with `agy /schedule` Tier 1 and `gildd` Tier 2)
+
+`~/.local/bin/gild` and `~/.local/bin/agy-omo` (`%USERPROFILE%\.local\bin\agy-omo.cmd` on Windows) expose standalone management, MIT engine installers, routing, and fleet commands:
 
 ```bash
 agy-omo status                    # Show 31-agent audit, tool versions, usable CLIs, and category routing

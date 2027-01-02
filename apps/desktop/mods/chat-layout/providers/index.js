@@ -47,14 +47,15 @@ const loadProbeScript = async (provider) => {
   let src = await readTextFile(`${dir}/${provider}_probe.py`);
   if (src && provider === 'agy') {
     const disc = await readTextFile(`${dir}/agy_discover.py`);
+    const tel = await readTextFile(`${dir}/cockpit_telemetry.py`);
     const subHelper = await readTextFile(`${dir}/agy_subagents.py`);
     const helper = await readTextFile(`${dir}/agy_transcript.py`);
     const swarm = await readTextFile(`${dir}/agy_swarm.py`);
     if (helper) {
       const stripImports = (s) => s
         .replace(/^sys\.path\.insert\(.*$/gm, '')
-        .replace(/^from agy_(?:discover|subagents|transcript|swarm) import .*$/gm, '');
-      src = `${disc || ''}\nreal = real_path\n${subHelper || ''}\n${stripImports(helper)}\n${swarm || ''}\n${stripImports(src)}`;
+        .replace(/^from (?:cockpit_telemetry|agy_(?:discover|subagents|transcript|swarm)) import .*$/gm, '');
+      src = `${disc || ''}\nreal = real_path\n${tel || ''}\n${subHelper || ''}\n${stripImports(helper)}\n${swarm || ''}\n${stripImports(src)}`;
     }
   } else if (src && (provider === 'omo' || provider === 'codex')) {
     const mod = `${provider}_transcript`;

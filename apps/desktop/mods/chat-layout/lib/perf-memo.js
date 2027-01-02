@@ -44,7 +44,7 @@ export const nativeSnapshotSig = (st) => {
     st.ctxPct ?? '', st.ulwArmed ? 1 : 0, st.todoDone ?? 0, st.todoTotal ?? 0,
     st.activeTodoPreview || '', st.goal?.id || '', st.goal?.done ?? '', st.goal?.total ?? '',
     turns.length, turnsSig, pp.kind || '', pp.title || '', pp.artifact?.path || '', pp.artifacts?.length || 0, pp.questions?.length || 0, subs, liveSubs,
-    sw.working ?? '', sw.live ?? '', quotas, arts, dags, capMemSig(st.capabilitiesMemory),
+    sw.working ?? '', sw.live ?? '', quotas, arts, dags, capMemSig(st.capabilitiesMemory), capMemSig(st.cockpitTelemetry),
   ].join('|');
 };
 
@@ -68,7 +68,7 @@ const inspectorSig = (b) => {
     b.model || '', b.cycleMode || '', b.agentState || '', b.ctxPct ?? '',
     b.todoDone ?? 0, b.todoTotal ?? 0, b.activeTodoPreview || '', b.ulwArmed ? 1 : 0,
     b.goal?.id || '', b.goal?.done ?? '', b.goal?.total ?? '',
-    sw.working ?? '', sw.live ?? '', todos, quotas, dags, hcLanes, capMemSig(b.capabilitiesMemory),
+    sw.working ?? '', sw.live ?? '', todos, quotas, dags, hcLanes, capMemSig(b.capabilitiesMemory), capMemSig(b.cockpitTelemetry),
   ].join('|');
 };
 

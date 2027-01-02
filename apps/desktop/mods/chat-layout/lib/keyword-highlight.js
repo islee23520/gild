@@ -235,3 +235,22 @@ export const formatTrustAlertTip = (st) => {
   if (Number(gr.compactionEpoch || 0) > 0) parts.push(`epoch:${gr.compactionEpoch}`);
   return parts.join(' · ');
 };
+
+export const formatCockpitTelemetryBadges = (st) => {
+  const ct = st?.cockpitTelemetry;
+  if (!ct || typeof ct !== 'object') return [];
+  const out = [];
+  const fe = ct.failedTurnEvidence || {};
+  const failCnt = Math.max(0, Number(fe.count || 0) || 0);
+  if (failCnt > 0) {
+    const r = String(fe.latestReason || '').trim().replace(/^provider_/, '');
+    out.push({ id: 'fail-ev', label: r ? `!fail:${r}` : `!fail:${failCnt}`, tone: 'blocked', tab: 'config', tip: `Failed turns: ${failCnt}${r ? ` (${r})` : ''}` });
+  }
+  const hotl = Math.max(0, Number(ct.laneGovernorSummary?.pendingApprovals || 0) || 0);
+  if (hotl > 0) out.push({ id: 'hotl', label: `HotL ${hotl}`, tone: 'working', tab: 'dag', tip: `Pending HotL approvals: ${hotl}` });
+  const big = Math.max(0, Number(ct.memoryOversizedCount || st?.capabilitiesMemory?.memfs?.oversizedCount || 0) || 0);
+  if (big > 0) out.push({ id: 'mem-big', label: `debloat:${big}`, tone: 'working', tab: 'config', tip: `Oversized memfs notes: ${big} (gild memory debloat)` });
+  const monPend = Math.max(0, Number(ct.monitorContractState?.pendingCount || 0) || 0);
+  if (monPend > 0) out.push({ id: 'mon', label: `mon:${monPend}`, tone: 'accent', tab: 'config', tip: `Pending monitor changes: ${monPend}` });
+  return out.slice(0, 3);
+};

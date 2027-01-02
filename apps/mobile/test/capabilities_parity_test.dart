@@ -131,4 +131,59 @@ void main() {
     expect(find.byKey(const ValueKey('overview-loaded-skill-6')), findsNothing);
     expect(tester.takeException(), isNull);
   });
+
+  test('NativeInspectorState derives Wave-2 cockpitTelemetry getters cleanly', () {
+    const empty = NativeInspectorState(provider: 'agy');
+    expect(empty.failedTurnBadge, isEmpty);
+    expect(empty.pendingApprovalCount, 0);
+    expect(empty.memoryOversizedCount, 0);
+    expect(empty.monitorBadge, isEmpty);
+
+    final populated = NativeInspectorState.fromJson({
+      'provider': 'agy',
+      'cockpitTelemetry': {
+        'failedTurnEvidence': {'count': 2, 'latestReason': 'provider_rate_limited', 'httpStatus': 429},
+        'laneGovernorSummary': {'total': 3, 'working': 1, 'failed': 1, 'pendingApprovals': 2},
+        'monitorContractState': {'monitorCount': 2, 'confirmedCount': 4, 'pendingCount': 1, 'seq': 9},
+        'memoryOversizedCount': 3,
+      },
+    }, 'agy');
+    expect(populated.failedTurnBadge, '!fail:rate_limited');
+    expect(populated.pendingApprovalCount, 2);
+    expect(populated.memoryOversizedCount, 3);
+    expect(populated.monitorBadge, 'mon:1 pending');
+  });
+
+  testWidgets('RightInspectorDrawer renders Wave-2 cockpit telemetry pills when active and hides when healthy', (tester) async {
+    final c = HerdrAppController(initialDemoMode: true);
+    await c.init(enablePolling: false);
+    addTearDown(c.dispose);
+    c.inspector = const NativeInspectorState(
+      provider: 'agy',
+      cockpitTelemetry: {
+        'failedTurnEvidence': {'count': 1, 'latestReason': 'context_exhausted'},
+        'laneGovernorSummary': {'total': 2, 'working': 1, 'failed': 0, 'pendingApprovals': 1},
+        'monitorContractState': {'monitorCount': 1, 'confirmedCount': 1, 'pendingCount': 2, 'seq': 3},
+        'memoryOversizedCount': 2,
+      },
+    );
+
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: buildHerdrTheme(Brightness.dark),
+        home: Scaffold(body: SizedBox(width: 360, child: RightInspectorDrawer(controller: c, isPermanent: true))),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.byKey(const Key('overview-failed-turn-pill')), findsOneWidget);
+    expect(find.text('!fail:context_exhausted'), findsOneWidget);
+    expect(find.byKey(const Key('overview-hotl-pending-pill')), findsOneWidget);
+    expect(find.text('HotL 1'), findsOneWidget);
+    expect(find.byKey(const Key('overview-mem-oversized-pill')), findsOneWidget);
+    expect(find.text('debloat 2'), findsOneWidget);
+    expect(find.byKey(const Key('overview-monitor-pill')), findsOneWidget);
+    expect(find.text('mon:2 pending'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
 }

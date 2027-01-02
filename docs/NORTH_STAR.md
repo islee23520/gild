@@ -2,6 +2,10 @@
 
 This document is the canonical architectural anchor for the Gild monorepo (`core/`, `agent/`, `services/relay/`, `apps/desktop/`, `apps/mobile/`, `apps/web/`). Every feature, refactor, CLI addition, and roadmap wave must align with the boundaries defined here.
 
+Companion operational references:
+- [docs/DECISION_PRINCIPLES.md](DECISION_PRINCIPLES.md) — Tradeoffs, defaults, hard-no's, measurable goals, MCP surface diet, and blind A/B eval protocol (`scripts/blind_ab_eval.py`).
+- [docs/VERIFICATION_MAP.md](VERIFICATION_MAP.md) — Scoped behavior-level verification map across all 6 Gild surfaces (`scripts/enforce-guardrails.py`, `scripts/gild-check.py`).
+
 ---
 
 ## 1. North Star Thesis

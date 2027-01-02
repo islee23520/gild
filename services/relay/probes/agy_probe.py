@@ -2,7 +2,7 @@ import hashlib, json, os, re, sys, tempfile, time
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from agy_discover import _extract_needles, _has_any_uri, _match_row_workspace, _norm_title_hint, _read_db_rows, collect_pid_owners, conv_born_ts, conv_matches_hints, is_owned_by_other_pid, lookup_db_meta, match_by_screen_hint, proc_start_ts, query_db_candidates, real_path as real
-from agy_subagents import collect_capabilities_memory, collect_dag_reports
+from agy_subagents import collect_capabilities_memory, collect_cockpit_telemetry, collect_dag_reports
 from agy_swarm import collect_artifacts, collect_dags_summary, collect_statusline_prefs, collect_swarm
 from agy_transcript import IMG_EXTS, is_transcript_settled, parse_steps, read_tail_lines, reduce_transcript_window
 
@@ -268,7 +268,7 @@ def main():
     tset = False if (has_sub and not pp) else is_transcript_settled(bdir, pp)
     ast = (str(sl.get("agent_state") or "") if sl_ok else "") or ("BLOCKED" if pp else ("WORKING" if (dbs == "CASCADE_RUN_STATUS_RUNNING" or has_sub) else ("READY" if dbs == "CASCADE_RUN_STATUS_IDLE" and tset else "")))
     if has_sub and not pp and ast.upper() in ("", "READY", "IDLE"): ast = "WORKING"
-    print(json.dumps({"provider": "agy", "resolvedCwd": ecwd, "convId": cid, "convSource": csrc, "convTitle": ctitle, "model": mdl, "agentState": ast, "dbStatus": dbs, "turnSettled": tset, "hasActiveSubagents": has_sub, "cycleMode": cyc, "ctxPct": ctx, "quotas": collect_quotas(ad, sl, now), "statuslinePrefs": collect_statusline_prefs(ad), "keywords": kws, "compoundMode": cmode, "ulwArmed": armed, "capabilitiesMemory": cm, "mem": mem, "goal": goal, "plan": plan, "dags": dags, "dagReports": dreps, "todos": tl, "todoDone": sum(1 for x in tl if x.get("status") in ("done", "skipped")), "todoTotal": len(tl), "activeTodoPreview": act, "hcLanes": hcs, "recentSubagents": subs, "turns": turns, "totalTurns": total_turns, "hasMoreOlder": has_more_older, "artifacts": collect_artifacts(bdir, arts, turns), "pendingPrompt": pp, "swarm": sw}))
+    print(json.dumps({"provider": "agy", "resolvedCwd": ecwd, "convId": cid, "convSource": csrc, "convTitle": ctitle, "model": mdl, "agentState": ast, "dbStatus": dbs, "turnSettled": tset, "hasActiveSubagents": has_sub, "cycleMode": cyc, "ctxPct": ctx, "quotas": collect_quotas(ad, sl, now), "statuslinePrefs": collect_statusline_prefs(ad), "keywords": kws, "compoundMode": cmode, "ulwArmed": armed, "capabilitiesMemory": cm, "cockpitTelemetry": collect_cockpit_telemetry(ecwd or cwd, cid, home, bdir, dreps, hcs, cm), "mem": mem, "goal": goal, "plan": plan, "dags": dags, "dagReports": dreps, "todos": tl, "todoDone": sum(1 for x in tl if x.get("status") in ("done", "skipped")), "todoTotal": len(tl), "activeTodoPreview": act, "hcLanes": hcs, "recentSubagents": subs, "turns": turns, "totalTurns": total_turns, "hasMoreOlder": has_more_older, "artifacts": collect_artifacts(bdir, arts, turns), "pendingPrompt": pp, "swarm": sw}))
 
 
 if __name__ == "__main__":

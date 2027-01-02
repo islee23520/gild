@@ -6,7 +6,7 @@ import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
 import { buildInspectorBundle } from '../mods/chat-layout/lib/artifact-state.js';
-import { formatTrustAlertBadge, formatTrustAlertTip } from '../mods/chat-layout/lib/keyword-highlight.js';
+import { formatCockpitTelemetryBadges, formatTrustAlertBadge, formatTrustAlertTip } from '../mods/chat-layout/lib/keyword-highlight.js';
 import { nativeSnapshotSig, sameInspectorBundle } from '../mods/chat-layout/lib/perf-memo.js';
 
 const PROBE = path.resolve(import.meta.dirname, '../mods/chat-layout/providers/agy_probe.py');
@@ -488,4 +488,33 @@ test('buildInspectorBundle forwards capabilitiesMemory and perf-memo invalidates
   const bigB = mkState({ ...baseCm, pad: 'x'.repeat(4500) + 'B' + 'y'.repeat(4500) });
   assert.notEqual(nativeSnapshotSig(bigA), nativeSnapshotSig(bigB));
   assert.equal(sameInspectorBundle(buildInspectorBundle({ target, nativeState: bigA, provider: 'agy' }), buildInspectorBundle({ target, nativeState: bigB, provider: 'agy' })), false);
+});
+
+test('Wave-2 cockpitTelemetry badges stay silent when healthy and invalidate inspector bundle on change', () => {
+  assert.deepEqual(formatCockpitTelemetryBadges({}), []);
+  assert.deepEqual(formatCockpitTelemetryBadges({
+    cockpitTelemetry: {
+      failedTurnEvidence: { count: 0, latestReason: '' },
+      laneGovernorSummary: { total: 1, working: 1, failed: 0, pendingApprovals: 0 },
+      monitorContractState: { monitorCount: 1, confirmedCount: 2, pendingCount: 0, seq: 2 },
+      memoryOversizedCount: 0,
+    },
+  }), []);
+
+  const activeCt = {
+    failedTurnEvidence: { count: 1, latestReason: 'provider_rate_limited', httpStatus: 429 },
+    laneGovernorSummary: { total: 2, working: 1, failed: 0, pendingApprovals: 2 },
+    monitorContractState: { monitorCount: 1, confirmedCount: 1, pendingCount: 1, seq: 4 },
+    memoryOversizedCount: 3,
+  };
+  const badges = formatCockpitTelemetryBadges({ cockpitTelemetry: activeCt });
+  assert.equal(badges.length, 3);
+  assert.equal(badges[0].label, '!fail:rate_limited');
+  assert.equal(badges[1].label, 'HotL 2');
+  assert.equal(badges[2].label, 'debloat:3');
+
+  const target = { address: 't1', name: 'agy', folder: '/repo', cwd: '/repo', provider: 'agy' };
+  const b1 = buildInspectorBundle({ target, nativeState: { provider: 'agy', cockpitTelemetry: { memoryOversizedCount: 0 } }, provider: 'agy' });
+  const b2 = buildInspectorBundle({ target, nativeState: { provider: 'agy', cockpitTelemetry: activeCt }, provider: 'agy' });
+  assert.equal(sameInspectorBundle(b1, b2), false);
 });

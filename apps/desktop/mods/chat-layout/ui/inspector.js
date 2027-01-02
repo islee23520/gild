@@ -6,7 +6,7 @@ import { createDelayedRefreshGuard } from '../lib/target-gen.js';
 import { publishSessionArtifacts } from '../lib/artifact-sync.js';
 import { INSPECTOR_DATA_KEY, SIDEBAR_PANEL_KEY } from '../lib/channels.js';
 import { alpha, ctxColor, quotaColor, semanticTokens } from '../lib/format.js';
-import { formatActiveModeBadge, formatTrustAlertBadge } from '../lib/keyword-highlight.js';
+import { formatActiveModeBadge, formatCockpitTelemetryBadges, formatTrustAlertBadge } from '../lib/keyword-highlight.js';
 import { openRightPanel } from '../lib/right-drawer.js';
 import { syncMeasuredWidth } from '../lib/sidebar-groups.js';
 import { getSharedInspectorSWR, prepareInspectorMeta } from '../lib/render-swr.js';
@@ -132,6 +132,8 @@ export const renderStatusInspector = (ctx) => {
     if (modeLbl) items.push({ id: 'ulw', priority: 3, width: estimateChipWidth(modeLbl, 28), render: () => statusChip(t, { bg: alpha(sem.working, 0.16) }).child(uiIcon('sparkles', 10, sem.working)).child(div().text_size(9.5).font_semibold().text_color(sem.working).child(modeLbl)) });
     const trustLbl = formatTrustAlertBadge(st);
     if (trustLbl) items.push({ id: 'trust', label: trustLbl, priority: 2, width: estimateChipWidth(trustLbl, 22), render: () => statusChip(t, { id: 'insp-trust-pill', bg: alpha(sem.blocked, 0.18), clickable: true, onClick: (_e, cx) => { cx.stop_propagation(); openRightTab(target, st, 'config', cx); } }).child(uiIcon('alert', 10, sem.blocked)).child(div().text_size(9.5).font_semibold().text_color(sem.blocked).child(trustLbl)) });
+    for (const tb of formatCockpitTelemetryBadges(st).slice(0, 2))
+      items.push({ id: `tel:${tb.id}`, label: tb.label, priority: 2, width: estimateChipWidth(tb.label, 16), render: () => statusChip(t, { id: `insp-tel-${tb.id}`, bg: alpha(tb.tone === 'blocked' ? sem.blocked : (tb.tone === 'working' ? sem.working : t.accent), 0.16), clickable: true, onClick: (_e, cx) => { cx.stop_propagation(); openRightTab(target, st, tb.tab || 'config', cx); } }).tooltip(tb.tip).child(div().text_size(9.5).font_semibold().text_color(tb.tone === 'blocked' ? sem.blocked : (tb.tone === 'working' ? sem.working : t.accent)).child(tb.label)) });
     if (st.swarm?.counts) {
       const working = (st.swarm.counts.working || 0) > 0;
       const txt = `swarm ${st.swarm.counts.working || 0}w/${st.swarm.counts.live || 0}a`;
