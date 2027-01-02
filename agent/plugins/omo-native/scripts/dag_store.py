@@ -19,6 +19,10 @@ _RETIRED = frozenset({"superseded", "cancelled", "canceled"})
 class DagStoreError(Exception):
     """Raised when a DAG cache or library operation fails."""
 
+    def __init__(self, message: str, code: str = "DAG_ERROR") -> None:
+        super().__init__(message)
+        self.code = code
+
 
 def _safe_name(value: object) -> str:  # noqa: OBJECT_OK
     return (re.sub(r"[^A-Za-z0-9._-]+", "_", str(value or "default").strip()).strip("._") or "default")[:120]

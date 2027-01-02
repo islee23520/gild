@@ -88,6 +88,10 @@ pub async fn dispatch_inner_rpc(
         }
         ("GET", "/api/chat") => handle_chat(state, query).await,
         ("GET", "/api/machines/status") => handle_machines_status(state),
+        ("GET", "/api/scheduler/status") => {
+            let status = state.scheduler.status();
+            RpcResponse::json(200, &serde_json::to_value(status).unwrap_or_else(|_| json!({ "ok": false })))
+        }
         ("POST", "/api/send") => handle_send(state, body).await,
         ("POST", "/api/keys") => handle_keys(state, body).await,
         ("POST", "/api/launch") => handle_launch(state, body).await,

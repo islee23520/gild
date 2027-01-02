@@ -2,11 +2,12 @@
 """Workflow runtime module closure, transport wrapping, isolated runner, and launcher for `dag_run`."""
 from __future__ import annotations
 
-import json, os, shutil, subprocess, sys, tempfile  # noqa: E401
+import json, os, re, shutil, subprocess, sys, tempfile  # noqa: E401
 from pathlib import Path
 from typing import TYPE_CHECKING, Final, List, Optional, Tuple
 
 from dag_locks import JsonMap
+from dag_store import DagStoreError
 
 if TYPE_CHECKING:
     from dag_run import Agent, Parallel, TokensFn
@@ -39,13 +40,62 @@ _TRANSPORT_ENV_KEYS: Final[Tuple[str, ...]] = (
 )
 
 
-def transport(command: List[str], cwd: Path, timeout: int) -> List[str]:
+_WIN_ABS_RE = re.compile(r"^[A-Za-z]:[\\/]")
+_SEG_SPLIT_RE = re.compile(r"[\\/]+")
+
+
+def validate_remote_target(target_machine: Optional[str], remote_cwd: Optional[str]) -> Tuple[Optional[str], Optional[str]]:
+    """Validate optional remote hc target; return (None, None) for local or raise fail-closed DagStoreError."""
+    if target_machine is not None and not isinstance(target_machine, str):
+        raise DagStoreError("target_machine must be a string", code="INVALID_TARGET_MACHINE")
+    if target_machine is None or target_machine == "" or target_machine.lower() == "local":
+        if remote_cwd is not None and (not isinstance(remote_cwd, str) or remote_cwd.strip() != ""):
+            raise DagStoreError("remote_cwd requires a non-local target_machine", code="INVALID_TARGET_MACHINE")
+        return None, None
+    if (
+        target_machine.startswith("-")
+        or "/" in target_machine
+        or "\\" in target_machine
+        or any(ch.isspace() or ord(ch) < 32 or ord(ch) == 127 for ch in target_machine)
+    ):
+        raise DagStoreError(f"invalid target_machine: {target_machine!r}", code="INVALID_TARGET_MACHINE")
+    if not isinstance(remote_cwd, str) or not remote_cwd.strip():
+        raise DagStoreError("remote_cwd is required when target_machine is remote", code="REMOTE_CWD_REQUIRED")
+    if (
+        len(remote_cwd) > 512
+        or remote_cwd.startswith("-")
+        or any(ord(ch) < 32 or ord(ch) == 127 for ch in remote_cwd)
+        or not (remote_cwd.startswith("/") or _WIN_ABS_RE.match(remote_cwd))
+        or ".." in _SEG_SPLIT_RE.split(remote_cwd)
+    ):
+        raise DagStoreError(f"invalid remote_cwd: {remote_cwd!r}", code="INVALID_REMOTE_CWD")
+    return target_machine, remote_cwd
+
+
+def transport(
+    command: List[str],
+    cwd: Path,
+    timeout: int,
+    *,
+    target_machine: Optional[str] = None,
+    remote_cwd: Optional[str] = None,
+) -> List[str]:
+    machine, rcwd = validate_remote_target(target_machine, remote_cwd)
     dr = sys.modules.get("dag_run")
     sh = getattr(dr, "shutil", shutil) if dr is not None else shutil
     hc = sh.which("hc")
-    if not hc or os.environ.get("OMO_DISABLE_HC_LANES", "").strip() == "1":
-        return command
-    argv = [hc, "exec", "--cwd", str(cwd), "--timeout", str(timeout + 30)]
+    disabled = os.environ.get("OMO_DISABLE_HC_LANES", "").strip() == "1"
+    if machine is not None:
+        if disabled:
+            raise DagStoreError("hc lanes disabled; refusing local fallback for remote target", code="HC_DISABLED_FOR_REMOTE")
+        if not hc:
+            raise DagStoreError("hc executable required for remote target", code="HC_REQUIRED")
+        assert rcwd is not None
+        argv = [hc, "exec", "--on", machine, "--cwd", rcwd, "--timeout", str(timeout + 30)]
+    else:
+        if not hc or disabled:
+            return command
+        argv = [hc, "exec", "--cwd", str(cwd), "--timeout", str(timeout + 30)]
     for key in _TRANSPORT_ENV_KEYS:
         if os.environ.get(key):
             argv.extend(["--env", f"{key}={os.environ[key]}"])
@@ -87,6 +137,12 @@ def launch(filename: str, cwd: str, timeout: int) -> JsonMap:
     spec = json.loads((work / filename).read_text(encoding="utf-8-sig"))
     if not isinstance(spec, dict) or not dag_run._valid_id(spec.get("key", "")) or not (1 <= timeout <= 570):
         raise dag_run.DagStoreError("expected valid graph key and timeout 1..570 seconds")
+    raw_trig = spec.get("trigger") if isinstance(spec.get("trigger"), dict) else {}
+    raw_machine = spec.get("targetMachine") if spec.get("targetMachine") is not None else (spec.get("target_machine") if spec.get("target_machine") is not None else raw_trig.get("targetMachine"))
+    raw_rcwd = spec.get("remoteCwd") if spec.get("remoteCwd") is not None else (spec.get("remote_cwd") if spec.get("remote_cwd") is not None else raw_trig.get("remoteCwd"))
+    machine, _ = validate_remote_target(raw_machine, raw_rcwd)
+    if machine is not None:
+        raise DagStoreError(f"remote target {machine!r} requires remote staging before execution", code="REMOTE_STAGE_UNSUPPORTED")
     graph, agy = dag_run.waves(spec.get("nodes", [])), find_bin("agy")
     if not agy:
         raise dag_run.DagStoreError("agy executable not found")

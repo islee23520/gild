@@ -14,7 +14,7 @@ use crate::policy::{evaluate_e2ee_gate, is_api_path, is_control_plane_path, E2ee
 pub(crate) use crate::routes_control::build_health_json;
 use crate::routes_control::{
     access_request, admin_audit, auth_info, auth_revoke_device, health, hosts, hosts_approve,
-    hosts_pairing_code, hosts_trusted,
+    hosts_pairing_code, hosts_trusted, scheduler_status, scheduler_tick,
 };
 use crate::rpc_data::{dispatch_inner_rpc, RpcResponse};
 use crate::runtime::DaemonState;
@@ -33,6 +33,8 @@ pub fn build_router(state: DaemonState) -> Router {
         .route("/api/auth/devices/revoke", post(auth_revoke_device))
         .route("/api/access/request", post(access_request))
         .route("/api/admin/audit", get(admin_audit))
+        .route("/api/scheduler/status", get(scheduler_status))
+        .route("/api/scheduler/tick", post(scheduler_tick))
         .route("/api/e2ee/handshake", post(e2ee_handshake))
         .route("/api/e2ee/rpc", post(e2ee_rpc))
         .route("/api/e2ee/media", post(e2ee_media))
@@ -56,7 +58,12 @@ async fn require_e2ee_middleware(
     }
     if matches!(
         path.as_str(),
-        "/api/events" | "/api/events/ws" | "/api/pty/ws" | "/api/auth/devices/revoke"
+        "/api/events"
+            | "/api/events/ws"
+            | "/api/pty/ws"
+            | "/api/auth/devices/revoke"
+            | "/api/scheduler/status"
+            | "/api/scheduler/tick"
     ) {
         return next.run(req).await;
     }

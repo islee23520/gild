@@ -14,6 +14,16 @@ if _SCRIPTS_DIR not in sys.path:
 
 from canvas_compiler import compile_canvas, project_dag_summary_to_canvas, to_pure_dag_spec  # noqa: E402
 from canvas_eval import launch_canvas, resume_canvas  # noqa: E402
+from canvas_schedule import (  # noqa: E402
+    ScheduleError,
+    build_agy_schedule_spec,
+    install_git_hook,
+    list_schedules,
+    register_schedule,
+    remove_schedule,
+    tick_schedules,
+    trigger_hook,
+)
 from canvas_schema import CanvasValidationError, JsonMap, JsonVal  # noqa: E402
 from canvas_store import CanvasStore  # noqa: E402
 from dag_store import DagCache, DagStoreError, _safe_name  # noqa: E402
@@ -103,12 +113,78 @@ def _build_parser() -> argparse.ArgumentParser:
     p_ap = sub.add_parser("approvals", help="Read-only inspection of approval challenges and receipts for a workflow.")
     p_ap.add_argument("id", help="Canvas workflow key.")
     _add_common_flags(p_ap)
+
+    p_sched = sub.add_parser("schedule", help="Manage cron and git-hook schedules for canvases.")
+    _add_common_flags(p_sched)
+    ssub = p_sched.add_subparsers(dest="schedule_cmd", required=True)
+
+    ps_reg = ssub.add_parser("register", help="Register or update a canvas schedule.")
+    ps_reg.add_argument("id", help="Schedule identifier.")
+    ps_reg.add_argument("--canvas", required=True, help="Target canvas identifier.")
+    ps_reg.add_argument("--cron", default=None, help="5-field POSIX cron expression.")
+    ps_reg.add_argument("--tz", default="UTC", help="Timezone name (UTC, offset, or IANA).")
+    ps_reg.add_argument("--missed-policy", default="skip", choices=("skip", "catch_up_once"))
+    ps_reg.add_argument("--hook", action="append", choices=("post-commit", "pre-push"), default=[])
+    ps_reg.add_argument("--target-machine", default=None, help="Optional remote hc target machine.")
+    ps_reg.add_argument("--remote-cwd", default=None, help="Remote workspace path (required for remote target).")
+    ps_reg.add_argument("--disabled", action="store_true", help="Register schedule in disabled state.")
+    _add_common_flags(ps_reg)
+
+    ps_list = ssub.add_parser("list", help="List registered canvas schedules.")
+    _add_common_flags(ps_list)
+
+    ps_rm = ssub.add_parser("remove", help="Remove a registered canvas schedule.")
+    ps_rm.add_argument("id", help="Schedule identifier.")
+    _add_common_flags(ps_rm)
+
+    ps_tick = ssub.add_parser("tick", help="Evaluate due cron schedules (dry-run by default).")
+    ps_tick.add_argument("--now", default=None, help="Optional ISO-8601 timestamp override.")
+    ps_tick.add_argument("--execute", action="store_true", help="Execute due schedules (otherwise dry-run).")
+    ps_tick.add_argument("--timeout", type=int, default=300, help="Execution timeout in seconds (1..570).")
+    ps_tick.add_argument("--max-total-sec", type=int, default=None, help="Optional total batch deadline in seconds for sequential due schedules.")
+    _add_common_flags(ps_tick)
+
+    ps_ih = ssub.add_parser("install-hook", help="Install an idempotent git hook block.")
+    ps_ih.add_argument("hook", choices=("post-commit", "pre-push"))
+    _add_common_flags(ps_ih)
+
+    ps_trig = ssub.add_parser("trigger", help="Trigger schedules matching a git hook.")
+    ps_trig.add_argument("hook", choices=("post-commit", "pre-push"))
+    ps_trig.add_argument("--execute", action="store_true", help="Execute matching schedules (otherwise dry-run).")
+    ps_trig.add_argument("--timeout", type=int, default=300, help="Execution timeout in seconds (1..570).")
+    _add_common_flags(ps_trig)
+
+    ps_spec = ssub.add_parser("agy-schedule-spec", help="Emit Tier-1 agy /schedule contract JSON.")
+    ps_spec.add_argument("id", help="Schedule identifier.")
+    _add_common_flags(ps_spec)
     return parser
+
+
+def _dispatch_schedule(args: argparse.Namespace, cwd: str) -> JsonMap:
+    scmd = str(args.schedule_cmd)
+    if scmd == "register":
+        rec = register_schedule(cwd, args.id, args.canvas, cron=args.cron, tz=args.tz, missed_policy=args.missed_policy, hooks=args.hook, target_machine=args.target_machine, remote_cwd=args.remote_cwd, enabled=not bool(args.disabled))
+        return {"ok": True, "schedule": rec}
+    if scmd == "list":
+        return {"ok": True, "items": list_schedules(cwd)}
+    if scmd == "remove":
+        return {"ok": True, **remove_schedule(cwd, args.id)}
+    if scmd == "tick":
+        return tick_schedules(cwd, now_iso=args.now, execute=bool(args.execute), timeout=args.timeout, max_total_sec=args.max_total_sec)
+    if scmd == "install-hook":
+        return install_git_hook(cwd, args.hook)
+    if scmd == "trigger":
+        return trigger_hook(cwd, args.hook, execute=bool(args.execute), timeout=args.timeout)
+    if scmd == "agy-schedule-spec":
+        return build_agy_schedule_spec(cwd, args.id)
+    raise ScheduleError(f"unknown schedule subcommand: {scmd}", code="INVALID_ID")
 
 
 def _dispatch(args: argparse.Namespace) -> JsonMap:
     store = CanvasStore(args.cwd or os.getcwd())
     cmd = str(args.command)
+    if cmd == "schedule":
+        return _dispatch_schedule(args, store.cwd)
     if cmd == "list":
         return {"ok": True, "items": store.list_canvases()}
     if cmd == "create":
@@ -156,13 +232,15 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     args = parser.parse_args(list(argv) if argv is not None else None)
     compact = bool(getattr(args, "json", False))
     try:
-        _emit(_dispatch(args), compact=compact)
-        return 0
-    except CanvasValidationError as exc:
+        res = _dispatch(args)
+        _emit(res, compact=compact)
+        ec = res.get("exitCode")
+        return int(ec) if isinstance(ec, int) and not isinstance(ec, bool) else 0
+    except (CanvasValidationError, ScheduleError) as exc:
         _emit({"ok": False, "code": exc.code, "error": str(exc)}, compact=compact)
         return 1
     except (DagStoreError, json.JSONDecodeError, OSError, ValueError) as exc:
-        code = "INVALID_JSON" if isinstance(exc, json.JSONDecodeError) else ("DAG_ERROR" if isinstance(exc, DagStoreError) else "CLI_ERROR")
+        code = "INVALID_JSON" if isinstance(exc, json.JSONDecodeError) else (exc.code if isinstance(exc, DagStoreError) else "CLI_ERROR")
         _emit({"ok": False, "code": code, "error": str(exc)}, compact=compact)
         return 1
 

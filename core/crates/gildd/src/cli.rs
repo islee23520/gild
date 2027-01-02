@@ -117,6 +117,9 @@ async fn cmd_start(args: &[String]) -> Result<(), DaemonError> {
     if has_flag(args, "--auto-approve-pairing") {
         cfg.auto_approve_pairing = true;
     }
+    if has_flag(args, "--scheduler") {
+        cfg.scheduler_enabled = true;
+    }
     if let Some(relay) = flag_value(args, "--relay").or_else(|| saved.as_ref().map(|s| s.hub_url.clone())) {
         cfg.relay_url = Some(relay);
     }
@@ -134,6 +137,9 @@ async fn cmd_start(args: &[String]) -> Result<(), DaemonError> {
     let _hc_ok = state.connect_hc().await;
     let shutdown_rx = state.shutdown_tx.subscribe();
     spawn_live_sync_tasks(state.clone(), shutdown_rx.clone());
+    if state.config.scheduler_enabled {
+        state.scheduler.clone().spawn(state.events.clone(), shutdown_rx.clone());
+    }
 
     if let Some(relay_url) = state.config.relay_url.clone() {
         let tunnel_state = state.clone();
@@ -229,41 +235,24 @@ fn save_host_config(config_dir: &Path, cfg: &HostConfigFile) -> Result<(), Daemo
 }
 
 fn resolve_config_dir(args: &[String]) -> PathBuf {
-    flag_value(args, "--config-dir")
-        .map(PathBuf::from)
-        .unwrap_or_else(|| home_dir().join(".config").join("gild-host"))
+    flag_value(args, "--config-dir").map(PathBuf::from).unwrap_or_else(|| home_dir().join(".config").join("gild-host"))
 }
 
 fn home_dir() -> PathBuf {
-    env::var_os("HOME")
-        .or_else(|| env::var_os("USERPROFILE"))
-        .map(PathBuf::from)
-        .unwrap_or_else(|| PathBuf::from("."))
+    env::var_os("HOME").or_else(|| env::var_os("USERPROFILE")).map(PathBuf::from).unwrap_or_else(|| PathBuf::from("."))
 }
 
-fn has_flag(args: &[String], flag: &str) -> bool {
-    args.iter().any(|a| a == flag)
-}
+fn has_flag(args: &[String], flag: &str) -> bool { args.iter().any(|a| a == flag) }
 
 fn flag_value(args: &[String], flag: &str) -> Option<String> {
     let mut iter = args.iter();
     while let Some(arg) = iter.next() {
-        if arg == flag {
-            return iter.next().cloned();
-        }
-        if let Some(rest) = arg.strip_prefix(&format!("{flag}=")) {
-            return Some(rest.to_owned());
-        }
+        if arg == flag { return iter.next().cloned(); }
+        if let Some(rest) = arg.strip_prefix(&format!("{flag}=")) { return Some(rest.to_owned()); }
     }
     None
 }
 
 fn ct_eq_str(left: &str, right: &str) -> bool {
-    if left.len() != right.len() {
-        return false;
-    }
-    left.bytes()
-        .zip(right.bytes())
-        .fold(0u8, |acc, (a, b)| acc | (a ^ b))
-        == 0
+    left.len() == right.len() && left.bytes().zip(right.bytes()).fold(0u8, |acc, (a, b)| acc | (a ^ b)) == 0
 }

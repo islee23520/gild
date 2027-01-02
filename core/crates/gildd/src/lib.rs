@@ -27,6 +27,7 @@ pub mod rpc_render;
 pub mod rpc_terminal;
 pub mod runtime;
 pub mod runtime_config;
+pub mod scheduler;
 pub mod streams;
 pub mod transport;
 

@@ -12,6 +12,7 @@ use crate::events::now_epoch_ms;
 use crate::runtime::{DaemonState, APP_VERSION};
 
 const MAX_REVOKE_BODY_BYTES: usize = 16 * 1024;
+const MAX_SCHEDULER_BODY_BYTES: usize = 4 * 1024;
 
 pub(crate) fn build_health_json(state: &DaemonState) -> Value {
     let dori_detected = state.dori.detect().ok().flatten().is_some();
@@ -121,6 +122,58 @@ pub(crate) async fn access_request() -> Json<Value> {
 
 pub(crate) async fn admin_audit() -> Json<Value> {
     Json(json!({ "ok": true, "entries": [] }))
+}
+
+pub(crate) async fn scheduler_status(State(state): State<DaemonState>, req: Request) -> Response {
+    if !is_loopback_or_bearer(&req, state.config.relay_token.as_deref()) {
+        return forbidden_control_response();
+    }
+    Json(state.scheduler.status()).into_response()
+}
+
+pub(crate) async fn scheduler_tick(State(state): State<DaemonState>, req: Request) -> Response {
+    if !is_loopback_or_bearer(&req, state.config.relay_token.as_deref()) {
+        return forbidden_control_response();
+    }
+    let body_bytes = match to_bytes(req.into_body(), MAX_SCHEDULER_BODY_BYTES).await {
+        Ok(b) => b,
+        Err(_) => {
+            return (
+                StatusCode::PAYLOAD_TOO_LARGE,
+                Json(json!({ "ok": false, "code": "body_too_large", "error": "request body exceeds 4 KB limit" })),
+            )
+                .into_response();
+        }
+    };
+    let force = if body_bytes.trim_ascii().is_empty() {
+        true
+    } else {
+        let Ok(body) = serde_json::from_slice::<Value>(&body_bytes) else {
+            return (
+                StatusCode::BAD_REQUEST,
+                Json(json!({ "ok": false, "error": "invalid json" })),
+            )
+                .into_response();
+        };
+        body.get("force").and_then(Value::as_bool).unwrap_or(true)
+    };
+    Json(state.scheduler.tick(&state.events, force).await).into_response()
+}
+
+fn is_loopback_or_bearer(req: &Request, expected_bearer: Option<&str>) -> bool {
+    let peer_loopback = req
+        .extensions()
+        .get::<ConnectInfo<SocketAddr>>()
+        .is_some_and(|ci| is_loopback_ip(ci.0.ip()));
+    peer_loopback || has_valid_host_bearer(req.headers(), expected_bearer)
+}
+
+fn forbidden_control_response() -> Response {
+    (
+        StatusCode::FORBIDDEN,
+        Json(json!({ "ok": false, "code": "forbidden", "error": "loopback or valid bearer token required" })),
+    )
+        .into_response()
 }
 
 fn is_loopback_ip(ip: IpAddr) -> bool {

@@ -22,6 +22,9 @@ pub struct DaemonConfig {
     pub bind_addr: SocketAddr,
     pub require_e2ee: bool,
     pub hc_bin: Option<PathBuf>,
+    pub gild_bin: Option<PathBuf>,
+    pub scheduler_enabled: bool,
+    pub scheduler_interval_sec: u64,
     pub relay_url: Option<String>,
     pub relay_token: Option<String>,
     pub host_id: String,
@@ -37,6 +40,10 @@ impl DaemonConfig {
         let hc_bin = std::env::var_os("HERDR_HC_BIN")
             .filter(|v| !v.is_empty())
             .map(PathBuf::from);
+        let gild_bin = std::env::var_os("HERDR_GILD_BIN")
+            .filter(|v| !v.is_empty())
+            .map(PathBuf::from);
+        let scheduler_enabled = std::env::var("GILD_SCHEDULER_ENABLED").ok().as_deref() == Some("1");
         Self {
             home_dir,
             config_dir,
@@ -44,6 +51,11 @@ impl DaemonConfig {
             bind_addr,
             require_e2ee,
             hc_bin,
+            gild_bin,
+            scheduler_enabled,
+            scheduler_interval_sec: crate::scheduler::DEFAULT_SCHEDULER_INTERVAL_SEC.max(
+                crate::scheduler::MIN_SCHEDULER_INTERVAL_SEC,
+            ),
             relay_url: None,
             relay_token: None,
             host_id: "local-host".to_owned(),

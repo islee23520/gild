@@ -19,6 +19,7 @@ use crate::runtime_config::{
     load_initial_theme, load_or_create_fallback_core_id, load_prefs_file, save_prefs_file,
 };
 pub use crate::runtime_config::{DaemonConfig, APP_VERSION, LEGACY_STATE_VERSION};
+use crate::scheduler::SchedulerHandle;
 use crate::transport::{
     probe_doriface_status, DorifaceCompatTransport, DorifaceStatus, GildRelayTransport,
     MachineEndpoint, TransportKind, TransportRouter,
@@ -40,6 +41,7 @@ pub struct DaemonState {
     pub device_presence: Arc<Mutex<BTreeMap<String, Value>>>,
     pub device_commands: Arc<Mutex<Vec<Value>>>,
     pub device_acks: Arc<Mutex<BTreeMap<String, Value>>>,
+    pub scheduler: SchedulerHandle,
     pub shutdown_tx: watch::Sender<bool>,
 }
 
@@ -73,6 +75,12 @@ impl DaemonState {
         let theme = load_initial_theme(&config.home_dir);
         let events = EventHub::new(core_id.clone());
         let dori = DoriDirectModule::new(config.home_dir.clone(), EnvOverride::default());
+        let scheduler = SchedulerHandle::new(
+            config.data_dir.clone(),
+            config.gild_bin.clone(),
+            config.scheduler_enabled,
+            config.scheduler_interval_sec,
+        );
         let (shutdown_tx, _) = watch::channel(false);
 
         Ok(Self {
@@ -89,6 +97,7 @@ impl DaemonState {
             device_presence: Arc::new(Mutex::new(BTreeMap::new())),
             device_commands: Arc::new(Mutex::new(Vec::new())),
             device_acks: Arc::new(Mutex::new(BTreeMap::new())),
+            scheduler,
             shutdown_tx,
         })
     }

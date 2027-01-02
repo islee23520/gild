@@ -15,7 +15,11 @@ pub const CONTROL_PLANE_PREFIXES: &[&str] = &[
 ];
 
 /// Explicit control-plane exact paths excluded from unauthenticated prefix allowlist.
-pub const CONTROL_PLANE_DENY_EXACT: &[&str] = &["/api/auth/devices/revoke"];
+pub const CONTROL_PLANE_DENY_EXACT: &[&str] = &[
+    "/api/auth/devices/revoke",
+    "/api/scheduler/status",
+    "/api/scheduler/tick",
+];
 
 /// Decision returned by the fail-closed `HERDR_REQUIRE_E2EE=1` policy gate.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

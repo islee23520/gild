@@ -70,6 +70,7 @@ PY_SCRIPT_MAP: Final[Dict[str, str]] = {
     "governor": "lane_governor.py",
     "monitor": "monitor_contract.py",
     "onboard": "repo_onboard.py",
+    "codegraph": "codegraph_ctl.py",
 }
 
 SHORTCUT_NAMES: Final[frozenset[str]] = frozenset(PY_SCRIPT_MAP.keys()) | frozenset({
