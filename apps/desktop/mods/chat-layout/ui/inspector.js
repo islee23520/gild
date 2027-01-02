@@ -188,17 +188,6 @@ export const renderStatusInspector = (ctx) => {
         .child(div().text_size(9.5).font_medium().text_color(t.dim).child(compact ? shortTxt : txt)),
     });
   }
-  if (!isTerminalBar && target?.branch) {
-    items.push({
-      id: 'branch', label: target.branch, priority: 2, width: estimateChipWidth(target.branch, 20),
-      render: () => statusChip(t, {
-        id: 'insp-branch-pill', clickable: true,
-        onClick: (_e, cx) => { cx.stop_propagation(); openRightTab(target, st, 'git', cx); },
-      })
-        .child(uiIcon('git-branch', 10, t.dim))
-        .child(div().text_size(9.5).text_color(t.muted).child(target.branch)),
-    });
-  }
   const hasTodo = Boolean(st.activeTodoPreview);
   const previewText = isTerminalBar ? sanitizeStatusText(hasTodo ? st.activeTodoPreview : (st.swarm?.goal?.title || '')) : '';
   if (previewText) {
@@ -227,9 +216,9 @@ export const renderStatusInspector = (ctx) => {
     return isTerminalBar ? div().size_full().bg(t.chrome).border_t(1).border_color(t.border).on_size_change(onResize) : null;
   }
   if (!isTerminalBar) {
-    return v_flex().w_full().min_w(0).py(5).px(10).flex_shrink(0).border_t(1).border_color(t.border).bg(t.chrome)
+    return v_flex().w_full().min_w(0).items_center().px(22).pb(8).pt(0).flex_shrink(0).bg(t.background)
       .on_size_change(onResize)
-      .child(h_flex().w_full().min_w(0).flex_wrap().gap(5).items_center()
+      .child(h_flex().w_full().max_w(800).min_w(0).flex_wrap().gap(5).items_center()
         .children(items.map((it) => it.render(false))));
   }
   const measuredW = view?.statusBarWidth || view?.feedWidth || 540;

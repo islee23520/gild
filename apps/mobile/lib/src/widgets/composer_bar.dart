@@ -695,11 +695,11 @@ class _ComposerBarState extends State<ComposerBar> {
                         child: InkWell(
                           key: Key('composer-aux-${k.id}'),
                           onTap: () { HapticFeedback.selectionClick(); c.sendKeys([k.hcKey]); },
-                          borderRadius: BorderRadius.circular(7),
+                          borderRadius: BorderRadius.circular(999),
                           child: Container(
-                            padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 4),
+                            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
                             alignment: Alignment.center,
-                            decoration: BoxDecoration(color: tok.surfaceBg, borderRadius: BorderRadius.circular(7), border: Border.all(color: tok.hairline)),
+                            decoration: BoxDecoration(color: tok.surfaceBg, borderRadius: BorderRadius.circular(999), border: Border.all(color: tok.hairline)),
                             child: Text(k.label, style: TextStyle(color: p.muted, fontSize: 11, fontFamily: 'monospace', fontWeight: FontWeight.w600)),
                           ),
                         ),
@@ -769,7 +769,7 @@ class _ComposerBarState extends State<ComposerBar> {
                         InkWell(
                           key: const Key('composer-plus-btn'),
                           onTap: () => _openQuickActionsSheet(p, c, session?.isDori == true),
-                          borderRadius: BorderRadius.circular(8),
+                          borderRadius: BorderRadius.circular(999),
                           child: SizedBox(
                             width: 30,
                             height: 30,
@@ -815,7 +815,7 @@ class _ComposerBarState extends State<ComposerBar> {
                             InkWell(
                               key: const Key('composer-plus-btn'),
                               onTap: () => _openQuickActionsSheet(p, c, session?.isDori == true),
-                              borderRadius: BorderRadius.circular(8),
+                              borderRadius: BorderRadius.circular(999),
                               child: SizedBox(
                                 width: vp.compactComposer ? 28 : 32,
                                 height: vp.compactComposer ? 28 : 32,

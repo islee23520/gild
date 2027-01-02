@@ -31,16 +31,16 @@ class ComposerRoutingBanner extends StatelessWidget {
         final on = mode == id;
         return InkWell(
           key: Key('dori-banner-mode-$id'),
-          borderRadius: BorderRadius.circular(6),
+          borderRadius: BorderRadius.circular(999),
           onTap: () => controller.doriThreadKey != null
               ? controller.setDoriThreadIsolation(lockedThread!.key, replyMode: id)
               : controller.setDoriInlineReply(lockedThread!.key, replyMode: id),
           child: Container(
-            padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 3),
+            padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 3),
             decoration: BoxDecoration(
               color: on ? color.withValues(alpha: 0.2) : p.raised,
-              borderRadius: BorderRadius.circular(6),
-              border: Border.all(color: on ? color : p.border),
+              borderRadius: BorderRadius.circular(999),
+              border: Border.all(color: on ? color : p.hairline),
             ),
             child: Text(label, style: TextStyle(color: on ? color : p.muted, fontSize: 10.5, fontWeight: FontWeight.w700)),
           ),
@@ -49,14 +49,13 @@ class ComposerRoutingBanner extends StatelessWidget {
 
       return Padding(
         padding: const EdgeInsets.only(bottom: 6),
-        child: ClipRRect(
-          borderRadius: BorderRadius.circular(8),
-          child: Container(
-            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
-            decoration: BoxDecoration(
-              color: p.surface,
-              border: Border(left: BorderSide(color: accent, width: 2)),
-            ),
+        child: Container(
+          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+          decoration: BoxDecoration(
+            color: p.surface,
+            borderRadius: BorderRadius.circular(14),
+            border: Border.all(color: accent.withValues(alpha: 0.45)),
+          ),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               mainAxisSize: MainAxisSize.min,
@@ -94,13 +93,13 @@ class ComposerRoutingBanner extends StatelessWidget {
                     if (lockedThread!.linkedLaneAddress.isNotEmpty)
                       InkWell(
                         key: const Key('dori-banner-open-lane'),
-                        borderRadius: BorderRadius.circular(6),
+                        borderRadius: BorderRadius.circular(999),
                         onTap: () => controller.selectSession(lockedThread!.linkedLaneAddress),
                         child: Container(
-                          padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 3),
+                          padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 3),
                           decoration: BoxDecoration(
                             color: p.green.withValues(alpha: 0.14),
-                            borderRadius: BorderRadius.circular(6),
+                            borderRadius: BorderRadius.circular(999),
                             border: Border.all(color: p.green.withValues(alpha: 0.5)),
                           ),
                           child: Text(
@@ -113,7 +112,6 @@ class ComposerRoutingBanner extends StatelessWidget {
                 ),
               ],
             ),
-          ),
         ),
       );
     }
@@ -132,37 +130,35 @@ class ComposerRoutingBanner extends StatelessWidget {
           return Padding(
             key: const Key('composer-guest-banner'),
             padding: const EdgeInsets.only(bottom: 6),
-            child: ClipRRect(
-              borderRadius: BorderRadius.circular(8),
-              child: Container(
-                padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
-                decoration: BoxDecoration(
-                  color: color.withValues(alpha: 0.12),
-                  border: Border(left: BorderSide(color: color, width: 2.5)),
-                ),
-                child: Row(
-                  children: [
-                    Icon(Icons.forum_outlined, size: 13, color: color),
-                    const SizedBox(width: 6),
-                    Expanded(
-                      child: Text(
-                        label,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: TextStyle(color: color, fontSize: 11, fontWeight: FontWeight.w700),
-                      ),
+            child: Container(
+              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 7),
+              decoration: BoxDecoration(
+                color: color.withValues(alpha: 0.10),
+                borderRadius: BorderRadius.circular(14),
+                border: Border.all(color: color.withValues(alpha: 0.4)),
+              ),
+              child: Row(
+                children: [
+                  Icon(Icons.forum_outlined, size: 13, color: color),
+                  const SizedBox(width: 6),
+                  Expanded(
+                    child: Text(
+                      label,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(color: color, fontSize: 11, fontWeight: FontWeight.w700),
                     ),
-                    InkWell(
-                      key: const Key('composer-guest-reset'),
-                      borderRadius: BorderRadius.circular(5),
-                      onTap: () => controller.setActiveGuestSpeaker(session!.address, ''),
-                      child: Padding(
-                        padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
-                        child: Text('메인으로', style: TextStyle(color: p.muted, fontSize: 10.5, fontWeight: FontWeight.w700)),
-                      ),
+                  ),
+                  InkWell(
+                    key: const Key('composer-guest-reset'),
+                    borderRadius: BorderRadius.circular(999),
+                    onTap: () => controller.setActiveGuestSpeaker(session!.address, ''),
+                    child: Padding(
+                      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+                      child: Text('메인으로', style: TextStyle(color: p.muted, fontSize: 10.5, fontWeight: FontWeight.w700)),
                     ),
-                  ],
-                ),
+                  ),
+                ],
               ),
             ),
           );
@@ -177,36 +173,34 @@ class ComposerRoutingBanner extends StatelessWidget {
     return Padding(
       key: const Key('composer-target-bar'),
       padding: const EdgeInsets.only(bottom: 6),
-      child: ClipRRect(
-        borderRadius: BorderRadius.circular(7),
-        child: Container(
-          padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 5),
-          decoration: BoxDecoration(
-            color: p.surface,
-            border: Border(left: BorderSide(color: p.yellow, width: 2)),
-          ),
-          child: Row(
-            children: [
-              Text('To', style: TextStyle(color: p.dim, fontSize: 11, fontWeight: FontWeight.w600)),
-              const SizedBox(width: 6),
-              if (session?.isDori == true) ...[
-                DoriAvatarBadge(controller: controller, size: 16),
-                const SizedBox(width: 5),
-              ],
-              Expanded(
-                child: Text(
-                  session == null
-                      ? '활성 세션 없음'
-                      : (session!.isDori
-                          ? '${session!.name} · 다이렉트 채널'
-                          : '${formatSessionSubLabel(session!)} · SUB'),
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: TextStyle(color: p.fg, fontSize: 11.5, fontWeight: FontWeight.w600),
-                ),
-              ),
+      child: Container(
+        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+        decoration: BoxDecoration(
+          color: p.surface,
+          borderRadius: BorderRadius.circular(14),
+          border: Border.all(color: p.hairline),
+        ),
+        child: Row(
+          children: [
+            Text('To', style: TextStyle(color: p.dim, fontSize: 11, fontWeight: FontWeight.w600)),
+            const SizedBox(width: 6),
+            if (session?.isDori == true) ...[
+              DoriAvatarBadge(controller: controller, size: 16),
+              const SizedBox(width: 5),
             ],
-          ),
+            Expanded(
+              child: Text(
+                session == null
+                    ? '활성 세션 없음'
+                    : (session!.isDori
+                        ? '${session!.name} · 다이렉트 채널'
+                        : '${formatSessionSubLabel(session!)} · SUB'),
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(color: p.fg, fontSize: 11.5, fontWeight: FontWeight.w600),
+              ),
+            ),
+          ],
         ),
       ),
     );
@@ -235,53 +229,51 @@ class ComposerReviewCommentsBanner extends StatelessWidget {
         return Padding(
           key: const Key('composer-review-comments-banner'),
           padding: EdgeInsets.only(bottom: compact ? 4 : 6),
-          child: ClipRRect(
-            borderRadius: BorderRadius.circular(8),
-            child: Container(
-              padding: EdgeInsets.symmetric(horizontal: compact ? 8 : 10, vertical: compact ? 5 : 7),
-              decoration: BoxDecoration(
-                color: p.accent.withValues(alpha: 0.10),
-                border: Border(left: BorderSide(color: p.accent, width: 2.5)),
-              ),
-              child: Row(
-                children: [
-                  Icon(Icons.rate_review_outlined, size: 13, color: p.accent),
-                  const SizedBox(width: 6),
-                  Expanded(
-                    child: Text(
-                      '${comments.length} Comments · 메시지 또는 Proceed 시 첨부',
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: TextStyle(color: p.fg, fontSize: 11, fontWeight: FontWeight.w700),
-                    ),
+          child: Container(
+            padding: EdgeInsets.symmetric(horizontal: compact ? 10 : 12, vertical: compact ? 6 : 7),
+            decoration: BoxDecoration(
+              color: p.accent.withValues(alpha: 0.10),
+              borderRadius: BorderRadius.circular(14),
+              border: Border.all(color: p.accent.withValues(alpha: 0.4)),
+            ),
+            child: Row(
+              children: [
+                Icon(Icons.rate_review_outlined, size: 13, color: p.accent),
+                const SizedBox(width: 6),
+                Expanded(
+                  child: Text(
+                    '${comments.length} Comments · 메시지 또는 Proceed 시 첨부',
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(color: p.fg, fontSize: 11, fontWeight: FontWeight.w700),
                   ),
-                  const SizedBox(width: 6),
-                  InkWell(
-                    key: const Key('composer-review-proceed'),
-                    borderRadius: BorderRadius.circular(6),
-                    onTap: () => controller.submitArtifactReview(
-                      action: 'approve',
-                      artifactName: first.artifactName,
-                      artifactPath: first.artifactPath,
-                    ),
-                    child: Container(
-                      padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 3),
-                      decoration: BoxDecoration(color: p.accent, borderRadius: BorderRadius.circular(6)),
-                      child: const Text('Proceed', style: TextStyle(color: Colors.white, fontSize: 10.5, fontWeight: FontWeight.w700)),
-                    ),
+                ),
+                const SizedBox(width: 6),
+                InkWell(
+                  key: const Key('composer-review-proceed'),
+                  borderRadius: BorderRadius.circular(999),
+                  onTap: () => controller.submitArtifactReview(
+                    action: 'approve',
+                    artifactName: first.artifactName,
+                    artifactPath: first.artifactPath,
                   ),
-                  const SizedBox(width: 4),
-                  InkWell(
-                    key: const Key('composer-review-clear'),
-                    borderRadius: BorderRadius.circular(12),
-                    onTap: () => controller.clearReviewComments(),
-                    child: Padding(
-                      padding: const EdgeInsets.all(4),
-                      child: Icon(Icons.close_rounded, size: 15, color: p.dim),
-                    ),
+                  child: Container(
+                    padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 3),
+                    decoration: BoxDecoration(color: p.accent, borderRadius: BorderRadius.circular(999)),
+                    child: const Text('Proceed', style: TextStyle(color: Colors.white, fontSize: 10.5, fontWeight: FontWeight.w700)),
                   ),
-                ],
-              ),
+                ),
+                const SizedBox(width: 4),
+                InkWell(
+                  key: const Key('composer-review-clear'),
+                  borderRadius: BorderRadius.circular(999),
+                  onTap: () => controller.clearReviewComments(),
+                  child: Padding(
+                    padding: const EdgeInsets.all(4),
+                    child: Icon(Icons.close_rounded, size: 15, color: p.dim),
+                  ),
+                ),
+              ],
             ),
           ),
         );
@@ -311,68 +303,66 @@ class ComposerQuoteBanner extends StatelessWidget {
         return Padding(
           key: const Key('composer-quote-banner'),
           padding: EdgeInsets.only(bottom: compact ? 4 : 6),
-          child: ClipRRect(
-            borderRadius: BorderRadius.circular(8),
-            child: Container(
-              padding: EdgeInsets.symmetric(horizontal: compact ? 8 : 10, vertical: compact ? 5 : 7),
-              decoration: BoxDecoration(
-                color: p.surface,
-                border: Border(left: BorderSide(color: p.accent, width: 2)),
-              ),
-              child: Row(
-                children: [
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        Row(
-                          children: [
-                            Icon(Icons.reply_rounded, size: 12, color: p.muted),
+          child: Container(
+            padding: EdgeInsets.symmetric(horizontal: compact ? 10 : 12, vertical: compact ? 6 : 7),
+            decoration: BoxDecoration(
+              color: p.surface,
+              borderRadius: BorderRadius.circular(14),
+              border: Border.all(color: p.hairline),
+            ),
+            child: Row(
+              children: [
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Row(
+                        children: [
+                          Icon(Icons.reply_rounded, size: 12, color: p.muted),
+                          const SizedBox(width: 4),
+                          Flexible(
+                            child: Text(
+                              '${quote.sender}에게 인용 답장',
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: TextStyle(color: p.fg, fontSize: 11, fontWeight: FontWeight.w600),
+                            ),
+                          ),
+                          if (!compact && quote.role.isNotEmpty && quote.role != quote.sender) ...[
                             const SizedBox(width: 4),
                             Flexible(
                               child: Text(
-                                '${quote.sender}에게 인용 답장',
+                                '· ${quote.role}',
                                 maxLines: 1,
                                 overflow: TextOverflow.ellipsis,
-                                style: TextStyle(color: p.fg, fontSize: 11, fontWeight: FontWeight.w600),
+                                style: TextStyle(color: p.dim, fontSize: 10.5),
                               ),
                             ),
-                            if (!compact && quote.role.isNotEmpty && quote.role != quote.sender) ...[
-                              const SizedBox(width: 4),
-                              Flexible(
-                                child: Text(
-                                  '· ${quote.role}',
-                                  maxLines: 1,
-                                  overflow: TextOverflow.ellipsis,
-                                  style: TextStyle(color: p.dim, fontSize: 10.5),
-                                ),
-                              ),
-                            ],
                           ],
-                        ),
-                        const SizedBox(height: 1),
-                        Text(
-                          quote.preview,
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: TextStyle(color: p.dim, fontSize: compact ? 11 : 11.5),
-                        ),
-                      ],
-                    ),
+                        ],
+                      ),
+                      const SizedBox(height: 1),
+                      Text(
+                        quote.preview,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(color: p.dim, fontSize: compact ? 11 : 11.5),
+                      ),
+                    ],
                   ),
-                  const SizedBox(width: 4),
-                  InkWell(
-                    key: const Key('composer-quote-clear'),
-                    borderRadius: BorderRadius.circular(12),
-                    onTap: () => controller.clearQuoteReply(),
-                    child: Padding(
-                      padding: const EdgeInsets.all(4),
-                      child: Icon(Icons.close_rounded, size: 15, color: p.dim),
-                    ),
+                ),
+                const SizedBox(width: 4),
+                InkWell(
+                  key: const Key('composer-quote-clear'),
+                  borderRadius: BorderRadius.circular(999),
+                  onTap: () => controller.clearQuoteReply(),
+                  child: Padding(
+                    padding: const EdgeInsets.all(4),
+                    child: Icon(Icons.close_rounded, size: 15, color: p.dim),
                   ),
-                ],
-              ),
+                ),
+              ],
             ),
           ),
         );

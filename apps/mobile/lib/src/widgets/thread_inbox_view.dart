@@ -607,12 +607,12 @@ class _ThreadInboxViewState extends State<ThreadInboxView> {
                     HapticFeedback.selectionClick();
                     c.archiveCompletedSessions(doneRoots);
                   },
-            borderRadius: BorderRadius.circular(9),
+            borderRadius: BorderRadius.circular(14),
             child: Container(
               padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 9),
               decoration: BoxDecoration(
                 color: p.surface,
-                borderRadius: BorderRadius.circular(9),
+                borderRadius: BorderRadius.circular(14),
                 border: Border.all(color: p.hairline),
               ),
               child: Row(

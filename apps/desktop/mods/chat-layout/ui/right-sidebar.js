@@ -156,7 +156,7 @@ export const renderRightSidebar = (ctx) => {
       .child(tabBtn('slack', cntTab(tStr('rs.threads'), doriThreadCount), 'message'))
       .child(tabBtn('hc', hcTabText, 'terminal')))
     .when(!isDori, (e) => e
-      .child(tabBtn('dag', cntTab(tStr('rs.factory'), facBadge), 'sparkles'))
+      .child(tabBtn('dag', cntTab(tStr('rs.factory'), facBadge), 'cpu'))
       .child(tabBtn('git', tStr('rs.git'), 'git-branch'))
       .child(tabBtn('artifacts', cntTab('파일', searching || artFilter !== 'all' ? artFiltered : artCount), 'file-text')));
 
@@ -169,10 +169,15 @@ export const renderRightSidebar = (ctx) => {
       .child(iconTabBtn('rooms', 'bot', TAB_TIPS.rooms))
       .child(iconTabBtn('browser', 'globe', TAB_TIPS.browser))
       .child(iconTabBtn('artifacts', 'file-text', TAB_TIPS.artifacts)))
-    .child(h_flex().id('rs-sync-now').tooltip(tStr('rs.syncNow')).size(24).flex_shrink(0).rounded(5).items_center().justify_center().cursor_pointer().hover((st) => st.bg(t.hover))
-      .on_click((_e, nextCx) => { emitWorkspaceSync({ cwd: insp.cwd || insp.folder || '', address: insp.address || '', reason: 'manual', setShared, shared }); nextCx.notify(); })
+    .child(h_flex().id('rs-sync-now').tooltip(tStr('rs.syncNow')).size(26).flex_shrink(0).rounded(99).items_center().justify_center().cursor_pointer().hover((st) => st.bg(t.hover))
+      .on_click((_e, nextCx) => {
+        if (view.dagState) view.dagState.lastAt = 0;
+        if (view.noodleState) view.noodleState.lastAt = 0;
+        emitWorkspaceSync({ cwd: insp.cwd || insp.folder || '', address: insp.address || '', reason: 'manual', setShared, shared });
+        nextCx.notify();
+      })
       .child(uiIcon('rotate', 12, t.muted)))
-    .child(h_flex().id('rs-search-toggle').tooltip(tStr(searchOpen ? 'rs.searchClose' : 'rs.searchOpen')).size(24).flex_shrink(0).rounded(5).items_center().justify_center().cursor_pointer()
+    .child(h_flex().id('rs-search-toggle').tooltip(tStr(searchOpen ? 'rs.searchClose' : 'rs.searchOpen')).size(26).flex_shrink(0).rounded(99).items_center().justify_center().cursor_pointer()
       .bg(searchOpen ? alpha(t.foreground, 0.08) : '#00000000')
       .hover((st) => st.bg(searchOpen ? alpha(t.foreground, 0.1) : t.hover))
       .on_click((_e, nextCx) => {
@@ -181,19 +186,19 @@ export const renderRightSidebar = (ctx) => {
         nextCx.notify();
       })
       .child(uiIcon('search', 12, searchOpen ? t.foreground : t.muted)))
-    .child(h_flex().id('rs-close').tooltip(tStr('rs.close')).size(24).flex_shrink(0).rounded(5).items_center().justify_center().cursor_pointer()
+    .child(h_flex().id('rs-close').tooltip(tStr('rs.close')).size(26).flex_shrink(0).rounded(99).items_center().justify_center().cursor_pointer()
       .text_color(t.muted).hover((st) => st.bg(t.hover).text_color(t.foreground))
       .on_click(() => (isDrawerOverlay && onCloseDrawer ? onCloseDrawer() : run('layout.hide', { id: 'artifact-pane' })))
       .child(uiIcon('x', 12, t.muted)));
 
   const searchBar = activeSearchInput
     ? h_flex().flex_shrink(0).px(10).py(6).gap(4).items_center().bg(t.background).border_b(1).border_color(alpha(t.border, 0.55))
-        .child(h_flex().flex_1().min_w(0).h(26).px(8).gap(5).items_center().rounded(6)
+        .child(h_flex().flex_1().min_w(0).h(28).px(10).gap(5).items_center().rounded(99)
           .bg(t.surface).border(1).border_color(searching || (hasArtFilter && artFilter !== 'all') ? alpha(t.foreground, 0.35) : alpha(t.border, 0.7))
           .child(uiIcon('search', 12, t.dim))
           .child(Input.new(activeSearchInput).flex_1().min_w(0).text_size(11).text_color(t.foreground).bg('#00000000'))
           .when(searching, (x) => x.child(
-            h_flex().id('rs-search-clear').px(3).rounded(4).items_center().justify_center().cursor_pointer().text_color(t.muted)
+            h_flex().id('rs-search-clear').size(20).rounded(99).items_center().justify_center().cursor_pointer().text_color(t.muted)
               .hover((st) => st.bg(t.hover).text_color(t.foreground))
               .on_click((_ev, nextCx) => { view.artifactQuery = ''; activeSearchInput.set_value?.(''); nextCx.notify(); })
               .child(uiIcon('x', 11, t.muted))

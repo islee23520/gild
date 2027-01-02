@@ -196,10 +196,7 @@ export const renderSidebar = (ctx) => {
     .child(renderGrokSidebarDock({
       t, sem, aggStatus, machineCount, workingCount, blockedCount: blockedAgents.length,
       ids: { machinesFooter: 'sidebar-machines-footer' },
-      onTheme: () => openOverlay({ mod: 'chat-layout', props: { role: 'switcher', tab: 'theme' }, kind: 'popup', width: 320, height: 520 }),
       onMachines: () => openMachinesOverlay(),
-      onFactory: () => { setShared(SIDEBAR_PANEL_KEY, 'dag'); run('layout.show', { id: 'artifact-pane' }); },
-      onAlerts: () => openOverlay({ mod: 'chat-layout', props: { role: 'switcher', tab: 'alerts' }, kind: 'popup', width: 340, height: 420 }),
       onWheel: (ev, cx) => handleSidebarWheelFocus(view, ev, cx, scrubEntries, scrubActiveAddr),
     }));
 };

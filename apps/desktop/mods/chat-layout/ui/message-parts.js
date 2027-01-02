@@ -234,15 +234,7 @@ export const renderLiveStatusCard = (ctx, addr, targetMachine, availW) => {
       .child(h_flex().max_w_full().min_w(0).px(14).py(7).gap(8).items_center().rounded(99).bg(t.surface).border(1).border_color(alpha(t.foreground, sem.dark ? 0.14 : 0.12))
         .child(uiSpinner(12, sem.working))
         .child(div().flex_shrink(0).text_size(11.5).font_semibold().text_color(t.foreground).child(`${who} 작업 중`))
-        .when(Boolean(statusHint), (e) => e.child(div().min_w(0).truncate().text_size(11).text_color(t.muted).child(`· ${statusHint}`)))
-        .when(!target?.isDori && Boolean(target?.address), (e) => e.child(
-          h_flex().id('live-esc-btn').h(22).px(9).gap(4).rounded(99).cursor_pointer().flex_shrink(0).items_center().justify_center()
-            .bg(alpha(sem.blocked, 0.14)).text_size(10).font_semibold().text_color(sem.blocked)
-            .hover((st) => st.bg(alpha(sem.blocked, 0.24)))
-            .on_click((_e, cx) => { cx.stop_propagation(); sendLiveKey(target, ['esc'], view, cx, { hc, run, notify }); })
-            .child(uiIcon('square', 9, sem.blocked))
-            .child('중단')
-        )));
+        .when(Boolean(statusHint), (e) => e.child(div().min_w(0).truncate().text_size(11).text_color(t.muted).child(`· ${statusHint}`))));
   }
   if (isWaitingAnswer) {
     const isApproval = ctx.pendingPrompt?.kind === 'artifact-approval';

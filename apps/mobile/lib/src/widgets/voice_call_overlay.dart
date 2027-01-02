@@ -27,7 +27,7 @@ class VoiceCallToggleChip extends StatelessWidget {
             onTap: () => on
                 ? (overlayVisible ? voiceCall.setExpanded(true) : voiceCall.endCall())
                 : voiceCall.startCall(),
-            borderRadius: BorderRadius.circular(7),
+            borderRadius: BorderRadius.circular(999),
             child: Container(
               padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 6),
               decoration: BoxDecoration(

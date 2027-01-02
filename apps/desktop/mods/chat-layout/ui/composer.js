@@ -87,7 +87,7 @@ export const renderComposer = (ctx) => {
             .on_click((_e, cx) => { view.attachments = view.attachments.filter((x) => x.id !== att.id); updateActiveAttachments(view, target?.address); cx.notify(); })
             .child(uiIcon('x', 10, t.muted));
           if (att.isImage) {
-            return v_flex().id('att-chip-' + att.id).w(88).rounded(6).overflow_hidden().bg(t.raised).border(1).border_color(att.pending ? alpha(t.accent, 0.6) : t.border)
+            return v_flex().id('att-chip-' + att.id).w(88).rounded(10).overflow_hidden().bg(t.raised).border(1).border_color(att.pending ? alpha(t.accent, 0.6) : t.border)
               .child(thumbReady
                 ? div().id('att-thumb-' + att.id).w(88).h(60).overflow_hidden().cursor_pointer().on_click(() => view.openImageViewer(cached, { label: att.name, src: att.path })).child(image(cached.rel).w(88).h(60))
                 : h_flex().w(88).h(60).items_center().justify_center().bg(t.raised).child(att.pending ? uiSpinner(14, t.accent) : uiIcon('image', 15, t.muted)))
@@ -95,7 +95,7 @@ export const renderComposer = (ctx) => {
                 .child(div().flex_1().min_w(0).truncate().text_size(9.5).text_color(t.foreground).child(att.pending ? '저장 중…' : att.name))
                 .child(removeBtn));
           }
-          return h_flex().id('att-chip-' + att.id).px(7).py(4).gap(5).items_center().rounded(6).bg(t.raised).border(1).border_color(t.border)
+          return h_flex().id('att-chip-' + att.id).px(8).py(4).gap(5).items_center().rounded(10).bg(t.raised).border(1).border_color(t.border)
             .child(uiIcon('file-plus', 11, t.muted)).child(div().max_w(160).truncate().text_size(11).text_color(t.foreground).child(att.name)).child(removeBtn);
         }))
     : null;
@@ -143,7 +143,7 @@ export const renderComposer = (ctx) => {
       h_flex().id('selection-copy-bar').mx(18).mt(4).mb(2).px(10).py(5).gap(8).items_center().rounded(8)
         .bg(t.surface).border(1).border_color(alpha(t.border, 0.75))
         .child(div().flex_1().min_w(0).truncate().text_size(11).text_color(t.foreground).child(`선택됨 (${view.activeSel.text.length}자)`))
-        .child(h_flex().id('sel-copy-btn').h(24).px(8).gap(4).rounded(5).cursor_pointer().flex_shrink(0).items_center().justify_center()
+        .child(h_flex().id('sel-copy-btn').h(24).px(9).gap(4).rounded(99).cursor_pointer().flex_shrink(0).items_center().justify_center()
           .bg(t.foreground).text_size(10.5).font_semibold().text_color(t.background)
           .hover((st) => st.opacity(0.88))
           .on_click((_e, cx) => {
@@ -154,7 +154,7 @@ export const renderComposer = (ctx) => {
           .child(uiIcon('copy', 10.5, t.background))
           .child('선택 복사'))
         .when(Boolean(target?.address), (q) => q.child(
-          h_flex().id('sel-quote-btn').h(24).px(8).gap(4).rounded(5).cursor_pointer().flex_shrink(0).items_center().justify_center()
+          h_flex().id('sel-quote-btn').h(24).px(9).gap(4).rounded(99).cursor_pointer().flex_shrink(0).items_center().justify_center()
             .bg(alpha(t.foreground, 0.08)).text_size(10.5).font_medium().text_color(t.foreground)
             .hover((st) => st.bg(alpha(t.foreground, 0.14)))
             .on_click((_e, cx) => {
@@ -165,7 +165,7 @@ export const renderComposer = (ctx) => {
             .child(uiIcon('corner-up-right', 10.5, t.muted))
             .child('선택 인용')
         ))
-        .child(h_flex().id('sel-clear-btn').h(24).px(7).gap(4).rounded(5).cursor_pointer().flex_shrink(0).items_center().justify_center()
+        .child(h_flex().id('sel-clear-btn').h(24).px(8).gap(4).rounded(99).cursor_pointer().flex_shrink(0).items_center().justify_center()
           .text_size(10.5).text_color(t.muted).hover((st) => st.bg(t.hover).text_color(t.foreground))
           .on_click((_e, cx) => { view.activeSel = null; cx.notify(); })
           .child(uiIcon('x', 10, t.muted))
@@ -180,7 +180,7 @@ export const renderComposer = (ctx) => {
       h_flex().id('term-draft-bar').mx(18).mt(4).mb(2).px(10).py(5).gap(8).items_center().rounded(8)
         .bg(t.surface).border(1).border_color(alpha(t.border, 0.7))
         .child(div().flex_1().min_w(0).truncate().text_size(11).text_color(t.muted).child(`터미널 입력 감지: ${termDraft.slice(0, 60)}`))
-        .child(h_flex().id('term-draft-pull').h(24).px(8).rounded(5).cursor_pointer().flex_shrink(0).items_center().justify_center()
+        .child(h_flex().id('term-draft-pull').h(24).px(9).rounded(99).cursor_pointer().flex_shrink(0).items_center().justify_center()
           .bg(alpha(t.foreground, 0.08)).text_size(10.5).font_medium().text_color(t.foreground)
           .hover((st) => st.bg(alpha(t.foreground, 0.14)))
           .on_click((_e, cx) => {
@@ -194,15 +194,19 @@ export const renderComposer = (ctx) => {
     .when(Boolean(target?.isDori && !view.doriHcTarget?.address && !view.doriAgentReplyTarget && resolveEffectiveDoriReplyTarget(view, ctx.turns, formatDoriSourceLabel)), (e) => withChild(e, renderDoriReplyBanner(ctx)))
     .when(Boolean(target?.isRoom), (e) => withChild(e, renderRoomComposerBar(ctx)))
     .when(Boolean(target?.address && !target.isDori && !target.isRoom), (e) => withChild(e, renderGuestReplyBanner(ctx)))
-    .child(
-      v_flex().w_full().min_w(0).items_center().px(22).pb(slimMode ? 14 : 16).pt(anyMenu ? 0 : 6).child(
-      v_flex().id('composer-drop').w_full().max_w(800).min_w(0).overflow_hidden().rounded(slimMode ? 24 : 20)
+    .child((() => {
+      const planStripEl = (!anyMenu && !target?.isDori && !target?.isRoom) ? renderPlanStrip(ctx) : null;
+      const reviewChipsEl = renderComposerReviewChips({ view, target, t });
+      const quoteBannerEl = renderQuoteReplyBanner({ view, target, t });
+      const pureSlim = slimMode && !planStripEl && !showDoriToBar && !showTargetBar && !magicStrip && !reviewChipsEl && !quoteBannerEl && !attachmentChips;
+      return v_flex().w_full().min_w(0).items_center().px(22).pb(slimMode ? 14 : 16).pt(anyMenu ? 0 : 6).child(
+      v_flex().id('composer-drop').w_full().max_w(800).min_w(0).overflow_hidden().rounded(pureSlim ? 26 : 18)
         .border(1).border_color(view.inputFocused ? alpha(t.accent, 0.65) : alpha(t.border, sem.dark ? 0.85 : 0.95)).bg(sem.dark ? t.surface : t.background)
         .on_drop((e, cx) => { if (e?.paths?.length) { cx.stop_propagation(); appendAttachments(view, e.paths, cx); } })
-        .when(!anyMenu && !target?.isDori && !target?.isRoom, (el) => withChild(el, renderPlanStrip(ctx)))
+        .when(Boolean(planStripEl), (el) => withChild(el, planStripEl))
         .when(showDoriToBar, (el) => withChild(el, renderDoriComposerToBar(ctx)))
         .when(showTargetBar, (el) => el.child(
-          h_flex().w_full().min_w(0).h(24).overflow_hidden().px(12).gap(6).items_center().border_b(1).border_color(alpha(t.border, 0.45))
+          h_flex().w_full().min_w(0).px(14).py(5).overflow_hidden().gap(6).items_center().border_b(1).border_color(alpha(t.border, 0.4))
             .child(div().flex_shrink(0).text_size(10.5).font_semibold().text_color(t.muted).child('To'))
             .when(Boolean(target), (e) => e
               .child(target.avatarRel ? botAvatar(target.avatarRel, 16, null, t) : (activePersona ? personaAvatar(activePersona, target.status, t, { size: 16, showPresence: false }) : icon(target.program, t, 16)))
@@ -216,8 +220,8 @@ export const renderComposer = (ctx) => {
             .when(!target, (e) => e.child(div().flex_1().min_w(0).truncate().text_size(10.5).text_color(t.dim).child('현재 채널에 활성 터미널 없음')))
         ))
         .when(Boolean(magicStrip), (e) => e.child(magicStrip))
-        .when(true, (e) => withChild(e, renderComposerReviewChips({ view, target, t })))
-        .when(true, (e) => withChild(e, renderQuoteReplyBanner({ view, target, t })))
+        .when(Boolean(reviewChipsEl), (e) => withChild(e, reviewChipsEl))
+        .when(Boolean(quoteBannerEl), (e) => withChild(e, quoteBannerEl))
         .when(Boolean(attachmentChips), (e) => e.child(attachmentChips))
         .when(slimMode, (e) => e.child(renderComposerSlimRow({
           ctx, view, t, sem, inputEl: inputBox, canStopAgent, canSend, sendTooltip, stopAgent,
@@ -227,6 +231,6 @@ export const renderComposer = (ctx) => {
           .child(renderComposerFullToolbar({
             ctx, view, t, target, sem, pasteDeps, telemetryText, canStopAgent, canSend, sendTooltip, stopAgent,
           })))
-      )
-    );
+      );
+    })());
 };

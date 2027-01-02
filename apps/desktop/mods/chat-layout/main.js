@@ -99,7 +99,7 @@ export default class Chat extends View {
     this._isSidePanel = props()?.role === 'side-panel-feed';
     const own = () => this.ownTarget();
     this.answerFocus = cx.focus_handle(); this.depthFocus = cx.focus_handle(); this.artifactSidebarFocus = cx.focus_handle(); initAnswerInput(this, cx, { InputState, getTarget: own }); initBrowserInputs(this, InputState);
-    this.ta = TextareaState.new({ placeholder: '메시지 입력…   @ 파일   / · $ 스킬/명령어' });
+    this.ta = TextareaState.new({ placeholder: '메시지 입력… (@ 파일 · / 명령)' });
     this.ta.set_auto_grow(1, 4); this.ta.set_soft_wrap(true);
     this.ta.on('change', (_e, cx) => {
       if (this.syncingDraft) return;

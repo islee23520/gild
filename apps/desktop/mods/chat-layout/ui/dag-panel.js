@@ -11,7 +11,7 @@ import { findFeedAreaRootId } from '../lib/split-layout.js';
 import { renderDagGraphView, renderSelectedNodeDetails, resolveSelectedDagNode } from './dag-graph-view.js';
 import { renderFactoryInlineProgress, renderFactoryInspectorTabs } from './factory-canvas-chrome.js';
 import { renderUnifiedLibrarySection, renderUnifiedLiveBoardAndThreads, renderUnifiedPipelineSection } from './factory-sections.js';
-import { miniBtn, reloadBtn, uiIcon, withChild } from './primitives.js';
+import { dot, miniBtn, uiIcon, withChild } from './primitives.js';
 import { ensureWorkerLoaded, renderSwarmWorkerView } from './swarm-worker-view.js';
 
 export const openMainFactoryView = () => {
@@ -134,9 +134,10 @@ export const renderDagPanel = (view, insp, t, query, cx, { probeDags, invalidate
       .when(Boolean(pipeSection), (x) => x.child(pipeSection))
       .when(Boolean(libSection), (x) => x.child(libSection))) : null;
 
+  const runStatus = curRun ? ((curRun.counts?.running || 0) > 0 ? 'working' : ((curRun.counts?.failed || 0) > 0 ? 'blocked' : 'done')) : 'idle';
   return v_flex().w_full().min_w(0).p(mainPanel ? 12 : 10).gap(8)
     .child(h_flex().w_full().min_w(0).pb(6).gap(6).items_center().border_b(1).border_color(alpha(t.border, 0.5))
-      .child(uiIcon('sparkles', 12, t.accent))
+      .child(dot(runStatus, t, 7))
       .child(div().flex_1().min_w(0).truncate().text_size(11).font_semibold().text_color(t.foreground).child(curRun?.name || '팩토리'))
       .when(Boolean(curRun), (e) => withChild(e, renderFactoryInlineProgress({ curRun, t, sem })))
       .when(!mainPanel, (e) => e.child(
@@ -144,8 +145,7 @@ export const renderDagPanel = (view, insp, t, query, cx, { probeDags, invalidate
           openMainFactoryView();
           ncx.notify();
         }, '메인 패널에서 팩토리 캔버스 넓게 보기')
-      ))
-      .child(reloadBtn('dag-reload-btn', st.loading, t, (_e, ncx) => ensureWorkspaceDagsLoaded(view, insp, probeDags, ncx, true))))
+      )))
     .when(wideSplit, (e) => e.child(
       h_flex().w_full().min_w(0).gap(0).items_start()
         .child(v_flex().flex_1().min_w(0).pr(inspectorEl ? 12 : 0).child(graphEl))

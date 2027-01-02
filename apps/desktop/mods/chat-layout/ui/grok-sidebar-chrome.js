@@ -85,7 +85,7 @@ export const renderGrokQuickNav = ({
   return v_flex().id('sb-mode-tabs').w_full().min_w(0).flex_shrink(0).pb(4).gap(1)
     .child(navRow(ids.search || 'sidebar-search-btn', 'search', 'Search', { active: searchOpen, onClick: onSearch }))
     .child(navRow(ids.spaces || 'sb-tab-spaces', 'folder', 'Spaces', { active: activeTab === 'spaces', count: spacesCount, onClick: (_e, cx) => onTab('spaces', cx) }))
-    .child(navRow(ids.priority || 'sb-tab-priority', 'sparkles', 'Builders', { active: activeTab === 'priority', count: priorityCount > 0 ? priorityCount : null, alertCount: blockedCount, onClick: (_e, cx) => onTab('priority', cx) }))
+    .child(navRow(ids.priority || 'sb-tab-priority', 'bot', 'Builders', { active: activeTab === 'priority', count: priorityCount > 0 ? priorityCount : null, alertCount: blockedCount, onClick: (_e, cx) => onTab('priority', cx) }))
     .child(navRow(ids.sessions || 'sb-tab-sessions', 'message', 'Sessions', { active: activeTab === 'sessions', onClick: (_e, cx) => onTab('sessions', cx) }))
     .child(navRow(ids.history || 'sidebar-history', 'clock', 'Resume', { active: false, onClick: onResume }));
 };
@@ -115,24 +115,27 @@ export const renderOpenFactoryAccountsWidget = ({ quotas = [], t, sem, onOpenCon
 
 export const renderGrokSidebarDock = ({
   t, sem, aggStatus, machineCount = 1, workingCount = 0, blockedCount = 0,
-  onTheme, onMachines, onFactory, onAlerts, onWheel,
+  ids = {}, onMachines, onWheel,
 }) => {
-  const dockBtn = (id, tip, iconName, onClick, badgeEl = null) =>
-    h_flex().id(id).tooltip(tip).flex_1().h(32).gap(4).rounded(10).items_center().justify_center().cursor_pointer()
-      .hover((st) => st.bg(alpha(t.foreground, 0.07)))
-      .on_click(onClick)
-      .child(uiIcon(iconName, 14, t.muted))
-      .when(Boolean(badgeEl), (e) => e.child(badgeEl));
+  const pillId = ids.machinesFooter || 'sidebar-machines-footer';
+  const statusMeta = blockedCount > 0
+    ? { label: `${blockedCount} blocked`, color: sem.blocked }
+    : (workingCount > 0 ? { label: `${workingCount} live`, color: sem.working } : null);
 
-  const hostBadge = h_flex().gap(3).items_center()
-    .child(dot(aggStatus, t, 5))
-    .child(div().text_size(10).font_semibold().text_color(blockedCount > 0 ? sem.blocked : (workingCount > 0 ? sem.working : t.dim)).child(String(machineCount)));
-
-  return h_flex().w_full().h(42).flex_shrink(0).px(8).gap(4).items_center()
+  return h_flex().w_full().h(44).flex_shrink(0).px(10).items_center()
     .border_t(1).border_color(alpha(t.border, 0.3))
     .on_scroll_wheel(onWheel)
-    .child(dockBtn('sb-dock-theme', '테마 · 외관 설정', 'sparkles', onTheme))
-    .child(dockBtn('sidebar-machines-footer', '머신 및 플릿 상태', 'globe', onMachines, hostBadge))
-    .child(dockBtn('sb-dock-factory', '팩토리 · 파이프라인 열기', 'columns-2', onFactory))
-    .child(dockBtn('sb-dock-alerts', '알림 · 아바타 설정', 'bell', onAlerts));
+    .child(
+      h_flex().id(pillId).tooltip('머신 및 플릿 상태').w_full().h(30).px(10).gap(7).rounded(99).items_center().cursor_pointer()
+        .bg(alpha(t.foreground, 0.04))
+        .hover((st) => st.bg(alpha(t.foreground, 0.09)))
+        .on_click(onMachines)
+        .child(dot(aggStatus, t, 6))
+        .child(uiIcon('globe', 12.5, t.muted))
+        .child(div().flex_1().min_w(0).truncate().text_size(11.5).font_medium().text_color(t.muted).child(`${machineCount} hosts`))
+        .when(Boolean(statusMeta), (e) => e.child(
+          div().flex_shrink(0).text_size(10).font_semibold().text_color(statusMeta.color).child(statusMeta.label)
+        ))
+        .child(uiIcon('chevron-right', 11, t.dim))
+    );
 };

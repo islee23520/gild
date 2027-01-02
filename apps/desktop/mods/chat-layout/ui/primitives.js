@@ -66,8 +66,8 @@ export const uiSpinner = (size = 12, color = null) => {
 export const botAvatar = (avatarRel, size, fallbackChar, t) => {
   const raw = String(avatarRel || '').trim();
   const src = raw && !raw.startsWith('data/chat-layout/dori-avatar') ? raw : GILD_DEFAULT_AVATAR_REL;
-  return h_flex().size(size).rounded(99).flex_shrink(0).items_center().justify_center().overflow_hidden()
-    .bg(t ? alpha(t.accent, 0.16) : '#2a2e38').border(1).border_color(t ? alpha(t.border, 0.65) : '#3a3f4c')
+  return div().size(size).rounded(99).overflow_hidden().flex_shrink(0).flex().items_center().justify_center()
+    .bg('#CBEFD9').border(1).border_color(t ? alpha(t.border, 0.75) : '#3a3f4c')
     .child(image(src).size(size).rounded(99));
 };
 

@@ -102,7 +102,7 @@ export const renderTopBar = (ctx) => {
     .child(renderTopAlertsBtn({ t, own, notifOn, soundOn, errCount }))
     .child(topIconBtn('top-theme-btn', tStr('top.theme', { theme: `${currentTheme}${apMode === 'system' ? ' · auto' : ''}` }), 'sparkles', () => openOverlay({ mod: 'chat-layout', props: { role: 'switcher', tab: 'theme' }, kind: 'popup', width: 320, height: 520 })))
     .child(topIconBtn('top-keys-btn', tStr('top.keys'), 'code', () => openOverlay({ mod: 'chat-layout', props: { role: 'switcher', tab: 'keys' }, kind: 'popup', width: 440, height: 540 })))
-    .child(topIconBtn('top-mode-btn', tStr('top.layout', { layout: currentLayout }), 'columns-2', () => openOverlay({ mod: 'chat-layout', props: { role: 'switcher', tab: 'mode' }, kind: 'popup', width: 320, height: 440 })))
+    .child(topIconBtn('top-mode-btn', tStr('top.layout', { layout: currentLayout }), 'rows-2', () => openOverlay({ mod: 'chat-layout', props: { role: 'switcher', tab: 'mode' }, kind: 'popup', width: 320, height: 440 })))
     .child(own(h_flex().id('top-right-sidebar-btn').tooltip(panelOpen ? tStr('top.rightClose') : tStr('top.rightOpen')).relative().size(26).flex_shrink(0).items_center().justify_center().rounded(99).cursor_pointer()
       .bg(panelOpen ? alpha(t.foreground, 0.1) : '#00000000')
       .hover((st) => st.bg(alpha(t.foreground, 0.08)))

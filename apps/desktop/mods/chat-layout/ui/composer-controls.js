@@ -33,22 +33,22 @@ export const renderComposerActionButton = ({
 export const renderComposerExpandButton = ({ view, t }) => {
   const expanded = typeof view.composerExpanded === 'boolean' ? view.composerExpanded : isComposerExpanded();
   return h_flex().id('composer-expand-btn').tooltip(expanded ? '입력창 축소' : '긴 글 입력창 확장')
-    .size(26).flex_shrink(0).rounded(99).items_center().justify_center().cursor_pointer()
+    .size(28).flex_shrink(0).rounded(99).items_center().justify_center().cursor_pointer()
     .bg(expanded ? alpha(t.accent, 0.14) : '#00000000')
     .hover((st) => st.bg(t.hover))
     .on_mouse_down('left', (_e, cx) => cx.stop_propagation())
     .on_click((_e, cx) => { cx.stop_propagation(); if (typeof view.composerExpanded !== 'boolean') view.composerExpanded = expanded; toggleComposerExpanded(view, cx, setComposerExpanded); })
-    .child(uiIcon(expanded ? 'chevron-down' : 'maximize', 12.5, expanded ? t.accent : t.muted));
+    .child(uiIcon(expanded ? 'chevron-down' : 'maximize', 13, expanded ? t.accent : t.muted));
 };
 
 export const renderComposerSlimRow = ({
   ctx, view, t, sem, inputEl, canStopAgent, canSend, sendTooltip, stopAgent,
 }) =>
-  h_flex().id('composer-slim-row').w_full().min_w(0).px(12).py(7).gap(6).items_center()
-    .child(h_flex().id('attach-btn').tooltip('파일 첨부').size(26).flex_shrink(0).rounded(99).items_center().justify_center().cursor_pointer()
+  h_flex().id('composer-slim-row').w_full().min_w(0).px(10).py(6).gap(4).items_center()
+    .child(h_flex().id('attach-btn').tooltip('파일 첨부').size(28).flex_shrink(0).rounded(99).items_center().justify_center().cursor_pointer()
       .bg('#00000000').hover((st) => st.bg(t.hover))
       .on_click((_e, cx) => pickAndAttachFiles(view, cx))
-      .child(uiIcon('plus', 14, t.muted)))
+      .child(uiIcon('plus', 14.5, t.muted)))
     .child(div().flex_1().min_w(0).child(inputEl))
     .child(renderComposerExpandButton({ view, t }))
     .when(true, (e) => withChild(e, renderVoiceCallControls(ctx)))
@@ -58,15 +58,15 @@ export const renderComposerFullToolbar = ({
   ctx, view, t, target, sem, pasteDeps, telemetryText, canStopAgent, canSend, sendTooltip, stopAgent,
 }) =>
   h_flex().w_full().min_w(0).overflow_hidden().px(10).pt(5).pb(7).items_center().gap(3).border_t(1).border_color(alpha(t.border, 0.35))
-    .child(h_flex().id('attach-btn').tooltip('파일 첨부').size(26).flex_shrink(0).rounded(6).items_center().justify_center().cursor_pointer()
+    .child(h_flex().id('attach-btn').tooltip('파일 첨부').size(28).flex_shrink(0).rounded(99).items_center().justify_center().cursor_pointer()
       .bg('#00000000').hover((st) => st.bg(t.hover))
       .on_click((_e, cx) => pickAndAttachFiles(view, cx))
-      .child(uiIcon('plus', 14, t.muted)))
-    .child(h_flex().id('paste-img-btn').tooltip('클립보드 이미지 붙여넣기 (Ctrl+V)').size(26).flex_shrink(0).rounded(6).items_center().justify_center().cursor_pointer()
+      .child(uiIcon('plus', 14.5, t.muted)))
+    .child(h_flex().id('paste-img-btn').tooltip('클립보드 이미지 붙여넣기 (Ctrl+V)').size(28).flex_shrink(0).rounded(99).items_center().justify_center().cursor_pointer()
       .bg('#00000000').hover((st) => st.bg(t.hover)).on_click((_e, cx) => pasteClipboardImage(view, cx, pasteDeps(target)))
       .child(uiIcon('image', 13.5, t.muted)))
     .when(canPreview(), (e) => e.child(
-      h_flex().id('open-preview').tooltip('미디어/문서 미리보기').size(26).flex_shrink(0).rounded(6).items_center().justify_center().cursor_pointer()
+      h_flex().id('open-preview').tooltip('미디어/문서 미리보기').size(28).flex_shrink(0).rounded(99).items_center().justify_center().cursor_pointer()
         .bg('#00000000').hover((st) => st.bg(t.hover)).on_click((_e, cx) => openPreview(view, cx)).child(uiIcon('eye', 13.5, t.muted)),
     ))
     .when(Boolean(ctx.nativeState?.cycleMode && target?.address && !target.isDori && !target.isRoom), (e) => e.child(
