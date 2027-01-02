@@ -35,8 +35,28 @@ function defaultNodeFor(kind, pos) {
   };
 }
 
+const THEME_VAR_KEYS = {
+  ground: '--ground', chrome: '--chrome', panel: '--panel', border: '--border', borderStrong: '--border-strong',
+  ink: '--ink', ink2: '--ink-2', inkMuted: '--ink-muted', emerald: '--emerald', emeraldFill: '--emerald-fill',
+  emeraldHover: '--emerald-hover', emeraldSoft: '--emerald-soft', emeraldInk: '--emerald-ink',
+  amber: '--amber', amberSoft: '--amber-soft', danger: '--danger', white: '--white',
+};
+const SAFE_COLOR_RE = /^(?:#[0-9a-fA-F]{3,8}|rgba?\(\s*\d{1,3}\s*,\s*\d{1,3}\s*,\s*\d{1,3}(?:\s*,\s*(?:0|1|0?\.\d+))?\s*\))$/;
+
+export function applyCanvasTheme(theme) {
+  if (!theme || typeof theme !== 'object') return;
+  const root = document.documentElement?.style;
+  if (!root) return;
+  if (theme.scheme === 'light' || theme.scheme === 'dark') root.colorScheme = theme.scheme;
+  for (const [k, cssVar] of Object.entries(THEME_VAR_KEYS)) {
+    const val = typeof theme[k] === 'string' ? theme[k].trim() : '';
+    if (val && SAFE_COLOR_RE.test(val)) root.setProperty(cssVar, val);
+  }
+}
+
 export function bootCanvasStudio() {
   const config = readStudioConfig();
+  if (config.theme) applyCanvasTheme(config.theme);
   const store = createCanvasStore(config.initialDoc || null, config);
   const svg = document.getElementById('pipeline-svg');
   const reduced = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
@@ -81,9 +101,11 @@ export function bootCanvasStudio() {
     store.loadCanonical(config.canvasId);
     if (store.getState().transport === 'http') store.connectEvents();
   }
+  window.__gildCanvasApplyTheme = applyCanvasTheme;
   window.__gildCanvasApplyConfig = (nextCfg) => {
     if (!nextCfg || typeof nextCfg !== 'object') return;
     Object.assign(config, nextCfg);
+    if (nextCfg.theme) applyCanvasTheme(nextCfg.theme);
     store.updateConfig(nextCfg);
     if (store.getState().transport !== 'offline') store.loadCanonical(nextCfg.canvasId);
   };

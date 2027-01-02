@@ -435,7 +435,7 @@ dependencies = [
 
 [[package]]
 name = "gild-crypto"
-version = "0.2.35"
+version = "0.3.0"
 dependencies = [
  "aes-gcm",
  "base64",
@@ -453,7 +453,7 @@ dependencies = [
 
 [[package]]
 name = "gild-dori"
-version = "0.2.35"
+version = "0.3.0"
 dependencies = [
  "serde",
  "serde_json",
@@ -464,7 +464,7 @@ dependencies = [
 
 [[package]]
 name = "gild-hc"
-version = "0.2.35"
+version = "0.3.0"
 dependencies = [
  "serde",
  "serde_json",
@@ -476,7 +476,7 @@ dependencies = [
 
 [[package]]
 name = "gild-omarchy"
-version = "0.2.35"
+version = "0.3.0"
 dependencies = [
  "notify",
  "serde",
@@ -489,7 +489,7 @@ dependencies = [
 
 [[package]]
 name = "gild-probes"
-version = "0.2.35"
+version = "0.3.0"
 dependencies = [
  "notify",
  "rusqlite",
@@ -502,7 +502,7 @@ dependencies = [
 
 [[package]]
 name = "gildd"
-version = "0.2.35"
+version = "0.3.0"
 dependencies = [
  "axum",
  "base64",
