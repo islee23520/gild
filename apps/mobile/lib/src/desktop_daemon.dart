@@ -162,7 +162,13 @@ class DesktopDaemonManager {
     final envNode = (Platform.environment['GILD_NODE_BIN'] ?? '').trim();
     if (envNode.isNotEmpty) candidates.add(envNode);
 
+    final home = Platform.environment['HOME'] ?? Platform.environment['USERPROFILE'] ?? '';
     if (!Platform.isWindows) {
+      if (home.isNotEmpty) {
+        candidates.add('$home/.local/share/mise/shims/$binName');
+        candidates.add('$home/.asdf/shims/$binName');
+        candidates.add('$home/.local/bin/$binName');
+      }
       candidates.add('/opt/homebrew/bin/$binName');
       candidates.add('/usr/local/bin/$binName');
       candidates.add('/usr/bin/$binName');
@@ -232,6 +238,7 @@ class DesktopDaemonManager {
       final existingPath = env['PATH'] ?? '';
       final extra = <String>[
         '$home/.local/bin',
+        '$home/.local/share/mise/shims',
         '/opt/homebrew/bin',
         '/usr/local/bin',
         '/usr/bin',

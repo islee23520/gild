@@ -25,17 +25,18 @@ static void my_application_activate(GApplication* application) {
   GtkWindow* window =
       GTK_WINDOW(gtk_application_window_new(GTK_APPLICATION(application)));
 
-  // Use a header bar when running in GNOME as this is the common style used
-  // by applications and is the setup most users will be using (e.g. Ubuntu
-  // desktop).
-  // If running on X and not using GNOME then just use a traditional title bar
-  // in case the window manager does more exotic layout, e.g. tiling.
-  // If running on Wayland assume the header bar will work (may need changing
-  // if future cases occur).
-  gboolean use_header_bar = TRUE;
+  // Use a GNOME header bar only when running under GNOME Desktop; tiling
+  // Wayland compositors (e.g. Hyprland/Omarchy) and non-GNOME X11 WMs should
+  // render cleanly without a redundant CSD title bar.
+  gboolean use_header_bar = FALSE;
+  const gchar* xdg_desktop = g_getenv("XDG_CURRENT_DESKTOP");
+  if (xdg_desktop != nullptr &&
+      g_strstr_len(xdg_desktop, -1, "GNOME") != nullptr) {
+    use_header_bar = TRUE;
+  }
 #ifdef GDK_WINDOWING_X11
   GdkScreen* screen = gtk_window_get_screen(window);
-  if (GDK_IS_X11_SCREEN(screen)) {
+  if (use_header_bar && GDK_IS_X11_SCREEN(screen)) {
     const gchar* wm_name = gdk_x11_screen_get_window_manager_name(screen);
     if (g_strcmp0(wm_name, "GNOME Shell") != 0) {
       use_header_bar = FALSE;
@@ -51,6 +52,7 @@ static void my_application_activate(GApplication* application) {
   } else {
     gtk_window_set_title(window, "Gild");
   }
+  gtk_window_set_icon_name(window, "gild");
 
   gtk_window_set_default_size(window, 1440, 920);
 
