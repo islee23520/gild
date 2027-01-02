@@ -4,9 +4,9 @@ export const GLASS_MODE_KEY = 'chat-layout.glass-mode';
 
 export const GLASS_PRESETS = Object.freeze([
   Object.freeze({ id: 'off', label: '불투명', windowBlur: false, terminalOpacity: 1.0, bgAlpha: 1.0, chromeAlpha: 1.0, surfaceAlpha: 1.0 }),
-  Object.freeze({ id: 'subtle', label: '약', windowBlur: true, terminalOpacity: 0.90, bgAlpha: 0.88, chromeAlpha: 0.84, surfaceAlpha: 0.90 }),
-  Object.freeze({ id: 'medium', label: '중', windowBlur: true, terminalOpacity: 0.84, bgAlpha: 0.78, chromeAlpha: 0.72, surfaceAlpha: 0.84 }),
-  Object.freeze({ id: 'deep', label: '강', windowBlur: true, terminalOpacity: 0.74, bgAlpha: 0.64, chromeAlpha: 0.58, surfaceAlpha: 0.74 }),
+  Object.freeze({ id: 'subtle', label: '약', windowBlur: true, terminalOpacity: 0.90, bgAlpha: 0.98, chromeAlpha: 0.78, surfaceAlpha: 0.94 }),
+  Object.freeze({ id: 'medium', label: '중', windowBlur: true, terminalOpacity: 0.84, bgAlpha: 0.96, chromeAlpha: 0.68, surfaceAlpha: 0.90 }),
+  Object.freeze({ id: 'deep', label: '강', windowBlur: true, terminalOpacity: 0.74, bgAlpha: 0.92, chromeAlpha: 0.56, surfaceAlpha: 0.84 }),
 ]);
 
 const PRESET_BY_ID = new Map(GLASS_PRESETS.map((p) => [p.id, p]));

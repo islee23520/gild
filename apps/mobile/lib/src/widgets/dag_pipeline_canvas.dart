@@ -375,60 +375,63 @@ class DagPipelineCanvas extends StatelessWidget {
   Widget _buildStageBlock(_PipelineStage stage, {required bool twoCol, required bool compact}) {
     final p = palette;
     final st = _stageStatusOf(stage.nodes);
-    final tone = stage.isSwarmCluster
-        ? p.accent
-        : switch (st) {
-            'failed' => p.red,
-            'paused' => p.yellow,
-            'running' => p.green,
-            _ => p.dim,
-          };
-    final activeTone = stage.isSwarmCluster || st != 'pending';
+    final isPrep = stage.index == 0 || stage.label.contains('PREP');
+    final isVerify = stage.label.contains('VERIFY') || stage.label.contains('GATE');
+    final sky = p.isDark ? const Color(0xFF38BDF8) : const Color(0xFF0284C7);
+    final violet = p.isDark ? const Color(0xFFA78BFA) : const Color(0xFF7C5CFF);
+    final tone = switch (st) {
+      'failed' => p.red,
+      'paused' => p.yellow,
+      _ => (isVerify || st == 'running' && stage.nodes.every((n) => '${n['status'] ?? ''}' == 'completed')
+          ? p.green
+          : (stage.isSwarmCluster || stage.index == 1 ? violet : (isPrep ? sky : p.accent))),
+    };
+    final subtitle = switch (st) {
+      'failed' => 'needs attention',
+      'paused' => 'waiting for approval',
+      _ => isVerify
+          ? 'checks & ships'
+          : (stage.isSwarmCluster ? 'agents build in parallel' : (isPrep ? 'prepares the task' : '${stage.nodes.length} steps')),
+    };
     final header = Padding(
-      padding: const EdgeInsets.only(bottom: 7),
+      padding: const EdgeInsets.only(bottom: 8, left: 2, right: 2),
       child: Row(
         children: [
+          Container(
+            width: 6,
+            height: 6,
+            decoration: BoxDecoration(color: tone, shape: BoxShape.circle),
+          ),
+          const SizedBox(width: 6),
           Flexible(
-            child: Container(
-              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
-              decoration: BoxDecoration(
-                color: p.isDark ? p.surface : p.bg,
-                borderRadius: BorderRadius.circular(999),
-                border: Border.all(color: tone.withValues(alpha: activeTone ? 0.45 : 0.3)),
+            child: Text(
+              stage.label,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: TextStyle(
+                color: p.fg,
+                fontSize: 10.5,
+                fontWeight: FontWeight.w800,
+                letterSpacing: -0.1,
               ),
-              child: Row(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Container(
-                    width: 5,
-                    height: 5,
-                    decoration: BoxDecoration(color: tone, shape: BoxShape.circle),
-                  ),
-                  const SizedBox(width: 5),
-                  Flexible(
-                    child: Text(
-                      stage.label,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: TextStyle(
-                        color: activeTone ? tone : p.muted,
-                        fontSize: 9.5,
-                        fontWeight: FontWeight.w700,
-                        letterSpacing: 0.25,
-                      ),
-                    ),
-                  ),
-                  const SizedBox(width: 6),
-                  Text(
-                    'WAVE ${stage.waveNum}',
-                    style: TextStyle(
-                      color: p.dim,
-                      fontSize: 8.5,
-                      fontWeight: FontWeight.w600,
-                    ),
-                  ),
-                ],
-              ),
+            ),
+          ),
+          const SizedBox(width: 6),
+          Flexible(
+            child: Text(
+              subtitle,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: TextStyle(color: p.muted, fontSize: 9.5),
+            ),
+          ),
+          const SizedBox(width: 6),
+          Text(
+            'WAVE ${stage.waveNum}',
+            style: TextStyle(
+              color: p.dim,
+              fontSize: 8.5,
+              fontWeight: FontWeight.w600,
             ),
           ),
         ],
@@ -472,11 +475,11 @@ class DagPipelineCanvas extends StatelessWidget {
     }
 
     return Container(
-      padding: const EdgeInsets.fromLTRB(8, 7, 8, 8),
+      padding: const EdgeInsets.fromLTRB(9, 8, 9, 9),
       decoration: BoxDecoration(
-        color: tone.withValues(alpha: activeTone ? 0.04 : 0.02),
-        borderRadius: BorderRadius.circular(14),
-        border: Border.all(color: tone.withValues(alpha: activeTone ? 0.36 : 0.24)),
+        color: tone.withValues(alpha: 0.045),
+        borderRadius: BorderRadius.circular(18),
+        border: Border.all(color: tone.withValues(alpha: 0.52), width: 1.5),
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -506,9 +509,6 @@ class DagPipelineCanvas extends StatelessWidget {
     final borderCol = selected
         ? p.accent
         : (isFail ? p.red : (awaiting ? p.yellow : (isRun ? p.green.withValues(alpha: 0.55) : p.border)));
-    final bgCol = selected
-        ? p.accent.withValues(alpha: 0.11)
-        : (isFail ? p.red.withValues(alpha: 0.09) : (p.isDark ? p.raised : p.bg));
 
     final seed = '${n['laneAddress'] ?? n['conversationId'] ?? nid}';
     final teammate = teammateForKey(seed);
@@ -525,16 +525,18 @@ class DagPipelineCanvas extends StatelessWidget {
           };
     final showPills = isLoopCardNode(n);
     final litPill = isDone ? 3 : (isRun ? 2 : (isPause ? 3 : -1));
-    final avSize = compact ? 26.0 : 32.0;
+    final avSize = compact ? 32.0 : 38.0;
 
     return InkWell(
       onTap: () => onSelectNode(nid),
-      borderRadius: BorderRadius.circular(12),
+      borderRadius: BorderRadius.circular(16),
       child: Container(
-        padding: EdgeInsets.symmetric(horizontal: compact ? 7 : 9, vertical: compact ? 6 : 7),
+        padding: EdgeInsets.symmetric(horizontal: compact ? 8 : 10, vertical: compact ? 7 : 8),
         decoration: BoxDecoration(
-          color: bgCol,
-          borderRadius: BorderRadius.circular(12),
+          color: selected
+              ? p.accent.withValues(alpha: 0.14)
+              : (isFail ? p.red.withValues(alpha: 0.09) : (p.isDark ? p.surface : p.bg)),
+          borderRadius: BorderRadius.circular(16),
           border: Border.all(color: borderCol, width: selected ? 1.5 : 1),
         ),
         child: Column(
@@ -547,11 +549,11 @@ class DagPipelineCanvas extends StatelessWidget {
                   clipBehavior: Clip.none,
                   children: [
                     Container(
-                      padding: const EdgeInsets.all(1.5),
+                      padding: const EdgeInsets.all(2),
                       decoration: BoxDecoration(
                         shape: BoxShape.circle,
                         color: p.chrome,
-                        border: Border.all(color: ringCol, width: 1.5),
+                        border: Border.all(color: ringCol, width: 2),
                       ),
                       child: TeammateAvatarBadge(
                         teammate: teammate,
@@ -559,23 +561,23 @@ class DagPipelineCanvas extends StatelessWidget {
                         showRing: false,
                       ),
                     ),
-                    if (isWait)
-                      Positioned(
-                        top: -4,
-                        right: -5,
-                        child: Container(
-                          padding: const EdgeInsets.symmetric(horizontal: 3, vertical: 0.5),
-                          decoration: BoxDecoration(
-                            color: p.chrome,
-                            borderRadius: BorderRadius.circular(99),
-                            border: Border.all(color: p.border),
-                          ),
-                          child: Text(
-                            'zzz',
-                            style: TextStyle(color: p.muted, fontSize: 7, fontWeight: FontWeight.w700),
-                          ),
+                    Positioned(
+                      top: -3,
+                      right: -3,
+                      child: Container(
+                        width: 15,
+                        height: 15,
+                        alignment: Alignment.center,
+                        decoration: BoxDecoration(
+                          color: p.fg,
+                          shape: BoxShape.circle,
+                        ),
+                        child: Text(
+                          isWait ? '·' : (isDone ? '✓' : '●'),
+                          style: TextStyle(color: p.bg, fontSize: 8, fontWeight: FontWeight.w800),
                         ),
                       ),
+                    ),
                   ],
                 ),
                 const SizedBox(width: 7),

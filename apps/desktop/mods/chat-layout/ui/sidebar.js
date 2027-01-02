@@ -1,7 +1,7 @@
 import { div } from 'gpui-kit';
 import { InputState, h_flex, v_flex } from 'gpui-base';
-import { layout, machines, run, setAgentOrder, setShared, settings, shared, spaces, window as appWindow } from 'herdr';
-import { DEFAULT_AGENT_KEY, DORI_FEED_KEY, DORI_HC_KEY, SIDEBAR_STATE_KEY, SIDEBAR_STATE_REV_KEY } from '../lib/channels.js';
+import { layout, machines, openOverlay, run, setAgentOrder, setShared, settings, shared, spaces, window as appWindow } from 'herdr';
+import { DEFAULT_AGENT_KEY, DORI_FEED_KEY, DORI_HC_KEY, INSPECTOR_DATA_KEY, SIDEBAR_PANEL_KEY, SIDEBAR_STATE_KEY, SIDEBAR_STATE_REV_KEY } from '../lib/channels.js';
 import { buildDoriHcSessionsState, formatDoriHcPillText } from '../lib/dori-hc-sessions.js';
 import { DORI_INFO_KEY, makeDoriTarget } from '../lib/dori-state.js';
 import { collectDoriManagedAddresses } from '../lib/dori-visibility.js';
@@ -17,7 +17,8 @@ import { hydrateSidebarState, normalizeSidebarState } from '../lib/sidebar-archi
 import { effectiveSidebarWidth } from '../lib/sidebar-groups.js';
 import { resolveSharedRevMemo, resolveSidebarMachinesMemo, resolveSidebarModelsMemo, resolveSidebarStateMemo } from '../lib/sidebar-render-cache.js';
 import { buildScrubTargets } from '../lib/sidebar-scrub.js';
-import { openLauncherOverlay, quickLaunchDefault } from './launcher.js';
+import { renderGrokQuickNav, renderGrokSidebarDock, renderGrokSidebarHero, renderOpenFactoryAccountsWidget } from './grok-sidebar-chrome.js';
+import { openLauncherOverlay } from './launcher.js';
 import { openMachinesOverlay } from './machines-page.js';
 import { dot, statusDot, uiIcon, withChild } from './primitives.js';
 import { renderSidebarDoriSection } from './sidebar-dori.js';
@@ -128,38 +129,17 @@ export const renderSidebar = (ctx) => {
   const scrubActiveAddr = doriSelected ? (doriTarget?.address || '') : (activeTarget?.address || '');
   const aggStatus = blockedAgents.length > 0 ? 'blocked' : (workingCount > 0 ? 'working' : 'done');
   const tightSb = (view.sidebarWidth || 220) < 215;
-
-  const showTabCounts = (view.sidebarWidth || 220) >= 240;
-  const thumbBg = sem.dark ? (t.raised && t.raised !== t.surface ? t.raised : alpha(t.foreground, 0.11)) : t.background;
-  const segTab = (id, label, count, on, onClick, alertCount = 0) =>
-    h_flex().id(id).flex_1().min_w(0).overflow_hidden().h(26).px(6).gap(3).rounded(99).items_center().justify_center().cursor_pointer()
-      .bg(on ? thumbBg : '#00000000')
-      .hover((s) => s.bg(on ? thumbBg : alpha(t.foreground, 0.05)))
-      .on_click(onClick)
-      .child(div().min_w(0).truncate().text_size(10.5).font_semibold().text_color(on ? t.foreground : t.muted).child(label))
-      .when(count != null && showTabCounts, (e) => e.child(div().flex_shrink(0).text_size(9.5).text_color(on ? t.muted : t.dim).child(String(count))))
-      .when(alertCount > 0, (e) => e.child(
-        h_flex().gap(2).items_center().flex_shrink(0)
-          .child(statusDot(sem.blocked, 5))
-          .child(div().text_size(9.5).font_semibold().text_color(sem.blocked).child(String(alertCount)))
-      ));
-
   const stopDrag = (_e, cx) => cx.stop_propagation();
-  const hdrBtn = (id, tip, iconName, onClick, { active = false, size = 26, iconSize = 12, color = t.muted } = {}) =>
-    h_flex().id(id).tooltip(tip).size(size).flex_shrink(0).rounded(99).items_center().justify_center().cursor_pointer()
-      .bg(active ? alpha(t.foreground, 0.09) : '#00000000')
-      .hover((st) => st.bg(alpha(t.foreground, 0.08)))
-      .on_mouse_down('left', stopDrag)
-      .on_click(onClick)
-      .child(uiIcon(iconName, iconSize, active ? t.foreground : color));
   const sbChrome = view._sbChrome || (view._sbChrome = computeTopBarChrome({ win: appWindow(), trafficLights: layout()?.traffic_lights, zoom: settings()?.zoom, basePad: 10 }));
-
-  const footerBadge = (label, color) =>
-    h_flex().h(18).px(4).flex_shrink(0).items_center().justify_center()
-      .text_size(10).font_medium().text_color(color).child(label);
+  const inspQuotas = resolveSharedRevMemo(view, 'sb-quotas', () => shared(INSPECTOR_DATA_KEY)?.quotas, null, 3000, now) || [];
+  const switchTab = (nextTab, cx) => {
+    setShared('chat-layout.sidebar-tab', nextTab);
+    if (view._sharedRevMemo) delete view._sharedRevMemo['sb-tab'];
+    cx.notify();
+  };
 
   return v_flex().id('sidebar-root').size_full().bg(t.chrome).text_color(t.foreground).text_size(13).overflow_hidden()
-    .border_r(1).border_color(alpha(t.border, 0.55))
+    .border_r(1).border_color(alpha(t.border, 0.4))
     .on_mouse_up('left', (_e, cx) => { clearDrag(view, cx); cx.notify(); })
     .on_size_change((sz, cx) => {
       const rawW = Math.round(Number(sz?.width) || 0);
@@ -167,20 +147,22 @@ export const renderSidebar = (ctx) => {
       if (rawW > 0 && Math.abs((view.rawSidebarWidth || 0) - rawW) >= 4) { view.rawSidebarWidth = rawW; setShared(SIDEBAR_WIDTH_KEY, rawW); }
       if (w > 0 && Math.abs((view.sidebarWidth || 0) - w) >= 2) { view.sidebarWidth = w; cx.notify(); }
     })
-    .child(h_flex().h(42).flex_shrink(0).pl(sbChrome.padLeft).pr(10).items_center().gap(2).min_w(0).overflow_hidden().border_b(1).border_color(alpha(t.border, 0.45))
-      .child(h_flex().flex_1().min_w(0).gap(5).items_center().overflow_hidden()
-        .child(div().min_w(0).truncate().text_size(13).font_semibold().text_color(t.foreground).child('Gild')))
-      .child(hdrBtn('sidebar-history', tStr('sb.resume'), 'clock', () => openLauncherOverlay(channel, { mode: 'resume' })))
-      .child(hdrBtn('sidebar-search-btn', tStr('sb.search'), 'search', (_e, cx) => toggleSearch(view, cx), { active: searchOpen }))
-      .when(hasDef && !tightSb, (e) => e.child(hdrBtn('sidebar-quick-agent', tStr('sb.quickAgent'), 'sparkles', () => quickLaunchDefault(channel))))
-      .child(hdrBtn('sidebar-new-tab', tStr('sb.newAgent'), 'pencil', () => openLauncherOverlay(channel), { size: 28, iconSize: 12.5, color: t.foreground }))
-      .child(hdrBtn('sidebar-hide-btn', tStr('sb.hide'), 'panel', () => run('layout.toggle', { id: 'sidebar' }))))
+    .child(renderGrokSidebarHero({
+      chatAgents, machineCount, t, sbChrome, stopDrag,
+      ids: { newTab: 'sidebar-new-tab', hide: 'sidebar-hide-btn' },
+      onOpenLauncher: () => openLauncherOverlay(channel),
+      onHideSidebar: () => run('layout.toggle', { id: 'sidebar' }),
+    }))
     .when(searchOpen, (e) => withChild(e, renderSearchBar(view.sidebarSearchInput, t, (cx) => toggleSearch(view, cx))))
-    .child(h_flex().id('sb-mode-tabs').tooltip('스크롤(휠)로 세션 포커스 이동').flex_shrink(0).mx(10).mt(8).mb(4).p(3).gap(2).rounded(99).bg(alpha(t.foreground, sem.dark ? 0.06 : 0.05))
-      .on_scroll_wheel((ev, cx) => handleSidebarWheelFocus(view, ev, cx, scrubEntries, scrubActiveAddr))
-      .child(segTab('sb-tab-spaces', tStr('sb.spaces'), spacesModel.totalSpaces, activeTab === 'spaces', (_e, cx) => { setShared('chat-layout.sidebar-tab', 'spaces'); if (view._sharedRevMemo) delete view._sharedRevMemo['sb-tab']; cx.notify(); }))
-      .child(segTab('sb-tab-priority', tStr('sb.priority'), priorityCount > 0 ? priorityCount : null, activeTab === 'priority', (_e, cx) => { setShared('chat-layout.sidebar-tab', 'priority'); if (view._sharedRevMemo) delete view._sharedRevMemo['sb-tab']; cx.notify(); }, blockedAgents.length))
-      .child(segTab('sb-tab-sessions', tStr('sb.sessions'), null, activeTab === 'sessions', (_e, cx) => { setShared('chat-layout.sidebar-tab', 'sessions'); if (view._sharedRevMemo) delete view._sharedRevMemo['sb-tab']; cx.notify(); })))
+    .child(
+      div().on_scroll_wheel((ev, cx) => handleSidebarWheelFocus(view, ev, cx, scrubEntries, scrubActiveAddr))
+        .child(renderGrokQuickNav({
+          activeTab, spacesCount: spacesModel.totalSpaces, priorityCount, blockedCount: blockedAgents.length, searchOpen,
+          ids: { search: 'sidebar-search-btn', spaces: 'sb-tab-spaces', priority: 'sb-tab-priority', sessions: 'sb-tab-sessions', history: 'sidebar-history' },
+          t, sem, onSearch: (_e, cx) => toggleSearch(view, cx), onTab: switchTab,
+          onResume: () => openLauncherOverlay(channel, { mode: 'resume' }),
+        }))
+    )
     .child(v_flex().id('sidebar-scroll').track_scroll(view.sidebarScroll).flex_1().min_h(0).w_full().min_w(0).overflow_hidden().overflow_y_scrollbar().pb(8)
       .when(Boolean(doriTarget), (el) => withChild(el, renderSidebarDoriSection({
         view, t, sem, col, doriTarget, doriSelected, doriHc, doriHcText, doriHcColor, activeTarget, tightSb,
@@ -190,7 +172,7 @@ export const renderSidebar = (ctx) => {
         return needs ? el.child(needs) : el;
       })
       .when(activeTab === 'spaces', (x) => withChild(
-        x.child(h_flex().id('sec-spaces-hdr').h(24).mt(4).px(12).gap(5).items_center()
+        x.child(h_flex().id('sec-spaces-hdr').h(24).mt(4).px(14).gap(5).items_center()
           .child(div().text_size(10.5).font_semibold().text_color(t.dim).child(tStr('sb.spacesHdr')))
           .child(div().flex_1())),
         renderHerdrSpacesSection({
@@ -199,7 +181,7 @@ export const renderSidebar = (ctx) => {
         }),
       ))
       .when(activeTab === 'priority', (x) => withChild(
-        x.child(h_flex().id('sec-priority-hdr').h(24).mt(4).px(12).gap(5).items_center()
+        x.child(h_flex().id('sec-priority-hdr').h(24).mt(4).px(14).gap(5).items_center()
           .child(div().text_size(10.5).font_semibold().text_color(t.dim).child(tStr('sb.priorityHdr')))
           .child(div().flex_1())),
         renderHerdrAgentsSection({ view, t, col, model: agentsModel, activeTarget, doriSelected, paneMap, priorityOnly: true }),
@@ -207,13 +189,17 @@ export const renderSidebar = (ctx) => {
       .when(activeTab === 'sessions', (x) => withChild(x, renderSidebarSessionsTab({
         view, t, cx: view._renderCx, col, liveTerminals, query, activeTarget, sidebarState, archivedSet,
       }))))
-    .child(h_flex().id('sidebar-machines-footer').tooltip(tStr('sb.machines')).h(32).flex_shrink(0).px(10).gap(5).items_center().min_w(0).overflow_hidden().cursor_pointer()
-      .border_t(1).border_color(alpha(t.border, 0.7)).hover((st) => st.bg(alpha(t.foreground, 0.05)))
-      .on_scroll_wheel((ev, cx) => handleSidebarWheelFocus(view, ev, cx, scrubEntries, scrubActiveAddr))
-      .on_click(() => openMachinesOverlay())
-      .child(dot(aggStatus, t, 6))
-      .child(uiIcon('globe', 11, t.muted))
-      .child(div().flex_1().min_w(0).truncate().text_size(10.5).text_color(t.muted).child(tStr(tightSb ? 'sb.footerCompact' : 'sb.footerFull', { m: machineCount, a: chatAgents.length })))
-      .when(workingCount > 0, (e) => e.child(footerBadge(tStr(tightSb ? 'sb.workingCompact' : 'sb.workingFull', { n: workingCount }), sem.working)))
-      .when(blockedAgents.length > 0, (e) => e.child(footerBadge(tStr('sb.blocked', { n: blockedAgents.length }), sem.blocked))));
+    .when(inspQuotas.length > 0, (e) => withChild(e, renderOpenFactoryAccountsWidget({
+      quotas: inspQuotas, t, sem,
+      onOpenConfig: () => { setShared(SIDEBAR_PANEL_KEY, 'config'); run('layout.show', { id: 'artifact-pane' }); },
+    })))
+    .child(renderGrokSidebarDock({
+      t, sem, aggStatus, machineCount, workingCount, blockedCount: blockedAgents.length,
+      ids: { machinesFooter: 'sidebar-machines-footer' },
+      onTheme: () => openOverlay({ mod: 'chat-layout', props: { role: 'switcher', tab: 'theme' }, kind: 'popup', width: 320, height: 520 }),
+      onMachines: () => openMachinesOverlay(),
+      onFactory: () => { setShared(SIDEBAR_PANEL_KEY, 'dag'); run('layout.show', { id: 'artifact-pane' }); },
+      onAlerts: () => openOverlay({ mod: 'chat-layout', props: { role: 'switcher', tab: 'alerts' }, kind: 'popup', width: 340, height: 420 }),
+      onWheel: (ev, cx) => handleSidebarWheelFocus(view, ev, cx, scrubEntries, scrubActiveAddr),
+    }));
 };

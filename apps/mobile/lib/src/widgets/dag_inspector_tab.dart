@@ -241,22 +241,18 @@ class _DagInspectorTabState extends State<DagInspectorTab> {
           if (_subTab == 'runs' && curRun != null) ...[
             _buildRunHeader(p, curRun),
             const SizedBox(height: 8),
-            Container(
-              padding: const EdgeInsets.all(8),
-              decoration: BoxDecoration(color: p.chrome, borderRadius: BorderRadius.circular(14), border: Border.all(color: p.border)),
-              child: DagPipelineCanvas(
-                run: curRun,
-                runKey: runKey,
-                nodes: nodes,
-                waveGraph: waveGraph,
-                selectedNodeId: selId,
-                palette: p,
-                onSelectNode: (nid) => setState(() {
-                  _autoFollow = false;
-                  _selectedRun = runKey;
-                  _selectedNode = '$runKey:$nid';
-                }),
-              ),
+            DagPipelineCanvas(
+              run: curRun,
+              runKey: runKey,
+              nodes: nodes,
+              waveGraph: waveGraph,
+              selectedNodeId: selId,
+              palette: p,
+              onSelectNode: (nid) => setState(() {
+                _autoFollow = false;
+                _selectedRun = runKey;
+                _selectedNode = '$runKey:$nid';
+              }),
             ),
             if (selNode != null) ...[const SizedBox(height: 8), _buildSelectedDetails(p, runKey, selNode)],
           ],
@@ -324,10 +320,10 @@ class _DagInspectorTabState extends State<DagInspectorTab> {
       if (awaitingApproval) ...[
         const SizedBox(height: 8),
         Container(
-          padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 7),
+          padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 9),
           decoration: BoxDecoration(
             color: p.isDark ? p.surface : p.bg,
-            borderRadius: BorderRadius.circular(11),
+            borderRadius: BorderRadius.circular(16),
             border: Border.all(color: p.border),
           ),
           child: Row(
@@ -339,13 +335,13 @@ class _DagInspectorTabState extends State<DagInspectorTab> {
                   '오너 생체 승인 대기 중',
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
-                  style: TextStyle(color: p.fg, fontSize: 11, fontWeight: FontWeight.w600),
+                  style: TextStyle(color: p.fg, fontSize: 11.5, fontWeight: FontWeight.w700),
                 ),
               ),
               const SizedBox(width: 6),
               InkWell(
                 key: const Key('dag-biometric-approve-canvas'),
-                borderRadius: BorderRadius.circular(999),
+                borderRadius: BorderRadius.circular(10),
                 onTap: () => Navigator.of(context).push(
                   CanvasStudioScreen.route(
                     widget.controller,
@@ -353,10 +349,10 @@ class _DagInspectorTabState extends State<DagInspectorTab> {
                   ),
                 ),
                 child: Container(
-                  padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+                  padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 6),
                   decoration: BoxDecoration(
                     color: p.monoPrimaryBg,
-                    borderRadius: BorderRadius.circular(999),
+                    borderRadius: BorderRadius.circular(10),
                   ),
                   child: Row(
                     mainAxisSize: MainAxisSize.min,

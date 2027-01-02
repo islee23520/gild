@@ -77,7 +77,9 @@ export const buildFeedChildren = (ctx) => {
       .child(div().flex_1().min_w(0).px(12).py(10).text_size(11.5).text_color(sem.blocked).child(`응답 읽기 오류: ${transcript.error}`)));
   }
   if (!transcript?.loading && turns.length === 0 && !transcript?.error) {
-    children.push(div().w_full().min_w(0).overflow_hidden().px(14).py(12).rounded(8).bg(alpha(t.foreground, 0.03)).text_size(12).text_color(t.muted).child(target ? `${persona?.displayName || target.name}의 출력이 아직 없습니다.` : '표시할 에이전트가 없습니다.'));
+    children.push(v_flex().w_full().max_w(640).px(18).py(24).gap(6)
+      .child(div().text_size(18).font_bold().text_color(t.foreground).child('무엇을 만들까요?'))
+      .child(div().text_size(12.5).text_color(t.muted).child(target ? `${persona?.displayName || target.name} · 메시지를 입력하면 팩토리가 바로 실행합니다.` : '좌측에서 빌더를 열거나 메시지를 입력해 작업을 시작하세요.')));
   }
   markRenderStage('feed', 'bf-sub');
   const subordinates = (!target?.isDori && !target?.isRoom)

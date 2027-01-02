@@ -73,7 +73,6 @@ export const renderTopBar = (ctx) => {
       syncRawWindowWidth(view, totalRawW, setShared);
     })
     .pl(sidebarHidden ? chrome.padLeft : 12).pr(chrome.padRight).gap(compactTop ? 4 : 6)
-    .border_b(1).border_color(alpha(t.border, 0.45))
     .when(sidebarHidden, (el) => el.child(topIconBtn('top-sidebar-btn', tStr('sb.open'), 'panel', () => {
       invalidateTopBarSnap(view);
       if (Number(shared(SIDEBAR_WIDTH_KEY) || 0) < SIDEBAR_AUTO_HIDE_PX) run('layout.resize', { id: 'sidebar', px: SIDEBAR_DEFAULT_PX });

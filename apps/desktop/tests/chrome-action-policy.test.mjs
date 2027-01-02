@@ -14,7 +14,7 @@ test('unified chrome action ownership policy removes duplicate topbar/sidebar bu
 
   // Left sidebar owns New Session (single button), Resume (always visible even when narrow), and Machines (footer only)
   assert.equal(sidebar.includes('sidebar-new-tab'), true);
-  assert.equal(sidebar.includes("hdrBtn('sidebar-history'"), true);
+  assert.equal(sidebar.includes('sidebar-history'), true);
   assert.equal(sidebar.includes("!tightSb, (e) => e.child(hdrBtn('sidebar-history'"), false, 'Resume must stay available in narrow visible sidebars');
   assert.equal(sidebar.includes('sidebar-machines-footer'), true);
   assert.equal(sidebar.includes('sidebar-machines-btn'), false, 'duplicate top machines icon must stay removed');

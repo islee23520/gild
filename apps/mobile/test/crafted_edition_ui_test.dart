@@ -44,7 +44,7 @@ void main() {
     expect(HerdrPalette.light.bg, paper.palette.bg);
     expect(optical, isNotNull);
     expect(optical!.brightness, Brightness.dark);
-    expect(optical.palette.bg, const Color(0xFF0E1014));
+    expect(optical.palette.bg, const Color(0xFF0B0B10));
   });
 
   testWidgets('DagInspectorTab renders Grok Bot stage frames cleanly in Light & Dark at 280pt with 0 overflows', (tester) async {

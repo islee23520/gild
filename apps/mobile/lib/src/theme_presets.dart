@@ -60,7 +60,7 @@ final List<DesktopThemePreset> kDesktopThemePresets = List.unmodifiable([
     id: 'gild-optical-dark',
     label: 'Optical Glass Dark',
     brightness: Brightness.dark,
-    palette: _derivePalette(bg: 0xFF0E1014, chrome: 0xFF14161C, raised: 0xFF1E2028, border: 0xFF262934, fg: 0xFFF7F8FA, accent: 0xFF8C63F5, red: 0xFFF43F5E, green: 0xFF34D399, yellow: 0xFFFBBF24, purple: 0xFFA78BFA, isDark: true),
+    palette: _derivePalette(bg: 0xFF0B0B10, chrome: 0xFF13131B, raised: 0xFF1C1C28, border: 0xFF282838, fg: 0xFFF8FAFC, accent: 0xFFA78BFA, red: 0xFFFB7185, green: 0xFF34D399, yellow: 0xFFFBBF24, purple: 0xFFF472B6, isDark: true),
   ),
   DesktopThemePreset(
     id: 'tokyo-night',

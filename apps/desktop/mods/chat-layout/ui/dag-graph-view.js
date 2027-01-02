@@ -94,16 +94,17 @@ const renderNodeCard = (n, { curRun, insp, selected, t, pal, onSelect }) => {
   const avatarPersona = { address: n.laneAddress || n.conversationId || n.id, name: n.label || n.id, role: n.route || n.mode || '', provider: n.mode === 'hc_lane' ? 'codex' : (insp?.provider || 'agy') };
   const litPill = isDone ? 3 : (isRun ? 2 : (isPause ? 3 : 0));
 
-  const avSize = n.compact ? 24 : 30;
+  const avSize = n.compact ? 32 : 36;
+  const stepNum = (n.colIdx || 0) + 1;
   return v_flex().id(`dag-gnode-${curRun.key}-${n.id}`).absolute().left(n.x).top(n.y).w(n.w).h(n.h)
-    .px(n.compact ? 8 : 10).py(n.compact ? 6 : 7).gap(n.compact ? 4 : 5).justify_center().rounded(12).cursor_pointer().bg(bgCol).border(selected ? 1.5 : 1).border_color(borderCol)
+    .px(n.compact ? 9 : 11).py(n.compact ? 6 : 8).gap(n.compact ? 4 : 5).justify_center().rounded(16).cursor_pointer().bg(selected ? alpha(pal.accent, 0.14) : (isFail ? alpha(pal.danger, 0.12) : (pal.dark ? alpha(pal.raised, 0.85) : pal.ground))).border(selected ? 1.5 : 1).border_color(borderCol)
     .hover((s) => s.border_color(pal.accent)).on_click(onSelect)
     .when(n.hasIn && !n.compact, (e) => e.child(div().absolute().left(-4).top(Math.round(n.h / 2) - 3).size(6).rounded(99).bg(isRun || isDone ? pal.emerald : pal.panel).border(1).border_color(ringCol)))
     .when(n.hasOut && !n.compact, (e) => e.child(div().absolute().right(-4).top(Math.round(n.h / 2) - 3).size(6).rounded(99).bg(isRun || isDone ? pal.emerald : pal.panel).border(1).border_color(ringCol)))
-    .child(h_flex().w_full().min_w(0).gap(n.compact ? 7 : 8).items_center()
-      .child(div().relative().flex_shrink(0).p(1.5).rounded(99).border(1.5).border_color(ringCol).bg(pal.panel)
+    .child(h_flex().w_full().min_w(0).gap(n.compact ? 8 : 10).items_center()
+      .child(div().relative().flex_shrink(0).p(2).rounded(99).border(2).border_color(ringCol).bg(pal.panel)
         .child(personaAvatar(avatarPersona, null, t, { size: avSize, showTool: false, bgCutout: pal.panel }))
-        .when(isWait, (e) => e.child(div().absolute().top(-4).right(-4).px(3).rounded(99).bg(pal.chrome).border(1).border_color(pal.border).text_size(7).font_semibold().text_color(pal.muted).child('zzz'))))
+        .child(h_flex().absolute().top(-3).right(-3).size(15).rounded(99).items_center().justify_center().bg(pal.ink).text_size(8).font_bold().text_color(pal.ground).child(isWait ? '·' : String(stepNum))))
       .child(v_flex().flex_1().min_w(0).gap(2)
         .child(div().w_full().min_w(0).truncate().text_size(n.compact ? 10 : 11).font_bold().text_color(pal.ink).child(n.label || n.id))
         .child(h_flex().w_full().min_w(0).gap(4).items_center()
@@ -225,7 +226,7 @@ export const renderDagGraphView = ({ view, insp, t, query, runs, curRun, st, foc
           miniBtn('dag-inv-fail', h_flex().gap(3).items_center().child(uiIcon('rotate', 10, t.accent)).child('실패 초기화'), true, t, (_ev, ncx) => { ncx.spawn(async (icx) => { await invalidateDag(insp?.cwd || '', curRun.key, 'failed', insp?.machine || null); probeDags(icx); }); })
         )
       ))
-      .child(div().relative().w_full().min_w(0).rounded(12).bg(alpha(pal.panel, 0.52)).border(1).border_color(pal.border).overflow_hidden()
+      .child(div().relative().w_full().min_w(0).overflow_hidden()
         .child(div().id(scrollId).w_full().min_w(0).overflow_x_scroll().pb(needsHScroll ? 12 : 0)
           .child(div().relative().w(stageW).h(pipe.stageH)
             .when(pipe.columns.length === 0, (x) => x.child(div().p(12).text_size(10).text_color(pal.muted).child('필터와 일치하는 노드가 없습니다.')))

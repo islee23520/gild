@@ -3,6 +3,7 @@ import { h_flex } from 'gpui-base';
 import { alpha } from '../lib/format.js';
 
 export const factoryCanvasPalette = (t, sem) => ({
+  dark: Boolean(sem?.dark),
   ground: t.background,
   chrome: t.chrome,
   panel: t.surface,
@@ -43,23 +44,34 @@ export const renderDagStageFrame = (c, orientation, pal) => {
   const nodes = Array.isArray(c?.nodes) ? c.nodes : [];
   const hasFail = nodes.some((n) => n.status === 'failed');
   const hasPause = nodes.some((n) => n.status === 'paused');
-  const hasLive = nodes.some((n) => n.status === 'running' || n.status === 'completed');
-  const tone = c.isSwarmCluster
-    ? pal.accent
-    : (hasFail ? pal.danger : (hasPause ? pal.amber : (hasLive ? pal.emerald : pal.muted)));
+  const allDone = nodes.length > 0 && nodes.every((n) => n.status === 'completed');
+  const isPrep = c.colIdx === 0 || /ORCH|PREP/i.test(String(c.label || ''));
+  const isVerify = /VERIFY|GATE|MONITOR/i.test(String(c.label || ''));
+  const sky = pal.dark ? '#38BDF8' : '#0284C7';
+  const violet = pal.dark ? '#A78BFA' : '#7C5CFF';
+  const tone = hasFail
+    ? pal.danger
+    : (hasPause
+      ? pal.amber
+      : (isVerify || allDone ? pal.emerald : (c.isSwarmCluster || c.colIdx === 1 ? violet : (isPrep ? sky : pal.accent))));
+  const subtitle = hasFail
+    ? 'needs attention'
+    : (hasPause
+      ? 'waiting for owner approval'
+      : (isVerify ? 'checks & ships' : (c.isSwarmCluster ? 'agents build in parallel' : (isPrep ? 'prepares the task' : `${nodes.length} steps`))));
   const isVert = orientation === 'vertical';
-  const fx = isVert ? c.x - 6 : c.x - 10;
-  const fy = isVert ? c.y - 20 : Math.max(4, c.y - 24);
-  const fw = isVert ? c.w + 12 : c.w + 20;
-  const fh = isVert ? c.h + 26 : c.h + 34;
-  return div().absolute().left(fx).top(fy).w(fw).h(fh).rounded(14)
-    .bg(alpha(tone, c.isSwarmCluster || hasLive || hasPause || hasFail ? 0.04 : 0.02))
-    .border(1).border_color(alpha(tone, c.isSwarmCluster || hasLive || hasPause || hasFail ? 0.38 : 0.24))
+  const fx = isVert ? c.x - 8 : c.x - 10;
+  const fy = isVert ? c.y - 28 : Math.max(4, c.y - 34);
+  const fw = isVert ? c.w + 16 : c.w + 20;
+  const fh = isVert ? c.h + 36 : c.h + 44;
+  return div().absolute().left(fx).top(fy).w(fw).h(fh).rounded(18)
+    .bg(alpha(tone, 0.04))
+    .border(1.5).border_color(alpha(tone, 0.55))
     .child(
-      h_flex().absolute().left(10).top(-9).max_w(Math.max(80, fw - 20)).h(18).px(7).gap(4).items_center().rounded(99)
-        .bg(pal.panel).border(1).border_color(alpha(tone, 0.45))
-        .child(div().size(5).rounded(99).flex_shrink(0).bg(tone))
-        .child(div().min_w(0).truncate().text_size(8.5).font_semibold().text_color(tone).child(c.label))
+      h_flex().absolute().left(12).top(6).right(12).gap(6).items_center()
+        .child(div().size(6).rounded(99).flex_shrink(0).bg(tone))
+        .child(div().min_w(0).truncate().text_size(10.5).font_bold().text_color(pal.ink).child(c.label))
+        .child(div().flex_1().min_w(0).truncate().text_size(9.5).text_color(pal.muted).child(subtitle))
     );
 };
 

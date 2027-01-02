@@ -4,6 +4,7 @@ import { appHome, exec, notify, setShared, shared } from 'herdr';
 import { openCanvasStudio } from '../lib/canvas-studio.js';
 import { TARGET_KEY } from '../lib/channels.js';
 import { alpha, middleEllipsis, semanticTokens } from '../lib/format.js';
+import { personaAvatar } from './persona-avatar.js';
 import { badge, uiIcon } from './primitives.js';
 
 export const isAwaitingApproval = (curRun) =>
@@ -58,18 +59,20 @@ export const renderCanvasApprovalBar = ({ curRun, insp = null, t, sem = null, on
     }, ncx);
   };
 
+  const avPersona = { address: meta.nodeId || curRun?.key || 'approval', name: meta.node?.label || meta.nodeId || 'Gate', provider: insp?.provider || 'agy' };
   return h_flex()
     .id(`dag-approval-bar-${curRun?.key || 'run'}`)
     .w_full()
     .min_w(0)
-    .px(12)
-    .py(9)
+    .px(14)
+    .py(11)
     .gap(10)
     .items_center()
-    .rounded(12)
-    .bg(t.surface)
+    .rounded(16)
+    .bg(s.dark ? t.surface : t.background)
     .border(1)
-    .border_color(alpha(t.border, 0.9))
+    .border_color(alpha(t.border, 0.95))
+    .child(personaAvatar(avPersona, 'blocked', t, { size: 32, showTool: false, bgCutout: s.dark ? t.surface : t.background }))
     .child(
       v_flex()
         .flex_1()
@@ -81,11 +84,10 @@ export const renderCanvasApprovalBar = ({ curRun, insp = null, t, sem = null, on
             .min_w(0)
             .gap(6)
             .items_center()
-            .child(div().size(6).rounded(99).flex_shrink(0).bg(s.working))
-            .child(div().flex_1().min_w(0).truncate().text_size(10.5).font_semibold().text_color(t.foreground).child(meta.title))
+            .child(div().flex_1().min_w(0).truncate().text_size(12.5).font_semibold().text_color(t.foreground).child(meta.title))
             .child(badge('AWAITING', t, true))
         )
-        .child(div().w_full().min_w(0).truncate().text_size(9.5).text_color(t.muted).child(meta.detail))
+        .child(div().w_full().min_w(0).truncate().text_size(10.5).text_color(t.muted).child(meta.detail))
     )
     .child(
       h_flex()
@@ -96,16 +98,16 @@ export const renderCanvasApprovalBar = ({ curRun, insp = null, t, sem = null, on
           h_flex()
             .id(`dag-look-canvas-approval-${curRun?.key || 'run'}`)
             .tooltip('Canvas Studio에서 상세 보기')
-            .h(26)
-            .px(10)
-            .rounded(99)
+            .h(30)
+            .px(12)
+            .rounded(10)
             .items_center()
             .justify_center()
             .cursor_pointer()
             .bg('#00000000')
             .border(1)
-            .border_color(alpha(t.border, 0.9))
-            .text_size(10)
+            .border_color(alpha(t.border, 0.95))
+            .text_size(11)
             .font_semibold()
             .text_color(t.foreground)
             .hover((st) => st.bg(t.hover))
@@ -116,20 +118,20 @@ export const renderCanvasApprovalBar = ({ curRun, insp = null, t, sem = null, on
           h_flex()
             .id(`dag-open-canvas-approval-${curRun?.key || 'run'}`)
             .tooltip('Canvas Studio에서 생체 서명 승인 열기')
-            .h(26)
-            .px(11)
-            .gap(4)
-            .rounded(99)
+            .h(30)
+            .px(13)
+            .gap(5)
+            .rounded(10)
             .items_center()
             .justify_center()
             .cursor_pointer()
             .bg(t.foreground)
-            .text_size(10)
+            .text_size(11)
             .font_semibold()
             .text_color(t.background)
             .hover((st) => st.opacity(0.88))
             .on_click(handleOpen)
-            .child(uiIcon('lock', 10, t.background))
+            .child(uiIcon('lock', 11, t.background))
             .child('캔버스에서 생체 승인')
         )
     );

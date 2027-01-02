@@ -230,19 +230,19 @@ export const renderLiveStatusCard = (ctx, addr, targetMachine, availW) => {
     const todoLine = cleanLiveLine(nativeState?.activeTodoPreview);
     const liveAct = (!target?.isDori && !todoLine) ? resolveLiveActivityMemo(view, turns, transcript?.raw || '', extractLiveActivity) : { running: '' };
     const statusHint = todoLine || cleanLiveLine(liveAct.running);
-    return h_flex().w_full().min_w(0).max_w(800).px(12).py(8).gap(8).items_center().rounded(10).bg(t.chrome).border(1).border_color(alpha(sem.working, 0.35))
-      .child(uiSpinner(12, sem.working))
-      .child(div().flex_shrink(0).text_size(11.5).font_semibold().text_color(t.foreground).child(`${who} 작업 중`))
-      .when(Boolean(statusHint), (e) => e.child(div().flex_1().min_w(0).truncate().text_size(11).text_color(t.muted).child(`· ${statusHint}`)))
-      .when(!statusHint, (e) => e.child(div().flex_1()))
-      .when(!target?.isDori && Boolean(target?.address), (e) => e.child(
-        h_flex().id('live-esc-btn').h(22).px(8).gap(4).rounded(6).cursor_pointer().flex_shrink(0).items_center().justify_center()
-          .bg(alpha(sem.blocked, 0.12)).text_size(10).font_semibold().text_color(sem.blocked)
-          .hover((st) => st.bg(alpha(sem.blocked, 0.22)))
-          .on_click((_e, cx) => { cx.stop_propagation(); sendLiveKey(target, ['esc'], view, cx, { hc, run, notify }); })
-          .child(uiIcon('square', 9, sem.blocked))
-          .child('중단')
-      ));
+    return h_flex().w_full().min_w(0).max_w(800).justify_start()
+      .child(h_flex().max_w_full().min_w(0).px(14).py(7).gap(8).items_center().rounded(99).bg(t.surface).border(1).border_color(alpha(t.foreground, sem.dark ? 0.14 : 0.12))
+        .child(uiSpinner(12, sem.working))
+        .child(div().flex_shrink(0).text_size(11.5).font_semibold().text_color(t.foreground).child(`${who} 작업 중`))
+        .when(Boolean(statusHint), (e) => e.child(div().min_w(0).truncate().text_size(11).text_color(t.muted).child(`· ${statusHint}`)))
+        .when(!target?.isDori && Boolean(target?.address), (e) => e.child(
+          h_flex().id('live-esc-btn').h(22).px(9).gap(4).rounded(99).cursor_pointer().flex_shrink(0).items_center().justify_center()
+            .bg(alpha(sem.blocked, 0.14)).text_size(10).font_semibold().text_color(sem.blocked)
+            .hover((st) => st.bg(alpha(sem.blocked, 0.24)))
+            .on_click((_e, cx) => { cx.stop_propagation(); sendLiveKey(target, ['esc'], view, cx, { hc, run, notify }); })
+            .child(uiIcon('square', 9, sem.blocked))
+            .child('중단')
+        )));
   }
   if (isWaitingAnswer) {
     const isApproval = ctx.pendingPrompt?.kind === 'artifact-approval';

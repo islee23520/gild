@@ -184,8 +184,8 @@ export const renderFeedHeader = (ctx) => {
   const rawHdrInsp = (!isRoom && !ctx.nativeState && target?.address) ? resolveSharedRevMemo(view, `hdr-insp:${target.address}`, () => shared(INSPECTOR_DATA_KEY), null, 1200) : null;
   const diffStats = isRoom ? null : extractDiffTelemetry(ctx.nativeState, rawHdrInsp?.address === target?.address ? rawHdrInsp : null);
   const dropPill = sideDrag ? renderHeaderSideDropPill({ drag: sideDrag, t, onDock: dockFromHeader, onCancel: (cx) => cancelTabDrag(view, { ...dragDeps, cx }) }) : null;
-  return h_flex().w_full().min_w(0).overflow_hidden().h(42).flex_shrink(0).px(16).gap(5).items_center()
-    .bg(t.canvas).border_b(1).border_color(alpha(t.border, 0.45))
+  return h_flex().w_full().min_w(0).overflow_hidden().h(44).flex_shrink(0).px(16).gap(5).items_center()
+    .bg(t.canvas).border_b(1).border_color(alpha(t.border, 0.25))
     .on_mouse_move((ev, cx) => updateTabDragMove(view, ev, { ...dragDeps, cx }))
     .on_mouse_up('left', (_ev, cx) => { if (view._tabDragPending || getSidePanelDrag({ shared })) cancelTabDrag(view, { ...dragDeps, cx }); })
     .child(leftArea)
@@ -230,7 +230,7 @@ export const renderFeedTitleBar = (ctx) => {
   const qBtn = (id, iconName, text, tip, onClick) => h_flex().id(`ft-${id}-${pid}`).tooltip(tip).h(22).px(text ? 6 : 5).gap(3).rounded(5).flex_shrink(0).items_center().justify_center().cursor_pointer()
     .text_size(9.5).font_medium().text_color(t.muted)
     .hover((s) => s.bg(alpha(t.foreground, 0.08)).text_color(t.foreground)).on_click(onClick).child(uiIcon(iconName, 10.5, t.muted)).when(Boolean(text), (e) => e.child(text));
-  return h_flex().id(`feed-title-${pid}`).w_full().min_w(0).overflow_hidden().h(24).flex_shrink(0).px(14).gap(6).items_center().bg(t.background).border_b(1).border_color(alpha(t.border, 0.35))
+  return h_flex().id(`feed-title-${pid}`).w_full().min_w(0).overflow_hidden().h(22).flex_shrink(0).px(16).gap(6).items_center().bg(t.canvas)
     .child(dot(target.status, t, 5)).child(div().flex_1().min_w(0).truncate().tooltip(title).text_size(11).font_medium().text_color(t.muted).child(title))
     .when(Boolean(target.address && target.isAgent !== false), (e) => e.child(qBtn('invite', 'plus', '초대', 'Direct Bot 또는 다른 에이전트를 이 대화 화자로 초대 (/invite)', (_ev, cx) => { cx.stop_propagation(); view.guestPickerAddr = view.guestPickerAddr === target.address ? '' : target.address; cx.notify(); })))
     .when(Boolean(target.address), (e) => e.child(pinBtn(`ft-pin-${pid}`, makeItemPin(target), isPinned(resolveSharedRevMemo(view, 'feed-pins', () => shared(PINNED_KEY), null, 1000), pinKeyForItem(target)), t)))

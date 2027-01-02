@@ -1,12 +1,12 @@
 import { layoutDagWaves } from './dag-layout.js';
 
-export const CARD_W = 188;
-export const CARD_H = 62;
-export const CARD_H_LOOP = 86;
+export const CARD_W = 192;
+export const CARD_H = 68;
+export const CARD_H_LOOP = 90;
 export const COL_GAP = 56;
 export const ROW_GAP = 12;
 export const STAGE_PAD_X = 16;
-export const STAGE_PAD_TOP = 32;
+export const STAGE_PAD_TOP = 40;
 export const STAGE_PAD_BOT = 14;
 const FEEDBACK_EXTRA_H = 28;
 
@@ -105,7 +105,7 @@ export const layoutHorizontalPipeline = (nodes = [], curRun = null, opts = {}) =
   const isClusterCol = (items, ci) => isSwarmRun && items.some((n) => n.mode === 'swarm_group') && (rawCols.length === 1 || ci === Math.min(1, rawCols.length - 1) || items.every((n) => !PREP_RE.test(n.id) && !VERIFY_RE.test(n.id)));
 
   if (availW < 450) {
-    const padX = 12, cellGap = 8, stageGap = 28, hdrH = 18;
+    const padX = 12, cellGap = 8, stageGap = 32, hdrH = 30;
     const innerW = Math.max(200, availW - padX * 2);
     const posById = new Map();
     let curY = 10;
@@ -118,7 +118,7 @@ export const layoutHorizontalPipeline = (nodes = [], curRun = null, opts = {}) =
       const placed = [];
       for (let i = 0; i < items.length; i += perRow) {
         const slice = items.slice(i, i + perRow);
-        const rowH = Math.max(...slice.map((n) => (isLoopCardNode(n) ? 84 : 60)));
+        const rowH = Math.max(...slice.map((n) => (isLoopCardNode(n) ? 88 : 66)));
         slice.forEach((n, j) => {
           const item = { ...n, x: padX + j * (cw + cellGap), y: rowY, w: cw, h: rowH, showPills: isLoopCardNode(n), compact: true, colIdx: ci, hasIn: ci > 0, hasOut: ci < rawCols.length - 1 };
           posById.set(String(n.id), item);

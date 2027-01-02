@@ -194,22 +194,57 @@ class _ThreadInboxViewState extends State<ThreadInboxView> {
             padding: const EdgeInsets.fromLTRB(16, 10, 12, 6),
             child: Row(
               children: [
-                Text('세션', style: TextStyle(color: p.fg, fontSize: 18, fontWeight: FontWeight.w700, letterSpacing: -0.35)),
-                const SizedBox(width: 7),
-                Text('${groups.agentTotal}', style: TextStyle(color: p.dim, fontSize: 12.5, fontWeight: FontWeight.w500, fontFeatures: const [FontFeature.tabularFigures()])),
-                const Spacer(),
+                SizedBox(
+                  width: 56,
+                  height: 28,
+                  child: Stack(
+                    children: [
+                      for (var i = 0; i < 3; i++)
+                        Positioned(
+                          left: i * 14.0,
+                          child: Container(
+                            padding: const EdgeInsets.all(1.5),
+                            decoration: BoxDecoration(color: isPad ? p.chrome : p.bg, shape: BoxShape.circle),
+                            child: TeammateAvatarBadge(
+                              teammate: i < ordered.length && !ordered[i].isDori
+                                  ? teammateForSession(ordered[i])
+                                  : teammateForKey('factory-hero-$i'),
+                              size: 24,
+                              showRing: false,
+                            ),
+                          ),
+                        ),
+                    ],
+                  ),
+                ),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Text('Gild Factory', maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(color: p.fg, fontSize: 16.5, fontWeight: FontWeight.w800, letterSpacing: -0.35)),
+                      Text(
+                        '${groups.agentTotal} builders · ${c.machines.length} hosts',
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(color: p.dim, fontSize: 11, fontWeight: FontWeight.w500, fontFeatures: const [FontFeature.tabularFigures()]),
+                      ),
+                    ],
+                  ),
+                ),
                 InkWell(
                   key: const Key('inbox-machines-status-btn'),
                   onTap: () => openMachinesStatusPage(context, c),
-                  borderRadius: BorderRadius.circular(8),
+                  borderRadius: BorderRadius.circular(999),
                   child: Padding(
                     padding: EdgeInsets.symmetric(horizontal: isPad ? 7 : 9, vertical: 6),
                     child: Row(
                       mainAxisSize: MainAxisSize.min,
                       children: [
                         Icon(Icons.hub_outlined, size: 15, color: p.muted),
-                        const SizedBox(width: 5),
-                        Text(isPad ? '${c.machines.length}' : '머신 ${c.machines.length}', style: TextStyle(color: p.muted, fontSize: 12, fontWeight: FontWeight.w500)),
+                        const SizedBox(width: 4),
+                        Text(isPad ? '${c.machines.length}' : '머신 ${c.machines.length}', style: TextStyle(color: p.muted, fontSize: 11.5, fontWeight: FontWeight.w600)),
                       ],
                     ),
                   ),
@@ -238,6 +273,51 @@ class _ThreadInboxViewState extends State<ThreadInboxView> {
               ],
             ),
           ),
+          if (!isPad && (c.inspector?.quotas.isNotEmpty ?? false))
+            SizedBox(
+              height: 30,
+              child: ListView(
+                scrollDirection: Axis.horizontal,
+                padding: const EdgeInsets.fromLTRB(12, 2, 12, 4),
+                children: [
+                  for (final q in c.inspector!.quotas.take(4))
+                    Padding(
+                      padding: const EdgeInsets.only(right: 6),
+                      child: Container(
+                        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                        decoration: BoxDecoration(
+                          color: p.raised,
+                          borderRadius: BorderRadius.circular(999),
+                          border: Border.all(color: p.hairline),
+                        ),
+                        child: Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Text(q.label, style: TextStyle(color: p.fg, fontSize: 10.5, fontWeight: FontWeight.w600)),
+                            const SizedBox(width: 6),
+                            ClipRRect(
+                              borderRadius: BorderRadius.circular(99),
+                              child: Container(
+                                width: 26,
+                                height: 3.5,
+                                color: p.fg.withValues(alpha: 0.12),
+                                alignment: Alignment.centerLeft,
+                                child: Container(
+                                  width: (26 * (q.pct.clamp(0, 100) / 100)).clamp(3.0, 26.0),
+                                  height: 3.5,
+                                  color: p.quotaColor(q.pct),
+                                ),
+                              ),
+                            ),
+                            const SizedBox(width: 5),
+                            Text('${q.pct}%', style: TextStyle(color: p.quotaColor(q.pct), fontSize: 10, fontWeight: FontWeight.w700, fontFeatures: const [FontFeature.tabularFigures()])),
+                          ],
+                        ),
+                      ),
+                    ),
+                ],
+              ),
+            ),
           if (!isPad)
             Padding(
               padding: const EdgeInsets.fromLTRB(12, 4, 12, 6),
@@ -736,6 +816,12 @@ class _ThreadInboxViewState extends State<ThreadInboxView> {
                       Container(width: 6, height: 6, decoration: BoxDecoration(color: p.yellow, shape: BoxShape.circle)),
                       const SizedBox(width: 5),
                       Text('승인', style: TextStyle(color: p.yellow, fontSize: 11.5, fontWeight: FontWeight.w600)),
+                    ] else if (!isTerminal && !s.isDori && s.status == 'working') ...[
+                      const SizedBox(width: 8),
+                      Text('작업 중', style: TextStyle(color: p.accent, fontSize: 11, fontWeight: FontWeight.w600)),
+                    ] else if (!isTerminal && !s.isDori && s.status == 'done') ...[
+                      const SizedBox(width: 8),
+                      Text('완료', style: TextStyle(color: p.dim, fontSize: 11, fontWeight: FontWeight.w500)),
                     ],
                     if (!s.isDori) ...[
                       const SizedBox(width: 4),
