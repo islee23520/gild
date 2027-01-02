@@ -10,10 +10,16 @@ the property of their respective owners.
 ## Core Substrate & Runtime Ecosystem
 
 ### Herdr (`herdr-app` & `herdr-core` / `hc`)
-- License: Apache License 2.0
-- Role: Native GPUI + QuickJS desktop window host (`herdr-app`) and persistent
-  cross-platform PTY/session multiplexer (`herdr-core` / `hc`) that Gild's
-  desktop chat layout mod and host probes run on.
+- License: Apache License 2.0 (https://github.com/herdrdev/herdr-app)
+- Role: Native GPUI + QuickJS + Ghostty desktop window host (`herdr-app`) and
+  persistent cross-platform PTY/session multiplexer (`herdr-core` / `hc`) that
+  Gild's desktop chat layout mod and host probes run on.
+- Modification Notice (Apache-2.0 §4(b)): `scripts/build-desktop-native.sh` and
+  `apps/desktop/native/gild-branding.patch` build Gild's native GPUI desktop
+  app from pinned upstream `herdrdev/herdr-app` (`68941536faeefc22b26934bff9849deb4339e6ae`)
+  with modified app identity (`dev.gild.desktop`), default `chat` layout, and
+  Gild themes/icons, while preserving upstream `LICENSE` and `THIRD-PARTY-NOTICES`
+  in every packaged bundle.
 
 ### Doriterm (`doriface-host`)
 - Role: Compatible E2EE multi-machine mesh daemon (`doriface-host`) used to

@@ -1,0 +1,140 @@
+diff --git a/src/main.rs b/src/main.rs
+index f3bb2a1..36b19a9 100644
+--- a/src/main.rs
++++ b/src/main.rs
+@@ -208,7 +208,7 @@ fn main() {
+         // Mods run programs already; the user's own links (dotfiles, Nix) may point out.
+         .with_assets(herdr_shell::AppAssets::new(mods::app_dir()).following_links())
+         .run(move |cx| {
+-            cx.set_app_identity("dev.herdr.app", "Herdr");
++            cx.set_app_identity("dev.gild.desktop", "Gild");
+             let fonts = settings::BUNDLED_FONTS.iter().map(|f| std::borrow::Cow::Borrowed(*f)).collect();
+             if let Err(e) = cx.text_system().add_fonts(fonts) {
+                 tracing::warn!("bundled fonts not loaded: {e:#}");
+@@ -270,7 +270,7 @@ pub fn open_main(core: std::sync::Arc<hc::Core>, requests: async_channel::Receiv
+                 // macOS: always see-through, so a layout can draw its own title bar
+                 // live; the app drags the window (window/titlebar.rs).
+                 titlebar: Some(TitlebarOptions {
+-                    title: Some("Herdr".into()),
++                    title: Some("Gild".into()),
+                     // Windows: hidden for good (it can't change live); the app draws it.
+                     appears_transparent: cfg!(any(target_os = "macos", windows)),
+                     traffic_light_position: cfg!(target_os = "macos").then(|| point(px(12.0), px(7.0))),
+@@ -281,7 +281,7 @@ pub fn open_main(core: std::sync::Arc<hc::Core>, requests: async_channel::Receiv
+                 // it to 20x20; turning it on later (a "system" layout) is fine.
+                 window_decorations: Some(WindowDecorations::Client),
+                 // Herdr Dev and other side-by-side builds get their own dock icon.
+-                app_id: Some(std::env::var("HERDR_APP_ID").ok().filter(|s| !s.is_empty()).unwrap_or_else(|| "herdr-app".into())),
++                app_id: Some(std::env::var("GILD_DESKTOP_ID").or_else(|_| std::env::var("HERDR_APP_ID")).ok().filter(|s| !s.is_empty()).unwrap_or_else(|| "dev.gild.desktop".into())),
+                 ..Default::default()
+             };
+             cx.open_window(options, |window, cx| cx.new(|cx| window::AppWindow::new(core, requests, window, cx)))
+diff --git a/src/mods.rs b/src/mods.rs
+index eb4dff4..526826e 100644
+--- a/src/mods.rs
++++ b/src/mods.rs
+@@ -65,7 +65,9 @@ pub fn note_fonts(cx: &gpui::App) {
+ /// `$XDG_CONFIG_HOME/herdr-app`, else `~/.config/herdr-app`, on every OS.
+ pub fn app_dir() -> PathBuf {
+     let env = |k: &str| std::env::var_os(k).filter(|v| !v.is_empty()).map(PathBuf::from);
+-    env("HERDR_APP_HOME").unwrap_or_else(|| env("XDG_CONFIG_HOME").unwrap_or_else(|| os_home().join(".config")).join("herdr-app"))
++    env("GILD_DESKTOP_HOME")
++        .or_else(|| env("HERDR_APP_HOME"))
++        .unwrap_or_else(|| env("XDG_CONFIG_HOME").unwrap_or_else(|| os_home().join(".config")).join("gild-desktop"))
+ }
+ 
+ pub fn mods_dir() -> PathBuf {
+diff --git a/src/settings.rs b/src/settings.rs
+index d606f3f..3921dec 100644
+--- a/src/settings.rs
++++ b/src/settings.rs
+@@ -95,10 +95,23 @@ fn preset(name: &str) -> Option<&'static Palette> {
+ 
+ /// The shipped theme files (defaults/themes), written to `themes/` when missing.
+ const THEMES: &[(&str, &str)] = &[
++    ("gild-optical-dark", include_str!("../defaults/themes/gild-optical-dark.json")),
++    ("gild-paper-light", include_str!("../defaults/themes/gild-paper-light.json")),
++    ("gild-obsidian", include_str!("../defaults/themes/gild-obsidian.json")),
++    ("t3-obsidian", include_str!("../defaults/themes/t3-obsidian.json")),
++    ("tokyo-night", include_str!("../defaults/themes/tokyo-night.json")),
+     ("atom-one-dark", include_str!("../defaults/themes/atom-one-dark.json")),
+     ("win98", include_str!("../defaults/themes/win98.json")),
+ ];
+-pub const SHIPPED_THEMES: &[&str] = &["atom-one-dark", "win98"];
++pub const SHIPPED_THEMES: &[&str] = &[
++    "gild-optical-dark",
++    "gild-paper-light",
++    "gild-obsidian",
++    "t3-obsidian",
++    "tokyo-night",
++    "atom-one-dark",
++    "win98",
++];
+ 
+ /// `themes/<name>.json`: a palette, plus `colors` overrides like settings.json's.
+ #[derive(Deserialize)]
+diff --git a/src/setup.rs b/src/setup.rs
+index 8219fbf..3207878 100644
+--- a/src/setup.rs
++++ b/src/setup.rs
+@@ -77,8 +77,8 @@ pub struct Setup {
+ pub fn open(need: Need, requests: async_channel::Receiver<Request>, cx: &mut App) {
+     let options = WindowOptions {
+         window_bounds: Some(WindowBounds::Windowed(Bounds::centered(None, size(px(620.0), px(460.0)), cx))),
+-        titlebar: Some(TitlebarOptions { title: Some("Herdr".into()), ..Default::default() }),
+-        app_id: Some("herdr-app".into()),
++        titlebar: Some(TitlebarOptions { title: Some("Gild".into()), ..Default::default() }),
++        app_id: Some("dev.gild.desktop".into()),
+         ..Default::default()
+     };
+     let icon = Arc::new(Image::from_bytes(ImageFormat::Png, ICON.to_vec()));
+diff --git a/src/window.rs b/src/window.rs
+index ce557f3..4bc636f 100644
+--- a/src/window.rs
++++ b/src/window.rs
+@@ -156,6 +156,7 @@ fn launch_failure(record: &Value, output: &str) -> Option<String> {
+ /// The shipped layouts (defaults/layouts): `main` is Herdr's window (spaces
+ /// sidebar, tab bar).
+ const LAYOUTS: &[(&str, &str)] = &[
++    ("chat", include_str!("../defaults/layouts/chat.json")),
+     ("main", include_str!("../defaults/layouts/main.json")),
+     ("terminals", include_str!("../defaults/layouts/terminals.json")),
+     ("win98", include_str!("../defaults/layouts/win98.json")),
+@@ -201,7 +202,7 @@ pub(crate) fn layout_names() -> Vec<String> {
+         .filter_map(|e| e.file_name().to_str()?.strip_suffix(".json").map(str::to_owned))
+         .filter(|n| missing_mods(n).is_empty())
+         .collect();
+-    names.sort_by_key(|n| (n != "main", n.clone()));
++    names.sort_by_key(|n| (n != "chat", n != "main", n.clone()));
+     names
+ }
+ 
+@@ -663,8 +664,8 @@ impl AppWindow {
+             load_recovery: None,
+             failed_loads: HashSet::new(),
+             mod_stamps: RefCell::new(HashMap::new()),
+-            chrome: default_layout("main"),
+-            layout_name: "main".into(),
++            chrome: default_layout("chat"),
++            layout_name: "chat".into(),
+             agent: None,
+             agent_focused: None,
+             swapped: HashMap::new(),
+@@ -697,7 +698,7 @@ impl AppWindow {
+             hidden_fit: Default::default(),
+             drag: None,
+             written_layout: String::new(),
+-            file_chrome: default_layout("main"),
++            file_chrome: default_layout("chat"),
+             option_projection: None,
+             option_projection_dirty: false,
+             written_state: String::new(),
+@@ -1242,7 +1243,7 @@ impl AppWindow {
+         let name = mods::shared("layout").and_then(|v| v.as_str().map(str::to_owned)).filter(|n| layout_path(n).exists());
+         // A layout whose mods are gone starts on Herdr's instead of a wall of errors.
+         let gone = name.as_deref().map(missing_mods).unwrap_or_default();
+-        self.load_layout(if gone.is_empty() { name.as_deref().unwrap_or("main") } else { "main" });
++        self.load_layout(if gone.is_empty() { name.as_deref().unwrap_or("chat") } else { "chat" });
+         // Prepare the look without mounting mods. The first sync uses these
+         // options and the saved clicks on the selected layout.
+         self.read_config(cx);

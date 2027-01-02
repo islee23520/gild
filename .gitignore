@@ -11,7 +11,7 @@ coverage/
 # Rust build artifacts
 core/target/
 agent/crates/agy-omo-core/target/
-apps/desktop-native/target/
+apps/desktop-native/
 
 # Native iOS & Android build artifacts / generated UniFFI bindings
 apps/ios/build/
