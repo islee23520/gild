@@ -46,7 +46,7 @@ export const renderFeedHeader = (ctx) => {
 
   const showTopTabs = Boolean(ctx.sidebarHidden ?? findLayoutBlock(layout(), 'sidebar')?.hidden ?? false);
   const iconBtn = (id, tip, iconName, onClick, spinning = false) =>
-    h_flex().id(id).tooltip(tip).size(26).flex_shrink(0).items_center().justify_center().rounded(6).cursor_pointer()
+    h_flex().id(id).tooltip(tip).size(26).flex_shrink(0).items_center().justify_center().rounded(99).cursor_pointer()
       .text_color(t.muted).hover((st) => st.bg(alpha(t.foreground, 0.08)).text_color(t.foreground)).on_click(onClick)
       .child(spinning ? uiSpinner(11.5, t.accent) : uiIcon(iconName, 12, t.muted));
 
@@ -61,8 +61,8 @@ export const renderFeedHeader = (ctx) => {
 
   if (isDori) {
     const hostLabel = target.machine || '';
-    return h_flex().w_full().min_w(0).overflow_hidden().h(40).flex_shrink(0).px(14).gap(7).items_center()
-      .bg(t.chrome).border_b(1).border_color(alpha(t.border, 0.7))
+    return h_flex().w_full().min_w(0).overflow_hidden().h(42).flex_shrink(0).px(16).gap(7).items_center()
+      .bg(t.canvas).border_b(1).border_color(alpha(t.border, 0.45))
       .child(h_flex().id('dori-hdr-avatar-btn').tooltip('다이렉트 봇 커스텀 아바타 설정 (전 머신 동기화)').rounded(6).cursor_pointer()
         .on_click(() => openOverlay({ mod: 'chat-layout', props: { role: 'switcher', tab: 'alerts' }, kind: 'popup', width: 340, height: 420 }))
         .child(botAvatar(target.avatarRel, 22, '', t)))
@@ -123,7 +123,7 @@ export const renderFeedHeader = (ctx) => {
     const keyHint = idx + 1 <= 9 ? ` · Ctrl+${idx + 1}` : '';
     const isDragged = Boolean(sideDrag && sideDrag.address === s.address), isDropPeer = Boolean(sideDrag && sideDrag.address !== s.address && sideDrag.tabId && s.tabId);
     return h_flex().id(`hdr-ag-${pid}-${s.address}`).tooltip(`${label} (${p?.runtime || 'Agent'} · ${chipMach} · ${shortId})${keyHint} · 드래그해 사이드 패널 이동 · 우클릭 메뉴`)
-      .h(26).pl(6).pr(canClose ? 4 : 7).gap(5).flex_shrink(0).items_center().rounded(6).cursor_pointer()
+      .h(27).pl(7).pr(canClose ? 5 : 9).gap(6).flex_shrink(0).items_center().rounded(99).cursor_pointer()
       .bg(active ? alpha(t.foreground, 0.09) : '#00000000')
       .when(isDragged, (e) => e.opacity(0.45).border(1).border_color(t.accent))
       .when(isDropPeer, (e) => e.border(1).border_color(alpha(t.accent, 0.45)))
@@ -143,7 +143,7 @@ export const renderFeedHeader = (ctx) => {
         view.selectItem(s, false, cx);
       })
       .child(dot(s.status, t, 6))
-      .child(personaAvatar(p, s.status, t, { size: 17, showPresence: false, showTool: false, bgCutout: t.chrome }))
+      .child(personaAvatar(p, s.status, t, { size: 19, showPresence: false, showTool: false, bgCutout: t.canvas }))
       .child(div().max_w(116).truncate().text_size(11).when(active, (e) => e.font_semibold()).when(!active, (e) => e.font_medium()).text_color(active ? t.foreground : t.muted).child(label))
       .when(Boolean(shortId), (x) => x.child(div().text_size(9.5).text_color(t.dim).child(shortId)))
       .when(kids > 0, (x) => x.child(div().text_size(9.5).font_medium().text_color(t.dim).child(`↳${kids}`)))
@@ -185,7 +185,7 @@ export const renderFeedHeader = (ctx) => {
   const diffStats = isRoom ? null : extractDiffTelemetry(ctx.nativeState, rawHdrInsp?.address === target?.address ? rawHdrInsp : null);
   const dropPill = sideDrag ? renderHeaderSideDropPill({ drag: sideDrag, t, onDock: dockFromHeader, onCancel: (cx) => cancelTabDrag(view, { ...dragDeps, cx }) }) : null;
   return h_flex().w_full().min_w(0).overflow_hidden().h(42).flex_shrink(0).px(16).gap(5).items_center()
-    .bg(t.background).border_b(1).border_color(alpha(t.border, 0.55))
+    .bg(t.canvas).border_b(1).border_color(alpha(t.border, 0.45))
     .on_mouse_move((ev, cx) => updateTabDragMove(view, ev, { ...dragDeps, cx }))
     .on_mouse_up('left', (_ev, cx) => { if (view._tabDragPending || getSidePanelDrag({ shared })) cancelTabDrag(view, { ...dragDeps, cx }); })
     .child(leftArea)

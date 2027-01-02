@@ -185,6 +185,8 @@ def _preserve_chat_layout_prefs(src_path: Path, dst_path: Path) -> None:
             raise ValueError("non-dict")
         for k in ("theme", "terminal_opacity", "window_blur", "font_size", "ui_font"):
             if k in old:
+                if k == "theme" and old[k] in ({"light": "paper", "dark": "tokyo-night"}, "tokyo-night"):
+                    continue
                 new[k] = old[k]
         blur_on = bool(new.get("window_blur"))
         if blur_on:

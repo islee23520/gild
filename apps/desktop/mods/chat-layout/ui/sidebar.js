@@ -130,9 +130,9 @@ export const renderSidebar = (ctx) => {
   const tightSb = (view.sidebarWidth || 220) < 215;
 
   const showTabCounts = (view.sidebarWidth || 220) >= 240;
-  const thumbBg = t.raised && t.raised !== t.surface ? t.raised : alpha(t.foreground, 0.09);
+  const thumbBg = sem.dark ? (t.raised && t.raised !== t.surface ? t.raised : alpha(t.foreground, 0.11)) : t.background;
   const segTab = (id, label, count, on, onClick, alertCount = 0) =>
-    h_flex().id(id).flex_1().min_w(0).overflow_hidden().h(24).px(4).gap(3).rounded(5).items_center().justify_center().cursor_pointer()
+    h_flex().id(id).flex_1().min_w(0).overflow_hidden().h(26).px(6).gap(3).rounded(99).items_center().justify_center().cursor_pointer()
       .bg(on ? thumbBg : '#00000000')
       .hover((s) => s.bg(on ? thumbBg : alpha(t.foreground, 0.05)))
       .on_click(onClick)
@@ -145,8 +145,8 @@ export const renderSidebar = (ctx) => {
       ));
 
   const stopDrag = (_e, cx) => cx.stop_propagation();
-  const hdrBtn = (id, tip, iconName, onClick, { active = false, size = 24, iconSize = 11.5, color = t.muted } = {}) =>
-    h_flex().id(id).tooltip(tip).size(size).flex_shrink(0).rounded(6).items_center().justify_center().cursor_pointer()
+  const hdrBtn = (id, tip, iconName, onClick, { active = false, size = 26, iconSize = 12, color = t.muted } = {}) =>
+    h_flex().id(id).tooltip(tip).size(size).flex_shrink(0).rounded(99).items_center().justify_center().cursor_pointer()
       .bg(active ? alpha(t.foreground, 0.09) : '#00000000')
       .hover((st) => st.bg(alpha(t.foreground, 0.08)))
       .on_mouse_down('left', stopDrag)
@@ -159,7 +159,7 @@ export const renderSidebar = (ctx) => {
       .text_size(10).font_medium().text_color(color).child(label);
 
   return v_flex().id('sidebar-root').size_full().bg(t.chrome).text_color(t.foreground).text_size(13).overflow_hidden()
-    .border_r(1).border_color(t.border)
+    .border_r(1).border_color(alpha(t.border, 0.55))
     .on_mouse_up('left', (_e, cx) => { clearDrag(view, cx); cx.notify(); })
     .on_size_change((sz, cx) => {
       const rawW = Math.round(Number(sz?.width) || 0);
@@ -167,7 +167,7 @@ export const renderSidebar = (ctx) => {
       if (rawW > 0 && Math.abs((view.rawSidebarWidth || 0) - rawW) >= 4) { view.rawSidebarWidth = rawW; setShared(SIDEBAR_WIDTH_KEY, rawW); }
       if (w > 0 && Math.abs((view.sidebarWidth || 0) - w) >= 2) { view.sidebarWidth = w; cx.notify(); }
     })
-    .child(h_flex().h(39).flex_shrink(0).pl(sbChrome.padLeft).pr(10).items_center().gap(2).min_w(0).overflow_hidden().border_b(1).border_color(alpha(t.border, 0.7))
+    .child(h_flex().h(42).flex_shrink(0).pl(sbChrome.padLeft).pr(10).items_center().gap(2).min_w(0).overflow_hidden().border_b(1).border_color(alpha(t.border, 0.45))
       .child(h_flex().flex_1().min_w(0).gap(5).items_center().overflow_hidden()
         .child(div().min_w(0).truncate().text_size(13).font_semibold().text_color(t.foreground).child('Gild')))
       .child(hdrBtn('sidebar-history', tStr('sb.resume'), 'clock', () => openLauncherOverlay(channel, { mode: 'resume' })))
@@ -176,7 +176,7 @@ export const renderSidebar = (ctx) => {
       .child(hdrBtn('sidebar-new-tab', tStr('sb.newAgent'), 'pencil', () => openLauncherOverlay(channel), { size: 28, iconSize: 12.5, color: t.foreground }))
       .child(hdrBtn('sidebar-hide-btn', tStr('sb.hide'), 'panel', () => run('layout.toggle', { id: 'sidebar' }))))
     .when(searchOpen, (e) => withChild(e, renderSearchBar(view.sidebarSearchInput, t, (cx) => toggleSearch(view, cx))))
-    .child(h_flex().id('sb-mode-tabs').tooltip('스크롤(휠)로 세션 포커스 이동').flex_shrink(0).mx(8).mt(6).mb(2).p(2).gap(2).rounded(7).bg(t.surface).border(1).border_color(alpha(t.border, 0.6))
+    .child(h_flex().id('sb-mode-tabs').tooltip('스크롤(휠)로 세션 포커스 이동').flex_shrink(0).mx(10).mt(8).mb(4).p(3).gap(2).rounded(99).bg(alpha(t.foreground, sem.dark ? 0.06 : 0.05))
       .on_scroll_wheel((ev, cx) => handleSidebarWheelFocus(view, ev, cx, scrubEntries, scrubActiveAddr))
       .child(segTab('sb-tab-spaces', tStr('sb.spaces'), spacesModel.totalSpaces, activeTab === 'spaces', (_e, cx) => { setShared('chat-layout.sidebar-tab', 'spaces'); if (view._sharedRevMemo) delete view._sharedRevMemo['sb-tab']; cx.notify(); }))
       .child(segTab('sb-tab-priority', tStr('sb.priority'), priorityCount > 0 ? priorityCount : null, activeTab === 'priority', (_e, cx) => { setShared('chat-layout.sidebar-tab', 'priority'); if (view._sharedRevMemo) delete view._sharedRevMemo['sb-tab']; cx.notify(); }, blockedAgents.length))

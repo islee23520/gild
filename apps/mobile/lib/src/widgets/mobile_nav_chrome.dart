@@ -69,10 +69,10 @@ class TopbarGithubPill extends StatelessWidget {
           onTap: () => showConnectionSheet(context, controller),
           borderRadius: BorderRadius.circular(999),
           child: Container(
-            padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 5),
+            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
             decoration: BoxDecoration(
-              color: p.surface,
-              borderRadius: BorderRadius.circular(8),
+              color: p.isDark ? p.surface : p.raised,
+              borderRadius: BorderRadius.circular(999),
               border: Border.all(color: p.hairline),
             ),
             child: Row(
@@ -112,14 +112,14 @@ class TopChatTerminalToggle extends StatelessWidget {
       child: Container(
         key: const Key('topbar-chat-term-toggle'),
         decoration: BoxDecoration(
-          color: p.surface,
-          borderRadius: BorderRadius.circular(8),
+          color: p.isDark ? p.surface : p.raised,
+          borderRadius: BorderRadius.circular(999),
           border: Border.all(color: p.hairline),
         ),
         child: InkWell(
           key: nextKey,
           onTap: () => onChanged(nextMode),
-          borderRadius: BorderRadius.circular(8),
+          borderRadius: BorderRadius.circular(999),
           child: Padding(
             padding: EdgeInsets.symmetric(horizontal: compact ? 8 : 9, vertical: compact ? 5 : 5),
             child: Row(
@@ -304,10 +304,10 @@ class _MobileBottomDockState extends State<MobileBottomDock> {
     final showLabels = vp.showBottomDockLabels;
     final dockHeight = vp.bottomDockHeight;
     final isDark = p.isDark;
-    final glassFill = p.chrome.withValues(alpha: isDark ? 0.92 : 0.94);
-    final glassRim = p.hairline;
-    final activePill = p.tonalWash;
-    final dragPill = p.fg.withValues(alpha: isDark ? 0.14 : 0.10);
+    final glassFill = isDark ? p.chrome.withValues(alpha: 0.86) : Colors.white.withValues(alpha: 0.88);
+    final glassRim = isDark ? Colors.white.withValues(alpha: 0.12) : p.border;
+    final activePill = isDark ? p.fg.withValues(alpha: 0.12) : p.raised;
+    final dragPill = p.fg.withValues(alpha: isDark ? 0.16 : 0.10);
     final effectiveActive = _dragTab ?? widget.activeTab;
 
     Widget tabBtn(Key key, MobileShellTab tab, Widget iconWidget, String label, {int badgeCount = 0, bool enabled = true}) {
@@ -325,7 +325,7 @@ class _MobileBottomDockState extends State<MobileBottomDock> {
             height: dockHeight,
             decoration: BoxDecoration(
               color: isDraggingHere ? dragPill : (active ? activePill : Colors.transparent),
-              borderRadius: BorderRadius.circular(showLabels ? 16 : 12),
+              borderRadius: BorderRadius.circular(999),
             ),
             child: Column(
               mainAxisAlignment: MainAxisAlignment.center,
@@ -366,9 +366,9 @@ class _MobileBottomDockState extends State<MobileBottomDock> {
       padding: vp.bottomDockOuterPadding,
       child: ClipRRect(
         key: const Key('mobile-bottom-nav'),
-        borderRadius: BorderRadius.circular(showLabels ? 24 : 18),
+        borderRadius: BorderRadius.circular(showLabels ? 28 : 22),
         child: BackdropFilter(
-          filter: ImageFilter.blur(sigmaX: 20, sigmaY: 20),
+          filter: ImageFilter.blur(sigmaX: 24, sigmaY: 24),
           child: LayoutBuilder(
             builder: (context, constraints) => GestureDetector(
               behavior: HitTestBehavior.translucent,
@@ -395,9 +395,9 @@ class _MobileBottomDockState extends State<MobileBottomDock> {
                 padding: EdgeInsets.symmetric(horizontal: showLabels ? 6 : 4, vertical: showLabels ? 4 : 3),
                 decoration: BoxDecoration(
                   color: glassFill,
-                  borderRadius: BorderRadius.circular(showLabels ? 20 : 16),
+                  borderRadius: BorderRadius.circular(showLabels ? 28 : 22),
                   border: Border.all(color: _dragTab != null ? p.fg.withValues(alpha: 0.24) : glassRim, width: 1.0),
-                  boxShadow: [BoxShadow(color: Colors.black.withValues(alpha: isDark ? 0.34 : 0.08), blurRadius: 18, offset: const Offset(0, 6))],
+                  boxShadow: [BoxShadow(color: Colors.black.withValues(alpha: isDark ? 0.38 : 0.10), blurRadius: 22, offset: const Offset(0, 8))],
                 ),
                 child: Row(
                   children: [

@@ -138,9 +138,9 @@ export const renderHerdrSpacesSection = ({
     const shortMach = ws.groupMachine || '';
 
     rows.push(
-      h_flex().id(`hsp-row-${sp.id}`).tooltip(formatSpaceRoleTooltip(sp)).relative().h(sp.isWorktree ? 26 : 29).mx(6).px(8).gap(5).items_center().min_w(0).overflow_hidden().rounded(7).cursor_pointer()
-        .bg(isSelected && !treeExpanded ? alpha(t.foreground, 0.09) : (isSelected ? alpha(t.foreground, 0.04) : '#00000000'))
-        .hover((s) => s.bg(isSelected ? alpha(t.foreground, 0.09) : alpha(t.foreground, 0.05)))
+      h_flex().id(`hsp-row-${sp.id}`).tooltip(formatSpaceRoleTooltip(sp)).relative().h(sp.isWorktree ? 28 : 32).mx(8).px(9).gap(6).items_center().min_w(0).overflow_hidden().rounded(10).cursor_pointer()
+        .bg(isSelected && !treeExpanded ? (sem.dark ? alpha(t.foreground, 0.11) : t.background) : (isSelected ? alpha(t.foreground, 0.04) : '#00000000'))
+        .hover((s) => s.bg(isSelected ? (sem.dark ? alpha(t.foreground, 0.11) : t.background) : alpha(t.foreground, 0.05)))
         .when(isDragged, (e) => e.opacity(0.45))
         .when(showLine, (e) => e.child(div().absolute().left(0).right(0).h(2).bg(t.accent).when(dir === 'before', (b) => b.top(0)).when(dir === 'after', (b) => b.bottom(0))))
         .on_mouse_down('right', (_e, cx) => { cx.stop_propagation(); view.openMenu('space', { id: sp.id }, cx); })

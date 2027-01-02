@@ -57,7 +57,7 @@ export const renderTopBar = (ctx) => {
   const topW = view.topWidth || 900, compactTop = topW < 920;
   const panelDeps = { shared, setShared, run, openOverlay, closeOverlay, layout, windowWidth: rawWinW };
   const topIconBtn = (id, tip, iconName, onClick, active = false) => own(
-    h_flex().id(id).tooltip(tip).size(26).flex_shrink(0).items_center().justify_center().rounded(6).cursor_pointer()
+    h_flex().id(id).tooltip(tip).size(26).flex_shrink(0).items_center().justify_center().rounded(99).cursor_pointer()
       .bg(active ? alpha(t.foreground, 0.1) : '#00000000')
       .hover((st) => st.bg(alpha(t.foreground, 0.08)))
       .on_click(onClick)
@@ -73,7 +73,7 @@ export const renderTopBar = (ctx) => {
       syncRawWindowWidth(view, totalRawW, setShared);
     })
     .pl(sidebarHidden ? chrome.padLeft : 12).pr(chrome.padRight).gap(compactTop ? 4 : 6)
-    .border_b(1).border_color(t.border)
+    .border_b(1).border_color(alpha(t.border, 0.45))
     .when(sidebarHidden, (el) => el.child(topIconBtn('top-sidebar-btn', tStr('sb.open'), 'panel', () => {
       invalidateTopBarSnap(view);
       if (Number(shared(SIDEBAR_WIDTH_KEY) || 0) < SIDEBAR_AUTO_HIDE_PX) run('layout.resize', { id: 'sidebar', px: SIDEBAR_DEFAULT_PX });
@@ -81,14 +81,14 @@ export const renderTopBar = (ctx) => {
     }, true)))
     .when(Boolean(quickStrip), (el) => el
       .child(quickStrip)
-      .child(own(h_flex().id('top-palette-mini').tooltip(tStr('top.palette', { hint: chrome.paletteHint })).h(24).px(compactTop ? 7 : 8).gap(4).flex_shrink(0).items_center().rounded(6).bg(t.surface).border(1).border_color(alpha(t.border, 0.85)).text_size(11).text_color(t.muted).cursor_pointer()
+      .child(own(h_flex().id('top-palette-mini').tooltip(tStr('top.palette', { hint: chrome.paletteHint })).h(26).px(compactTop ? 8 : 10).gap(4).flex_shrink(0).items_center().rounded(99).bg(t.surface).border(1).border_color(alpha(t.border, 0.7)).text_size(11).text_color(t.muted).cursor_pointer()
         .hover((st) => st.bg(t.hover).text_color(t.foreground))
         .on_click(() => run('app.palette'))
         .child(uiIcon('search', 11.5, t.dim))
         .when(!compactTop, (x) => x.child(chrome.paletteHint)))))
     .when(!quickStrip, (el) => el
       .child(div().flex_1().min_w(4))
-      .child(own(h_flex().id('top-palette-bar').tooltip(tStr('top.palette', { hint: chrome.paletteHint })).flex_shrink(0).h(24).px(compactTop ? 7 : 8).gap(5).items_center().rounded(6).bg(t.surface).border(1).border_color(alpha(t.border, 0.85)).text_size(11).text_color(t.muted).cursor_pointer()
+      .child(own(h_flex().id('top-palette-bar').tooltip(tStr('top.palette', { hint: chrome.paletteHint })).flex_shrink(0).h(26).px(compactTop ? 8 : 10).gap(5).items_center().rounded(99).bg(t.surface).border(1).border_color(alpha(t.border, 0.7)).text_size(11).text_color(t.muted).cursor_pointer()
         .hover((st) => st.bg(t.hover).text_color(t.foreground))
         .on_click(() => run('app.palette'))
         .child(uiIcon('search', 11.5, t.dim))
@@ -104,7 +104,7 @@ export const renderTopBar = (ctx) => {
     .child(topIconBtn('top-theme-btn', tStr('top.theme', { theme: `${currentTheme}${apMode === 'system' ? ' · auto' : ''}` }), 'sparkles', () => openOverlay({ mod: 'chat-layout', props: { role: 'switcher', tab: 'theme' }, kind: 'popup', width: 320, height: 520 })))
     .child(topIconBtn('top-keys-btn', tStr('top.keys'), 'code', () => openOverlay({ mod: 'chat-layout', props: { role: 'switcher', tab: 'keys' }, kind: 'popup', width: 440, height: 540 })))
     .child(topIconBtn('top-mode-btn', tStr('top.layout', { layout: currentLayout }), 'columns-2', () => openOverlay({ mod: 'chat-layout', props: { role: 'switcher', tab: 'mode' }, kind: 'popup', width: 320, height: 440 })))
-    .child(own(h_flex().id('top-right-sidebar-btn').tooltip(panelOpen ? tStr('top.rightClose') : tStr('top.rightOpen')).relative().size(26).flex_shrink(0).items_center().justify_center().rounded(6).cursor_pointer()
+    .child(own(h_flex().id('top-right-sidebar-btn').tooltip(panelOpen ? tStr('top.rightClose') : tStr('top.rightOpen')).relative().size(26).flex_shrink(0).items_center().justify_center().rounded(99).cursor_pointer()
       .bg(panelOpen ? alpha(t.foreground, 0.1) : '#00000000')
       .hover((st) => st.bg(alpha(t.foreground, 0.08)))
       .on_click(() => { invalidateTopBarSnap(view); toggleRightPanel(DEFAULT_SIDEBAR_TAB, panelDeps); })

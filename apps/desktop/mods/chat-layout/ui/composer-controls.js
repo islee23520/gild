@@ -13,7 +13,7 @@ import { renderVoiceCallControls } from './voice-call-bar.js';
 export const renderComposerActionButton = ({
   view, t, sem, canStopAgent, canSend, sendTooltip, stopAgent, compact = false,
 }) => {
-  const sz = compact ? 28 : 30;
+  const sz = compact ? 30 : 32;
   return canStopAgent
     ? h_flex().id('stop-agent-btn').tooltip('에이전트 실행 중단 (Esc)').size(sz).ml(compact ? 2 : 4).flex_shrink(0)
         .rounded(99).items_center().justify_center().cursor_pointer()
@@ -44,7 +44,7 @@ export const renderComposerExpandButton = ({ view, t }) => {
 export const renderComposerSlimRow = ({
   ctx, view, t, sem, inputEl, canStopAgent, canSend, sendTooltip, stopAgent,
 }) =>
-  h_flex().id('composer-slim-row').w_full().min_w(0).px(10).py(6).gap(5).items_center()
+  h_flex().id('composer-slim-row').w_full().min_w(0).px(12).py(7).gap(6).items_center()
     .child(h_flex().id('attach-btn').tooltip('파일 첨부').size(26).flex_shrink(0).rounded(99).items_center().justify_center().cursor_pointer()
       .bg('#00000000').hover((st) => st.bg(t.hover))
       .on_click((_e, cx) => pickAndAttachFiles(view, cx))

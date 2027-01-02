@@ -117,15 +117,15 @@ export const renderRightSidebar = (ctx) => {
   const rsCompact = (view.rightSidebarWidth || 420) < 380;
   const tabBtn = (id, label, iconName = '') => {
     const on = activeTab === id;
-    return h_flex().id(`rs-tab-${id}`).tooltip(TAB_TIPS[id] || label).h(39).px(rsCompact ? 6 : 8).gap(rsCompact ? 3 : 4).flex_shrink(0).items_center().justify_center().cursor_pointer()
-      .bg('#00000000').border_b(2).border_color(on ? t.accent : '#00000000').text_size(10.5).font_semibold().text_color(on ? t.foreground : t.muted)
-      .hover((st) => st.text_color(t.foreground))
+    return h_flex().id(`rs-tab-${id}`).tooltip(TAB_TIPS[id] || label).h(27).px(rsCompact ? 8 : 10).gap(rsCompact ? 3 : 4).flex_shrink(0).items_center().justify_center().rounded(99).cursor_pointer()
+      .bg(on ? alpha(t.foreground, 0.1) : '#00000000').text_size(10.5).font_semibold().text_color(on ? t.foreground : t.muted)
+      .hover((st) => st.bg(on ? alpha(t.foreground, 0.1) : alpha(t.foreground, 0.05)).text_color(t.foreground))
       .on_click((_e, nextCx) => { if (!searching) view.sideSearchOpen = null; setShared(SIDEBAR_PANEL_KEY, id); nextCx.notify(); })
-      .when(Boolean(iconName), (e) => e.child(uiIcon(iconName, 11, on ? t.accent : t.muted))).when(Boolean(label), (e) => e.child(label));
+      .when(Boolean(iconName), (e) => e.child(uiIcon(iconName, 11, on ? t.foreground : t.muted))).when(Boolean(label), (e) => e.child(label));
   };
   const fPill = (id, label, val, iconName = '') => {
     const on = artFilter === val;
-    return h_flex().id(id).h(24).px(7).gap(3).flex_shrink(0).items_center().justify_center().rounded(5).cursor_pointer()
+    return h_flex().id(id).h(24).px(8).gap(3).flex_shrink(0).items_center().justify_center().rounded(99).cursor_pointer()
       .bg(on ? alpha(t.foreground, 0.1) : '#00000000').text_size(10).font_medium().text_color(on ? t.foreground : t.muted)
       .hover((st) => st.bg(on ? alpha(t.foreground, 0.1) : t.hover).text_color(t.foreground))
       .on_click((_ev, nextCx) => { view.artifactKindFilter = val; nextCx.notify(); })
@@ -142,7 +142,7 @@ export const renderRightSidebar = (ctx) => {
 
   const iconTabBtn = (id, iconName, tip) => {
     const on = activeTab === id;
-    return h_flex().id(`rs-tab-${id}`).tooltip(tip || TAB_TIPS[id] || id).size(24).flex_shrink(0).rounded(5).items_center().justify_center().cursor_pointer()
+    return h_flex().id(`rs-tab-${id}`).tooltip(tip || TAB_TIPS[id] || id).size(26).flex_shrink(0).rounded(99).items_center().justify_center().cursor_pointer()
       .bg(on ? alpha(t.accent, 0.16) : '#00000000').hover((st) => st.bg(on ? alpha(t.accent, 0.22) : t.hover))
       .on_click((_e, nextCx) => { if (!searching) view.sideSearchOpen = null; setShared(SIDEBAR_PANEL_KEY, on ? (isDori ? 'overview' : 'dag') : id); nextCx.notify(); })
       .child(uiIcon(iconName, 12, on ? t.accent : t.muted));

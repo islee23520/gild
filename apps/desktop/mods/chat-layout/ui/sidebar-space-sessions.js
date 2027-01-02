@@ -149,11 +149,11 @@ export const renderSpaceChildRows = ({
 
     return h_flex().id(`hsp-sess-${s.address}`)
       .tooltip(`${label}${rowMach ? ` (${rowMach})` : ''}${shortId ? ` · ${shortId}` : ''} · 드래그해 우측 사이드 패널 이동 · 우클릭 메뉴`)
-      .h(26).px(6).gap(6).items_center().min_w(0).overflow_hidden().rounded(6).cursor_pointer()
-      .bg(active ? alpha(t.foreground, 0.1) : '#00000000')
+      .h(30).px(8).gap(7).items_center().min_w(0).overflow_hidden().rounded(10).cursor_pointer()
+      .bg(active ? (sem.dark ? alpha(t.foreground, 0.12) : t.background) : '#00000000')
       .when(isDragged, (e) => e.opacity(0.45).border(1).border_color(t.accent))
       .when(isDropPeer, (e) => e.border(1).border_color(alpha(t.accent, 0.45)))
-      .hover((st) => st.bg(active ? alpha(t.foreground, 0.1) : alpha(t.foreground, 0.05)))
+      .hover((st) => st.bg(active ? (sem.dark ? alpha(t.foreground, 0.12) : t.background) : alpha(t.foreground, 0.05)))
       .on_mouse_down('right', (_e, cx) => {
         cx.stop_propagation();
         if (s.tabId) view.openMenu('tab', { id: s.tabId, space: s.spaceId || sp.id }, cx);

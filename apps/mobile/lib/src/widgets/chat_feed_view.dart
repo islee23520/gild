@@ -616,7 +616,7 @@ class _ChatFeedViewState extends State<ChatFeedView> {
         child: ConstrainedBox(
           constraints: const BoxConstraints(maxWidth: 800),
           child: Padding(
-            padding: const EdgeInsets.only(bottom: 18),
+            padding: const EdgeInsets.only(bottom: 20),
             child: GestureDetector(
               onLongPress: () => _showBubbleActions(context, c, turn, senderLabel: '나'),
               child: Row(
@@ -654,11 +654,11 @@ class _ChatFeedViewState extends State<ChatFeedView> {
                           const SizedBox(height: 6),
                           Container(
                             width: double.infinity,
-                            padding: const EdgeInsets.fromLTRB(13, 9, 13, 10),
+                            padding: const EdgeInsets.fromLTRB(14, 10, 14, 11),
                             decoration: BoxDecoration(
                               color: p.userBubble,
-                              borderRadius: BorderRadius.circular(16),
-                              border: Border.all(color: p.hairline),
+                              borderRadius: BorderRadius.circular(18),
+                              border: p.isDark ? Border.all(color: p.hairline) : null,
                             ),
                             child: Column(
                               crossAxisAlignment: CrossAxisAlignment.start,
@@ -729,7 +729,7 @@ class _ChatFeedViewState extends State<ChatFeedView> {
       child: ConstrainedBox(
         constraints: const BoxConstraints(maxWidth: 800),
         child: Padding(
-          padding: const EdgeInsets.only(bottom: 18),
+          padding: const EdgeInsets.only(bottom: 20),
           child: Row(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
@@ -806,8 +806,8 @@ class _ChatFeedViewState extends State<ChatFeedView> {
                       Container(
                         width: double.infinity,
                         decoration: BoxDecoration(
-                          color: p.chrome,
-                          borderRadius: BorderRadius.circular(10),
+                          color: p.isDark ? p.surface : p.raised,
+                          borderRadius: BorderRadius.circular(14),
                           border: Border.all(color: p.hairline),
                         ),
                         child: Column(
@@ -815,7 +815,7 @@ class _ChatFeedViewState extends State<ChatFeedView> {
                           children: [
                             InkWell(
                               onTap: () => setState(() => workOpen ? _expandedWork.remove(idx) : _expandedWork.add(idx)),
-                              borderRadius: BorderRadius.circular(10),
+                              borderRadius: BorderRadius.circular(14),
                               child: Padding(
                                 padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6.5),
                                 child: Row(

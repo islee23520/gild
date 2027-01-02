@@ -239,52 +239,58 @@ class _ThreadInboxViewState extends State<ThreadInboxView> {
             ),
           ),
           if (!isPad)
-            Container(
-              padding: const EdgeInsets.symmetric(horizontal: 12),
-              decoration: BoxDecoration(border: Border(bottom: BorderSide(color: p.hairline))),
-              child: Row(
-                children: [
-                  Expanded(
-                    child: _inboxSegTab(
-                      p,
-                      key: const Key('inbox-tab-active'),
-                      label: '활성',
-                      count: groups.total,
-                      active: _inboxTab == 'active',
-                      onTap: () {
-                        HapticFeedback.selectionClick();
-                        setState(() => _inboxTab = 'active');
-                      },
+            Padding(
+              padding: const EdgeInsets.fromLTRB(12, 4, 12, 6),
+              child: Container(
+                padding: const EdgeInsets.all(3),
+                decoration: BoxDecoration(
+                  color: p.raised,
+                  borderRadius: BorderRadius.circular(999),
+                ),
+                child: Row(
+                  children: [
+                    Expanded(
+                      child: _inboxSegTab(
+                        p,
+                        key: const Key('inbox-tab-active'),
+                        label: '활성',
+                        count: groups.total,
+                        active: _inboxTab == 'active',
+                        onTap: () {
+                          HapticFeedback.selectionClick();
+                          setState(() => _inboxTab = 'active');
+                        },
+                      ),
                     ),
-                  ),
-                  Expanded(
-                    child: _inboxSegTab(
-                      p,
-                      key: const Key('inbox-tab-sessions'),
-                      label: '전체 세션',
-                      count: c.fleetSessionHistory.isNotEmpty ? c.fleetSessionHistory.length : null,
-                      active: _inboxTab == 'sessions',
-                      onTap: () {
-                        HapticFeedback.selectionClick();
-                        setState(() => _inboxTab = 'sessions');
-                        c.loadAllMachineSessionHistory();
-                      },
+                    Expanded(
+                      child: _inboxSegTab(
+                        p,
+                        key: const Key('inbox-tab-sessions'),
+                        label: '전체 세션',
+                        count: c.fleetSessionHistory.isNotEmpty ? c.fleetSessionHistory.length : null,
+                        active: _inboxTab == 'sessions',
+                        onTap: () {
+                          HapticFeedback.selectionClick();
+                          setState(() => _inboxTab = 'sessions');
+                          c.loadAllMachineSessionHistory();
+                        },
+                      ),
                     ),
-                  ),
-                  Expanded(
-                    child: _inboxSegTab(
-                      p,
-                      key: const Key('inbox-tab-archived'),
-                      label: '아카이브',
-                      count: c.sidebarState.archived.isNotEmpty ? c.sidebarState.archived.length : null,
-                      active: _inboxTab == 'archived',
-                      onTap: () {
-                        HapticFeedback.selectionClick();
-                        setState(() => _inboxTab = 'archived');
-                      },
+                    Expanded(
+                      child: _inboxSegTab(
+                        p,
+                        key: const Key('inbox-tab-archived'),
+                        label: '아카이브',
+                        count: c.sidebarState.archived.isNotEmpty ? c.sidebarState.archived.length : null,
+                        active: _inboxTab == 'archived',
+                        onTap: () {
+                          HapticFeedback.selectionClick();
+                          setState(() => _inboxTab = 'archived');
+                        },
+                      ),
                     ),
-                  ),
-                ],
+                  ],
+                ),
               ),
             ),
           if (!isPad && _inboxTab != 'archived' && c.machines.length > 1 && widget.onMachineFilterChanged != null)
@@ -322,9 +328,9 @@ class _ThreadInboxViewState extends State<ThreadInboxView> {
                         isDense: true,
                         filled: true,
                         fillColor: p.surface,
-                        contentPadding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
-                        enabledBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(8), borderSide: BorderSide(color: p.hairline)),
-                        focusedBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(8), borderSide: BorderSide(color: p.dim)),
+                        contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+                        enabledBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(999), borderSide: BorderSide(color: p.hairline)),
+                        focusedBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(999), borderSide: BorderSide(color: p.dim)),
                       ),
                     ),
                   ),
@@ -457,12 +463,17 @@ class _ThreadInboxViewState extends State<ThreadInboxView> {
       InkWell(
         key: key,
         onTap: onTap,
+        borderRadius: BorderRadius.circular(999),
         child: Container(
-          height: 36,
-          padding: const EdgeInsets.symmetric(horizontal: 6),
+          height: 30,
+          padding: const EdgeInsets.symmetric(horizontal: 8),
           alignment: Alignment.center,
           decoration: BoxDecoration(
-            border: Border(bottom: BorderSide(color: active ? p.fg : Colors.transparent, width: 2)),
+            color: active ? (p.isDark ? p.hover : p.bg) : Colors.transparent,
+            borderRadius: BorderRadius.circular(999),
+            boxShadow: active && !p.isDark
+                ? [BoxShadow(color: Colors.black.withValues(alpha: 0.06), blurRadius: 6, offset: const Offset(0, 1))]
+                : null,
           ),
           child: FittedBox(
             fit: BoxFit.scaleDown,
@@ -664,36 +675,36 @@ class _ThreadInboxViewState extends State<ThreadInboxView> {
       padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 2.5),
       child: Material(
         color: active ? p.activeSessionFill : Colors.transparent,
-        borderRadius: BorderRadius.circular(11),
+        borderRadius: BorderRadius.circular(14),
         child: InkWell(
           key: ValueKey('inbox-thread-${s.address}'),
-          borderRadius: BorderRadius.circular(11),
+          borderRadius: BorderRadius.circular(14),
               onTap: () {
                 c.selectSession(s.address);
                 widget.onSelectThread?.call(s);
               },
               onLongPress: s.isDori ? null : () => showSessionActionsSheet(context, c, s),
               child: Container(
-                constraints: const BoxConstraints(minHeight: 58),
-                padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 10),
+                constraints: const BoxConstraints(minHeight: 62),
+                padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 10),
                 child: Row(
                   children: [
                     if (s.isDori)
-                      DoriAvatarBadge(controller: c, size: 32, showStatusDot: true)
+                      DoriAvatarBadge(controller: c, size: 36, showStatusDot: true)
                     else if (isTerminal)
                       Container(
                         key: ValueKey('inbox-terminal-badge-${s.address}'),
-                        width: 32,
-                        height: 32,
+                        width: 36,
+                        height: 36,
                         alignment: Alignment.center,
                         decoration: BoxDecoration(
                           color: p.surface,
-                          borderRadius: BorderRadius.circular(9),
+                          borderRadius: BorderRadius.circular(11),
                         ),
-                        child: Icon(Icons.terminal_rounded, size: 16, color: p.muted),
+                        child: Icon(Icons.terminal_rounded, size: 17, color: p.muted),
                       )
                     else
-                      TeammateAvatarBadge(teammate: tm!, size: 32, status: s.status ?? 'idle'),
+                      TeammateAvatarBadge(teammate: tm!, size: 36, status: s.status ?? 'idle'),
                     const SizedBox(width: 12),
                     Expanded(
                       child: Column(

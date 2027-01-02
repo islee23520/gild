@@ -95,6 +95,8 @@ test('gild-paper-light.json and gild-optical-dark.json pass WCAG AA semantic con
       assert.ok(contrastRatio(hex, theme.background) >= 4.5, `${file}: contrast < 4.5 for ${hex}`);
     }
   }
+  const chatLayout = JSON.parse(fs.readFileSync(path.join(ROOT, 'layouts', 'chat.json'), 'utf8'));
+  assert.deepEqual(chatLayout.theme, { light: 'gild-paper-light', dark: 'gild-optical-dark' });
 });
 
 test('extractDiffTelemetry parses added/deleted and insertions/deletions with inspector fallback', () => {
