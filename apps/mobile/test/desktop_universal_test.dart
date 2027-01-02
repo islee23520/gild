@@ -9,6 +9,7 @@ import 'package:herdr_chat_mobile/src/home_screen.dart';
 import 'package:herdr_chat_mobile/src/theme.dart';
 import 'package:herdr_chat_mobile/src/widgets/chat_feed_view.dart';
 import 'package:herdr_chat_mobile/src/widgets/composer_bar.dart';
+import 'package:herdr_chat_mobile/src/widgets/dag_pipeline_canvas.dart';
 import 'package:herdr_chat_mobile/src/widgets/remote_view_stream_pane.dart';
 import 'package:herdr_chat_mobile/src/widgets/right_inspector_drawer.dart';
 import 'package:herdr_chat_mobile/src/widgets/sessions_drawer.dart';
@@ -82,6 +83,13 @@ void main() {
     expect(ok, isTrue);
     expect(invokedExe, isNotEmpty);
     expect(invokedArgs, contains('https://example.com/docs'));
+  });
+
+  test('formatDagNodeTitle strips redundant provider prefixes and hash noise', () {
+    expect(formatDagNodeTitle('Antigravity CLI · Fix remote screen Korean-English toggle'), 'Fix remote screen Korean-English toggle');
+    expect(formatDagNodeTitle('Codex - Review auth routes'), 'Review auth routes');
+    expect(formatDagNodeTitle('codex-revie-f59a68'), 'codex-reviewer');
+    expect(formatDagNodeTitle('agy'), 'agy');
   });
 
   test('DesktopDaemonManager reuses healthy existing daemon without spawning or killing it', () async {

@@ -11,6 +11,7 @@ use crate::events::now_epoch_ms;
 use crate::policy::is_control_plane_path;
 use crate::routes::build_health_json;
 use crate::rpc_extra::handle_extra_rpc;
+use crate::rpc_state::{extract_terminal_items, project_state_sessions};
 use crate::rpc_terminal::{handle_keys, handle_launch, handle_send, query_param, split_path_query};
 use crate::runtime::{DaemonState, LEGACY_STATE_VERSION};
 
@@ -108,9 +109,9 @@ pub async fn dispatch_inner_rpc(
 
 async fn handle_state(state: &DaemonState) -> RpcResponse {
     let machines = state.transport_router().deduplicated_machines();
-    let terminals = match state.hc() {
+    let raw_terminals = match state.hc() {
         Some(hc) => match hc.terminal_list(false).await {
-            Ok(val) => val.as_array().cloned().unwrap_or_default(),
+            Ok(val) => extract_terminal_items(&val),
             Err(err) => {
                 tracing::debug!(%err, "terminal.list failed while building /api/state");
                 Vec::new()
@@ -118,6 +119,7 @@ async fn handle_state(state: &DaemonState) -> RpcResponse {
         },
         None => Vec::new(),
     };
+    let projected = project_state_sessions(&raw_terminals);
     let dori_info = state.dori.detect().ok().flatten();
     let dori_json = dori_info
         .as_ref()
@@ -131,10 +133,10 @@ async fn handle_state(state: &DaemonState) -> RpcResponse {
             "coreId": state.core_id,
             "e2eeVersion": SUITE_V2,
             "machines": machines,
-            "terminals": terminals,
-            "agents": [],
-            "rootAgents": [],
-            "blocked": [],
+            "terminals": projected.terminals,
+            "agents": projected.agents,
+            "rootAgents": projected.root_agents,
+            "blocked": projected.blocked,
             "dori": dori_json,
             "doriHcSessions": [],
             "prefs": state.load_prefs(),

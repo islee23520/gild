@@ -105,7 +105,7 @@ export const layoutHorizontalPipeline = (nodes = [], curRun = null, opts = {}) =
   const isClusterCol = (items, ci) => isSwarmRun && items.some((n) => n.mode === 'swarm_group') && (rawCols.length === 1 || ci === Math.min(1, rawCols.length - 1) || items.every((n) => !PREP_RE.test(n.id) && !VERIFY_RE.test(n.id)));
 
   if (availW < 450) {
-    const padX = 12, cellGap = 8, stageGap = 32, hdrH = 30;
+    const padX = 12, cellGap = 8, stageGap = 38, hdrH = 30;
     const innerW = Math.max(200, availW - padX * 2);
     const posById = new Map();
     let curY = 10;
@@ -133,7 +133,7 @@ export const layoutHorizontalPipeline = (nodes = [], curRun = null, opts = {}) =
     const verticalLinks = [];
     for (let ci = 0; ci < columns.length - 1; ci += 1) {
       const a = columns[ci], b = columns[ci + 1];
-      verticalLinks.push({ x: Math.round(availW / 2), fromY: a.y + a.h + (a.isSwarmCluster ? 8 : 2), toY: b.y - hdrH - 2, status: stageStatusOf(a.nodes) });
+      verticalLinks.push({ x: Math.round(availW / 2), fromY: a.y + a.h + 11, toY: b.y - hdrH - 3, status: stageStatusOf(a.nodes) });
     }
     const mentionEdges = mode === 'dag' ? [] : extractMentionEdges(board, posById);
     return { orientation: 'vertical', columns, edges: [], busTransitions: [], verticalLinks, mentionEdges, feedbackRail: null, stageW: availW, stageH: Math.max(132, curY - stageGap + 14) };

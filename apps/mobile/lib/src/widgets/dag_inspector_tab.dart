@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import '../app_controller.dart';
 import '../inspector_models.dart';
+import '../teammate_avatars.dart';
 import '../theme.dart';
 import 'canvas_studio_screen.dart';
 import 'dag_pipeline_canvas.dart';
@@ -420,28 +421,129 @@ class _DagInspectorTabState extends State<DagInspectorTab> {
 
   Widget _buildSelectedDetails(HerdrPalette p, String runKey, Map<String, dynamic> n) {
     final nid = '${n['id'] ?? ''}', st = '${n['status'] ?? 'pending'}';
+    final rawLabel = '${n['label'] ?? nid}';
+    final dispLabel = formatDagNodeTitle(rawLabel);
     final awaiting = _isAwaitingApproval(n);
     final meta = _statusMeta(p, st, pauseReason: '${n['pauseReason'] ?? ''}');
     final detail = '${n['error'] ?? ''}'.isNotEmpty ? '${n['error']}' : '${n['preview'] ?? ''}';
-    return _box(p, borderColor: (awaiting ? p.yellow : p.accent).withValues(alpha: 0.5), child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-      Wrap(spacing: 6, runSpacing: 4, crossAxisAlignment: WrapCrossAlignment.center, children: [
-        Text('${meta.icon} ${meta.label}', style: TextStyle(color: meta.color, fontSize: 10.5, fontWeight: FontWeight.w700)),
-        Text(nid, maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(color: p.fg, fontSize: 12, fontWeight: FontWeight.w700)),
-        InkWell(onTap: () { widget.controller.quoteIntoComposer('[DAG $runKey / $nid] ${detail.isNotEmpty ? detail : meta.label}'); widget.onCloseDrawer(); }, child: Text('↩ 인용', style: TextStyle(color: p.accent, fontSize: 10.5, fontWeight: FontWeight.w700))),
-        InkWell(onTap: () => Navigator.of(context).push(CanvasStudioScreen.route(widget.controller, canvasId: runKey)), child: Text('캔버스 편집', style: TextStyle(color: p.muted, fontSize: 10.5, fontWeight: FontWeight.w600))),
-      ]),
-      const SizedBox(height: 5),
-      Wrap(spacing: 5, runSpacing: 4, children: [
-        if (awaiting) _chip('승인 대기', p.yellow),
-        if ('${n['mode'] ?? ''}'.isNotEmpty) _chip('${n['mode']}'.toUpperCase(), p.accent),
-        if ('${n['route'] ?? ''}'.isNotEmpty) _chip('${n['route']}', p.muted),
-        if ('${n['model'] ?? ''}'.isNotEmpty) _chip('${n['model']}', p.fg),
-        if ('${n['laneAddress'] ?? ''}'.isNotEmpty) _chip('hc:${n['laneAddress']}', p.accent),
-        if ('${n['channel'] ?? ''}'.isNotEmpty) _chip('#${n['channel']}', p.purple),
-        if (n['cached'] == true) _chip('⚡ 캐시', p.green),
-      ]),
-      if (detail.isNotEmpty) Padding(padding: const EdgeInsets.only(top: 6), child: Text(detail, style: TextStyle(color: st == 'failed' ? p.red : p.muted, fontSize: 11))),
-    ]));
+    final laneAddr = '${n['laneAddress'] ?? ''}'.trim();
+    final subMeta = [
+      if ('${n['model'] ?? ''}'.trim().isNotEmpty) '${n['model']}'.trim()
+      else if ('${n['route'] ?? ''}'.trim().isNotEmpty) '${n['route']}'.trim(),
+      if (laneAddr.isNotEmpty) laneAddr,
+      if (n['elapsedSec'] != null) '${n['elapsedSec']}s',
+    ].join(' · ');
+    final seed = '${n['laneAddress'] ?? n['conversationId'] ?? nid}';
+    final teammate = teammateForKey(seed);
+
+    return Container(
+      padding: const EdgeInsets.all(12),
+      decoration: BoxDecoration(
+        color: p.isDark ? p.surface : p.bg,
+        borderRadius: BorderRadius.circular(16),
+        border: Border.all(color: (awaiting ? p.yellow : p.border)),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Container(
+                padding: const EdgeInsets.all(1.5),
+                decoration: BoxDecoration(
+                  shape: BoxShape.circle,
+                  border: Border.all(color: meta.color, width: 1.5),
+                ),
+                child: TeammateAvatarBadge(teammate: teammate, size: 30, showRing: false),
+              ),
+              const SizedBox(width: 9),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Row(
+                      children: [
+                        Container(
+                          padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 1.5),
+                          decoration: BoxDecoration(
+                            color: meta.color.withValues(alpha: 0.14),
+                            borderRadius: BorderRadius.circular(99),
+                          ),
+                          child: Text(meta.label, style: TextStyle(color: meta.color, fontSize: 9.5, fontWeight: FontWeight.w700)),
+                        ),
+                        if (subMeta.isNotEmpty) ...[
+                          const SizedBox(width: 6),
+                          Expanded(
+                            child: Text(
+                              subMeta,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: TextStyle(color: p.muted, fontSize: 10),
+                            ),
+                          ),
+                        ],
+                      ],
+                    ),
+                    const SizedBox(height: 4),
+                    Text(
+                      dispLabel,
+                      maxLines: 3,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(color: p.fg, fontSize: 12.5, fontWeight: FontWeight.w700, height: 1.25),
+                    ),
+                  ],
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 8),
+          Wrap(
+            spacing: 6,
+            runSpacing: 5,
+            children: [
+              if (laneAddr.isNotEmpty)
+                _hairlinePill(
+                  p,
+                  icon: Icons.terminal_rounded,
+                  iconColor: p.accent,
+                  label: '터미널',
+                  active: false,
+                  onTap: () {
+                    widget.controller.selectSession(laneAddr);
+                    widget.onCloseDrawer();
+                  },
+                ),
+              _hairlinePill(
+                p,
+                icon: Icons.reply_rounded,
+                label: '인용',
+                active: false,
+                onTap: () {
+                  widget.controller.quoteIntoComposer('[DAG $runKey / $nid] ${detail.isNotEmpty ? detail : meta.label}');
+                  widget.onCloseDrawer();
+                },
+              ),
+              _hairlinePill(
+                p,
+                icon: Icons.open_in_new_rounded,
+                label: '캔버스 편집',
+                active: false,
+                onTap: () => Navigator.of(context).push(CanvasStudioScreen.route(widget.controller, canvasId: runKey)),
+              ),
+              if (awaiting) _chip('승인 대기', p.yellow),
+              if ('${n['channel'] ?? ''}'.isNotEmpty) _chip('#${n['channel']}', p.purple),
+              if (n['cached'] == true) _chip('⚡ 캐시', p.green),
+            ],
+          ),
+          if (detail.isNotEmpty)
+            Padding(
+              padding: const EdgeInsets.only(top: 7),
+              child: Text(detail, style: TextStyle(color: st == 'failed' ? p.red : p.muted, fontSize: 11)),
+            ),
+        ],
+      ),
+    );
   }
 
   List<Widget> _buildBoardAndMembers(HerdrPalette p, List<Map<String, dynamic>> members, List<Map<String, dynamic>> boardTail) => [

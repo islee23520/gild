@@ -167,10 +167,10 @@ void main() {
     expect(ctrl.inspectorTab, InspectorTab.overview);
 
     // Tapping explicit Tools tab headers switches tabs reliably
-    await tester.tap(find.textContaining('Art'));
+    await tester.tap(find.textContaining('파일 ').first);
     await tester.pumpAndSettle();
     expect(ctrl.inspectorTab, InspectorTab.artifacts);
-    await tester.tap(find.textContaining('DAG'));
+    await tester.tap(find.textContaining('Factory').first);
     await tester.pumpAndSettle();
     expect(ctrl.inspectorTab, InspectorTab.dag);
   });

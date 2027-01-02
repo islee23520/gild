@@ -160,7 +160,7 @@ void main() {
     expect(find.textContaining('SWARM × DAG 다이나믹 워크플로'), findsOneWidget);
 
     // Switch to DAG tab and verify wave graph + connector painter + invalidate cache
-    await tester.tap(find.text('DAG 1'));
+    await tester.tap(find.text('Factory 1'));
     await tester.pumpAndSettle();
     expect(find.text('SWARM × DAG'), findsOneWidget);
     expect(find.text('WAVE 1'), findsOneWidget);

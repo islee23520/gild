@@ -14,6 +14,21 @@ final RegExp _kVerifyRe = RegExp(
   caseSensitive: false,
 );
 const List<String> _kLoopPills = ['plan', 'code', 'test', 'gate'];
+final RegExp _kProviderPrefixRe = RegExp(
+  r'^(?:Antigravity(?:\s+CLI)?|Codex(?:\s+CLI)?|Claude(?:\s+Code)?)\s*[·:\-–—]\s*',
+  caseSensitive: false,
+);
+
+String formatDagNodeTitle(String raw) {
+  final s = raw.trim();
+  if (s.isEmpty) return '';
+  if (RegExp(r'^codex-revie-[0-9a-f]{5,8}$', caseSensitive: false).hasMatch(s)) {
+    return 'codex-reviewer';
+  }
+  final stripped = s.replaceFirst(_kProviderPrefixRe, '').trim();
+  final base = stripped.isNotEmpty ? stripped : s;
+  return base.length >= 12 ? base.replaceFirst(RegExp(r'-[0-9a-f]{6}$', caseSensitive: false), '') : base;
+}
 
 bool isLoopCardNode(Map<String, dynamic> n) {
   if ('${n['mode'] ?? ''}' == 'loop') return true;
@@ -116,9 +131,9 @@ class DagWaveConnectorPainter extends CustomPainter {
 
     if (!horizontal) {
       final cx = size.width / 2;
-      final tipY = size.height - 2;
+      final tipY = size.height - 4;
       final path = Path()
-        ..moveTo(cx, 1)
+        ..moveTo(cx, 4)
         ..lineTo(cx, tipY - 2);
       if (isPending) {
         drawDashedPath(canvas, path, paint);
@@ -526,80 +541,61 @@ class DagPipelineCanvas extends StatelessWidget {
     final showPills = isLoopCardNode(n);
     final litPill = isDone ? 3 : (isRun ? 2 : (isPause ? 3 : -1));
     final avSize = compact ? 32.0 : 38.0;
+    final dispLabel = formatDagNodeTitle(label);
 
-    return InkWell(
-      onTap: () => onSelectNode(nid),
-      borderRadius: BorderRadius.circular(16),
-      child: Container(
-        padding: EdgeInsets.symmetric(horizontal: compact ? 8 : 10, vertical: compact ? 7 : 8),
-        decoration: BoxDecoration(
-          color: selected
-              ? p.accent.withValues(alpha: 0.14)
-              : (isFail ? p.red.withValues(alpha: 0.09) : (p.isDark ? p.surface : p.bg)),
-          borderRadius: BorderRadius.circular(16),
-          border: Border.all(color: borderCol, width: selected ? 1.5 : 1),
-        ),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Row(
-              children: [
-                Stack(
-                  clipBehavior: Clip.none,
-                  children: [
-                    Container(
-                      padding: const EdgeInsets.all(2),
-                      decoration: BoxDecoration(
-                        shape: BoxShape.circle,
-                        color: p.chrome,
-                        border: Border.all(color: ringCol, width: 2),
-                      ),
-                      child: TeammateAvatarBadge(
-                        teammate: teammate,
-                        size: avSize,
-                        showRing: false,
-                      ),
+    return Tooltip(
+      message: label,
+      child: InkWell(
+        onTap: () => onSelectNode(nid),
+        borderRadius: BorderRadius.circular(16),
+        child: Container(
+          padding: EdgeInsets.symmetric(horizontal: compact ? 8 : 10, vertical: compact ? 7 : 8),
+          decoration: BoxDecoration(
+            color: selected
+                ? p.accent.withValues(alpha: 0.14)
+                : (isFail ? p.red.withValues(alpha: 0.09) : (p.isDark ? p.surface : p.bg)),
+            borderRadius: BorderRadius.circular(16),
+            border: Border.all(color: borderCol, width: selected ? 1.5 : 1),
+          ),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Row(
+                children: [
+                  Container(
+                    padding: const EdgeInsets.all(2),
+                    decoration: BoxDecoration(
+                      shape: BoxShape.circle,
+                      color: p.chrome,
+                      border: Border.all(color: ringCol, width: 2),
                     ),
-                    Positioned(
-                      top: -3,
-                      right: -3,
-                      child: Container(
-                        width: 15,
-                        height: 15,
-                        alignment: Alignment.center,
-                        decoration: BoxDecoration(
-                          color: p.fg,
-                          shape: BoxShape.circle,
-                        ),
-                        child: Text(
-                          isWait ? '·' : (isDone ? '✓' : '●'),
-                          style: TextStyle(color: p.bg, fontSize: 8, fontWeight: FontWeight.w800),
-                        ),
-                      ),
+                    child: TeammateAvatarBadge(
+                      teammate: teammate,
+                      size: avSize,
+                      showRing: false,
                     ),
-                  ],
-                ),
-                const SizedBox(width: 7),
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      Row(
-                        children: [
-                          Expanded(
-                            child: Text(
-                              label,
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                              style: TextStyle(
-                                color: p.fg,
-                                fontSize: compact ? 10.5 : 11.5,
-                                fontWeight: FontWeight.w700,
+                  ),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Row(
+                          children: [
+                            Expanded(
+                              child: Text(
+                                dispLabel,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: TextStyle(
+                                  color: p.fg,
+                                  fontSize: compact ? 10.5 : 11.5,
+                                  fontWeight: FontWeight.w700,
+                                ),
                               ),
                             ),
-                          ),
                           if (n['cached'] == true)
                             Text('⚡', style: TextStyle(color: p.green, fontSize: 9)),
                         ],
@@ -689,6 +685,7 @@ class DagPipelineCanvas extends StatelessWidget {
           ],
         ),
       ),
+    ),
     );
   }
 }

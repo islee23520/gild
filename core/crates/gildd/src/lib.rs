@@ -24,6 +24,7 @@ pub mod routes_control;
 pub mod rpc_data;
 pub mod rpc_extra;
 pub mod rpc_render;
+pub mod rpc_state;
 pub mod rpc_terminal;
 pub mod runtime;
 pub mod runtime_config;

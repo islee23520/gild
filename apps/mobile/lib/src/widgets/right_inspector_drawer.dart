@@ -129,9 +129,9 @@ class _RightInspectorDrawerState extends State<RightInspectorDrawer> {
                           scrollDirection: Axis.horizontal,
                           child: Row(
                             children: [
-                              _tabBtn(p, InspectorTab.dag, controller.dagState.activeCount > 0 ? 'DAG ${controller.dagState.activeCount}' : 'DAG', Icons.auto_awesome_outlined),
+                              _tabBtn(p, InspectorTab.dag, controller.dagState.activeCount > 0 ? 'Factory ${controller.dagState.activeCount}' : 'Factory', Icons.memory_rounded),
                               _tabBtn(p, InspectorTab.git, 'Git', Icons.account_tree_outlined),
-                              _tabBtn(p, InspectorTab.artifacts, 'Art ${controller.inspector?.artifacts.length ?? 0}', Icons.description_outlined),
+                              _tabBtn(p, InspectorTab.artifacts, '파일 ${controller.inspector?.artifacts.length ?? 0}', Icons.description_outlined),
                               _tabBtn(p, InspectorTab.overview, '홈', Icons.dashboard_outlined),
                             ],
                           ),

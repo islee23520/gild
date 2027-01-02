@@ -140,10 +140,13 @@ class DesktopDaemonManager {
       }
     }
 
-    final preferredUrl = 'http://$host:$preferredPort';
-    if (await _healthProbe(preferredUrl, const Duration(milliseconds: 800))) {
-      _activeHandle = DesktopDaemonHandle(baseUrl: preferredUrl, managed: false);
-      return _activeHandle;
+    final probePorts = <int>{preferredPort, 8787, 4178};
+    for (final candidatePort in probePorts) {
+      final candidateUrl = 'http://$host:$candidatePort';
+      if (await _healthProbe(candidateUrl, const Duration(milliseconds: 700))) {
+        _activeHandle = DesktopDaemonHandle(baseUrl: candidateUrl, managed: false);
+        return _activeHandle;
+      }
     }
 
     final bin = _binaryResolver();

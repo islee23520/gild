@@ -87,6 +87,9 @@ class _HerdrHomeScreenState extends State<HerdrHomeScreen> with WidgetsBindingOb
     );
     widget.controller.onRemoteNavigate = _onRemoteNavigate;
     widget.controller.setActiveNavTab(_navTabName(_mobileTab));
+    if (isDesktopHost) {
+      widget.controller.setInspectorTab(InspectorTab.dag);
+    }
     WidgetsBinding.instance.addObserver(this);
     _loadPadSidebarWidth();
     _loadPadInspectorWidth();

@@ -38,7 +38,7 @@ export const personaAvatar = (
   persona,
   status,
   t,
-  { size = 32, showPresence = true, showTool = true, onClick = null, id = null, bgCutout = null } = {}
+  { size = 32, showPresence = true, showTool = true, showBorder = true, onClick = null, id = null, bgCutout = null } = {}
 ) => {
   const sem = semanticTokens(t);
   const teammate = resolveTeammateForSession(persona);
@@ -56,7 +56,7 @@ export const personaAvatar = (
 
   let card = div().size(size).rounded(radius).overflow_hidden().flex().items_center().justify_center()
     .bg(usePortrait ? studioBg : alpha(accent, sem.dark ? 0.22 : 0.16))
-    .border(1).border_color(alpha(accent, usePortrait ? 0.72 : 0.55));
+    .when(showBorder, (e) => e.border(1).border_color(alpha(accent, usePortrait ? 0.72 : 0.55)));
   if (!usePortrait && hasBottomBadges && size >= 24) card = card.pb(size >= 32 ? 6 : 5);
 
   const inner = usePortrait

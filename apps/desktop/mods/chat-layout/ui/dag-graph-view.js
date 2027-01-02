@@ -20,6 +20,15 @@ export const DAG_STATUS_META = {
 };
 
 const LOOP_PILLS = ['plan', 'code', 'test', 'gate'];
+const PROVIDER_PREFIX_RE = /^(?:Antigravity(?:\s+CLI)?|Codex(?:\s+CLI)?|Claude(?:\s+Code)?)\s*[·:\-–—]\s*/i;
+export const formatDagNodeTitle = (raw) => {
+  const s = String(raw || '').trim();
+  if (!s) return '';
+  if (/^codex-revie-[0-9a-f]{5,8}$/i.test(s)) return 'codex-reviewer';
+  const stripped = s.replace(PROVIDER_PREFIX_RE, '').trim();
+  const base = stripped || s;
+  return base.length >= 12 ? base.replace(/-[0-9a-f]{6}$/i, '') : base;
+};
 let _dgZoom = 1, _dgZoomAt = 0;
 const dgScale = () => { const now = Date.now(); if (now - _dgZoomAt >= 3000) { const z = Number(settings()?.zoom); _dgZoom = z > 0 && Number.isFinite(z) ? z : 1; _dgZoomAt = now; } return _dgZoom; };
 const nodeAvatarStatus = (st) => (st === 'running' ? 'working' : (st === 'failed' || st === 'paused' ? 'blocked' : (st === 'completed' ? 'done' : 'idle')));
@@ -95,18 +104,17 @@ const renderNodeCard = (n, { curRun, insp, selected, t, pal, onSelect }) => {
   const litPill = isDone ? 3 : (isRun ? 2 : (isPause ? 3 : 0));
 
   const avSize = n.compact ? 32 : 36;
-  const stepNum = (n.colIdx || 0) + 1;
-  return v_flex().id(`dag-gnode-${curRun.key}-${n.id}`).absolute().left(n.x).top(n.y).w(n.w).h(n.h)
+  const rawTitle = String(n.label || n.id || ''), dispTitle = formatDagNodeTitle(rawTitle);
+  return v_flex().id(`dag-gnode-${curRun.key}-${n.id}`).tooltip(rawTitle).absolute().left(n.x).top(n.y).w(n.w).h(n.h)
     .px(n.compact ? 9 : 11).py(n.compact ? 6 : 8).gap(n.compact ? 4 : 5).justify_center().rounded(16).cursor_pointer().bg(selected ? alpha(pal.accent, 0.14) : (isFail ? alpha(pal.danger, 0.12) : (pal.dark ? alpha(pal.raised, 0.85) : pal.ground))).border(selected ? 1.5 : 1).border_color(borderCol)
     .hover((s) => s.border_color(pal.accent)).on_click(onSelect)
     .when(n.hasIn && !n.compact, (e) => e.child(div().absolute().left(-4).top(Math.round(n.h / 2) - 3).size(6).rounded(99).bg(isRun || isDone ? pal.emerald : pal.panel).border(1).border_color(ringCol)))
     .when(n.hasOut && !n.compact, (e) => e.child(div().absolute().right(-4).top(Math.round(n.h / 2) - 3).size(6).rounded(99).bg(isRun || isDone ? pal.emerald : pal.panel).border(1).border_color(ringCol)))
     .child(h_flex().w_full().min_w(0).gap(n.compact ? 8 : 10).items_center()
-      .child(div().relative().flex_shrink(0).p(2).rounded(99).border(2).border_color(ringCol).bg(pal.panel)
-        .child(personaAvatar(avatarPersona, null, t, { size: avSize, showTool: false, bgCutout: pal.panel }))
-        .child(h_flex().absolute().top(-4).right(-4).size(16).rounded(99).items_center().justify_center().bg(pal.ground).border(1.5).border_color(ringCol).text_size(8).font_bold().text_color(pal.ink).child(isWait ? '·' : String(stepNum))))
+      .child(div().flex_shrink(0).p(2).rounded(99).border(2).border_color(ringCol).bg(pal.panel)
+        .child(personaAvatar(avatarPersona, null, t, { size: avSize, showTool: false, showBorder: false, bgCutout: pal.panel })))
       .child(v_flex().flex_1().min_w(0).gap(2)
-        .child(div().w_full().min_w(0).truncate().text_size(n.compact ? 10 : 11).font_bold().text_color(pal.ink).child(n.label || n.id))
+        .child(div().w_full().min_w(0).truncate().text_size(n.compact ? 10 : 11).font_bold().text_color(pal.ink).child(dispTitle))
         .child(h_flex().w_full().min_w(0).gap(4).items_center()
           .child(div().flex_shrink(0).text_size(n.compact ? 8.5 : 9).font_semibold().text_color(statusCol).child(meta.label))
           .when(Boolean(detailMeta), (e) => e.child(div().flex_1().min_w(0).truncate().text_size(n.compact ? 8.5 : 9).text_color(pal.muted).child(`· ${detailMeta}`))))))
@@ -137,28 +145,30 @@ export const renderSelectedNodeDetails = (view, n, { curRun, insp, t, sem, onOpe
   const showRaw = Boolean(rawTrim && !redundantRaw);
   const peerMentions = (view._dagGraphMemo?.pipe?.mentionEdges || []).filter((m) => m.fromId === n.id || m.toId === n.id).slice(0, 4);
 
+  const dispTitle = formatDagNodeTitle(n.label || n.id);
+  const subMeta = [n.model || n.route, n.laneAddress, dur].filter(Boolean).join(' · ');
+  const hasExtraTags = Boolean(n.channel || n.forkOf || n.verifierFor?.length > 0 || n.cached || n.dynamic || peerMentions.length > 0);
+
   return v_flex().w_full().min_w(0).p(12).gap(8).rounded(16).bg(pal.dark ? alpha(pal.panel, 0.9) : pal.ground).border(1).border_color(pal.border)
-    .child(h_flex().w_full().min_w(0).gap(9).items_center()
-      .child(personaAvatar(avatarPersona, null, t, { size: 30, showTool: false, bgCutout: pal.panel }))
-      .child(v_flex().flex_1().min_w(0).gap(1)
-        .child(h_flex().w_full().min_w(0).gap(5).items_center()
-          .child(div().flex_shrink(0).text_size(9).font_semibold().text_color(tone).child(meta.label))
-          .child(div().flex_1().min_w(0).truncate().text_size(11.5).font_bold().text_color(pal.ink).child(n.label || n.id)))
-        .when(Boolean(dur || n.model), (e) => e.child(div().w_full().min_w(0).truncate().text_size(9).text_color(pal.muted).child([n.model, dur].filter(Boolean).join(' · '))))))
+    .child(h_flex().w_full().min_w(0).gap(10).items_start()
+      .child(div().flex_shrink(0).p(1.5).rounded(99).border(1.5).border_color(tone).bg(pal.panel)
+        .child(personaAvatar(avatarPersona, null, t, { size: 30, showTool: false, showBorder: false, bgCutout: pal.panel })))
+      .child(v_flex().flex_1().min_w(0).gap(3)
+        .child(h_flex().w_full().min_w(0).gap(6).items_center()
+          .child(h_flex().px(7).py(1.5).rounded(99).bg(alpha(tone, 0.14)).flex_shrink(0).child(div().text_size(9).font_bold().text_color(tone).child(meta.label)))
+          .when(Boolean(subMeta), (e) => e.child(div().flex_1().min_w(0).truncate().text_size(9.5).text_color(pal.muted).child(subMeta))))
+        .child(div().w_full().min_w(0).text_size(12).font_bold().text_color(pal.ink).child(dispTitle))))
     .child(h_flex().w_full().min_w(0).gap(5).items_center().flex_wrap()
       .when(Boolean(n.laneAddress), (e) => e.child(miniBtn('dag-det-peek', h_flex().gap(3).items_center().child(uiIcon('terminal', 10, t.accent)).child('터미널'), false, t, () => run('terminal.peek', { terminal: n.laneAddress }))))
       .when(Boolean(n.conversationId && onOpenWorker), (e) => e.child(miniBtn('dag-det-worker', h_flex().gap(3).items_center().child(uiIcon('corner-up-right', 10, pal.emerald)).child('워커 기록'), true, t, (_ev, ncx) => onOpenWorker({ name: n.label || n.id, conversationId: n.conversationId, role: n.route, model: n.model }, ncx))))
       .child(miniBtn('dag-det-quote', h_flex().gap(3).items_center().child(uiIcon('corner-up-right', 10, pal.muted)).child('인용'), false, t, (_ev, ncx) => { quoteToChat(insp, `[DAG ${curRun.key} / ${n.id}] ${(detail.rawText || meta.label).slice(0, 220)}`); ncx.notify(); })))
-    .child(h_flex().w_full().gap(4).items_center().flex_wrap()
-      .when(Boolean(n.mode), (e) => e.child(badge(n.mode.toUpperCase(), t, n.mode !== 'agent')))
-      .when(Boolean(n.route), (e) => e.child(badge(n.route, t, false)))
-      .when(Boolean(n.laneAddress), (e) => e.child(badge(`hc:${n.laneAddress}`, t, true)))
-      .when(Boolean(n.channel), (e) => e.child(badge(`#${String(n.channel).replace(/^#+/, '')}`, t, true)))
-      .when(Boolean(n.forkOf), (e) => e.child(badge(`fork:${n.forkOf}`, t, false)))
-      .when(n.verifierFor?.length > 0, (e) => e.child(badge(`verify:${n.verifierFor.join(',')}`, t, true)))
-      .when(n.cached, (e) => e.child(badge('캐시', t, false)))
-      .when(n.dynamic, (e) => e.child(badge('+dyn', t, false)))
-      .children(peerMentions.map((m) => badge(m.fromId === n.id ? `→ ${m.label}` : `← @${m.fromId}`, t, false))))
+    .when(hasExtraTags, (e) => e.child(h_flex().w_full().gap(4).items_center().flex_wrap()
+      .when(Boolean(n.channel), (x) => x.child(badge(`#${String(n.channel).replace(/^#+/, '')}`, t, true)))
+      .when(Boolean(n.forkOf), (x) => x.child(badge(`fork:${n.forkOf}`, t, false)))
+      .when(n.verifierFor?.length > 0, (x) => x.child(badge(`verify:${n.verifierFor.join(',')}`, t, true)))
+      .when(n.cached, (x) => x.child(badge('캐시', t, false)))
+      .when(n.dynamic, (x) => x.child(badge('+dyn', t, false)))
+      .children(peerMentions.map((m) => badge(m.fromId === n.id ? `→ ${m.label}` : `← @${m.fromId}`, t, false)))))
     .when(detail.summaryPairs.length > 0, (e) => e.child(
       h_flex().w_full().gap(4).items_center().flex_wrap().children(detail.summaryPairs.map((p) => {
         const valColor = (p.key === 'error' || p.value === 'false') ? sem.blocked : ((p.key === 'ok' && p.value === 'true') || p.value === 'passed' ? sem.done : pal.ink);
