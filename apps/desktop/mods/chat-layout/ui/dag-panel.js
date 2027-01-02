@@ -104,12 +104,20 @@ export const renderDagPanel = (view, insp, t, query, cx, { probeDags, invalidate
     onOpenCanvas: () => { if (!mainPanel) openMainFactoryView(); },
   });
   const visibleNodes = curRun ? filterDagNodes(curRun.nodes || [], query) : [];
-  const hasExplicitNode = st.follow === false && Boolean(st.selectedNode);
+  const hasExplicitNode = Boolean(curRun?.key && st.follow === false && st.selectedNode?.startsWith(`${curRun.key}:`));
   const selectedNode = hasExplicitNode ? resolveSelectedDagNode(visibleNodes, curRun, st, focus) : null;
   const boardSection = renderUnifiedLiveBoardAndThreads({ view, insp, curRun, t, sem, query, onOpenWorker: openWorker });
   const pipeSection = renderUnifiedPipelineSection({
     view, insp, noodleModel, baseRuns, t, query, cx, onOpenWorker: openWorker,
-    onJumpGraph: (targetRun, ncx) => { if (targetRun?.key) { st.selectedRun = targetRun.key; st.follow = false; } ncx.notify(); },
+    onJumpGraph: (targetRun, ncx) => {
+      if (targetRun?.key) {
+        st.selectedRun = targetRun.key;
+        st.selectedNode = '';
+        st.follow = false;
+        if (view.factoryInspTab === 'node') view.factoryInspTab = 'board';
+      }
+      ncx.notify();
+    },
   });
   const libSection = renderUnifiedLibrarySection({ insp, library, t, query });
   const boardCount = insp?.swarm?.boardTotal || curRun?.boardTail?.length || insp?.swarm?.threads?.length || 0;
