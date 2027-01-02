@@ -226,6 +226,9 @@ void main() {
     await tester.pump(const Duration(milliseconds: 300));
 
     expect(find.byType(SessionsDrawer), findsOneWidget);
+    expect(find.byKey(const Key('drawer-desktop-search-toggle')), findsOneWidget);
+    expect(find.byKey(const Key('drawer-desktop-resume-btn')), findsOneWidget);
+    expect(find.byKey(const Key('pad-glass-mode-btn')), findsOneWidget);
     expect(find.byType(ChatFeedView), findsOneWidget);
     expect(find.byType(ComposerBar), findsOneWidget);
     expect(find.byKey(const Key('desktop-crafted-composer')), findsOneWidget);
@@ -236,6 +239,14 @@ void main() {
     expect(find.byType(RightInspectorDrawer), findsOneWidget);
     expect(tester.takeException(), isNull);
     controller.dispose();
+  });
+
+  test('HerdrPalette.applyGlass applies herdr-app medium translucency alphas', () {
+    final glass = HerdrPalette.dark.applyGlass('medium');
+    expect(glass.bg.a, closeTo(0.96, 0.01));
+    expect(glass.chrome.a, closeTo(0.68, 0.01));
+    expect(nextGlassModeId('medium'), 'deep');
+    expect(nextGlassModeId('deep'), 'off');
   });
 
   testWidgets('RemoteViewStreamPane falls back to snapshot cleanly when WebView unsupported', (tester) async {

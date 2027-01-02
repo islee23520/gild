@@ -2,6 +2,41 @@ import 'package:flutter/material.dart';
 import 'theme_presets.dart';
 export 'theme_presets.dart';
 
+class GlassModePreset {
+  const GlassModePreset({
+    required this.id,
+    required this.label,
+    required this.bgAlpha,
+    required this.chromeAlpha,
+    required this.surfaceAlpha,
+  });
+  final String id;
+  final String label;
+  final double bgAlpha;
+  final double chromeAlpha;
+  final double surfaceAlpha;
+}
+
+const List<GlassModePreset> kGlassModePresets = [
+  GlassModePreset(id: 'off', label: '불투명', bgAlpha: 1.0, chromeAlpha: 1.0, surfaceAlpha: 1.0),
+  GlassModePreset(id: 'subtle', label: '약', bgAlpha: 0.98, chromeAlpha: 0.78, surfaceAlpha: 0.94),
+  GlassModePreset(id: 'medium', label: '중', bgAlpha: 0.96, chromeAlpha: 0.68, surfaceAlpha: 0.90),
+  GlassModePreset(id: 'deep', label: '강', bgAlpha: 0.92, chromeAlpha: 0.56, surfaceAlpha: 0.84),
+];
+
+GlassModePreset glassPresetFor(String rawMode) {
+  final norm = rawMode.trim().toLowerCase();
+  for (final g in kGlassModePresets) {
+    if (g.id == norm) return g;
+  }
+  return kGlassModePresets.first;
+}
+
+String nextGlassModeId(String current) {
+  final idx = kGlassModePresets.indexWhere((g) => g.id == current.trim().toLowerCase());
+  return kGlassModePresets[(idx < 0 ? 0 : idx + 1) % kGlassModePresets.length].id;
+}
+
 @immutable
 class HerdrPalette extends ThemeExtension<HerdrPalette> {
   const HerdrPalette({
@@ -130,6 +165,18 @@ class HerdrPalette extends ThemeExtension<HerdrPalette> {
     if (pct >= 85) return red;
     if (pct >= 65) return yellow;
     return green;
+  }
+
+  /// Applies `herdr-app` `glass-mode.js` translucent alpha hierarchy so native
+  /// macOS vibrancy and Hyprland/Omarchy blur shine through cleanly.
+  HerdrPalette applyGlass(String rawMode) {
+    final g = glassPresetFor(rawMode);
+    if (g.id == 'off') return this;
+    return copyWith(
+      bg: bg.withValues(alpha: g.bgAlpha),
+      chrome: chrome.withValues(alpha: g.chromeAlpha),
+      raised: raised.withValues(alpha: (g.surfaceAlpha + 0.04).clamp(0.0, 0.95)),
+    );
   }
 
   @override
@@ -471,9 +518,10 @@ class HostThemeTokens {
     );
   }
 
-  ThemeData toThemeData() {
+  ThemeData toThemeData({String glassMode = 'off'}) {
     final safe = normalizedForWcagAa();
-    final p = safe.toHerdrPalette();
+    final p = safe.toHerdrPalette().applyGlass(glassMode);
+    final isGlass = glassPresetFor(glassMode).id != 'off';
     final scheme = ColorScheme(
       brightness: safe.brightness,
       primary: p.accent,
@@ -489,7 +537,7 @@ class HostThemeTokens {
       useMaterial3: true,
       brightness: safe.brightness,
       colorScheme: scheme,
-      scaffoldBackgroundColor: p.bg,
+      scaffoldBackgroundColor: isGlass ? Colors.transparent : p.bg,
       dividerColor: p.hairline,
       appBarTheme: AppBarTheme(
         backgroundColor: p.bg,
@@ -515,14 +563,17 @@ ThemeData buildHerdrTheme(
   String presetId = kDefaultThemePreset,
   HostThemeTokens? hostTokens,
   bool syncHostTheme = false,
+  String glassMode = 'off',
 }) {
   if (syncHostTheme && hostTokens != null) {
-    return hostTokens.toThemeData();
+    return hostTokens.toThemeData(glassMode: glassMode);
   }
   final preset = findThemePreset(presetId);
   final effectiveBrightness = preset?.brightness ?? brightness;
-  final p = preset?.palette ?? (effectiveBrightness == Brightness.dark ? HerdrPalette.dark : HerdrPalette.light);
-  final darkInk = effectiveBrightness == Brightness.dark ? p.bg : p.fg;
+  final base = preset?.palette ?? (effectiveBrightness == Brightness.dark ? HerdrPalette.dark : HerdrPalette.light);
+  final p = base.applyGlass(glassMode);
+  final isGlass = glassPresetFor(glassMode).id != 'off';
+  final darkInk = effectiveBrightness == Brightness.dark ? base.bg : base.fg;
   const lightInk = Colors.white;
   final scheme = ColorScheme(
     brightness: effectiveBrightness,
@@ -539,7 +590,7 @@ ThemeData buildHerdrTheme(
     useMaterial3: true,
     brightness: effectiveBrightness,
     colorScheme: scheme,
-    scaffoldBackgroundColor: p.bg,
+    scaffoldBackgroundColor: isGlass ? Colors.transparent : p.bg,
     dividerColor: p.hairline,
     appBarTheme: AppBarTheme(
       backgroundColor: p.bg,

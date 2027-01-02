@@ -531,6 +531,26 @@ class _HerdrHomeScreenState extends State<HerdrHomeScreen> with WidgetsBindingOb
                 ),
               if (!compact)
                 ValueListenableBuilder<int>(valueListenable: ch.chrome, builder: (_, _, _) => TopbarGithubPill(controller: c)),
+              if (isDesktopHost)
+                ValueListenableBuilder<int>(
+                  valueListenable: ch.theme,
+                  builder: (_, _, _) {
+                    final gp = glassPresetFor(c.desktopGlassMode);
+                    return IconButton(
+                      key: const Key('pad-glass-mode-btn'),
+                      tooltip: '유리 효과: ${gp.label} (클릭해 전환)',
+                      visualDensity: VisualDensity.compact,
+                      constraints: const BoxConstraints(minWidth: 28, minHeight: 28),
+                      padding: EdgeInsets.zero,
+                      onPressed: c.cycleDesktopGlassMode,
+                      icon: Icon(
+                        gp.id == 'off' ? Icons.blur_off_rounded : Icons.blur_on_rounded,
+                        size: 18,
+                        color: gp.id == 'off' ? p.dim : p.accent,
+                      ),
+                    );
+                  },
+                ),
               IconButton(
                 key: const Key('pad-settings-btn'),
                 tooltip: '설정',
@@ -557,8 +577,11 @@ class _HerdrHomeScreenState extends State<HerdrHomeScreen> with WidgetsBindingOb
   }
 
   Widget _buildPadThreadCanvas(HerdrAppController c, bool isWideDesktop, bool showPadInspector) {
+    final p = HerdrPalette.of(context);
     final ch = c.channels;
-    return Column(children: [
+    return ColoredBox(
+      color: p.bg,
+      child: Column(children: [
       _buildPadMainHeader(c, isWideDesktop, showPadInspector),
       VoiceCallBanner(call: _voiceCall),
       if (_padMainViewMode == _PadMainViewMode.browser)
@@ -600,7 +623,8 @@ class _HerdrHomeScreenState extends State<HerdrHomeScreen> with WidgetsBindingOb
         ),
       ],
       ValueListenableBuilder<int>(valueListenable: ch.status, builder: (_, _, _) => UnifiedBottomStatusBar(controller: c, onOpenInspectorTab: (tab) => _openInspector(tab, true, isWideDesktop))),
-    ]);
+    ]),
+    );
   }
 
   Widget _buildPhoneBody(HerdrAppController c, ViewportSpec vp) {

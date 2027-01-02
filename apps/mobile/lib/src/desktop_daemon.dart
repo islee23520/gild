@@ -147,7 +147,14 @@ class DesktopDaemonManager {
 
     for (final c in candidates) {
       try {
-        if (File(c).existsSync()) return c;
+        final f = File(c);
+        if (f.existsSync()) {
+          try {
+            return f.resolveSymbolicLinksSync();
+          } catch (_) {
+            return c;
+          }
+        }
       } catch (_) {}
     }
     return null;
@@ -164,14 +171,14 @@ class DesktopDaemonManager {
 
     final home = Platform.environment['HOME'] ?? Platform.environment['USERPROFILE'] ?? '';
     if (!Platform.isWindows) {
-      if (home.isNotEmpty) {
-        candidates.add('$home/.local/share/mise/shims/$binName');
-        candidates.add('$home/.asdf/shims/$binName');
-        candidates.add('$home/.local/bin/$binName');
-      }
       candidates.add('/opt/homebrew/bin/$binName');
       candidates.add('/usr/local/bin/$binName');
       candidates.add('/usr/bin/$binName');
+      if (home.isNotEmpty) {
+        candidates.add('$home/.local/bin/$binName');
+        candidates.add('$home/.local/share/mise/shims/$binName');
+        candidates.add('$home/.asdf/shims/$binName');
+      }
     }
 
     final pathEnv = Platform.environment['PATH'] ?? '';
@@ -182,7 +189,14 @@ class DesktopDaemonManager {
 
     for (final c in candidates) {
       try {
-        if (File(c).existsSync()) return c;
+        final f = File(c);
+        if (f.existsSync()) {
+          try {
+            return f.resolveSymbolicLinksSync();
+          } catch (_) {
+            return c;
+          }
+        }
       } catch (_) {}
     }
     return null;
@@ -224,7 +238,14 @@ class DesktopDaemonManager {
 
     for (final c in candidates) {
       try {
-        if (File(c).existsSync()) return c;
+        final f = File(c);
+        if (f.existsSync()) {
+          try {
+            return f.resolveSymbolicLinksSync();
+          } catch (_) {
+            return c;
+          }
+        }
       } catch (_) {}
     }
     return null;

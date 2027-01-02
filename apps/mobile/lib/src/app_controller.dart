@@ -10,6 +10,7 @@ import 'answer_card_layout.dart';
 import 'app_updater.dart';
 import 'biometric_lock.dart';
 import 'browser_session_state.dart';
+import 'desktop_platform.dart';
 import 'dori_inbox_policy.dart';
 import 'workspace_guests.dart';
 import 'api_client.dart';
@@ -821,6 +822,20 @@ class HerdrAppController extends ChangeNotifier {
     return url.isEmpty ? null : url;
   }
 
+  String desktopGlassMode = isDesktopHost ? 'medium' : 'off';
+
+  void setDesktopGlassMode(String mode) {
+    final norm = glassPresetFor(mode).id;
+    if (desktopGlassMode == norm) return;
+    desktopGlassMode = norm;
+    channels.bump(channels.theme);
+    channels.bump(channels.chrome);
+    _emit();
+    unawaited(SharedPreferences.getInstance().then((sp) => sp.setString('herdr.glassMode', norm)).catchError((_) => false));
+  }
+
+  void cycleDesktopGlassMode() => setDesktopGlassMode(nextGlassModeId(desktopGlassMode));
+
   ThemeMode get effectiveThemeMode =>
       (syncHostTheme && latestHostThemeTokens != null)
           ? (latestHostThemeTokens!.isDark ? ThemeMode.dark : ThemeMode.light)
@@ -831,6 +846,7 @@ class HerdrAppController extends ChangeNotifier {
         presetId: themePreset,
         hostTokens: latestHostThemeTokens,
         syncHostTheme: syncHostTheme,
+        glassMode: isDesktopHost ? desktopGlassMode : 'off',
       );
   Future<String?> refreshMediaTicket() =>
       demoMode ? Future.value(null) : _transport.refreshMediaTicket(activeProfile);

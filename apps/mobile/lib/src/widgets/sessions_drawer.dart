@@ -275,6 +275,7 @@ class _SessionsDrawerState extends State<SessionsDrawer> {
   String _search = '';
   String _drawerTab = 'spaces';
   bool _archivedOpen = false;
+  bool _desktopSearchOpen = false;
   final Set<String> _folded = {};
   final WheelFocusStepper _wheel = WheelFocusStepper();
 
@@ -401,7 +402,120 @@ class _SessionsDrawerState extends State<SessionsDrawer> {
         ),
       );
 
+      Widget buildDesktopQuickNav() {
+        final activeBg = p.isDark ? p.fg.withValues(alpha: 0.11) : p.bg;
+        Widget navRow({
+          required Key key,
+          required IconData icon,
+          required String label,
+          bool active = false,
+          int? count,
+          int alertCount = 0,
+          required VoidCallback onTap,
+        }) {
+          return Padding(
+            padding: const EdgeInsets.only(bottom: 1),
+            child: InkWell(
+              key: key,
+              onTap: onTap,
+              borderRadius: BorderRadius.circular(10),
+              child: Container(
+                height: 30,
+                padding: const EdgeInsets.symmetric(horizontal: 10),
+                decoration: BoxDecoration(
+                  color: active ? activeBg : Colors.transparent,
+                  borderRadius: BorderRadius.circular(10),
+                ),
+                child: Row(
+                  children: [
+                    Icon(icon, size: 15, color: active ? p.fg : p.muted),
+                    const SizedBox(width: 9),
+                    Expanded(
+                      child: Text(
+                        label,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                          color: active ? p.fg : p.muted,
+                          fontSize: 12.2,
+                          fontWeight: active ? FontWeight.w600 : FontWeight.w500,
+                        ),
+                      ),
+                    ),
+                    if (alertCount > 0) ...[
+                      Container(width: 5.5, height: 5.5, decoration: BoxDecoration(color: p.red, shape: BoxShape.circle)),
+                      const SizedBox(width: 3),
+                      Text('$alertCount', style: TextStyle(color: p.red, fontSize: 10.5, fontWeight: FontWeight.w700)),
+                    ] else if (count != null)
+                      Text('$count', style: TextStyle(color: active ? p.muted : p.dim, fontSize: 11, fontWeight: FontWeight.w500)),
+                  ],
+                ),
+              ),
+            ),
+          );
+        }
+
+        return Listener(
+          onPointerSignal: stepWheel,
+          child: Padding(
+            padding: const EdgeInsets.only(bottom: 6),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                navRow(
+                  key: const Key('drawer-desktop-search-toggle'),
+                  icon: Icons.search_rounded,
+                  label: 'Search',
+                  active: _desktopSearchOpen || _search.isNotEmpty,
+                  onTap: () => setState(() {
+                    _desktopSearchOpen = !_desktopSearchOpen;
+                    if (!_desktopSearchOpen) _search = '';
+                  }),
+                ),
+                navRow(
+                  key: const Key('drawer-tab-spaces'),
+                  icon: Icons.folder_outlined,
+                  label: 'Spaces',
+                  active: _drawerTab == 'spaces',
+                  count: totalSpaces,
+                  onTap: () => setState(() => _drawerTab = 'spaces'),
+                ),
+                navRow(
+                  key: const Key('drawer-tab-priority'),
+                  icon: Icons.smart_toy_outlined,
+                  label: 'Builders',
+                  active: _drawerTab == 'priority',
+                  count: priorityAgents.isNotEmpty ? priorityAgents.length : null,
+                  alertCount: blockedRoots.length,
+                  onTap: () => setState(() => _drawerTab = 'priority'),
+                ),
+                navRow(
+                  key: const Key('drawer-tab-sessions'),
+                  icon: Icons.chat_bubble_outline_rounded,
+                  label: 'Sessions',
+                  active: _drawerTab == 'sessions',
+                  count: c.fleetSessionHistory.isNotEmpty ? c.fleetSessionHistory.length : null,
+                  onTap: () {
+                    setState(() => _drawerTab = 'sessions');
+                    c.loadAllMachineSessionHistory();
+                  },
+                ),
+                navRow(
+                  key: const Key('drawer-desktop-resume-btn'),
+                  icon: Icons.history_rounded,
+                  label: 'Resume',
+                  onTap: () => showLaunchSessionSheet(context, c, initialTab: 'resume'),
+                ),
+              ],
+            ),
+          ),
+        );
+      }
+
       final topHeaderBuilders = <WidgetBuilder>[];
+      if (isDesktopHost) {
+        topHeaderBuilders.add((_) => KeyedSubtree(key: const ValueKey('drawer-item-segtabs'), child: buildDesktopQuickNav()));
+      }
       if (c.doriInfo != null) {
         topHeaderBuilders.add((_) => Padding(
               key: const ValueKey('drawer-item-dori'),
@@ -421,7 +535,9 @@ class _SessionsDrawerState extends State<SessionsDrawer> {
               ));
         }
       }
-      topHeaderBuilders.add((_) => KeyedSubtree(key: const ValueKey('drawer-item-segtabs'), child: segTabsBar));
+      if (!isDesktopHost) {
+        topHeaderBuilders.add((_) => KeyedSubtree(key: const ValueKey('drawer-item-segtabs'), child: segTabsBar));
+      }
 
       Widget buildListArea() {
         if (_drawerTab == 'sessions') {
@@ -665,25 +781,27 @@ class _SessionsDrawerState extends State<SessionsDrawer> {
                 ],
               ),
             ),
-            Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 2),
-              child: TextField(
-                onChanged: (v) => setState(() => _search = v),
-                style: TextStyle(color: p.fg, fontSize: 12.5),
-                decoration: InputDecoration(
-                  hintText: 'Search workspaces & builders…',
-                  hintStyle: TextStyle(color: p.dim, fontSize: 12),
-                  prefixIcon: Icon(Icons.search_rounded, size: 16, color: p.dim),
-                  isDense: true,
-                  filled: true,
-                  fillColor: p.surface,
-                  contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
-                  enabledBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(999), borderSide: BorderSide(color: p.hairline)),
-                  focusedBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(999), borderSide: BorderSide(color: p.dim)),
-                  border: OutlineInputBorder(borderRadius: BorderRadius.circular(999), borderSide: BorderSide(color: p.hairline)),
+            if (!isDesktopHost || _desktopSearchOpen || _search.isNotEmpty)
+              Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 2),
+                child: TextField(
+                  autofocus: isDesktopHost && _desktopSearchOpen,
+                  onChanged: (v) => setState(() => _search = v),
+                  style: TextStyle(color: p.fg, fontSize: 12.5),
+                  decoration: InputDecoration(
+                    hintText: 'Search workspaces & builders…',
+                    hintStyle: TextStyle(color: p.dim, fontSize: 12),
+                    prefixIcon: Icon(Icons.search_rounded, size: 16, color: p.dim),
+                    isDense: true,
+                    filled: true,
+                    fillColor: p.surface,
+                    contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+                    enabledBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(999), borderSide: BorderSide(color: p.hairline)),
+                    focusedBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(999), borderSide: BorderSide(color: p.dim)),
+                    border: OutlineInputBorder(borderRadius: BorderRadius.circular(999), borderSide: BorderSide(color: p.hairline)),
+                  ),
                 ),
               ),
-            ),
             Expanded(child: buildListArea()),
             if (quotas.isNotEmpty && isDesktopHost)
               Container(
@@ -1250,7 +1368,36 @@ class _SessionsDrawerState extends State<SessionsDrawer> {
         ),
         child: Row(
           children: [
-            Container(width: 6, height: 6, decoration: BoxDecoration(color: p.statusColor(s.status), shape: BoxShape.circle)),
+            if (isDesktopHost)
+              SizedBox(
+                width: 22,
+                height: 22,
+                child: Stack(
+                  clipBehavior: Clip.none,
+                  children: [
+                    TeammateAvatarBadge(
+                      teammate: teammateForSession(s),
+                      size: 22,
+                      showRing: false,
+                    ),
+                    Positioned(
+                      right: -1,
+                      bottom: -1,
+                      child: Container(
+                        width: 7,
+                        height: 7,
+                        decoration: BoxDecoration(
+                          color: p.statusColor(s.status),
+                          shape: BoxShape.circle,
+                          border: Border.all(color: p.chrome, width: 1.2),
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              )
+            else
+              Container(width: 6, height: 6, decoration: BoxDecoration(color: p.statusColor(s.status), shape: BoxShape.circle)),
             const SizedBox(width: 8),
             Expanded(
               child: Column(
@@ -1320,6 +1467,34 @@ class _SessionsDrawerState extends State<SessionsDrawer> {
           children: [
             if (isShell)
               Text('>_', style: TextStyle(color: active ? p.fg : p.dim, fontSize: 10, fontFamily: 'monospace', fontWeight: FontWeight.w600))
+            else if (isDesktopHost)
+              SizedBox(
+                width: 20,
+                height: 20,
+                child: Stack(
+                  clipBehavior: Clip.none,
+                  children: [
+                    TeammateAvatarBadge(
+                      teammate: teammateForSession(s),
+                      size: 20,
+                      showRing: false,
+                    ),
+                    Positioned(
+                      right: -1,
+                      bottom: -1,
+                      child: Container(
+                        width: 6.5,
+                        height: 6.5,
+                        decoration: BoxDecoration(
+                          color: p.statusColor(s.status),
+                          shape: BoxShape.circle,
+                          border: Border.all(color: p.chrome, width: 1.2),
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              )
             else
               Container(width: 6, height: 6, decoration: BoxDecoration(color: p.statusColor(s.status), shape: BoxShape.circle)),
             const SizedBox(width: 8),

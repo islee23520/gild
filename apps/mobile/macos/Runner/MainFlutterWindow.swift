@@ -11,6 +11,21 @@ class MainFlutterWindow: NSWindow {
     self.setContentSize(targetSize)
     self.center()
 
+    // Enable native macOS window vibrancy so translucent Gild glass chrome
+    // matches herdr-app's frosted backdrop.
+    self.isOpaque = false
+    self.backgroundColor = .clear
+    flutterViewController.backgroundColor = .clear
+
+    if let contentView = self.contentView {
+      let visualEffect = NSVisualEffectView(frame: contentView.bounds)
+      visualEffect.autoresizingMask = [.width, .height]
+      visualEffect.blendingMode = .behindWindow
+      visualEffect.material = .underWindowBackground
+      visualEffect.state = .active
+      contentView.addSubview(visualEffect, positioned: .below, relativeTo: nil)
+    }
+
     RegisterGeneratedPlugins(registry: flutterViewController)
 
     super.awakeFromNib()
