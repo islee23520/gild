@@ -10,7 +10,11 @@ NATIVE_DIR="$ROOT/apps/desktop-native"
 PATCH_FILE="$ROOT/apps/desktop/native/gild-branding.patch"
 UPSTREAM_REPO="https://github.com/herdrdev/herdr-app.git"
 UPSTREAM_COMMIT="68941536faeefc22b26934bff9849deb4339e6ae"
-ICON_PNG="$ROOT/apps/mobile/assets/branding/gonow-icon-1024.png"
+GHOSTTY_COMMIT="291fd050b9e9c293c8adb6a140742649b7e42d3a"
+ICON_PNG="$ROOT/apps/mobile/ios/Runner/Assets.xcassets/AppIcon.appiconset/Icon-App-1024x1024@1x.png"
+if [[ ! -f "$ICON_PNG" ]]; then
+  ICON_PNG="$ROOT/apps/mobile/assets/branding/gonow-icon-1024.png"
+fi
 ICON_SVG="$ROOT/apps/mobile/assets/branding/gonow-icon.svg"
 
 if [[ -x "/opt/homebrew/bin/cargo" ]]; then
@@ -20,23 +24,40 @@ else
 fi
 
 bootstrap_upstream() {
+  if [[ ! -f "$PATCH_FILE" ]]; then
+    echo "[gild-desktop] ERROR: missing branding patch at $PATCH_FILE" >&2
+    exit 1
+  fi
   if [[ ! -d "$NATIVE_DIR/.git" ]]; then
     echo "[gild-desktop] Cloning herdr-app ($UPSTREAM_COMMIT)..."
     git clone --depth 1 "$UPSTREAM_REPO" "$NATIVE_DIR"
-    git -C "$NATIVE_DIR" fetch --depth 1 origin "$UPSTREAM_COMMIT" || true
-    git -C "$NATIVE_DIR" checkout "$UPSTREAM_COMMIT" || true
+    git -C "$NATIVE_DIR" fetch --depth 1 origin "$UPSTREAM_COMMIT"
+    git -C "$NATIVE_DIR" checkout --detach "$UPSTREAM_COMMIT"
+  fi
+  local actual_head
+  actual_head="$(git -C "$NATIVE_DIR" rev-parse HEAD)"
+  if [[ "$actual_head" != "$UPSTREAM_COMMIT" ]]; then
+    echo "[gild-desktop] ERROR: upstream HEAD mismatch (got $actual_head, expected $UPSTREAM_COMMIT)" >&2
+    exit 1
   fi
   if [[ ! -f "$NATIVE_DIR/vendor/ghostty/build.zig" ]]; then
     echo "[gild-desktop] Initializing vendor/ghostty submodule..."
     git -C "$NATIVE_DIR" submodule update --init --depth 1 vendor/ghostty
   fi
-  if [[ -f "$PATCH_FILE" ]]; then
-    if git -C "$NATIVE_DIR" apply --check "$PATCH_FILE" 2>/dev/null; then
-      echo "[gild-desktop] Applying Gild branding patch..."
-      git -C "$NATIVE_DIR" apply "$PATCH_FILE"
-    else
-      echo "[gild-desktop] Branding patch already applied."
-    fi
+  local actual_ghostty
+  actual_ghostty="$(git -C "$NATIVE_DIR/vendor/ghostty" rev-parse HEAD)"
+  if [[ "$actual_ghostty" != "$GHOSTTY_COMMIT" ]]; then
+    echo "[gild-desktop] ERROR: vendor/ghostty HEAD mismatch (got $actual_ghostty, expected $GHOSTTY_COMMIT)" >&2
+    exit 1
+  fi
+  if git -C "$NATIVE_DIR" apply --check "$PATCH_FILE" 2>/dev/null; then
+    echo "[gild-desktop] Applying Gild branding patch..."
+    git -C "$NATIVE_DIR" apply "$PATCH_FILE"
+  elif git -C "$NATIVE_DIR" apply --reverse --check "$PATCH_FILE" 2>/dev/null; then
+    echo "[gild-desktop] Verified Gild branding patch already applied."
+  else
+    echo "[gild-desktop] ERROR: branding patch neither applies cleanly nor matches applied state." >&2
+    exit 1
   fi
 }
 
@@ -84,6 +105,7 @@ install_macos() {
   cp -f "$NATIVE_DIR/assets/icons/Gild.icns" "$app/Contents/Resources/Gild.icns"
   cp -f "$NATIVE_DIR/LICENSE" "$app/Contents/Resources/LICENSE-APACHE-2.0"
   cp -f "$NATIVE_DIR/THIRD-PARTY-NOTICES" "$app/Contents/Resources/THIRD-PARTY-NOTICES"
+  cp -f "$ROOT/THIRD-PARTY-NOTICES" "$app/Contents/Resources/GILD-THIRD-PARTY-NOTICES"
   cat > "$app/Contents/Info.plist" <<'PLIST'
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
@@ -121,6 +143,7 @@ install_linux() {
   chmod +x "$dst/gild"
   cp -f "$NATIVE_DIR/LICENSE" "$dst/LICENSE-APACHE-2.0"
   cp -f "$NATIVE_DIR/THIRD-PARTY-NOTICES" "$dst/THIRD-PARTY-NOTICES"
+  cp -f "$ROOT/THIRD-PARTY-NOTICES" "$dst/GILD-THIRD-PARTY-NOTICES"
   ln -sfn "$dst/gild" "$HOME/.local/bin/gild-desktop"
   [[ -f "$NATIVE_DIR/assets/icons/gild-desktop.svg" ]] && cp -f "$NATIVE_DIR/assets/icons/gild-desktop.svg" "$data/icons/hicolor/scalable/apps/dev.gild.desktop.svg"
   [[ -f "$NATIVE_DIR/assets/icons/gild-desktop.png" ]] && cp -f "$NATIVE_DIR/assets/icons/gild-desktop.png" "$data/icons/hicolor/512x512/apps/dev.gild.desktop.png"

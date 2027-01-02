@@ -759,6 +759,8 @@ void main() {
         ),
       );
       await tester.pump();
+      await tester.tap(find.textContaining('그래프'));
+      await tester.pumpAndSettle();
 
       expect(find.byKey(const Key('dag-run-awaiting-approval-badge')), findsOneWidget);
       expect(find.byKey(const Key('dag-node-awaiting-approval-deploy-approval')), findsOneWidget);

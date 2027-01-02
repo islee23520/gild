@@ -14,7 +14,7 @@ Companion operational references:
 2. **Thin Native Fabric**: `agent/` provides deterministic guardrails, git-backed memory, fast Rust hot-path execution (`gild-agent-core`), and standalone MIT local MCP bridges that plug directly into `agy` with minimal overhead.
 3. **Files-First Git SSOT**: Durable state lives in inspectable, version-controlled files (`.omo/` workspace ledgers/plans/canvases, git-backed `memfs`, hierarchical `AGENTS.md` indexes). Never replace git-backed files with a black-box SaaS or proprietary vector database.
 4. **Prompt-Below Deterministic Guardrails**: Safety, secret redaction, completion verification, failure diagnostics, and Human-on-the-Loop (HotL) approvals are enforced in deterministic code below the prompt (`runtime_secret_guard`, `action_guard_ext`, 4-state `completion_check`, `failed_turn_evidence`, cryptographic HotL receipts) rather than relying on prompt advice alone.
-5. **Public-Neutral Clean-Room MIT**: Every tracked file across the monorepo is 100% clean-room MIT and strictly public-neutral — zero personal hostnames, usernames, machine names, terminal IDs, UUIDs, local home paths, or secrets.
+5. **Public-Neutral Clean-Room MIT (with Apache-2.0 Native GPUI Desktop Host)**: Every tracked monorepo file is clean-room MIT and strictly public-neutral — zero personal hostnames, usernames, machine names, terminal IDs, UUIDs, local home paths, or secrets. The opt-in native GPUI desktop build (`scripts/build-desktop-native.sh` + `apps/desktop/native/gild-branding.patch`) builds from Apache-2.0 `herdrdev/herdr-app` with preserved Apache-2.0 `LICENSE` and `THIRD-PARTY-NOTICES`.
 
 ---
 
@@ -52,7 +52,7 @@ To prevent architectural drift, the following patterns are explicitly forbidden:
 - **No orchestration logic in Desktop or Mobile UI**: `apps/desktop/` and `apps/mobile/` render telemetry, edit canvases, and collect human approvals/voice input. All execution, retries, verification, and governance stay in `agy` + `agent/` (and `core/gildd`).
 - **No black-box memory database**: Keep `memfs` as plain, inspectable, git-committed Markdown files with deterministic maintenance (`autolink`, `debloat`, `audit`).
 - **No prompt-only safety or completion gates**: Secret redaction, destructive command guards, 4-state completion checks, and HotL approvals must be enforced deterministically in runtime code and hooks.
-- **No copyleft or proprietary code reuse**: All code, schemas, and assets remain 100% clean-room MIT.
+- **No copyleft or proprietary code reuse**: Tracked monorepo code, schemas, and assets remain clean-room MIT; the opt-in native GPUI desktop host (`scripts/build-desktop-native.sh`) uses permissive Apache-2.0 `herdrdev/herdr-app` with preserved notices.
 - **No GitHub Actions CI**: Never add `.github/workflows/*.yml`; verify locally and across the fleet via `scripts/verify-local.sh` and component test suites.
 
 ---

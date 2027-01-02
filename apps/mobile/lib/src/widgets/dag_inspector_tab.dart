@@ -24,7 +24,7 @@ class DagInspectorTab extends StatefulWidget {
 }
 
 class _DagInspectorTabState extends State<DagInspectorTab> {
-  String _subTab = 'runs', _selectedRun = '', _selectedNode = '';
+  String _subTab = 'board', _selectedRun = '', _selectedNodeRunKey = '', _selectedNodeId = '';
   bool _autoFollow = true;
   bool _showCompleted = false;
   List<Map<String, dynamic>> _factoryRuns = const [];
@@ -66,7 +66,8 @@ class _DagInspectorTabState extends State<DagInspectorTab> {
         _showCompleted = true;
       }
       _selectedRun = key;
-      _selectedNode = '';
+      _selectedNodeRunKey = '';
+      _selectedNodeId = '';
       _subTab = 'runs';
     });
   }
@@ -116,8 +117,8 @@ class _DagInspectorTabState extends State<DagInspectorTab> {
     final swarmMembers = widget.controller.inspector?.swarmMembers ?? const <Map<String, dynamic>>[];
     final boardTail = curRun != null ? asListVal(curRun['boardTail']) : const <Map<String, dynamic>>[];
     final runKey = '${curRun?['key'] ?? ''}';
-    final selId = (!_autoFollow && _selectedNode.startsWith('$runKey:'))
-        ? _selectedNode.substring('$runKey:'.length)
+    final selId = (!_autoFollow && _selectedNodeRunKey == runKey && _selectedNodeId.isNotEmpty)
+        ? _selectedNodeId
         : '';
     final selNode = selId.isNotEmpty ? nodes.where((n) => '${n['id']}' == selId).firstOrNull : null;
 
@@ -201,7 +202,7 @@ class _DagInspectorTabState extends State<DagInspectorTab> {
                 iconColor: p.accent,
                 label: '● 활성 실행 추적 (${activeRuns.first['name'] ?? activeRuns.first['key']})',
                 active: true,
-                onTap: () => setState(() { _autoFollow = true; _selectedRun = ''; _selectedNode = ''; }),
+                onTap: () => setState(() { _autoFollow = true; _selectedRun = ''; _selectedNodeRunKey = ''; _selectedNodeId = ''; }),
               ),
             ),
           if (_subTab == 'runs' && runs.length > 1)
@@ -213,7 +214,7 @@ class _DagInspectorTabState extends State<DagInspectorTab> {
                     p,
                     label: '● ${r['name'] ?? r['key']}',
                     active: runKey == '${r['key']}',
-                    onTap: () => setState(() { _autoFollow = false; _selectedRun = '${r['key']}'; }),
+                    onTap: () => setState(() { _autoFollow = false; _selectedRun = '${r['key']}'; _selectedNodeRunKey = ''; _selectedNodeId = ''; }),
                   ),
                 if (completedRuns.isNotEmpty && activeRuns.isNotEmpty)
                   _hairlinePill(
@@ -228,7 +229,7 @@ class _DagInspectorTabState extends State<DagInspectorTab> {
                       p,
                       label: '${r['name'] ?? r['key']}',
                       active: runKey == '${r['key']}',
-                      onTap: () => setState(() { _autoFollow = false; _selectedRun = '${r['key']}'; }),
+                      onTap: () => setState(() { _autoFollow = false; _selectedRun = '${r['key']}'; _selectedNodeRunKey = ''; _selectedNodeId = ''; }),
                     ),
               ]),
             ),
@@ -247,7 +248,8 @@ class _DagInspectorTabState extends State<DagInspectorTab> {
               onSelectNode: (nid) => setState(() {
                 _autoFollow = false;
                 _selectedRun = runKey;
-                _selectedNode = '$runKey:$nid';
+                _selectedNodeRunKey = runKey;
+                _selectedNodeId = nid;
               }),
             ),
             if (selNode != null) ...[const SizedBox(height: 8), _buildSelectedDetails(p, runKey, selNode)],

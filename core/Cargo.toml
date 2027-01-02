@@ -6,6 +6,7 @@ members = [
     "crates/gild-probes",
     "crates/gild-omarchy",
     "crates/gild-dori",
+    "crates/gild-client-core",
     "crates/gildd",
 ]
 
@@ -36,6 +37,8 @@ toml = "0.8"
 tower = "0.5"
 tracing = "0.1"
 tracing-subscriber = { version = "0.3", features = ["env-filter", "fmt"] }
+uniffi = "0.28"
+ureq = { version = "2", default-features = false, features = ["json", "tls"] }
 x25519-dalek = { version = "2", features = ["static_secrets"] }
 zeroize = { version = "1", features = ["derive"] }
 

@@ -159,8 +159,10 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.textContaining('SWARM × DAG 다이나믹 워크플로'), findsOneWidget);
 
-    // Switch to DAG tab and verify wave graph + connector painter + invalidate cache
+    // Switch to DAG tab (defaults to Board), then tap 그래프 to verify wave graph + connector painter
     await tester.tap(find.text('Factory 1'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.textContaining('그래프'));
     await tester.pumpAndSettle();
     expect(find.text('SWARM × DAG'), findsOneWidget);
     expect(find.text('WAVE 1'), findsOneWidget);

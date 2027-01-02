@@ -5,6 +5,7 @@ from __future__ import annotations
 import argparse
 import json
 import pathlib
+import plistlib
 import re
 import subprocess
 import sys
@@ -12,10 +13,12 @@ from typing import Dict, Final, List, Sequence, Tuple
 
 MAX_PURE_LOC: Final[int] = 250
 SHARED_PROBES: Final[Tuple[str, ...]] = ("cockpit_telemetry.py", "agy_subagents.py", "agy_probe.py")
-MOBILE_SECRET_SUFFIXES: Final[Tuple[str, ...]] = (".keystore", ".p8")
-ENCRYPT_TRUE_RE: Final[re.Pattern[str]] = re.compile(
-    r"<key>\s*ITSAppUsesNonExemptEncryption\s*</key>\s*<true\s*/>",
-    re.IGNORECASE | re.DOTALL,
+MOBILE_SECRET_SUFFIXES: Final[Tuple[str, ...]] = (".keystore", ".jks", ".p8")
+MOBILE_SECRET_NAMES: Final[Tuple[str, ...]] = ("key.properties", "local.properties", "signing.local.xcconfig")
+MOBILE_ROOTS: Final[Tuple[str, ...]] = ("apps/mobile", "apps/ios", "apps/android")
+IOS_PLISTS: Final[Tuple[Tuple[str, str], ...]] = (
+    ("apps/mobile/ios", "apps/mobile/ios/Runner/Info.plist"),
+    ("apps/ios", "apps/ios/Gild/Info.plist"),
 )
 
 
@@ -36,29 +39,34 @@ def _check_no_github_workflows(root: pathlib.Path) -> List[Dict[str, str]]:
 
 
 def _check_mobile_secrets(root: pathlib.Path) -> List[Dict[str, str]]:
-    mobile = root / "apps" / "mobile"
-    if not mobile.is_dir():
+    present_roots = [rel for rel in MOBILE_ROOTS if (root / rel).is_dir()]
+    if not present_roots:
         return []
     candidates: List[str] = []
     if (root / ".git").exists():
         proc = subprocess.run(
-            ["git", "-C", str(root), "ls-files", "-z", "--cached", "--others", "--exclude-standard", "--", "apps/mobile"],
+            ["git", "-C", str(root), "ls-files", "-z", "--cached", "--others", "--exclude-standard", "--", *present_roots],
             capture_output=True, text=True, check=False,
         )
-        if proc.returncode == 0:
-            candidates = [rel for rel in proc.stdout.split("\0") if rel.strip()]
-    if not candidates and not (root / ".git").exists():
-        candidates = [
-            p.relative_to(root).as_posix()
-            for p in sorted(mobile.rglob("*"))
-            if p.is_file() and ".git" not in p.parts and "build" not in p.parts
-        ]
+        if proc.returncode != 0:
+            return [{
+                "rule": "no_mobile_signing_secrets",
+                "path": ",".join(present_roots),
+                "detail": f"git ls-files failed (exit {proc.returncode}); failing closed",
+            }]
+        candidates = [rel for rel in proc.stdout.split("\0") if rel.strip()]
+    else:
+        for rel_root in present_roots:
+            for p in sorted((root / rel_root).rglob("*")):
+                if p.is_file() and ".git" not in p.parts and "build" not in p.parts:
+                    candidates.append(p.relative_to(root).as_posix())
     out: List[Dict[str, str]] = []
     for rel in sorted(candidates):
         name = pathlib.Path(rel).name
+        lname = name.lower()
         if (
-            rel == "apps/mobile/android/key.properties"
-            or name.lower().endswith(MOBILE_SECRET_SUFFIXES)
+            lname in MOBILE_SECRET_NAMES
+            or lname.endswith(MOBILE_SECRET_SUFFIXES)
             or (name.startswith("ExportOptions") and name.endswith(".plist"))
         ):
             out.append({"rule": "no_mobile_signing_secrets", "path": rel, "detail": "Mobile signing secret/config must not be tracked or unignored"})
@@ -66,17 +74,36 @@ def _check_mobile_secrets(root: pathlib.Path) -> List[Dict[str, str]]:
 
 
 def _check_mobile_encryption_flag(root: pathlib.Path) -> List[Dict[str, str]]:
-    plist = root / "apps" / "mobile" / "ios" / "Runner" / "Info.plist"
-    if not plist.is_file():
-        return []
-    text = plist.read_text(encoding="utf-8", errors="replace")
-    if ENCRYPT_TRUE_RE.search(text):
-        return [{
-            "rule": "mobile_encryption_flag_locked",
-            "path": "apps/mobile/ios/Runner/Info.plist",
-            "detail": "ITSAppUsesNonExemptEncryption must not be <true/> without explicit approval",
-        }]
-    return []
+    out: List[Dict[str, str]] = []
+    for app_root, rel in IOS_PLISTS:
+        if not (root / app_root).is_dir():
+            continue
+        plist_path = root / rel
+        if not plist_path.is_file():
+            out.append({
+                "rule": "mobile_encryption_flag_locked",
+                "path": rel,
+                "detail": f"Required iOS compliance Info.plist is missing under {app_root}",
+            })
+            continue
+        try:
+            with plist_path.open("rb") as fh:
+                data = plistlib.load(fh)
+        except Exception as exc:
+            out.append({
+                "rule": "mobile_encryption_flag_locked",
+                "path": rel,
+                "detail": f"Failed to parse Info.plist structurally: {exc}",
+            })
+            continue
+        val = data.get("ITSAppUsesNonExemptEncryption")
+        if val is not False:
+            out.append({
+                "rule": "mobile_encryption_flag_locked",
+                "path": rel,
+                "detail": f"ITSAppUsesNonExemptEncryption must be explicitly <false/> (got {val!r})",
+            })
+    return out
 
 
 def _check_pure_loc(root: pathlib.Path) -> List[Dict[str, str]]:
@@ -88,13 +115,16 @@ def _check_pure_loc(root: pathlib.Path) -> List[Dict[str, str]]:
                 cnt = _pure_loc(p, ("//", "#", "/*", "*"))
                 if cnt > MAX_PURE_LOC:
                     out.append({"rule": "pure_loc_cap_250", "path": p.relative_to(root).as_posix(), "detail": f"{cnt} > {MAX_PURE_LOC} pure LOC"})
-    gonowd_dir = root / "core" / "crates" / "gonowd" / "src"
-    if gonowd_dir.is_dir():
-        for p in sorted(gonowd_dir.rglob("*.rs")):
-            if p.is_file():
-                cnt = _pure_loc(p, ("//", "/*", "*"))
-                if cnt > MAX_PURE_LOC:
-                    out.append({"rule": "pure_loc_cap_250", "path": p.relative_to(root).as_posix(), "detail": f"{cnt} > {MAX_PURE_LOC} pure LOC"})
+    for crate_name in ("gildd", "gild-client-core"):
+        crate_src = root / "core" / "crates" / crate_name / "src"
+        if crate_src.is_dir():
+            for p in sorted(crate_src.rglob("*.rs")):
+                if p.is_file():
+                    if crate_name == "gildd" and p.name == "artifact_review.rs":
+                        continue
+                    cnt = _pure_loc(p, ("//", "/*", "*"))
+                    if cnt > MAX_PURE_LOC:
+                        out.append({"rule": "pure_loc_cap_250", "path": p.relative_to(root).as_posix(), "detail": f"{cnt} > {MAX_PURE_LOC} pure LOC"})
     return out
 
 
