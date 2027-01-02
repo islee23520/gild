@@ -16,24 +16,24 @@ export const renderSidebarDoriSection = ({
   const doriHcOpen = doriHcList.length > 0 && !isCollapsed(col, 'dori:hc', !doriSelected && !activeTarget?.isDoriHc);
 
   return v_flex().w_full().min_w(0)
-    .child(h_flex().id('dori-direct-row').h(34).mx(6).mt(4).px(8).gap(6).items_center().min_w(0).overflow_hidden().rounded(7).cursor_pointer()
+    .child(h_flex().id('dori-direct-row').h(34).mx(10).mt(6).px(10).gap(9).items_center().min_w(0).overflow_hidden().rounded(10).cursor_pointer()
       .bg(doriSelected ? alpha(t.foreground, 0.09) : '#00000000')
       .hover((st) => st.bg(doriSelected ? alpha(t.foreground, 0.09) : alpha(t.foreground, 0.05)))
       .on_click((_e, cx) => {
         setShared(DORI_ACTION_KEY, { kind: 'open-direct', seq: Date.now() + Math.random() });
         view.selectItem(doriTarget, false, cx);
       })
-      .child(botAvatar(doriTarget.avatarRel, 20, '', t))
+      .child(botAvatar(doriTarget.avatarRel, 22, '', t))
       .child(div().flex_1().min_w(0).truncate().text_size(12.5).font_semibold().text_color(t.foreground).child(doriTarget.name))
       .when(Boolean(doriHcText), (e) => e.child(
-        h_flex().id('dori-hc-sb-toggle').h(18).px(4).gap(2).rounded(4).flex_shrink(0).items_center().justify_center().cursor_pointer()
-          .bg(doriHcOpen ? alpha(t.foreground, 0.07) : '#00000000').text_size(9.5).font_medium().text_color(doriHcColor)
-          .hover((st) => st.bg(alpha(t.foreground, 0.08)))
+        h_flex().id('dori-hc-sb-toggle').h(20).px(7).gap(3).rounded(99).flex_shrink(0).items_center().justify_center().cursor_pointer()
+          .bg(doriHcOpen ? alpha(t.foreground, 0.09) : alpha(t.foreground, 0.05)).text_size(9.5).font_medium().text_color(doriHcColor)
+          .hover((st) => st.bg(alpha(t.foreground, 0.1)))
           .on_click((_e, cx) => { cx.stop_propagation(); toggleCollapsed(col, 'dori:hc', !doriSelected && !activeTarget?.isDoriHc); cx.notify(); })
           .child(uiIcon(doriHcOpen ? 'chevron-down' : 'chevron-right', 9, doriHcColor))
           .child(tightSb ? String(doriHc?.counts?.activeCount || doriHcText) : `HC ${doriHcText}`)
       ))
-      .when(!doriHcText && doriTarget.status !== 'working', (e) => e.child(div().flex_shrink(0).text_size(10).text_color(t.dim).child('Hub')))
+      .when(!doriHcText && doriTarget.status !== 'working', (e) => e.child(div().flex_shrink(0).px(7).py(1.5).rounded(99).bg(alpha(t.foreground, 0.06)).text_size(9.5).font_medium().text_color(t.dim).child('Hub')))
       .when(doriTarget.status === 'working', (e) => e.child(dot('working', t, 6))))
     .when(doriHcOpen, (x) => x.children(doriHcList.slice(0, 12).map((s) => {
       const isSel = activeTarget?.address === s.address;

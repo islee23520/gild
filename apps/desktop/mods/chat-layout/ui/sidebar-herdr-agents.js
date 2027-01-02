@@ -103,7 +103,7 @@ export const renderHerdrAgentsSection = ({
 
   if (model.totalAgents === 0) {
     rows.push(
-      div().px(14).py(6).text_size(11).text_color(t.dim).child('실행 중인 에이전트가 없습니다.')
+      div().px(20).py(6).text_size(11).text_color(t.dim).child('실행 중인 에이전트가 없습니다.')
     );
     return v_flex().w_full().min_w(0).children(rows);
   }

@@ -19,8 +19,8 @@ export const dot = (status, t, size = 6) =>
 
 export const statusPill = (status, t, label) => {
   const color = statusColor(status, t);
-  return h_flex().px(6).py(2).gap(5).items_center().flex_shrink(0).rounded(5)
-    .bg(alpha(color, 0.1))
+  return h_flex().px(8).py(2.5).gap(5).items_center().flex_shrink(0).rounded(99)
+    .bg(alpha(color, 0.12))
     .child(dot(status, t, 6))
     .child(div().text_size(10).font_semibold().text_color(color).child(label));
 };
@@ -39,9 +39,9 @@ export const miniStatusTag = (status, t) => {
 };
 
 export const badge = (text, t, accent = false) =>
-  h_flex().h(17).px(5).rounded(4).flex_shrink(0).items_center().justify_center()
-    .text_size(9.5).font_medium()
-    .bg(accent ? alpha(t.accent, 0.1) : alpha(t.foreground, 0.05))
+  h_flex().h(19).px(7).rounded(99).flex_shrink(0).items_center().justify_center()
+    .text_size(9.5).font_semibold()
+    .bg(accent ? alpha(t.accent, 0.14) : alpha(t.foreground, 0.06))
     .text_color(accent ? t.accent : t.muted)
     .child(text);
 
@@ -64,10 +64,11 @@ export const uiSpinner = (size = 12, color = null) => {
 };
 
 export const botAvatar = (avatarRel, size, fallbackChar, t) => {
-  const r = size >= 24 ? 6 : 4;
   const raw = String(avatarRel || '').trim();
   const src = raw && !raw.startsWith('data/chat-layout/dori-avatar') ? raw : GILD_DEFAULT_AVATAR_REL;
-  return image(src).size(size).rounded(r).flex_shrink(0);
+  return h_flex().size(size).rounded(99).flex_shrink(0).items_center().justify_center().overflow_hidden()
+    .bg(t ? alpha(t.accent, 0.16) : '#2a2e38').border(1).border_color(t ? alpha(t.border, 0.65) : '#3a3f4c')
+    .child(image(src).size(size).rounded(99));
 };
 
 export const userAvatar = (avatarRel, size = 30, t = null, { onClick = null, id = null } = {}) => {
@@ -84,7 +85,7 @@ export const userAvatar = (avatarRel, size = 30, t = null, { onClick = null, id 
 };
 
 export const reloadBtn = (id, loading, t, onClick, tip = '새로고침') =>
-  h_flex().id(id).tooltip(tip).h(26).px(7).rounded(6).cursor_pointer().flex_shrink(0).items_center().justify_center()
+  h_flex().id(id).tooltip(tip).size(26).rounded(99).cursor_pointer().flex_shrink(0).items_center().justify_center()
     .hover((s) => s.bg(alpha(t.foreground, 0.08)))
     .on_click(onClick)
     .child(loading ? uiSpinner(11, t.accent) : uiIcon('rotate', 11.5, t.muted));
@@ -99,9 +100,9 @@ export const viewModeToggle = (idPrefix, modeOrIsTerminal, onSetMode, t) => {
   const iconName = isTerm ? 'message' : 'terminal';
   const label = isTerm ? 'Chat' : 'Term';
   const tip = isTerm ? '채팅 모드로 전환' : '터미널 모드로 전환';
-  return h_flex().id(`${idPrefix}-mode-toggle`).tooltip(tip).h(26).px(8).gap(4).flex_shrink(0).items_center().justify_center()
-    .rounded(6).cursor_pointer().bg(t.surface).border(1).border_color(alpha(t.border, 0.75))
-    .text_size(10.5).font_medium().text_color(t.foreground)
+  return h_flex().id(`${idPrefix}-mode-toggle`).tooltip(tip).h(27).px(11).gap(5).flex_shrink(0).items_center().justify_center()
+    .rounded(99).cursor_pointer().bg(t.surface).border(1).border_color(alpha(t.border, 0.75))
+    .text_size(10.5).font_semibold().text_color(t.foreground)
     .hover((st) => st.bg(t.hover).border_color(t.accent))
     .on_click((_e, cx) => {
       cx.stop_propagation();
@@ -112,17 +113,17 @@ export const viewModeToggle = (idPrefix, modeOrIsTerminal, onSetMode, t) => {
 };
 
 export const chipBtn = (id, label, active, t, onClick) =>
-  h_flex().id(id).h(25).px(8).gap(4).rounded(6).cursor_pointer().flex_shrink(0).items_center().justify_center()
-    .bg(active ? alpha(t.foreground, 0.1) : alpha(t.foreground, 0.04))
+  h_flex().id(id).h(26).px(10).gap(4).rounded(99).cursor_pointer().flex_shrink(0).items_center().justify_center()
+    .bg(active ? alpha(t.foreground, 0.12) : alpha(t.foreground, 0.05))
     .text_size(10).font_semibold().text_color(active ? t.foreground : t.muted)
-    .hover((s) => s.bg(alpha(t.foreground, 0.1)).text_color(t.foreground))
+    .hover((s) => s.bg(alpha(t.foreground, 0.12)).text_color(t.foreground))
     .on_click(onClick).child(label);
 
 export const miniBtn = (id, label, accent, t, onClick, tip = '') =>
-  h_flex().id(id).when(Boolean(tip), (e) => e.tooltip(tip)).h(25).px(7).gap(4).rounded(6).cursor_pointer().flex_shrink(0).items_center().justify_center()
-    .bg(accent ? alpha(t.accent, 0.12) : alpha(t.foreground, 0.05))
-    .text_size(10).font_medium().text_color(accent ? t.accent : t.muted)
-    .hover((s) => s.bg(alpha(t.foreground, 0.1)).text_color(accent ? t.accent : t.foreground))
+  h_flex().id(id).when(Boolean(tip), (e) => e.tooltip(tip)).h(26).px(10).gap(4).rounded(99).cursor_pointer().flex_shrink(0).items_center().justify_center()
+    .bg(accent ? alpha(t.accent, 0.14) : alpha(t.foreground, 0.06))
+    .text_size(10).font_semibold().text_color(accent ? t.accent : t.muted)
+    .hover((s) => s.bg(alpha(t.foreground, 0.12)).text_color(accent ? t.accent : t.foreground))
     .on_click(onClick).child(label);
 
 export const modalHeader = (t, { id = 'modal-hdr', iconName = null, title = '', subtitle = '', actions = [], closeId = 'modal-close', onClose = null } = {}) =>
@@ -135,7 +136,7 @@ export const modalHeader = (t, { id = 'modal-hdr', iconName = null, title = '', 
     )
     .children(actions.filter(Boolean))
     .when(Boolean(onClose), (e) => e.child(
-      h_flex().id(closeId).size(26).rounded(6).items_center().justify_center().cursor_pointer().flex_shrink(0)
+      h_flex().id(closeId).size(26).rounded(99).items_center().justify_center().cursor_pointer().flex_shrink(0)
         .hover((s) => s.bg(alpha(t.foreground, 0.08)))
         .on_click(onClose).child(uiIcon('x', 12, t.muted))
     ));

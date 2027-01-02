@@ -20,7 +20,7 @@ const quotaGlyph = (label, sem, t) => {
 };
 
 export const renderGrokSidebarHero = ({
-  chatAgents = [], machineCount = 1, t, sbChrome, onOpenLauncher, onHideSidebar, stopDrag,
+  chatAgents = [], machineCount = 1, t, sbChrome, ids = {}, onOpenLauncher, onHideSidebar, stopDrag,
 }) => {
   const seeds = (chatAgents.length > 0 ? chatAgents.slice(0, 3) : DEFAULT_HERO_PERSONAS).map((a, idx) => ({
     address: a.address || `hero-${idx}`,
@@ -37,35 +37,41 @@ export const renderGrokSidebarHero = ({
       .on_click(onClick)
       .child(uiIcon(name, 12, strong ? t.foreground : t.muted));
 
-  return h_flex().w_full().min_w(0).flex_shrink(0)
-    .pl(Math.max(12, sbChrome?.padLeft || 12)).pr(10).pt(12).pb(8).gap(8).items_center()
+  return v_flex().w_full().min_w(0).flex_shrink(0).pb(6)
     .child(
-      h_flex().flex_shrink(0).items_center()
-        .children(seeds.map((p, idx) =>
-          div().ml(idx === 0 ? 0 : -8).rounded(99).p(1).bg(t.chrome)
-            .child(personaAvatar(p, null, t, { size: 24, showPresence: false, showTool: false, bgCutout: t.chrome }))
-        ))
+      h_flex().w_full().h(34).pl(Math.max(12, sbChrome?.padLeft || 12)).pr(10).gap(4).items_center()
+        .child(div().flex_1())
+        .child(iconBtn(ids.newTab || 'sidebar-new-tab', '새 에이전트 / 빌더 열기', 'plus', onOpenLauncher, true))
+        .child(iconBtn(ids.hide || 'sidebar-hide-btn', '사이드바 숨기기', 'panel', onHideSidebar, false))
     )
     .child(
-      v_flex().flex_1().min_w(0).gap(1)
-        .child(div().w_full().min_w(0).truncate().text_size(13.5).font_bold().text_color(t.foreground).child('Gild Factory'))
-        .child(div().w_full().min_w(0).truncate().text_size(10).text_color(t.dim).child(sub))
-    )
-    .child(iconBtn('sidebar-new-tab', '새 에이전트 / 빌더 열기', 'plus', onOpenLauncher, true))
-    .child(iconBtn('sidebar-hide-btn', '사이드바 숨기기', 'panel', onHideSidebar, false));
+      h_flex().w_full().min_w(0).px(16).pt(2).pb(4).gap(10).items_center()
+        .child(
+          h_flex().flex_shrink(0).items_center()
+            .children(seeds.map((p, idx) =>
+              div().ml(idx === 0 ? 0 : -8).rounded(99).p(1).bg(t.chrome)
+                .child(personaAvatar(p, null, t, { size: 26, showPresence: false, showTool: false, bgCutout: t.chrome }))
+            ))
+        )
+        .child(
+          v_flex().flex_1().min_w(0).gap(1)
+            .child(div().w_full().min_w(0).truncate().text_size(14.5).font_bold().text_color(t.foreground).child('Gild Factory'))
+            .child(div().w_full().min_w(0).truncate().text_size(10.5).text_color(t.dim).child(sub))
+        )
+    );
 };
 
 export const renderGrokQuickNav = ({
   activeTab, spacesCount = 0, priorityCount = 0, blockedCount = 0, searchOpen = false,
-  t, sem, onSearch, onTab, onResume,
+  ids = {}, t, sem, onSearch, onTab, onResume,
 }) => {
   const activeBg = sem.dark ? alpha(t.foreground, 0.11) : t.background;
   const navRow = (id, iconName, label, { active = false, count = null, alertCount = 0, onClick }) =>
-    h_flex().id(id).h(29).mx(8).px(10).gap(9).items_center().rounded(10).cursor_pointer()
+    h_flex().id(id).h(30).mx(10).px(10).gap(9).items_center().rounded(10).cursor_pointer()
       .bg(active ? activeBg : '#00000000')
       .hover((st) => st.bg(active ? activeBg : alpha(t.foreground, 0.05)))
       .on_click(onClick)
-      .child(uiIcon(iconName, 13, active ? t.foreground : t.muted))
+      .child(uiIcon(iconName, 13.5, active ? t.foreground : t.muted))
       .child(div().flex_1().min_w(0).truncate().text_size(12).when(active, (e) => e.font_semibold()).when(!active, (e) => e.font_medium()).text_color(active ? t.foreground : t.muted).child(label))
       .when(alertCount > 0, (e) => e.child(
         h_flex().gap(3).items_center().flex_shrink(0)
@@ -77,11 +83,11 @@ export const renderGrokQuickNav = ({
       ));
 
   return v_flex().id('sb-mode-tabs').w_full().min_w(0).flex_shrink(0).pb(4).gap(1)
-    .child(navRow('sidebar-search-btn', 'search', 'Search', { active: searchOpen, onClick: onSearch }))
-    .child(navRow('sb-tab-spaces', 'layers', 'Spaces', { active: activeTab === 'spaces', count: spacesCount, onClick: (_e, cx) => onTab('spaces', cx) }))
-    .child(navRow('sb-tab-priority', 'sparkles', 'Builders', { active: activeTab === 'priority', count: priorityCount > 0 ? priorityCount : null, alertCount: blockedCount, onClick: (_e, cx) => onTab('priority', cx) }))
-    .child(navRow('sb-tab-sessions', 'message', 'Sessions', { active: activeTab === 'sessions', onClick: (_e, cx) => onTab('sessions', cx) }))
-    .child(navRow('sidebar-history', 'clock', 'Resume', { active: false, onClick: onResume }));
+    .child(navRow(ids.search || 'sidebar-search-btn', 'search', 'Search', { active: searchOpen, onClick: onSearch }))
+    .child(navRow(ids.spaces || 'sb-tab-spaces', 'folder', 'Spaces', { active: activeTab === 'spaces', count: spacesCount, onClick: (_e, cx) => onTab('spaces', cx) }))
+    .child(navRow(ids.priority || 'sb-tab-priority', 'sparkles', 'Builders', { active: activeTab === 'priority', count: priorityCount > 0 ? priorityCount : null, alertCount: blockedCount, onClick: (_e, cx) => onTab('priority', cx) }))
+    .child(navRow(ids.sessions || 'sb-tab-sessions', 'message', 'Sessions', { active: activeTab === 'sessions', onClick: (_e, cx) => onTab('sessions', cx) }))
+    .child(navRow(ids.history || 'sidebar-history', 'clock', 'Resume', { active: false, onClick: onResume }));
 };
 
 export const renderOpenFactoryAccountsWidget = ({ quotas = [], t, sem, onOpenConfig }) => {

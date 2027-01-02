@@ -104,7 +104,7 @@ const renderNodeCard = (n, { curRun, insp, selected, t, pal, onSelect }) => {
     .child(h_flex().w_full().min_w(0).gap(n.compact ? 8 : 10).items_center()
       .child(div().relative().flex_shrink(0).p(2).rounded(99).border(2).border_color(ringCol).bg(pal.panel)
         .child(personaAvatar(avatarPersona, null, t, { size: avSize, showTool: false, bgCutout: pal.panel }))
-        .child(h_flex().absolute().top(-3).right(-3).size(15).rounded(99).items_center().justify_center().bg(pal.ink).text_size(8).font_bold().text_color(pal.ground).child(isWait ? '·' : String(stepNum))))
+        .child(h_flex().absolute().top(-4).right(-4).size(16).rounded(99).items_center().justify_center().bg(pal.ground).border(1.5).border_color(ringCol).text_size(8).font_bold().text_color(pal.ink).child(isWait ? '·' : String(stepNum))))
       .child(v_flex().flex_1().min_w(0).gap(2)
         .child(div().w_full().min_w(0).truncate().text_size(n.compact ? 10 : 11).font_bold().text_color(pal.ink).child(n.label || n.id))
         .child(h_flex().w_full().min_w(0).gap(4).items_center()
@@ -137,9 +137,9 @@ export const renderSelectedNodeDetails = (view, n, { curRun, insp, t, sem, onOpe
   const showRaw = Boolean(rawTrim && !redundantRaw);
   const peerMentions = (view._dagGraphMemo?.pipe?.mentionEdges || []).filter((m) => m.fromId === n.id || m.toId === n.id).slice(0, 4);
 
-  return v_flex().w_full().min_w(0).py(4).gap(7)
-    .child(h_flex().w_full().min_w(0).gap(7).items_center()
-      .child(personaAvatar(avatarPersona, nodeAvatarStatus(n.status), t, { size: 26, showTool: false, bgCutout: pal.ground }))
+  return v_flex().w_full().min_w(0).p(12).gap(8).rounded(16).bg(pal.dark ? alpha(pal.panel, 0.9) : pal.ground).border(1).border_color(pal.border)
+    .child(h_flex().w_full().min_w(0).gap(9).items_center()
+      .child(personaAvatar(avatarPersona, null, t, { size: 30, showTool: false, bgCutout: pal.panel }))
       .child(v_flex().flex_1().min_w(0).gap(1)
         .child(h_flex().w_full().min_w(0).gap(5).items_center()
           .child(div().flex_shrink(0).text_size(9).font_semibold().text_color(tone).child(meta.label))

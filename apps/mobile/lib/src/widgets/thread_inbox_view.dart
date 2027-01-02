@@ -191,17 +191,17 @@ class _ThreadInboxViewState extends State<ThreadInboxView> {
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Padding(
-            padding: const EdgeInsets.fromLTRB(16, 10, 12, 6),
+            padding: const EdgeInsets.fromLTRB(14, 10, 12, 6),
             child: Row(
               children: [
                 SizedBox(
-                  width: 56,
-                  height: 28,
+                  width: 46,
+                  height: 26,
                   child: Stack(
                     children: [
                       for (var i = 0; i < 3; i++)
                         Positioned(
-                          left: i * 14.0,
+                          left: i * 11.0,
                           child: Container(
                             padding: const EdgeInsets.all(1.5),
                             decoration: BoxDecoration(color: isPad ? p.chrome : p.bg, shape: BoxShape.circle),
@@ -209,7 +209,7 @@ class _ThreadInboxViewState extends State<ThreadInboxView> {
                               teammate: i < ordered.length && !ordered[i].isDori
                                   ? teammateForSession(ordered[i])
                                   : teammateForKey('factory-hero-$i'),
-                              size: 24,
+                              size: 22,
                               showRing: false,
                             ),
                           ),
@@ -217,18 +217,18 @@ class _ThreadInboxViewState extends State<ThreadInboxView> {
                     ],
                   ),
                 ),
-                const SizedBox(width: 8),
+                const SizedBox(width: 7),
                 Expanded(
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     mainAxisSize: MainAxisSize.min,
                     children: [
-                      Text('Gild Factory', maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(color: p.fg, fontSize: 16.5, fontWeight: FontWeight.w800, letterSpacing: -0.35)),
+                      Text('Gild Factory', maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(color: p.fg, fontSize: isPad ? 14.5 : 16, fontWeight: FontWeight.w800, letterSpacing: -0.3)),
                       Text(
                         '${groups.agentTotal} builders · ${c.machines.length} hosts',
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
-                        style: TextStyle(color: p.dim, fontSize: 11, fontWeight: FontWeight.w500, fontFeatures: const [FontFeature.tabularFigures()]),
+                        style: TextStyle(color: p.dim, fontSize: 10.5, fontWeight: FontWeight.w500, fontFeatures: const [FontFeature.tabularFigures()]),
                       ),
                     ],
                   ),

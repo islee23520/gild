@@ -172,7 +172,7 @@ export const renderSidebar = (ctx) => {
         return needs ? el.child(needs) : el;
       })
       .when(activeTab === 'spaces', (x) => withChild(
-        x.child(h_flex().id('sec-spaces-hdr').h(24).mt(4).px(14).gap(5).items_center()
+        x.child(h_flex().id('sec-spaces-hdr').h(24).mt(6).px(20).gap(5).items_center()
           .child(div().text_size(10.5).font_semibold().text_color(t.dim).child(tStr('sb.spacesHdr')))
           .child(div().flex_1())),
         renderHerdrSpacesSection({
@@ -181,7 +181,7 @@ export const renderSidebar = (ctx) => {
         }),
       ))
       .when(activeTab === 'priority', (x) => withChild(
-        x.child(h_flex().id('sec-priority-hdr').h(24).mt(4).px(14).gap(5).items_center()
+        x.child(h_flex().id('sec-priority-hdr').h(24).mt(6).px(20).gap(5).items_center()
           .child(div().text_size(10.5).font_semibold().text_color(t.dim).child(tStr('sb.priorityHdr')))
           .child(div().flex_1())),
         renderHerdrAgentsSection({ view, t, col, model: agentsModel, activeTarget, doriSelected, paneMap, priorityOnly: true }),

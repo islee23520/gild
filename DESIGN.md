@@ -95,3 +95,4 @@ Approved at OpenGestalt Epoch 1 Human Checkpoint for live Desktop GPUI (`0.1.125
 - **Floating Capsule Composer & Circular Monochrome CTA**: Use a floating capsule composer (`24px` slim / `20px` expanded) paired with a high-contrast solid monochrome circular `↑` send button (`999px` / `CircleBorder`).
 - **Calm Conversational Approval Cards**: Replace heavy amber warning banners with clean surface cards displaying status, concise metadata, secondary `보기` (`Look`) action, and solid monochrome `생체 승인` (`Approve`) pill CTA.
 - **Airy Borderless Lists & Clean User Bubbles**: Remove cluttered per-row horizontal dividers in Mobile session lists and remove `2.5px` colored left accent stripes from Mobile user chat bubbles in favor of clean rounded tonal surfaces.
+- **Left-Aligned Chat Baseline**: Both user and agent messages align cleanly on the left rail across Desktop and Mobile (never left/right split chat bubbles).
