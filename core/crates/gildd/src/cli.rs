@@ -1,30 +1,15 @@
 //! CLI commands for `gildd` (`doctor`, `status`, `login`, `start`, `update --verify-sha256`).
 
-use std::env;
-use std::fs;
-use std::net::SocketAddr;
-use std::path::{Path, PathBuf};
-
+use std::{env, fs, net::SocketAddr, path::{Path, PathBuf}};
 use serde::{Deserialize, Serialize};
 use serde_json::json;
 use sha2::{Digest, Sha256};
 
-use crate::cli_remote_view::cmd_remote_view;
-use crate::doctor::run_doctor;
-use crate::live_sync::spawn_live_sync_tasks;
-use crate::relay_client::run_relay_tunnel;
-use crate::routes::build_router;
-use crate::runtime::{DaemonConfig, DaemonState};
-use crate::DaemonError;
+use crate::{cli_remote_view::cmd_remote_view, doctor::run_doctor, live_sync::spawn_live_sync_tasks, relay_client::run_relay_tunnel, routes::build_router, runtime::{DaemonConfig, DaemonState}, DaemonError};
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
-struct HostConfigFile {
-    hub_url: String,
-    token: String,
-    host_id: String,
-    host_label: String,
-}
+struct HostConfigFile { hub_url: String, token: String, host_id: String, host_label: String }
 
 pub async fn run_cli(args: &[String]) -> Result<(), DaemonError> {
     match args.first().map(String::as_str) {
@@ -34,48 +19,31 @@ pub async fn run_cli(args: &[String]) -> Result<(), DaemonError> {
         Some("start") => cmd_start(&args[1..]).await,
         Some("update") => cmd_update(&args[1..]),
         Some("remote-view") => cmd_remote_view(&args[1..], &home_dir()),
-        _ => Err(DaemonError::Transport(
-            "usage: gildd <doctor|status|login|start|update|remote-view>".to_owned(),
-        )),
+        _ => Err(DaemonError::Transport("usage: gildd <doctor|status|login|start|update|remote-view>".to_owned())),
     }
 }
 
 fn cmd_doctor(args: &[String]) -> Result<(), DaemonError> {
-    let _json_flag = has_flag(args, "--json");
-    let home = home_dir();
-    let hc_bin = env::var_os("HERDR_HC_BIN")
-        .filter(|v| !v.is_empty())
-        .map(PathBuf::from);
+    let (_json_flag, home) = (has_flag(args, "--json"), home_dir());
+    let hc_bin = env::var_os("HERDR_HC_BIN").filter(|v| !v.is_empty()).map(PathBuf::from);
     let report = run_doctor(hc_bin.as_deref(), &home);
-    let json = serde_json::to_string_pretty(&report)
-        .map_err(|err| DaemonError::Transport(err.to_string()))?;
-    println!("{json}");
+    println!("{}", serde_json::to_string_pretty(&report).map_err(|err| DaemonError::Transport(err.to_string()))?);
     Ok(())
 }
 
 fn cmd_status(args: &[String]) -> Result<(), DaemonError> {
-    let config_dir = resolve_config_dir(args);
-    let home = home_dir();
-    let hc_bin = env::var_os("HERDR_HC_BIN")
-        .filter(|v| !v.is_empty())
-        .map(PathBuf::from);
-    let saved = load_host_config(&config_dir);
-    let report = run_doctor(hc_bin.as_deref(), &home);
+    let (config_dir, home) = (resolve_config_dir(args), home_dir());
+    let hc_bin = env::var_os("HERDR_HC_BIN").filter(|v| !v.is_empty()).map(PathBuf::from);
+    let (saved, report) = (load_host_config(&config_dir), run_doctor(hc_bin.as_deref(), &home));
     let out = json!({
         "loggedIn": saved.is_some(),
         "hubUrl": saved.as_ref().map(|c| c.hub_url.as_str()).unwrap_or(""),
         "hostId": saved.as_ref().map(|c| c.host_id.as_str()).unwrap_or(""),
         "hostLabel": saved.as_ref().map(|c| c.host_label.as_str()).unwrap_or(""),
-        "coreId": report.core_id,
-        "hcConnected": report.hc_connected,
-        "e2eeVersion": report.e2ee_version,
-        "dorifaceStatus": report.doriface_status,
-        "doriDetected": report.dori_detected,
-        "configDir": config_dir.display().to_string(),
+        "coreId": report.core_id, "hcConnected": report.hc_connected, "e2eeVersion": report.e2ee_version,
+        "dorifaceStatus": report.doriface_status, "doriDetected": report.dori_detected, "configDir": config_dir.display().to_string(),
     });
-    let json = serde_json::to_string_pretty(&out)
-        .map_err(|err| DaemonError::Transport(err.to_string()))?;
-    println!("{json}");
+    println!("{}", serde_json::to_string_pretty(&out).map_err(|err| DaemonError::Transport(err.to_string()))?);
     Ok(())
 }
 
@@ -117,8 +85,15 @@ async fn cmd_start(args: &[String]) -> Result<(), DaemonError> {
     if has_flag(args, "--auto-approve-pairing") {
         cfg.auto_approve_pairing = true;
     }
-    if has_flag(args, "--scheduler") {
-        cfg.scheduler_enabled = true;
+    if has_flag(args, "--scheduler") { cfg.scheduler_enabled = true; }
+    if let Some(raw) = flag_value(args, "--scheduler-interval-sec") {
+        let secs: u64 = raw.trim().parse().map_err(|err| DaemonError::Transport(format!("invalid --scheduler-interval-sec: {err}")))?;
+        cfg.scheduler_interval_sec = secs.max(crate::scheduler::MIN_SCHEDULER_INTERVAL_SEC);
+    }
+    for ws_raw in flag_values(args, "--scheduler-workspace") {
+        if ws_raw.starts_with('-') { return Err(DaemonError::Transport(format!("invalid --scheduler-workspace: {ws_raw}"))); }
+        let ws = PathBuf::from(ws_raw);
+        if !ws.as_os_str().is_empty() && !cfg.scheduler_workspaces.contains(&ws) { cfg.scheduler_workspaces.push(ws); }
     }
     if let Some(relay) = flag_value(args, "--relay").or_else(|| saved.as_ref().map(|s| s.hub_url.clone())) {
         cfg.relay_url = Some(relay);
@@ -242,7 +217,15 @@ fn home_dir() -> PathBuf {
     env::var_os("HOME").or_else(|| env::var_os("USERPROFILE")).map(PathBuf::from).unwrap_or_else(|| PathBuf::from("."))
 }
 
-fn has_flag(args: &[String], flag: &str) -> bool { args.iter().any(|a| a == flag) }
+fn has_flag(args: &[String], flag: &str) -> bool {
+    const VAL_FLAGS: &[&str] = &["--config-dir", "--bind", "--relay", "--hub", "--token", "--name", "--host-id", "--verify-sha256", "--file", "--dest", "--scheduler-interval-sec", "--scheduler-workspace"];
+    let mut i = 0;
+    while i < args.len() {
+        if args[i] == flag { return true; }
+        i += if VAL_FLAGS.contains(&args[i].as_str()) { 2 } else { 1 };
+    }
+    false
+}
 
 fn flag_value(args: &[String], flag: &str) -> Option<String> {
     let mut iter = args.iter();
@@ -251,6 +234,15 @@ fn flag_value(args: &[String], flag: &str) -> Option<String> {
         if let Some(rest) = arg.strip_prefix(&format!("{flag}=")) { return Some(rest.to_owned()); }
     }
     None
+}
+
+fn flag_values(args: &[String], flag: &str) -> Vec<String> {
+    let (mut out, mut iter, pref) = (Vec::new(), args.iter(), format!("{flag}="));
+    while let Some(arg) = iter.next() {
+        if arg == flag { if let Some(v) = iter.next() { out.push(v.clone()); } }
+        else if let Some(rest) = arg.strip_prefix(&pref) { out.push(rest.to_owned()); }
+    }
+    out
 }
 
 fn ct_eq_str(left: &str, right: &str) -> bool {

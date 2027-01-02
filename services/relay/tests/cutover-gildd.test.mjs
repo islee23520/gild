@@ -176,4 +176,43 @@ test('cutover scripts pass syntax/neutrality checks and never touch doriface-hos
   assert.match(psSrc, /\[switch\]\$DryRun/);
   assert.match(psSrc, /\[switch\]\$StopLegacy/);
   assert.match(psSrc, /\[switch\]\$Rollback/);
+  assert.match(psSrc, /\[switch\]\$Scheduler/);
+  assert.match(psSrc, /--scheduler-workspace/);
+});
+
+test('cutover-gildd.sh accepts --scheduler/--scheduler-interval-sec/--scheduler-workspace and rejects unsafe values', () => {
+  const sb = makeFakeSandbox();
+  try {
+    const ok = runCutover(
+      ['--dry-run', '--stop-legacy', '--scheduler', '--scheduler-interval-sec', '120', '--scheduler-workspace', '/srv/ws-a'],
+      { GILD_STATE_DIR: sb.stateDir, GILD_BIN_DIR: sb.binDir, GILD_BIN: sb.fakeGildd, GILD_SKIP_SERVICE_MGR: '0' },
+    );
+    assert.equal(ok.status, 0, ok.stderr);
+    assert.match(ok.stdout, /scheduler=1/);
+    assert.match(ok.stdout, /--scheduler-interval-sec 120/);
+    assert.match(ok.stdout, /--scheduler-workspace "\/srv\/ws-a"/);
+
+    const badWs = runCutover(
+      ['--dry-run', '--scheduler', '--scheduler-workspace', '/srv/<bad>'],
+      { GILD_STATE_DIR: sb.stateDir, GILD_BIN_DIR: sb.binDir, GILD_BIN: sb.fakeGildd },
+    );
+    assert.notEqual(badWs.status, 0);
+    assert.match(badWs.stderr, /Unsafe characters/i);
+
+    const optWs = runCutover(
+      ['--dry-run', '--scheduler', '--scheduler-workspace', '--auto-approve-pairing'],
+      { GILD_STATE_DIR: sb.stateDir, GILD_BIN_DIR: sb.binDir, GILD_BIN: sb.fakeGildd },
+    );
+    assert.notEqual(optWs.status, 0);
+    assert.match(optWs.stderr, /Unsafe characters/i);
+
+    const badInt = runCutover(
+      ['--dry-run', '--scheduler', '--scheduler-interval-sec', '5'],
+      { GILD_STATE_DIR: sb.stateDir, GILD_BIN_DIR: sb.binDir, GILD_BIN: sb.fakeGildd },
+    );
+    assert.notEqual(badInt.status, 0);
+    assert.match(badInt.stderr, /Invalid --scheduler-interval-sec/i);
+  } finally {
+    fs.rmSync(sb.root, { recursive: true, force: true });
+  }
 });

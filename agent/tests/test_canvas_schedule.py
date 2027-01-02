@@ -305,9 +305,11 @@ def test_tick_schedules_batch_deadline_clamps_timeout_and_defers_remaining(
     assert seen == [("cv-a", 65)]
     assert [e["id"] for e in res["executed"]] == ["a-first"]
     assert any(s["id"] == "b-second" and s["reason"] == "budget_exhausted" for s in res["skipped"])
-    # Deferred entry MUST NOT be marked fired
-    fired = json.loads(Path(cs._store_paths(str(tmp_path))[1]).read_text(encoding="utf-8"))["fired"]
-    assert "a-first" in fired and "b-second" not in fired
+    # Deferred entry MUST NOT be marked fired, and MUST be queued in deferred map
+    fdoc = json.loads(Path(cs._store_paths(str(tmp_path))[1]).read_text(encoding="utf-8"))
+    assert "a-first" in fdoc["fired"] and "b-second" not in fdoc["fired"]
+    assert fdoc["deferred"]["b-second"] == "2027-01-02T09:05:00+00:00"
+    assert any(s["id"] == "b-second" and s.get("deferred") is True for s in res["skipped"])
 
     # CLI passes --max-total-sec through and invalid <= 0 fails closed
     rc_low, low_out, _ = _run_cli(["schedule", "tick", "--now", "2027-01-02T09:05:00Z", "--execute", "--max-total-sec", "10", "--cwd", str(tmp_path), "--json"], tmp_path)
@@ -315,3 +317,108 @@ def test_tick_schedules_batch_deadline_clamps_timeout_and_defers_remaining(
     with pytest.raises(cs.ScheduleError) as exc_bad:
         cs.tick_schedules(str(tmp_path), now_iso="2027-01-02T09:05:00Z", execute=True, max_total_sec=0)
     assert exc_bad.value.code == "INVALID_TIMEOUT"
+
+
+def test_budget_exhausted_deferred_slot_retries_once_on_next_tick_and_expires_after_ttl(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    cs.register_schedule(str(tmp_path), "a-first", "cv-a", cron="5 9 * * *", tz="UTC", missed_policy="skip")
+    cs.register_schedule(str(tmp_path), "b-fixed", "cv-b", cron="5 9 * * *", tz="UTC", missed_policy="skip")
+    cs.register_schedule(str(tmp_path), "c-stale", "cv-c", cron="5 9 * * *", tz="UTC", missed_policy="skip")
+
+    clock = [2000.0]
+    seen: List[str] = []
+    monkeypatch.setattr(cs.time, "monotonic", lambda: clock[0])
+
+    def _fake_launch(cid: str, cwd: str, timeout: int = 300, dry_run: bool = False, initiator_principal: str = "", target_host: str = "local") -> dict:
+        seen.append(cid)
+        clock[0] += 80.0
+        return {"ok": True, "status": "completed"}
+
+    monkeypatch.setattr(canvas_eval, "launch_canvas", _fake_launch)
+
+    # At 09:05, a-first runs and consumes budget -> b-fixed & c-stale are deferred
+    r1 = cs.tick_schedules(str(tmp_path), now_iso="2027-01-02T09:05:00Z", execute=True, timeout=180, max_total_sec=120)
+    assert [e["id"] for e in r1["executed"]] == ["a-first"]
+    assert {s["id"] for s in r1["skipped"] if s.get("deferred")} == {"b-fixed", "c-stale"}
+
+    # At 09:06 (cron "5 9 * * *" does NOT match!), b-fixed retries once via deferred slot; c-stale defers again
+    clock[0] = 3000.0
+    r2 = cs.tick_schedules(str(tmp_path), now_iso="2027-01-02T09:06:00Z", execute=True, timeout=180, max_total_sec=120)
+    assert [e["id"] for e in r2["executed"]] == ["b-fixed"]
+    assert seen == ["cv-a", "cv-b"]
+
+    # At 09:07, b-fixed MUST NOT double-fire
+    r3 = cs.tick_schedules(str(tmp_path), now_iso="2027-01-02T09:07:00Z", execute=True)
+    assert [e["id"] for e in r3["executed"]] == ["c-stale"]
+
+    # Stale deferred entry (> 60 min old) is pruned without firing
+    fired_p = Path(cs._store_paths(str(tmp_path))[1])
+    fdoc = json.loads(fired_p.read_text(encoding="utf-8"))
+    fdoc["deferred"]["b-fixed"] = "2027-01-02T08:00:00+00:00"
+    fdoc["fired"].pop("b-fixed", None)
+    fired_p.write_text(json.dumps(fdoc), encoding="utf-8")
+    r4 = cs.tick_schedules(str(tmp_path), now_iso="2027-01-02T10:15:00Z", execute=True)
+    assert r4["executed"] == []
+    fdoc_after = json.loads(fired_p.read_text(encoding="utf-8"))
+    assert "b-fixed" not in fdoc_after.get("deferred", {})
+
+    # Deferred retry is strictly one-shot even if launch_canvas raises an exception
+    fdoc_after["deferred"]["b-fixed"] = "2027-01-02T11:05:00+00:00"
+    fired_p.write_text(json.dumps(fdoc_after), encoding="utf-8")
+    fail_calls: List[str] = []
+
+    def _boom(cid: str, *_a: object, **_kw: object) -> dict:
+        fail_calls.append(cid)
+        raise DagStoreError("boom", code="RUN_ERROR")
+
+    monkeypatch.setattr(canvas_eval, "launch_canvas", _boom)
+    r_fail1 = cs.tick_schedules(str(tmp_path), now_iso="2027-01-02T11:06:00Z", execute=True)
+    assert len(r_fail1["failed"]) == 1 and fail_calls == ["cv-b"]
+    r_fail2 = cs.tick_schedules(str(tmp_path), now_iso="2027-01-02T11:07:00Z", execute=True)
+    assert r_fail2["failed"] == [] and fail_calls == ["cv-b"]
+
+    # Re-registering a schedule ID invalidates its stale deferred slot BEFORE writing registry.json
+    fdoc_rep = json.loads(fired_p.read_text(encoding="utf-8"))
+    fdoc_rep["deferred"]["b-fixed"] = "2027-01-02T11:10:00+00:00"
+    fired_p.write_text(json.dumps(fdoc_rep), encoding="utf-8")
+    real_write = cs.dag_locks._atomic_write_0600
+    reg_p = cs._store_paths(str(tmp_path))[0]
+
+    def _fail_reg_write(path: str, payload: object) -> None:
+        if path == reg_p:
+            raise OSError("simulated registry write failure")
+        real_write(path, payload)
+
+    monkeypatch.setattr(cs.dag_locks, "_atomic_write_0600", _fail_reg_write)
+    with pytest.raises(OSError):
+        cs.register_schedule(str(tmp_path), "b-fixed", "cv-replacement", cron="5 9 * * *", tz="UTC", missed_policy="skip")
+    assert "b-fixed" not in json.loads(fired_p.read_text(encoding="utf-8")).get("deferred", {})
+    monkeypatch.setattr(cs.dag_locks, "_atomic_write_0600", real_write)
+    cs.register_schedule(str(tmp_path), "b-fixed", "cv-replacement", cron="5 9 * * *", tz="UTC", missed_policy="skip")
+
+    # Under catch_up_once, a failed deferred retry also consumes the slot watermark so it is strictly one-shot
+    cs.register_schedule(str(tmp_path), "d-catchup", "cv-cu", cron="5 12 * * *", tz="UTC", missed_policy="catch_up_once")
+    fdoc_cu = json.loads(fired_p.read_text(encoding="utf-8"))
+    fdoc_cu["deferred"]["d-catchup"] = "2027-01-02T12:05:00+00:00"
+    fired_p.write_text(json.dumps(fdoc_cu), encoding="utf-8")
+    cu_calls: List[str] = []
+    monkeypatch.setattr(canvas_eval, "launch_canvas", lambda cid, *_a, **_kw: (cu_calls.append(cid), (_ for _ in ()).throw(DagStoreError("boom", code="RUN_ERROR")))[1])
+    r_cu1 = cs.tick_schedules(str(tmp_path), now_iso="2027-01-02T12:06:00Z", execute=True)
+    assert len(r_cu1["failed"]) == 1 and cu_calls == ["cv-cu"]
+    r_cu2 = cs.tick_schedules(str(tmp_path), now_iso="2027-01-02T12:07:00Z", execute=True)
+    assert r_cu2["failed"] == [] and cu_calls == ["cv-cu"]
+
+    # HotL pause race: if approval becomes pending between tick_schedules and _run_entry, deferred & fired stay untouched
+    fdoc_race = json.loads(fired_p.read_text(encoding="utf-8"))
+    fdoc_race["fired"].pop("d-catchup", None)
+    fdoc_race["deferred"]["d-catchup"] = "2027-01-02T13:05:00+00:00"
+    fired_p.write_text(json.dumps(fdoc_race), encoding="utf-8")
+    checks = {"n": 0}
+    monkeypatch.setattr(cs, "_paused_approval_ids", lambda _cwd, _cid: (checks.__setitem__("n", checks["n"] + 1), ["ap-race"] if checks["n"] >= 2 else [])[1])
+    race_calls: List[str] = []
+    monkeypatch.setattr(canvas_eval, "launch_canvas", lambda cid, *_a, **_kw: (race_calls.append(cid), {"ok": True, "status": "completed"})[1])
+    r_race = cs.tick_schedules(str(tmp_path), now_iso="2027-01-02T13:06:00Z", execute=True)
+    assert r_race["exitCode"] == 2 and len(r_race["paused"]) == 1 and race_calls == []
+    fdoc_race_after = json.loads(fired_p.read_text(encoding="utf-8"))
+    assert "d-catchup" not in fdoc_race_after["fired"] and fdoc_race_after["deferred"]["d-catchup"] == "2027-01-02T13:05:00+00:00"

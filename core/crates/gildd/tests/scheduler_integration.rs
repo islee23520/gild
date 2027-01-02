@@ -9,8 +9,8 @@ use axum::http::{Request, StatusCode};
 use gildd::events::EventHub;
 use gildd::rpc_data::dispatch_inner_rpc;
 use gildd::scheduler::{
-    default_tasks, ScheduledTask, SchedulerHandle, TaskOutput, TaskRunner, TaskStatus,
-    DEFAULT_SCHEDULER_INTERVAL_SEC,
+    default_tasks, tasks_for_workspaces, ScheduledTask, SchedulerHandle, TaskOutput, TaskRunner,
+    TaskStatus, DEFAULT_SCHEDULER_INTERVAL_SEC,
 };
 use gildd::{build_router, evaluate_e2ee_gate, DaemonConfig, DaemonState, E2eePolicyDecision};
 use serde_json::{json, Value};
@@ -463,4 +463,29 @@ async fn default_canvas_task_alignment_and_start_based_last_run_at_ms() {
         rec.last_run_at_ms,
         report.ran_at_ms
     );
+}
+
+#[test]
+fn tasks_for_workspaces_generates_per_workspace_canvas_tasks_and_preserves_default() {
+    let empty = tasks_for_workspaces(&[]);
+    assert_eq!(empty.len(), 5);
+    assert_eq!(empty[4].id, "canvas_schedule_tick");
+    assert_eq!(empty[4].cwd, None);
+
+    let single = tasks_for_workspaces(&[std::path::PathBuf::from("/srv/alpha")]);
+    assert_eq!(single.len(), 5);
+    assert_eq!(single[4].id, "canvas_schedule_tick");
+    assert_eq!(single[4].cwd, Some(std::path::PathBuf::from("/srv/alpha")));
+
+    let multi = tasks_for_workspaces(&[
+        std::path::PathBuf::from("/srv/alpha-repo"),
+        std::path::PathBuf::from("/srv/beta_repo"),
+    ]);
+    assert_eq!(multi.len(), 6);
+    assert_eq!(multi[4].id, "canvas_schedule_tick:1:alpha-repo");
+    assert_eq!(multi[4].cwd, Some(std::path::PathBuf::from("/srv/alpha-repo")));
+    assert_eq!(multi[5].id, "canvas_schedule_tick:2:beta_repo");
+    assert_eq!(multi[5].cwd, Some(std::path::PathBuf::from("/srv/beta_repo")));
+    assert_eq!(multi[5].min_interval_sec, 0);
+    assert_eq!(multi[5].timeout_sec, 600);
 }

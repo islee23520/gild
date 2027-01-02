@@ -25,6 +25,7 @@ pub struct DaemonConfig {
     pub gild_bin: Option<PathBuf>,
     pub scheduler_enabled: bool,
     pub scheduler_interval_sec: u64,
+    pub scheduler_workspaces: Vec<PathBuf>,
     pub relay_url: Option<String>,
     pub relay_token: Option<String>,
     pub host_id: String,
@@ -44,6 +45,19 @@ impl DaemonConfig {
             .filter(|v| !v.is_empty())
             .map(PathBuf::from);
         let scheduler_enabled = std::env::var("GILD_SCHEDULER_ENABLED").ok().as_deref() == Some("1");
+        let scheduler_interval_sec = std::env::var("GILD_SCHEDULER_INTERVAL_SEC")
+            .ok()
+            .and_then(|v| v.trim().parse::<u64>().ok())
+            .unwrap_or(crate::scheduler::DEFAULT_SCHEDULER_INTERVAL_SEC)
+            .max(crate::scheduler::MIN_SCHEDULER_INTERVAL_SEC);
+        let mut scheduler_workspaces = Vec::new();
+        if let Some(raw) = std::env::var_os("GILD_SCHEDULER_WORKSPACES") {
+            for ws in std::env::split_paths(&raw) {
+                if !ws.as_os_str().is_empty() && !scheduler_workspaces.contains(&ws) {
+                    scheduler_workspaces.push(ws);
+                }
+            }
+        }
         Self {
             home_dir,
             config_dir,
@@ -53,9 +67,8 @@ impl DaemonConfig {
             hc_bin,
             gild_bin,
             scheduler_enabled,
-            scheduler_interval_sec: crate::scheduler::DEFAULT_SCHEDULER_INTERVAL_SEC.max(
-                crate::scheduler::MIN_SCHEDULER_INTERVAL_SEC,
-            ),
+            scheduler_interval_sec,
+            scheduler_workspaces,
             relay_url: None,
             relay_token: None,
             host_id: "local-host".to_owned(),

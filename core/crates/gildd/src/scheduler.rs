@@ -83,11 +83,16 @@ pub struct SchedulerHandle { inner: Arc<SchedulerInner> }
 impl SchedulerHandle {
     #[must_use]
     pub fn new(data_dir: PathBuf, gild_bin: Option<PathBuf>, enabled: bool, interval_sec: u64) -> Self {
+        Self::new_with_workspaces(data_dir, gild_bin, enabled, interval_sec, &[])
+    }
+
+    #[must_use]
+    pub fn new_with_workspaces(data_dir: PathBuf, gild_bin: Option<PathBuf>, enabled: bool, interval_sec: u64, workspaces: &[PathBuf]) -> Self {
         let runner: TaskRunner = Arc::new(move |task| {
             let bin = gild_bin.clone();
             Box::pin(async move { run_task_process(bin.as_deref(), &task).await })
         });
-        Self::with_runner(data_dir, default_tasks(), enabled, interval_sec, runner)
+        Self::with_runner(data_dir, tasks_for_workspaces(workspaces), enabled, interval_sec, runner)
     }
 
     #[must_use]
@@ -162,18 +167,31 @@ impl SchedulerHandle {
 }
 
 #[must_use]
-pub fn default_tasks() -> Vec<ScheduledTask> {
-    let t = |id: &str, args: &[&str], min_interval_sec: u64, timeout_sec: u64| ScheduledTask {
-        id: id.to_owned(), args: args.iter().map(|s| (*s).to_owned()).collect(),
-        min_interval_sec, timeout_sec, cwd: None,
+pub fn default_tasks() -> Vec<ScheduledTask> { tasks_for_workspaces(&[]) }
+
+#[must_use]
+pub fn tasks_for_workspaces(workspaces: &[PathBuf]) -> Vec<ScheduledTask> {
+    let t = |id: String, args: &[&str], min_interval_sec: u64, timeout_sec: u64, cwd: Option<PathBuf>| ScheduledTask {
+        id, args: args.iter().map(|s| (*s).to_owned()).collect(), min_interval_sec, timeout_sec, cwd,
     };
-    vec![
-        t("memory_autolink", &["memory", "autolink"], 300, 60),
-        t("memory_debloat", &["memory", "debloat"], 3600, 60),
-        t("memory_audit", &["memory", "audit"], 1800, 60),
-        t("fleet_health", &["doctor", "--json"], 300, 30),
-        t("canvas_schedule_tick", &["canvas", "schedule", "tick", "--execute", "--json", "--timeout", "180", "--max-total-sec", "540"], 0, 600),
-    ]
+    let canvas_args = &["canvas", "schedule", "tick", "--execute", "--json", "--timeout", "180", "--max-total-sec", "540"];
+    let mut tasks = vec![
+        t("memory_autolink".to_owned(), &["memory", "autolink"], 300, 60, None),
+        t("memory_debloat".to_owned(), &["memory", "debloat"], 3600, 60, None),
+        t("memory_audit".to_owned(), &["memory", "audit"], 1800, 60, None),
+        t("fleet_health".to_owned(), &["doctor", "--json"], 300, 30, None),
+    ];
+    if workspaces.is_empty() {
+        tasks.push(t("canvas_schedule_tick".to_owned(), canvas_args, 0, 600, None));
+    } else {
+        for (idx, ws) in workspaces.iter().enumerate() {
+            let raw = ws.file_name().and_then(|s| s.to_str()).unwrap_or("ws");
+            let clean: String = raw.chars().filter(|c| c.is_ascii_alphanumeric() || *c == '-' || *c == '_').take(24).collect();
+            let id = if workspaces.len() == 1 { "canvas_schedule_tick".to_owned() } else { format!("canvas_schedule_tick:{}:{}", idx + 1, if clean.is_empty() { "ws" } else { &clean }) };
+            tasks.push(t(id, canvas_args, 0, 600, Some(ws.clone())));
+        }
+    }
+    tasks
 }
 
 #[must_use]

@@ -18,6 +18,7 @@ VALID_HOOKS: Final[Tuple[str, ...]] = ("post-commit", "pre-push")
 VALID_POLICIES: Final[Tuple[str, ...]] = ("skip", "catch_up_once")
 MAX_CATCHUP_MINUTES: Final[int] = 1440
 _COORDINATOR_CLEANUP_MARGIN_SEC: Final[int] = 55
+_DEFERRED_TTL_MINUTES: Final[int] = 60
 _FIELD_BOUNDS: Final[Tuple[Tuple[int, int], ...]] = ((0, 59), (0, 23), (1, 31), (1, 12), (0, 7))
 _OFFSET_RE, _INT_RE = re.compile(r"^([+-])(\d{2}):(\d{2})$"), re.compile(r"^[0-9]+$")
 _UTC_NAMES: Final[FrozenSet[str]] = frozenset({"UTC", "Etc/UTC", "GMT"})
@@ -150,10 +151,11 @@ def register_schedule(cwd: str, schedule_id: str, canvas_id: str, *, cron: Optio
     resolve_tz(tz)
     if missed_policy not in VALID_POLICIES: raise ScheduleError(f"invalid missed policy: {missed_policy!r}", code="INVALID_CRON")
     machine, rcwd = dag_launch.validate_remote_target(target_machine, remote_cwd)
-    reg_p, _, lock_p, _ = _store_paths(cwd)
+    reg_p, fired_p, lock_p, _ = _store_paths(cwd)
     def _op() -> JsonMap:
         doc = _read_json(reg_p, "schedules"); schedules = doc["schedules"]; prev = schedules.get(sid) if isinstance(schedules.get(sid), dict) else {}; now = utc_now()
         rec: JsonMap = {"id": sid, "canvasId": cid, "cron": norm_cron, "tz": tz.strip(), "missedPolicy": missed_policy, "hooks": norm_hooks, "targetMachine": machine, "remoteCwd": rcwd, "enabled": bool(enabled), "createdAt": str(prev.get("createdAt") or now), "updatedAt": now}
+        if os.path.isfile(fired_p) and isinstance((fdoc := _read_json(fired_p, "fired")).get("deferred"), dict) and fdoc["deferred"].pop(sid, None) is not None: dag_locks._atomic_write_0600(fired_p, fdoc)
         schedules[sid] = rec; dag_locks._atomic_write_0600(reg_p, doc); return dict(rec)
     return _with_lock(lock_p, _op)
 
@@ -171,7 +173,11 @@ def remove_schedule(cwd: str, schedule_id: str) -> JsonMap:
         doc = _read_json(reg_p, "schedules")
         if sid not in doc["schedules"]: raise ScheduleError(f"schedule not found: {sid}", code="NOT_FOUND")
         doc["schedules"].pop(sid, None); dag_locks._atomic_write_0600(reg_p, doc)
-        if os.path.isfile(fired_p) and (fdoc := _read_json(fired_p, "fired"))["fired"].pop(sid, None) is not None: dag_locks._atomic_write_0600(fired_p, fdoc)
+        if os.path.isfile(fired_p):
+            fdoc = _read_json(fired_p, "fired")
+            rm_f = fdoc["fired"].pop(sid, None) is not None
+            rm_d = isinstance(fdoc.get("deferred"), dict) and fdoc["deferred"].pop(sid, None) is not None
+            if rm_f or rm_d: dag_locks._atomic_write_0600(fired_p, fdoc)
         return {"removed": sid}
     return _with_lock(lock_p, _op)
 
@@ -199,13 +205,14 @@ def _paused_approval_ids(cwd: str, canvas_id: str) -> List[str]:
     return [str(k) for k, v in sorted(pa.items()) if isinstance(v, Mapping) and v.get("status") == "pending"] if (summ.get("status") == "paused" and isinstance(pa, Mapping)) else []
 
 
-def _run_entry(cwd: str, entry: Mapping[str, JsonVal], slot: Optional[str], initiator: str, timeout: int, execute: bool, executed: List[JsonMap], paused: List[JsonMap], failed: List[JsonMap], on_fired: Optional[Callable[[str], None]] = None) -> None:
+def _run_entry(cwd: str, entry: Mapping[str, JsonVal], slot: Optional[str], initiator: str, timeout: int, execute: bool, executed: List[JsonMap], paused: List[JsonMap], failed: List[JsonMap], on_fired: Optional[Callable[[str], None]] = None, before_launch: Optional[Callable[[], None]] = None) -> None:
     sid, cid = str(entry["id"]), str(entry["canvasId"])
     if pend := _paused_approval_ids(cwd, cid): paused.append({"id": sid, "canvasId": cid, "slot": slot, "reason": "awaiting_approval", "pendingApprovalIds": pend}); return
     if not execute: executed.append({"id": sid, "canvasId": cid, "slot": slot, "status": "dry_run"}); return
     try:
         machine, _ = dag_launch.validate_remote_target(entry.get("targetMachine"), entry.get("remoteCwd"))  # type: ignore[arg-type]
         if machine is not None: raise DagStoreError(f"remote target {machine!r} requires remote staging before execution", code="REMOTE_STAGE_UNSUPPORTED")
+        if before_launch is not None: before_launch()
         res = canvas_eval.launch_canvas(cid, cwd, timeout=timeout, initiator_principal=initiator, target_host=str(entry.get("targetMachine") or "local"))
     except (DagStoreError, CanvasValidationError, ScheduleError, OSError, ValueError) as exc:
         failed.append({"id": sid, "canvasId": cid, "slot": slot, "code": str(getattr(exc, "code", "RUN_ERROR")), "error": str(exc)}); return
@@ -214,27 +221,50 @@ def _run_entry(cwd: str, entry: Mapping[str, JsonVal], slot: Optional[str], init
     else: executed.append({"id": sid, "canvasId": cid, "slot": slot, "status": str(res.get("status") or "completed")})
 
 
+def _resolve_deferred_slot(deferred: Dict[str, JsonVal], sid: str, last_iso: Optional[str], now_utc: datetime.datetime) -> Tuple[Optional[str], bool]:
+    raw = deferred.get(sid)
+    if not isinstance(raw, str): return None, False
+    try: def_utc = _parse_iso_utc(raw).replace(second=0, microsecond=0)
+    except ScheduleError: deferred.pop(sid, None); return None, True
+    last_utc = _parse_iso_utc(last_iso).replace(second=0, microsecond=0) if last_iso else None
+    age_min = (now_utc - def_utc).total_seconds() / 60.0
+    if (last_utc is not None and def_utc <= last_utc) or age_min < 0 or age_min > _DEFERRED_TTL_MINUTES:
+        deferred.pop(sid, None); return None, True
+    return def_utc.isoformat(), False
+
+
 def tick_schedules(cwd: str, *, now_iso: Optional[str] = None, execute: bool = False, timeout: int = 300, max_total_sec: Optional[int] = None) -> JsonMap:
     """Evaluate due cron schedules; dry-run performs zero writes and creates no lock or run files."""
     if max_total_sec is not None and max_total_sec < 1: raise ScheduleError("max_total_sec must be >= 1", code="INVALID_TIMEOUT")
     reg_p, fired_p, lock_p, _ = _store_paths(cwd); now_dt = _parse_iso_utc(now_iso) if now_iso is not None else datetime.datetime.now(datetime.timezone.utc)
+    now_utc = now_dt.astimezone(datetime.timezone.utc).replace(second=0, microsecond=0)
     def _run() -> JsonMap:
         scheds, fdoc = _read_json(reg_p, "schedules")["schedules"], _read_json(fired_p, "fired")
-        fired, executed, skipped, paused, failed = fdoc["fired"], [], [], [], []  # type: Dict[str, JsonVal], List[JsonMap], List[JsonMap], List[JsonMap], List[JsonMap]
+        fired, deferred = fdoc["fired"], (fdoc["deferred"] if isinstance(fdoc.get("deferred"), dict) else {})
+        fdoc["deferred"], executed, skipped, paused, failed, fdoc_dirty = deferred, [], [], [], [], False
         deadline = (time.monotonic() + max_total_sec) if (execute and max_total_sec is not None) else None
         for sid in sorted(scheds.keys()):
             entry = scheds[sid]
             if not isinstance(entry, dict) or not entry.get("enabled", True) or not entry.get("cron"): skipped.append({"id": sid, "reason": "disabled_or_no_cron"}); continue
-            slot = find_due_slot(str(entry["cron"]), str(entry.get("tz") or "UTC"), now_dt, (fired.get(sid) if isinstance(fired.get(sid), str) else None), str(entry.get("missedPolicy") or "skip"))
+            last_iso = fired.get(sid) if isinstance(fired.get(sid), str) else None
+            slot, used_deferred = find_due_slot(str(entry["cron"]), str(entry.get("tz") or "UTC"), now_dt, last_iso, str(entry.get("missedPolicy") or "skip")), False
+            if slot is None:
+                slot, pruned = _resolve_deferred_slot(deferred, sid, last_iso, now_utc); fdoc_dirty = fdoc_dirty or pruned; used_deferred = slot is not None
             if slot is None: skipped.append({"id": sid, "canvasId": str(entry["canvasId"]), "reason": "not_due"}); continue
             entry_timeout, cid = timeout, str(entry["canvasId"])
+            if execute and (pend := _paused_approval_ids(cwd, cid)): paused.append({"id": sid, "canvasId": cid, "slot": slot, "reason": "awaiting_approval", "pendingApprovalIds": pend}); continue
             if deadline is not None:
-                if pend := _paused_approval_ids(cwd, cid): paused.append({"id": sid, "canvasId": cid, "slot": slot, "reason": "awaiting_approval", "pendingApprovalIds": pend}); continue
                 avail = int(deadline - time.monotonic()) - _COORDINATOR_CLEANUP_MARGIN_SEC
-                if avail < 1: skipped.append({"id": sid, "canvasId": cid, "slot": slot, "reason": "budget_exhausted"}); continue
+                if avail < 1:
+                    deferred[sid] = slot; dag_locks._atomic_write_0600(fired_p, fdoc); fdoc_dirty = False
+                    skipped.append({"id": sid, "canvasId": cid, "slot": slot, "reason": "budget_exhausted", "deferred": True}); continue
                 entry_timeout = min(timeout, avail)
-            def _mark(s: str, _sid: str = sid) -> None: fired[_sid] = s; dag_locks._atomic_write_0600(fired_p, fdoc)
-            _run_entry(cwd, entry, slot, "scheduler:cron", entry_timeout, execute, executed, paused, failed, on_fired=_mark)
+            def _consume(_sid: str = sid, _slot: str = slot) -> None:
+                nonlocal fdoc_dirty
+                deferred.pop(_sid, None); fired[_sid] = _slot; dag_locks._atomic_write_0600(fired_p, fdoc); fdoc_dirty = False
+            def _mark(s: str, _sid: str = sid) -> None: fired[_sid] = s; deferred.pop(_sid, None); dag_locks._atomic_write_0600(fired_p, fdoc)
+            _run_entry(cwd, entry, slot, "scheduler:cron", entry_timeout, execute, executed, paused, failed, on_fired=_mark, before_launch=(_consume if (execute and (used_deferred or deferred.get(sid) == slot)) else None))
+        if execute and fdoc_dirty: dag_locks._atomic_write_0600(fired_p, fdoc)
         return {"ok": not failed, "dryRun": not execute, "executed": executed, "skipped": skipped, "paused": paused, "failed": failed, "exitCode": 2 if paused else (1 if failed else 0)}
     return _with_lock(lock_p, _run) if execute else _run()
 

@@ -75,11 +75,12 @@ impl DaemonState {
         let theme = load_initial_theme(&config.home_dir);
         let events = EventHub::new(core_id.clone());
         let dori = DoriDirectModule::new(config.home_dir.clone(), EnvOverride::default());
-        let scheduler = SchedulerHandle::new(
+        let scheduler = SchedulerHandle::new_with_workspaces(
             config.data_dir.clone(),
             config.gild_bin.clone(),
             config.scheduler_enabled,
             config.scheduler_interval_sec,
+            &config.scheduler_workspaces,
         );
         let (shutdown_tx, _) = watch::channel(false);
 

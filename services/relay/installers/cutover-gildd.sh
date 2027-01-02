@@ -9,12 +9,20 @@ DRY_RUN=0
 STOP_LEGACY=0
 ROLLBACK=0
 NO_START=0
+SCHEDULER_ENABLED="${GILD_SCHEDULER_ENABLED:-0}"
+SCHEDULER_INTERVAL_SEC="${GILD_SCHEDULER_INTERVAL_SEC:-}"
+SCHEDULER_WORKSPACES=()
+if [ -n "${GILD_SCHEDULER_WORKSPACES:-}" ]; then
+  IFS=':' read -r -a _env_ws <<< "$GILD_SCHEDULER_WORKSPACES"
+  for _w in "${_env_ws[@]}"; do [ -n "$_w" ] && SCHEDULER_WORKSPACES+=("$_w"); done
+fi
 SKIP_SERVICE_MGR="${GILD_SKIP_SERVICE_MGR:-0}"
 SHIM_MARKER="# gildd-deprecated-shim"
 
 usage() {
   cat <<'EOF'
 Usage: cutover-gildd.sh [--dry-run] [--stop-legacy] [--rollback] [--no-start]
+  [--scheduler] [--scheduler-interval-sec SEC] [--scheduler-workspace DIR]...
   [--state-dir DIR] [--db PATH] [--bin-dir DIR] [--bin PATH]
 EOF
 }
@@ -29,6 +37,9 @@ while [ "$#" -gt 0 ]; do
     --stop-legacy) STOP_LEGACY=1; shift ;;
     --rollback) ROLLBACK=1; shift ;;
     --no-start) NO_START=1; shift ;;
+    --scheduler) SCHEDULER_ENABLED=1; shift ;;
+    --scheduler-interval-sec) SCHEDULER_INTERVAL_SEC="$2"; shift 2 ;;
+    --scheduler-workspace) SCHEDULER_WORKSPACES+=("$2"); shift 2 ;;
     --state-dir) STATE_DIR="$2"; shift 2 ;;
     --db) DB_PATH="$2"; shift 2 ;;
     --bin-dir) BIN_DIR="$2"; shift 2 ;;
@@ -47,6 +58,21 @@ if [ -z "$GILD_BIN" ]; then
   if [ -x "$BIN_DIR/gildd" ]; then GILD_BIN="$BIN_DIR/gildd"
   else GILD_BIN="$(command -v gildd 2>/dev/null || echo "$BIN_DIR/gildd")"; fi
 fi
+
+validate_scheduler_opts() {
+  if [ -n "$SCHEDULER_INTERVAL_SEC" ]; then
+    [[ "$SCHEDULER_INTERVAL_SEC" =~ ^[0-9]+$ ]] && [ "$SCHEDULER_INTERVAL_SEC" -ge 10 ] || die "Invalid --scheduler-interval-sec (must be integer >= 10): $SCHEDULER_INTERVAL_SEC" 1
+  fi
+  local ws
+  for ws in "${SCHEDULER_WORKSPACES[@]:-}"; do
+    [ -z "$ws" ] && continue
+    case "$ws" in
+      -*|*$'\n'*|*$'\r'*|*'<'*|*'>'*|*'&'*|*'"'*|*"'"*) die "Unsafe characters in --scheduler-workspace: $ws" 1 ;;
+    esac
+  done
+}
+
+validate_scheduler_opts
 
 detect_legacy_lock() {
   [ -f "$LOCK_FILE" ] || return 1
@@ -161,17 +187,31 @@ start_gildd_service() {
     log "Skipping gildd OS service registration (--no-start or GILD_SKIP_SERVICE_MGR=1)."
     return 0
   fi
-  [ "$DRY_RUN" -eq 1 ] && { log "[dry-run] install and start gildd user service using $GILD_BIN (doriface-host untouched)"; return 0; }
+  local extra_cli="" extra_plist="" ws
+  if [ "$SCHEDULER_ENABLED" = "1" ]; then
+    extra_cli=" --scheduler"
+    extra_plist="<string>--scheduler</string>"
+    if [ -n "$SCHEDULER_INTERVAL_SEC" ]; then
+      extra_cli="${extra_cli} --scheduler-interval-sec ${SCHEDULER_INTERVAL_SEC}"
+      extra_plist="${extra_plist}<string>--scheduler-interval-sec</string><string>${SCHEDULER_INTERVAL_SEC}</string>"
+    fi
+    for ws in "${SCHEDULER_WORKSPACES[@]:-}"; do
+      [ -z "$ws" ] && continue
+      extra_cli="${extra_cli} --scheduler-workspace \"${ws}\""
+      extra_plist="${extra_plist}<string>--scheduler-workspace</string><string>${ws}</string>"
+    done
+  fi
+  [ "$DRY_RUN" -eq 1 ] && { log "[dry-run] install and start gildd user service using $GILD_BIN (scheduler=${SCHEDULER_ENABLED}${extra_cli}, doriface-host untouched)"; return 0; }
   if [ "$OS_NAME" = "linux" ] && command -v systemctl >/dev/null 2>&1; then
     local unit_dir="$HOME/.config/systemd/user"
     mkdir -p "$unit_dir"
-    printf '[Unit]\nDescription=Gild Rust E2EE Host Daemon\nAfter=network-online.target\n\n[Service]\nExecStart=%s start --config-dir %s\nRestart=always\nRestartSec=3\n\n[Install]\nWantedBy=default.target\n' "$GILD_BIN" "$STATE_DIR" > "$unit_dir/gildd.service"
+    printf '[Unit]\nDescription=Gild Rust E2EE Host Daemon\nAfter=network-online.target\n\n[Service]\nExecStart=%s start --config-dir %s%s\nRestart=always\nRestartSec=3\n\n[Install]\nWantedBy=default.target\n' "$GILD_BIN" "$STATE_DIR" "$extra_cli" > "$unit_dir/gildd.service"
     systemctl --user daemon-reload >/dev/null 2>&1 || true
     systemctl --user enable --now gildd.service >/dev/null 2>&1 || warn "Could not start gildd.service automatically."
   elif [ "$OS_NAME" = "darwin" ] && command -v launchctl >/dev/null 2>&1; then
     local plist="$HOME/Library/LaunchAgents/dev.gild.gildd.plist"
     mkdir -p "$(dirname "$plist")" "$HOME/Library/Logs"
-    printf '<?xml version="1.0" encoding="UTF-8"?>\n<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">\n<plist version="1.0"><dict><key>Label</key><string>dev.gild.gildd</string><key>ProgramArguments</key><array><string>%s</string><string>start</string><string>--config-dir</string><string>%s</string></array><key>RunAtLoad</key><true/><key>KeepAlive</key><true/></dict></plist>\n' "$GILD_BIN" "$STATE_DIR" > "$plist"
+    printf '<?xml version="1.0" encoding="UTF-8"?>\n<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">\n<plist version="1.0"><dict><key>Label</key><string>dev.gild.gildd</string><key>ProgramArguments</key><array><string>%s</string><string>start</string><string>--config-dir</string><string>%s</string>%s</array><key>RunAtLoad</key><true/><key>KeepAlive</key><true/></dict></plist>\n' "$GILD_BIN" "$STATE_DIR" "$extra_plist" > "$plist"
     launchctl unload "$plist" >/dev/null 2>&1 || true
     launchctl load "$plist" >/dev/null 2>&1 || warn "Could not load dev.gild.gildd automatically."
   fi

@@ -130,11 +130,11 @@ def test_dag_launch_and_canvas_launch_fail_closed_on_remote_target(tmp_path: Pat
     assert exc_exec.value.code == "REMOTE_STAGE_UNSUPPORTED"
     assert not (tmp_path / ".omo" / "dags" / "runs" / "ok-rem.json").exists()
 
-    # Non-local continuation snapshot MUST fail closed on resume before lock/coordinator launch
+    # Remote continuation snapshot MUST fail closed on resume before lock/coordinator launch
     rdir = tmp_path / ".omo" / "dags" / "runs"
     rdir.mkdir(parents=True, exist_ok=True)
     (rdir / "ok-rem.continuation.json").write_text(
-        json.dumps({"canvasId": "ok-rem", "kind": "dag", "waves": [], "pendingChallengeIds": [], "targetHost": "worker-a"}),
+        json.dumps({"canvasId": "ok-rem", "kind": "dag", "waves": [], "pendingChallengeIds": [], "targetMachine": "worker-a", "remoteCwd": "/srv/repo", "targetHost": "worker-a"}),
         encoding="utf-8",
     )
     with pytest.raises(DagStoreError) as exc_res:

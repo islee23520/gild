@@ -5,6 +5,9 @@ param(
   [switch]$StopLegacy,
   [switch]$Rollback,
   [switch]$NoStart,
+  [switch]$Scheduler,
+  [int]$SchedulerIntervalSec = 0,
+  [string[]]$SchedulerWorkspace = @(),
   [string]$StateDir = $(if ($env:GILD_STATE_DIR) { $env:GILD_STATE_DIR } else { Join-Path $HOME ".config\gild-host" }),
   [string]$DbPath = $(if ($env:GILD_DB_PATH) { $env:GILD_DB_PATH } else { "" }),
   [string]$BinDir = $(if ($env:GILD_BIN_DIR) { $env:GILD_BIN_DIR } else { Join-Path $HOME ".local\bin" }),
@@ -14,6 +17,20 @@ param(
 $ErrorActionPreference = "Stop"
 
 $SkipServiceMgr = ($env:GILD_SKIP_SERVICE_MGR -eq "1")
+$UseScheduler = $Scheduler.IsPresent -or ($env:GILD_SCHEDULER_ENABLED -eq "1")
+if ($SchedulerIntervalSec -eq 0 -and $env:GILD_SCHEDULER_INTERVAL_SEC) {
+  if ($env:GILD_SCHEDULER_INTERVAL_SEC -notmatch '^\d+$') { throw "Invalid GILD_SCHEDULER_INTERVAL_SEC" }
+  $SchedulerIntervalSec = [int]$env:GILD_SCHEDULER_INTERVAL_SEC
+}
+if ($SchedulerIntervalSec -lt 0 -or ($SchedulerIntervalSec -gt 0 -and $SchedulerIntervalSec -lt 10)) {
+  throw "Invalid -SchedulerIntervalSec (must be >= 10)"
+}
+if ($SchedulerWorkspace.Count -eq 0 -and $env:GILD_SCHEDULER_WORKSPACES) {
+  $SchedulerWorkspace = @($env:GILD_SCHEDULER_WORKSPACES -split ';' | Where-Object { $_ -ne "" })
+}
+foreach ($Ws in $SchedulerWorkspace) {
+  if ($Ws.StartsWith("-") -or ($Ws -match '["`\r\n]')) { throw "Unsafe characters in -SchedulerWorkspace: $Ws" }
+}
 $BackupRoot = if ($env:GILD_BACKUP_ROOT) { $env:GILD_BACKUP_ROOT } else { Join-Path $StateDir ".cutover-backups" }
 $LockFile = Join-Path $StateDir "gild-host.lock"
 $ShimPath = Join-Path $BinDir "gild-host.cmd"
@@ -174,11 +191,19 @@ function Start-GilddService {
     Write-Cutover "Skipping gildd Scheduled Task registration (-NoStart or GILD_SKIP_SERVICE_MGR=1)."
     return
   }
+  $TaskArgs = "start --config-dir `"$StateDir`""
+  if ($UseScheduler) {
+    $TaskArgs += " --scheduler"
+    if ($SchedulerIntervalSec -gt 0) { $TaskArgs += " --scheduler-interval-sec $SchedulerIntervalSec" }
+    foreach ($Ws in $SchedulerWorkspace) {
+      if ($Ws) { $TaskArgs += " --scheduler-workspace `"$Ws`"" }
+    }
+  }
   if ($DryRun) {
-    Write-Cutover "[dry-run] register and start Scheduled Task $GonowTask using $GonowBin (doriface-host untouched)"
+    Write-Cutover "[dry-run] register and start Scheduled Task $GonowTask using $GonowBin ($TaskArgs, doriface-host untouched)"
     return
   }
-  $Action = New-ScheduledTaskAction -Execute $GonowBin -Argument "start --config-dir `"$StateDir`""
+  $Action = New-ScheduledTaskAction -Execute $GonowBin -Argument $TaskArgs
   $Trigger = New-ScheduledTaskTrigger -AtLogOn
   Register-ScheduledTask -TaskName $GonowTask -Action $Action -Trigger $Trigger -Force | Out-Null
   Start-ScheduledTask -TaskName $GonowTask -ErrorAction SilentlyContinue

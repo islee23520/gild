@@ -282,15 +282,16 @@ def launch_canvas(canvas_id: str, cwd: str, timeout: int = 300, dry_run: bool = 
 
 def resume_canvas(key: str, cwd: str, timeout: int = 300) -> JsonMap:
     """Verify pending approval receipts and resume a paused canvas workflow from its continuation snapshot."""
-    work, rdir = _prep_work(cwd, timeout); cont = approval.load_continuation(str(rdir), key); host = str(cont.get("targetHost") or "local").strip()
-    if host and host.lower() != "local": raise DagStoreError(f"remote target {host!r} requires remote staging before resume", code="REMOTE_STAGE_UNSUPPORTED")
+    from canvas_store import CanvasStore  # noqa: PLC0415
+    work, rdir = _prep_work(cwd, timeout); cont = approval.load_continuation(str(rdir), key)
+    try: doc: Optional[JsonMap] = CanvasStore(str(work)).get_canvas(str(cont.get("canvasId") or key))["canvas"]
+    except CanvasValidationError: doc = None
+    trig = (compile_canvas(doc, allow_approval_gates=True).get("trigger") if isinstance(doc, Mapping) else None) or {}
+    t_mach, t_cwd = (cont.get("targetMachine") or (trig.get("targetMachine") if isinstance(trig, Mapping) else None)), (cont.get("remoteCwd") or (trig.get("remoteCwd") if isinstance(trig, Mapping) else None))
+    if dag_launch.validate_remote_target(t_mach, t_cwd)[0] is not None: raise DagStoreError(f"remote target {t_mach!r} requires remote staging before resume", code="REMOTE_STAGE_UNSUPPORTED")
     lock = _acquire_run_lock(rdir, key)
     try:
         cache = DagCache(key, cwd=str(work), kind=str(cont.get("kind") or "dag")); approval.verify_continuation_ready(cache, str(work), cont)
-        from canvas_store import CanvasStore  # noqa: PLC0415
-        try: doc: Optional[JsonMap] = CanvasStore(str(work)).get_canvas(str(cont.get("canvasId") or key))["canvas"]
-        except CanvasValidationError: doc = None
-        res = _run_coordinator(work, key, str(cont.get("kind") or "dag"), {"waves": cont["waves"], "canvasId": str(cont.get("canvasId") or key), "canvasRev": int(cont.get("canvasRev") or 0), "budgetBaseline": cont.get("budgetBaseline") or {}, "targetHost": "local", "initiatorPrincipal": str(cont.get("initiatorPrincipal") or "")}, doc, timeout, cache)
-        if res.get("status") == "completed": os.path.exists(p := approval.continuation_path(str(rdir), key)) and os.remove(p)
-        return res
+        res = _run_coordinator(work, key, str(cont.get("kind") or "dag"), {"waves": cont["waves"], "canvasId": str(cont.get("canvasId") or key), "canvasRev": int(cont.get("canvasRev") or 0), "budgetBaseline": cont.get("budgetBaseline") or {}, "targetHost": str(cont.get("targetHost") or "local"), "initiatorPrincipal": str(cont.get("initiatorPrincipal") or "")}, doc, timeout, cache)
+        return (os.remove(p) if (res.get("status") == "completed" and os.path.exists(p := approval.continuation_path(str(rdir), key))) else None, res)[1]
     finally: lock.rmdir()
