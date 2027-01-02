@@ -116,15 +116,10 @@ class _DagInspectorTabState extends State<DagInspectorTab> {
     final swarmMembers = widget.controller.inspector?.swarmMembers ?? const <Map<String, dynamic>>[];
     final boardTail = curRun != null ? asListVal(curRun['boardTail']) : const <Map<String, dynamic>>[];
     final runKey = '${curRun?['key'] ?? ''}';
-    final hintNode = _autoFollow && '${dag.latestFocusHint?['target_key'] ?? ''}' == runKey
-        ? '${dag.latestFocusHint?['target_node'] ?? ''}'
-        : '';
     final selId = (!_autoFollow && _selectedNode.startsWith('$runKey:'))
         ? _selectedNode.substring('$runKey:'.length)
-        : (hintNode.isNotEmpty && nodes.any((n) => '${n['id']}' == hintNode)
-            ? hintNode
-            : (nodes.where((n) => n['status'] == 'paused' || n['status'] == 'running' || n['status'] == 'failed').firstOrNull?['id'] ?? nodes.firstOrNull?['id'] ?? '').toString());
-    final selNode = nodes.where((n) => '${n['id']}' == selId).firstOrNull;
+        : '';
+    final selNode = selId.isNotEmpty ? nodes.where((n) => '${n['id']}' == selId).firstOrNull : null;
 
     Widget segTab(String id, String label, {Key? key}) {
       final on = _subTab == id;
