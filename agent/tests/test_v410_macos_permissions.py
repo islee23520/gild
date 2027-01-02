@@ -127,6 +127,56 @@ def test_discover_permission_targets_terminal_and_cua_without_personal_paths(
     assert targets[3] == {"kind": "desktop_binary", "label": "cua-driver", "path": str(cua_bin.resolve())}
 
 
+def test_discover_deskdive_binary_and_guided_grant_never_runs_deskdive_permissions_grant(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    omo_home = tmp_path / ".omo"
+    dd_bin = omo_home / "engines" / "deskdive" / "darwin-arm64" / "deskdive"
+    dd_bin.parent.mkdir(parents=True)
+    dd_bin.write_text("#!/bin/sh\n", encoding="utf-8")
+    dd_bin.chmod(0o755)
+
+    monkeypatch.setattr(macos_permissions.sys, "platform", "darwin")
+    monkeypatch.setattr(macos_permissions, "APP_SEARCH_DIRS", (str(tmp_path / "empty_apps"),))
+    monkeypatch.setattr(macos_permissions, "MACOS_CUA_APP_PATH", str(tmp_path / "missing" / "CuaDriver.app"))
+    monkeypatch.setattr(macos_permissions.platform, "machine", lambda: "arm64")
+    monkeypatch.setattr(macos_permissions, "check_accessibility", lambda prompt=False: False)
+    monkeypatch.setattr(macos_permissions, "check_screen_recording", lambda prompt=False: False)
+
+    env = {"OMO_HOME": str(omo_home)}
+    targets = macos_permissions.discover_permission_targets(env=env, home=str(tmp_path))
+    assert {"kind": "desktop_binary", "label": "deskdive", "path": str(dd_bin.resolve())} in targets
+
+    cmd_calls: List[Tuple[List[str], Optional[str]]] = []
+    monkeypatch.setattr(macos_permissions, "_run_cmd", lambda cmd, input_text=None: cmd_calls.append((list(cmd), input_text)) or True)
+
+    res = macos_permissions.run_guided_grant(
+        pane="all", open_settings=False, reveal=False, copy_path=False, wait=False, with_cua=True,
+        env=env, home=str(tmp_path), stdin_isatty=True, stderr_isatty=True,
+    )
+    assert all(str(dd_bin.resolve()) not in cmd for cmd, _ in cmd_calls)
+    assert not any(a.get("action") == "cua_permissions_grant" for a in res["actions"])
+
+    # When both cua-driver and deskdive exist, cua-driver precedes deskdive and only cua-driver runs permissions grant.
+    cua_bin = omo_home / "engines" / "cua-driver" / "darwin-arm64" / "cua-driver"
+    cua_bin.parent.mkdir(parents=True)
+    cua_bin.write_text("#!/bin/sh\n", encoding="utf-8")
+    cua_bin.chmod(0o755)
+
+    both = macos_permissions.discover_permission_targets(env=env, home=str(tmp_path))
+    labels = [t["label"] for t in both if t["kind"] == "desktop_binary"]
+    assert labels == ["cua-driver", "deskdive"]
+
+    cmd_calls.clear()
+    res_both = macos_permissions.run_guided_grant(
+        pane="all", open_settings=False, reveal=False, copy_path=False, wait=False, with_cua=True,
+        env=env, home=str(tmp_path), stdin_isatty=True, stderr_isatty=True,
+    )
+    assert ([str(cua_bin.resolve()), "permissions", "grant"], None) in cmd_calls
+    assert all(str(dd_bin.resolve()) not in cmd for cmd, _ in cmd_calls)
+    assert any(a.get("action") == "cua_permissions_grant" and a.get("path") == str(cua_bin.resolve()) for a in res_both["actions"])
+
+
 def test_mocked_macos_grant_opens_only_missing_panes_reveals_copies_and_waits(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:

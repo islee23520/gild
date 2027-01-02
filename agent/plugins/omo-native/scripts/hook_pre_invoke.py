@@ -201,7 +201,7 @@ def process_pre_invoke(
         if os.name == "nt": __import__("dori_handshake").maybe_refresh_win_statusline_caches()
         state["lastPromptHash"], state["lastTurnKey"], pre_claim_flags = prompt_hash, turn_key, None
         if not is_sub:
-            __import__("hook_stop").reset_turn_stop_state(conv_id)
+            __import__("hook_stop").reset_turn_stop_state(conv_id); __import__("doom_loop_guard").reset_review_rounds(conv_id)
             if hook_state.read_turn_state(conv_id, "edit_verify_state"): __import__("auto_goal_enforcer").maybe_reset_edit_verify_state(roots, conv_id)
             pre_claim_flags = hook_state.read_turn_state(conv_id, "claim_flags")
             for key in ("gh_reminded", "claim_flags", "comment_checked"): hook_state.write_turn_state(conv_id, key, {})

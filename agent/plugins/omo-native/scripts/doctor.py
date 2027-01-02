@@ -30,7 +30,7 @@ REQUIRED_SCRIPTS: Final[Tuple[str, ...]] = (
     "gui_bridge", "gui_handoff", "gui_hub_ctl", "gui_hub_proc", "gui_sync_ops", "compact_ctl", "omo_model_policy", "child_fabric",
     "dori_handshake", "fabric_subsystems", "omo_installer", "omo_upstream_adapter", "omo_skills_installer", "hc_lanes", "hc_lifecycle", "harness_registry",
     "headless_cli_runner", "external_agents", "external_agents_mcp", "agy_omo", "agy_omo_shortcuts",
-    "omo_paths", "plugin_self_update", "plugin_update_ctl", "fleet_harness_ctl", "engine_installer", "lsp_installer", "gh_shortcut", "query_shortcut",
+    "omo_paths", "plugin_self_update", "plugin_update_ctl", "fleet_harness_ctl", "engine_installer", "deskdive_installer", "lsp_installer", "gh_shortcut", "query_shortcut",
     "sessions_reader", "sessions_cli", "auto_goal_enforcer", "nested_agents_md", "mcp_stdio_proxy",
     "mcp_jsonrpc_server", "computer_use_mcp", "omo_catalog_data", "omo_harness_catalog", "agent_frontmatter",
     "omo_agent_specs", "relay_core", "relay_mcp", "fap_installer", "fap_mcp", "visualize_mcp",
@@ -151,18 +151,28 @@ def _audit_fabric_and_mcps(
 
 
 def _probe_optional_engines() -> Dict[str, Optional[str]]:
-    desktop_engine = desktop_ver = lsp_engine = None
+    desktop_engine = desktop_ver = desktop_kind = lsp_engine = None
     try:
         import computer_use_mcp
 
-        desktop_engine, desktop_ver = computer_use_mcp.find_engine(), computer_use_mcp.installed_engine_version()
-    except (ImportError, OSError): desktop_engine = None
+        st = computer_use_mcp.doctor_status() if hasattr(computer_use_mcp, "doctor_status") else None
+        if isinstance(st, dict):
+            b, v, k = st.get("binary"), st.get("version"), st.get("kind")
+            desktop_engine = str(b) if isinstance(b, str) and b else None
+            desktop_ver = str(v) if isinstance(v, str) and v else None
+            desktop_kind = str(k) if isinstance(k, str) and k else None
+        else:
+            desktop_engine, desktop_ver = computer_use_mcp.find_engine(), computer_use_mcp.installed_engine_version()
+    except (ImportError, OSError, ValueError): desktop_engine = desktop_ver = desktop_kind = None
     try:
         import lsp_installer
 
         lsp_engine = lsp_installer.find_agent_lsp() if hasattr(lsp_installer, "find_agent_lsp") else None
     except (ImportError, OSError): lsp_engine = None
-    return {"desktop_engine": desktop_engine, "desktop_engine_version": desktop_ver, "lsp_engine": lsp_engine}
+    return {
+        "desktop_engine": desktop_engine, "desktop_engine_version": desktop_ver,
+        "desktop_engine_kind": desktop_kind, "lsp_engine": lsp_engine,
+    }
 
 
 def _optional_status(mod_name: str) -> Dict[str, object]:  # noqa: OBJECT_OK

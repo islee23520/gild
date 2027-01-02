@@ -35,10 +35,11 @@ Instruct the reviewer to audit across 6 axes and return `APPROVE` or `REQUEST CH
 5. **Missed context**: Unupdated callers, docs, schemas, manifests, or sibling copies.
 6. **QA sufficiency**: Are the observed tests and real-surface checks actually strong enough to trust the fix?
 
-## Phase 3 — Close Every Finding Cleanly
-- Fix every blocker and legitimate issue found by the gate reviewer.
+## Phase 3 — Close Every Finding Cleanly (3-Round Hard Cap)
+- Fix every **P0/P1** blocker and legitimate correctness/security issue found by the gate reviewer; do not chase cosmetic nits across endless rounds.
 - Re-run impacted tests and real-surface checks after the final edit.
-- If substantive code changed, re-run the gate reviewer on the updated diff until `APPROVE` is earned. Never fabricate or self-sign a gate pass.
+- Scope Round 2–3 reviews strictly to the changed diff (never full-repo re-audits).
+- **Hard cap (`review-round-cap`, max 3 rounds per autonomous run)**: never loop into R4..R26 autonomously. If Round 3 still has unresolved items, summarize them clearly and escalate to the user for direction (a user reply resets the cap). Never fabricate or self-sign a gate pass.
 
 ## Optional Structured Findings Envelope (for `/reflect`)
 When closing a substantive review with recurring lessons, append a trailing `## Structured Findings` fenced JSON block (`{"findings": [{"check": "...", "severity": "high|medium|low", "file_path": "...", "evidence": "...", "suggested_action": "..."}], "checks_run": [...], "summary": "..."}`) without emitting `recurrence` or `risk_level` (computed downstream by `/reflect`).

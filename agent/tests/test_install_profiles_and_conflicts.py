@@ -220,7 +220,7 @@ def test_standalone_binary_probing_in_detect_mcp_readiness(tmp_path: Path, monke
     fake_home = tmp_path / "probe_home"
     local_bin = fake_home / ".local" / "bin"
     local_bin.mkdir(parents=True)
-    for var in ("BSK_BIN", "AGY_LSP_BIN", "AGY_DESKTOP_MCP_BIN", "SENPI_DESKTOP_ENGINE", "FAP_DRIVERS_ROOT"):
+    for var in ("BSK_BIN", "AGY_LSP_BIN", "AGY_DESKTOP_MCP_BIN", "AGY_DESKTOP_ENGINE", "SENPI_DESKTOP_ENGINE", "FAP_DRIVERS_ROOT"):
         monkeypatch.delenv(var, raising=False)
     monkeypatch.setenv("PATH", str(local_bin))
 
@@ -253,6 +253,42 @@ def test_standalone_binary_probing_in_detect_mcp_readiness(tmp_path: Path, monke
     assert ready["bsk"] is True
     assert ready["lsp"] is True
     assert ready["computer"] is True
+
+
+def test_deskdive_binary_marks_computer_ready_in_detect_mcp_readiness(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    fake_home = tmp_path / "deskdive_home"
+    local_bin = fake_home / ".local" / "bin"
+    local_bin.mkdir(parents=True)
+    for var in ("BSK_BIN", "AGY_LSP_BIN", "AGY_DESKTOP_MCP_BIN", "AGY_DESKTOP_ENGINE", "SENPI_DESKTOP_ENGINE", "FAP_DRIVERS_ROOT"):
+        monkeypatch.delenv(var, raising=False)
+    monkeypatch.setenv("PATH", str(local_bin))
+
+    assert install_profile.detect_mcp_readiness(home=str(fake_home), is_win=False)["computer"] is False
+
+    host = install_profile.engine_installer.detect_host()
+    if host:
+        managed_dd = _make_exec(fake_home / ".omo" / "engines" / "deskdive" / host / "deskdive")
+        assert install_profile.detect_mcp_readiness(home=str(fake_home), is_win=False)["computer"] is True
+        managed_dd.unlink()
+        assert install_profile.detect_mcp_readiness(home=str(fake_home), is_win=False)["computer"] is False
+
+    _make_exec(local_bin / "deskdive")
+    assert install_profile.detect_mcp_readiness(home=str(fake_home), is_win=False)["computer"] is True
+
+
+def test_doctor_probe_optional_engines_uses_active_backend_status(monkeypatch: pytest.MonkeyPatch) -> None:
+    import computer_use_mcp
+
+    monkeypatch.setattr(
+        computer_use_mcp,
+        "doctor_status",
+        lambda: {"binary": "/opt/deskdive", "version": "0.1.5", "kind": "deskdive"},
+    )
+    monkeypatch.setattr(computer_use_mcp, "installed_engine_version", lambda: "0.88.0")
+    probed = doctor._probe_optional_engines()
+    assert probed["desktop_engine"] == "/opt/deskdive"
+    assert probed["desktop_engine_version"] == "0.1.5"
+    assert probed["desktop_engine_kind"] == "deskdive"
 
 
 def test_mcp_conflict_detection_name_url_role_alias_and_check_only_cli(tmp_path: Path) -> None:

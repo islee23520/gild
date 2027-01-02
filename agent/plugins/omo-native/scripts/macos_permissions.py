@@ -11,8 +11,7 @@ import argparse, ctypes, json, os, platform, subprocess, sys, time  # noqa: E401
 from typing import Callable, Dict, Final, List, Mapping, Optional, Sequence, Set, Tuple
 
 SCRIPT_DIR: Final[str] = os.path.dirname(os.path.abspath(__file__))
-if SCRIPT_DIR not in sys.path:
-    sys.path.insert(0, SCRIPT_DIR)
+if SCRIPT_DIR not in sys.path: sys.path.insert(0, SCRIPT_DIR)
 
 SETTINGS_URLS: Final[Dict[str, str]] = {
     "accessibility": "x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility",
@@ -24,9 +23,7 @@ PANE_ALIASES: Final[Dict[str, str]] = {
     "screen_recording": "screen_recording", "automation": "automation",
 }
 _SSH_ENV_VARS: Final[Tuple[str, ...]] = ("SSH_CONNECTION", "SSH_TTY", "SSH_CLIENT")
-_AUTO_ENV_VARS: Final[Tuple[str, ...]] = (
-    "CI", "GITHUB_ACTIONS", "OMO_IN_FLEET_DEPLOY", "DORI_LANE", "AGY_HEADLESS", "OMO_NON_INTERACTIVE",
-)
+_AUTO_ENV_VARS: Final[Tuple[str, ...]] = ("CI", "GITHUB_ACTIONS", "OMO_IN_FLEET_DEPLOY", "DORI_LANE", "AGY_HEADLESS", "OMO_NON_INTERACTIVE")
 _TERMINAL_RULES: Final[Tuple[Tuple[Tuple[str, ...], str, Tuple[str, ...]], ...]] = (
     (("doriterm",), "Doriterm", ("Doriterm.app",)), (("ghostty",), "Ghostty", ("Ghostty.app",)),
     (("iterm", "iterm.app", "iterm2"), "iTerm", ("iTerm.app",)), (("wezterm",), "WezTerm", ("WezTerm.app",)),
@@ -85,10 +82,8 @@ def _find_bundle(bundle_names: Sequence[str], search_dirs: Sequence[str]) -> Opt
     return None
 
 
-def discover_permission_targets(
-    env: Optional[Mapping[str, str]] = None, home: Optional[str] = None,
-) -> List[Dict[str, str]]:
-    """Locate existing terminal `.app` bundles, `Antigravity.app`, `CuaDriver.app`, and `cua-driver`."""
+def discover_permission_targets(env: Optional[Mapping[str, str]] = None, home: Optional[str] = None) -> List[Dict[str, str]]:
+    """Locate existing terminal `.app` bundles, `Antigravity.app`, `CuaDriver.app`, `cua-driver`, and `deskdive`."""
     cur_env = os.environ if env is None else env
     base_home = os.path.abspath(os.path.expanduser(home)) if home else os.path.expanduser("~")
     search_dirs = [os.path.join(base_home, "Applications"), *APP_SEARCH_DIRS]
@@ -111,15 +106,14 @@ def discover_permission_targets(
     omo_raw = str(cur_env.get("OMO_HOME") or "").strip()
     omo_root = os.path.abspath(os.path.expanduser(omo_raw)) if omo_raw else os.path.join(base_home, ".omo")
     hosts = ("darwin-arm64", "darwin-x64") if platform.machine().lower() in ("arm64", "aarch64") else ("darwin-x64", "darwin-arm64")
-    for host in hosts:
-        cua_bin = os.path.join(omo_root, "engines", "cua-driver", host, "cua-driver")
-        if os.path.isfile(cua_bin): _add("desktop_binary", "cua-driver", cua_bin); break
+    for pkg in ("cua-driver", "deskdive"):
+        for host in hosts:
+            eng_bin = os.path.join(omo_root, "engines", pkg, host, pkg)
+            if os.path.isfile(eng_bin): _add("desktop_binary", pkg, eng_bin); break
     return targets
 
 
-def permission_status(
-    env: Optional[Mapping[str, str]] = None, home: Optional[str] = None,
-) -> Dict[str, object]:  # noqa: OBJECT_OK
+def permission_status(env: Optional[Mapping[str, str]] = None, home: Optional[str] = None) -> Dict[str, object]:  # noqa: OBJECT_OK
     """Return cross-platform structured macOS TCC permission status."""
     if sys.platform != "darwin":
         return {"applicable": False, "platform": sys.platform, "ready": True, "permissions": {}, "targets": []}
@@ -133,8 +127,7 @@ def permission_status(
 
 
 def _interactive_skip_reason(
-    env: Optional[Mapping[str, str]] = None, stdin_isatty: Optional[bool] = None,
-    isolated: bool = False, no_prompt: bool = False, stderr_isatty: Optional[bool] = None,
+    env: Optional[Mapping[str, str]] = None, stdin_isatty: Optional[bool] = None, isolated: bool = False, no_prompt: bool = False, stderr_isatty: Optional[bool] = None,
 ) -> str:
     if sys.platform != "darwin": return "non_macos"
     if isolated: return "isolated_target_home"
@@ -148,8 +141,7 @@ def _interactive_skip_reason(
 
 
 def is_interactive_macos_gui(
-    env: Optional[Mapping[str, str]] = None, stdin_isatty: Optional[bool] = None,
-    isolated: bool = False, no_prompt: bool = False, stderr_isatty: Optional[bool] = None,
+    env: Optional[Mapping[str, str]] = None, stdin_isatty: Optional[bool] = None, isolated: bool = False, no_prompt: bool = False, stderr_isatty: Optional[bool] = None,
 ) -> bool:
     """Return True only for interactive local macOS GUI terminals (never SSH/CI/fleet/isolated)."""
     return _interactive_skip_reason(env, stdin_isatty, isolated, no_prompt, stderr_isatty) == ""
@@ -187,10 +179,8 @@ def _skipped_payload(reason: str, env: Optional[Mapping[str, str]] = None, home:
 
 
 def run_guided_grant(
-    pane: str = "all", open_settings: bool = True, reveal: bool = True, copy_path: bool = True,
-    wait: bool = False, timeout: float = 120.0, with_cua: bool = False,
-    env: Optional[Mapping[str, str]] = None, home: Optional[str] = None,
-    stdin_isatty: Optional[bool] = None, stderr_isatty: Optional[bool] = None, force: bool = False,
+    pane: str = "all", open_settings: bool = True, reveal: bool = True, copy_path: bool = True, wait: bool = False, timeout: float = 120.0,
+    with_cua: bool = False, env: Optional[Mapping[str, str]] = None, home: Optional[str] = None, stdin_isatty: Optional[bool] = None, stderr_isatty: Optional[bool] = None, force: bool = False,
 ) -> Dict[str, object]:  # noqa: OBJECT_OK
     """Trigger native macOS TCC prompts, open Privacy Settings, reveal target in Finder, and copy path."""
     if sys.platform != "darwin":
@@ -206,7 +196,7 @@ def run_guided_grant(
         {"action": "open_settings", "pane": p_key, "url": SETTINGS_URLS[p_key], "ok": _run_cmd(["open", SETTINGS_URLS[p_key]])}
         for p_key in (panes if open_settings else [])
     ] + _reveal_actions(primary, reveal, copy_path)
-    cua_bin = next((t["path"] for t in targets if t.get("kind") == "desktop_binary"), None)
+    cua_bin = next((t["path"] for t in targets if t.get("kind") == "desktop_binary" and t.get("label") == "cua-driver"), None)
     if with_cua and cua_bin:
         actions.append({"action": "cua_permissions_grant", "path": cua_bin, "ok": _run_cmd([cua_bin, "permissions", "grant"])})
 
@@ -230,9 +220,8 @@ def run_guided_grant(
 
 
 def maybe_prompt_after_install(
-    isolated: bool = False, no_prompt: bool = False, env: Optional[Mapping[str, str]] = None,
-    home: Optional[str] = None, stdin_isatty: Optional[bool] = None, stderr_isatty: Optional[bool] = None,
-    input_fn: Optional[Callable[[], str]] = None,
+    isolated: bool = False, no_prompt: bool = False, env: Optional[Mapping[str, str]] = None, home: Optional[str] = None,
+    stdin_isatty: Optional[bool] = None, stderr_isatty: Optional[bool] = None, input_fn: Optional[Callable[[], str]] = None,
 ) -> Dict[str, object]:  # noqa: OBJECT_OK
     """Safely offer one-click macOS permissions setup on local interactive GUI terminals only."""
     reason = _interactive_skip_reason(env, stdin_isatty, isolated, no_prompt, stderr_isatty)

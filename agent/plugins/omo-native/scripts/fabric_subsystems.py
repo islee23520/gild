@@ -41,7 +41,7 @@ SUBSYSTEM_OWNERS: Final[Dict[str, Tuple[str, ...]]] = {
         "sessions_reader.py", "ulw_loop.py", "ulw_loop_ops.py", "ulw_loop_store.py",
     ),
     "ops": (
-        "agy_omo.py", "agy_omo_shortcuts.py", "agy_render_policy.py", "cli_log_scanner.py", "codegraph_ctl.py", "compact_ctl.py", "context_breakdown.py", "context_efficiency.py", "deploy_hc_fleet.py", "doctor.py",
+        "agy_omo.py", "agy_omo_shortcuts.py", "agy_render_policy.py", "cli_log_scanner.py", "codegraph_ctl.py", "compact_ctl.py", "context_breakdown.py", "context_efficiency.py", "deploy_hc_fleet.py", "deskdive_installer.py", "doctor.py",
         "engine_installer.py", "evidence_retention.py", "fabric_subsystems.py", "fleet_harness_ctl.py", "fleet_log_collector.py",
         "full_permissions.py", "gh_shortcut.py", "gui_bridge.py", "gui_handoff.py", "gui_hub_ctl.py",
         "gui_hub_proc.py", "gui_sync_ops.py", "hc_fleet_config.py", "hc_fleet_transport.py", "hot_reload_lanes.py",

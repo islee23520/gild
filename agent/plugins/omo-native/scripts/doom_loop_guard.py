@@ -13,6 +13,11 @@ import omo_config
 
 MAX_RING: Final[int] = 16
 STRIKE_THRESHOLD: Final[int] = 3
+DEFAULT_MAX_REVIEW_ROUNDS: Final[int] = 3
+REVIEWER_TARGETS: Final[frozenset[str]] = frozenset({
+    "gate-reviewer", "omo-native-gate-reviewer", "omo-native-code-reviewer",
+    "plan-reviewer", "codex-reviewer", "claude-reviewer",
+})
 EXEMPT_TOOLS: Final[frozenset[str]] = frozenset({
     "read_file", "view_file", "list_dir", "grep_search", "find_by_name",
     "hc_wait", "manage_task", "manage_subagents", "mcp_omo-native_agents_hc_wait",
@@ -151,3 +156,86 @@ def record_tool_outcome(
         hook_state.queue_advisory(conv_id, "doom_loop", advisory)
     _save_ring(conv_id, eff_step, advised_fp, entries)
     return advisory
+
+
+def _review_cap_path(conv_id: str) -> str:
+    return os.path.join(hook_state.conv_dir(conv_id), "review_rounds.json")
+
+
+def _resolve_max_review_rounds(cwd: str) -> int:
+    raw_env = os.environ.get("OMO_MAX_REVIEW_ROUNDS", "").strip()
+    if raw_env:
+        try: return max(0, int(raw_env))
+        except ValueError: pass
+    try:
+        import agy_omo_config  # noqa: PLC0415
+
+        cfg, _ = agy_omo_config.load_agy_omo_config(cwd=cwd)
+        rev = cfg.get("review") if isinstance(cfg, dict) else None
+        if isinstance(rev, dict) and isinstance(rev.get("max_rounds"), int):
+            return max(0, int(rev["max_rounds"]))
+    except (ImportError, OSError, ValueError):
+        pass
+    return DEFAULT_MAX_REVIEW_ROUNDS
+
+
+def _is_reviewer_tool_call(tool_name: str, raw_args: Dict[str, object]) -> Optional[str]:  # noqa: OBJECT_OK
+    if tool_name == "invoke_subagent":
+        sub = str(raw_args.get("TypeName") or "").strip().lower()
+        return sub if sub in REVIEWER_TARGETS else None
+    if tool_name == "call_mcp_tool":
+        if str(raw_args.get("ServerName") or "").strip() != "omo-native_agents" or str(raw_args.get("ToolName") or "").strip() != "run":
+            return None
+        margs = raw_args.get("Arguments") if isinstance(raw_args.get("Arguments"), dict) else {}
+    elif tool_name == "mcp_omo-native_agents_run":
+        margs = raw_args
+    else:
+        return None
+    role = str(margs.get("role") or "").strip().lower()
+    cat = str(margs.get("category") or "").strip().lower()
+    if role == "reviewer" or cat in REVIEWER_TARGETS:
+        return cat or "reviewer"
+    return None
+
+
+def reset_review_rounds(conv_id: str) -> None:
+    """Reset per-turn autonomous reviewer launch counter when the user starts a new turn."""
+    if not conv_id:
+        return
+    path = _review_cap_path(conv_id)
+    if os.path.isfile(path):
+        hook_state.atomic_write_text(path, json.dumps({"count": 0}, ensure_ascii=False))
+
+
+def check_review_round_cap(
+    conv_id: str, tool_name: str, raw_args: Dict[str, object], cwd: str  # noqa: OBJECT_OK
+) -> Optional[Dict[str, str]]:
+    """Enforce max independent review rounds per autonomous run to prevent infinite R4..R26 loops."""
+    if not conv_id or omo_config.is_hook_disabled("review-round-cap", cwd=cwd):
+        return None
+    target = _is_reviewer_tool_call(tool_name, raw_args)
+    if not target:
+        return None
+    cap = _resolve_max_review_rounds(cwd)
+    if cap <= 0:
+        return None
+    path = _review_cap_path(conv_id)
+    count = 0
+    try:
+        with open(path, "r", encoding="utf-8", errors="replace") as f:
+            data = json.load(f)
+        if isinstance(data, dict) and isinstance(data.get("count"), int):
+            count = max(0, data["count"])
+    except (OSError, ValueError):
+        count = 0
+    if count >= cap:
+        return {
+            "decision": "deny",
+            "reason": (
+                f"[omo-native review-round-cap] Blocked reviewer launch #{count + 1} for `{target}` "
+                f"(cap={cap} per autonomous run). Stop looping review rounds; fix only P0/P1 blockers, "
+                "summarize remaining findings, and wait for the user to reply before running another review round."
+            ),
+        }
+    hook_state.atomic_write_text(path, json.dumps({"count": count + 1, "last_target": target}, ensure_ascii=False))
+    return None

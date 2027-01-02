@@ -85,8 +85,10 @@ def _has_desktop_engine(home: Optional[str], path_str: str, is_win: bool) -> boo
     return (
         _env_exec(("AGY_DESKTOP_MCP_BIN", "SENPI_DESKTOP_ENGINE"), is_win)
         or _has_engine_bin(home, "cua-driver", "cua-driver", is_win)
+        or _has_engine_bin(home, "deskdive", "deskdive", is_win)
         or _has_engine_bin(home, "senpi-desktop-engine", "senpi-desktop-engine", is_win, ("engines", "cache"))
         or bool(_which_bin("cua-driver", path_str, is_win))
+        or bool(_which_bin("deskdive", path_str, is_win))
         or (home is None and bool(engine_installer.find_engine()))
     )
 

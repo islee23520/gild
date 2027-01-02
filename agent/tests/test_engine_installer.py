@@ -53,6 +53,7 @@ def _setup_mock_win_zip(
     monkeypatch.delenv("AGY_DESKTOP_MCP_BIN", raising=False)
     monkeypatch.delenv("AGY_DESKTOP_MCP_ARGS", raising=False)
     monkeypatch.delenv("SENPI_DESKTOP_ENGINE", raising=False)
+    monkeypatch.delenv("AGY_DESKTOP_ENGINE", raising=False)
     monkeypatch.setattr(engine_installer, "IS_WIN", True)
     monkeypatch.setattr(engine_installer, "detect_host", lambda: host)
     monkeypatch.setattr(time, "sleep", lambda _s: None)
@@ -285,6 +286,7 @@ def test_macos_targz_install_and_doctor_reports_missing_vs_present_cuadriver_app
     monkeypatch.delenv("AGY_DESKTOP_MCP_BIN", raising=False)
     monkeypatch.delenv("AGY_DESKTOP_MCP_ARGS", raising=False)
     monkeypatch.delenv("SENPI_DESKTOP_ENGINE", raising=False)
+    monkeypatch.delenv("AGY_DESKTOP_ENGINE", raising=False)
     monkeypatch.setattr(engine_installer, "IS_WIN", False)
     monkeypatch.setattr(engine_installer, "detect_host", lambda: host)
     monkeypatch.setitem(engine_installer.CUA_DRIVER_ASSETS, host, (asset, archive_sha))
@@ -329,6 +331,7 @@ def test_resolution_order_and_platform_doctor_hints(
     monkeypatch.delenv("AGY_DESKTOP_MCP_BIN", raising=False)
     monkeypatch.delenv("AGY_DESKTOP_MCP_ARGS", raising=False)
     monkeypatch.delenv("SENPI_DESKTOP_ENGINE", raising=False)
+    monkeypatch.delenv("AGY_DESKTOP_ENGINE", raising=False)
     monkeypatch.setattr(engine_installer, "IS_WIN", False)
     monkeypatch.setattr(engine_installer, "detect_host", lambda: "linux-x64")
 
@@ -400,6 +403,7 @@ def test_senpi_auto_detect_doctor_status_release_json_and_win_exe(
     monkeypatch.delenv("AGY_DESKTOP_MCP_BIN", raising=False)
     monkeypatch.delenv("AGY_DESKTOP_MCP_ARGS", raising=False)
     monkeypatch.delenv("SENPI_DESKTOP_ENGINE", raising=False)
+    monkeypatch.delenv("AGY_DESKTOP_ENGINE", raising=False)
     monkeypatch.setattr(engine_installer, "IS_WIN", False)
     monkeypatch.setattr(engine_installer, "detect_host", lambda: "darwin-arm64")
     monkeypatch.setattr(engine_installer, "MACOS_APP_PATH", str(tmp_path / "MissingCuaDriver.app"))
@@ -457,6 +461,7 @@ def test_senpi_auto_detect_doctor_status_release_json_and_win_exe(
 
     # Windows .exe detection under <omo_home>/engines/senpi-desktop-engine/win32-x64/
     monkeypatch.delenv("SENPI_DESKTOP_ENGINE", raising=False)
+    monkeypatch.delenv("AGY_DESKTOP_ENGINE", raising=False)
     monkeypatch.setattr(engine_installer, "IS_WIN", True)
     monkeypatch.setattr(engine_installer, "detect_host", lambda: "win32-x64")
     win_senpi = tmp_path / ".omo" / "engines" / "senpi-desktop-engine" / "win32-x64" / "senpi-desktop-engine.exe"
@@ -474,6 +479,7 @@ def test_non_executable_senpi_on_posix_skipped_and_falls_through(
     monkeypatch.delenv("AGY_DESKTOP_MCP_BIN", raising=False)
     monkeypatch.delenv("AGY_DESKTOP_MCP_ARGS", raising=False)
     monkeypatch.delenv("SENPI_DESKTOP_ENGINE", raising=False)
+    monkeypatch.delenv("AGY_DESKTOP_ENGINE", raising=False)
     monkeypatch.setattr(engine_installer, "IS_WIN", False)
     monkeypatch.setattr(engine_installer, "detect_host", lambda: "darwin-arm64")
     monkeypatch.setattr(engine_installer.shutil, "which", lambda _name, path=None: None)
@@ -507,6 +513,7 @@ def test_cli_doctor_and_install_error_json(
     monkeypatch.setenv("OMO_HOME", str(tmp_path / ".omo"))
     monkeypatch.delenv("AGY_DESKTOP_MCP_BIN", raising=False)
     monkeypatch.delenv("SENPI_DESKTOP_ENGINE", raising=False)
+    monkeypatch.delenv("AGY_DESKTOP_ENGINE", raising=False)
     monkeypatch.setattr(engine_installer.shutil, "which", lambda _name, path=None: None)
 
     rc = engine_installer.main(["doctor"])
@@ -529,6 +536,7 @@ def test_corrupt_utf8_release_json_and_custom_override_no_version_leak(
     monkeypatch.delenv("AGY_DESKTOP_MCP_BIN", raising=False)
     monkeypatch.delenv("AGY_DESKTOP_MCP_ARGS", raising=False)
     monkeypatch.delenv("SENPI_DESKTOP_ENGINE", raising=False)
+    monkeypatch.delenv("AGY_DESKTOP_ENGINE", raising=False)
     monkeypatch.setattr(engine_installer, "IS_WIN", False)
     monkeypatch.setattr(engine_installer, "detect_host", lambda: "darwin-arm64")
     monkeypatch.setattr(engine_installer.shutil, "which", lambda _name, path=None: None)

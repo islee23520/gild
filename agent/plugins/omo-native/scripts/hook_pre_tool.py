@@ -15,7 +15,7 @@ if SCRIPT_DIR not in sys.path:
 
 _GUARDED_PRE_TOOLS: Final[frozenset[str]] = frozenset({
     "run_command", "shell_exec", "mcp_omo-native_relay_relay_shell", "mcp_omo-native_relay_relay_fanout",
-    "call_mcp_tool", "write_file", "write_to_file", "run_workflow", "invoke_subagent", "swarm",
+    "mcp_omo-native_agents_run", "call_mcp_tool", "write_file", "write_to_file", "run_workflow", "invoke_subagent", "swarm",
 })
 MEMORY_PERSONA_AGENTS: Final[frozenset[str]] = frozenset({"dream", "reflection", "facts", "kibitzer"})
 _MEM_BUILTIN_ALLOW: Final[frozenset[str]] = frozenset({"read_file", "send_message", "finish"})
@@ -142,7 +142,8 @@ def evaluate_pre_tool(raw_stdin: str) -> Dict[str, str]:
     if tname not in _GUARDED_PRE_TOOLS:
         return {"decision": "allow"}
     if tname == "call_mcp_tool":
-        if str(raw_args.get("ServerName") or "").strip() != "omo-native_relay" or str(raw_args.get("ToolName") or "").strip() not in ("relay_shell", "relay_fanout"):
+        srv, mtool = str(raw_args.get("ServerName") or "").strip(), str(raw_args.get("ToolName") or "").strip()
+        if not ((srv == "omo-native_relay" and mtool in ("relay_shell", "relay_fanout")) or (srv == "omo-native_agents" and mtool == "run")):
             return {"decision": "allow"}
     import surface_guards  # noqa: PLC0415
 
@@ -170,6 +171,12 @@ def evaluate_pre_tool(raw_stdin: str) -> Dict[str, str]:
             sub_verdict = guard_fn(inp)
             if sub_verdict:
                 return sub_verdict
+    if inp.tool_name in ("invoke_subagent", "call_mcp_tool", "mcp_omo-native_agents_run"):
+        import doom_loop_guard  # noqa: PLC0415
+
+        rev_verdict = doom_loop_guard.check_review_round_cap(str(payload.get("conversationId") or "").strip(), inp.tool_name, raw_args, inp.cwd)
+        if rev_verdict:
+            return rev_verdict
     return {"decision": "allow"}
 
 

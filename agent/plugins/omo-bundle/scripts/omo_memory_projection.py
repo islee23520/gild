@@ -16,6 +16,8 @@ from omo_memory_git import (
 )
 
 FM_RE = re.compile(r"\A---\r?\n([\s\S]*?)\r?\n---(?:\r?\n|\Z)")
+_AGREEMENT_EVENT_RE = re.compile(r"^\s*<!--\s*agreement-event:[^>]*-->\s*$", re.MULTILINE)
+DEFAULT_MAX_AGREEMENTS_BYTES = 4096
 EXPIRED_FM_KEYS = ("expires_at", "expiresat", "expires")
 
 PERSONA_SEED = """---
@@ -223,6 +225,18 @@ def git_show_many(repo: str, sha: str, rels: list) -> dict:  # noqa: DICT_OK
     return out
 
 
+def _trim_agreements(text: str, max_bytes: int = DEFAULT_MAX_AGREEMENTS_BYTES) -> str:
+    cleaned = "\n".join(ln for ln in _AGREEMENT_EVENT_RE.sub("", text).splitlines() if ln.strip()).strip()
+    if not cleaned or len(cleaned.encode("utf-8")) <= max_bytes: return cleaned
+    hdr = "<!-- agreements truncated to latest entries; read $MEMORY_DIR/system/agreements.md or archive older entries -->\n"
+    budget, kept, used = max(256, max_bytes - len(hdr.encode("utf-8"))), [], 0
+    for ln in reversed(cleaned.splitlines()):
+        b = len(ln.encode("utf-8")) + 1
+        if kept and used + b > budget: break
+        kept.append(ln if b <= budget else ln.encode("utf-8")[-budget:].decode("utf-8", errors="ignore")); used += b
+    return hdr + "\n".join(reversed(kept))
+
+
 def render_projection(identity: dict, max_system_bytes: int = DEFAULT_MAX_SYSTEM_BYTES, max_ext_bytes: int = DEFAULT_MAX_EXT_BYTES, sha: str | None = None) -> str | None:  # noqa: DICT_OK
     repo = identity["repo"]
     sha = sha or head_sha(repo)
@@ -233,33 +247,24 @@ def render_projection(identity: dict, max_system_bytes: int = DEFAULT_MAX_SYSTEM
     persona, identity_card, agreements, system_blocks, ext_entries = None, None, None, [], []
     for rel in paths:
         raw = blobs.get(rel)
-        if raw is None:
-            continue
+        if raw is None: continue
         meta, body = parse_frontmatter(raw)
-        if is_expired(meta):
-            continue
-        if rel == "system/persona.md":
-            persona = body.strip()
-        elif rel == "system/identity.md":
-            identity_card = body.strip()
-        elif rel == "system/agreements.md":
-            agreements = body.strip()
-        elif rel.startswith("system/"):
-            system_blocks.append({"rel": rel, "meta": meta, "body": body})
-        else:
-            ext_entries.append((rel, str(meta.get("description") or "").strip().replace("\n", " ")[:140]))
+        if is_expired(meta): continue
+        if rel == "system/persona.md": persona = body.strip()
+        elif rel == "system/identity.md": identity_card = body.strip()
+        elif rel == "system/agreements.md": agreements = body.strip()
+        elif rel.startswith("system/"): system_blocks.append({"rel": rel, "meta": meta, "body": body})
+        else: ext_entries.append((rel, str(meta.get("description") or "").strip().replace("\n", " ")[:140]))
 
     sections = [REMINDER_TEXT]
     if persona or identity_card:
         self_lines = ["<self>"]
-        if persona:
-            self_lines.extend(["<projection>$MEMORY_DIR/system/persona.md</projection>", persona])
-        if identity_card:
-            self_lines.extend(["<projection>$MEMORY_DIR/system/identity.md</projection>", identity_card])
-        self_lines.append("</self>")
-        sections.append("\n".join(self_lines))
+        if persona: self_lines.extend(["<projection>$MEMORY_DIR/system/persona.md</projection>", persona])
+        if identity_card: self_lines.extend(["<projection>$MEMORY_DIR/system/identity.md</projection>", identity_card])
+        self_lines.append("</self>"); sections.append("\n".join(self_lines))
     if agreements:
-        sections.append(f"<agreements>\n<projection>$MEMORY_DIR/system/agreements.md</projection>\n{agreements}\n</agreements>")
+        agreements = _trim_agreements(agreements, min(DEFAULT_MAX_AGREEMENTS_BYTES, max_system_bytes))
+        if agreements: sections.append(f"<agreements>\n<projection>$MEMORY_DIR/system/agreements.md</projection>\n{agreements}\n</agreements>")
     mem_parts = []
     if system_blocks:
         mem_parts.append(_nested_system_xml(system_blocks, max_system_bytes))

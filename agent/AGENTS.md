@@ -2,11 +2,11 @@
 
 **Generated:** 2026-12-29
 **Commit:** 566a99e
-**Version:** v5.2.0
+**Version:** v5.3.0
 **Branch:** main
 
 ## OVERVIEW
-100% standalone MIT companion plugin suite (`omo-native` + `omo-bundle`) aligned with [`../docs/NORTH_STAR.md`](../docs/NORTH_STAR.md) (`agy`-native-first), bringing multi-agent cognitive tiering, 31 subagents (all tracked clean-room MIT), 41 native skills, 23 tracked MIT bundle skills, Rust native multicall hot-path binary (`crates/gild-agent-core`, `v5.2.0`: `pre-tool`, `post-tool`, `stop`, `statusline` with `model.quota_bucket` parity, `conv_dir_readonly`, and `bin/agy-omo-core -> gild-agent-core` live-reload compat alias), strict v1 runtime capability routing (`capability_routing.py`), post-compaction context-efficiency epoch guard, read-only `orchestrator_metrics` + `orchestrator_telemetry`, dual Python 3.9/3.14 AST quality gate, unified pre-driver Stop arbiter & Organic Auto-Goal premature-stop enforcement, Hierarchical Nested `AGENTS.md` lazy context injection, advisory `doom_loop_guard.py` & bounded in-process `post_edit_syntax.py`, zero-nag subagent startup diet & slimmed customization token budget, official 3-tier CLI↔GUI bridge, cross-OS fleet debug logging, pure-Python git-backed memory (`memfs`), native-deduplicated cross-platform statusline, and `herdr-core` (`hc`) fleet orchestration natively onto Antigravity (`agy`) — with zero external `omo-ai` dependency.
+100% standalone MIT companion plugin suite (`omo-native` + `omo-bundle`) aligned with [`../docs/NORTH_STAR.md`](../docs/NORTH_STAR.md) (`agy`-native-first), bringing multi-agent cognitive tiering, 31 subagents (all tracked clean-room MIT), 41 native skills, 23 tracked MIT bundle skills, Rust native multicall hot-path binary (`crates/gild-agent-core`, `v5.3.0`: `pre-tool`, `post-tool`, `stop`, `statusline` with `model.quota_bucket` parity, `conv_dir_readonly`, and `bin/agy-omo-core -> gild-agent-core` live-reload compat alias), strict v1 runtime capability routing (`capability_routing.py`), post-compaction context-efficiency epoch guard, read-only `orchestrator_metrics` + `orchestrator_telemetry`, dual Python 3.9/3.14 AST quality gate, unified pre-driver Stop arbiter & Organic Auto-Goal premature-stop enforcement, Hierarchical Nested `AGENTS.md` lazy context injection, advisory `doom_loop_guard.py` & bounded in-process `post_edit_syntax.py`, zero-nag subagent startup diet & slimmed customization token budget, official 3-tier CLI↔GUI bridge, cross-OS fleet debug logging, pure-Python git-backed memory (`memfs`), native-deduplicated cross-platform statusline, and `herdr-core` (`hc`) fleet orchestration natively onto Antigravity (`agy`) — with zero external `omo-ai` dependency.
 
 ## CORE THESIS (NORTH STAR)
 - **Thin Native Fabric, Standalone MIT OSS Stack**: `agy-omo-plugins` enhances Antigravity's native harness without becoming a fourth orchestration silo or requiring proprietary runtimes.
@@ -17,7 +17,7 @@
   - Clean-room MIT tracked agents (`31` in `plugins/omo-native/agents/`) and skills (`41` native + `23` in `plugins/omo-bundle/skills/`), directly on disk for Antigravity static discovery
 - **Integrates Standalone MIT OSS Engines (Opt-In / On-Demand)**:
   - **LSP**: `blackwell-systems/agent-lsp` (`v0.30.1`, MIT Go static binary) via `lsp_mcp.py` + `lsp_installer.py` (`agy-omo lsp install|doctor`)
-  - **Desktop**: `trycua/cua` Driver (`cua-driver-rs-v0.88.0`, MIT Driver only) + `AGY_DESKTOP_MCP_BIN` override via `computer_use_mcp.py` + `engine_installer.py` (`agy-omo desktop install|doctor`)
+  - **Desktop**: Dual-backend engine — `trycua/cua` Driver (`cua-driver-rs-v0.88.0`, MIT Driver only) + `lymvista/DeskDive` (`DeskDive v0.6.0-rc3`, Apache-2.0) + `AGY_DESKTOP_MCP_BIN` override via `computer_use_mcp.py` + `engine_installer.py` + `deskdive_installer.py` (`gild desktop install|use|doctor` / `agy-omo desktop install|doctor`)
   - **Browser**: `Tencent/BrowserSkill` (`bsk`, MIT) + native `/browser` via `bsk_mcp.py` (`agy-omo browser doctor`)
   - **AST Search**: `ast-grep` (MIT) via `ast_grep_mcp.py` + `ast_grep_runner.py` (probes `ast-grep` before `sg` to avoid Linux `shadow-utils` collision)
   - **GitHub & Data**: `gh` (`gh_shortcut.py`) + DuckDB (`query_shortcut.py`)
@@ -28,9 +28,9 @@
 agy-omo-plugins/
 ├── install.py                  # Cross-platform standalone/lite installer (--target-home, auto hc-fleet deploy)
 ├── install.sh / install.ps1    # Zero-prereq standalone bootstrap wrappers
-├── crates/gild-agent-core/        # Rust multicall hot-path binary (v5.2.0: pre-tool, post-tool, stop, statusline + model.quota_bucket; unsafe_code="forbid")
+├── crates/gild-agent-core/        # Rust multicall hot-path binary (v5.3.0: pre-tool, post-tool, stop, statusline + model.quota_bucket; unsafe_code="forbid")
 ├── plugins/
-│   ├── omo-native/             # 31 agents, 41 skills, 5 hooks, 10 MCPs, 164 scripts + default_model_chains.json
+│   ├── omo-native/             # 31 agents, 41 skills, 5 hooks, 10 MCPs, 165 scripts + default_model_chains.json
 │   └── omo-bundle/             # 23 tracked MIT skills, 3 MCPs (bsk, ast-grep, omo-memory), 20 scripts (hookless)
 ├── statusline/                 # Live quota bar, model.quota_bucket native dedupe, GOAL badge, TUI cockpit & Claude bridge (24 .py + 1 .sh)
 ├── templates/herdr-core/       # 19 persistent `hc` agent templates (agy/codex/claude/grok)
@@ -41,9 +41,9 @@ agy-omo-plugins/
 | Task | Location | Notes |
 |------|----------|-------|
 | Install / profiles / fleet deploy | `install.py`, `plugins/omo-native/scripts/install_profile.py` | Default `--profile standalone` (`omo-native` + `omo-bundle`), `--profile lite`, `--target-home <dir>`, canonical source fleet deploy |
-| Rust native hot-path binary | `crates/gild-agent-core/`, `plugins/omo-native/scripts/native_core_bin.py`, `native_core_hooks.py` | `v5.2.0` lockstep (`Cargo.toml` + `CORE_VERSION`); `stop.rs` fail-closed Stop fast-path + `conv_dir_readonly()`, `post_tool.rs` edit-recovery/LSP receipts & `nested_q/`, `statusline.rs` `model.quota_bucket`, `bin/agy-omo-core` live-reload compat alias |
+| Rust native hot-path binary | `crates/gild-agent-core/`, `plugins/omo-native/scripts/native_core_bin.py`, `native_core_hooks.py` | `v5.3.0` lockstep (`Cargo.toml` + `CORE_VERSION`); `stop.rs` fail-closed Stop fast-path + `conv_dir_readonly()`, `post_tool.rs` edit-recovery/LSP receipts & `nested_q/`, `statusline.rs` `model.quota_bucket`, `bin/agy-omo-core` live-reload compat alias |
 | Single-source path resolver | `plugins/*/scripts/omo_paths.py` | Byte-identical in `omo-native` & `omo-bundle` for `python3 -I` isolation |
-| Standalone MIT engine wrappers | `lsp_mcp.py`, `lsp_installer.py`, `computer_use_mcp.py`, `engine_installer.py`, `sessions_mcp.py`, `gh_shortcut.py`, `query_shortcut.py` | `agent-lsp v0.30.1`, `cua-driver-rs-v0.88.0`, pure-Python `sessions`, `gh`, DuckDB |
+| Standalone MIT engine wrappers | `lsp_mcp.py`, `lsp_installer.py`, `computer_use_mcp.py`, `engine_installer.py`, `deskdive_installer.py`, `sessions_mcp.py`, `gh_shortcut.py`, `query_shortcut.py` | `agent-lsp v0.30.1`, `cua-driver-rs-v0.88.0`, `DeskDive v0.6.0-rc3` (Apache-2.0), pure-Python `sessions`, `gh`, DuckDB |
 | Auto-Goal, Discipline & Nested `AGENTS.md` | `auto_goal_enforcer.py`, `nested_agents_md.py`, `doom_loop_guard.py`, `post_edit_syntax.py` | Unified refusal/approval Stop arbiter, heading-aware `nested_q/`, 3-strike doom-loop advisory, `<50ms` in-process syntax diagnostics |
 | DAG, Canvas & HotL approvals | `dag_locks.py`, `dag_launch.py`, `dag_run.py`, `dag_store.py`, `canvas_approval.py`, `canvas_eval.py`, `canvas_mcp.py` | Atomic rwlock/journal primitives, isolated `run_workflow` launcher, hardware-signed HotL approval lifecycle & read-only MCP |
 | CLI & short aliases | `plugins/omo-native/scripts/agy_omo.py`, `agy_omo_shortcuts.py`, `macos_permissions.py` | Canonical `gild` CLI surface (`lanes`, `init-deep`, `memory`, `loop`, `dag`, `canvas`, `monitor`, `orch`, `fleet`, `doctor`) + preserved compat aliases (`governor`, `onboard`, `wt-prune`, `ulw`, `agy-omo`) |
@@ -58,7 +58,7 @@ agy-omo-plugins/
 - **OD-3 Config Precedence**: Explicit path > project `.omo/agy-omo.jsonc` > project `.omo/omo.jsonc` > global `$OMO_HOME/agy-omo.jsonc` > global read-only `$OMO_HOME/omo.jsonc` > tracked MIT `default_model_chains.json`. `~/.omo/agy-omo.jsonc` is the sole write authority; `deploy_hc_fleet.py` never writes `omo.jsonc` unless `--sync-omo-config` is passed.
 - **Python 3.8+ Compatibility Floor**: macOS system `/usr/bin/python3` is 3.9.6 and hooks/MCPs run under `python3 -I`. Use `from __future__ import annotations`, no `str.removeprefix`/`removesuffix`, no `A | B` runtime `isinstance`, no `tomllib`, and **no backslashes inside f-string `{...}` expressions**.
 - **250 Pure LOC Ceiling (MIT `quality_ast_gate.py`)**: Every `.py` file under `plugins/`, `statusline/`, `install.py`, and `tests/quality_ast_gate.py` must pass `tests/quality_ast_gate.py` (`<= 250` pure LOC excluding blanks, `#`-only comments, and docstrings; zero bare `except:`; zero unannotated `dict`/`object` escapes without `# noqa: DICT_OK`/`# noqa: OBJECT_OK`).
-- **Rust Core Lockstep**: Keep `crates/gild-agent-core/Cargo.toml`, `Cargo.lock`, and `native_core_bin.py` (`CORE_VERSION = "5.2.0"`) synchronized; any version mismatch cleanly falls back to Python.
+- **Rust Core Lockstep**: Keep `crates/gild-agent-core/Cargo.toml`, `Cargo.lock`, and `native_core_bin.py` (`CORE_VERSION = "5.3.0"`) synchronized; any version mismatch cleanly falls back to Python.
 - **Static Customization Token Budget & Live OmO Memory Parity**: Keep `plugins/omo-native/rules/AGENTS.md` `<= 7,500 B`, `plugins/omo-bundle/rules/AGENTS.md` `<= 1,600 B`, skill `description:` `<= 160` chars, agent `description:` `<= 180` chars, and combined static budget `<= 42,000` chars (`10,500` est. tok; enforced in `tests/test_v410_matrix_invariants.py`). OmO local memory (`~/.omo/memory/`) shares `Omo-Writer: memory-tool` commit trailers & default-ON interactive lifecycles (`memory.auto_nudges: false` or `memory.enabled: false` to opt out; child subagents stay silent), and `omo_upstream_adapter.py` selectively adapts live `omo` personas/engine/changelog while keeping `agy`-native layers isolated.
 - **Windows vs POSIX Rendering**: `install_tree.py` and `hc_fleet_transport.py` share `render_python_commands` regex rewriting (`python3` -> `python`) for Windows `hooks.json`/`mcp_config.json`, normalize `%USERPROFILE%` paths, and retry transient Windows `os error 5`/`32` `hc file write` failures.
 - **Canonical Source Fleet Deploy & Strict Receipts**: `deploy_hc_fleet.py` transfers canonical unfiltered repo payloads so remote hosts run target-side `install_profile.apply_post_copy_profile(...)`, safely cleans legacy symlink/manifest remnants without deleting mixed user files, and propagates any host/doctor failure to a nonzero exit code.

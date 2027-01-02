@@ -1,12 +1,12 @@
 ---
 name: computer-use
-description: "Control native desktop apps, windows, screenshots, AX tree, input, and clipboard via omo-native_computer (MIT cua-driver). Use browser for web tabs."
+description: "Control native desktop apps, windows, screenshots, AX tree, and input via omo-native_computer (cua-driver / DeskDive). Use browser for web tabs."
 ---
 <!-- clean-room: agy-omo-plugins v4.0.0 MIT -->
 
 # Computer Use (`omo-native_computer`)
 
-Drives the host desktop over stdio MCP via the pinned MIT `trycua/cua` Driver (`cua-driver-rs-v0.88.0`, MIT Driver only — excluding optional non-MIT perception or Spaces extensions) or any vendor-neutral stdio MCP server configured through `AGY_DESKTOP_MCP_BIN`. For browser tabs, use the `browser` skill (`omo-bundle_bsk`) instead.
+Drives the host desktop over stdio MCP with a dual-backend engine supporting the pinned MIT `trycua/cua` Driver (`cua-driver v0.88.0`, MIT Driver only — excluding optional non-MIT perception or Spaces extensions) and `lymvista/DeskDive v0.6.0-rc3` (Apache-2.0), or any vendor-neutral stdio MCP server configured through `AGY_DESKTOP_MCP_BIN`. For browser tabs, use the `browser` skill (`omo-bundle_bsk`) instead.
 
 ## 1. Mandatory Safety & Permission Rules
 
@@ -15,35 +15,48 @@ Drives the host desktop over stdio MCP via the pinned MIT `trycua/cua` Driver (`
 - **User intervention & stop signals win immediately**: If the user interacts with the machine, suspends control, or revokes OS permissions, halt input immediately, re-read window state after they finish, and never fight the user for focus or cursor control.
 - **OS permission discipline**: Never attempt to bypass OS TCC, UAC, or desktop-portal prompts. Guide the user to grant Screen Recording / Accessibility / portal permissions explicitly.
 
-## 2. Backend Architecture & Resolution Order
+## 2. Dual-Backend Architecture, Override & Fail-Closed Resolution
 
 `omo-native_computer` resolves its stdio backend in strict read-only order:
 
 1. **`AGY_DESKTOP_MCP_BIN`** (vendor-neutral custom MCP server, with optional `AGY_DESKTOP_MCP_ARGS` as a JSON string array or whitespace-separated argv; default `[]`).
-2. **Managed MIT `cua-driver`**: `~/.omo/engines/cua-driver/<host>/cua-driver(.exe)` launched as `[binary, "mcp"]`.
-3. **`PATH` `cua-driver`**: `cua-driver` discovered on `PATH`, launched as `[binary, "mcp"]`.
-4. **Optional manual local binary**: if the user explicitly exports `SENPI_DESKTOP_ENGINE` pointing to an existing local binary, it is honored locally (never auto-downloaded).
+2. **Engine preference (`AGY_DESKTOP_ENGINE` or `gild desktop use`)**:
+   - `AGY_DESKTOP_ENGINE` env override (`auto`, `deskdive`, `cua-driver`, `senpi`) takes precedence over the persisted preference set by `gild desktop use auto|deskdive|cua-driver|senpi`.
+   - **Fail-closed explicit preference**: When an explicit engine (`deskdive`, `cua-driver`, or `senpi`) is selected via `AGY_DESKTOP_ENGINE` or `gild desktop use <engine>`, resolution is fail-closed — if that selected backend is not installed or usable, `omo-native_computer` reports an honest `computer_status` / diagnostic error instead of silently falling back to another engine.
+3. **`auto` backend resolution** (when preference is `auto` or unset):
+   - Optional manual local binary via `SENPI_DESKTOP_ENGINE` (`senpi` preference; never auto-downloaded).
+   - Managed **`lymvista/DeskDive v0.6.0-rc3`** (Apache-2.0) or **`trycua/cua` `cua-driver v0.88.0`** (MIT) under `~/.omo/engines/`.
+   - `PATH`-discovered `cua-driver` / `deskdive`.
 
-When no backend is present, `omo-native_computer` serves an honest `computer_status` fallback tool explaining how to install `cua-driver` or set `AGY_DESKTOP_MCP_BIN`.
+When no backend is present (or an explicit preference is missing), `omo-native_computer` serves an honest `computer_status` fallback tool explaining how to install or select a backend, or how to set `AGY_DESKTOP_MCP_BIN`.
 
-## 3. Install, Readiness & Platform Setup
+## 3. Install, Switching & Platform Setup
 
 ```sh
-# Install pinned MIT trycua/cua cua-driver (SHA-256 verified)
+# Install default MIT trycua/cua cua-driver v0.88.0 (SHA-256 verified)
 gild desktop install
 
-# Inspect binary resolution, version, and OS permission readiness
+# Install pinned Apache-2.0 lymvista/DeskDive v0.6.0-rc3 (and optionally activate it)
+gild desktop install --engine deskdive [--activate]
+
+# Switch active desktop engine preference (fail-closed for explicit choices)
+gild desktop use auto|deskdive|cua-driver|senpi
+
+# Inspect binary resolution, active engine, version, and OS permission readiness
 gild desktop doctor
 ```
 
 Platform notes:
-- **macOS (`darwin-arm64` / `darwin-x64`)**: Accessibility (AX) and Screen Recording require `/Applications/CuaDriver.app` from the matching `trycua/cua` `cua-driver-rs-v0.88.0` release. After installing `CuaDriver.app`, grant TCC permissions via `cua-driver permissions grant`. `gild desktop doctor` reports `macos_app_present` and marks `ready: false` until `CuaDriver.app` is present.
+- **macOS (`darwin-arm64` / `darwin-x64`)**:
+  - `cua-driver` Accessibility (AX) and Screen Recording require `/Applications/CuaDriver.app` from the matching `trycua/cua` `cua-driver v0.88.0` release; grant TCC permissions via `cua-driver permissions grant`. `gild desktop doctor` reports `macos_app_present` and marks `ready: false` until `CuaDriver.app` is present.
+  - **macOS cdhash TCC re-approval on binary updates**: Upgrading or replacing a desktop engine binary (`DeskDive` or `cua-driver` / `CuaDriver.app`) changes its code-directory hash (`cdhash`), causing macOS TCC to invalidate previous Accessibility / Screen Recording approvals. After any binary update, re-approve the updated binary in **System Settings → Privacy & Security** (Accessibility & Screen Recording) or re-run `gild permissions grant` / `cua-driver permissions grant`.
 - **Windows (`win32-x64` / `win32-arm64`)**: Uses built-in Windows UI Automation (UIA). Interacting with elevated (Administrator) windows requires matching privilege level.
 - **Linux (`linux-x64` / `linux-arm64`)**: Uses AT-SPI (`at-spi2-core`) with native Wayland (`xdg-desktop-portal` RemoteDesktop) or X11 (`DISPLAY`). Ensure an active graphical session (`WAYLAND_DISPLAY` or `DISPLAY`) is attached.
 
-Custom vendor-neutral MCP backend example:
+Env overrides & custom vendor-neutral MCP backend example:
 
 ```sh
+export AGY_DESKTOP_ENGINE="deskdive"
 export AGY_DESKTOP_MCP_BIN="/path/to/my-desktop-mcp"
 export AGY_DESKTOP_MCP_ARGS='["--stdio"]'
 ```
