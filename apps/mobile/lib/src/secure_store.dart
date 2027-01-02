@@ -1,6 +1,7 @@
 import 'dart:io' show Platform;
 import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/services.dart';
+import 'desktop_platform.dart';
 
 class SecureStoreChannel {
   const SecureStoreChannel([MethodChannel? ch, this.allowInTest = false])
@@ -10,7 +11,7 @@ class SecureStoreChannel {
 
   bool get _skipNative {
     if (allowInTest) return false;
-    if (kIsWeb) return true;
+    if (kIsWeb || isDesktopHost) return true;
     try {
       return Platform.environment.containsKey('FLUTTER_TEST');
     } catch (_) {

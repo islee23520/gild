@@ -4,6 +4,7 @@ import 'package:flutter/services.dart';
 import 'package:webview_flutter/webview_flutter.dart';
 
 import '../app_controller.dart';
+import '../desktop_platform.dart';
 import '../theme.dart';
 
 final RegExp _kHtmlExtRe = RegExp(r'\.html?(?:[?#].*)?$', caseSensitive: false);
@@ -184,6 +185,15 @@ class _HtmlArtifactViewerState extends State<HtmlArtifactViewer> {
   }
 
   void _initWebView() {
+    if (!isEmbeddedWebViewSupported) {
+      if (mounted) {
+        setState(() {
+          _loading = false;
+          _loadError = '현재 OS에서는 텍스트 요약 또는 외부 브라우저로 HTML을 확인할 수 있습니다.';
+        });
+      }
+      return;
+    }
     final ctrl = WebViewController()
       ..setJavaScriptMode(JavaScriptMode.unrestricted)
       ..setBackgroundColor(const Color(0x00000000))

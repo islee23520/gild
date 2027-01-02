@@ -4,6 +4,7 @@ import 'package:flutter/services.dart';
 import 'package:webview_flutter/webview_flutter.dart';
 import '../api_client.dart';
 import '../app_controller.dart';
+import '../desktop_platform.dart';
 import '../models.dart';
 import '../theme.dart';
 
@@ -246,6 +247,15 @@ class _MediaStudioViewerState extends State<MediaStudioViewer> {
       if (ticket != null && ticket.isNotEmpty) 'ticket': ticket,
     };
     final uri = Uri.parse('${profile.cleanBaseUrl}/api/studio').replace(queryParameters: qp);
+    if (!isEmbeddedWebViewSupported) {
+      if (mounted) {
+        setState(() {
+          _loading = false;
+          _error = '현재 OS에서는 내장 미디어 웹뷰 대신 외부 브라우저에서 열기를 지원합니다.';
+        });
+      }
+      return;
+    }
     final tok = profile.token.trim();
     final headers = tok.isNotEmpty ? {'Authorization': 'Bearer $tok'} : const <String, String>{};
     final allowedOrigin = '${uri.scheme}://${uri.authority}';

@@ -4,6 +4,7 @@ import 'package:flutter/foundation.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:webview_flutter/webview_flutter.dart';
 import 'app_controller.dart';
+import 'desktop_platform.dart';
 
 const String _kBrowserSessionKey = 'gild_mobile_browser_session_v2';
 const String kDesktopBrowserUserAgent =
@@ -70,7 +71,7 @@ class MobileBrowserTab {
       }
       return existing;
     }
-    if (WebViewPlatform.instance == null) return null;
+    if (!isEmbeddedWebViewSupported || WebViewPlatform.instance == null) return null;
     _desktopUa = desktopUserAgent;
     final ctrl = WebViewController()
       ..setJavaScriptMode(JavaScriptMode.unrestricted)

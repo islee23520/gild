@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:io' show Platform;
 import 'package:flutter/foundation.dart' show ValueListenable;
 import 'package:flutter/material.dart';
 import 'package:flutter/scheduler.dart';
@@ -6,6 +7,7 @@ import 'package:flutter/services.dart';
 import 'package:xterm/xterm.dart';
 import '../api_client.dart';
 import '../app_controller.dart';
+import '../desktop_platform.dart';
 import '../input_keys.dart';
 import '../pty_socket.dart';
 import '../terminal_graphics.dart';
@@ -105,10 +107,10 @@ class _NativeTerminalViewState extends State<NativeTerminalView> with WidgetsBin
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
-    _directInput = false;
+    _directInput = isDesktopHost;
     _imeOpen = false;
     _zoomFontSize = widget.controller.terminalFontSize;
-    _fitWidth = widget.controller.terminalFitWidth;
+    _fitWidth = isDesktopHost ? false : widget.controller.terminalFitWidth;
     _fitZoomScale = widget.controller.terminalFitZoom;
     if (_fitWidth && _fitZoomScale > 1.01) {
       _zoomCtrl.value = Matrix4.diagonal3Values(_fitZoomScale, _fitZoomScale, 1.0);
@@ -878,12 +880,40 @@ class _NativeTerminalViewState extends State<NativeTerminalView> with WidgetsBin
     }
   }
 
+  Future<void> _pasteClipboardToPty() async {
+    final data = await Clipboard.getData(Clipboard.kTextPlain);
+    final text = data?.text ?? '';
+    if (text.isNotEmpty) {
+      _emitRawTerminalOutput(text);
+    }
+  }
+
+  KeyEventResult _handleDesktopTerminalKey(FocusNode node, KeyEvent event) {
+    if (!isDesktopHost || event is! KeyDownEvent) return KeyEventResult.ignored;
+    final hw = HardwareKeyboard.instance;
+    final isMac = Platform.isMacOS;
+    final primaryMod = isMac ? hw.isMetaPressed : (hw.isControlPressed && hw.isShiftPressed);
+    if (!primaryMod) return KeyEventResult.ignored;
+    if (event.logicalKey == LogicalKeyboardKey.keyC && _termCtrl.selection != null) {
+      unawaited(_copySelection());
+      return KeyEventResult.handled;
+    }
+    if (event.logicalKey == LogicalKeyboardKey.keyV) {
+      unawaited(_pasteClipboardToPty());
+      return KeyEventResult.handled;
+    }
+    return KeyEventResult.ignored;
+  }
+
   @override
   Widget build(BuildContext context) {
     final p = HerdrPalette.of(context);
     final isLive = _linkState == PtyLinkState.live;
 
-    return TerminalDirectInput(
+    return Focus(
+      canRequestFocus: false,
+      onKeyEvent: _handleDesktopTerminalKey,
+      child: TerminalDirectInput(
       key: _directInputKey,
       enabled: _directInput,
       hardwareKeyboard: !_imeOpen,
@@ -1176,6 +1206,7 @@ class _NativeTerminalViewState extends State<NativeTerminalView> with WidgetsBin
         onToggleDirectInput: _toggleDirectInput, onToggleKeyboard: _toggleIme,
       ),
     ]),
+      ),
     );
   }
 }

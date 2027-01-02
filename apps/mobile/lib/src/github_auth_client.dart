@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'dart:io';
 import 'package:flutter/services.dart';
 import 'api_client.dart';
+import 'desktop_platform.dart';
 import 'models.dart';
 
 const MethodChannel _launcherChannel = MethodChannel('herdr_chat_mobile/launcher');
@@ -64,6 +65,9 @@ class GithubAuthClient {
   final Future<bool> Function(String url) _urlOpener;
 
   static Future<bool> _defaultOpenUrl(String url) async {
+    if (isDesktopHost) {
+      return openExternalDesktopUrl(url);
+    }
     try {
       final ok = await _launcherChannel.invokeMethod<bool>('openUrl', <String, dynamic>{'url': url});
       return ok == true;
@@ -73,6 +77,7 @@ class GithubAuthClient {
   }
 
   static String defaultDeviceName() {
+    if (isDesktopHost) return desktopDeviceLabel();
     if (Platform.isAndroid) return 'Gild Android';
     if (Platform.isIOS) return 'Gild iOS';
     return 'Gild Mobile';

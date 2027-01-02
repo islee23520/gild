@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:webview_flutter/webview_flutter.dart';
 import '../app_controller.dart';
+import '../desktop_platform.dart';
 import '../theme.dart';
 
 class RemoteViewStreamPane extends StatefulWidget {
@@ -46,6 +47,18 @@ class _RemoteViewStreamPaneState extends State<RemoteViewStreamPane> {
   }
 
   Future<void> _boot() async {
+    if (!isEmbeddedWebViewSupported) {
+      if (mounted) {
+        setState(() {
+          _loading = false;
+          _error = '이 OS에서는 스냅샷 스트림 모드로 자동 전환됩니다.';
+        });
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          if (mounted) widget.onFallbackSnapshot();
+        });
+      }
+      return;
+    }
     try {
       final c = widget.controller;
       final profile = c.activeProfile;

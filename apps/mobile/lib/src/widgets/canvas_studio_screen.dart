@@ -5,6 +5,7 @@ import 'package:webview_flutter/webview_flutter.dart';
 import '../api_client.dart';
 import '../app_controller.dart';
 import '../biometric_lock.dart';
+import '../desktop_platform.dart';
 import '../e2ee_v2.dart';
 import '../models.dart';
 import '../theme.dart';
@@ -622,6 +623,15 @@ class _CanvasStudioScreenState extends State<CanvasStudioScreen> {
   }
 
   Future<void> _bootCanvasWebView() async {
+    if (!isEmbeddedWebViewSupported) {
+      if (mounted) {
+        setState(() {
+          _loading = false;
+          _error = '현재 OS에서는 내장 웹뷰 대신 우측 Factory 2D 파이프라인 캔버스를 사용하세요.';
+        });
+      }
+      return;
+    }
     final ctrl = WebViewController();
     ctrl
       ..setJavaScriptMode(JavaScriptMode.unrestricted)
